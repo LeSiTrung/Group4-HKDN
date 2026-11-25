@@ -1,0 +1,345 @@
+// @vitest-environment jsdom
+import React from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import App from './App.jsx'
+import Account from './components/Account.jsx'
+import Admin from './components/Admin.jsx'
+import BookDetails from './components/BookDetails.jsx'
+import Catalog from './components/Catalog.jsx'
+import ChatWindow, { clearGuestSession, GUEST_CHAT_STORAGE_KEY } from './components/ChatWindow.jsx'
+import IndexingReview from './components/IndexingReview.jsx'
+import { displayDate } from './components/UI.jsx'
+import { resetApiSession, streamChat } from './services/chatApi.js'
+import { SafeMarkdown } from './utils/safeMarkdown.jsx'
+import { formatCitation } from './utils/citations.js'
+import { clearBookmarks, getBookmarks, toggleBookmark } from './utils/bookmarks.js'
+
+const jsonResponse = (value, status = 200) => ({ ok: status < 400, status, json: async () => value })
+
+function sseResponse(frames) {
+  const encoder = new TextEncoder()
+  const body = new ReadableStream({
+    start(controller) {
+      for (const frame of frames) {
+        controller.enqueue(encoder.encode(frame))
+      }
+      controller.close()
+    },
+  })
+  return {
+    ok: true,
+    status: 200,
+    headers: new Headers({ 'content-type': 'text/event-stream; charset=utf-8' }),
+    body,
+  }
+}
+
+beforeEach(() => {
+  resetApiSession()
+  localStorage.clear()
+  sessionStorage.clear()
+  location.hash = ''
+  document.documentElement.removeAttribute('data-theme')
+  vi.stubGlobal('fetch', vi.fn())
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+  Element.prototype.scrollIntoView = vi.fn()
+  HTMLDialogElement.prototype.showModal = function () { this.open = true }
+  HTMLDialogElement.prototype.close = function () { this.open = false }
+})
+
+afterEach(() => {
+  cleanup()
+  localStorage.clear()
+  sessionStorage.clear()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+describe('SafeMarkdown XSS safety and formatting', () => {
+  it('renders headings, bold, italic, lists, inline code, and safe https links', () => {
+    const md = [
+      '### Hướng dẫn nhanh',
+      'Mở **OPAC** tại [Thư viện UTH](https://opacthuvien.ut.edu.vn/opac/) và dùng `Python` *cơ bản*.',
+      '- Bước một',
+      '- Bước hai',
+      '1. Đăng nhập',
+      '2. Gia hạn',
+    ].join('\n')
+    const { container } = render(<SafeMarkdown text={md} />)
+    expect(container.querySelector('h4').textContent).toBe('Hướng dẫn nhanh')
+    expect(container.querySelector('strong').textContent).toBe('OPAC')
+    expect(container.querySelector('em').textContent).toBe('cơ bản')
+    expect(container.querySelector('code').textContent).toBe('Python')
+    expect(container.querySelectorAll('ul li')).toHaveLength(2)
+    expect(container.querySelectorAll('ol li')).toHaveLength(2)
+    const link = screen.getByRole('link', { name: 'Thư viện UTH' })
+    expect(link.href).toBe('https://opacthuvien.ut.edu.vn/opac/')
+    expect(link.rel).toContain('noopener')
+  })
+
+  it('neutralizes HTML injection and javascript/data URLs as literal text', () => {
+    const payload = '<script>alert(1)</script><img src=x onerror=alert(2)> [click](javascript:alert(3)) [bad](data:text/html,hi)'
+    const { container } = render(<SafeMarkdown text={payload} />)
+    expect(container.querySelector('script, img, a')).toBeNull()
+    expect(container.textContent).toContain('<script>alert(1)</script>')
+    expect(container.textContent).toContain('[click](javascript:alert(3))')
+  })
+})
+
+describe('Academic citation generator (APA 7, IEEE, BibTeX)', () => {
+  const sampleBook = {
+    id: 42,
+    title: 'Giáo trình lập trình Python',
+    author: 'Nguyễn Văn An; Trần Thị Bình',
+    year: '2024',
+    kind: 'books',
+    url: 'https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=42',
+  }
+
+  it('formats APA 7, IEEE, and BibTeX accurately with zero missing fields', () => {
+    const apa = formatCitation(sampleBook, 'apa')
+    expect(apa.missingFields).toEqual([])
+    expect(apa.text).toContain('Nguyễn Văn An & Trần Thị Bình. (2024). Giáo trình lập trình Python.')
+    expect(apa.text).toContain(sampleBook.url)
+
+    const ieee = formatCitation(sampleBook, 'ieee')
+    expect(ieee.text).toContain('Nguyễn Văn An, Trần Thị Bình "Giáo trình lập trình Python,"')
+    expect(ieee.text).toContain('2024.')
+
+    const bib = formatCitation(sampleBook, 'bibtex')
+    expect(bib.text).toContain('@book{an2024_42,')
+    expect(bib.text).toContain('author = {Nguyễn Văn An and Trần Thị Bình}')
+    expect(bib.text).toContain('year = {2024}')
+  })
+
+  it('reports missing author and year honestly without inventing metadata', () => {
+    const minimal = { id: 9, title: 'Tài liệu không rõ năm', kind: 'digital' }
+    const apa = formatCitation(minimal, 'apa')
+    expect(apa.missingFields).toEqual(['tác giả', 'năm xuất bản'])
+    expect(apa.text).toContain('(n.d.)')
+    const bib = formatCitation(minimal, 'bibtex')
+    expect(bib.text).toContain('@misc{')
+    expect(bib.text).not.toContain('author =')
+  })
+})
+
+describe('Bookmarks and BookDetails enhancements', () => {
+  it('stores, toggles, and clears bookmarks cleanly', () => {
+    expect(getBookmarks()).toEqual([])
+    const first = toggleBookmark({ id: 5, title: 'Sách A', author: 'Tác giả A', year: '2023' })
+    expect(first.saved).toBe(true)
+    expect(getBookmarks()).toHaveLength(1)
+    const second = toggleBookmark({ id: 5, title: 'Sách A' })
+    expect(second.saved).toBe(false)
+    expect(getBookmarks()).toEqual([])
+    toggleBookmark({ id: 6, title: 'Sách B' })
+    expect(clearBookmarks()).toEqual([])
+  })
+
+  it('renders citation switcher, bookmark button, and in-app related book details navigation', async () => {
+    const book = {
+      id: 7,
+      title: 'Kỹ thuật phần mềm hiện đại',
+      author: 'Lê Minh',
+      year: '2025',
+      kind: 'books',
+      checked_at: '2026-11-10',
+      url: 'https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=7',
+      related: [{ id: 8, title: 'Kiểm thử phần mềm', author: 'Lê Minh', year: '2024', url: 'https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=8' }],
+    }
+    fetch.mockResolvedValueOnce(jsonResponse(book))
+    const onSelectBook = vi.fn()
+    const onAskAssistant = vi.fn()
+    render(<BookDetails id={7} onClose={() => {}} onSelectBook={onSelectBook} onAskAssistant={onAskAssistant} />)
+    await screen.findByText('Kỹ thuật phần mềm hiện đại')
+    expect(screen.getByText(/Lê Minh\. \(2025\)/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: 'BibTeX' }))
+    expect(screen.getByText(/@book\{minh2025_7/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu vào tủ sách' }))
+    expect(screen.getByRole('button', { name: 'Đã lưu vào tủ sách' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Xem chi tiết' }))
+    expect(onSelectBook).toHaveBeenCalledWith(8)
+    fireEvent.click(screen.getByRole('button', { name: /Hỏi trợ lý về tài liệu này/ }))
+    expect(onAskAssistant).toHaveBeenCalledWith(book)
+  })
+})
+
+describe('SSE streaming, fallback, user abort, and guest persistence', () => {
+  it('consumes SSE status/delta/done events in ChatWindow when streaming is enabled', async () => {
+    fetch.mockResolvedValueOnce(sseResponse([
+      'event: status\ndata: {"stage":"retrieving","label":"Đang tra cứu danh mục..."}\n\n',
+      'event: delta\ndata: {"text":"Đang tổng hợp "}\n\n',
+      'event: done\ndata: {"answer":"Kết quả **Python** đã sẵn sàng.","status":"answered","mode":"rag","sources":[],"books":[],"suggestions":["Xem thêm sách"],"conversation_id":null}\n\n',
+    ]))
+    render(<ChatWindow user={null} streaming={true} />)
+    fireEvent.change(screen.getByLabelText('Câu hỏi của bạn'), { target: { value: 'Tìm sách Python' } })
+    fireEvent.submit(screen.getByRole('form', { name: 'Gửi câu hỏi' }))
+    expect(await screen.findByText('Python')).toBeTruthy()
+    expect(fetch.mock.calls[0][0]).toBe('/api/chat/stream')
+    expect(screen.getByRole('button', { name: /Xem thêm sách/ })).toBeTruthy()
+  })
+
+  it('transparently falls back from /api/chat/stream 404 to POST /api/chat', async () => {
+    fetch
+      .mockResolvedValueOnce(jsonResponse({ detail: 'Not Found' }, 404))
+      .mockResolvedValueOnce(jsonResponse({ answer: 'Phản hồi dự phòng.', status: 'answered', mode: 'faq', sources: [], books: [], suggestions: [] }))
+    const result = await streamChat('Giờ mở cửa?', null, [])
+    expect(result.answer).toBe('Phản hồi dự phòng.')
+    expect(fetch.mock.calls[0][0]).toBe('/api/chat/stream')
+    expect(fetch.mock.calls[1][0]).toBe('/api/chat')
+  })
+
+  it('aborts an in-flight chat request cleanly when clicking Dừng trả lời', async () => {
+    fetch.mockImplementationOnce((url, options) => new Promise((resolve, reject) => {
+      options.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+    }))
+    render(<ChatWindow user={null} />)
+    fireEvent.change(screen.getByLabelText('Câu hỏi của bạn'), { target: { value: 'Câu hỏi bị dừng' } })
+    fireEvent.submit(screen.getByRole('form', { name: 'Gửi câu hỏi' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Dừng trả lời' }))
+    await waitFor(() => expect(screen.getByLabelText('Câu hỏi của bạn').value).toBe('Câu hỏi bị dừng'))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('persists guest chat messages in sessionStorage across reload when persistGuest is enabled', async () => {
+    fetch.mockResolvedValueOnce(jsonResponse({ answer: 'Đã lưu tạm phiên khách.', status: 'answered', mode: 'faq', sources: [], books: [], suggestions: [] }))
+    const { unmount } = render(<ChatWindow user={null} persistGuest />)
+    fireEvent.change(screen.getByLabelText('Câu hỏi của bạn'), { target: { value: 'Xin chào thư viện' } })
+    fireEvent.submit(screen.getByRole('form', { name: 'Gửi câu hỏi' }))
+    await screen.findByText('Đã lưu tạm phiên khách.')
+    expect(sessionStorage.getItem(GUEST_CHAT_STORAGE_KEY)).toContain('Đã lưu tạm phiên khách.')
+    unmount()
+    render(<ChatWindow user={null} persistGuest />)
+    expect(screen.getByText('Đã lưu tạm phiên khách.')).toBeTruthy()
+    clearGuestSession()
+    expect(sessionStorage.getItem(GUEST_CHAT_STORAGE_KEY)).toBeNull()
+  })
+})
+
+describe('Audited bug fixes, Dark Theme, and Admin Dashboard', () => {
+  it('guards displayDate against malformed date strings', () => {
+    expect(displayDate('not-a-valid-date')).toBe('Chưa cập nhật')
+    expect(displayDate('')).toBe('Chưa cập nhật')
+  })
+
+  it('isolates Account page errors from the Delete Account modal', async () => {
+    fetch.mockResolvedValueOnce(jsonResponse({ detail: 'Mật khẩu hiện tại không đúng.' }, 400))
+    render(<Account user={{ id: 1, name: 'Sinh viên', email: 'sv@ut.edu.vn', role: 'reader' }} onLogout={() => {}} onDeleted={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Mật khẩu hiện tại'), { target: { value: 'wrong-password-123' } })
+    fireEvent.change(screen.getByLabelText('Mật khẩu mới'), { target: { value: 'new-strong-password' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Cập nhật mật khẩu' }))
+    await screen.findByText('Mật khẩu hiện tại không đúng.')
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa tài khoản của tôi' }))
+    const dialog = screen.getByRole('dialog', { name: 'Xóa vĩnh viễn tài khoản?' })
+    expect(within(dialog).queryByText('Mật khẩu hiện tại không đúng.')).toBeNull()
+  })
+
+  it('does not show empty-match semantic text when Catalog has results, and supports sort/year filters', async () => {
+    fetch.mockResolvedValueOnce(jsonResponse({
+      source: 'local',
+      total: 1,
+      items: [{ id: 1, title: 'Giáo trình Python', year: '2024', url: 'https://lic.ut.edu.vn/1' }],
+      semantic_status: 'preparing',
+    }))
+    render(<Catalog />)
+    fireEvent.change(screen.getByLabelText('Từ khóa tìm kiếm'), { target: { value: 'Python' } })
+    fireEvent.change(screen.getByLabelText('Sắp xếp'), { target: { value: 'year_desc' } })
+    fireEvent.change(screen.getByLabelText('Từ năm'), { target: { value: '2020' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Tra cứu', exact: true }))
+    await screen.findByText('Giáo trình Python')
+    expect(screen.queryByText(/Danh mục chưa có kết quả khớp từ khóa/)).toBeNull()
+    expect(fetch.mock.calls[0][0]).toContain('sort=year_desc')
+    expect(fetch.mock.calls[0][0]).toContain('year_from=2020')
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa bộ lọc' }))
+    expect(screen.getByLabelText('Từ khóa tìm kiếm').value).toBe('')
+  })
+
+  it('aborts SpeechRecognition when switching conversations', async () => {
+    const abort = vi.fn()
+    vi.stubGlobal('SpeechRecognition', class {
+      start() {}
+      abort() { abort() }
+      stop() {}
+    })
+    fetch.mockResolvedValue(jsonResponse({ messages: [] }))
+    const { rerender } = render(<ChatWindow user={{ id: 1, name: 'SV' }} conversationId={1} />)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Nhập bằng giọng nói' }).disabled).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: 'Nhập bằng giọng nói' }))
+    rerender(<ChatWindow user={{ id: 1, name: 'SV' }} conversationId={2} />)
+    expect(abort).toHaveBeenCalledTimes(1)
+  })
+
+  it('toggles Light/Dark theme, updates document.title, and recovers health on online event', async () => {
+    let healthCalls = 0
+    fetch.mockImplementation(async url => {
+      if (url === '/api/auth/me') return jsonResponse({ detail: 'Guest' }, 401)
+      if (url === '/health') {
+        healthCalls++
+        if (healthCalls === 1) throw new TypeError('offline')
+        return jsonResponse({ capabilities: {} })
+      }
+      throw new Error(`Unexpected ${url}`)
+    })
+    render(<App />)
+    await screen.findByText('Chưa kết nối')
+    expect(document.title).toBe('Thư viện UTH · Trợ lý thư viện')
+
+    const themeBtn = screen.getByRole('button', { name: /Chuyển giao diện/ })
+    fireEvent.click(themeBtn)
+    expect(document.documentElement.dataset.theme).toBe('light')
+    fireEvent.click(themeBtn)
+    expect(document.documentElement.dataset.theme).toBe('dark')
+
+    await act(async () => { window.dispatchEvent(new Event('online')) })
+    await screen.findByText('Đã kết nối')
+  })
+
+  it('renders KPI cards, health indicators, runtime metrics, and audit log in Admin Status tab', async () => {
+    const statusPayload = {
+      counts: { users: 120, conversations: 450, messages: 1800, knowledge: 34, feedback: 15, books: 27969 },
+      drafts: 2,
+      vectors: { ready: true, configured: true },
+      llm: { provider: 'ollama', model: 'qwen3:1.7b', configured: true },
+      library: { configured: false },
+      channels: { messenger: true, zalo: false },
+      runtime: { uptime_seconds: 3720, requests_total: 920, errors_5xx: 0, fts5_available: true },
+      audit: [{ id: 1, created_at: '2026-11-26T05:00:00Z', actor_id: 1, action: 'knowledge.update', target: '12' }],
+    }
+    fetch.mockImplementation(async url => jsonResponse(url.includes('/admin/status') ? statusPayload : []))
+    render(<Admin user={{ id: 1, role: 'admin' }} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Hệ thống' }))
+    expect(await screen.findByText('27.969')).toBeTruthy()
+    expect(screen.getByText('Bản nháp chờ duyệt')).toBeTruthy()
+    expect(screen.getByText(/1g 2p/)).toBeTruthy()
+    expect(screen.getByText('Đã kích hoạt')).toBeTruthy()
+    expect(screen.getByText('knowledge.update')).toBeTruthy()
+    expect(screen.getByText('Xem dữ liệu kỹ thuật (JSON)')).toBeTruthy()
+  })
+
+  it('shows side-by-side comparison and Select All toggle in IndexingReview', async () => {
+    fetch.mockResolvedValueOnce(jsonResponse({
+      revision: 'a'.repeat(64),
+      source_url: 'https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=5',
+      checked_at: '2026-11-10',
+      suggestions: [
+        { field: 'subjects', value: 'Logistics; Chuỗi cung ứng', source_field: 'MARC 650', checked_at: '2026-11-10' },
+        { field: 'summary', value: 'Giáo trình tổng quan logistics.', source_field: 'MARC 520', checked_at: '2026-11-10' },
+      ],
+    }))
+    render(
+      <IndexingReview
+        book={{ id: 5, title: 'Quản trị chuỗi cung ứng', subjects: 'Vận tải', description: '' }}
+        busy={false}
+        onMutate={vi.fn().mockResolvedValue(true)}
+        onClose={() => {}}
+      />,
+    )
+    await screen.findByText('Logistics; Chuỗi cung ứng')
+    expect(screen.getByText('Vận tải')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Chọn tất cả' }))
+    expect(screen.getByRole('button', { name: 'Duyệt và ghép vào biểu ghi' }).disabled).toBe(false)
+    expect(screen.getByRole('button', { name: 'Bỏ chọn tất cả' })).toBeTruthy()
+  })
+})

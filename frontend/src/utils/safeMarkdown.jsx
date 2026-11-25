@@ -1,0 +1,130 @@
+import { Fragment } from 'react'
+import { safeUrl } from '../services/chatApi.js'
+
+const INLINE_SOURCE = '(`[^`\\n]+`)|(\\[([^\\]\\n]+)\\]\\(([^)\\s]+)\\))|(\\*\\*([^*\\n]+(?:\\*[^*\\n]+)*)\\*\\*)|((?<![\\w*])\\*([^*\\n]+)\\*(?![\\w*]))|(https?:\\/\\/[^\\s<>"\')\\]]+)'
+
+function trimTrailingPunctuation(raw) {
+  let url = raw
+  let trailing = ''
+  while (/[.,;:!?)]$/.test(url)) {
+    if (url.endsWith(')') && (url.match(/\(/g)?.length || 0) >= (url.match(/\)/g)?.length || 0)) break
+    trailing = url.slice(-1) + trailing
+    url = url.slice(0, -1)
+  }
+  return [url, trailing]
+}
+
+function renderInline(text, keyPrefix, depth = 0) {
+  if (!text) return null
+  if (depth > 3) return text
+  const pattern = new RegExp(INLINE_SOURCE, 'g')
+  const nodes = []
+  let lastIndex = 0
+  let part = 0
+  let match
+  while ((match = pattern.exec(text)) !== null) {
+    const matchEnd = pattern.lastIndex
+    if (match.index > lastIndex) nodes.push(text.slice(lastIndex, match.index))
+    const key = `${keyPrefix}-${part++}`
+    if (match[1]) {
+      nodes.push(<code key={key} className="md-code">{match[1].slice(1, -1)}</code>)
+    } else if (match[2]) {
+      const label = match[3]
+      const href = safeUrl(match[4])
+      if (href) {
+        nodes.push(<a key={key} href={href} target="_blank" rel="noopener noreferrer">{label}</a>)
+      } else {
+        nodes.push(match[0])
+      }
+    } else if (match[5]) {
+      nodes.push(<strong key={key}>{renderInline(match[6], `${key}-b`, depth + 1)}</strong>)
+    } else if (match[7]) {
+      nodes.push(<em key={key}>{match[8]}</em>)
+    } else if (match[9]) {
+      const [cleanUrl, trailing] = trimTrailingPunctuation(match[9])
+      const href = safeUrl(cleanUrl)
+      if (href) {
+        nodes.push(<Fragment key={key}><a href={href} target="_blank" rel="noopener noreferrer">{cleanUrl}</a>{trailing}</Fragment>)
+      } else {
+        nodes.push(match[0])
+      }
+    }
+    lastIndex = matchEnd
+  }
+  if (lastIndex < text.length) nodes.push(text.slice(lastIndex))
+  return nodes.length === 1 && typeof nodes[0] === 'string' ? nodes[0] : nodes
+}
+
+function hasMarkdownSyntax(text) {
+  return /(?:^|\n)\s*(?:#{1,4}\s+|[-*•]\s+|\d+\.\s+)|`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\s]+\)|https?:\/\//.test(text)
+}
+
+export function SafeMarkdown({ text }) {
+  const source = String(text ?? '')
+  if (!source) return null
+  if (!hasMarkdownSyntax(source)) return source
+
+  const lines = source.replace(/\r\n/g, '\n').split('\n')
+  const blocks = []
+  let i = 0
+
+  while (i < lines.length) {
+    const line = lines[i]
+    if (!line.trim()) {
+      i++
+      continue
+    }
+    const headingMatch = line.match(/^\s{0,3}(#{1,4})\s+(.+)$/)
+    if (headingMatch) {
+      blocks.push(<h4 key={`h-${i}`} className="md-heading">{renderInline(headingMatch[2], `h-${i}`)}</h4>)
+      i++
+      continue
+    }
+    if (/^\s*[-*•]\s+/.test(line)) {
+      const items = []
+      const start = i
+      while (i < lines.length && /^\s*[-*•]\s+/.test(lines[i])) {
+        const content = lines[i].replace(/^\s*[-*•]\s+/, '')
+        items.push(<li key={`ul-${i}`}>{renderInline(content, `ul-${i}`)}</li>)
+        i++
+      }
+      blocks.push(<ul key={`ul-b-${start}`} className="md-list">{items}</ul>)
+      continue
+    }
+    if (/^\s*\d+\.\s+/.test(line)) {
+      const items = []
+      const start = i
+      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+        const content = lines[i].replace(/^\s*\d+\.\s+/, '')
+        items.push(<li key={`ol-${i}`}>{renderInline(content, `ol-${i}`)}</li>)
+        i++
+      }
+      blocks.push(<ol key={`ol-b-${start}`} className="md-list">{items}</ol>)
+      continue
+    }
+    const paraLines = []
+    const start = i
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !/^\s{0,3}#{1,4}\s+/.test(lines[i]) &&
+      !/^\s*[-*•]\s+/.test(lines[i]) &&
+      !/^\s*\d+\.\s+/.test(lines[i])
+    ) {
+      paraLines.push(lines[i])
+      i++
+    }
+    blocks.push(
+      <p key={`p-${start}`} className="md-paragraph">
+        {paraLines.map((pLine, idx) => (
+          <Fragment key={`pl-${start}-${idx}`}>
+            {idx > 0 && '\n'}
+            {renderInline(pLine, `p-${start}-${idx}`)}
+          </Fragment>
+        ))}
+      </p>,
+    )
+  }
+
+  return blocks
+}

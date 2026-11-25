@@ -6,34 +6,63 @@ export function resetApiSession(marker = null) {
   sessionMarker = marker
 }
 
+function buildError(data, status) {
+  const detail = data?.detail
+  const error = new Error(typeof detail === 'string' ? detail
+    : Array.isArray(detail) ? detail.map(item => item.msg).join('. ')
+    : detail?.message || `Yêu cầu chưa thực hiện được (${status}).`)
+  error.status = status
+  error.code = detail?.code
+  error.search_url = data?.search_url
+  return error
+}
+
+function createRequestSignal(externalSignal, timeoutMs = 90000) {
+  const controller = new AbortController()
+  let abortedByUser = false
+  const onExternalAbort = () => {
+    abortedByUser = true
+    controller.abort()
+  }
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      abortedByUser = true
+      controller.abort()
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true })
+    }
+  }
+  const timeout = setTimeout(() => controller.abort(), timeoutMs)
+  return {
+    signal: controller.signal,
+    isUserAbort: () => abortedByUser,
+    cleanup() {
+      clearTimeout(timeout)
+      externalSignal?.removeEventListener('abort', onExternalAbort)
+    },
+  }
+}
+
 export async function api(path, { body, responseType, ...options } = {}) {
   const version = sessionVersion
   const loadsIdentity = ['/auth/login', '/auth/register'].includes(path) || (path === '/auth/me' && (options.method || 'GET').toUpperCase() === 'GET')
   const publicResource = path === '/health' || path === '/speech' || path.startsWith('/catalog')
   const credentials = options.credentials ?? (publicResource ? 'omit' : 'include')
   const bindSession = credentials !== 'omit' && !loadsIdentity
-  const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 90000)
+  const req = createRequestSignal(options.signal, 90000)
   try {
     const response = await fetch(`${API_BASE_URL}${path === '/health' ? '' : '/api'}${path}`, {
       ...options,
       credentials,
-      signal: options.signal || controller.signal,
-      headers: { 'X-Requested-With': 'LibraryAssistant', ...(bindSession && sessionMarker ? { 'X-Library-Session': sessionMarker } : {}), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+      signal: req.signal,
+      headers: { 'X-Requested-With': 'LibraryAssistant', ...(bindSession && sessionMarker ? { 'X-Library-Session': sessionMarker } : {}), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(options.headers || {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
     if (response.ok && responseType === 'audio') return await response.blob()
     const data = response.status === 204 ? null : await response.json().catch(error => { if (error.name === 'AbortError') throw error; return null })
     if (!response.ok) {
       if (response.status === 401 && version === sessionVersion && bindSession) window.dispatchEvent(new Event('library-session-expired'))
-      const detail = data?.detail
-      const error = new Error(typeof detail === 'string' ? detail
-        : Array.isArray(detail) ? detail.map(item => item.msg).join('. ')
-        : detail?.message || `Yêu cầu chưa thực hiện được (${response.status}).`)
-      error.status = response.status
-      error.code = detail?.code
-      error.search_url = data?.search_url
-      throw error
+      throw buildError(data, response.status)
     }
     if (data === null && response.status !== 204) throw new Error('Máy chủ trả về dữ liệu không hợp lệ. Vui lòng thử lại.')
     if (loadsIdentity) return { ...data, sessionMarker: response.headers?.get('X-Library-Session') ?? null }
@@ -42,10 +71,17 @@ export async function api(path, { body, responseType, ...options } = {}) {
     }
     return data
   } catch (error) {
-    if (error.name === 'AbortError') throw new Error('Máy chủ chưa phản hồi kịp. Hãy kiểm tra trạng thái trước khi gửi lại thao tác.')
+    if (error.name === 'AbortError') {
+      if (req.isUserAbort()) {
+        const cancelled = new Error('Đã dừng yêu cầu.')
+        cancelled.aborted = true
+        throw cancelled
+      }
+      throw new Error('Máy chủ chưa phản hồi kịp. Hãy kiểm tra trạng thái trước khi gửi lại thao tác.')
+    }
     if (error instanceof TypeError) throw new Error('Không thể kết nối máy chủ. Câu hỏi của bạn vẫn được giữ lại.')
     throw error
-  } finally { clearTimeout(timeout) }
+  } finally { req.cleanup() }
 }
 
 export function safeUrl(value) {
@@ -55,8 +91,122 @@ export function safeUrl(value) {
   } catch { return undefined }
 }
 
-export const sendMessage = (message, conversationId, guestHistory) => api('/chat', {
+function buildChatBody(message, conversationId, guestHistory) {
+  return {
+    message,
+    ...(conversationId ? { conversation_id: conversationId } : {}),
+    ...(guestHistory?.length ? { history: guestHistory } : {}),
+  }
+}
+
+export const sendMessage = (message, conversationId, guestHistory, { signal } = {}) => api('/chat', {
   method: 'POST',
   credentials: guestHistory === undefined ? 'include' : 'omit',
-  body: { message, ...(conversationId ? { conversation_id: conversationId } : {}), ...(guestHistory?.length ? { history: guestHistory } : {}) },
+  signal,
+  body: buildChatBody(message, conversationId, guestHistory),
 })
+
+function parseSseFrames(buffer, onFrame) {
+  let remaining = buffer.replace(/\r\n/g, '\n')
+  let boundary = remaining.indexOf('\n\n')
+  while (boundary !== -1) {
+    const rawFrame = remaining.slice(0, boundary)
+    remaining = remaining.slice(boundary + 2)
+    let eventName = 'message'
+    const dataLines = []
+    for (const line of rawFrame.split('\n')) {
+      if (!line || line.startsWith(':')) continue
+      if (line.startsWith('event:')) eventName = line.slice(6).trim()
+      else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart())
+    }
+    if (dataLines.length > 0) onFrame(eventName, dataLines.join('\n'))
+    boundary = remaining.indexOf('\n\n')
+  }
+  return remaining
+}
+
+export async function streamChat(message, conversationId, guestHistory, { signal, onStatus, onDelta } = {}) {
+  const version = sessionVersion
+  const credentials = guestHistory === undefined ? 'include' : 'omit'
+  const bindSession = credentials !== 'omit'
+  const payload = buildChatBody(message, conversationId, guestHistory)
+  const req = createRequestSignal(signal, 90000)
+  let fallback = false
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/chat/stream`, {
+      method: 'POST',
+      credentials,
+      signal: req.signal,
+      headers: {
+        'X-Requested-With': 'LibraryAssistant',
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+        ...(bindSession && sessionMarker ? { 'X-Library-Session': sessionMarker } : {}),
+      },
+      body: JSON.stringify(payload),
+    })
+    if (response.status === 404 || response.status === 405) {
+      fallback = true
+    } else if (!response.ok) {
+      const data = await response.json().catch(error => { if (error.name === 'AbortError') throw error; return null })
+      if (response.status === 401 && version === sessionVersion && bindSession) window.dispatchEvent(new Event('library-session-expired'))
+      throw buildError(data, response.status)
+    } else {
+      const contentType = response.headers?.get?.('content-type') || ''
+      if (!contentType.includes('text/event-stream') || !response.body?.getReader) {
+        if (typeof response.json === 'function') {
+          const direct = await response.json().catch(() => null)
+          if (direct && typeof direct.answer === 'string') return direct
+        }
+        fallback = true
+      } else {
+        const reader = response.body.getReader()
+        const decoder = new TextDecoder('utf-8')
+        let buffer = ''
+        let donePayload = null
+        let streamError = null
+        const handleFrame = (eventName, rawData) => {
+          let parsed = null
+          try { parsed = JSON.parse(rawData) } catch { parsed = { text: rawData } }
+          if (eventName === 'status') onStatus?.(parsed)
+          else if (eventName === 'delta') onDelta?.(typeof parsed === 'string' ? parsed : parsed?.text || '')
+          else if (eventName === 'done') donePayload = parsed
+          else if (eventName === 'error') {
+            if (parsed?.status === 401 && version === sessionVersion && bindSession) window.dispatchEvent(new Event('library-session-expired'))
+            streamError = buildError(parsed, parsed?.status || 500)
+          }
+        }
+        try {
+          while (true) {
+            const { value, done } = await reader.read()
+            if (done) break
+            buffer += decoder.decode(value, { stream: true })
+            buffer = parseSseFrames(buffer, handleFrame)
+            if (streamError) throw streamError
+          }
+          buffer += decoder.decode()
+          if (buffer.trim()) parseSseFrames(`${buffer}\n\n`, handleFrame)
+        } finally {
+          reader.releaseLock?.()
+        }
+        if (streamError) throw streamError
+        if (donePayload) return donePayload
+        throw new Error('Máy chủ trả về dữ liệu không hợp lệ. Vui lòng thử lại.')
+      }
+    }
+  } catch (error) {
+    if (error.name === 'AbortError') {
+      if (req.isUserAbort()) {
+        const cancelled = new Error('Đã dừng yêu cầu.')
+        cancelled.aborted = true
+        throw cancelled
+      }
+      throw new Error('Máy chủ chưa phản hồi kịp. Hãy kiểm tra trạng thái trước khi gửi lại thao tác.')
+    }
+    if (error instanceof TypeError) throw new Error('Không thể kết nối máy chủ. Câu hỏi của bạn vẫn được giữ lại.')
+    if (error.status !== undefined || error.aborted) throw error
+    fallback = true
+  } finally { req.cleanup() }
+  if (fallback) return sendMessage(message, conversationId, guestHistory, { signal })
+  throw new Error('Yêu cầu chưa thực hiện được.')
+}
