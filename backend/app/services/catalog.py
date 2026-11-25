@@ -764,14 +764,17 @@ def search_books_with_status(state,query,kind='all',field='all'):
     words=catalog_tokens(query)-_SEARCH_NOISE
     languages=_programming_languages(query) if field!='author' else set()
     required={word for word in words if word=='c' or '+' in word or '#' in word}
+    phrase_matched = False
     if field=='all':
         # Fast contiguous FTS5 phrase match avoids scanning thousands of bag-of-words rows on common Vietnamese words.
         matched=_search_phrase_fast(state.db,normalized,kind,languages) if normalized and words else []
+        phrase_matched = bool(matched)
         if not matched:
             exact=search_local(state.db,query,kind,field,fuzzy=False)
             phrase=re.compile(r'(?<![\w+#])'+re.escape(normalized)+r'(?![\w+#])')
             precise=[b for b in exact if phrase.search(_normalized_metadata(' '.join(
                 (b['title'],b['subjects'],b.get('marc',{}).get('subjects',''),b.get('marc',{}).get('summary','')))))]
+            phrase_matched = bool(precise)
             matched=precise or exact or search_local(state.db,query,kind,field)
     else:
         return search_local(state.db,query,kind,field,fuzzy=False),None
@@ -788,12 +791,17 @@ def search_books_with_status(state,query,kind='all',field='all'):
                     seen_syn.add(book['id'])
                     synonym_matched.append(book)
 
+    exact_title_hit = any(_normalized_metadata(book['title']) == normalized for book in matched)
+    exact_unique_phrase_hit = phrase_matched and len(matched) == 1 and not synonym_matched
     vectors = getattr(state, 'vectors', None)
+    prepare_books = getattr(vectors, 'prepare_books', None) if vectors is not None else None
     vectors_enabled = (
-        vectors is not None
+        callable(prepare_books)
         and len(words) >= 2
         and not state.settings.testing
         and os.getenv('ENABLE_VECTORS', 'true').lower() == 'true'
+        and not exact_title_hit
+        and not exact_unique_phrase_hit
     )
     if not vectors_enabled:
         return _fuse_hybrid_results(normalized, matched, synonym_matched, []), None
@@ -805,7 +813,7 @@ def search_books_with_status(state,query,kind='all',field='all'):
 
     def load_documents():
         return semantic_catalog(state.db)[1]
-    status=vectors.prepare_books(load_documents)
+    status=prepare_books(load_documents)
     if status!='ready':
         if matched or synonym_matched:
             return _fuse_hybrid_results(normalized, matched, synonym_matched, []), None
@@ -818,7 +826,7 @@ def search_books_with_status(state,query,kind='all',field='all'):
         source_ids=None if kind=='all' else {row['id'] for row in rows if row['kind']==kind}
         hits=vectors.search(query,documents,namespace='books',source_ids=source_ids,ready_only=True)
     except IndexBusy:
-        status=vectors.prepare_books(load_documents)
+        status=prepare_books(load_documents)
         if matched or synonym_matched:
             return _fuse_hybrid_results(normalized, matched, synonym_matched, []), None
         return [],'busy' if status=='ready' else status

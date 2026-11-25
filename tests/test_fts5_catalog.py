@@ -198,6 +198,32 @@ def test_true_hybrid_rrf_boosts_joint_lexical_and_semantic_match_without_breakin
     assert catalog.search_books(state, 'quuxzzvector zzzyyintegration') == []
 
 
+def test_exact_title_hit_and_stub_without_prepare_books_skip_unnecessary_vectors(tmp_path, monkeypatch):
+    store = Store(tmp_path / 'exact-skip.sqlite3')
+    exact = _add_book(store.connect, 'Hướng dẫn lập trình Python')
+    monkeypatch.setenv('ENABLE_VECTORS', 'true')
+
+    def unexpected(*args, **kwargs):
+        pytest.fail('Exact title lookup or incomplete vector stub should not invoke dense vector search')
+
+    # Case 1: full vector object with prepare_books — exact title skips vector search.
+    state_full = SimpleNamespace(
+        db=store.connect,
+        settings=SimpleNamespace(testing=False),
+        vectors=SimpleNamespace(prepare_books=unexpected, search=unexpected),
+    )
+    assert [r['id'] for r in catalog.search_books(state_full, 'Hướng dẫn lập trình Python')] == [exact['id']]
+
+    # Case 2: test stub defining only search/search_chunks (no prepare_books) does not raise AttributeError.
+    state_stub = SimpleNamespace(
+        db=store.connect,
+        settings=SimpleNamespace(testing=False),
+        vectors=SimpleNamespace(search=unexpected, search_chunks=unexpected),
+    )
+    assert [r['id'] for r in catalog.search_books(state_stub, 'Hướng dẫn lập trình Python')] == [exact['id']]
+    assert catalog.search_books(state_stub, 'quuxzzvector zzzyyintegration') == []
+
+
 def test_filter_and_sort_books_supports_year_bounds_and_all_sort_modes():
     rows = [
         {'id': 1, 'title': 'Zebra Python', 'year': '2018'},
