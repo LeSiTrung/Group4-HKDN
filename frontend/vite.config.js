@@ -1,7 +1,29 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
-export default defineConfig({
+const viewsPath = mode => fileURLToPath(new URL(
+  mode === 'test' ? './src/components/eagerViews.js' : './src/components/lazyViews.js',
+  import.meta.url,
+))
+
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
+  resolve: {
+    alias: {
+      '@views': viewsPath(mode),
+    },
+  },
   server: { proxy: { '/api': 'http://127.0.0.1:8000', '/health': 'http://127.0.0.1:8000' } },
-})
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/react') || id.includes('node_modules/scheduler')) {
+            return 'react-vendor'
+          }
+        },
+      },
+    },
+  },
+}))

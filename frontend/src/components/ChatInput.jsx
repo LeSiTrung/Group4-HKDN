@@ -1,9 +1,100 @@
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { Icon } from './UI.jsx'
 
-export default function ChatInput({ value, onChange, onSend, busy, onVoice, listening }) {
-  return <form className="composer" aria-label="Gửi câu hỏi" onSubmit={event => { event.preventDefault(); onSend(value) }}>
-    <label className="sr-only" htmlFor="chat-question">Câu hỏi của bạn</label>
-    <textarea id="chat-question" rows={2} value={value} onChange={event => onChange(event.target.value)} placeholder="Hỏi trợ lý về tài liệu, dịch vụ thư viện…" onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (!busy) onSend(value) } }} />
-    <div className="composer-bottom"><span className="composer-hint">Enter để gửi · Shift + Enter để xuống dòng</span><div className="inline-actions"><button type="button" className={`icon-button ${listening ? 'listening' : ''}`} onClick={onVoice} aria-label={listening ? 'Dừng ghi âm' : 'Nhập bằng giọng nói'} aria-pressed={listening} disabled={busy}><Icon name={listening ? 'stop' : 'mic'} /></button><button type="submit" className="primary send-button" disabled={busy || !value.trim()} aria-label="Gửi câu hỏi"><Icon name="send" size={18} /><span>{busy ? 'Đang gửi' : 'Gửi'}</span></button></div></div>
-  </form>
-}
+const ChatInput = forwardRef(function ChatInput({ onSend, onStop, busy, canStop = false, onVoice, listening }, ref) {
+  const [value, setValue] = useState('')
+  const textareaRef = useRef(null)
+
+  useImperativeHandle(ref, () => ({
+    setText(next) {
+      setValue(String(next ?? ''))
+    },
+    clear() {
+      setValue('')
+    },
+    restoreIfEmpty(fallbackText) {
+      setValue(current => current || fallbackText)
+    },
+    appendText(transcript) {
+      setValue(current => `${current}${current ? ' ' : ''}${transcript}`)
+    },
+    focus() {
+      textareaRef.current?.focus()
+    },
+  }), [])
+
+  useEffect(() => {
+    const node = textareaRef.current
+    if (!node) return
+    node.style.height = 'auto'
+    node.style.height = `${Math.min(node.scrollHeight || 0, 180)}px`
+  }, [value])
+
+  useEffect(() => {
+    const onShortcut = event => {
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return
+      const tag = document.activeElement?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable) return
+      if (document.querySelector('dialog[open]')) return
+      const node = textareaRef.current
+      if (!node || !node.offsetParent) return
+      event.preventDefault()
+      node.focus()
+    }
+    window.addEventListener('keydown', onShortcut)
+    return () => window.removeEventListener('keydown', onShortcut)
+  }, [])
+
+  function submitText() {
+    if (busy || !value.trim()) return
+    const text = value
+    onSend(text)
+  }
+
+  return (
+    <form className="composer" aria-label="Gửi câu hỏi" onSubmit={event => { event.preventDefault(); submitText() }}>
+      <label className="sr-only" htmlFor="chat-question">Câu hỏi của bạn</label>
+      <textarea
+        ref={textareaRef}
+        id="chat-question"
+        rows={2}
+        value={value}
+        onChange={event => setValue(event.target.value)}
+        placeholder="Hỏi trợ lý về tài liệu, dịch vụ thư viện… (nhấn / để nhập nhanh)"
+        onKeyDown={event => {
+          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault()
+            submitText()
+          }
+        }}
+      />
+      <div className="composer-bottom">
+        <span className="composer-hint">Enter để gửi · Shift + Enter để xuống dòng</span>
+        <div className="inline-actions">
+          {busy && canStop && onStop && (
+            <button type="button" className="secondary stop-button" onClick={onStop}>
+              <Icon name="stop" size={15} />
+              <span>Dừng trả lời</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className={`icon-button ${listening ? 'listening' : ''}`}
+            onClick={onVoice}
+            aria-label={listening ? 'Dừng ghi âm' : 'Nhập bằng giọng nói'}
+            aria-pressed={listening}
+            disabled={busy}
+          >
+            <Icon name={listening ? 'stop' : 'mic'} />
+          </button>
+          <button type="submit" className="primary send-button" disabled={busy || !value.trim()} aria-label="Gửi câu hỏi">
+            <Icon name="send" size={18} />
+            <span>{busy ? 'Đang gửi' : 'Gửi'}</span>
+          </button>
+        </div>
+      </div>
+    </form>
+  )
+})
+
+export default ChatInput

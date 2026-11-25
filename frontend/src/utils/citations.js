@@ -1,0 +1,80 @@
+import { safeUrl } from '../services/chatApi.js'
+
+export const CITATION_STYLES = [
+  { id: 'apa', label: 'APA 7' },
+  { id: 'ieee', label: 'IEEE' },
+  { id: 'bibtex', label: 'BibTeX' },
+]
+
+function parseAuthors(raw) {
+  if (!raw || typeof raw !== 'string') return []
+  return raw
+    .split(/[;|]/)
+    .map(part => part.trim())
+    .filter(Boolean)
+}
+
+function cleanYear(raw) {
+  const match = String(raw || '').match(/\b(1[89]\d{2}|20\d{2})\b/)
+  return match ? match[1] : ''
+}
+
+function asciiSlug(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '')
+    .slice(0, 18) || 'uthdoc'
+}
+
+function escapeBibtex(value) {
+  return String(value || '').replace(/[{}]/g, '').trim()
+}
+
+export function formatCitation(book, style = 'apa') {
+  const title = (book?.title || 'Tài liệu thư viện UTH').trim()
+  const authors = parseAuthors(book?.author)
+  const year = cleanYear(book?.year)
+  const url = safeUrl(book?.url || book?.source_url)
+  const missingFields = []
+  if (!authors.length) missingFields.push('tác giả')
+  if (!year) missingFields.push('năm xuất bản')
+
+  if (style === 'ieee') {
+    const parts = []
+    if (authors.length) parts.push(authors.join(', '))
+    parts.push(`"${title},"`)
+    parts.push('Thư viện Trường Đại học Giao thông Vận tải TP.HCM (UTH)')
+    if (year) parts.push(`${year}.`)
+    else parts[parts.length - 1] += '.'
+    if (url) parts.push(`[Trực tuyến]. Địa chỉ: ${url}`)
+    return { text: parts.join(' ').replace(/\s+,/g, ','), missingFields }
+  }
+
+  if (style === 'bibtex') {
+    const entryType = book?.kind === 'digital' ? 'misc' : 'book'
+    const keyBase = authors.length ? asciiSlug(authors[0].split(/\s+/).at(-1)) : asciiSlug(title)
+    const citeKey = `${keyBase}${year || 'nd'}${book?.id ? `_${book.id}` : ''}`
+    const fields = []
+    if (authors.length) fields.push(`  author = {${escapeBibtex(authors.join(' and '))}}`)
+    fields.push(`  title = {${escapeBibtex(title)}}`)
+    if (year) fields.push(`  year = {${year}}`)
+    fields.push(`  howpublished = {Thư viện Trường Đại học Giao thông Vận tải TP.HCM (UTH)}`)
+    if (url) fields.push(`  url = {${url}}`)
+    return { text: `@${entryType}{${citeKey},\n${fields.join(',\n')}\n}`, missingFields }
+  }
+
+  // Default: APA 7th edition
+  const yearPart = year ? `(${year})` : '(n.d.)'
+  const authorText = authors.length
+    ? authors.length === 1 ? authors[0] : `${authors.slice(0, -1).join(', ')} & ${authors.at(-1)}`
+    : ''
+  const base = authorText
+    ? `${authorText}. ${yearPart}. ${title}. Thư viện Trường Đại học Giao thông Vận tải TP.HCM (UTH).`
+    : `${title}. ${yearPart}. Thư viện Trường Đại học Giao thông Vận tải TP.HCM (UTH).`
+  const text = url ? `${base} ${url}` : base
+  return { text, missingFields }
+}

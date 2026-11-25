@@ -25,10 +25,37 @@ const paths = {
   refresh: 'M20 7v5h-5 M4 17v-5h5 M5 8a8 8 0 0 1 13-3l2 3 M19 16a8 8 0 0 1-13 3l-2-3',
   info: 'M12 11v6 M12 7h.01 M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0z',
   thumb: 'M7 10v11H3V10z M7 10l5-8a3 3 0 0 1 2 4l-1 4h6a2 2 0 0 1 2 2l-2 8H7',
+  copy: 'M9 9h10v12H9z M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1',
+  bookmark: 'M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z',
+  sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M12 2v2 M12 20v2 M4.93 4.93l1.41 1.41 M17.66 17.66l1.41 1.41 M2 12h2 M20 12h2 M6.34 17.66l-1.41 1.41 M19.07 4.93l-1.41 1.41',
+  moon: 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z',
+  monitor: 'M3 4h18v12H3z M8 20h8 M12 16v4',
+  eye: 'M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+  eyeOff: 'M3 3l18 18 M10.6 10.6a3 3 0 0 0 4.2 4.2 M9.9 5.2A10.6 10.6 0 0 1 12 5c6.5 0 10 7 10 7a18 18 0 0 1-3.4 4.3 M6.6 6.6C3.9 8.4 2 12 2 12s3.5 7 10 7c1.6 0 3.1-.4 4.4-1',
+  chevronDown: 'M6 9l6 6 6-6',
+  sparkle: 'M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z',
+  quote: 'M10 11H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v6c0 2.5-1.5 4.2-4 5 M20 11h-4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v6c0 2.5-1.5 4.2-4 5',
 }
-export function Icon({ name, size = 20, ...props }) {
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}><path d={paths[name] || paths.book} /></svg>
+
+export function Icon({ name, size = 20, filled = false, ...props }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill={filled ? 'currentColor' : 'none'}
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      {...props}
+    >
+      <path d={paths[name] || paths.book} />
+    </svg>
+  )
 }
+
 export const ErrorNotice = ({ children }) => children ? <div className="notice error" role="alert"><Icon name="info" /><span>{children}</span></div> : null
 export const Notice = ({ children }) => <div className="notice"><Icon name="info" /><span>{children}</span></div>
 export function Empty({ icon = 'book', title, children }) {
@@ -46,10 +73,21 @@ export function Modal({ title, onClose, children }) {
     node.showModal()
     return () => { if (node.open) node.close(); trigger?.focus() }
   }, [])
-  return <dialog ref={ref} className="modal" aria-label={title} onCancel={event => { event.preventDefault(); onClose() }} onClick={event => { if (event.target === ref.current) onClose() }}>
-    <div className="modal-head"><h2>{title}</h2><button type="button" className="icon-button" aria-label="Đóng hộp thoại" onClick={onClose}><Icon name="close" /></button></div>
-    {children}
-  </dialog>
+  return (
+    <dialog
+      ref={ref}
+      className="modal"
+      aria-label={title}
+      onCancel={event => { event.preventDefault(); onClose() }}
+      onClick={event => { if (event.target === ref.current) onClose() }}
+    >
+      <div className="modal-head">
+        <h2>{title}</h2>
+        <button type="button" className="icon-button" aria-label="Đóng hộp thoại" onClick={onClose}><Icon name="close" /></button>
+      </div>
+      <div className="modal-body">{children}</div>
+    </dialog>
+  )
 }
 export function Field({ label, children, hint }) {
   const hintId = useId()
@@ -63,6 +101,14 @@ export function Status({ value }) {
 }
 export function displayDate(value) {
   if (!value) return 'Chưa cập nhật'
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return 'Chưa cập nhật'
   const options = /^\d{4}-\d{2}-\d{2}$/.test(value) ? { timeZone: 'UTC' } : undefined
-  return new Date(value).toLocaleDateString('vi-VN', options)
+  return parsed.toLocaleDateString('vi-VN', options)
+}
+export function displayTime(value) {
+  if (!value || /^\d{4}-\d{2}-\d{2}$/.test(value)) return ''
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return ''
+  return parsed.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
 }

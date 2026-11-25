@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
-import { displayDate, ErrorNotice, Modal, Notice } from './UI.jsx'
+import { displayDate, Empty, ErrorNotice, Icon, Modal, Notice } from './UI.jsx'
 
 const path = '/demo/reservations'
 const actions = {
@@ -23,7 +23,8 @@ export default function DemoLibrary({ enabled, user, sessionLoading, onLogin }) 
   useEffect(() => {
     if (!enabled || !user) return
     let ignore = false
-    api(path).then(data => { if (!ignore) setBooks(data.books) })
+    api(path)
+      .then(data => { if (!ignore) setBooks(data.books) })
       .catch(err => { if (!ignore) setError(err.message) })
     return () => { ignore = true }
   }, [enabled, user, refresh])
@@ -53,37 +54,85 @@ export default function DemoLibrary({ enabled, user, sessionLoading, onLogin }) 
 
   function actionButton(book, action, disabled = false) {
     const label = actions[action].label
-    return <button className={action === 'cancel' ? 'secondary' : 'primary'} disabled={busy || disabled}
-      aria-label={`${label} ${book.title}`} onClick={() => setSelected({ book, action })}>{label}</button>
+    return (
+      <button
+        className={action === 'cancel' ? 'secondary' : 'primary'}
+        disabled={busy || disabled}
+        aria-label={`${label} ${book.title}`}
+        onClick={() => setSelected({ book, action })}
+      >
+        {label}
+      </button>
+    )
   }
 
-  return <section className="content-page">
-    <h1>Thư viện mẫu</h1>
-    <Notice>Thử đăng ký, nhận, gia hạn và trả sách trong kho giả lập. Hạn mượn mẫu là 7 ngày và có thể gia hạn một lần thêm 7 ngày trước khi quá hạn.</Notice>
-    {enabled === undefined ? <p>Đang kiểm tra tính năng…</p> : !enabled ? <p>Thư viện mẫu hiện chưa được bật.</p>
-      : sessionLoading ? <p>Đang kiểm tra phiên…</p> : !user ? <button className="primary" onClick={onLogin}>Đăng nhập để đăng ký mượn</button> : <>
-        <ErrorNotice>{error}</ErrorNotice>
-        {error && <button className="secondary" onClick={() => { setError(''); setRefresh(value => value + 1) }}>Tải lại danh mục mẫu</button>}
-        {notice && <p role="status">{notice}</p>}
-        {!books && !error && <p>Đang tải danh mục mẫu…</p>}
-        <div className="chat-books">{books?.map(book => <article className="chat-book-card" key={book.id}>
-          <h3>{book.title}</h3>
-          <p>{book.available > 0 ? `Còn ${book.available} bản mẫu` : 'Hết bản mẫu'}</p>
-          {book.due_date ? <>
-            <p><strong>Đang mượn mẫu</strong> · Hạn trả {displayDate(book.due_date)}</p>
-            {book.renewed && <p>Đã dùng lượt gia hạn mẫu.</p>}
-            <div className="form-actions">{actionButton(book, 'renew', book.renewed)}{actionButton(book, 'return')}</div>
-          </> : book.reserved ? <>
-            <p><strong>Bạn đã đăng ký</strong></p>
-            <div className="form-actions">{actionButton(book, 'checkout')}{actionButton(book, 'cancel')}</div>
-          </> : actionButton(book, 'reserve', book.available === 0)}
-        </article>)}</div>
-      </>}
-    {selected && <Modal title={actions[selected.action].title} onClose={() => { if (!busy) setSelected(null) }}>
-      <p><strong>{selected.book.title}</strong></p>
-      <p>Thao tác áp dụng cho tài khoản của bạn trong Thư viện mẫu.</p>
-      <div className="form-actions"><button className="secondary" disabled={busy} onClick={() => setSelected(null)}>Quay lại</button>
-        <button className="primary" disabled={busy} onClick={confirm}>{busy ? 'Đang xử lý…' : actions[selected.action].confirm}</button></div>
-    </Modal>}
-  </section>
+  return (
+    <section className="content-page">
+      <div className="page-heading">
+        <span className="eyebrow">MÔ PHỎNG LƯU THÔNG</span>
+        <h1>Thư viện mẫu</h1>
+        <p>Trải nghiệm quy trình đăng ký, nhận, gia hạn và trả tài liệu trên dữ liệu mẫu độc lập với OPAC thực tế.</p>
+      </div>
+      <Notice>Thử đăng ký, nhận, gia hạn và trả sách trong kho giả lập. Hạn mượn mẫu là 7 ngày và có thể gia hạn một lần thêm 7 ngày trước khi quá hạn.</Notice>
+      {enabled === undefined ? (
+        <div className="loading-state" role="status">Đang kiểm tra tính năng…</div>
+      ) : !enabled ? (
+        <div className="panel"><Empty icon="book" title="Thư viện mẫu hiện chưa được bật">Tính năng mô phỏng mượn sách đang tắt trên máy chủ này.</Empty></div>
+      ) : sessionLoading ? (
+        <div className="loading-state" role="status">Đang kiểm tra phiên…</div>
+      ) : !user ? (
+        <div className="panel">
+          <Empty icon="user" title="Đăng nhập để trải nghiệm">Đăng nhập tài khoản bạn đọc để lưu trạng thái đăng ký mượn mẫu của bạn.</Empty>
+          <button className="primary center-button" onClick={onLogin}>Đăng nhập để đăng ký mượn</button>
+        </div>
+      ) : (
+        <>
+          <ErrorNotice>{error}</ErrorNotice>
+          {error && <button className="secondary" onClick={() => { setError(''); setRefresh(value => value + 1) }}>Tải lại danh mục mẫu</button>}
+          {notice && <div className="notice success-notice" role="status"><Icon name="check" /><span>{notice}</span></div>}
+          {!books && !error && <div className="loading-state" role="status">Đang tải danh mục mẫu…</div>}
+          <div className="demo-grid">
+            {books?.map(book => {
+              const statusTone = book.due_date ? 'success' : book.reserved ? 'warning' : book.available > 0 ? 'success' : 'warning'
+              const statusLabel = book.due_date ? 'Đang mượn mẫu' : book.reserved ? 'Đã đăng ký' : book.available > 0 ? `Còn ${book.available} bản mẫu` : 'Hết bản mẫu'
+              return (
+                <article className="panel demo-book-card" key={book.id}>
+                  <div className="demo-card-head">
+                    <span className={`badge ${statusTone}`}>{statusLabel}</span>
+                    {book.renewed && <span className="badge">Đã gia hạn</span>}
+                  </div>
+                  <h3>{book.title}</h3>
+                  <p className="subtle">{book.available > 0 ? `Còn ${book.available} bản mẫu` : 'Hết bản mẫu'}</p>
+                  {book.due_date ? (
+                    <>
+                      <p><strong>Đang mượn mẫu</strong> · Hạn trả {displayDate(book.due_date)}</p>
+                      {book.renewed && <p className="subtle">Đã dùng lượt gia hạn mẫu.</p>}
+                      <div className="form-actions">{actionButton(book, 'renew', book.renewed)}{actionButton(book, 'return')}</div>
+                    </>
+                  ) : book.reserved ? (
+                    <>
+                      <p><strong>Bạn đã đăng ký</strong></p>
+                      <div className="form-actions">{actionButton(book, 'checkout')}{actionButton(book, 'cancel')}</div>
+                    </>
+                  ) : (
+                    <div className="form-actions">{actionButton(book, 'reserve', book.available === 0)}</div>
+                  )}
+                </article>
+              )
+            })}
+          </div>
+        </>
+      )}
+      {selected && (
+        <Modal title={actions[selected.action].title} onClose={() => { if (!busy) setSelected(null) }}>
+          <p><strong>{selected.book.title}</strong></p>
+          <p>Thao tác áp dụng cho tài khoản của bạn trong Thư viện mẫu.</p>
+          <div className="form-actions">
+            <button className="secondary" disabled={busy} onClick={() => setSelected(null)}>Quay lại</button>
+            <button className="primary" disabled={busy} onClick={confirm}>{busy ? 'Đang xử lý…' : actions[selected.action].confirm}</button>
+          </div>
+        </Modal>
+      )}
+    </section>
+  )
 }
