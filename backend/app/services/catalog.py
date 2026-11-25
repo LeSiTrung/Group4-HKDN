@@ -1,11 +1,15 @@
 """Curated metadata snapshots, distinct from live library circulation state."""
 import json
-import re
+import math
 import os
+import re
+import sqlite3
 import unicodedata
+from collections import Counter
 from datetime import date
 from difflib import SequenceMatcher
 from functools import lru_cache, partial
+from itertools import combinations
 from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 from .knowledge import KnowledgeInput, today
@@ -24,6 +28,50 @@ _SEARCH_NOISE={'tim','sach','tai','lieu','theo','quyen','cuon','tac','gia','chu'
 _RESOURCE_NAMES=r'proquest|stinet|doab|doaj|co so du lieu'
 # Accent folding merges "phạt" with "phát"; these library phrases are not penalties.
 PENALTY_WORD = r'phat(?! (?:hanh(?! (?:vi|chinh|khach)\b)|trien)\b)'
+
+# Curated bilingual UTH academic synonym/acronym expansions for topical searches only.
+_BILINGUAL_SYNONYMS = (
+    ('tri tue nhan tao', ('artificial intelligence',)),
+    ('artificial intelligence', ('tri tue nhan tao',)),
+    ('hoc may', ('machine learning',)),
+    ('machine learning', ('hoc may',)),
+    ('hoc sau', ('deep learning',)),
+    ('deep learning', ('hoc sau',)),
+    ('co so du lieu', ('database', 'databases')),
+    ('database', ('co so du lieu',)),
+    ('databases', ('co so du lieu',)),
+    ('chuoi cung ung', ('supply chain', 'logistics')),
+    ('supply chain', ('chuoi cung ung', 'logistics')),
+    ('logistics', ('chuoi cung ung',)),
+    ('cong nghe thong tin', ('cntt', 'information technology')),
+    ('cntt', ('cong nghe thong tin', 'information technology')),
+    ('information technology', ('cong nghe thong tin', 'cntt')),
+    ('ky thuat phan mem', ('software engineering',)),
+    ('software engineering', ('ky thuat phan mem',)),
+    ('hang hai', ('maritime',)),
+    ('maritime', ('hang hai',)),
+    ('cau duong', ('bridge', 'highway')),
+    ('highway', ('cau duong',)),
+    ('o to', ('automotive', 'automobile')),
+    ('automotive', ('o to',)),
+    ('cau truc du lieu', ('data structures', 'data structure')),
+    ('data structures', ('cau truc du lieu',)),
+    ('data structure', ('cau truc du lieu',)),
+    ('mang may tinh', ('computer network', 'computer networks')),
+    ('computer network', ('mang may tinh',)),
+    ('computer networks', ('mang may tinh',)),
+    ('an toan thong tin', ('cybersecurity', 'information security', 'network security')),
+    ('cybersecurity', ('an toan thong tin', 'an ninh mang')),
+    ('information security', ('an toan thong tin',)),
+)
+
+_FTS_BM25_WEIGHTS = '5.0, 3.0, 2.5, 1.0, 2.5, 1.5, 1.0, 1.0'
+_GENERIC_SUBJECT_TAGS = {
+    'tieng viet', 'tieng anh', 'khoa luan', 'khoa luan tot nghiep', 'luan van',
+    'luan van thac sy', 'luan van thac si', 'luan van tot nghiep', 'luan an',
+    'do an', 'do an tot nghiep', 'giao trinh', 'bai giang', 'sach truyen thong',
+    'tai lieu so', 'ebook',
+}
 
 
 class BookInput(BaseModel):
@@ -65,6 +113,13 @@ def item(row):
     row['url']=row['source_url']
     row['published']=bool(row['published'])
     return row
+
+
+def _copy_book(row):
+    copied = dict(row)
+    if 'marc' in copied and isinstance(copied['marc'], dict):
+        copied['marc'] = dict(copied['marc'])
+    return copied
 
 
 def save_book(db,body,row_id=None):
@@ -150,6 +205,42 @@ def _matches_programming_topic(row,languages):
     return bool(programming or re.search(r'\b(cong nghe thong tin|tin hoc|computer science|information technology|software|phan mem|windows forms?|asp net|visual studio)\b',text))
 
 
+def _fts_quote(token):
+    cleaned = token.replace('"', '').strip()
+    return f'"{cleaned}"' if cleaned else ''
+
+
+def _fts_group(terms):
+    quoted = [_fts_quote(term) for term in sorted(terms) if term]
+    quoted = [q for q in quoted if q]
+    if not quoted:
+        return ''
+    return quoted[0] if len(quoted) == 1 else '(' + ' OR '.join(quoted) + ')'
+
+
+def _fts_fetch(db_factory, match_expr, kind='all', *, limit=None, order_bm25=False):
+    if not match_expr:
+        return []
+    sub = 'SELECT rowid FROM books_fts WHERE books_fts MATCH ?'
+    params = []
+    sql = 'SELECT * FROM books_discovery WHERE published=1'
+    if kind != 'all':
+        sql += ' AND kind=?'
+        params.append(kind)
+    if limit is not None:
+        if order_bm25:
+            sub += f' ORDER BY bm25(books_fts, {_FTS_BM25_WEIGHTS}) LIMIT ?'
+        else:
+            sub += ' LIMIT ?'
+        sql += f' AND id IN ({sub})'
+        params.extend((match_expr, limit))
+    else:
+        sql += f' AND id IN ({sub})'
+        params.append(match_expr)
+    with db_factory() as db:
+        return db.execute(sql, tuple(params)).fetchall()
+
+
 @lru_cache(maxsize=4)
 def _discovery_rows(db_factory,kind,revision):
     # Revision keys invalidate this public-only projection after committed edits.
@@ -157,61 +248,177 @@ def _discovery_rows(db_factory,kind,revision):
         return db.execute('SELECT * FROM books_discovery WHERE published=1'+(' AND kind=?' if kind!='all' else ''),(() if kind=='all' else (kind,))).fetchall()
 
 
+@lru_cache(maxsize=2)
+def _fts_vocab_by_length(db_factory, revision):
+    """Compact revision-keyed unique vocabulary index from SQLite fts5vocab."""
+    by_len = {}
+    try:
+        with db_factory() as db:
+            rows = db.execute('SELECT term FROM books_fts_vocab').fetchall()
+        for row in rows:
+            term = row[0]
+            if len(term) >= 4:
+                by_len.setdefault(len(term), []).append((term, Counter(term)))
+    except sqlite3.OperationalError:
+        return None
+    return {length: tuple(items) for length, items in by_len.items()}
+
+
+def _expand_fuzzy_word(word, vocab_by_len):
+    if len(word) < 4 or not vocab_by_len:
+        return ()
+    w_len = len(word)
+    w_counts = Counter(word)
+    min_len = max(4, math.ceil(0.83 * w_len / (2.0 - 0.83)) - 1)
+    max_len = math.floor((2.0 - 0.83) * w_len / 0.83) + 1
+    found = []
+    for length in range(min_len, max_len + 1):
+        candidates = vocab_by_len.get(length)
+        if not candidates:
+            continue
+        if 2 * min(w_len, length) / (w_len + length) < 0.83:
+            continue
+        min_common = math.ceil(0.83 * (w_len + length) / 2.0) - (1 if w_len == length else 0)
+        for term, t_counts in candidates:
+            if term == word:
+                continue
+            if sum((w_counts & t_counts).values()) < min_common:
+                continue
+            if _similar_words(word, term):
+                found.append(term)
+    return tuple(found)
+
+
+def _fts_search_rows(db_factory, revision, normalized, words, languages, kind, field, fuzzy):
+    if field != 'all':
+        col = 'title' if field == 'title' else 'author'
+        tokens = normalized.split()
+        match_expr = f'{col} : (' + ' AND '.join(_fts_quote(t) for t in tokens) + ')'
+        rows = _fts_fetch(db_factory, match_expr, kind)
+        pattern = re.compile(r'(?<![\w+#])' + re.escape(normalized) + r'(?![\w+#])')
+        matched = []
+        for row in rows:
+            values = row[field].split(';') if field == 'author' else [row[field]]
+            values = [_normalized_metadata(value) for value in values]
+            if any(pattern.search(value) for value in values) and _matches_programming_topic(row, languages):
+                matched.append((item(row), normalized in values))
+        matched.sort(key=lambda pair: (not pair[1], pair[0]['id']))
+        return tuple(row for row, _ in matched)
+
+    if not words:
+        tokens = normalized.split()
+        match_expr = 'title : (' + ' AND '.join(_fts_quote(t) for t in tokens) + ')'
+        rows = _fts_fetch(db_factory, match_expr, kind)
+        return tuple(item(row) for row in rows if _normalized_metadata(row['title']) == normalized)
+
+    leading_words = normalized.split(maxsplit=2)[:2]
+    if fuzzy and len(words) >= 6 and set(leading_words) <= words:
+        # Resolve a strong topic in title/subjects before comparing typos in full descriptions.
+        phrase_expr = '{title subjects marc_subjects} : "' + ' '.join(leading_words) + '"'
+        by_phrase = _fts_fetch(db_factory, phrase_expr, kind)
+        prefix = ' ' + ' '.join(leading_words) + ' '
+        by_phrase = [
+            row for row in by_phrase
+            if any(prefix in ' ' + _normalized_metadata(row[key] or '') + ' '
+                   for key in ('title', 'subjects', 'marc_subjects'))
+        ]
+        if by_phrase:
+            focused = _rank_keyword_rows(by_phrase, normalized, words, languages, fuzzy=True)
+            if focused:
+                return tuple(focused)
+        first = leading_words[0]
+        if len(first) >= 5:
+            term = f' {first} '
+            raw_by_word = _fts_fetch(db_factory, '{title subjects marc_subjects} : ' + _fts_quote(first), kind)
+            by_word = []
+            for row in raw_by_word:
+                fields = [' ' + _normalized_metadata(row[key] or '') + ' ' for key in ('title', 'subjects', 'marc_subjects')]
+                if term in fields[0]:
+                    by_word.append(row)
+                    continue
+                topics = [_normalized_metadata(value).strip() for key in ('subjects', 'marc_subjects')
+                          for value in (row[key] or '').split(';')]
+                if (any(term in ' ' + value + ' ' and not value.startswith(('tv ', 'ta ', 'ebook ', 'kl ', 'lv '))
+                        for value in topics)
+                        or any(term in ' ' + _normalized_metadata(row[key] or '') + ' '
+                               for key in ('marc_summary', 'description'))):
+                    by_word.append(row)
+            if by_word:
+                focused = _rank_keyword_rows(by_word, normalized, words, languages, fuzzy=True)
+                return tuple(focused)
+
+    if not fuzzy:
+        match_expr = ' AND '.join(_fts_quote(w) for w in sorted(words))
+        rows = _fts_fetch(db_factory, match_expr, kind)
+        return tuple(_rank_keyword_rows(rows, normalized, words, languages, fuzzy=False))
+
+    # Fuzzy mode: expand query terms using compact SQLite fts5vocab, then fetch minimal candidates.
+    required = {word for word in words if word == 'c' or '+' in word or '#' in word}
+    vocab_by_len = _fts_vocab_by_length(db_factory, revision)
+    if vocab_by_len is None:
+        return tuple(_rank_keyword_rows(_discovery_rows(db_factory, kind, revision), normalized, words, languages, fuzzy=True))
+
+    term_groups = {}
+    for word in sorted(words):
+        group = {word}
+        if len(word) >= 4 and word not in required:
+            group.update(_expand_fuzzy_word(word, vocab_by_len))
+        term_groups[word] = group
+
+    group_exprs = [_fts_group(term_groups[w]) for w in sorted(words)]
+    min_hits = max(1, math.ceil(len(words) * 0.6 - 1e-9))
+    req_prefix = ' AND '.join(_fts_quote(w) for w in sorted(required))
+
+    if len(words) == 1:
+        match_expr = group_exprs[0]
+        rows = _fts_fetch(db_factory, match_expr, kind)
+    elif min_hits == len(words):
+        match_expr = ' AND '.join(group_exprs)
+        rows = _fts_fetch(db_factory, match_expr, kind)
+    elif len(words) <= 4:
+        combos = ['(' + ' AND '.join(combo) + ')' for combo in combinations(group_exprs, min_hits)]
+        match_expr = ' OR '.join(combos)
+        if req_prefix:
+            match_expr = f'{req_prefix} AND ({match_expr})'
+        rows = _fts_fetch(db_factory, match_expr, kind, limit=1500, order_bm25=True)
+    else:
+        exact_expr = ' AND '.join(_fts_quote(w) for w in sorted(words))
+        exact_rows = _fts_fetch(db_factory, exact_expr, kind)
+        or_expr = ' OR '.join(group_exprs)
+        if req_prefix:
+            or_expr = f'{req_prefix} AND ({or_expr})'
+        broad_rows = _fts_fetch(db_factory, or_expr, kind, limit=800, order_bm25=True)
+        seen_ids = set()
+        rows = []
+        for row in (*exact_rows, *broad_rows):
+            if row['id'] not in seen_ids:
+                seen_ids.add(row['id'])
+                rows.append(row)
+    return tuple(_rank_keyword_rows(rows, normalized, words, languages, fuzzy=True))
+
+
+@lru_cache(maxsize=256)
+def _search_local_cached(db_factory, revision, normalized, kind, field, fuzzy, languages):
+    words = (set(normalized.split()) - STOP) - _SEARCH_NOISE
+    return _fts_search_rows(db_factory, revision, normalized, words, languages, kind, field, fuzzy)
+
+
 def search_local(db_factory,query,kind='all',field='all',*,fuzzy=True):
     if field not in ('all','title','author'):
         raise ValueError('Unsupported catalog field')
     query=repair_search_spacing(query)
-    with db_factory() as db:
-        revision=db.execute('SELECT value FROM catalog_revision WHERE id=1').fetchone()[0]
-    rows=_discovery_rows(db_factory,kind,revision)
     normalized=normalize_catalog(query)
-    languages=_programming_languages(query) if field!='author' else set()
     if not normalized:
         return []
-    if field!='all':
-        pattern=re.compile(r'(?<![\w+#])'+re.escape(normalized)+r'(?![\w+#])')
-        matched=[]
-        for row in rows:
-            values=row[field].split(';') if field=='author' else [row[field]]
-            values=[_normalized_metadata(value) for value in values]
-            if any(pattern.search(value) for value in values) and _matches_programming_topic(row,languages):
-                matched.append((item(row),normalized in values))
-        matched.sort(key=lambda pair:(not pair[1],pair[0]['id']))
-        return [row for row,_ in matched]
-    words=catalog_tokens(query)-_SEARCH_NOISE
-    if not words:
-        return [item(row) for row in rows if _normalized_metadata(row['title'])==normalized]
-    leading_words=normalized.split(maxsplit=2)[:2]
-    if fuzzy and len(words)>=6 and set(leading_words)<=words:
-        # Resolve a strong topic in title/subjects before comparing typos in full descriptions.
-        prefix=' '+' '.join(leading_words)+' '
-        first=leading_words[0]
-        term=f' {first} ' if len(first)>=5 else None
-        by_phrase,by_word=[],[]
-        for row in rows:
-            fields=[' '+_normalized_metadata(row[key] or '')+' ' for key in ('title','subjects','marc_subjects')]
-            if any(prefix in value for value in fields):
-                by_phrase.append(row)
-            elif term and any(term in value for value in fields):
-                if term in fields[0]:
-                    by_word.append(row)
-                    continue
-                # A curriculum tag alone gives weak evidence of the book's subject.
-                topics=[_normalized_metadata(value).strip() for key in ('subjects','marc_subjects')
-                        for value in (row[key] or '').split(';')]
-                if (any(term in ' '+value+' ' and not value.startswith(('tv ','ta ','ebook ','kl ','lv '))
-                        for value in topics)
-                        or any(term in ' '+_normalized_metadata(row[key] or '')+' '
-                               for key in ('marc_summary','description'))):
-                    by_word.append(row)
-        for candidates in (by_phrase,by_word):
-            if candidates:
-                focused=_rank_keyword_rows(candidates,normalized,words,languages,fuzzy=True)
-                if focused:
-                    return focused
-        if by_word:
-            return []
-    return _rank_keyword_rows(rows,normalized,words,languages,fuzzy=fuzzy)
+    languages=frozenset(_programming_languages(query)) if field!='author' else frozenset()
+    with db_factory() as db:
+        revision=db.execute('SELECT value FROM catalog_revision WHERE id=1').fetchone()[0]
+    try:
+        rows=_search_local_cached(db_factory,revision,normalized,kind,field,bool(fuzzy),languages)
+    except TypeError:
+        words=(set(normalized.split())-STOP)-_SEARCH_NOISE
+        rows=_fts_search_rows(db_factory,revision,normalized,words,languages,kind,field,bool(fuzzy))
+    return [_copy_book(row) for row in rows]
 
 
 def _rank_keyword_rows(rows,normalized,words,languages,*,fuzzy):
@@ -258,6 +465,180 @@ def public_book(db_factory,row_id):
     return item(row) if row else None
 
 
+def public_books_by_ids(db_factory, row_ids):
+    """Batch-fetch published discovery rows by IDs to avoid N+1 SQLite queries."""
+    unique_ids = list(dict.fromkeys(int(row_id) for row_id in row_ids if row_id is not None))
+    if not unique_ids:
+        return {}
+    placeholders = ','.join('?' for _ in unique_ids)
+    with db_factory() as db:
+        rows = db.execute(
+            f'SELECT * FROM books_discovery WHERE published=1 AND id IN ({placeholders})',
+            tuple(unique_ids),
+        ).fetchall()
+    return {row['id']: item(row) for row in rows}
+
+
+def _bilingual_expansions(normalized):
+    """Expand curated Vietnamese/English academic topic phrases for topical recall."""
+    padded = f' {normalized} '
+    expansions = []
+    extra_tokens = set()
+    for source, targets in _BILINGUAL_SYNONYMS:
+        needle = f' {source} '
+        if needle not in padded:
+            continue
+        for target in targets:
+            replaced = ' '.join(padded.replace(needle, f' {target} ').split())
+            if replaced and replaced != normalized and replaced not in expansions:
+                expansions.append(replaced)
+            extra_tokens.update(target.split())
+    return expansions[:4], extra_tokens - STOP - _SEARCH_NOISE
+
+
+def filter_and_sort_books(rows, sort='relevance', year_from=None, year_to=None):
+    """Apply optional publication-year filtering and sorting while preserving relevance order."""
+    filtered = list(rows)
+    if year_from is not None or year_to is not None:
+        out = []
+        for row in filtered:
+            raw_year = (row.get('year') or '').strip()
+            if not raw_year.isdigit() or len(raw_year) != 4:
+                continue
+            year_val = int(raw_year)
+            if year_from is not None and year_val < year_from:
+                continue
+            if year_to is not None and year_val > year_to:
+                continue
+            out.append(row)
+        filtered = out
+    if sort == 'relevance' or not filtered:
+        return filtered
+    indexed = list(enumerate(filtered))
+    if sort == 'year_desc':
+        def key(pair):
+            idx, row = pair
+            raw = (row.get('year') or '').strip()
+            valid = raw.isdigit() and len(raw) == 4
+            return (0 if valid else 1, -int(raw) if valid else 0, idx)
+        indexed.sort(key=key)
+    elif sort == 'year_asc':
+        def key(pair):
+            idx, row = pair
+            raw = (row.get('year') or '').strip()
+            valid = raw.isdigit() and len(raw) == 4
+            return (0 if valid else 1, int(raw) if valid else 0, idx)
+        indexed.sort(key=key)
+    elif sort == 'title_asc':
+        indexed.sort(key=lambda pair: (_normalized_metadata(pair[1].get('title', '')), pair[1].get('id', 0)))
+    return [row for _, row in indexed]
+
+
+def _extract_meaningful_subjects(row):
+    marc = row.get('marc') or {}
+    raw = ';'.join(filter(None, (row.get('subjects', ''), marc.get('subjects', ''))))
+    terms = []
+    seen = set()
+    for part in raw.split(';'):
+        cleaned = re.sub(r'^(?:TV|TA|EBOOK|KL|LV)\s+', '', part.strip(), flags=re.I)
+        norm = normalize_catalog(cleaned)
+        if not norm or norm in _GENERIC_SUBJECT_TAGS or norm in seen:
+            continue
+        if len(norm) < 2:
+            continue
+        seen.add(norm)
+        terms.append(norm)
+    return terms
+
+
+def _is_broad_faculty_tag(subject_norm):
+    return subject_norm.startswith(('nganh ', 'chuyen nganh ', 'khoa ', 'vien '))
+
+
+def find_related_books(db_factory, row, limit=3):
+    """Find related published books via shared specific subjects/MARC subjects + same-author boost."""
+    row_id = row['id']
+    subjects = _extract_meaningful_subjects(row)
+    author = next((value.strip() for value in (row.get('author') or '').split(';') if value.strip()), '')
+    author_norm = normalize_catalog(author) if author else ''
+    title_toks = {t for t in normalize_catalog(row.get('title', '')).split()
+                  if t not in STOP and t not in _SEARCH_NOISE and len(t) >= 2}
+
+    scores = {}
+    candidates = {}
+
+    # 1. Shared structured subjects / MARC subjects via FTS5 complete phrase queries.
+    if subjects:
+        specific = [s for s in subjects if not _is_broad_faculty_tag(s)]
+        broad = [s for s in subjects if _is_broad_faculty_tag(s)]
+        ordered_phrases = (specific + broad)[:6]
+        phrase_exprs = [' + '.join(_fts_quote(t) for t in p.split()) for p in ordered_phrases if p.split()]
+        fts_rows = []
+        if phrase_exprs:
+            match_expr = '{subjects marc_subjects} : (' + ' OR '.join(f'({e})' for e in phrase_exprs) + ')'
+            fts_rows = _fts_fetch(db_factory, match_expr, 'all', limit=80, order_bm25=True)
+        # Also pull direct title-keyword neighbors inside the same subject space when specific subjects exist.
+        if specific and title_toks:
+            spec_title_toks = [t for t in sorted(title_toks) if any(t in s.split() for s in specific)]
+            if spec_title_toks:
+                t_expr = '{title subjects marc_subjects} : (' + ' OR '.join(_fts_quote(t) for t in spec_title_toks[:4]) + ')'
+                seen_r = {r['id'] for r in fts_rows}
+                for r in _fts_fetch(db_factory, t_expr, 'all', limit=40, order_bm25=True):
+                    if r['id'] not in seen_r:
+                        seen_r.add(r['id'])
+                        fts_rows.append(r)
+
+        spec_set = set(specific)
+        broad_set = set(broad)
+        row_tok_set = {t for s in specific or subjects for t in s.split()} - STOP - _SEARCH_NOISE
+        for rank, raw_cand in enumerate(fts_rows):
+            if raw_cand['id'] == row_id:
+                continue
+            cand = item(raw_cand)
+            cand_subjs = set(_extract_meaningful_subjects(cand))
+            spec_shared = len(spec_set & cand_subjs)
+            broad_shared = len(broad_set & cand_subjs)
+            cand_toks = {t for s in cand_subjs for t in s.split()} - STOP - _SEARCH_NOISE
+            tok_shared = len(row_tok_set & cand_toks)
+            cand_title_toks = {t for t in normalize_catalog(cand.get('title', '')).split()
+                               if t not in STOP and t not in _SEARCH_NOISE and len(t) >= 2}
+            title_overlap = len(title_toks & cand_title_toks)
+            if spec_shared == 0 and broad_shared == 0 and tok_shared == 0:
+                continue
+            scores[cand['id']] = (
+                spec_shared * 5.0
+                + title_overlap * 2.5
+                + broad_shared * 1.0
+                + tok_shared * 0.5
+                + 1.0 / (20 + rank)
+            )
+            candidates[cand['id']] = cand
+
+    # 2. Same-author structured lookup (with boost, and primary when subjects are empty).
+    if author:
+        for rank, cand in enumerate(search_local(db_factory, author, field='author')):
+            if cand['id'] == row_id:
+                continue
+            cid = cand['id']
+            candidates[cid] = cand
+            cand_authors = {normalize_catalog(v) for v in cand['author'].split(';') if v.strip()}
+            boost = 4.0 if author_norm in cand_authors else 2.0
+            scores[cid] = scores.get(cid, 0.0) + boost + 1.0 / (20 + rank)
+
+    # 3. Title fallback ONLY when neither subjects nor author produced any related book.
+    if not candidates and title_toks:
+        match_expr = 'title : (' + ' OR '.join(_fts_quote(t) for t in sorted(title_toks)[:8]) + ')'
+        for rank, raw_cand in enumerate(_fts_fetch(db_factory, match_expr, 'all', limit=15, order_bm25=True)):
+            if raw_cand['id'] == row_id:
+                continue
+            cand = item(raw_cand)
+            candidates[cand['id']] = cand
+            scores[cand['id']] = 1.0 / (20 + rank)
+
+    ranked_ids = sorted(candidates, key=lambda cid: (-scores[cid], cid))
+    return [candidates[cid] for cid in ranked_ids[:limit]]
+
+
 def book_document(row):
     marc = row.get('marc', {})
     return {'id': row['id'], 'question': row['title'],
@@ -301,10 +682,10 @@ def _warehouse_topic_matches(db_factory,normalized,kind):
         operations.append(('warehouse layout','bo tri kho','bo tri mat bang kho'))
     if not operations or _programming_languages(normalized):
         return None
-    with db_factory() as db:
-        revision=db.execute('SELECT value FROM catalog_revision WHERE id=1').fetchone()[0]
+    fts_expr = '"logistics" OR "warehouse" OR "warehousing" OR "kho"'
+    candidate_rows = _fts_fetch(db_factory, fts_expr, kind)
     matches=[]
-    for row in _discovery_rows(db_factory,kind,revision):
+    for row in candidate_rows:
         fields=[' '+_normalized_metadata(row[key] or '')+' ' for key in ('title','marc_summary','description')]
         for key in ('subjects','marc_subjects'):
             for subject in (row[key] or '').split(';'):
@@ -319,50 +700,138 @@ def _warehouse_topic_matches(db_factory,normalized,kind):
     return matches
 
 
+def _fuse_hybrid_results(normalized, lexical, synonym, semantic):
+    """Reciprocal Rank Fusion preserving exact title hits at top."""
+    if not synonym and not semantic:
+        return lexical
+    if not lexical and not synonym:
+        return semantic
+    by_id = {}
+    scores = {}
+    for channel, weight in ((lexical, 1.0), (semantic, 0.85), (synonym, 0.75)):
+        for rank, book in enumerate(channel, 1):
+            bid = book['id']
+            by_id.setdefault(bid, book)
+            scores[bid] = scores.get(bid, 0.0) + weight / (60.0 + rank)
+    ranked_ids = sorted(
+        by_id,
+        key=lambda bid: (_normalized_metadata(by_id[bid]['title']) != normalized, -scores[bid], bid),
+    )
+    return [by_id[bid] for bid in ranked_ids]
+
+
+@lru_cache(maxsize=256)
+def _search_phrase_cached(db_factory, revision, normalized, kind, languages):
+    tokens = normalized.split()
+    words = (set(tokens) - STOP) - _SEARCH_NOISE
+    if len(tokens) < 2 or not words:
+        return ()
+    phrase_expr = '{title subjects marc_subjects marc_summary} : ' + ' + '.join(_fts_quote(t) for t in tokens)
+    rows = _fts_fetch(db_factory, phrase_expr, kind)
+    if not rows:
+        return ()
+    phrase = re.compile(r'(?<![\w+#])' + re.escape(normalized) + r'(?![\w+#])')
+    filtered = [
+        row for row in rows
+        if phrase.search(_normalized_metadata(' '.join(
+            (row['title'] or '', row['subjects'] or '', row['marc_subjects'] or '', row['marc_summary'] or '')
+        )))
+    ]
+    if not filtered:
+        return ()
+    return tuple(_rank_keyword_rows(filtered, normalized, words, languages, fuzzy=False))
+
+
+def _search_phrase_fast(db_factory, normalized, kind, languages):
+    if len(normalized.split()) < 2:
+        return []
+    with db_factory() as db:
+        revision = db.execute('SELECT value FROM catalog_revision WHERE id=1').fetchone()[0]
+    try:
+        rows = _search_phrase_cached(db_factory, revision, normalized, kind, frozenset(languages))
+    except TypeError:
+        rows = _search_phrase_cached.__wrapped__(db_factory, revision, normalized, kind, frozenset(languages))
+    return [_copy_book(row) for row in rows]
+
+
 def search_books_with_status(state,query,kind='all',field='all'):
     query=repair_search_spacing(query)
+    normalized=normalize_catalog(query)
     if field=='all':
-        normalized=normalize_catalog(query)
         warehouse_matches=_warehouse_topic_matches(state.db,normalized,kind)
         if warehouse_matches is not None:
             return warehouse_matches,None
-    matched=search_local(state.db,query,kind,field,fuzzy=False)
-    if field=='all':
-        phrase=re.compile(r'(?<![\w+#])'+re.escape(normalized)+r'(?![\w+#])')
-        precise=[b for b in matched if phrase.search(_normalized_metadata(' '.join(
-            (b['title'],b['subjects'],b.get('marc',{}).get('subjects',''),b.get('marc',{}).get('summary','')))))]
-        matched=precise or matched or search_local(state.db,query,kind,field)
-    # Single-term identifiers need a lexical match, not an unrelated vector suggestion.
     words=catalog_tokens(query)-_SEARCH_NOISE
-    languages=_programming_languages(query)
+    languages=_programming_languages(query) if field!='author' else set()
     required={word for word in words if word=='c' or '+' in word or '#' in word}
-    if field!='all' or matched or len(words)<2 or state.settings.testing or os.getenv('ENABLE_VECTORS','true').lower()!='true':
-        return matched,None
+    if field=='all':
+        # Fast contiguous FTS5 phrase match avoids scanning thousands of bag-of-words rows on common Vietnamese words.
+        matched=_search_phrase_fast(state.db,normalized,kind,languages) if normalized and words else []
+        if not matched:
+            exact=search_local(state.db,query,kind,field,fuzzy=False)
+            phrase=re.compile(r'(?<![\w+#])'+re.escape(normalized)+r'(?![\w+#])')
+            precise=[b for b in exact if phrase.search(_normalized_metadata(' '.join(
+                (b['title'],b['subjects'],b.get('marc',{}).get('subjects',''),b.get('marc',{}).get('summary','')))))]
+            matched=precise or exact or search_local(state.db,query,kind,field)
+    else:
+        return search_local(state.db,query,kind,field,fuzzy=False),None
+
+    synonym_matched = []
+    synonym_tokens = set()
+    if not languages:
+        expansions, synonym_tokens = _bilingual_expansions(normalized)
+        seen_syn = set()
+        for alt_query in expansions:
+            alt_books = _search_phrase_fast(state.db, alt_query, kind, set()) or search_local(state.db, alt_query, kind, 'all', fuzzy=False)
+            for book in alt_books:
+                if book['id'] not in seen_syn:
+                    seen_syn.add(book['id'])
+                    synonym_matched.append(book)
+
+    vectors = getattr(state, 'vectors', None)
+    vectors_enabled = (
+        vectors is not None
+        and len(words) >= 2
+        and not state.settings.testing
+        and os.getenv('ENABLE_VECTORS', 'true').lower() == 'true'
+    )
+    if not vectors_enabled:
+        return _fuse_hybrid_results(normalized, matched, synonym_matched, []), None
     try:
         if len(query.encode('utf-8'))>384:
-            return [],None
+            return _fuse_hybrid_results(normalized, matched, synonym_matched, []), None
     except UnicodeEncodeError:
-        return [],None
+        return _fuse_hybrid_results(normalized, matched, synonym_matched, []), None
+
     def load_documents():
         return semantic_catalog(state.db)[1]
-    status=state.vectors.prepare_books(load_documents)
+    status=vectors.prepare_books(load_documents)
     if status!='ready':
+        if matched or synonym_matched:
+            return _fuse_hybrid_results(normalized, matched, synonym_matched, []), None
         return [],status
     rows,documents=semantic_catalog(state.db)
     if not documents:
-        return [],None
+        return _fuse_hybrid_results(normalized, matched, synonym_matched, []), None
     try:
         # All published rows already define the index; a huge MatchAny filter is redundant.
         source_ids=None if kind=='all' else {row['id'] for row in rows if row['kind']==kind}
-        hits=state.vectors.search(query,documents,namespace='books',source_ids=source_ids,ready_only=True)
+        hits=vectors.search(query,documents,namespace='books',source_ids=source_ids,ready_only=True)
     except IndexBusy:
-        status=state.vectors.prepare_books(load_documents)
+        status=vectors.prepare_books(load_documents)
+        if matched or synonym_matched:
+            return _fuse_hybrid_results(normalized, matched, synonym_matched, []), None
         return [],'busy' if status=='ready' else status
     except Exception:
+        if matched or synonym_matched:
+            return _fuse_hybrid_results(normalized, matched, synonym_matched, []), None
         return [],'unavailable'
-    results=[]
+
+    current_by_id = public_books_by_ids(state.db, [document['id'] for document, _ in hits])
+    evidence_words = words | synonym_tokens
+    vector_results=[]
     for document,_ in hits:
-        current=public_book(state.db,document['id'])
+        current=current_by_id.get(document['id'])
         if current and (kind=='all' or current['kind']==kind) and book_document(current)==document:
             marc=current.get('marc',{})
             corpus=set(_normalized_metadata(' '.join((current['title'],current['subjects'],current['description'],
@@ -371,10 +840,10 @@ def search_books_with_status(state,query,kind='all',field='all'):
                 continue
             if not _matches_programming_topic(current,languages):
                 continue
-            # shortcut: synonyms without lexical evidence are omitted until semantic precision is validated.
-            if words&corpus or any(len(word)>=4 and any(len(token)>=4 and _similar_words(word,token) for token in corpus) for word in words):
-                results.append(current)
-    return results,None
+            # Require grounded lexical, synonym, or typo evidence to block OOV/gibberish hits.
+            if evidence_words&corpus or any(len(word)>=4 and any(len(token)>=4 and _similar_words(word,token) for token in corpus) for word in words):
+                vector_results.append(current)
+    return _fuse_hybrid_results(normalized, matched, synonym_matched, vector_results), None
 
 
 def is_borrowing_procedure(question):
