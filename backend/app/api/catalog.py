@@ -1,14 +1,16 @@
+import re
 import sqlite3
 from typing import Annotated,Literal
 from fastapi import APIRouter,Depends,HTTPException,Path,Query,Request
 from pydantic import BaseModel,Field,model_validator
 from .auth import admin_database, require_admin
 from .admin import audit
-from ..services.catalog import BookInput,item,save_book,public_book,search_local
+from ..services.catalog import BookInput,find_related_books,item,normalize_catalog,public_book,save_book
 from ..services.catalog_indexing import indexing_preview
 from ..services.rag_service import row_fingerprint
 
 router=APIRouter(tags=['curated catalog'])
+_ADMIN_FTS_SAFE = re.compile(r'^[\w\s+#.-]+$')
 
 
 def indexing_row(db,row_id):
@@ -63,15 +65,56 @@ def approve_indexing(row_id:Annotated[int,Path(gt=0,le=9223372036854775807)],bod
     return saved
 
 
+def _admin_fts_expr(query):
+    """Build an FTS5 contiguous phrase-prefix expression for clean admin queries."""
+    stripped = query.strip()
+    if not stripped or not _ADMIN_FTS_SAFE.fullmatch(stripped) or '_' in stripped:
+        return None
+    tokens = normalize_catalog(stripped).split()
+    if not tokens:
+        return None
+    parts = [f'"{tok}"' for tok in tokens[:-1]]
+    parts.append(f'"{tokens[-1]}"*')
+    return '{title author subjects} : ' + ' + '.join(parts)
+
+
 @router.get('/admin/books')
-def list_books(request:Request,q:str=Query('',max_length=500),page:int=Query(1,ge=1),page_size:int=Query(20,ge=1,le=50),user=Depends(require_admin)):
+def list_books(
+    request:Request,
+    q:str=Query('',max_length=500),
+    page:int=Query(1,ge=1),
+    page_size:int=Query(20,ge=1,le=50),
+    kind:Literal['all','books','digital']='all',
+    published:Literal['all','published','draft']='all',
+    user=Depends(require_admin),
+):
     with admin_database(request,user) as db:
-        db.create_function('casefold',1,str.casefold,deterministic=True)
-        where=" WHERE instr(casefold(title||' '||author||' '||subjects),?)>0" if q else ''
-        params=(q.casefold(),) if q else ()
-        total=db.execute('SELECT COUNT(*) FROM books'+where,params).fetchone()[0]
+        clauses = []
+        params = []
+        if kind != 'all':
+            clauses.append('b.kind=?')
+            params.append(kind)
+        if published != 'all':
+            clauses.append('b.published=?')
+            params.append(1 if published == 'published' else 0)
+        from_clause = 'FROM books b'
+        if q:
+            fts_expr = _admin_fts_expr(q)
+            if fts_expr:
+                from_clause = 'FROM books b JOIN books_fts f ON f.rowid=b.id'
+                clauses.append('books_fts MATCH ?')
+                params.append(fts_expr)
+            else:
+                db.create_function('casefold',1,str.casefold,deterministic=True)
+                clauses.append("instr(casefold(b.title||' '||b.author||' '||b.subjects),?)>0")
+                params.append(q.casefold())
+        where = (' WHERE ' + ' AND '.join(clauses)) if clauses else ''
+        total=db.execute(f'SELECT COUNT(*) {from_clause}{where}',tuple(params)).fetchone()[0]
         page=min(page,max(1,(total+page_size-1)//page_size))
-        rows=db.execute('SELECT * FROM books'+where+' ORDER BY id DESC LIMIT ? OFFSET ?',(*params,page_size,(page-1)*page_size))
+        rows=db.execute(
+            f'SELECT b.* {from_clause}{where} ORDER BY b.id DESC LIMIT ? OFFSET ?',
+            (*params,page_size,(page-1)*page_size),
+        )
         return {'items':[{**item(r),'revision':row_fingerprint(dict(r))} for r in rows],'total':total,'page':page,'page_size':page_size}
 
 
@@ -144,7 +187,5 @@ def detail(row_id:Annotated[int,Path(gt=0,le=9223372036854775807)],request:Reque
     row=public_book(request.app.state.db,row_id)
     if not row:
         raise HTTPException(404,'Không tìm thấy biểu ghi đã công bố.')
-    author=next((value.strip() for value in row['author'].split(';') if value.strip()),'')
-    query=author or row['subjects'] or row['title']
-    related=[r for r in search_local(request.app.state.db,query,field='author' if author else 'all') if r['id']!=row_id][:3]
+    related=find_related_books(request.app.state.db,row,limit=3)
     return {**row,'related':related,'warning':'Thông tin có nguồn và ngày đối chiếu. Hãy kiểm tra tình trạng còn sách tại thư viện trước khi đến.'}

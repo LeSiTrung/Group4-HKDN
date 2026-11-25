@@ -9,6 +9,7 @@ BEGINNER=r'nguoi moi(?: bat dau)?|moi(?: bat dau)? hoc|tu dau|nhap mon|co ban|be
 ADVANCED=r'nang cao|chuyen sau|advanced'
 TEACHING=r'giao trinh|bai giang|tu hoc|textbook'
 BORROWING_CHOICE=r'(?:thi )?nen muon (?:sach|tai lieu|(?:cuon|quyen)(?: sach)?) (?:nao|gi)(?: day| a)?'
+_ADVISORY_GOAL=re.compile(r'\b(?:tu van|tim hieu|cai thien|tot hon|lam do an|khoa luan|luan van|ky nang|kien thuc)\b')
 
 
 def is_recommendation_request(question):
@@ -29,21 +30,46 @@ def recommendation_topic(question):
     return ' '.join(q.split()),level
 
 
+def _year_recency_key(year_str):
+    raw=(year_str or '').strip()
+    if raw.isdigit() and len(raw)==4:
+        return (0, -int(raw))
+    return (1, 0)
+
+
+def _book_level_text(book):
+    marc=book.get('marc') or {}
+    return normalize(' '.join(filter(None,(
+        book.get('title',''),
+        book.get('description',''),
+        marc.get('subjects',''),
+        marc.get('summary',''),
+    ))))
+
+
 def recommend_books(state,question):
     query,level=recommendation_topic(question)
     if not query:
         return {'books':[], 'query':'', 'level':level, 'level_unconfirmed':False, 'used_model':False}
-    expanded=re.sub(r'\b(?:it|cntt)\b','công nghệ thông tin',question,flags=re.I)
-    planned=extract_book_topic(expanded) if not state.settings.testing else None
-    planned=recommendation_topic(planned)[0] if planned else None
-    books,semantic_status=search_books_with_status(state,planned or query)
-    if planned and not books:
-        planned=None
-        books,semantic_status=search_books_with_status(state,query)
+    books,semantic_status=search_books_with_status(state,query)
+    planned=None
+    # Invoke LLM topic extraction only when deterministic search finds no hits or advisory phrasing needs refinement.
+    if not state.settings.testing and (not books or _ADVISORY_GOAL.search(normalize(question))):
+        expanded=re.sub(r'\b(?:it|cntt)\b','công nghệ thông tin',question,flags=re.I)
+        extracted=extract_book_topic(expanded)
+        extracted=recommendation_topic(extracted)[0] if extracted else None
+        if extracted:
+            if extracted==query and books:
+                planned=extracted
+            else:
+                alt_books,alt_status=search_books_with_status(state,extracted)
+                if alt_books:
+                    planned=extracted
+                    books,semantic_status=alt_books,alt_status
     query=planned or query
     preferred=[]
     for book in books:
-        text=normalize(book['title']+' '+book['description'])
+        text=_book_level_text(book)
         positive=bool(re.search(r'\b(?:'+(BEGINNER if level=='beginner' else ADVANCED)+r')\b',text)) if level else False
         opposite=bool(re.search(r'\b(?:'+(ADVANCED if level=='beginner' else BEGINNER)+r')\b',text)) if level else False
         if positive and not opposite:
@@ -53,10 +79,27 @@ def recommend_books(state,question):
     elif level:
         # Unlabelled books remain related suggestions, not verified level matches.
         opposite=ADVANCED if level=='beginner' else BEGINNER
-        books=[b for b in books if not re.search(r'\b(?:'+opposite+r')\b',normalize(b['title']+' '+b['description']))]
+        books=[b for b in books if not re.search(r'\b(?:'+opposite+r')\b',_book_level_text(b))]
     words=catalog_tokens(query)
-    books.sort(key=lambda b:(-bool(re.search(r'\b(?:'+TEACHING+r')\b',normalize(b['title']))),
-                             -len(words&catalog_tokens(b['title'])),b['id']))
+    original_rank={book['id']:idx for idx,book in enumerate(books)}
+
+    def rank_key(book):
+        marc=book.get('marc') or {}
+        title_hits=len(words&catalog_tokens(book['title']))
+        marc_text=' '.join(filter(None,(book.get('subjects',''),marc.get('subjects',''),marc.get('summary',''))))
+        marc_hits=min(3,len(words&catalog_tokens(marc_text)))
+        has_summary=bool((marc.get('summary') or '').strip())
+        return (
+            -bool(re.search(r'\b(?:'+TEACHING+r')\b',normalize(book['title']))),
+            -title_hits,
+            -marc_hits,
+            -int(has_summary),
+            _year_recency_key(book.get('year','')),
+            original_rank.get(book['id'],0),
+            book['id'],
+        )
+
+    books.sort(key=rank_key)
     selected=[]
     seen=set()
     requested=re.search(r'\b0*([1-9][0-9]*) (?:cuon|quyen|sach|tai lieu)\b',normalize(question))
@@ -68,11 +111,22 @@ def recommend_books(state,question):
             continue
         seen.add(key)
         title=book['title']
+        marc=book.get('marc') or {}
         reasons=[]
-        if not words&catalog_tokens(title) and book['subjects']:
-            subjects=[subject.strip() for subject in book['subjects'].split(';') if words&catalog_tokens(subject)]
-            if subjects:
-                reasons.append('Biểu ghi có từ khóa: '+', '.join(subjects[:2])+'.')
+        all_subjects=';'.join(filter(None,(book.get('subjects',''),marc.get('subjects',''))))
+        if not words&catalog_tokens(title) and all_subjects:
+            matched_subjects=[]
+            seen_subj=set()
+            for subject in all_subjects.split(';'):
+                cleaned=subject.strip()
+                norm_subj=normalize_catalog(cleaned)
+                if cleaned and norm_subj not in seen_subj and words&catalog_tokens(cleaned):
+                    seen_subj.add(norm_subj)
+                    matched_subjects.append(cleaned)
+            if matched_subjects:
+                reasons.append('Biểu ghi có từ khóa: '+', '.join(matched_subjects[:2])+'.')
+        if marc.get('summary') and words&catalog_tokens(marc['summary']):
+            reasons.append('Tóm tắt biên mục đề cập nội dung liên quan đến chủ đề.')
         if re.search(r'\b(?:'+TEACHING+r')\b',normalize(title)):
             reasons.append('Nhan đề cho biết đây là tài liệu học tập.')
         if level and book['id'] in preferred:

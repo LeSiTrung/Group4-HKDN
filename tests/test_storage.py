@@ -1,7 +1,7 @@
 import sqlite3
 import pytest
 from app.config import ROOT, Settings
-from app.database.connection import SCHEMA, Store
+from app.database.connection import SCHEMA, SCHEMA_VERSION, Store
 from scripts.restore import restore
 
 
@@ -65,7 +65,7 @@ def test_v1_message_migration_preserves_existing_history(tmp_path):
         row=db.execute('SELECT * FROM messages').fetchone()
         assert row['content']=='Existing message' and row['books']=='[]' and row['context_query']==''
         assert row['list_book_ids']=='[]'
-        assert db.execute('PRAGMA user_version').fetchone()[0]==3
+        assert db.execute('PRAGMA user_version').fetchone()[0]==SCHEMA_VERSION
         assert tuple(db.execute('SELECT * FROM feedback').fetchone()) == (1,2,1,'Useful')
         assert not db.execute('PRAGMA foreign_key_check').fetchall()
         for table, index in [('messages','ix_messages_conversation'), ('conversations','ix_conversations_user')]:

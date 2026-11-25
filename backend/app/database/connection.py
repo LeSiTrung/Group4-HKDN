@@ -2,7 +2,7 @@
 import sqlite3
 from contextlib import contextmanager
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 HISTORY_TABLES = {
     'conversations': """(
  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, title TEXT NOT NULL,
@@ -14,6 +14,18 @@ HISTORY_TABLES = {
  books TEXT NOT NULL DEFAULT '[]', context_query TEXT NOT NULL DEFAULT '', list_book_ids TEXT NOT NULL DEFAULT '[]',
  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')))""",
 }
+
+
+def _sql_fold(expr):
+    return f"replace(replace(COALESCE({expr},''),'đ','d'),'Đ','d')"
+
+
+_BOOKS_FTS_SELECT = (
+    f"SELECT b.id,{_sql_fold('b.title')},{_sql_fold('b.author')},"
+    f"{_sql_fold('b.subjects')},{_sql_fold('b.description')},"
+    f"{_sql_fold('m.subjects')},{_sql_fold('m.summary')},'',COALESCE(b.year,'') "
+    "FROM books b LEFT JOIN book_marc m ON m.book_id=b.id AND m.source_url=b.source_url"
+)
 
 SCHEMA = f"""
 PRAGMA journal_mode=WAL;
@@ -45,6 +57,8 @@ CREATE TABLE IF NOT EXISTS audit (
  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')));
 CREATE TABLE IF NOT EXISTS renewals (
  idempotency_key TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, loan_id TEXT NOT NULL, state TEXT NOT NULL, result TEXT);
+CREATE TABLE IF NOT EXISTS channel_events (
+ event_key TEXT PRIMARY KEY, channel TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS demo_reservations (
  book_id INTEGER NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
  due_date TEXT, renewed INTEGER NOT NULL DEFAULT 0,
@@ -61,8 +75,20 @@ CREATE VIEW IF NOT EXISTS books_discovery AS
  SELECT b.*, m.subjects AS marc_subjects, m.summary AS marc_summary,
         m.audience AS marc_audience, m.checked_at AS marc_checked_at
  FROM books b LEFT JOIN book_marc m ON m.book_id=b.id AND m.source_url=b.source_url;
+CREATE VIRTUAL TABLE IF NOT EXISTS books_fts USING fts5(
+ title, author, subjects, description, marc_subjects, marc_summary, isbn, year,
+ tokenize="unicode61 remove_diacritics 2 tokenchars '+#_'"
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS books_fts_vocab USING fts5vocab(books_fts, row);
 CREATE INDEX IF NOT EXISTS ix_messages_conversation ON messages(conversation_id,id);
 CREATE INDEX IF NOT EXISTS ix_conversations_user ON conversations(user_id,updated_at);
+CREATE INDEX IF NOT EXISTS idx_books_pub_kind_id ON books(published,kind,id DESC);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+CREATE INDEX IF NOT EXISTS idx_renewals_user_loan_state ON renewals(user_id,loan_id,state);
+CREATE INDEX IF NOT EXISTS idx_feedback_message ON feedback(message_id);
+CREATE INDEX IF NOT EXISTS idx_schedules_lookup ON schedules(weekday,valid_from,valid_until,branch);
+CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status);
 CREATE TABLE IF NOT EXISTS catalog_revision (id INTEGER PRIMARY KEY CHECK(id=1), value INTEGER NOT NULL);
 INSERT OR IGNORE INTO catalog_revision VALUES (1,0);
 """
@@ -74,6 +100,60 @@ CREATE TRIGGER IF NOT EXISTS catalog_revision_{table}_{event.lower()}
 AFTER {event} ON {table}
 BEGIN UPDATE catalog_revision SET value=value+1 WHERE id=1; END;
 """
+
+SCHEMA += f"""
+CREATE TRIGGER IF NOT EXISTS books_fts_books_insert
+AFTER INSERT ON books
+BEGIN
+ DELETE FROM books_fts WHERE rowid=NEW.id;
+ INSERT INTO books_fts(rowid,title,author,subjects,description,marc_subjects,marc_summary,isbn,year)
+ {_BOOKS_FTS_SELECT} WHERE b.id=NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS books_fts_books_update
+AFTER UPDATE ON books
+BEGIN
+ DELETE FROM books_fts WHERE rowid=OLD.id;
+ DELETE FROM books_fts WHERE rowid=NEW.id;
+ INSERT INTO books_fts(rowid,title,author,subjects,description,marc_subjects,marc_summary,isbn,year)
+ {_BOOKS_FTS_SELECT} WHERE b.id=NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS books_fts_books_delete
+AFTER DELETE ON books
+BEGIN
+ DELETE FROM books_fts WHERE rowid=OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS books_fts_marc_insert
+AFTER INSERT ON book_marc
+BEGIN
+ DELETE FROM books_fts WHERE rowid=NEW.book_id;
+ INSERT INTO books_fts(rowid,title,author,subjects,description,marc_subjects,marc_summary,isbn,year)
+ {_BOOKS_FTS_SELECT} WHERE b.id=NEW.book_id;
+END;
+CREATE TRIGGER IF NOT EXISTS books_fts_marc_update
+AFTER UPDATE ON book_marc
+BEGIN
+ DELETE FROM books_fts WHERE rowid=OLD.book_id;
+ DELETE FROM books_fts WHERE rowid=NEW.book_id;
+ INSERT INTO books_fts(rowid,title,author,subjects,description,marc_subjects,marc_summary,isbn,year)
+ {_BOOKS_FTS_SELECT} WHERE b.id IN (OLD.book_id,NEW.book_id);
+END;
+CREATE TRIGGER IF NOT EXISTS books_fts_marc_delete
+AFTER DELETE ON book_marc
+BEGIN
+ DELETE FROM books_fts WHERE rowid=OLD.book_id;
+ INSERT INTO books_fts(rowid,title,author,subjects,description,marc_subjects,marc_summary,isbn,year)
+ {_BOOKS_FTS_SELECT} WHERE b.id=OLD.book_id;
+END;
+"""
+
+
+def rebuild_books_fts(db):
+    """Synchronize books_fts with books and book_marc using SQL-only folding."""
+    db.execute('DELETE FROM books_fts')
+    db.execute(
+        'INSERT INTO books_fts(rowid,title,author,subjects,description,marc_subjects,marc_summary,isbn,year) '
+        + _BOOKS_FTS_SELECT
+    )
 
 
 def migrate_history_ids(db):
@@ -98,7 +178,8 @@ class Store:
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as db:
-            if db.execute('PRAGMA user_version').fetchone()[0]>SCHEMA_VERSION:
+            current_version = db.execute('PRAGMA user_version').fetchone()[0]
+            if current_version > SCHEMA_VERSION:
                 raise RuntimeError('Database was created by a newer application; refusing to downgrade it.')
             db.executescript(SCHEMA)
             # Rebuilding parent tables must not cascade-delete messages or feedback.
@@ -116,8 +197,15 @@ class Store:
                 db.execute('ALTER TABLE demo_reservations ADD COLUMN due_date TEXT')
             if 'renewed' not in demo_columns:
                 db.execute('ALTER TABLE demo_reservations ADD COLUMN renewed INTEGER NOT NULL DEFAULT 0')
-            if db.execute('PRAGMA user_version').fetchone()[0] < SCHEMA_VERSION:
+            if current_version < 3:
                 migrate_history_ids(db)
+            needs_fts = current_version < 4 or (
+                db.execute('SELECT 1 FROM books LIMIT 1').fetchone() is not None
+                and db.execute('SELECT 1 FROM books_fts LIMIT 1').fetchone() is None
+            )
+            if needs_fts:
+                rebuild_books_fts(db)
+            if current_version < SCHEMA_VERSION:
                 db.execute(f'PRAGMA user_version={SCHEMA_VERSION}')
 
     @contextmanager
@@ -125,7 +213,14 @@ class Store:
         db = sqlite3.connect(str(self.path), timeout=15)
         db.row_factory = sqlite3.Row
         db.execute('PRAGMA foreign_keys=ON')
-        db.execute('PRAGMA busy_timeout=15000')
+        db.execute('PRAGMA busy_timeout=5000')
+        db.execute('PRAGMA synchronous=NORMAL')
+        db.execute('PRAGMA cache_size=-32768')
+        db.execute('PRAGMA temp_store=MEMORY')
+        try:
+            db.execute('PRAGMA mmap_size=134217728')
+        except sqlite3.DatabaseError:
+            pass
         try:
             yield db
             db.commit()
