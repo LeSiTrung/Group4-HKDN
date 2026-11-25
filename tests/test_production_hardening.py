@@ -211,13 +211,16 @@ def test_request_id_gzip_error_handler_health_ready_and_admin_runtime(tmp_path, 
     def large_json():
         return {'data': 'Thư viện UTH ' * 120}
 
-    @app.get('/api/chat/stream')
+    @app.get('/api/test-sse/stream')
     def sse_probe():
         return StreamingResponse(iter(['data: ' + ('a' * 1000) + '\n\n']), media_type='text/event-stream')
 
     @app.get('/api/boom')
     def boom():
         raise RuntimeError('secret internal traceback info')
+
+    # Keep catch-all StaticFiles('frontend') last when frontend/dist exists on disk.
+    app.router.routes.sort(key=lambda route: getattr(route, 'name', '') == 'frontend')
 
     with TestClient(app, headers={'X-Requested-With': 'LibraryAssistant'}, raise_server_exceptions=False) as client:
         # Request ID generation, validation, and propagation.
@@ -237,7 +240,7 @@ def test_request_id_gzip_error_handler_health_ready_and_admin_runtime(tmp_path, 
         assert gz.status_code == 200
         assert gz.headers.get('content-encoding') == 'gzip'
 
-        sse = client.get('/api/chat/stream', headers={'Accept-Encoding': 'gzip', 'Accept': 'text/event-stream'})
+        sse = client.get('/api/test-sse/stream', headers={'Accept-Encoding': 'gzip', 'Accept': 'text/event-stream'})
         assert sse.status_code == 200
         assert sse.headers.get('content-encoding') is None
 
