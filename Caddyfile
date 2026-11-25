@@ -1,10 +1,23 @@
 {$SITE_DOMAIN} {
     encode zstd gzip
+    header {
+        -Server
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        Permissions-Policy "camera=(), geolocation=(), payment=()"
+        Cross-Origin-Opener-Policy "same-origin"
+    }
     request_body {
         max_size 1MiB
     }
     reverse_proxy app:8000 {
+        flush_interval -1
         header_up X-Forwarded-For {remote_host}
         header_up X-Forwarded-Proto {scheme}
+        transport http {
+            response_header_timeout 95s
+        }
     }
 }

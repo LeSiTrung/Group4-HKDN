@@ -7,29 +7,46 @@ from .auth import require_user, public_user, ensure_current_account
 router = APIRouter(tags=['history'])
 
 
+def _decode_message(row):
+    message = dict(row)
+    message['sources'] = json.loads(message['sources'])
+    message['books'] = json.loads(message['books'])
+    message['list_book_ids'] = json.loads(message['list_book_ids'])
+    return message
+
+
 def conversation(db, user_id, row):
-    messages = [dict(x) for x in db.execute('''SELECT m.*, f.rating AS feedback_rating, f.comment AS feedback_comment
-        FROM messages m LEFT JOIN feedback f ON f.message_id=m.id AND f.user_id=?
-        WHERE m.conversation_id=? ORDER BY m.id''', (user_id, row['id']))]
-    for message in messages:
-        message['sources'] = json.loads(message['sources'])
-        message['books'] = json.loads(message['books'])
-        message['list_book_ids'] = json.loads(message['list_book_ids'])
+    messages = [
+        _decode_message(x)
+        for x in db.execute(
+            '''SELECT m.*, f.rating AS feedback_rating, f.comment AS feedback_comment
+               FROM messages m LEFT JOIN feedback f ON f.message_id=m.id AND f.user_id=?
+               WHERE m.conversation_id=? ORDER BY m.id''',
+            (user_id, row['id']),
+        )
+    ]
     return {**dict(row), 'messages': messages}
 
 
 @router.get('/conversations')
 def conversations(request: Request, user=Depends(require_user)):
     with request.app.state.db() as db:
-        ensure_current_account(db,user)
-        return [dict(x) for x in db.execute('SELECT id,title,created_at,updated_at FROM conversations WHERE user_id=? ORDER BY updated_at DESC,id DESC', (user['id'],))]
+        db.execute('BEGIN')
+        ensure_current_account(db, user)
+        return [
+            dict(x)
+            for x in db.execute(
+                'SELECT id,title,created_at,updated_at FROM conversations WHERE user_id=? ORDER BY updated_at DESC,id DESC',
+                (user['id'],),
+            )
+        ]
 
 
 @router.get('/conversations/{conversation_id}')
 def get_conversation(conversation_id: Annotated[int, Path(gt=0, le=9223372036854775807)], request: Request, user=Depends(require_user)):
     with request.app.state.db() as db:
         db.execute('BEGIN')
-        ensure_current_account(db,user)
+        ensure_current_account(db, user)
         row = db.execute('SELECT * FROM conversations WHERE id=? AND user_id=?', (conversation_id, user['id'])).fetchone()
         if not row:
             raise HTTPException(404, 'Không tìm thấy hội thoại.')
@@ -39,7 +56,7 @@ def get_conversation(conversation_id: Annotated[int, Path(gt=0, le=9223372036854
 @router.delete('/conversations/{conversation_id}')
 def remove_conversation(conversation_id: Annotated[int, Path(gt=0, le=9223372036854775807)], request: Request, user=Depends(require_user)):
     with request.app.state.db() as db:
-        ensure_current_account(db,user)
+        ensure_current_account(db, user)
         count = db.execute('DELETE FROM conversations WHERE id=? AND user_id=?', (conversation_id, user['id'])).rowcount
     if not count:
         raise HTTPException(404, 'Không tìm thấy hội thoại.')
@@ -50,9 +67,27 @@ def remove_conversation(conversation_id: Annotated[int, Path(gt=0, le=9223372036
 def export(request: Request, user=Depends(require_user)):
     with request.app.state.db() as db:
         db.execute('BEGIN')
-        ensure_current_account(db,user)
-        rows = db.execute('SELECT * FROM conversations WHERE user_id=? ORDER BY id', (user['id'],))
-        return {'user': public_user(user), 'conversations': [conversation(db, user['id'], row) for row in rows]}
+        ensure_current_account(db, user)
+        rows = db.execute('SELECT * FROM conversations WHERE user_id=? ORDER BY id', (user['id'],)).fetchall()
+        by_conversation = {row['id']: [] for row in rows}
+        if by_conversation:
+            for row in db.execute(
+                '''SELECT m.*, f.rating AS feedback_rating, f.comment AS feedback_comment
+                   FROM messages m
+                   JOIN conversations c ON c.id=m.conversation_id
+                   LEFT JOIN feedback f ON f.message_id=m.id AND f.user_id=?
+                   WHERE c.user_id=?
+                   ORDER BY m.conversation_id, m.id''',
+                (user['id'], user['id']),
+            ):
+                decoded = _decode_message(row)
+                bucket = by_conversation.get(decoded['conversation_id'])
+                if bucket is not None:
+                    bucket.append(decoded)
+        return {
+            'user': public_user(user),
+            'conversations': [{**dict(row), 'messages': by_conversation[row['id']]} for row in rows],
+        }
 
 
 class Feedback(BaseModel):
@@ -66,7 +101,7 @@ def feedback(body: Feedback, request: Request, user=Depends(require_user)):
     if body.rating not in (-1, 1):
         raise HTTPException(422, 'Đánh giá phải là -1 hoặc 1.')
     with request.app.state.db() as db:
-        ensure_current_account(db,user)
+        ensure_current_account(db, user)
         row = db.execute("SELECT m.id FROM messages m JOIN conversations c ON c.id=m.conversation_id WHERE m.id=? AND c.user_id=? AND m.role='assistant'", (body.message_id, user['id'])).fetchone()
         if not row:
             raise HTTPException(404, 'Không tìm thấy câu trả lời.')

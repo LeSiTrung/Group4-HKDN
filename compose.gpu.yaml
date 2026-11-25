@@ -1,0 +1,14 @@
+# Optional NVIDIA GPU override for Ollama inference.
+# Usage: docker compose -f compose.yaml -f compose.gpu.yaml --env-file backend/.env up -d
+services:
+  app:
+    environment:
+      LLM_NUM_GPU: "-1"
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

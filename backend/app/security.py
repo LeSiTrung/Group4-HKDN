@@ -1,9 +1,26 @@
 """Bound request size before parsing; reject cross-site mutations and bursts."""
+import hashlib
+import json
 import time
-from collections import defaultdict, deque
+from collections import OrderedDict, deque
 from threading import Lock
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
+
+MAX_TRACKED_KEYS = 10000
+CSP_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "font-src 'self' https://fonts.gstatic.com data:; "
+    "img-src 'self' data: blob:; "
+    "media-src 'self' blob: data:; "
+    "connect-src 'self'; "
+    "frame-ancestors 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'"
+)
+_STATIC_ICON_EXTS = ('.ico', '.png', '.webp', '.svg', '.jpg', '.jpeg', '.woff2')
 
 
 async def validation_error(request, exc):
@@ -11,11 +28,93 @@ async def validation_error(request, exc):
     return JSONResponse({'detail': [{key: error[key] for key in ('type', 'loc', 'msg')} for error in exc.errors()]}, 422)
 
 
+def _cache_control_for(path: str) -> bytes:
+    if path.startswith('/assets/'):
+        return b'public, max-age=31536000, immutable'
+    if not path.startswith('/api/') and (path == '/uth-icon.png' or path.endswith(_STATIC_ICON_EXTS)):
+        return b'public, max-age=3600'
+    return b'no-store'
+
+
+def _body_limit_for(path: str) -> tuple[int, str]:
+    if path in ('/api/chat', '/api/chat/stream'):
+        return 1_048_576, '1 MiB'
+    if path.startswith('/api/webhooks/') or path == '/api/admin/books/import':
+        return 262_144, '256 KiB'
+    return 65_536, '64 KiB'
+
+
+def _session_bucket_id(headers: Headers) -> str | None:
+    cookie_header = headers.get('cookie', '')
+    if not cookie_header:
+        return None
+    for part in cookie_header.split(';'):
+        name, sep, value = part.strip().partition('=')
+        if sep and name.strip() == 'library_session':
+            token = value.strip().strip('"')
+            if token:
+                return hashlib.sha256(token.encode('utf-8', 'ignore')).hexdigest()[:24]
+            return None
+    return None
+
+
+def _login_email_hash(raw_body: bytes) -> str | None:
+    if not raw_body:
+        return None
+    try:
+        payload = json.loads(raw_body)
+    except (ValueError, UnicodeError, RecursionError):
+        return None
+    if isinstance(payload, dict):
+        email = payload.get('email')
+        if isinstance(email, str) and email.strip():
+            return hashlib.sha256(email.strip().lower().encode('utf-8', 'ignore')).hexdigest()[:24]
+    return None
+
+
 class RequestGate:
     def __init__(self, app, settings):
         self.app, self.settings = app, settings
-        self.hits, self.lock = defaultdict(deque), Lock()
-        self.next_gc = 0
+        self.hits = OrderedDict()
+        self.lock = Lock()
+
+    def _consume_buckets(self, checks: list[tuple[tuple, int]], now: float) -> bool:
+        """Atomically verify all buckets before recording a hit; O(1) LRU eviction."""
+        with self.lock:
+            buckets = []
+            for key, limit in checks:
+                bucket = self.hits.get(key)
+                if bucket is not None:
+                    while bucket and bucket[0] <= now - 60:
+                        bucket.popleft()
+                    if len(bucket) >= limit:
+                        self.hits.move_to_end(key)
+                        return True
+                buckets.append((key, bucket))
+            for key, bucket in buckets:
+                if bucket is None:
+                    while len(self.hits) >= MAX_TRACKED_KEYS:
+                        self.hits.popitem(last=False)
+                    bucket = deque()
+                    self.hits[key] = bucket
+                else:
+                    self.hits.move_to_end(key)
+                bucket.append(now)
+            return False
+
+    def _security_headers(self, path: str) -> list[tuple[bytes, bytes]]:
+        headers = [
+            (b'x-content-type-options', b'nosniff'),
+            (b'x-frame-options', b'DENY'),
+            (b'referrer-policy', b'strict-origin-when-cross-origin'),
+            (b'permissions-policy', b'camera=(), geolocation=(), payment=()'),
+            (b'cross-origin-opener-policy', b'same-origin'),
+            (b'content-security-policy', CSP_POLICY.encode('ascii')),
+            (b'cache-control', _cache_control_for(path)),
+        ]
+        if self.settings.secure_cookies:
+            headers.append((b'strict-transport-security', b'max-age=31536000; includeSubDomains'))
+        return headers
 
     async def __call__(self, scope, receive, send):
         if scope['type'] != 'http':
@@ -23,31 +122,65 @@ class RequestGate:
         headers = Headers(scope=scope)
         path, method = scope['path'], scope['method']
         unsafe = method not in ('GET', 'HEAD', 'OPTIONS')
+
+        async def secure_send(message):
+            if message['type'] == 'http.response.start':
+                raw_headers = list(message.get('headers', []))
+                existing = {k.lower() for k, _ in raw_headers}
+                for header_name, header_value in self._security_headers(path):
+                    if header_name not in existing:
+                        raw_headers.append((header_name, header_value))
+                        existing.add(header_name)
+                message['headers'] = raw_headers
+            await send(message)
+
         if unsafe and path.startswith('/api/') and not path.startswith('/api/webhooks/'):
             origin = headers.get('origin', '').rstrip('/')
             if headers.get('x-requested-with') != 'LibraryAssistant' or (origin and origin not in self.settings.origins):
-                return await JSONResponse({'detail': 'Nguồn yêu cầu không hợp lệ.'}, 403)(scope, receive, send)
+                return await JSONResponse({'detail': 'Nguồn yêu cầu không hợp lệ.'}, 403)(scope, receive, secure_send)
+
+        peer = scope.get('client', ('unknown',))[0]
+        session_id = _session_bucket_id(headers)
+        is_login = unsafe and path == '/api/auth/login'
+
         if not self.settings.testing and path.startswith('/api/'):
             now = time.monotonic()
-            group = 'auth' if path.startswith('/api/auth/') and unsafe else 'api'
-            key = (scope.get('client', ('unknown',))[0], group)
-            with self.lock:
-                # Bound memory even when public callers rotate addresses.
-                if len(self.hits) >= 10000 and now>=self.next_gc:
-                    self.hits = defaultdict(deque, {k: v for k, v in self.hits.items() if v and v[-1] > now-60})
-                    self.next_gc = now+60
-                blocked = key not in self.hits and len(self.hits)>=10000
-                if not blocked:
-                    bucket = self.hits[key]
-                    while bucket and bucket[0] <= now-60:
-                        bucket.popleft()
-                    blocked = len(bucket) >= (10 if group == 'auth' else 120)
-                    if not blocked:
-                        bucket.append(now)
-            if blocked:
-                return await JSONResponse({'detail': 'Bạn gửi quá nhanh. Vui lòng thử lại sau một phút.'}, 429, headers={'Retry-After': '60'})(scope, receive, send)
+            if path.startswith('/api/webhooks/'):
+                checks = [((peer, 'webhook'), 300)]
+            elif path == '/api/speech':
+                actor = f's:{session_id}' if session_id else peer
+                checks = [((actor, 'speech'), 20)]
+            elif is_login:
+                # Defer account-scoped check until bounded body is read; apply campus-NAT IP cap upfront.
+                checks = []
+            elif path.startswith('/api/auth/') and unsafe:
+                if session_id:
+                    checks = [((f's:{session_id}', 'auth'), 10), ((peer, 'auth_ip'), 60)]
+                else:
+                    checks = [((peer, 'auth'), 10)]
+            else:
+                actor = f's:{session_id}' if session_id else peer
+                checks = [((actor, 'api'), 120)]
+            if checks and self._consume_buckets(checks, now):
+                return await JSONResponse(
+                    {'detail': 'Bạn gửi quá nhanh. Vui lòng thử lại sau một phút.'},
+                    429,
+                    headers={'Retry-After': '60'},
+                )(scope, receive, secure_send)
+
+        raw_body = b''
         if unsafe:
-            body_limit=1048576 if path=='/api/chat' else 65536
+            body_limit, limit_label = _body_limit_for(path)
+            content_length = headers.get('content-length')
+            if content_length is not None:
+                try:
+                    if int(content_length) > body_limit:
+                        return await JSONResponse(
+                            {'detail': f'Yêu cầu vượt quá {limit_label}. Hãy chia nội dung thành các tin nhắn nhỏ hơn.'},
+                            413,
+                        )(scope, receive, secure_send)
+                except ValueError:
+                    pass
             chunks, size = [], 0
             while True:
                 message = await receive()
@@ -56,29 +189,38 @@ class RequestGate:
                 chunk = message.get('body', b'')
                 size += len(chunk)
                 if size > body_limit:
-                    limit_label='1 MiB' if body_limit==1048576 else '64 KiB'
-                    return await JSONResponse({'detail': f'Yêu cầu vượt quá {limit_label}. Hãy chia nội dung thành các tin nhắn nhỏ hơn.'}, 413)(scope, receive, send)
+                    return await JSONResponse(
+                        {'detail': f'Yêu cầu vượt quá {limit_label}. Hãy chia nội dung thành các tin nhắn nhỏ hơn.'},
+                        413,
+                    )(scope, receive, secure_send)
                 chunks.append(chunk)
                 if not message.get('more_body', False):
                     break
+            raw_body = b''.join(chunks)
+
+            if not self.settings.testing and is_login:
+                now = time.monotonic()
+                email_hash = _login_email_hash(raw_body)
+                if email_hash:
+                    login_checks = [((peer, 'auth_account', email_hash), 10), ((peer, 'auth_ip'), 60)]
+                else:
+                    login_checks = [((peer, 'auth'), 10)]
+                if self._consume_buckets(login_checks, now):
+                    return await JSONResponse(
+                        {'detail': 'Bạn gửi quá nhanh. Vui lòng thử lại sau một phút.'},
+                        429,
+                        headers={'Retry-After': '60'},
+                    )(scope, receive, secure_send)
+
             delivered = False
 
             async def bounded_receive():
                 nonlocal delivered
                 if not delivered:
                     delivered = True
-                    return {'type': 'http.request', 'body': b''.join(chunks), 'more_body': False}
+                    return {'type': 'http.request', 'body': raw_body, 'more_body': False}
                 return await receive()
         else:
             bounded_receive = receive
 
-        async def secure_send(message):
-            if message['type'] == 'http.response.start':
-                message['headers'] = list(message.get('headers', [])) + [
-                    (b'x-content-type-options', b'nosniff'), (b'x-frame-options', b'DENY'),
-                    (b'referrer-policy', b'strict-origin-when-cross-origin'),
-                    (b'cache-control', b'no-store')]
-                if self.settings.secure_cookies:
-                    message['headers'].append((b'strict-transport-security', b'max-age=31536000'))
-            await send(message)
         await self.app(scope, bounded_receive, secure_send)

@@ -1,11 +1,14 @@
 """Bounded public reads and an explicitly configured library bridge."""
 
+from contextlib import contextmanager
 import ipaddress
 import json
+import logging
 import os
 import re
 import socket
 import sqlite3
+import threading
 import time
 from datetime import date
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit, urlunsplit
@@ -19,6 +22,10 @@ from .opac_pacing import wait_for_turn
 USER_AGENT = 'UTHLibraryBot/1.0'
 MAX_BYTES = 1_048_576
 OPAC = 'https://opacthuvien.ut.edu.vn/opac/'
+logger = logging.getLogger('app.services.integrations')
+
+_client_lock = threading.Lock()
+_shared_client: httpx.Client | None = None
 
 
 class IntegrationError(HTTPException):
@@ -28,8 +35,30 @@ class IntegrationError(HTTPException):
         self.retryable = retryable
 
 
+def _get_shared_client() -> httpx.Client:
+    global _shared_client
+    with _client_lock:
+        if _shared_client is None or _shared_client.is_closed:
+            _shared_client = httpx.Client(
+                timeout=httpx.Timeout(10, connect=5),
+                follow_redirects=False,
+                trust_env=False,
+                limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+            )
+        return _shared_client
+
+
+def close_client() -> None:
+    global _shared_client
+    with _client_lock:
+        if _shared_client is not None and not _shared_client.is_closed:
+            _shared_client.close()
+        _shared_client = None
+
+
+@contextmanager
 def _client():
-    return httpx.Client(timeout=httpx.Timeout(10, connect=5), follow_redirects=False, trust_env=False)
+    yield _get_shared_client()
 
 
 def _url(url, allowed):
@@ -45,15 +74,24 @@ def _url(url, allowed):
         raise IntegrationError('Địa chỉ HTTPS không nằm trong danh sách nguồn được phép.', 400) from None
 
 
-def _public_ip(host):
+def _public_ips(host):
     try:
         addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
         ips = [ipaddress.ip_address(row[4][0]) for row in addresses]
         if not ips or any(not address.is_global or address.is_multicast or address.is_reserved or getattr(address, 'is_site_local', False) for address in ips):
             raise ValueError
-        return str(ips[0])
+        # Prefer IPv4 ahead of IPv6 so IPv4-only hosts/containers do not stall on unreachable AAAA records.
+        ordered = sorted(dict.fromkeys(ips), key=lambda addr: addr.version != 4)
+        return [str(addr) for addr in ordered]
     except (OSError, ValueError):
         raise IntegrationError('Không thể xác minh địa chỉ mạng công khai của nguồn.', 502) from None
+
+
+def _default_public_ip(host):
+    return _public_ips(host)[0]
+
+
+_public_ip = _default_public_ip
 
 
 def _fetch(client, url, allowed, permitted=None, *, method='GET', headers=None, payload=None, form=None, minimum_gap=10, max_pacing_wait=20):
@@ -64,31 +102,48 @@ def _fetch(client, url, allowed, permitted=None, *, method='GET', headers=None, 
         if permitted and not permitted(url):
             raise IntegrationError('Nguồn không cho phép thu thập đường dẫn này theo robots.txt.', 403)
         host = urlsplit(url).hostname
-        ip = _public_ip(host)
-        if host=='opacthuvien.ut.edu.vn':
-            queued_at=time.monotonic()
+        if _public_ip is _default_public_ip:
+            candidate_ips = _public_ips(host)
+        else:
+            candidate_ips = [_public_ip(host)]
+        if host == 'opacthuvien.ut.edu.vn':
+            queued_at = time.monotonic()
             try:
-                wait_for_turn(minimum_gap=minimum_gap,max_wait=max_pacing_wait)
-            except (OSError,sqlite3.Error,TimeoutError):
-                raise IntegrationError('Nguồn OPAC đang bận. Vui lòng thử lại sau.',503) from None
-            deadline+=time.monotonic()-queued_at
-        pinned = httpx.URL(url).copy_with(host=ip)
+                wait_for_turn(minimum_gap=minimum_gap, max_wait=max_pacing_wait)
+            except (OSError, sqlite3.Error, TimeoutError):
+                raise IntegrationError('Nguồn OPAC đang bận. Vui lòng thử lại sau.', 503) from None
+            deadline += time.monotonic() - queued_at
         request_headers = {'User-Agent': USER_AGENT, 'Host': host, 'Accept': 'text/html,application/json,text/plain', **(headers or {})}
-        try:
-            with client.stream(method, pinned, headers=request_headers, json=payload, data=form, extensions={'sni_hostname': host}) as response:
-                if response.status_code in (301, 302, 303, 307, 308):
-                    if method != 'GET':
-                        raise IntegrationError('Dịch vụ giao dịch trả về chuyển hướng; cần đối soát.', 409, uncertain=True)
-                    url = urljoin(url, response.headers.get('location', ''))
+        redirect_url = None
+        last_error = None
+        for index, ip in enumerate(candidate_ips):
+            pinned = httpx.URL(url).copy_with(host=ip)
+            try:
+                with client.stream(method, pinned, headers=request_headers, json=payload, data=form, extensions={'sni_hostname': host}) as response:
+                    if response.status_code in (301, 302, 303, 307, 308):
+                        if method != 'GET':
+                            raise IntegrationError('Dịch vụ giao dịch trả về chuyển hướng; cần đối soát.', 409, uncertain=True)
+                        redirect_url = urljoin(url, response.headers.get('location', ''))
+                        break
+                    content = bytearray()
+                    for chunk in response.iter_bytes():
+                        content.extend(chunk)
+                        if len(content) > MAX_BYTES or time.monotonic() > deadline:
+                            raise IntegrationError('Phản hồi nguồn vượt giới hạn dung lượng.')
+                    return url, response.status_code, bytes(content), response.headers.get('content-type', '')
+            except httpx.ConnectError as exc:
+                last_error = exc
+                if index + 1 < len(candidate_ips) and method == 'GET':
+                    logger.warning('upstream_connect_fallback', extra={'error_type': type(exc).__name__})
                     continue
-                content = bytearray()
-                for chunk in response.iter_bytes():
-                    content.extend(chunk)
-                    if len(content) > MAX_BYTES or time.monotonic() > deadline:
-                        raise IntegrationError('Phản hồi nguồn vượt giới hạn dung lượng.')
-                return url, response.status_code, bytes(content), response.headers.get('content-type', '')
-        except httpx.HTTPError:
-            raise IntegrationError('Không thể kết nối dịch vụ nguồn. Vui lòng thử lại sau.',retryable=method=='GET') from None
+                raise IntegrationError('Không thể kết nối dịch vụ nguồn. Vui lòng thử lại sau.', retryable=method == 'GET') from None
+            except httpx.HTTPError:
+                raise IntegrationError('Không thể kết nối dịch vụ nguồn. Vui lòng thử lại sau.', retryable=method == 'GET') from None
+        if redirect_url is not None:
+            url = redirect_url
+            continue
+        if last_error is not None:
+            raise IntegrationError('Không thể kết nối dịch vụ nguồn. Vui lòng thử lại sau.', retryable=method == 'GET') from None
     raise IntegrationError('Nguồn chuyển hướng quá nhiều lần.')
 
 
@@ -111,8 +166,8 @@ def crawl_pages(url, max_pages=3):
             robots.parse(raw.decode('utf-8', errors='replace').splitlines())
         else:
             raise IntegrationError('Không đọc được robots.txt; tạm dừng thu thập.')
-        if not robots.can_fetch(USER_AGENT,seed):
-            raise IntegrationError('Nguồn không cho phép thu thập đường dẫn này theo robots.txt.',403)
+        if not robots.can_fetch(USER_AGENT, seed):
+            raise IntegrationError('Nguồn không cho phép thu thập đường dẫn này theo robots.txt.', 403)
         delay = max(1, robots.crawl_delay(USER_AGENT) or robots.crawl_delay('*') or 1)
         rate = robots.request_rate(USER_AGENT) or robots.request_rate('*')
         if rate:

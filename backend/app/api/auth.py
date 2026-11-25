@@ -41,9 +41,13 @@ def public_user(row):
     return {k: row[k] for k in ('id', 'email', 'name', 'role')}
 
 
-def expired_session():
+def clear_session_cookie(response: Response, *, secure: bool = False):
+    response.delete_cookie('library_session', path='/', httponly=True, samesite='strict', secure=secure)
+
+
+def expired_session(*, secure: bool = False):
     expired_cookie = Response()
-    expired_cookie.delete_cookie('library_session', path='/')
+    clear_session_cookie(expired_cookie, secure=secure)
     return HTTPException(401, 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
                          headers={'Set-Cookie': expired_cookie.headers['set-cookie']})
 
@@ -65,12 +69,15 @@ def optional_user(request: Request):
     token = request_token(request)
     if token is None:
         return None
+    secure = request.app.state.settings.secure_cookies
     with request.app.state.db() as db:
         row = db.execute('SELECT u.*,s.token_hash AS _session_token_hash FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.token_hash=? AND s.expires_at>? AND u.active=1',
                          (hashlib.sha256(token.encode()).hexdigest(), int(time.time()))).fetchone()
     if not row:
-        raise expired_session()
-    return dict(row)
+        raise expired_session(secure=secure)
+    user = dict(row)
+    user['_secure_cookies'] = secure
+    return user
 
 
 def require_user(user=Depends(optional_user)):
@@ -85,34 +92,34 @@ def require_admin(user=Depends(require_user)):
     return user
 
 
-def ensure_current_account(db,user):
+def ensure_current_account(db, user):
     if not db.in_transaction:
         db.execute('BEGIN IMMEDIATE')
-    if not db.execute('SELECT id FROM users WHERE id=? AND password_hash=? AND active=1',(user['id'],user['password_hash'])).fetchone():
-        raise HTTPException(409,'Tài khoản đã thay đổi trong khi xử lý. Vui lòng đăng nhập lại.')
+    if not db.execute('SELECT id FROM users WHERE id=? AND password_hash=? AND active=1', (user['id'], user['password_hash'])).fetchone():
+        raise HTTPException(409, 'Tài khoản đã thay đổi trong khi xử lý. Vui lòng đăng nhập lại.')
     if '_session_token_hash' in user and not db.execute('SELECT 1 FROM sessions WHERE token_hash=? AND user_id=? AND expires_at>?',
-            (user['_session_token_hash'],user['id'],int(time.time()))).fetchone():
-        raise expired_session()
+            (user['_session_token_hash'], user['id'], int(time.time()))).fetchone():
+        raise expired_session(secure=bool(user.get('_secure_cookies', False)))
 
 
 @contextmanager
 def admin_database(request, user, *, write=False):
     with request.app.state.db() as db:
         db.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
-        ensure_current_account(db,user)
-        if not db.execute("SELECT 1 FROM users WHERE id=? AND role='admin'",(user['id'],)).fetchone():
-            raise HTTPException(403,'Chỉ quản trị viên được thực hiện thao tác này.')
+        ensure_current_account(db, user)
+        if not db.execute("SELECT 1 FROM users WHERE id=? AND role='admin'", (user['id'],)).fetchone():
+            raise HTTPException(403, 'Chỉ quản trị viên được thực hiện thao tác này.')
         yield db
 
 
 def start_session(request, response, user_id, expected_hash):
     token = secrets.token_urlsafe(32)
     with request.app.state.db() as db:
-        ensure_current_account(db,{'id':user_id,'password_hash':expected_hash})
+        ensure_current_account(db, {'id': user_id, 'password_hash': expected_hash})
         db.execute('DELETE FROM sessions WHERE expires_at<=?', (int(time.time()),))
-        db.execute('INSERT INTO sessions VALUES (?,?,?)', (hashlib.sha256(token.encode()).hexdigest(), user_id, int(time.time())+86400*7))
+        db.execute('INSERT INTO sessions VALUES (?,?,?)', (hashlib.sha256(token.encode()).hexdigest(), user_id, int(time.time()) + 86400 * 7))
     response.set_cookie('library_session', token, httponly=True, secure=request.app.state.settings.secure_cookies,
-                        samesite='strict', max_age=86400*7, path='/')
+                        samesite='strict', max_age=86400 * 7, path='/')
     response.headers['X-Library-Session'] = tab_session(token)
 
 
@@ -125,7 +132,7 @@ def register(body: Registration, request: Request, response: Response):
             user = public_user(db.execute('SELECT * FROM users WHERE id=?', (cursor.lastrowid,)).fetchone())
     except sqlite3.IntegrityError:
         raise HTTPException(409, 'Không thể đăng ký email này. Hãy đăng nhập hoặc dùng email khác.')
-    start_session(request, response, user['id'],hashed)
+    start_session(request, response, user['id'], hashed)
     return {'user': user}
 
 
@@ -136,7 +143,7 @@ def login(body: Login, request: Request, response: Response):
     valid = password_hash.verify(body.password, user['password_hash'] if user else DUMMY_HASH)
     if not user or not valid or not user['active']:
         raise HTTPException(401, 'Email hoặc mật khẩu không đúng.')
-    start_session(request, response, user['id'],user['password_hash'])
+    start_session(request, response, user['id'], user['password_hash'])
     return {'user': public_user(user)}
 
 
@@ -151,7 +158,7 @@ def logout(request: Request, response: Response):
     token = request_token(request) or ''
     with request.app.state.db() as db:
         db.execute('DELETE FROM sessions WHERE token_hash=?', (hashlib.sha256(token.encode()).hexdigest(),))
-    response.delete_cookie('library_session', path='/')
+    clear_session_cookie(response, secure=request.app.state.settings.secure_cookies)
     return {'ok': True}
 
 
@@ -164,12 +171,12 @@ class PasswordChange(BaseModel):
 def change_password(body: PasswordChange, request: Request, response: Response, user=Depends(require_user)):
     if not password_hash.verify(body.current_password, user['password_hash']):
         raise HTTPException(400, 'Mật khẩu hiện tại không đúng.')
-    hashed=password_hash.hash(body.new_password)
+    hashed = password_hash.hash(body.new_password)
     with request.app.state.db() as db:
-        ensure_current_account(db,user)
+        ensure_current_account(db, user)
         db.execute('UPDATE users SET password_hash=? WHERE id=?', (hashed, user['id']))
         db.execute('DELETE FROM sessions WHERE user_id=?', (user['id'],))
-    start_session(request, response, user['id'],hashed)
+    start_session(request, response, user['id'], hashed)
     return {'ok': True}
 
 
@@ -184,10 +191,10 @@ def delete_account(body: DeleteAccount, request: Request, response: Response, us
     if user['role'] == 'admin':
         raise HTTPException(409, 'Không thể tự xóa tài khoản quản trị qua giao diện.')
     with request.app.state.db() as db:
-        ensure_current_account(db,user)
-        if db.execute("SELECT 1 FROM renewals WHERE user_id=? AND state IN ('pending','uncertain')",(user['id'],)).fetchone():
-            raise HTTPException(409,'Có giao dịch gia hạn cần đối soát. Vui lòng xử lý với thư viện trước khi xóa tài khoản; bạn vẫn có thể xóa lịch sử chat.')
+        ensure_current_account(db, user)
+        if db.execute("SELECT 1 FROM renewals WHERE user_id=? AND state IN ('pending','uncertain')", (user['id'],)).fetchone():
+            raise HTTPException(409, 'Có giao dịch gia hạn cần đối soát. Vui lòng xử lý với thư viện trước khi xóa tài khoản; bạn vẫn có thể xóa lịch sử chat.')
         if not db.execute("DELETE FROM users WHERE id=? AND role!='admin'", (user['id'],)).rowcount:
-            raise HTTPException(409,'Tài khoản đã thay đổi. Không thể xóa tài khoản này.')
-    response.delete_cookie('library_session', path='/')
+            raise HTTPException(409, 'Tài khoản đã thay đổi. Không thể xóa tài khoản này.')
+    clear_session_cookie(response, secure=request.app.state.settings.secure_cookies)
     return {'ok': True}

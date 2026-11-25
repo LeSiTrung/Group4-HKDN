@@ -33,6 +33,7 @@ def inventory(db, user_id):
 @router.get('')
 def list_reservations(request: Request, user=Depends(require_user)):
     with request.app.state.db() as db:
+        db.execute('BEGIN')
         ensure_current_account(db, user)
         return inventory(db, user['id'])
 

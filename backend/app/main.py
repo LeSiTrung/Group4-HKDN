@@ -1,37 +1,194 @@
-from contextlib import asynccontextmanager, suppress
-from fastapi import FastAPI
-from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
-from fastapi.middleware.cors import CORSMiddleware
-
-from app.api.chat import router as chat_router
-from app.api.speech import router as speech_router
-from app.api.demo_reservations import router as demo_reservations_router
-from app.api.auth import router as auth_router
-from app.api.history import router as history_router
-from app.api.feedback_review import router as feedback_review_router
-from app.config import Settings
-from app.database.connection import Store
-from app.security import RequestGate, validation_error
-from app.api.admin import router as admin_router, crawl_job
-from app.api.library import router as library_router
-from app.api.channels import router as channels_router
-from app.services.knowledge import has_published_knowledge, seed, published_rows
-from app.services.rag_service import VectorIndex
-from app.services.assistant import answer_question
-from app.services.llm_service import provider_name,check_model
-from app.api.catalog import router as catalog_router
-from app.services.catalog import seed_books, semantic_catalog
-from app.config import ROOT
 import asyncio
+from contextlib import asynccontextmanager, suppress
+from contextvars import ContextVar
+from datetime import datetime, timezone
+import json
+import logging
 import math
 import mimetypes
 import os
+import re
 import sqlite3
+import threading
+import time
+import uuid
+
+from fastapi import FastAPI, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import Headers
+from starlette.middleware.gzip import GZipMiddleware
+
+from app.api.admin import crawl_job, router as admin_router
+from app.api.auth import router as auth_router
+from app.api.catalog import router as catalog_router
+from app.api.channels import close_client as close_channel_client, router as channels_router
+from app.api.chat import router as chat_router
+from app.api.demo_reservations import router as demo_reservations_router
+from app.api.feedback_review import router as feedback_review_router
+from app.api.history import router as history_router
+from app.api.library import router as library_router
+from app.api.speech import router as speech_router
+from app.config import ROOT, Settings
+from app.database.connection import Store
+from app.security import RequestGate, validation_error
+from app.services.assistant import answer_question
+from app.services.catalog import seed_books, semantic_catalog
+from app.services.integrations import close_client as close_integration_client
+from app.services.knowledge import has_published_knowledge, published_rows, seed, today
+from app.services.llm_service import check_model, provider_name
+from app.services.rag_service import VectorIndex
+
+REQUEST_ID_VAR: ContextVar[str] = ContextVar('uth_request_id', default='-')
+_VALID_REQUEST_ID = re.compile(r'^[A-Za-z0-9._-]{1,64}$')
+_READY_CACHE_TTL_SECONDS = 5.0
+logger = logging.getLogger('app.main')
+
+
+class JsonLogFormatter(logging.Formatter):
+    _EXTRA_KEYS = ('request_id', 'method', 'path', 'status', 'latency_ms', 'error_type')
+
+    def format(self, record: logging.LogRecord) -> str:
+        payload = {
+            'ts': datetime.now(timezone.utc).isoformat(timespec='milliseconds'),
+            'level': record.levelname,
+            'logger': record.name,
+            'msg': record.getMessage(),
+            'request_id': getattr(record, 'request_id', REQUEST_ID_VAR.get()),
+        }
+        for key in self._EXTRA_KEYS:
+            value = getattr(record, key, None)
+            if value is not None:
+                payload[key] = value
+        if record.exc_info and record.exc_info[0] is not None:
+            payload['exception'] = record.exc_info[0].__name__
+        return json.dumps(payload, ensure_ascii=False)
+
+
+def configure_logging() -> None:
+    app_logger = logging.getLogger('app')
+    if not any(getattr(handler, '_uth_json_handler', False) for handler in app_logger.handlers):
+        handler = logging.StreamHandler()
+        handler.setFormatter(JsonLogFormatter())
+        handler._uth_json_handler = True
+        app_logger.addHandler(handler)
+    if app_logger.level == logging.NOTSET:
+        app_logger.setLevel(logging.INFO)
+
+
+class RuntimeMetrics:
+    def __init__(self):
+        self._lock = threading.Lock()
+        self.started_at = time.monotonic()
+        self.requests_total = 0
+        self.errors_5xx = 0
+        self.total_latency_ms = 0.0
+
+    def record(self, status_code: int, latency_ms: float) -> None:
+        with self._lock:
+            self.requests_total += 1
+            self.total_latency_ms += latency_ms
+            if status_code >= 500:
+                self.errors_5xx += 1
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            total = self.requests_total
+            avg = round(self.total_latency_ms / total, 2) if total else 0.0
+            return {
+                'uptime_seconds': round(time.monotonic() - self.started_at, 1),
+                'requests_total': total,
+                'errors_5xx': self.errors_5xx,
+                'avg_latency_ms': avg,
+            }
+
+
+class ConditionalGZipMiddleware:
+    """Apply GZip compression while bypassing SSE streams and audio responses."""
+
+    def __init__(self, app, minimum_size: int = 512):
+        self.app = app
+        self.gzip_app = GZipMiddleware(app, minimum_size=minimum_size)
+
+    async def __call__(self, scope, receive, send):
+        if scope['type'] != 'http':
+            return await self.app(scope, receive, send)
+        path = scope.get('path', '')
+        headers = Headers(scope=scope)
+        accept = headers.get('accept', '').lower()
+        if path == '/api/chat/stream' or path.endswith('/stream') or path == '/api/speech' or 'text/event-stream' in accept:
+            return await self.app(scope, receive, send)
+        return await self.gzip_app(scope, receive, send)
+
+
+class ObservabilityMiddleware:
+    """Attach X-Request-Id, track runtime metrics, and log safe structured metadata."""
+
+    def __init__(self, app, metrics: RuntimeMetrics):
+        self.app = app
+        self.metrics = metrics
+
+    async def __call__(self, scope, receive, send):
+        if scope['type'] != 'http':
+            return await self.app(scope, receive, send)
+        headers = Headers(scope=scope)
+        incoming = headers.get('x-request-id', '').strip()
+        request_id = incoming if _VALID_REQUEST_ID.fullmatch(incoming) else uuid.uuid4().hex[:16]
+        scope.setdefault('state', {})['request_id'] = request_id
+        token = REQUEST_ID_VAR.set(request_id)
+        started = time.perf_counter()
+        status_code = 500
+        path = scope.get('path', '')
+        method = scope.get('method', '')
+
+        async def traced_send(message):
+            nonlocal status_code
+            if message['type'] == 'http.response.start':
+                status_code = message['status']
+                raw_headers = list(message.get('headers', []))
+                if not any(k.lower() == b'x-request-id' for k, _ in raw_headers):
+                    raw_headers.append((b'x-request-id', request_id.encode('ascii')))
+                message['headers'] = raw_headers
+            await send(message)
+
+        try:
+            await self.app(scope, receive, traced_send)
+        finally:
+            latency_ms = round((time.perf_counter() - started) * 1000.0, 2)
+            self.metrics.record(status_code, latency_ms)
+            if path.startswith('/api/') or path in ('/health', '/ready') or status_code >= 500:
+                log_level = logging.ERROR if status_code >= 500 else logging.WARNING if status_code >= 400 else logging.INFO
+                logger.log(
+                    log_level,
+                    'http_request',
+                    extra={
+                        'request_id': request_id,
+                        'method': method,
+                        'path': path,
+                        'status': status_code,
+                        'latency_ms': latency_ms,
+                    },
+                )
+            REQUEST_ID_VAR.reset(token)
+
+
+def _published_knowledge_count(db_factory) -> int:
+    now = today().isoformat()
+    with db_factory() as db:
+        return db.execute(
+            'SELECT COUNT(*) FROM knowledge WHERE published=1 '
+            'AND (valid_from IS NULL OR valid_from<=?) '
+            'AND (valid_until IS NULL OR valid_until>=?)',
+            (now, now),
+        ).fetchone()[0]
+
 
 def create_app(data_dir=None, testing=False):
+    configure_logging()
     settings = Settings.load(data_dir, testing)
+    metrics = RuntimeMetrics()
 
     @asynccontextmanager
     async def lifespan(app):
@@ -46,27 +203,28 @@ def create_app(data_dir=None, testing=False):
         store = Store(settings.data_dir / 'library.sqlite3')
         app.state.store = store
         app.state.db = store.connect
-        seed(store.connect, ROOT.parent/'data'/'faq'/'library.json')
-        seed_books(store.connect,ROOT.parent/'data'/'faq'/'catalog.json')
+        seed(store.connect, ROOT.parent / 'data' / 'faq' / 'library.json')
+        seed_books(store.connect, ROOT.parent / 'data' / 'faq' / 'catalog.json')
         app.state.vectors = VectorIndex(settings)
-        app.state.answer = lambda text,history=None: answer_question(app.state,text,history)
+        app.state.answer = lambda text, history=None: answer_question(app.state, text, history)
         with store.connect() as db:
             db.execute("UPDATE jobs SET status='failed',error='Tiến trình đã dừng trước khi hoàn tất; cần chạy lại tác vụ.' WHERE status IN ('queued','running')")
-        if not testing and os.getenv('ENABLE_VECTORS','true').lower()=='true':
-            app.state.vectors.prepare_knowledge(lambda:published_rows(store.connect))
-            app.state.vectors.prepare_books(lambda:semantic_catalog(store.connect)[1])
+        if not testing and os.getenv('ENABLE_VECTORS', 'true').lower() == 'true':
+            app.state.vectors.prepare_knowledge(lambda: published_rows(store.connect))
+            app.state.vectors.prepare_books(lambda: semantic_catalog(store.connect)[1])
 
         async def scheduler():
-            roots = [x.strip() for x in os.getenv('CRAWL_SEEDS','').split(',') if x.strip()]
-            if interval<1 or not roots:
+            roots = [x.strip() for x in os.getenv('CRAWL_SEEDS', '').split(',') if x.strip()]
+            if interval < 1 or not roots:
                 return
             while True:
-                await asyncio.sleep(interval*3600)
+                await asyncio.sleep(interval * 3600)
                 for url in roots[:10]:
                     with store.connect() as db:
-                        job_id=db.execute('INSERT INTO jobs(url) VALUES (?)',(url,)).lastrowid
-                    await asyncio.to_thread(crawl_job,app.state,job_id,url,3)
-        task=asyncio.create_task(scheduler()) if not testing else None
+                        job_id = db.execute('INSERT INTO jobs(url) VALUES (?)', (url,)).lastrowid
+                    await asyncio.to_thread(crawl_job, app.state, job_id, url, 3)
+
+        task = asyncio.create_task(scheduler()) if not testing else None
         try:
             yield
         finally:
@@ -77,14 +235,44 @@ def create_app(data_dir=None, testing=False):
                         await task
             finally:
                 await asyncio.to_thread(app.state.vectors.close)
+                close_integration_client()
+                close_channel_client()
 
     app = FastAPI(title='UTH Library Assistant', version='1.0.0', lifespan=lifespan)
     app.add_exception_handler(RequestValidationError, validation_error)
+
+    async def unhandled_error(request: Request, exc: Exception):
+        request_id = getattr(request.state, 'request_id', None) or REQUEST_ID_VAR.get()
+        if not request_id or request_id == '-':
+            request_id = uuid.uuid4().hex[:16]
+        logger.exception(
+            'unhandled_exception',
+            extra={'request_id': request_id, 'method': request.method, 'path': request.url.path, 'error_type': type(exc).__name__},
+        )
+        return JSONResponse(
+            {'detail': 'Lỗi hệ thống tạm thời.', 'request_id': request_id},
+            status_code=500,
+            headers={'X-Request-Id': request_id, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'},
+        )
+
+    app.add_exception_handler(Exception, unhandled_error)
     app.state.settings = settings
+    app.state.metrics = metrics
+    app.state.ready_lock = threading.Lock()
+    app.state.ready_cache = {'ts': 0.0, 'provider': None, 'model_ready': None}
+
+    app.add_middleware(ConditionalGZipMiddleware, minimum_size=512)
     app.add_middleware(RequestGate, settings=settings)
-    app.add_middleware(CORSMiddleware, allow_origins=list(settings.origins), allow_credentials=True,
-                       allow_methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
-                       allow_headers=['Content-Type', 'X-Requested-With', 'X-Library-Session'], expose_headers=['X-Library-Session'])
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(settings.origins),
+        allow_credentials=True,
+        allow_methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+        allow_headers=['Content-Type', 'X-Requested-With', 'X-Library-Session', 'X-Request-Id'],
+        expose_headers=['X-Library-Session', 'X-Request-Id'],
+    )
+    app.add_middleware(ObservabilityMiddleware, metrics=metrics)
+
     app.include_router(auth_router, prefix='/api')
     app.include_router(history_router, prefix='/api')
     app.include_router(chat_router, prefix='/api')
@@ -93,36 +281,68 @@ def create_app(data_dir=None, testing=False):
     app.include_router(feedback_review_router, prefix='/api')
     app.include_router(library_router, prefix='/api')
     app.include_router(channels_router, prefix='/api')
-    app.include_router(catalog_router,prefix='/api')
+    app.include_router(catalog_router, prefix='/api')
     if settings.demo_reservations:
         app.include_router(demo_reservations_router, prefix='/api')
 
     @app.get('/health')
     def health():
-        return {'status':'ok','version':'1.0.0','knowledge_count':len(published_rows(app.state.db)),
-                'capabilities':{'accounts':True,'history':True,'admin':True,'crawler':True,'demo_reservations':settings.demo_reservations,
-                                'vectors':app.state.vectors.status(),'llm_provider':provider_name(),
-                                'library_configured':bool(os.getenv('LIBRARY_RENEW_URL')),
-                                'library_loans_configured':bool(os.getenv('LIBRARY_LOANS_URL')),
-                                'messenger_configured':bool(os.getenv('MESSENGER_PAGE_ACCESS_TOKEN')),
-                                'zalo_configured':bool(os.getenv('ZALO_ACCESS_TOKEN'))}}
+        return {
+            'status': 'ok',
+            'version': '1.0.0',
+            'knowledge_count': _published_knowledge_count(app.state.db),
+            'capabilities': {
+                'accounts': True,
+                'history': True,
+                'admin': True,
+                'crawler': True,
+                'demo_reservations': settings.demo_reservations,
+                'vectors': app.state.vectors.status(),
+                'llm_provider': provider_name(),
+                'library_configured': bool(os.getenv('LIBRARY_RENEW_URL')),
+                'library_loans_configured': bool(os.getenv('LIBRARY_LOANS_URL')),
+                'messenger_configured': bool(os.getenv('MESSENGER_PAGE_ACCESS_TOKEN')),
+                'zalo_configured': bool(os.getenv('ZALO_ACCESS_TOKEN')),
+            },
+        }
 
     @app.get('/ready')
-    def ready():
-        database=False
+    def ready(refresh: int = Query(default=0, ge=0, le=1)):
+        database = False
         try:
-            database=has_published_knowledge(app.state.db)
-        except (OSError,sqlite3.Error):
-            pass
-        model=provider_name()=='none' or check_model()['ready']
-        available=database and model
-        return JSONResponse({'status':'ready' if available else 'unavailable',
-                             'checks':{'database':database,'model':model}},status_code=200 if available else 503)
+            database = has_published_knowledge(app.state.db)
+        except (OSError, sqlite3.Error) as exc:
+            logger.warning('readiness_database_check_failed', extra={'error_type': type(exc).__name__})
+        provider = provider_name()
+        if provider == 'none':
+            model = True
+        elif settings.testing or refresh:
+            model = bool(check_model()['ready'])
+        else:
+            now = time.monotonic()
+            cache = app.state.ready_cache
+            if cache['provider'] == provider and cache['model_ready'] is not None and (now - cache['ts']) < _READY_CACHE_TTL_SECONDS:
+                model = cache['model_ready']
+            else:
+                with app.state.ready_lock:
+                    now = time.monotonic()
+                    if cache['provider'] == provider and cache['model_ready'] is not None and (now - cache['ts']) < _READY_CACHE_TTL_SECONDS:
+                        model = cache['model_ready']
+                    else:
+                        model = bool(check_model()['ready'])
+                        cache['ts'] = time.monotonic()
+                        cache['provider'] = provider
+                        cache['model_ready'] = model
+        available = database and model
+        return JSONResponse(
+            {'status': 'ready' if available else 'unavailable', 'checks': {'database': database, 'model': model}},
+            status_code=200 if available else 503,
+        )
 
-    dist=ROOT.parent/'frontend'/'dist'
+    dist = ROOT.parent / 'frontend' / 'dist'
     if dist.is_dir():
         mimetypes.add_type('image/webp', '.webp')
-        app.mount('/',StaticFiles(directory=dist,html=True),name='frontend')
+        app.mount('/', StaticFiles(directory=dist, html=True), name='frontend')
 
     return app
 
