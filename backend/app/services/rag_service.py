@@ -1,50 +1,109 @@
 """Vietnamese lexical baseline and an optional persistent semantic vector index."""
-import hashlib
-import json
-import os
-import re
-import threading
-import unicodedata
 from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from difflib import SequenceMatcher
+from functools import lru_cache
+import hashlib
+import json
+import logging
+import os
+import re
+import sqlite3
+import threading
 from time import monotonic
+import unicodedata
 from uuid import NAMESPACE_URL, uuid5
 
+from ..config import auto_fastembed_threads
+
+logger = logging.getLogger(__name__)
+
 STOP = set('toi minh ban cho hoi la co khong nao nhu the mot nhung va cua ve tai thu vien duoc muon can lam cach huong dan'.split())
+_FAQ_FILLERS = {'em', 'nha', 'nhe', 'giup', 'voi', 'oi', 'ad'}
+_FAQ_EDGE_FILLER = re.compile(r'^(?:da|cho hoi)\s+|\s+a$')
 NONSPACING_MARKS = dict.fromkeys(code for code in range(0x110000) if unicodedata.category(chr(code)) == 'Mn')
 NON_SEARCH_CHARACTER = re.compile(r'[^a-z0-9 ]')
+_LIST_BLOCK = re.compile(r'(?m)^\s*(?:[-•]|\d+[.)])\s+')
+_SENTENCE_SPLIT = re.compile(r'(?<=[.!?])\s+|\n+')
+_NEWLINE_SPLIT = re.compile(r'\n+')
 
 
 def normalize(text):
-    text = unicodedata.normalize('NFD', text.lower().replace('đ','d'))
+    text = unicodedata.normalize('NFD', text.lower().replace('đ', 'd'))
     if not text.isascii():
         text = text.translate(NONSPACING_MARKS)
-    return ' '.join(NON_SEARCH_CHARACTER.sub(' ',text).split())
+    return ' '.join(NON_SEARCH_CHARACTER.sub(' ', text).split())
 
 
 def tokens(text):
     return set(normalize(text).split()) - STOP
 
 
+def _faq_normalize(text):
+    cleaned = normalize(text)
+    while True:
+        updated = _FAQ_EDGE_FILLER.sub('', cleaned).strip()
+        if updated == cleaned:
+            return cleaned
+        cleaned = updated
+
+
+def _faq_tokens(text):
+    raw = _faq_normalize(text).split()
+    filtered = set(raw) - STOP - _FAQ_FILLERS
+    return filtered or (set(raw) - STOP)
+
+
+@lru_cache(maxsize=8192)
+def _faq_similar_token(word, token):
+    if len(word) < 3 or len(token) < 3:
+        return False
+    if len(word) == len(token):
+        diffs = [i for i, (left, right) in enumerate(zip(word, token)) if left != right]
+        if (len(diffs) == 2 and diffs[1] == diffs[0] + 1
+                and word[diffs[0]:diffs[1] + 1] == token[diffs[0]:diffs[1] + 1][::-1]):
+            return True
+    if len(word) < 4 or len(token) < 4:
+        return False
+    if 2 * min(len(word), len(token)) / (len(word) + len(token)) < 0.82:
+        return False
+    matcher = SequenceMatcher(None, word, token)
+    if matcher.quick_ratio() < 0.84:
+        return False
+    return matcher.ratio() >= 0.84
+
+
 def keyword_search(question, rows):
-    q, qt = normalize(question), tokens(question)
+    raw_q = normalize(question)
+    q, qt = _faq_normalize(question), _faq_tokens(question)
     results = []
     if not qt:
         return results
     for row in rows:
         variants = [row['question'], *row['aliases']]
-        exact = any(q == normalize(x) for x in variants)
+        exact = any(q == _faq_normalize(x) or raw_q == normalize(x) for x in variants)
         phrases = [normalize(x) for x in row['keywords']]
-        phrase_hits = [x for x in phrases if len(x)>=3 and re.search(r'(?<!\w)'+re.escape(x)+r'(?!\w)', q)]
-        rt = tokens(' '.join(variants + row['keywords']))
+        phrase_hits = [x for x in phrases if len(x) >= 3 and re.search(r'(?<!\w)' + re.escape(x) + r'(?!\w)', q)]
+        rt = _faq_tokens(' '.join(variants + row['keywords']))
         common = len(qt & rt)
-        coverage = common/max(len(qt),1)
-        if exact or (phrase_hits and coverage>=0.45) or (common>=2 and coverage>=0.65):
-            score = 10 if exact else min(0.99, coverage*0.7 + min(len(phrase_hits),2)*0.15)
+        coverage = common / max(len(qt), 1)
+        if exact or (phrase_hits and coverage >= 0.45) or (common >= 2 and coverage >= 0.65):
+            score = 10 if exact else min(0.99, coverage * 0.7 + min(len(phrase_hits), 2) * 0.15)
             results.append((row, score))
+            continue
+        unmatched = [word for word in qt - rt if len(word) >= 3]
+        if unmatched:
+            rt_candidates = [token for token in rt if len(token) >= 3]
+            fuzzy_hits = sum(1 for word in unmatched if any(_faq_similar_token(word, token) for token in rt_candidates))
+            if fuzzy_hits:
+                effective_common = common + fuzzy_hits * 0.9
+                effective_coverage = effective_common / max(len(qt), 1)
+                if (phrase_hits and effective_coverage >= 0.50) or (common + fuzzy_hits >= 2 and effective_coverage >= 0.65):
+                    score = min(0.82, effective_coverage * 0.65 + min(len(phrase_hits), 2) * 0.12)
+                    results.append((row, score))
     return sorted(results, key=lambda x: (-x[1], x[0]['id']))
 
 
@@ -63,12 +122,75 @@ def chunk_text(text):
     return chunks
 
 
+def sentence_aware_chunks(text, max_bytes=384):
+    """Split long text on sentence/line boundaries first so complete source sentences stay intact."""
+    if not text:
+        return []
+    if len(text.encode('utf-8')) <= max_bytes:
+        return [text]
+    splitter = _NEWLINE_SPLIT if _LIST_BLOCK.search(text) else _SENTENCE_SPLIT
+    spans = []
+    cursor = 0
+    for match in splitter.finditer(text):
+        if match.start() > cursor:
+            spans.append((cursor, match.start()))
+        cursor = match.end()
+    if cursor < len(text):
+        spans.append((cursor, len(text)))
+    if not spans:
+        return chunk_text(text)
+
+    chunks = []
+    group_start = None
+    group_end = None
+    for span_start, span_end in spans:
+        segment = text[span_start:span_end]
+        if len(segment.encode('utf-8')) > max_bytes:
+            if group_start is not None:
+                chunks.append(text[group_start:group_end])
+                group_start = group_end = None
+            chunks.extend(chunk_text(segment))
+            continue
+        if group_start is None:
+            group_start, group_end = span_start, span_end
+            continue
+        candidate = text[group_start:span_end]
+        if len(candidate.encode('utf-8')) <= max_bytes:
+            group_end = span_end
+        else:
+            chunks.append(text[group_start:group_end])
+            group_start, group_end = span_start, span_end
+    if group_start is not None:
+        chunks.append(text[group_start:group_end])
+    return list(dict.fromkeys(chunk for chunk in chunks if chunk))
+
+
 def knowledge_chunks(row):
     chunks = chunk_text(row['answer'])
     for text in [row['question'], *row['aliases']]:
         if text and text not in row['answer']:
             chunks.extend(chunk_text(text))
     return chunks
+
+
+def compact_book_chunks(row, max_bytes=384):
+    """Pack title, subjects, and summary into 1-2 composite chunks without standalone author bloat."""
+    title = (row.get('question') or row.get('title') or '').strip()
+    aliases = row.get('aliases') or []
+    # book_document puts [author, subjects, marc_subjects?]; omit standalone author-only vectors.
+    subject_parts = [part.strip() for part in aliases[1:] if isinstance(part, str) and part.strip()]
+    if not aliases and row.get('subjects'):
+        subject_parts.append(str(row['subjects']).strip())
+    answer = (row.get('answer') or row.get('description') or '').strip()
+    header_parts = [part for part in (title, '; '.join(dict.fromkeys(subject_parts))) if part]
+    header = ' | '.join(header_parts)
+    if answer and answer != title:
+        combined = f'{header}\n{answer}' if header else answer
+    else:
+        combined = header or title
+    if not combined:
+        return []
+    return sentence_aware_chunks(combined, max_bytes=max_bytes)
 
 
 def row_fingerprint(row):
@@ -95,6 +217,17 @@ class IndexBusy(RuntimeError):
     pass
 
 
+def _configured_fastembed_threads(settings):
+    env_raw = os.getenv('RAG_FASTEMBED_THREADS', '').strip()
+    if env_raw:
+        try:
+            return auto_fastembed_threads(int(env_raw))
+        except ValueError:
+            pass
+    configured = getattr(settings, 'rag_fastembed_threads', 0) if settings is not None else 0
+    return auto_fastembed_threads(configured)
+
+
 class VectorIndex:
     def __init__(self, settings):
         self.settings, self.lock = settings, threading.RLock()
@@ -105,7 +238,7 @@ class VectorIndex:
         self.fingerprints = {}
         self.namespaces = {}
         self.book_lock = threading.Lock()
-        self.book_pool = ThreadPoolExecutor(max_workers=1,thread_name_prefix='opac-index')
+        self.book_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='opac-index')
         self.book_job = None
         self.knowledge_job = None
         self.book_revision = 0
@@ -113,30 +246,132 @@ class VectorIndex:
         self.book_retry_at = 0
         self.closing = threading.Event()
         self.error = None
-        self.model_name = os.getenv('EMBEDDING_MODEL','sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2')
+        self.model_name = os.getenv('EMBEDDING_MODEL', 'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2')
         self.local_export = None
-        if os.getenv('EMBEDDING_EXPORT','').strip():
+        if os.getenv('EMBEDDING_EXPORT', '').strip():
             from .embedding_model import verified_export
-            self.local_export=verified_export(os.environ['EMBEDDING_EXPORT'])
-            self.model_name=self.local_export['name']
+            self.local_export = verified_export(os.environ['EMBEDDING_EXPORT'])
+            self.model_name = self.local_export['name']
+
+    def _use_compact_books(self):
+        return os.getenv('COMPACT_BOOK_CHUNKS', 'false').lower() == 'true'
 
     def _collection(self, namespace):
         if namespace not in ('knowledge', 'books'):
             raise ValueError('Unsupported vector namespace')
-        return namespace + '_chunks_v1_' + hashlib.sha256(self.model_name.encode()).hexdigest()[:12]
+        version = 'chunks_v2_' if namespace == 'books' and self._use_compact_books() else 'chunks_v1_'
+        return namespace + '_' + version + hashlib.sha256(self.model_name.encode()).hexdigest()[:12]
+
+    def _chunks_for(self, row, namespace):
+        if namespace == 'books' and self._use_compact_books():
+            return compact_book_chunks(row)
+        return knowledge_chunks(row)
+
+    def _meta_db_path(self):
+        data_dir = getattr(self.settings, 'data_dir', None)
+        if not data_dir:
+            return None
+        path = data_dir / 'library.sqlite3'
+        return path if path.is_file() else None
+
+    def _read_catalog_revision(self, db):
+        try:
+            row = db.execute('SELECT value FROM catalog_revision WHERE id=1').fetchone()
+            return int(row[0]) if row is not None else None
+        except sqlite3.Error:
+            return None
+
+    def _read_persisted_sync(self, collection):
+        db_path = self._meta_db_path()
+        if db_path is None:
+            return None
+        try:
+            with sqlite3.connect(str(db_path), timeout=5) as db:
+                row = db.execute('SELECT value FROM meta WHERE key=?', (f'vector_sync:{collection}',)).fetchone()
+                if row is None:
+                    return None
+                data = json.loads(row[0])
+                if not isinstance(data, dict):
+                    return None
+                data['_current_catalog_revision'] = self._read_catalog_revision(db)
+                return data
+        except (sqlite3.Error, ValueError, TypeError):
+            return None
+
+    def _write_persisted_sync(self, collection, fingerprint, item_count, chunk_count, namespace):
+        db_path = self._meta_db_path()
+        if db_path is None:
+            return
+        try:
+            with sqlite3.connect(str(db_path), timeout=5) as db:
+                db.execute('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+                cat_rev = self._read_catalog_revision(db) if namespace == 'books' else None
+                payload = json.dumps({
+                    'collection': collection,
+                    'corpus_hash': fingerprint,
+                    'item_count': item_count,
+                    'chunk_count': chunk_count,
+                    'catalog_revision': cat_rev,
+                }, separators=(',', ':'))
+                db.execute('INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)', (f'vector_sync:{collection}', payload))
+                db.commit()
+        except sqlite3.Error as exc:
+            logger.warning('Could not persist vector sync metadata for %s: %s', collection, type(exc).__name__)
+
+    def _clear_persisted_sync(self, namespace=None):
+        db_path = self._meta_db_path()
+        if db_path is None:
+            return
+        targets = [self._collection(namespace)] if namespace else [self._collection('knowledge'), self._collection('books')]
+        try:
+            with sqlite3.connect(str(db_path), timeout=5) as db:
+                for col in targets:
+                    db.execute('DELETE FROM meta WHERE key=?', (f'vector_sync:{col}',))
+                db.commit()
+        except sqlite3.Error:
+            pass
+
+    def _try_persisted_fast_path(self, collection, fingerprint, item_count, namespace):
+        persisted = self._read_persisted_sync(collection)
+        if not persisted:
+            return None
+        if (persisted.get('collection') != collection
+                or persisted.get('corpus_hash') != fingerprint
+                or persisted.get('item_count') != item_count):
+            return None
+        if namespace == 'books':
+            saved_rev = persisted.get('catalog_revision')
+            current_rev = persisted.get('_current_catalog_revision')
+            if saved_rev is not None and current_rev is not None and saved_rev != current_rev:
+                return None
+        expected_chunks = persisted.get('chunk_count')
+        if not isinstance(expected_chunks, int) or expected_chunks < 0:
+            return None
+        if item_count > 0 and expected_chunks == 0:
+            return None
+        try:
+            info = self.client.get_collection(collection)
+            points_count = getattr(info, 'points_count', None)
+        except Exception as exc:
+            logger.warning('Persisted vector check failed for %s (%s); falling back to full scan', collection, type(exc).__name__)
+            return None
+        if points_count != expected_chunks:
+            return None
+        return points_count
 
     def _init(self, model=True):
         if self.client is None:
             from qdrant_client import QdrantClient
             url = os.getenv('QDRANT_URL')
-            self.client = QdrantClient(url=url, api_key=os.getenv('QDRANT_API_KEY') or None) if url else QdrantClient(path=str(self.settings.data_dir/'vectors'))
+            self.client = QdrantClient(url=url, api_key=os.getenv('QDRANT_API_KEY') or None) if url else QdrantClient(path=str(self.settings.data_dir / 'vectors'))
         if model and self.model is None:
+            threads = _configured_fastembed_threads(self.settings)
             if self.local_export:
                 from .embedding_model import load_local_model
-                self.model=load_local_model(self.local_export)
+                self.model = load_local_model(self.local_export, threads=threads)
             else:
                 from fastembed import TextEmbedding
-                self.model = TextEmbedding(model_name=self.model_name, cache_dir=str(self.settings.data_dir/'models'), threads=2)
+                self.model = TextEmbedding(model_name=self.model_name, cache_dir=str(self.settings.data_dir / 'models'), threads=threads)
 
     @contextmanager
     def _read_access(self):
@@ -175,13 +410,33 @@ class VectorIndex:
     def invalidate(self):
         with self._write_access():
             self.fingerprints.clear()
-            self.fingerprint=None
+            self.fingerprint = None
             for status in self.namespaces.values():
                 status['ready'] = False
+            self._clear_persisted_sync()
 
     def invalidate_books(self):
         with self.book_lock:
-            self.book_revision+=1
+            self.book_revision += 1
+        self._clear_persisted_sync('books')
+
+    def prune_legacy_collections(self):
+        """Remove obsolete pre-v1 collections while preserving active versioned collections."""
+        with self._write_access():
+            self._init(model=False)
+            active = {self._collection('knowledge'), self._collection('books')}
+            versioned_prefixes = ('knowledge_chunks_v1_', 'books_chunks_v1_', 'knowledge_chunks_v2_', 'books_chunks_v2_')
+            removed = []
+            for col in self.client.get_collections().collections:
+                name = col.name
+                if name in active or name.startswith(versioned_prefixes):
+                    continue
+                if name.startswith(('knowledge_', 'books_')):
+                    self.client.delete_collection(name)
+                    removed.append(name)
+            if removed:
+                logger.info('Pruned legacy vector collections: %s', ', '.join(removed))
+            return removed
 
     def prepare_knowledge(self, load_rows):
         with self.book_lock:
@@ -189,9 +444,9 @@ class VectorIndex:
                 return 'unavailable'
             if self.knowledge_job is not None and not self.knowledge_job.done():
                 return 'preparing'
-            if self.namespaces.get('knowledge',{}).get('ready') and self.model is not None:
+            if self.namespaces.get('knowledge', {}).get('ready') and self.model is not None:
                 return 'ready'
-            self.knowledge_job=self.book_pool.submit(self._prepare_knowledge,load_rows)
+            self.knowledge_job = self.book_pool.submit(self._prepare_knowledge, load_rows)
             return 'preparing'
 
     def _prepare_knowledge(self, load_rows):
@@ -199,41 +454,43 @@ class VectorIndex:
             try:
                 if self.closing.is_set():
                     return
-                rows=load_rows()
+                rows = load_rows()
                 self.rebuild(rows)
                 if rows and not self.closing.is_set():
                     self._init()
             except Exception as exc:
-                self.error=type(exc).__name__
-                self.namespaces.setdefault('knowledge',{'sources':0,'chunks':0})['ready']=False
+                logger.warning('Knowledge vector warmup failed: %s', type(exc).__name__)
+                self.error = type(exc).__name__
+                self.namespaces.setdefault('knowledge', {'sources': 0, 'chunks': 0})['ready'] = False
 
     def prepare_books(self, load_rows):
         with self.book_lock:
-            if self.closing.is_set() or monotonic()<self.book_retry_at:
+            if self.closing.is_set() or monotonic() < self.book_retry_at:
                 return 'unavailable'
             if self.book_job is not None and not self.book_job.done():
                 return 'preparing'
-            if self.book_ready_revision==self.book_revision and self.namespaces.get('books',{}).get('ready'):
+            if self.book_ready_revision == self.book_revision and self.namespaces.get('books', {}).get('ready'):
                 return 'ready'
-            self.book_job=self.book_pool.submit(self._prepare_books,load_rows,self.book_revision)
+            self.book_job = self.book_pool.submit(self._prepare_books, load_rows, self.book_revision)
             return 'preparing'
 
     def _prepare_books(self, load_rows, revision):
         try:
-            rows=load_rows()
+            rows = load_rows()
             with self._write_access():
-                self.rebuild(rows,'books')
+                self.rebuild(rows, 'books')
                 if rows and not self.closing.is_set():
                     self._init()
         except Exception as exc:
+            logger.warning('Book vector warmup failed: %s', type(exc).__name__)
             with self.book_lock:
-                self.book_retry_at=monotonic()+30
-                self.namespaces.setdefault('books',{'sources':0,'chunks':0})['ready']=False
-                self.error=type(exc).__name__
+                self.book_retry_at = monotonic() + 30
+                self.namespaces.setdefault('books', {'sources': 0, 'chunks': 0})['ready'] = False
+                self.error = type(exc).__name__
         else:
             with self.book_lock:
-                self.book_ready_revision=revision
-                self.book_retry_at=0
+                self.book_ready_revision = revision
+                self.book_retry_at = 0
 
     def rebuild(self, rows, namespace='knowledge'):
         from qdrant_client.models import Distance, PayloadSchemaType, PointIdsList, PointStruct, VectorParams
@@ -246,12 +503,19 @@ class VectorIndex:
                 exists = self.client.collection_exists(collection)
                 if exists and fingerprint == self.fingerprints.get(collection):
                     self.error = None
-                    self.namespaces[namespace]['ready']=True
+                    self.namespaces[namespace]['ready'] = True
                     return len(rows)
+                if exists:
+                    fast_chunks = self._try_persisted_fast_path(collection, fingerprint, len(rows), namespace)
+                    if fast_chunks is not None:
+                        self.fingerprints[collection] = fingerprint
+                        self.fingerprint, self.error = fingerprint, None
+                        self.namespaces[namespace] = {'sources': len(rows), 'chunks': fast_chunks, 'ready': True}
+                        return len(rows)
                 documents = {}
                 for row in rows:
                     row_hash = row_hashes[row['id']]
-                    for number, text in enumerate(knowledge_chunks(row)):
+                    for number, text in enumerate(self._chunks_for(row, namespace)):
                         chunk_id = str(uuid5(NAMESPACE_URL, f'{collection}:{row["id"]}:{row_hash}:{number}'))
                         documents[chunk_id] = {'source_id': row['id'], 'row_hash': row_hash,
                                                'chunk_index': number, 'text': text}
@@ -270,42 +534,45 @@ class VectorIndex:
                            if existing.get(chunk_id) != payload]
                 if changed:
                     self._init()
-                    counts=Counter(payload['text'] for _,payload in changed)
-                    shared={}
-                    for start in range(0,len(changed),64):
+                    counts = Counter(payload['text'] for _, payload in changed)
+                    shared = {}
+                    for start in range(0, len(changed), 64):
                         if self.closing.is_set():
                             raise RuntimeError('Index is shutting down')
-                        batch=changed[start:start+64]
-                        texts=list(dict.fromkeys(payload['text'] for _,payload in batch if payload['text'] not in shared))
-                        vectors=list(self.model.embed(texts)) if texts else []
+                        batch = changed[start:start + 64]
+                        texts = list(dict.fromkeys(payload['text'] for _, payload in batch if payload['text'] not in shared))
+                        vectors = list(self.model.embed(texts)) if texts else []
                         if len(vectors) != len(texts):
                             raise ValueError('Incomplete embedding batch')
-                        by_text=dict(zip(texts,vectors))
-                        shared.update((text,vector) for text,vector in by_text.items() if counts[text]>1)
-                        batch_vectors=[shared[text] if text in shared else by_text[text]
-                                       for text in (payload['text'] for _,payload in batch)]
+                        by_text = dict(zip(texts, vectors))
+                        shared.update((text, vector) for text, vector in by_text.items() if counts[text] > 1)
+                        batch_vectors = [shared[text] if text in shared else by_text[text]
+                                         for text in (payload['text'] for _, payload in batch)]
                         if not exists:
                             self.client.create_collection(collection, vectors_config=VectorParams(size=len(batch_vectors[0]), distance=Distance.COSINE))
                             if os.getenv('QDRANT_URL'):
                                 self.client.create_payload_index(collection, field_name='source_id', field_schema=PayloadSchemaType.INTEGER)
-                            exists=True
+                            exists = True
                         self.client.upsert(collection, points=[PointStruct(id=chunk_id, vector=vector.tolist(), payload=payload)
                                            for (chunk_id, payload), vector in zip(batch, batch_vectors)], wait=True)
                 obsolete = list(existing.keys() - documents.keys())
                 if obsolete:
                     self.client.delete(collection, points_selector=PointIdsList(points=obsolete), wait=True)
-                self.fingerprints[collection]=fingerprint
+                self.fingerprints[collection] = fingerprint
                 self.fingerprint, self.error = fingerprint, None
                 self.namespaces[namespace] = {'sources': len(rows), 'chunks': len(documents), 'ready': True}
+                if exists or not documents:
+                    self._write_persisted_sync(collection, fingerprint, len(rows), len(documents), namespace)
                 return len(rows)
             except Exception as exc:
                 self.error = type(exc).__name__
                 self.fingerprints.pop(self._collection(namespace), None)
                 self.namespaces.setdefault(namespace, {'sources': 0, 'chunks': 0})['ready'] = False
+                self._clear_persisted_sync(namespace)
                 raise
 
     def search_chunks(self, question, rows, namespace='knowledge', source_ids=None, *, ready_only=False):
-        if len(question.encode('utf-8'))>384:
+        if len(question.encode('utf-8')) > 384:
             raise ValueError('Embedding query exceeds 384 UTF-8 bytes')
         access = self._read_access() if ready_only else self._write_access(blocking=False)
         with access:
@@ -315,11 +582,11 @@ class VectorIndex:
                     raise IndexBusy('Vector index is shutting down')
                 corpus = rows if isinstance(rows, VectorDocuments) else VectorDocuments(rows)
                 if ready_only:
-                    if corpus.fingerprint!=self.fingerprints.get(self._collection(namespace)):
-                        self.namespaces.setdefault(namespace,{'sources':0,'chunks':0})['ready']=False
+                    if corpus.fingerprint != self.fingerprints.get(self._collection(namespace)):
+                        self.namespaces.setdefault(namespace, {'sources': 0, 'chunks': 0})['ready'] = False
                         raise IndexBusy('Book metadata changed since indexing')
                 else:
-                    self.rebuild(corpus,namespace)
+                    self.rebuild(corpus, namespace)
                 if not rows or (source_ids is not None and not source_ids):
                     return []
                 if ready_only:
@@ -365,7 +632,7 @@ class VectorIndex:
 
     def search(self, question, rows, namespace='knowledge', source_ids=None, *, ready_only=False):
         results, seen = [], set()
-        for match in self.search_chunks(question, rows, namespace, source_ids=source_ids,ready_only=ready_only):
+        for match in self.search_chunks(question, rows, namespace, source_ids=source_ids, ready_only=ready_only):
             row = match['row']
             if row['id'] not in seen:
                 results.append((row, match['score']))
@@ -375,20 +642,20 @@ class VectorIndex:
     def close(self):
         with self.book_lock:
             self.closing.set()
-        self.book_pool.shutdown(wait=True,cancel_futures=True)
+        self.book_pool.shutdown(wait=True, cancel_futures=True)
         with self._write_access():
             if self.client:
                 self.client.close()
                 self.client = None
 
     def status(self):
-        namespaces={name:dict(value) for name,value in self.namespaces.copy().items()}
+        namespaces = {name: dict(value) for name, value in self.namespaces.copy().items()}
         with self.book_lock:
             if self.book_job is not None:
-                books=namespaces.setdefault('books',{'sources':0,'chunks':0,'ready':False})
-                if not self.book_job.done() or self.book_ready_revision!=self.book_revision:
-                    books['ready']=False
-        return {'configured': os.getenv('ENABLE_VECTORS','true').lower()=='true',
+                books = namespaces.setdefault('books', {'sources': 0, 'chunks': 0, 'ready': False})
+                if not self.book_job.done() or self.book_ready_revision != self.book_revision:
+                    books['ready'] = False
+        return {'configured': os.getenv('ENABLE_VECTORS', 'true').lower() == 'true',
                 'ready': self.fingerprint is not None and self.error is None and all(value['ready'] for value in namespaces.values()),
                 'model': self.model_name, 'error': self.error,
                 'namespaces': namespaces}
