@@ -25,7 +25,8 @@ def mock_provider(monkeypatch, content=None, envelope=None):
 
 def test_grounded_generation_uses_bounded_ollama_context_and_output(monkeypatch):
     requests = mock_provider(monkeypatch)
-    monkeypatch.delenv('LLM_MODEL', raising=False)
+    for var in ('LLM_MODEL', 'LLM_NUM_CTX', 'LLM_NUM_PREDICT', 'LLM_KEEP_ALIVE', 'LLM_NUM_THREAD', 'LLM_CACHE_TTL'):
+        monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv('LLM_NUM_GPU', '0')
     assert llm_service.generate_answer('Tra cứu sách ở đâu?', ROWS) == RESULT
     body = json.loads(requests[0].content)
