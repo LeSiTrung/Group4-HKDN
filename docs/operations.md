@@ -8,7 +8,7 @@ Ngày03/11/2026: gói Docker `uth-library:2026-11-03` đã build và kiểm tra 
 
 Gói FAQ ngày01/11 bổ sung4 mục đã rà nguồn, nâng runtime đã nhập gói lên31 mục/145 đoạn. Sau backup, dùng `python -m app.cli import-knowledge ../data/faq/public-library-2026-11-01.json`. Hai tài liệu giờ phục vụ2022/2024 đang khác nhau: giữ cả hai với `needs_confirmation`, không tạo lịch hiện hành hoặc tự chọn theo tên thư mục mới hơn. Lịch theo ngày/cơ sở được cán bộ xác nhận vẫn ưu tiên. [Collector LIC](lic-collection.md) chỉ lưu staging, không tự nhập/công bố HTML thô.
 
-Pipeline LLM/RAG và cách xem nguồn/kiểm tra model: [rag-pipeline.md](rag-pipeline.md). CLI `ai-check` có thể chạy khi API phục vụ vì không mở database/Qdrant; CLI `index` cần dừng API local. Khi đang chạy, dùng quản trị để đồng bộ. Collection chunks_v1 mới giữ collection cũ; không cần migration SQLite. Không xóa volume/runtime khi đổi phiên bản.
+Pipeline LLM/RAG và cách xem nguồn/kiểm tra model: [rag-pipeline.md](rag-pipeline.md). CLI `ai-check` và `model-status` có thể chạy khi API phục vụ vì chỉ đọc trạng thái/metadata mà không khóa Qdrant local hay ghi database; CLI `index` cần dừng API local. Dùng `python -m app.cli index --namespace all --prune-legacy` để dựng lại đồng thời `knowledge` + `books`, lưu fingerprint đồng bộ vào SQLite `meta` (bỏ qua quét toàn bộ Qdrant khi khởi động lại) và dọn các collection cũ không còn hoạt động; dùng `python -m app.cli model-status` để kiểm tra JSON trạng thái model embedding (tên/lượng tử hóa/compact mode), số điểm từng collection, `user_version`/số bản ghi SQLite và kết nối LLM. Khi API đang chạy, dùng quản trị để đồng bộ. Không xóa volume/runtime khi đổi phiên bản.
 
 Gói nguồn công khai: sao lưu SQLite bằng CLI `backup`, rồi từ backend chạy `python -m app.cli import-knowledge ../data/faq/public-library-2026-10-31.json`. Lệnh kiểm tra toàn bộ gói trước khi ghi. Cặp câu hỏi và URL đã có được bỏ qua để bảo toàn chỉnh sửa hoặc rút công bố. Các mục mới dùng trạng thái trong tệp đã rà soát. API đang chạy sẽ đồng bộ vector theo nội dung mới khi truy xuất. Dừng API trước khi chạy CLI index. Các mục `hours_reference` lưu tài liệu lịch cũ để đối chiếu.
 
@@ -47,7 +47,7 @@ Lệnh index chủ động tải embedding lần đầu. `DATA_DIR` tương đ�
 | --- | --- |
 | Dữ liệu | `DATA_DIR`: SQLite, vectors, cache model. Mặc định backend/runtime khi không cấu hình |
 | Browser | `COOKIE_SECURE=true` trên HTTPS; `ALLOWED_ORIGINS=https://hostname-thuc-te`, không wildcard, không path |
-| Retrieval | `ENABLE_VECTORS`, `EMBEDDING_MODEL`; `QDRANT_URL`/`QDRANT_API_KEY` trống dùng local |
+| Retrieval | `ENABLE_VECTORS`, `EMBEDDING_MODEL`, `EMBEDDING_EXPORT` (tùy chọn `onnx-parity.json` FP32 hoặc `onnx-int8-parity.json` INT8, hỗ trợ đường dẫn tương đối từ gốc repo), `COMPACT_BOOK_CHUNKS` (`true` dùng `books_chunks_v2_*` gọn hơn), `RAG_FASTEMBED_THREADS`; `QDRANT_URL`/`QDRANT_API_KEY` trống dùng local |
 | LLM local | `LLM_PROVIDER=ollama`, `OLLAMA_URL`, `LLM_MODEL=qwen3:1.7b`, `LLM_NUM_GPU=0`, `LLM_TIMEOUT=60` trong mẫu cấu hình |
 | LLM được phép | `LLM_PROVIDER=openai`, `LLM_BASE_URL` HTTPS gồm `/v1`, `LLM_API_KEY`, `LLM_MODEL` đúng provider; chỉ bật sau khi được phép sử dụng và tính phí |
 | Crawl | `CRAWL_ALLOWED_HOSTS` hostname chính xác; `CRAWL_SEEDS` URL phân cách dấu phẩy; `CRAWL_INTERVAL_HOURS=0` tắt, >=1 mới chạy định kỳ |

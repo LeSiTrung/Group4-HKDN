@@ -1,7 +1,9 @@
 """Operator commands. Run from backend: python -m app.cli --help."""
 import argparse
+from contextlib import closing
 import getpass
 import json
+import os
 import sqlite3
 from pathlib import Path
 from .config import Settings, ROOT
@@ -12,6 +14,171 @@ from .services.rag_service import VectorIndex
 from .services import llm_service
 
 
+def _sqlite_ro_uri(path: Path) -> str:
+    return f'{path.resolve().as_uri()}?mode=ro'
+
+
+def _published_book_documents(store: Store):
+    from .services.catalog import item, book_documents
+    with store.connect() as db:
+        return book_documents([item(row) for row in db.execute('SELECT * FROM books_discovery WHERE published=1 ORDER BY id')])
+
+
+def _inspect_local_vectors(vectors_dir: Path, active_collections: set[str]) -> dict:
+    collections = {}
+    meta_path = vectors_dir / 'meta.json'
+    if not meta_path.is_file():
+        return {'mode': 'local', 'collections': collections, 'error': None}
+    try:
+        meta = json.loads(meta_path.read_text(encoding='utf-8'))
+        raw_cols = meta.get('collections') if isinstance(meta, dict) else {}
+        if not isinstance(raw_cols, dict):
+            raw_cols = {}
+    except (OSError, ValueError, TypeError) as exc:
+        return {'mode': 'local', 'collections': collections, 'error': type(exc).__name__}
+    collections_root = (vectors_dir / 'collection').resolve()
+    for name in sorted(raw_cols):
+        if not isinstance(name, str) or not name:
+            continue
+        points = 0
+        entry_error = None
+        col_dir = (collections_root / name).resolve()
+        if col_dir.parent == collections_root:
+            storage = col_dir / 'storage.sqlite'
+            if storage.is_file():
+                try:
+                    with closing(sqlite3.connect(_sqlite_ro_uri(storage), uri=True, timeout=2)) as db:
+                        points = int(db.execute('SELECT count(*) FROM points').fetchone()[0])
+                except sqlite3.Error as exc:
+                    points = None
+                    entry_error = type(exc).__name__
+        entry = {'points': points, 'active': name in active_collections}
+        if entry_error:
+            entry['error'] = entry_error
+        collections[name] = entry
+    return {'mode': 'local', 'collections': collections, 'error': None}
+
+
+def _inspect_remote_vectors(url: str, active_collections: set[str]) -> dict:
+    collections = {}
+    client = None
+    try:
+        from qdrant_client import QdrantClient
+        client = QdrantClient(url=url, api_key=os.getenv('QDRANT_API_KEY') or None, timeout=3)
+        for name in sorted(col.name for col in client.get_collections().collections):
+            info = client.get_collection(name)
+            collections[name] = {'points': getattr(info, 'points_count', None), 'active': name in active_collections}
+        return {'mode': 'remote', 'collections': collections, 'error': None}
+    except Exception as exc:
+        return {'mode': 'remote', 'collections': collections, 'error': type(exc).__name__}
+    finally:
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                pass
+
+
+def _inspect_database(db_path: Path) -> dict:
+    tables = ('books', 'book_marc', 'books_fts', 'knowledge')
+    if not db_path.is_file():
+        return {
+            'exists': False,
+            'user_version': None,
+            'counts': {name: 0 for name in tables},
+            'vector_sync': {},
+            'error': None,
+        }
+    counts = {}
+    vector_sync = {}
+    try:
+        with closing(sqlite3.connect(_sqlite_ro_uri(db_path), uri=True, timeout=5)) as db:
+            user_version = int(db.execute('PRAGMA user_version').fetchone()[0])
+            for name in tables:
+                try:
+                    counts[name] = int(db.execute(f'SELECT count(*) FROM {name}').fetchone()[0])
+                except sqlite3.Error:
+                    counts[name] = None
+            try:
+                for key, raw in db.execute("SELECT key, value FROM meta WHERE key LIKE 'vector_sync:%' ORDER BY key"):
+                    col_name = key.removeprefix('vector_sync:')
+                    try:
+                        parsed = json.loads(raw)
+                        if isinstance(parsed, dict):
+                            vector_sync[col_name] = {
+                                'item_count': parsed.get('item_count'),
+                                'chunk_count': parsed.get('chunk_count'),
+                                'catalog_revision': parsed.get('catalog_revision'),
+                            }
+                    except ValueError:
+                        pass
+            except sqlite3.Error:
+                pass
+        return {
+            'exists': True,
+            'user_version': user_version,
+            'counts': counts,
+            'vector_sync': vector_sync,
+            'error': None,
+        }
+    except sqlite3.Error as exc:
+        return {
+            'exists': True,
+            'user_version': None,
+            'counts': {name: None for name in tables},
+            'vector_sync': vector_sync,
+            'error': type(exc).__name__,
+        }
+
+
+def _model_status(settings: Settings) -> dict:
+    active_collections = {}
+    index = None
+    try:
+        index = VectorIndex(settings)
+        status = index.status()
+        active_collections = {
+            'knowledge': index._collection('knowledge'),
+            'books': index._collection('books'),
+        }
+        embedding = {
+            'configured': status['configured'],
+            'model': status['model'],
+            'local_export': status['local_export'],
+            'quantization': status['quantization'],
+            'model_file': status['model_file'],
+            'compact_book_chunks': status['compact_book_chunks'],
+            'active_collections': active_collections,
+            'error': None,
+        }
+    except Exception as exc:
+        embedding = {
+            'configured': os.getenv('ENABLE_VECTORS', 'true').lower() == 'true',
+            'model': os.getenv('EMBEDDING_MODEL', 'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2'),
+            'local_export': bool(os.getenv('EMBEDDING_EXPORT', '').strip()),
+            'quantization': None,
+            'model_file': None,
+            'compact_book_chunks': os.getenv('COMPACT_BOOK_CHUNKS', 'false').strip().lower() == 'true',
+            'active_collections': active_collections,
+            'error': type(exc).__name__,
+        }
+    finally:
+        if index is not None:
+            index.close()
+    active_set = set(active_collections.values())
+    qdrant_url = os.getenv('QDRANT_URL', '').strip()
+    vectors = (_inspect_remote_vectors(qdrant_url, active_set) if qdrant_url
+               else _inspect_local_vectors(settings.data_dir / 'vectors', active_set))
+    database = _inspect_database(settings.data_dir / 'library.sqlite3')
+    llm = llm_service.check_model()
+    return {
+        'embedding': embedding,
+        'vectors': vectors,
+        'database': database,
+        'llm': llm,
+    }
+
+
 def main():
     parser=argparse.ArgumentParser(description='Library assistant operator tools')
     sub=parser.add_subparsers(dest='command',required=True)
@@ -19,8 +186,10 @@ def main():
     admin.add_argument('--email',required=True)
     admin.add_argument('--name',default='Quản trị viên')
     indexing=sub.add_parser('index')
-    indexing.add_argument('--namespace',choices=('knowledge','books'),default='knowledge')
+    indexing.add_argument('--namespace',choices=('knowledge','books','all'),default='knowledge')
+    indexing.add_argument('--prune-legacy',action='store_true')
     sub.add_parser('ai-check')
+    sub.add_parser('model-status')
     knowledge=sub.add_parser('import-knowledge')
     knowledge.add_argument('file',type=Path)
     backup=sub.add_parser('backup')
@@ -30,6 +199,10 @@ def main():
         result=llm_service.check_model()
         print(json.dumps(result,ensure_ascii=False))
         raise SystemExit(0 if result['ready'] else 1)
+    if args.command=='model-status':
+        settings=Settings.load()
+        print(json.dumps(_model_status(settings),ensure_ascii=False))
+        return
     if args.command=='import-knowledge':
         try:
             raw=json.loads(args.file.read_text(encoding='utf-8'))
@@ -64,13 +237,21 @@ def main():
     elif args.command=='index':
         index=VectorIndex(settings)
         try:
-            rows=published_rows(store.connect)
-            if args.namespace=='books':
-                from .services.catalog import item,book_documents
-                with store.connect() as db:
-                    rows=book_documents([item(row) for row in db.execute('SELECT * FROM books_discovery WHERE published=1')])
-            count=index.rebuild(rows,namespace=args.namespace)
-            print(json.dumps({'indexed':count,'model':index.model_name,**index.status()}))
+            if args.namespace=='all':
+                knowledge_count=index.rebuild(published_rows(store.connect),namespace='knowledge')
+                books_count=index.rebuild(_published_book_documents(store),namespace='books')
+                output={'indexed':knowledge_count+books_count,
+                        'indexed_by_namespace':{'knowledge':knowledge_count,'books':books_count},
+                        'model':index.model_name,**index.status()}
+            elif args.namespace=='books':
+                count=index.rebuild(_published_book_documents(store),namespace='books')
+                output={'indexed':count,'model':index.model_name,**index.status()}
+            else:
+                count=index.rebuild(published_rows(store.connect),namespace='knowledge')
+                output={'indexed':count,'model':index.model_name,**index.status()}
+            if args.prune_legacy:
+                output['pruned']=index.prune_legacy_collections()
+            print(json.dumps(output,ensure_ascii=False))
         finally:
             index.close()
     else:

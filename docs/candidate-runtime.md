@@ -4,9 +4,31 @@ The trained metadata checkpoint now runs through the application's actual FastEm
 
 ## Asset and index boundary
 
-Point `EMBEDDING_EXPORT` to the export's `onnx-parity.json`, whose sibling `onnx/model/` contains exactly `model.onnx`, `config.json`, `tokenizer.json` and `tokenizer_config.json`. The loader checks successful finite FP32 ONNX/FastEmbed parity,384 dimensions, mean pooling, normalization,128-token settings and every asset SHA256. Missing/changed or unexpected files (including an unverified `special_tokens_map.json`) fail closed before cached vectors are accepted. Local loading is offline; it never silently substitutes another Hub model. This receipt is an operator-owned local artifact, not a signed approval or staff acceptance.
+Point `EMBEDDING_EXPORT` to either:
+- a verified FP32 `onnx-parity.json` (sibling `onnx/model/` containing exactly `model.onnx`, `config.json`, `tokenizer.json`, and `tokenizer_config.json`; checks finite FP32 ONNX/FastEmbed parity `max_abs_error < 1e-3` and `min_cosine > 0.999`), or
+- a verified INT8 `onnx-int8-parity.json` (sibling `export-int8/model/` containing exactly `model_quantized.onnx`, `config.json`, `tokenizer.json`, and `tokenizer_config.json`; checks finite `ort_parity` and `fastembed.parity_vs_fp32_fastembed` with `N >= 10`, `mean_cosine >= 0.985`, `min_cosine >= 0.95`, and `top5_overlap >= 0.85`).
 
-The model name and collection identity depend on model **and tokenizer/config** hashes. Both books and knowledge namespaces get separate candidate collections; existing baseline collections remain intact. Asset changes require a new validated export/restart. Batches contain at most64 embedding texts/points; failures retain old points and completed batches can be reused after restart. Obsolete chunks are deleted only after all updates succeed.
+Relative `EMBEDDING_EXPORT` values (such as `training/runtime/uth-minilm-2026-11-26/onnx-int8-parity.json`) resolve against the current working directory first and fall back to the repository root so commands work identically from `backend/` or the repo root. In both modes the loader checks 384 dimensions, mean pooling, normalization, 128-token settings, and every asset SHA-256. Missing, changed, or unexpected files (including an unverified `special_tokens_map.json`) fail closed before cached vectors are accepted. Local loading is offline and never silently substitutes another Hub model. This receipt is an operator-owned local artifact, not a signed approval or staff acceptance.
+
+The model name and collection identity depend on model **and tokenizer/config** hashes. Both `books` and `knowledge` namespaces get separate candidate collections; existing baseline collections remain intact until explicitly pruned. Setting `COMPACT_BOOK_CHUNKS=true` packs book title, subjects, and summary into compact `books_chunks_v2_*` chunks (omitting standalone author-only vectors) and persists the corpus fingerprint in SQLite `meta` so server restarts skip full Qdrant scrolling. Asset changes require a new validated export/restart. Batches contain at most 64 embedding texts/points; failures retain old points and completed batches can be reused after restart. Obsolete chunks are deleted only after all updates succeed.
+
+## Operator rebuild and status commands
+
+Stop the API before rebuilding local Qdrant collections. Run from `backend/`:
+
+```powershell
+# Rebuild both knowledge and books collections and remove obsolete library collections:
+./.venv/Scripts/python.exe -m app.cli index --namespace all --prune-legacy
+
+# Read-only status snapshot (safe while API is running; never locks local Qdrant or mutates SQLite):
+./.venv/Scripts/python.exe -m app.cli model-status
+```
+
+`model-status` prints JSON with active embedding metadata (`model`, `local_export`, `quantization`, `model_file`, `compact_book_chunks`), Qdrant collection point counts, SQLite `user_version` and `books`/`book_marc`/`books_fts`/`knowledge` counts, and `llm_service.check_model()` status.
+
+## Measured INT8 export, 26 November 2026
+
+`training/runtime/uth-minilm-2026-11-26/onnx-int8-parity.json` packages the full-catalog fine-tuned checkpoint as dynamic QUInt8 ONNX (`model_quantized.onnx`, 112.83 MB vs 448.45 MB FP32, -74.84% size) with verified ORT and FastEmbed parity (`mean_cosine = 0.991553`, `min_cosine = 0.967905`, `top5_overlap = 0.936` on 50 diverse Vietnamese+English library queries). See [2026-11-26 production upgrade summary](validation/2026-11-26-production-upgrade-summary.json) for full A/B metrics (full-catalog 459q Hit@5: 0.6492 INT8 vs 0.6645 FP32 vs 0.2571 baseline; CPU single-query mean 6.00 ms INT8 vs 8.31 ms FP32).
 
 ## Reproduce on Windows
 

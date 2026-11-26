@@ -3,7 +3,7 @@ from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from difflib import SequenceMatcher
 from functools import lru_cache
 import hashlib
@@ -248,13 +248,14 @@ class VectorIndex:
         self.error = None
         self.model_name = os.getenv('EMBEDDING_MODEL', 'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2')
         self.local_export = None
-        if os.getenv('EMBEDDING_EXPORT', '').strip():
+        export_path = os.getenv('EMBEDDING_EXPORT', '').strip()
+        if export_path:
             from .embedding_model import verified_export
-            self.local_export = verified_export(os.environ['EMBEDDING_EXPORT'])
+            self.local_export = verified_export(export_path)
             self.model_name = self.local_export['name']
 
     def _use_compact_books(self):
-        return os.getenv('COMPACT_BOOK_CHUNKS', 'false').lower() == 'true'
+        return os.getenv('COMPACT_BOOK_CHUNKS', 'false').strip().lower() == 'true'
 
     def _collection(self, namespace):
         if namespace not in ('knowledge', 'books'):
@@ -286,7 +287,7 @@ class VectorIndex:
         if db_path is None:
             return None
         try:
-            with sqlite3.connect(str(db_path), timeout=5) as db:
+            with closing(sqlite3.connect(str(db_path), timeout=5)) as db:
                 row = db.execute('SELECT value FROM meta WHERE key=?', (f'vector_sync:{collection}',)).fetchone()
                 if row is None:
                     return None
@@ -303,7 +304,7 @@ class VectorIndex:
         if db_path is None:
             return
         try:
-            with sqlite3.connect(str(db_path), timeout=5) as db:
+            with closing(sqlite3.connect(str(db_path), timeout=5)) as db:
                 db.execute('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
                 cat_rev = self._read_catalog_revision(db) if namespace == 'books' else None
                 payload = json.dumps({
@@ -318,18 +319,21 @@ class VectorIndex:
         except sqlite3.Error as exc:
             logger.warning('Could not persist vector sync metadata for %s: %s', collection, type(exc).__name__)
 
-    def _clear_persisted_sync(self, namespace=None):
+    def _clear_persisted_sync_collections(self, collections):
         db_path = self._meta_db_path()
-        if db_path is None:
+        if db_path is None or not collections:
             return
-        targets = [self._collection(namespace)] if namespace else [self._collection('knowledge'), self._collection('books')]
         try:
-            with sqlite3.connect(str(db_path), timeout=5) as db:
-                for col in targets:
+            with closing(sqlite3.connect(str(db_path), timeout=5)) as db:
+                for col in collections:
                     db.execute('DELETE FROM meta WHERE key=?', (f'vector_sync:{col}',))
                 db.commit()
         except sqlite3.Error:
             pass
+
+    def _clear_persisted_sync(self, namespace=None):
+        targets = [self._collection(namespace)] if namespace else [self._collection('knowledge'), self._collection('books')]
+        self._clear_persisted_sync_collections(targets)
 
     def _try_persisted_fast_path(self, collection, fingerprint, item_count, namespace):
         persisted = self._read_persisted_sync(collection)
@@ -421,20 +425,21 @@ class VectorIndex:
         self._clear_persisted_sync('books')
 
     def prune_legacy_collections(self):
-        """Remove obsolete pre-v1 collections while preserving active versioned collections."""
+        """Remove obsolete library collections while preserving active collections for the current model/chunking mode."""
         with self._write_access():
             self._init(model=False)
             active = {self._collection('knowledge'), self._collection('books')}
-            versioned_prefixes = ('knowledge_chunks_v1_', 'books_chunks_v1_', 'knowledge_chunks_v2_', 'books_chunks_v2_')
             removed = []
             for col in self.client.get_collections().collections:
                 name = col.name
-                if name in active or name.startswith(versioned_prefixes):
+                if name in active:
                     continue
                 if name.startswith(('knowledge_', 'books_')):
                     self.client.delete_collection(name)
                     removed.append(name)
+            removed.sort()
             if removed:
+                self._clear_persisted_sync_collections(removed)
                 logger.info('Pruned legacy vector collections: %s', ', '.join(removed))
             return removed
 
@@ -655,7 +660,17 @@ class VectorIndex:
                 books = namespaces.setdefault('books', {'sources': 0, 'chunks': 0, 'ready': False})
                 if not self.book_job.done() or self.book_ready_revision != self.book_revision:
                     books['ready'] = False
-        return {'configured': os.getenv('ENABLE_VECTORS', 'true').lower() == 'true',
-                'ready': self.fingerprint is not None and self.error is None and all(value['ready'] for value in namespaces.values()),
-                'model': self.model_name, 'error': self.error,
-                'namespaces': namespaces}
+        local = self.local_export is not None
+        quantization = self.local_export.get('quantization', 'fp32') if local else 'base'
+        model_file = self.local_export.get('model_file', 'model.onnx') if local else None
+        return {
+            'configured': os.getenv('ENABLE_VECTORS', 'true').lower() == 'true',
+            'ready': self.fingerprint is not None and self.error is None and all(value['ready'] for value in namespaces.values()),
+            'model': self.model_name,
+            'local_export': local,
+            'quantization': quantization,
+            'model_file': model_file,
+            'compact_book_chunks': self._use_compact_books(),
+            'error': self.error,
+            'namespaces': namespaces,
+        }
