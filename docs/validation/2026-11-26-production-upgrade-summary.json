@@ -1,0 +1,283 @@
+{
+  "recorded_at": "2026-11-26T00:00:00+00:00",
+  "overall": "Full-stack production engineering upgrade merged and verified locally on main; external library authorization/API, public HTTPS target-host deployment, live Ollama/Qdrant target-host load, and staff acceptance remain open (PROJECT NOT COMPLETE per AGENTS.md §14).",
+  "scope": "Windows local host (AMD Ryzen 7 6800H, 15.19 GB RAM, NVIDIA RTX 3060 6 GB), Python 3.11.17 (backend/.venv), Node v24.20.0 / npm 12.1.0, published UTH catalog snapshot (27,969 books, 22,334 MARC records, 34 FAQs). Zero mutation of backend/runtime/* or training/runtime/uth-minilm-2026-10-31/; zero paid API calls; zero real library circulation transactions.",
+  "integrated_commits": {
+    "backend_sec_ops": [
+      "3d28637fbed97af10e4fcfae669cfb6c3b47a1e5",
+      "aecb8a1f6f7c0c9cca591ae59f9a2d0bc9ca5ac0"
+    ],
+    "search_db_eng": [
+      "69720d74c0f0e8946ca21a48b267b20846dc9a53",
+      "d0b3a3c2c78110b57964e4bb04c4fac9d1501609"
+    ],
+    "ai_rag_eng": [
+      "9cf4c4c"
+    ],
+    "frontend_eng": [
+      "cc8d920"
+    ],
+    "model_eng": [
+      "b99e2f15c169cca6a565eb4e6f3c69c7a6570c61"
+    ],
+    "pre_doc_merge_head": "86273ef"
+  },
+  "verification": {
+    "backend_pytest": {
+      "command": "LLM_PROVIDER=none ENABLE_VECTORS=false backend/.venv/Scripts/python.exe -m pytest -ra --durations=15",
+      "baseline_before": {
+        "passed": 1460,
+        "failed": 0,
+        "skipped": 0,
+        "duration_seconds": 275.69
+      },
+      "final_after": {
+        "passed": 1520,
+        "failed": 0,
+        "skipped": 0,
+        "warnings": 1,
+        "warning_detail": "StarletteDeprecationWarning: Using httpx with starlette.testclient is deprecated; install httpx2 instead (starlette==1.10.0 + httpx==0.28.1)",
+        "duration_seconds": 222.11,
+        "wall_seconds": 230.21
+      }
+    },
+    "frontend_vitest": {
+      "command": "cd frontend && npm test",
+      "baseline_before": {
+        "files_passed": 15,
+        "tests_passed": 167,
+        "failed": 0,
+        "duration_seconds": 14.73
+      },
+      "final_after": {
+        "files_passed": 16,
+        "tests_passed": 184,
+        "failed": 0,
+        "skipped": 0,
+        "duration_seconds": 14.31,
+        "wall_seconds": 16.22
+      }
+    },
+    "frontend_build": {
+      "command": "cd frontend && npm run build",
+      "vite_version": "6.4.5",
+      "modules_transformed": 57,
+      "build_seconds": 1.53,
+      "warnings": 0,
+      "bundle_before_kb": {
+        "initial_js": 321.76,
+        "initial_js_gzip": 96.84,
+        "css": 26.27,
+        "css_gzip": 6.36,
+        "first_load_images": 209.66,
+        "lazy_route_chunks": 0
+      },
+      "bundle_after_kb": {
+        "index_js": 57.70,
+        "index_js_gzip": 20.12,
+        "react_vendor_js": 223.21,
+        "react_vendor_js_gzip": 69.23,
+        "initial_js_total": 280.91,
+        "initial_js_gzip_total": 89.35,
+        "lazy_chunks_total": 84.86,
+        "lazy_chunks": {
+          "Admin": 46.25,
+          "Catalog": 14.49,
+          "BookDetails": 6.90,
+          "Account": 6.06,
+          "Loans": 5.98,
+          "DemoLibrary": 5.32
+        },
+        "css": 35.52,
+        "css_gzip": 7.89,
+        "first_load_images": 93.84
+      }
+    },
+    "scripts_and_ci_checks": {
+      "restore_self_test": {
+        "passed": true,
+        "seconds": 0.29
+      },
+      "run_ps1_check": {
+        "passed": true
+      },
+      "ruff_core_lint": {
+        "command": "ruff check --select E9,F63,F7,F82 backend tests scripts training",
+        "errors": 0,
+        "passed": true
+      },
+      "docker_compose_config": {
+        "default": true,
+        "profile_qdrant": true,
+        "gpu_override": true,
+        "note": "Validated with SITE_DOMAIN=library.example.test --env-file backend/.env matching .github/workflows/verify.yml"
+      }
+    },
+    "evaluations": {
+      "offline_default_49": {
+        "passed": 49,
+        "total": 49,
+        "seconds": 2.95,
+        "baseline_seconds": 5.33
+      },
+      "offline_library_conversation_10": {
+        "passed": 10,
+        "total": 10,
+        "seconds": 2.41
+      },
+      "uth_comprehensive_2026_11_26_offline_seed": {
+        "passed": 14,
+        "total": 30,
+        "seconds": 2.95,
+        "note": "Isolated 1-book seed DB lacks real UTH OPAC/MARC books and imported public LIC FAQs"
+      },
+      "uth_comprehensive_2026_11_26_full_catalog_no_vectors_no_llm": {
+        "passed": 28,
+        "total": 30,
+        "seconds": 1.87,
+        "execution": "Temp copy of 27,969-book UTH SQLite DB on 127.0.0.1:18099, ENABLE_VECTORS=false, LLM_PROVIDER=none",
+        "remaining_misses": [
+          "bilingual-machine-learning-english (expected catalog record missing without dense vector search)",
+          "multiturn-hours-campus-switch (conservatively returned clarify instead of inheriting hours topic)"
+        ]
+      }
+    }
+  },
+  "live_integrated_smoke_check": {
+    "execution": "Temp SQLite snapshot of 27,969-book UTH DB on 127.0.0.1:18099, ENABLE_VECTORS=false, LLM_PROVIDER=none; source DB verified byte-for-byte untouched after cleanup",
+    "boot_and_v3_to_v4_fts5_migration_seconds": 4.17,
+    "temp_db_user_version": 4,
+    "temp_db_books_fts_rows": 27969,
+    "checks": {
+      "health_200_ms": 7.6,
+      "ready_200_ms": 8.6,
+      "root_serves_fresh_dist": true,
+      "assets_immutable_cache_and_gzip": true,
+      "catalog_python_year_desc_cold_ms": 21.8,
+      "catalog_python_year_desc_warm_ms": 7.9,
+      "csrf_403_preserves_request_id_and_csp": true,
+      "sse_chat_stream_200_ms": 28.3,
+      "sse_uncompressed_under_gzip_client": true,
+      "sse_events": ["status", "done"]
+    }
+  },
+  "concurrent_load_benchmark": {
+    "command": "scripts/benchmark_load.py --base-url http://127.0.0.1:18099 --concurrency 1 5 10 20 --requests 20 --profile retrieval",
+    "execution": "Temp SQLite copy of 27,969-book UTH DB, ENABLE_VECTORS=false, LLM_PROVIDER=none, production RequestGate enabled; 80/80 HTTP 200 (0 failed)",
+    "warmup_ms": {
+      "guide": 56.4,
+      "catalog": 36.17,
+      "metadata": 31.76
+    },
+    "phases_after": [
+      {
+        "concurrency": 1,
+        "successful": 20,
+        "failed": 0,
+        "p50_ms": 14.32,
+        "p95_ms": 24.83,
+        "max_ms": 24.93,
+        "requests_per_second": 58.178,
+        "prior_nov7_p95_ms": 528.41,
+        "prior_nov7_rps": 4.5
+      },
+      {
+        "concurrency": 5,
+        "successful": 20,
+        "failed": 0,
+        "p50_ms": 44.74,
+        "p95_ms": 58.8,
+        "max_ms": 66.12,
+        "requests_per_second": 98.981,
+        "prior_nov7_p95_ms": 2062.91,
+        "prior_nov7_rps": 4.453
+      },
+      {
+        "concurrency": 10,
+        "successful": 20,
+        "failed": 0,
+        "p50_ms": 51.87,
+        "p95_ms": 132.46,
+        "max_ms": 142.23,
+        "requests_per_second": 123.446,
+        "prior_nov7_p95_ms": 4424.32,
+        "prior_nov7_rps": 4.508
+      },
+      {
+        "concurrency": 20,
+        "successful": 20,
+        "failed": 0,
+        "p50_ms": 71.47,
+        "p95_ms": 112.63,
+        "max_ms": 121.24,
+        "requests_per_second": 124.321,
+        "prior_nov7_p95_ms": 4403.52,
+        "prior_nov7_rps": 4.531,
+        "prior_nov7_initial_p95_ms": 23195.29,
+        "prior_nov7_initial_rps": 0.854
+      }
+    ],
+    "sse_c20_probe": {
+      "concurrency": 20,
+      "requests": 20,
+      "successful": 20,
+      "failed": 0,
+      "p50_ms": 115.13,
+      "p95_ms": 198.46,
+      "max_ms": 199.16,
+      "requests_per_second": 84.273
+    }
+  },
+  "embedding_ab_benchmark": {
+    "source_report": "training/runtime/uth-minilm-2026-11-26/ab-eval-report.json",
+    "note": "Reproducible local CPU FastEmbed A/B benchmark (threads=4 single-query, threads=8 corpus), zero holdout leakage; trained on full 28,003-doc UTH corpus (RTX 3060); production default model unchanged pending staff QA/promotion",
+    "models": {
+      "baseline_fastembed": {
+        "size_mb": 224.16,
+        "cold_load_ms": 1619.4,
+        "query_mean_ms": 7.98,
+        "query_p50_ms": 7.75,
+        "dspace_354q_hit5": 0.3814,
+        "dspace_354q_mrr5": 0.3056,
+        "dspace_354q_ndcg5": 0.3245,
+        "fullcat_459q_hit5": 0.2571,
+        "fullcat_459q_mrr5": 0.1844,
+        "fullcat_459q_ndcg5": 0.2027
+      },
+      "finetuned_fp32_onnx": {
+        "size_mb": 448.45,
+        "cold_load_ms": 2184.3,
+        "query_mean_ms": 8.31,
+        "query_p50_ms": 8.26,
+        "dspace_354q_hit5": 0.7316,
+        "dspace_354q_mrr5": 0.6627,
+        "dspace_354q_ndcg5": 0.6791,
+        "fullcat_459q_hit5": 0.6645,
+        "fullcat_459q_mrr5": 0.5585,
+        "fullcat_459q_ndcg5": 0.5812
+      },
+      "finetuned_int8_onnx": {
+        "size_mb": 112.83,
+        "cold_load_ms": 1702.7,
+        "query_mean_ms": 6.0,
+        "query_p50_ms": 5.97,
+        "parity_mean_cosine": 0.991553,
+        "parity_min_cosine": 0.967905,
+        "parity_top5_overlap": 0.936,
+        "dspace_354q_hit5": 0.7119,
+        "dspace_354q_mrr5": 0.6426,
+        "dspace_354q_ndcg5": 0.6597,
+        "fullcat_459q_hit5": 0.6492,
+        "fullcat_459q_mrr5": 0.5427,
+        "fullcat_459q_ndcg5": 0.5667
+      }
+    }
+  },
+  "remaining_blockers_and_limits": [
+    "Real library OPAC circulation/renewal API and staff authorization remain BLOCKED externally.",
+    "Public domain DNS, ACME HTTPS TLS, and sustained load verification (including live Ollama + standalone Qdrant server) have not yet been executed on the target deployment host.",
+    "Fine-tuned INT8 ONNX model (uth-minilm-2026-11-26) is exported and A/B-benchmarked locally; promoting it to production requires rebuilding the vector index and staff relevance sign-off.",
+    "Two cases in the new 30-case full-catalog eval suite (bilingual-machine-learning-english without dense vectors, multiturn-hours-campus-switch) remain open for follow-up tuning.",
+    "Independent real-student/librarian acceptance and physical-device voice/browser verification remain open."
+  ]
+}
