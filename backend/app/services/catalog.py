@@ -25,6 +25,8 @@ _SPACED_SEARCH_TERM=re.compile(_QUOTED_TEXT+r'|(?P<term>(?<![\w+#])(?:p\s+y\s+t\
 _QUESTION_CLAUSE=re.compile(_QUOTED_TEXT+r'|(?P<end>[.!?;](?=\s|$)|\n)')
 _TOPIC_REFINEMENT=r'^(?:(?:toi|minh|em) )?(?:muon )?tap trung (?:vao|ve) (.+)$'
 _SEARCH_NOISE={'tim','sach','tai','lieu','theo','quyen','cuon','tac','gia','chu','de','nguoi'}
+_ENGLISH_STOP=frozenset({'a','an','the','to','of','for','in','on','with','and'})
+_ENGLISH_PREPOSITIONS=frozenset({'the','of','for','with','and'})
 _RESOURCE_NAMES=r'proquest|stinet|doab|doaj|co so du lieu'
 # Accent folding merges "phạt" with "phát"; these library phrases are not penalties.
 PENALTY_WORD = r'phat(?! (?:hanh(?! (?:vi|chinh|khach)\b)|trien)\b)'
@@ -479,10 +481,11 @@ def public_books_by_ids(db_factory, row_ids):
     return {row['id']: item(row) for row in rows}
 
 
-def _bilingual_expansions(normalized):
-    """Expand curated Vietnamese/English academic topic phrases for topical recall."""
+def _bilingual_expansion_pairs(normalized):
+    """Expand curated Vietnamese/English academic topic phrases with their target phrases."""
     padded = f' {normalized} '
-    expansions = []
+    pairs = []
+    seen = set()
     extra_tokens = set()
     for source, targets in _BILINGUAL_SYNONYMS:
         needle = f' {source} '
@@ -490,10 +493,48 @@ def _bilingual_expansions(normalized):
             continue
         for target in targets:
             replaced = ' '.join(padded.replace(needle, f' {target} ').split())
-            if replaced and replaced != normalized and replaced not in expansions:
-                expansions.append(replaced)
+            if replaced and replaced != normalized and replaced not in seen:
+                seen.add(replaced)
+                pairs.append((replaced, target))
             extra_tokens.update(target.split())
-    return expansions[:4], extra_tokens - STOP - _SEARCH_NOISE
+    return pairs[:4], extra_tokens - STOP - _SEARCH_NOISE
+
+
+def _bilingual_expansions(normalized):
+    """Expand curated Vietnamese/English academic topic phrases for topical recall."""
+    pairs, extra_tokens = _bilingual_expansion_pairs(normalized)
+    return [alt for alt, _ in pairs], extra_tokens
+
+
+def _english_article_relaxation(raw_query, normalized):
+    """Strip pure-ASCII English articles/prepositions for long English title fallback without affecting Vietnamese."""
+    if not raw_query or not raw_query.isascii():
+        return ''
+    raw_tokens = re.findall(r'[a-z0-9+#]+', raw_query.lower())
+    if not any(token in _ENGLISH_STOP for token in raw_tokens):
+        return ''
+    stripped = [token for token in raw_tokens if token not in _ENGLISH_STOP]
+    content = (set(stripped) - STOP) - _SEARCH_NOISE
+    if len(content) < 2:
+        return ''
+    if not (any(token in _ENGLISH_PREPOSITIONS for token in raw_tokens)
+            or any(len(token) >= 6 for token in content)):
+        return ''
+    relaxed = ' '.join(stripped)
+    return relaxed if relaxed and relaxed != normalized else ''
+
+
+def _book_contains_phrase(book, phrase_norm):
+    pattern = re.compile(r'(?<![\w+#])' + re.escape(phrase_norm) + r'(?![\w+#])')
+    marc = book.get('marc') or {}
+    haystack = _normalized_metadata(' '.join(filter(None, (
+        book.get('title', ''),
+        book.get('subjects', ''),
+        book.get('description', ''),
+        marc.get('subjects', ''),
+        marc.get('summary', ''),
+    ))))
+    return bool(pattern.search(haystack))
 
 
 def filter_and_sort_books(rows, sort='relevance', year_from=None, year_to=None):
@@ -776,16 +817,25 @@ def search_books_with_status(state,query,kind='all',field='all'):
                 (b['title'],b['subjects'],b.get('marc',{}).get('subjects',''),b.get('marc',{}).get('summary','')))))]
             phrase_matched = bool(precise)
             matched=precise or exact or search_local(state.db,query,kind,field)
+            if not matched and not languages:
+                relaxed = _english_article_relaxation(query, normalized)
+                if relaxed:
+                    matched = search_local(state.db, relaxed, kind, field, fuzzy=False)
     else:
         return search_local(state.db,query,kind,field,fuzzy=False),None
 
     synonym_matched = []
     synonym_tokens = set()
     if not languages:
-        expansions, synonym_tokens = _bilingual_expansions(normalized)
+        expansion_pairs, synonym_tokens = _bilingual_expansion_pairs(normalized)
         seen_syn = set()
-        for alt_query in expansions:
-            alt_books = _search_phrase_fast(state.db, alt_query, kind, set()) or search_local(state.db, alt_query, kind, 'all', fuzzy=False)
+        for alt_query, target_phrase in expansion_pairs:
+            alt_books = _search_phrase_fast(state.db, alt_query, kind, set())
+            if not alt_books:
+                alt_books = [
+                    book for book in search_local(state.db, alt_query, kind, 'all', fuzzy=False)
+                    if _book_contains_phrase(book, target_phrase)
+                ]
             for book in alt_books:
                 if book['id'] not in seen_syn:
                     seen_syn.add(book['id'])

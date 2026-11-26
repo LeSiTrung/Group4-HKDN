@@ -16,7 +16,9 @@ def loopback_url(url):
     parsed=urlsplit(url)
     if parsed.scheme!='http' or parsed.hostname not in ('127.0.0.1','localhost','::1') or parsed.username or parsed.password or parsed.path not in ('','/') or parsed.query or parsed.fragment:
         raise ValueError('Only an HTTP loopback API root without credentials is allowed.')
-    parsed.port
+    port=parsed.port
+    if port is not None and not 1<=port<=65535:
+        raise ValueError('Only an HTTP loopback API root with a valid port is allowed.')
     return url.rstrip('/')
 
 

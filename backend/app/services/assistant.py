@@ -11,7 +11,7 @@ from . import llm_service
 from .llm_service import claims_completed_transaction, format_borrowing_guide, generate_answer, provider_name, MAX_MODEL_MESSAGE_CHARS
 from .catalog import contextual_question,is_book_request,is_borrowing_procedure,search_guidance,unquoted_text,book_query,search_books,book_attribute,book_followup,selected_title,author_query,structured_book_query,PENALTY_WORD
 from .catalog import direct_document_question, explicit_metadata_lookups, search_books_with_status, book_position, book_reference, public_book, normalize_catalog, book_attributes, search_correction
-from .catalog import edited_book_year_question, question_clause_ends, book_format_filter
+from .catalog import edited_book_year_question, question_clause_ends, book_format_filter, search_local
 from urllib.parse import urlencode
 from .opac_availability import get_availability
 from .recommendations import is_recommendation_request, recommend_books
@@ -19,6 +19,14 @@ from .recommendations import is_recommendation_request, recommend_books
 _STAGE_CALLBACK: ContextVar = ContextVar('_assistant_stage_callback', default=None)
 _PUBLISHER_LINE = re.compile(r'(?im)^\s*Thông tin xuất bản\s*:\s*(.+?)\s*$')
 _DDC_LINE = re.compile(r'(?im)^\s*(?:Chỉ số Phân loại thập phân Dewey|DDC)\s*:\s*(.+?)\s*$')
+_OPAC_METADATA_LINE = re.compile(r'(?im)^\s*(?:Thông tin xuất bản|Dạng tài liệu|Chỉ số Phân loại thập phân Dewey|DDC)\s*:.*$')
+_EXPLICIT_RECOMMENDATION = re.compile(
+    r'\b(?:goi y|de xuat|tu van|gioi thieu|tu hoc|de hoc|muon hoc|moi hoc|dang hoc|'
+    r'hoc.+nen doc|sach nao hoc|giup.+hieu|tim hieu|ky nang|kien thuc|cai thien|nen doc|'
+    r'nen muon (?:sach|tai lieu|(?:cuon|quyen)(?: sach)?) (?:nao|gi)|'
+    r'nguoi moi(?: bat dau)?|moi(?: bat dau)? hoc|tu dau)\b'
+)
+_NAMED_LIBRARY_RESOURCE = re.compile(r'\b(proquest|stinet|giant ebook|doab|doaj)\b')
 
 
 @contextmanager
@@ -46,18 +54,24 @@ WEEKDAY_HOURS = ('07:30–18:30',) * 5 + ('08:30–16:30', 'nghỉ phục vụ')
 LIBRARY_CAMPUSES = ('1','2','3')
 DAY_OFFSETS = {'hom nay': 0, 'bay gio': 0, 'luc nay': 0, 'mai': 1, 'ngay mai': 1, 'ngay mot': 2, 'ngay kia': 2}
 HOURS_DAY = r'thu (?:hai|ba|tu|nam|sau|bay|[2-7])|chu nhat'
-HOURS_FOLLOWUP = re.compile(r'(?:(?:con|vay|the) )?(?:'+HOURS_DAY+r'|hom nay|(?:ngay )?mai)(?: thi sao| a)?')
 LIBRARY_CAMPUS_NAMES = {'1':'thanh my tay|binh thanh|vo oanh','2':'an khanh|thu duc','3':'trung my tay|quan 12|to ky'}
 HOURS_CLOCK = (r'(?:luc|vao) (\d{1,2})\s*(?:h|gio)(?:\s*(\d{2})(?: phut)?)?\b'
                r'(?: (?:buoi )?(sang|trua|chieu|toi|am|pm))?\b')
+_HOURS_DAY_EXPR = r'(?:'+HOURS_DAY+r'|hom nay|(?:ngay )?mai|ngay mot|ngay kia)'
+_HOURS_CAMPUS_EXPR = r'(?:(?:co so|cs)\s*[123]|'+'|'.join(LIBRARY_CAMPUS_NAMES.values())+r')'
+HOURS_FOLLOWUP = re.compile(r'(?:(?:con|vay|the) )?'+_HOURS_DAY_EXPR+r'(?: '+HOURS_CLOCK+r')?(?: thi sao| khong)?(?: a)?')
 HOURS_TIME_FOLLOWUP = re.compile(r'(?:(?:con|vay|the) )?'+HOURS_CLOCK+r'(?: thi sao| khong)?(?: a)?')
 DISPLAYED_SCHEDULE = re.compile(
     r'^(?:lich phuc vu )?(?P<weekday>'+HOURS_DAY+r')'
     r'(?: (?P<date>\d{2} \d{2} \d{4}))?(?: (?:luc )?(?P<hour>\d{2})h(?P<minute>\d{2}))?'
     r' (?:lich chung|thu vien uth|nam (?:trong khung|ngoai) gio phuc vu|tai |co so )')
 HOURS_CAMPUS_FOLLOWUP = re.compile(
-    r'(?:(?:con|vay|the) )?(?:o )?(?:(?:co so|cs)\s*[123]|'+
-    '|'.join(LIBRARY_CAMPUS_NAMES.values())+r')(?: '+HOURS_CLOCK+r')?(?: thi sao| khong)?(?: a)?')
+    r'(?:(?:con|vay|the) )?(?:(?:o|tai) )?'+_HOURS_CAMPUS_EXPR+r'(?: '+HOURS_CLOCK+r')?(?: thi sao| khong)?(?: a)?')
+HOURS_CAMPUS_DAY_FOLLOWUP = re.compile(
+    r'(?:(?:con|vay|the) )?(?:'
+    r'(?:(?:o|tai) )?'+_HOURS_CAMPUS_EXPR+r' (?:(?:vao|ngay) )?'+_HOURS_DAY_EXPR
+    +r'|'+_HOURS_DAY_EXPR+r' (?:(?:o|tai) )?'+_HOURS_CAMPUS_EXPR
+    +r')(?: '+HOURS_CLOCK+r')?(?: thi sao| khong)?(?: a)?')
 HOURS_NOW = r'(?:con|dang) mo(?: cua)?'
 GROUP_ROOM = re.compile(r'\b(?:phong hoc nhom|phong doc nhom|hoc nhom)\b')
 LUNCH_HOURS = re.compile(r'\b(?:nghi trua|xuyen trua|thong trua|mo cua buoi trua|mo buoi trua)\b')
@@ -142,8 +156,9 @@ def answer_library_hours(state, question, q, history, *, get_published_rows=None
     clock_matches=re.findall(r'\b'+HOURS_CLOCK,clock_query)
     date_pattern = r'\b(?:'+ '|'.join(DAY_OFFSETS) +'|'+HOURS_DAY+r'|ngay le|nghi le|tet)\b'
     if not asks_library_hours(q):
-        campus_turn = q if HOURS_CAMPUS_FOLLOWUP.fullmatch(clock_query) else None
-        date_turn = q if HOURS_FOLLOWUP.fullmatch(q) else None
+        campus_day_turn = q if HOURS_CAMPUS_DAY_FOLLOWUP.fullmatch(clock_query) else None
+        campus_turn = campus_day_turn or (q if HOURS_CAMPUS_FOLLOWUP.fullmatch(clock_query) else None)
+        date_turn = campus_day_turn or (q if HOURS_FOLLOWUP.fullmatch(clock_query) else None)
         if not (campus_turn or date_turn or HOURS_TIME_FOLLOWUP.fullmatch(clock_query)):
             return None
         recent_hours = ''
@@ -165,9 +180,12 @@ def answer_library_hours(state, question, q, history, *, get_published_rows=None
                 break
             if previous in COURTESY:
                 continue
-            if HOURS_CAMPUS_FOLLOWUP.fullmatch(previous_clock):
+            if HOURS_CAMPUS_DAY_FOLLOWUP.fullmatch(previous_clock):
                 campus_turn = campus_turn or previous
-            elif HOURS_FOLLOWUP.fullmatch(previous):
+                date_turn = date_turn or previous
+            elif HOURS_CAMPUS_FOLLOWUP.fullmatch(previous_clock):
+                campus_turn = campus_turn or previous
+            elif HOURS_FOLLOWUP.fullmatch(previous_clock):
                 date_turn = date_turn or previous
             elif not HOURS_TIME_FOLLOWUP.fullmatch(previous_clock):
                 return None
@@ -436,6 +454,12 @@ def library_redirect(question):
     return result('Mình là chatbot dành riêng cho thư viện UTH, hỗ trợ tìm tài liệu, tra cứu OPAC, mượn/gia hạn, giờ phục vụ và tài nguyên điện tử. Mình không trả lời kiến thức chung ngoài phạm vi này. Nếu bạn muốn tìm tài liệu về chủ đề đang hỏi, hãy cho mình tên sách hoặc chủ đề cần tra cứu.', 'not_found',suggestions=SUGGESTIONS)
 
 
+def _description_content(book):
+    lines = [line.strip() for line in (book.get('description') or '').splitlines() if line.strip()]
+    content = [line for line in lines if not _OPAC_METADATA_LINE.fullmatch(line)]
+    return '\n'.join(content).strip()
+
+
 def book_metadata(book,attributes):
     labels={'isbn':'ISBN','shelf':'vị trí kệ / ký hiệu xếp giá','publisher':'nhà xuất bản',
             'author':'tác giả','year':'năm xuất bản','summary':'tóm tắt nội dung','audience':'đối tượng đọc','format':'dạng tài liệu'}
@@ -443,7 +467,8 @@ def book_metadata(book,attributes):
     facts=[]
     missing=[]
     sources=[]
-    for field in attributes:
+    unconfirmed_summary=False
+    for field in dict.fromkeys(attributes):
         label=labels[field]
         checked_at=book['checked_at']
         if field in ('author','year') and book[field].strip():
@@ -459,9 +484,9 @@ def book_metadata(book,attributes):
         elif field in ('summary','audience') and book.get('marc',{}).get(field):
             lines.append(f"{label[0].upper()+label[1:]}:\n\n{book['marc'][field]}")
             checked_at=book['marc']['checked_at']
-        elif field=='summary' and book['description'].strip():
-            lines.append(f"{book['description']}\n\nĐây là phần mô tả trong biểu ghi. Mình chưa kiểm chứng toàn văn.")
-            missing.append(label)
+        elif field=='summary' and (desc_content:=_description_content(book)):
+            lines.append(f"{desc_content}\n\nĐây là phần mô tả trong biểu ghi. Mình chưa kiểm chứng toàn văn.")
+            unconfirmed_summary=True
         else:
             missing.append(label)
         citation={'title':book['title'],'url':book['url'],'checked_at':checked_at}
@@ -470,7 +495,7 @@ def book_metadata(book,attributes):
     opening=f"“{book['title']}”"+(' '+', '.join(facts)+'.' if facts else '')
     if missing:
         lines.append('Biểu ghi đang có chưa xác nhận '+', '.join(missing)+'. Bạn hãy mở nguồn gốc hoặc hỏi thư viện; mình không tự suy đoán thông tin này.')
-    return '\n\n'.join([opening,*lines]),'needs_confirmation' if missing else 'answered',sources
+    return '\n\n'.join([opening,*lines]),'needs_confirmation' if (missing or unconfirmed_summary) else 'answered',sources
 
 
 def answer_question(state, question, history=None, *, on_stage=None):
@@ -636,7 +661,7 @@ def answer_question(state, question, history=None, *, on_stage=None):
             attributes.append('author')
         if re.search(r'\btac gia va nam\b',intent_q) and 'year' not in attributes:
             attributes.append('year')
-        if re.search(r'\b(?:sach giay hay tai lieu so|tai lieu so hay sach giay)\b',intent_q):
+        if re.search(r'\b(?:sach giay hay tai lieu so|tai lieu so hay sach giay)\b',intent_q) and 'format' not in attributes:
             attributes.append('format')
     if position is None and relative and reference_context:
         if len(ids)==1:
@@ -755,15 +780,23 @@ def answer_question(state, question, history=None, *, on_stage=None):
                     editor=edited_book[1]+' chu bien'
                     books=[book for book in books if any(normalize_catalog(name)==editor for name in book['author'].split(';'))]
             elif is_recommendation_request(question) and not author_query(question) and book_attribute(intent_q) in (None,'availability'):
-                recommendation=recommend_books(state,question)
-                books=recommendation['books']
-                semantic_status=recommendation.get('semantic_status')
-                query=recommendation['query']
-                if not query:
-                    return result('Bạn muốn tìm sách về chủ đề hoặc kỹ năng nào? Cho mình biết ngành học và mục tiêu, mình sẽ gợi ý tài liệu có trong danh mục thư viện.', 'clarify')
-                question='Tìm sách '+query
-                if history and re.fullmatch(r'(?:co cuon nao )?(?:danh cho )?(?:nguoi moi(?: bat dau)?|nang cao)(?: khong)?',original_q):
-                    question=contextual_question('Tác giả',history)
+                query_norm=normalize_catalog(query)
+                exact_title_matches=(
+                    [b for b in search_local(state.db,query,field='title',fuzzy=False) if normalize_catalog(b['title'])==query_norm]
+                    if not _EXPLICIT_RECOMMENDATION.search(normalize(question)) else []
+                )
+                if exact_title_matches:
+                    books=exact_title_matches
+                else:
+                    recommendation=recommend_books(state,question)
+                    books=recommendation['books']
+                    semantic_status=recommendation.get('semantic_status')
+                    query=recommendation['query']
+                    if not query:
+                        return result('Bạn muốn tìm sách về chủ đề hoặc kỹ năng nào? Cho mình biết ngành học và mục tiêu, mình sẽ gợi ý tài liệu có trong danh mục thư viện.', 'clarify')
+                    question='Tìm sách '+query
+                    if history and re.fullmatch(r'(?:co cuon nao )?(?:danh cho )?(?:nguoi moi(?: bat dau)?|nang cao)(?: khong)?',original_q):
+                        question=contextual_question('Tác giả',history)
             elif author_query(question):
                 books=search_books(state,query,field='author')
                 selection=selected_title([{'role':'user','content':question}])
@@ -983,6 +1016,31 @@ def answer_question(state, question, history=None, *, on_stage=None):
             retrieval=retrieve_knowledge(retrieval_question,rows,vectors,index_rows=index_rows)
     ranked=retrieval['ranked']
     semantic=retrieval['method'] in ('hybrid','semantic')
+    if not ranked and not sensitive and not guidance and not procedure:
+        resource_match=_NAMED_LIBRARY_RESOURCE.search(intent_q)
+        if resource_match:
+            term=resource_match[1]
+            resource_rows=[
+                row for row in rows
+                if row['category']=='resources' and (
+                    term in normalize(' '.join([row['question'], *row['keywords'], row['answer']]))
+                )
+            ]
+            if resource_rows:
+                selected_resources=[]
+                access_notice=next((r for r in resource_rows if r['status']=='needs_confirmation'
+                                    and term in normalize(' '.join([r['question'], *r['keywords']]))),None)
+                if access_notice:
+                    selected_resources.append(access_notice)
+                guide_row=next((r for r in resource_rows if r['status'] in ('reviewed_public','verified')
+                                and 'huong dan' in normalize(r['title']+' '+r['question'])
+                                and r not in selected_resources),None)
+                if guide_row and (not selected_resources or re.search(r'\b(huong dan|tai|tai khoan|cach xu ly|quyen truy cap)\b',intent_q)):
+                    selected_resources.append(guide_row)
+                if not selected_resources:
+                    selected_resources=[resource_rows[0]]
+                res_status='needs_confirmation' if any(r['status']=='needs_confirmation' for r in selected_resources) else 'answered'
+                return result('\n\n'.join(r['answer'] for r in selected_resources),res_status,[source(r) for r in selected_resources])
     if not ranked:
         return result('Mình chưa tìm được thông tin đủ căn cứ cho câu hỏi này. Bạn có thể hỏi rõ tên dịch vụ, cơ sở hoặc cách tra cứu cần hỗ trợ.', 'not_found',suggestions=SUGGESTIONS)
     top, score = ranked[0]
@@ -991,11 +1049,30 @@ def answer_question(state, question, history=None, *, on_stage=None):
                       'needs_confirmation',[source(top)])
     # Cosine similarity and lexical intent scores have different scales.
     ambiguity_ranked=lexical_ranked if semantic and lexical_ranked and lexical_ranked[0][0]['id']==top['id'] else ranked
+    multipart=not sensitive and (question.count('?')>=2 or bool(re.search(r'\b(dong thoi|va neu|va neu muon)\b',q)))
     if len(ambiguity_ranked)>1 and ambiguity_ranked[0][1]<1 and ambiguity_ranked[1][1]>=ambiguity_ranked[0][1]-0.08 and ambiguity_ranked[1][0]['category']!=top['category']:
         combined=[row for row,_ in ranked[:2]]
-        if not sensitive and (question.count('?')>=2 or re.search(r'\b(dong thoi|va neu|va neu muon)\b',q)) and all(row['status'] in ('reviewed_public','verified') and row['category'] not in ('hours','hours_reference','fees','policy','renewal') for row in combined):
+        if multipart and all(row['status'] in ('reviewed_public','verified') and row['category'] not in ('hours','hours_reference','fees','policy','renewal') for row in combined):
             return result('\n\n'.join(row['answer'] for row in combined),sources=[source(row) for row in combined])
         return result('Có nhiều nội dung có thể liên quan. Bạn chọn câu hỏi gần nhất hoặc hỏi riêng từng ý nhé.', 'clarify', suggestions=[r['question'] for r,_ in ranked[:3]])
+    if multipart and top['status'] in ('reviewed_public','verified') and top['category'] not in ('hours','hours_reference','fees','policy','renewal'):
+        companion=next(
+            (row for row, cand_score in ranked[1:3]
+             if row['category']!=top['category']
+             and cand_score>=score-0.08
+             and row['status'] in ('reviewed_public','verified')
+             and row['category'] not in ('hours','hours_reference','fees','policy','renewal')),
+            None,
+        )
+        if companion is None and top['category']=='reading_room' and re.search(r'\b(?:dem|mang)(?: sach| tai lieu)? ve\b',intent_q):
+            companion=next(
+                (row for row in rows
+                 if row['category']=='borrowing_guide' and row['status'] in ('reviewed_public','verified')),
+                None,
+            )
+        if companion is not None:
+            combined=[top,companion]
+            return result('\n\n'.join(row['answer'] for row in combined),sources=[source(row) for row in combined])
     unconfirmed = top['status']=='needs_confirmation'
     if top['category'] in ('hours','fees','policy') and top['status']!='verified':
         unconfirmed = True
