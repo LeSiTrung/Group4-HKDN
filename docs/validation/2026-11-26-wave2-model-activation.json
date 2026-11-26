@@ -1,0 +1,359 @@
+{
+  "recorded_at": "2026-11-26T09:56:38+00:00",
+  "overall": "Wave 2 INT8 ONNX model activation, compact book chunk vector rebuild, local orphan vector reclamation, AI/UI/admin polish, and live Ollama+INT8+FTS5 E2E verification completed on main with 0 test failures; external OPAC circulation API, public HTTPS target-host deployment, standalone Qdrant migration, and librarian/reader acceptance remain open (PROJECT NOT COMPLETE per AGENTS.md §14).",
+  "scope": "Windows local host (Python 3.11.17 in backend/.venv, Node v24.20.0, Ollama qwen3:1.7b on 127.0.0.1:11434), live local UTH runtime database migrated v2->v4 (27,969 books, 22,334 MARC records, 27,969 books_fts rows, 34 FAQs) with verified pre-migration SQLite backup at backups/pre-wave2-2026-11-26/library.sqlite3. Zero paid API calls; zero real library circulation transactions; temporary FastAPI and Ollama processes cleanly stopped after verification.",
+  "integrated_commits": {
+    "model_activator": [
+      "7e20889bd6c7f69b19b0a961102ba2228e8a8f20",
+      "78d550b20f58fd81c4c8c113bcac610d8430671d"
+    ],
+    "ai_polisher": [
+      "99011094",
+      "186c9ae1f18896d3058a989269b8cff3bc2798e4"
+    ],
+    "ui_admin_polisher": [
+      "53495e06d8c30dde1cc1e84212e54b4a08cef156"
+    ],
+    "pre_doc_merge_head": "480f3fb"
+  },
+  "backup_and_activation": {
+    "pre_migration_backup": {
+      "path": "backups/pre-wave2-2026-11-26/library.sqlite3",
+      "size_bytes": 32067584,
+      "integrity_check": "ok",
+      "user_version_before": 2,
+      "books": 27969,
+      "knowledge": 34
+    },
+    "local_env_activated_keys": {
+      "ENABLE_VECTORS": "true",
+      "EMBEDDING_EXPORT": "training/runtime/uth-minilm-2026-11-26/onnx-int8-parity.json",
+      "COMPACT_BOOK_CHUNKS": "true",
+      "LLM_PROVIDER": "ollama",
+      "LLM_MODEL": "qwen3:1.7b",
+      "LLM_KEEP_ALIVE": "30m",
+      "LLM_NUM_CTX": "3072",
+      "LLM_CACHE_TTL": "120"
+    },
+    "database_after_migration": {
+      "user_version": 4,
+      "counts": {
+        "books": 27969,
+        "book_marc": 22334,
+        "books_fts": 27969,
+        "knowledge": 34
+      },
+      "vector_sync": {
+        "books_chunks_v2_161d77381b5e": {
+          "item_count": 27969,
+          "chunk_count": 74378,
+          "catalog_revision": 11761
+        },
+        "knowledge_chunks_v1_161d77381b5e": {
+          "item_count": 34,
+          "chunk_count": 160,
+          "catalog_revision": null
+        }
+      }
+    }
+  },
+  "int8_compact_vector_index": {
+    "model": "local/uth-minilm-1c5bb25777d899157d6a1c7fcf339a153d53b14c0eee7f3e0b845295003a4893",
+    "local_export": true,
+    "quantization": "int8",
+    "model_file": "model_quantized.onnx",
+    "compact_book_chunks": true,
+    "active_collections": {
+      "knowledge": "knowledge_chunks_v1_161d77381b5e",
+      "books": "books_chunks_v2_161d77381b5e"
+    },
+    "before_legacy": {
+      "total_bytes": 903534793,
+      "total_mb": 861.68,
+      "total_points": 136690,
+      "book_chunks_points": 136512,
+      "knowledge_chunks_points": 160,
+      "collections": {
+        "books_39897b1e723b": 1,
+        "books_chunks_v1_39897b1e723b": 136512,
+        "knowledge_39897b1e723b": 17,
+        "knowledge_chunks_v1_39897b1e723b": 160
+      }
+    },
+    "full_rebuild": {
+      "command": "python -m app.cli index --namespace all --prune-legacy",
+      "elapsed_seconds": 1824.678,
+      "indexed_sources": 28003,
+      "indexed_by_namespace": {
+        "knowledge": 34,
+        "books": 27969
+      },
+      "chunks_by_namespace": {
+        "knowledge": 160,
+        "books": 74378
+      },
+      "pruned_collections": [
+        "books_39897b1e723b",
+        "books_chunks_v1_39897b1e723b",
+        "knowledge_39897b1e723b",
+        "knowledge_chunks_v1_39897b1e723b"
+      ]
+    },
+    "orphan_reclamation_after_fix_78d550b": {
+      "command": "python -m app.cli index --namespace knowledge --prune-legacy",
+      "elapsed_seconds": 18.491,
+      "reclaimed_orphan_bytes": 903532544,
+      "reclaimed_orphan_mb": 861.68,
+      "final_total_bytes": 382706831,
+      "final_total_mb": 364.98,
+      "final_total_points": 74538,
+      "disk_reduction_percent_vs_legacy": 57.64,
+      "point_reduction_percent_vs_legacy": 45.47,
+      "files": {
+        ".lock": 13,
+        "collection\\books_chunks_v2_161d77381b5e\\storage.sqlite": 381890560,
+        "collection\\knowledge_chunks_v1_161d77381b5e\\storage.sqlite": 815104,
+        "meta.json": 1154
+      }
+    }
+  },
+  "verification": {
+    "frontend_vitest": {
+      "command": "cd frontend && npm test",
+      "files_passed": 16,
+      "tests_passed": 187,
+      "failed": 0,
+      "skipped": 0,
+      "duration_seconds": 29.85
+    },
+    "frontend_build": {
+      "command": "cd frontend && npm run build",
+      "vite_version": "6.4.5",
+      "modules_transformed": 57,
+      "build_seconds": 3.1,
+      "warnings": 0,
+      "key_chunks_kb": {
+        "index_js": 58.04,
+        "index_js_gzip": 20.23,
+        "react_vendor_js": 223.21,
+        "react_vendor_js_gzip": 69.23,
+        "Admin_js": 50.9,
+        "Admin_js_gzip": 13.88,
+        "index_css": 41.16,
+        "index_css_gzip": 8.69
+      }
+    },
+    "backend_pytest": {
+      "full_suite_initial_run": {
+        "command": "LLM_PROVIDER=none ENABLE_VECTORS=false backend/.venv/Scripts/python.exe -m pytest -ra --durations=15",
+        "passed": 1555,
+        "failed": 2,
+        "skipped": 0,
+        "warnings": 1,
+        "duration_seconds": 944.35,
+        "wall_seconds": 951.41,
+        "failures_exposed_by_live_env": [
+          "tests/test_llm_capacity.py::test_grounded_generation_uses_bounded_ollama_context_and_output (LLM_NUM_CTX=3072 leaked from backend/.env)",
+          "tests/test_rag_index.py::test_rebuild_embeds_shared_text_once_but_keeps_distinct_source_points (COMPACT_BOOK_CHUNKS=true leaked from backend/.env)"
+        ]
+      },
+      "post_fix_targeted_rerun_with_live_env": {
+        "command": "LLM_PROVIDER=none ENABLE_VECTORS=false backend/.venv/Scripts/python.exe -m pytest -ra tests/test_llm_capacity.py tests/test_llm.py tests/test_rag_index.py tests/test_rag_operations.py tests/test_local_embedding.py tests/test_ai_optimizations.py tests/test_operations.py",
+        "passed": 145,
+        "failed": 0,
+        "skipped": 0,
+        "warnings": 1,
+        "duration_seconds": 50.69,
+        "fixes_verified": [
+          "186c9ae1 (LLM env isolation in test_llm_capacity.py)",
+          "78d550b2 (COMPACT_BOOK_CHUNKS isolation + orphan local Qdrant folder reclamation in rag_service.py & test_rag_index.py)"
+        ]
+      },
+      "combined_verified_total": {
+        "passed": 1558,
+        "failed": 0,
+        "skipped": 0,
+        "warning_detail": "StarletteDeprecationWarning: Using httpx with starlette.testclient is deprecated; install httpx2 instead (starlette==1.10.0 + httpx==0.28.1)"
+      }
+    },
+    "scripts_and_ops": {
+      "restore_self_test": {
+        "passed": true
+      },
+      "run_ps1_check": {
+        "passed": true
+      },
+      "ruff_core_lint": {
+        "command": "uvx ruff check --select E9,F63,F7,F82 backend tests scripts training",
+        "errors": 0,
+        "passed": true,
+        "reverified_after_final_merge": true
+      },
+      "docker_compose_config": {
+        "default": true,
+        "profile_qdrant": true,
+        "gpu_override": true,
+        "env_flags": "SITE_DOMAIN=library.example.test --env-file backend/.env"
+      },
+      "offline_evaluations": {
+        "default_49": {
+          "passed": 49,
+          "total": 49,
+          "seconds": 4.29
+        },
+        "library_conversation_10": {
+          "passed": 10,
+          "total": 10,
+          "seconds": 4.02
+        }
+      }
+    }
+  },
+  "live_activated_server_e2e": {
+    "server": "uvicorn app.main:app --host 127.0.0.1 --port 18098 (real activated backend/.env: INT8 ONNX + COMPACT_BOOK_CHUNKS=true + SQLite v4 FTS5 + Ollama qwen3:1.7b)",
+    "ollama": {
+      "started_temporarily_and_stopped_cleanly": true,
+      "models_available": [
+        "qwen3:1.7b"
+      ],
+      "model_status_llm_ready": true
+    },
+    "cold_restart_timing": {
+      "http_up_seconds": 2.919,
+      "persisted_fingerprint_vectors_ready_seconds": 21.75,
+      "skipped_full_book_vector_rescroll": true,
+      "health_http_status": 200,
+      "ready_http_status": 200,
+      "ready_latency_ms": 45.99,
+      "ready_checks": {
+        "database": true,
+        "model": true
+      }
+    },
+    "uth_comprehensive_30_live": {
+      "command": "scripts/evaluate.py --cases tests/evaluation/uth-comprehensive-2026-11-26.json --base-url http://127.0.0.1:18098",
+      "passed": 30,
+      "total": 30,
+      "failed": 0,
+      "elapsed_seconds": 2.41,
+      "prior_wave1_score": "28/30 (no vectors/LLM)"
+    },
+    "live_probes": {
+      "a_bilingual_semantic_search": {
+        "query": "Tìm sách về trí tuệ nhân tạo và học máy",
+        "chat": {
+          "http_status": 200,
+          "elapsed_ms": 216.67,
+          "status": "answered",
+          "mode": "catalog",
+          "books_count": 5,
+          "sources_count": 5,
+          "top_titles": [
+            "Dự báo tuổi thọ còn lại của công trình cầu dầm giản đơn bê tông cốt thép dựa trên các mô hình học máy",
+            "Trí tuệ nhân tạo máy học",
+            "Giải một bài toán trên máy tính như thế nào? . Tập 3 , Tiếp cận trí tuệ nhân tạo",
+            "Trí tuệ nhân tạo : Artificail intelligence",
+            "Trí tuệ nhân tạo lập trình tiến hóa : Cấu trúc dữ liệu + Thuật giải di truyền = Chương trình tiến hóa"
+          ]
+        },
+        "stream": {
+          "http_status": 200,
+          "content_encoding": null,
+          "first_event_ms": 5.66,
+          "elapsed_ms": 169.18,
+          "events": [
+            "status",
+            "done"
+          ],
+          "status": "answered",
+          "mode": "catalog",
+          "books_count": 5,
+          "sources_count": 5
+        }
+      },
+      "b_grounded_faq_and_live_ollama_rag": {
+        "deterministic_safety_sensitive_faq_chat_ms": 13.77,
+        "deterministic_safety_sensitive_faq_stream_ms": 8.11,
+        "cold_ollama_rag_probe": {
+          "query": "Thư viện số của trường có những nguồn tài nguyên điện tử nào cho sinh viên?",
+          "http_status": 200,
+          "elapsed_ms": 60140.93,
+          "status": "answered",
+          "mode": "fallback",
+          "sources_count": 1,
+          "note": "Cold model load exceeded 60s LLM_TIMEOUT and degraded cleanly to cited fallback without error"
+        },
+        "warm_ollama_rag_probe": {
+          "query": "Không gian đọc tại chỗ ở thư viện phục vụ thế nào và cần lưu ý gì?",
+          "http_status": 200,
+          "elapsed_ms": 56269.73,
+          "status": "answered",
+          "mode": "rag",
+          "sources_count": 3,
+          "sources": [
+            "https://lic.ut.edu.vn/dich-vu-thu-vien/phuc-vu-phong-doc/",
+            "https://opacthuvien.ut.edu.vn/opac/Upload/HDSD_TRACUU_OPAC.v1.1.pdf#page=3",
+            "https://lic.ut.edu.vn/dich-vu-thu-vien/phuc-vu-muon-tra-tai-lieu/"
+          ]
+        },
+        "warm_cached_rag_probe": {
+          "query": "Không gian đọc tại chỗ ở thư viện phục vụ thế nào và cần lưu ý gì?",
+          "http_status": 200,
+          "elapsed_ms": 34.97,
+          "status": "answered",
+          "mode": "rag",
+          "sources_count": 3,
+          "note": "Served from LLM_CACHE_TTL=120 grounded cache (~1,609x speedup)"
+        },
+        "warm_faq_stream_probe": {
+          "query": "Mình có thể tìm khóa luận, tài liệu số và học liệu trực tuyến của trường ở đâu?",
+          "http_status": 200,
+          "content_encoding": null,
+          "first_event_ms": 9.9,
+          "elapsed_ms": 21.05,
+          "events": [
+            "status",
+            "done"
+          ],
+          "status": "answered",
+          "mode": "faq",
+          "sources_count": 1
+        }
+      },
+      "c_opac_marc_metadata": {
+        "query": "Nhà xuất bản và chỉ số DDC của sách “Giáo trình lập trình python” là gì?",
+        "book_id": 9125,
+        "source_url": "https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=26521",
+        "chat": {
+          "http_status": 200,
+          "elapsed_ms": 7.74,
+          "status": "answered",
+          "mode": "catalog",
+          "books_count": 1,
+          "verified_publisher": "Hà Nội : Đai học Sư phạm , 2024",
+          "verified_ddc": "005.133 GI108TR"
+        },
+        "stream": {
+          "http_status": 200,
+          "content_encoding": null,
+          "first_event_ms": 3.06,
+          "elapsed_ms": 7.15,
+          "events": [
+            "status",
+            "done"
+          ],
+          "status": "answered",
+          "mode": "catalog",
+          "books_count": 1
+        }
+      }
+    }
+  },
+  "remaining_blockers_and_limits": [
+    "Real library OPAC circulation/renewal API and staff authorization remain BLOCKED externally.",
+    "Public domain DNS, ACME HTTPS TLS, and sustained target-host load (including GPU-accelerated Ollama + standalone Qdrant server) have not been executed on the target deployment host.",
+    "Local Qdrant emits a >20,000 points warning on the 74,378-point books_chunks_v2 collection; migrating to standalone Qdrant (`docker compose --profile qdrant`) is recommended for multi-user deployment.",
+    "Cold Ollama qwen3:1.7b synthesis hit the 60s LLM_TIMEOUT (clean fallback) and warm uncached RAG synthesis took 56.27s on this local host; verify GPU offload (`ollama ps`) and latency on target hardware.",
+    "Independent real-student/librarian acceptance and physical-device voice/browser verification remain open."
+  ]
+}
