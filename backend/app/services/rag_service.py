@@ -6,11 +6,14 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from difflib import SequenceMatcher
 from functools import lru_cache
+import gc
 import hashlib
 import json
 import logging
 import os
+from pathlib import Path
 import re
+import shutil
 import sqlite3
 import threading
 from time import monotonic
@@ -424,24 +427,77 @@ class VectorIndex:
             self.book_revision += 1
         self._clear_persisted_sync('books')
 
+    def _local_collections_root(self):
+        if os.getenv('QDRANT_URL', '').strip():
+            return None
+        inner = getattr(self.client, '_client', None)
+        location = getattr(inner, 'location', None)
+        if location == ':memory:':
+            return None
+        if isinstance(location, (str, os.PathLike)) and str(location).strip():
+            vectors_dir = Path(location)
+        else:
+            data_dir = getattr(self.settings, 'data_dir', None)
+            if not data_dir:
+                return None
+            vectors_dir = Path(data_dir) / 'vectors'
+        root = (vectors_dir / 'collection').resolve()
+        return root if root.is_dir() else None
+
+    def _close_local_collection(self, name):
+        inner = getattr(self.client, '_client', None)
+        collections = getattr(inner, 'collections', None)
+        if not isinstance(collections, dict):
+            return
+        local_col = collections.get(name)
+        close = getattr(local_col, 'close', None)
+        if callable(close):
+            try:
+                close()
+            except Exception as exc:
+                logger.warning('Could not close local collection %s before deletion: %s', name, type(exc).__name__)
+
     def prune_legacy_collections(self):
-        """Remove obsolete library collections while preserving active collections for the current model/chunking mode."""
+        """Remove obsolete library collections and local orphan folders while preserving active collections."""
         with self._write_access():
             self._init(model=False)
             active = {self._collection('knowledge'), self._collection('books')}
-            removed = []
+            is_local = not os.getenv('QDRANT_URL', '').strip()
+            removed = set()
             for col in self.client.get_collections().collections:
                 name = col.name
                 if name in active:
                     continue
                 if name.startswith(('knowledge_', 'books_')):
+                    if is_local:
+                        self._close_local_collection(name)
                     self.client.delete_collection(name)
-                    removed.append(name)
-            removed.sort()
-            if removed:
-                self._clear_persisted_sync_collections(removed)
-                logger.info('Pruned legacy vector collections: %s', ', '.join(removed))
-            return removed
+                    removed.add(name)
+            if is_local:
+                gc.collect()
+                collections_root = self._local_collections_root()
+                if collections_root is not None:
+                    live = {col.name for col in self.client.get_collections().collections}
+                    keep = active | live
+                    for entry in sorted(collections_root.iterdir(), key=lambda path: path.name):
+                        if entry.is_symlink() or not entry.is_dir():
+                            continue
+                        try:
+                            resolved = entry.resolve()
+                        except OSError:
+                            continue
+                        if resolved.parent != collections_root or entry.name in keep:
+                            continue
+                        try:
+                            shutil.rmtree(resolved)
+                            removed.add(entry.name)
+                        except OSError as exc:
+                            logger.warning('Could not remove orphan local collection %s: %s', entry.name, type(exc).__name__)
+            pruned = sorted(removed)
+            if pruned:
+                self._clear_persisted_sync_collections(pruned)
+                logger.info('Pruned legacy vector collections: %s', ', '.join(pruned))
+            return pruned
 
     def prepare_knowledge(self, load_rows):
         with self.book_lock:
