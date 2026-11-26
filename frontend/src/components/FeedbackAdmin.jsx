@@ -10,7 +10,7 @@ export default function FeedbackAdmin({ rows, loading, query, onQuery, onCreateK
   return (
     <>
       <Notice>Chỉ hiển thị câu trả lời được đánh giá, câu hỏi liền trước, nhận xét và nguồn kèm theo. Không kèm thông tin tài khoản hoặc toàn bộ hội thoại.</Notice>
-      <div className="filter-row">
+      <div className="filter-row feedback-filter-row">
         <Field label="Lọc đánh giá">
           <select aria-label="Lọc đánh giá" value={query.rating} disabled={loading} onChange={event => onQuery({ rating: event.target.value, page: 1 })}>
             <option value="">Tất cả đánh giá</option>
@@ -24,7 +24,7 @@ export default function FeedbackAdmin({ rows, loading, query, onQuery, onCreateK
               <strong>Tỷ lệ hài lòng</strong>
               <span>{ratedTotal > 0 ? `${positiveRate}%` : 'Chưa có dữ liệu'}</span>
             </div>
-            <div className="satisfaction-bar" aria-hidden="true">
+            <div className={`satisfaction-bar ${ratedTotal > 0 ? 'has-ratings' : ''}`} aria-hidden="true">
               <div className="satisfaction-fill" style={{ width: `${positiveRate}%` }} />
             </div>
             <small className="subtle">Tổng đánh giá: Hữu ích: {positive} · Chưa hữu ích: {negative}. Kết quả theo bộ lọc: {rows.total}.</small>

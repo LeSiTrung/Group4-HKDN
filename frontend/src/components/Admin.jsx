@@ -28,15 +28,53 @@ function formatUptime(seconds) {
   return `${Math.round(seconds)} giây`
 }
 
+function formatModelLabel(modelName) {
+  if (!modelName) return 'Chưa xác định'
+  const raw = String(modelName).trim()
+  if (raw.startsWith('local/')) {
+    const slug = raw.slice('local/'.length)
+    const match = slug.match(/^uth-minilm-(.+)$/i)
+    if (match) {
+      const suffix = match[1]
+      return `UTH MiniLM (${suffix.length > 12 ? suffix.slice(0, 8) : suffix})`
+    }
+    return slug.length > 36 ? `${slug.slice(0, 33)}…` : slug
+  }
+  const tail = raw.includes('/') ? raw.split('/').pop() : raw
+  return tail.length > 40 ? `${tail.slice(0, 37)}…` : tail
+}
+
+function resolveQuantization(vectors) {
+  if (!vectors) return null
+  const q = String(vectors.quantization || '').toLowerCase()
+  if (q === 'int8') return { label: 'INT8 ONNX', tone: 'success' }
+  if (q === 'fp32') return { label: 'FP32 ONNX', tone: 'info' }
+  if (q === 'base') return { label: 'Base', tone: '' }
+  if (vectors.model_file && String(vectors.model_file).toLowerCase().includes('quantized')) {
+    return { label: 'INT8 ONNX', tone: 'success' }
+  }
+  if (vectors.local_export || String(vectors.model || '').startsWith('local/')) {
+    return { label: 'FP32 ONNX', tone: 'info' }
+  }
+  if (vectors.model) return { label: 'Base', tone: '' }
+  return null
+}
+
+const namespaceLabels = {
+  knowledge: 'Kho tri thức',
+  books: 'Danh mục sách',
+}
+
 function AIDiagnostics({ busy }) {
   const [pending, setPending] = useState('')
   const [error, setError] = useState('')
   const [model, setModel] = useState(null)
+  const [showModelRaw, setShowModelRaw] = useState(false)
   const [query, setQuery] = useState('')
   const [retrieval, setRetrieval] = useState(null)
 
   async function checkModel() {
-    setPending('model'); setError(''); setModel(null)
+    setPending('model'); setError(''); setModel(null); setShowModelRaw(false)
     try { setModel(await api('/admin/ai/check', { method: 'POST' })) }
     catch (err) { setError(err.message) }
     finally { setPending('') }
@@ -50,21 +88,44 @@ function AIDiagnostics({ busy }) {
     finally { setPending('') }
   }
 
+  const modelStatusMessage = model
+    ? (model.ready
+      ? 'Mô hình đã có trên máy chủ'
+      : !model.configured
+        ? 'Chưa cấu hình mô hình.'
+        : !model.reachable
+          ? 'Chưa kết nối được máy chủ mô hình.'
+          : !model.model_available
+            ? 'Chưa tìm thấy mô hình đã cấu hình trên máy chủ.'
+            : 'Mô hình chưa sẵn sàng.')
+    : ''
+
   return (
     <>
       <div className="panel stack">
         <h3>Mô hình AI cục bộ</h3>
         <p className="subtle">Kiểm tra kết nối và danh sách mô hình; chưa xác minh khả năng sinh câu trả lời.</p>
-        <button className="secondary fit" disabled={busy || Boolean(pending)} onClick={checkModel}>
-          {pending === 'model' ? 'Đang kiểm tra…' : 'Kiểm tra mô hình'}
-        </button>
-        {model && (
-          <div role="status">
-            <p>{model.provider} · {model.model}</p>
-            <p>{model.ready ? 'Mô hình đã có trên máy chủ' : !model.configured ? 'Chưa cấu hình mô hình.' : !model.reachable ? 'Chưa kết nối được máy chủ mô hình.' : !model.model_available ? 'Chưa tìm thấy mô hình đã cấu hình trên máy chủ.' : 'Mô hình chưa sẵn sàng.'}</p>
-            {model.error && <p className="destructive-text">{model.error}</p>}
-          </div>
-        )}
+        <div className="ai-check-row">
+          <button className="secondary fit" disabled={busy || Boolean(pending)} onClick={checkModel}>
+            {pending === 'model' ? 'Đang kiểm tra…' : 'Kiểm tra mô hình'}
+          </button>
+          {model && (
+            <div className={`ai-check-result ${model.ready ? 'is-ready' : 'is-error'}`} role="status">
+              <div className="inline-actions ai-check-head">
+                <span className={`badge ${model.ready ? 'success' : 'warning'}`}>
+                  {model.ready ? 'Sẵn sàng' : 'Chưa sẵn sàng'}
+                </span>
+                <strong className="ai-check-model">{model.provider} · {model.model}</strong>
+              </div>
+              <p className="ai-check-message">{modelStatusMessage}</p>
+              {model.error && <p className="destructive-text ai-check-error">{model.error}</p>}
+              <details className="inline-json-disclosure" onToggle={event => setShowModelRaw(event.currentTarget.open)}>
+                <summary>Chi tiết kiểm tra (JSON)</summary>
+                {showModelRaw && <pre className="status-json">{JSON.stringify(model, null, 2)}</pre>}
+              </details>
+            </div>
+          )}
+        </div>
       </div>
       <form className="panel stack" onSubmit={preview}>
         <h3>Kiểm tra nguồn truy xuất</h3>
@@ -76,11 +137,11 @@ function AIDiagnostics({ busy }) {
           {pending === 'retrieval' ? 'Đang truy xuất…' : 'Kiểm tra truy xuất'}
         </button>
         {retrieval && (
-          <div aria-live="polite">
-            <p>Phương thức: {retrieval.method}</p>
+          <div className="stack retrieval-results" aria-live="polite">
+            <p className="subtle">Phương thức: {retrieval.method}</p>
             {retrieval.degraded && <Notice>Truy xuất đang dùng chế độ dự phòng.</Notice>}
             {retrieval.sources.length ? retrieval.sources.map(source => (
-              <article key={source.id}>
+              <article className="retrieval-card" key={source.id}>
                 <h4>{source.question}</h4>
                 <small className="block subtle">Đối chiếu: {displayDate(source.checked_at)} · Điểm truy xuất: {source.score}</small>
                 {source.excerpts.map((excerpt, index) => <p key={index}>{excerpt}</p>)}
@@ -110,12 +171,12 @@ function SystemOverview({ rows, busy, onReindex }) {
     counts?.feedback !== undefined && { label: 'Phản hồi bạn đọc', value: counts.feedback },
   ].filter(Boolean)
 
+  const quantization = resolveQuantization(vectors)
+  const namespaceEntries = Object.entries(vectors?.namespaces || {})
+  const totalPoints = namespaceEntries.reduce((sum, [, ns]) => sum + Number(ns?.chunks ?? ns?.points ?? 0), 0)
+  const hasNamespaceStats = namespaceEntries.length > 0
+
   const healthItems = [
-    {
-      label: 'Tìm kiếm ngữ nghĩa (Vector)',
-      ok: Boolean(vectors?.ready),
-      detail: vectors?.ready ? 'Sẵn sàng' : vectors?.configured ? 'Đang chuẩn bị / chưa nạp' : 'Chưa bật',
-    },
     {
       label: 'Mô hình AI (LLM)',
       ok: Boolean(llm?.configured),
@@ -145,9 +206,114 @@ function SystemOverview({ rows, busy, onReindex }) {
           ))}
         </section>
       )}
+      {(vectors || runtime) && (
+        <section className="showcase-grid" aria-label="Trạng thái mô hình embedding và chỉ mục tìm kiếm">
+          {vectors && (
+            <article className="panel showcase-card">
+              <div className="inline-actions space-between showcase-head">
+                <h3>Embedding & Tìm kiếm ngữ nghĩa</h3>
+                <span className={`badge ${vectors.ready ? 'success' : 'warning'}`}>
+                  {vectors.ready ? 'Sẵn sàng' : vectors.configured ? 'Đang chuẩn bị' : 'Chưa bật'}
+                </span>
+              </div>
+              <div className="model-identity">
+                <span className="eyebrow">MÔ HÌNH NHÚNG ĐANG HOẠT ĐỘNG</span>
+                <strong className="model-label" title={vectors.model || ''}>
+                  {formatModelLabel(vectors.model)}
+                </strong>
+                <div className="inline-actions model-pills">
+                  {quantization && (
+                    <span className={`badge ${quantization.tone}`}>{quantization.label}</span>
+                  )}
+                  {vectors.compact_book_chunks !== undefined && (
+                    <span
+                      className={`badge ${vectors.compact_book_chunks ? 'info' : ''}`}
+                      title="Chế độ phân đoạn gọn cho danh mục sách (COMPACT_BOOK_CHUNKS)"
+                    >
+                      {vectors.compact_book_chunks ? 'Phân đoạn gọn: Bật' : 'Phân đoạn gọn: Tắt'}
+                    </span>
+                  )}
+                  {vectors.model_file && <code className="model-file-pill">{vectors.model_file}</code>}
+                </div>
+              </div>
+              <dl className="metric-pairs">
+                <div>
+                  <dt>Tổng điểm vector</dt>
+                  <dd>{hasNamespaceStats ? totalPoints.toLocaleString('vi-VN') : '—'}</dd>
+                </div>
+                <div>
+                  <dt>Cấu hình vector</dt>
+                  <dd>{vectors.configured ? 'Đang bật' : 'Đang tắt'}</dd>
+                </div>
+              </dl>
+              {hasNamespaceStats && (
+                <div className="namespace-list">
+                  {namespaceEntries.map(([name, info]) => (
+                    <div className="namespace-row" key={name}>
+                      <div>
+                        <strong>{namespaceLabels[name] || name}</strong>
+                        <small className="block subtle">
+                          {Number(info?.sources ?? 0).toLocaleString('vi-VN')} nguồn · {Number(info?.chunks ?? info?.points ?? 0).toLocaleString('vi-VN')} điểm vector
+                        </small>
+                      </div>
+                      <span className={`badge ${info?.ready ? 'success' : 'warning'}`}>
+                        {info?.ready ? 'Sẵn sàng' : 'Đang nạp'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {vectors.error && <p className="destructive-text model-error-note">Lỗi chỉ mục: {vectors.error}</p>}
+            </article>
+          )}
+          {runtime && (
+            <article className="panel showcase-card">
+              <div className="inline-actions space-between showcase-head">
+                <h3>Tìm kiếm FTS5 & Cơ sở dữ liệu</h3>
+                <div className="inline-actions">
+                  <span className="badge info">SQLite FTS5</span>
+                  {runtime.fts5_available !== undefined && (
+                    <span className={`badge ${runtime.fts5_available ? 'success' : 'warning'}`}>
+                      {runtime.fts5_available ? 'Đã kích hoạt' : 'Tắt'}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <dl className="metric-pairs">
+                <div>
+                  <dt>Sách lập chỉ mục FTS5</dt>
+                  <dd>{runtime.books_fts_rows !== undefined ? Number(runtime.books_fts_rows).toLocaleString('vi-VN') : '—'}</dd>
+                </div>
+                <div>
+                  <dt>Phiên bản lược đồ DB</dt>
+                  <dd>{runtime.schema_version !== undefined ? `v${runtime.schema_version}` : '—'}</dd>
+                </div>
+                <div>
+                  <dt>Thời gian chạy</dt>
+                  <dd>{formatUptime(runtime.uptime_seconds)}</dd>
+                </div>
+                <div>
+                  <dt>Lượt yêu cầu</dt>
+                  <dd>{runtime.requests_total !== undefined ? Number(runtime.requests_total).toLocaleString('vi-VN') : '—'}</dd>
+                </div>
+                <div>
+                  <dt>Độ trễ trung bình</dt>
+                  <dd>{runtime.avg_latency_ms !== undefined ? `${Number(runtime.avg_latency_ms).toFixed(1)} ms` : '—'}</dd>
+                </div>
+                <div>
+                  <dt>Lỗi 5xx</dt>
+                  <dd className={runtime.errors_5xx > 0 ? 'destructive-text' : ''}>
+                    {runtime.errors_5xx !== undefined ? Number(runtime.errors_5xx).toLocaleString('vi-VN') : '—'}
+                  </dd>
+                </div>
+              </dl>
+            </article>
+          )}
+        </section>
+      )}
       <section className="panel stack">
-        <h3>Tình trạng dịch vụ & vận hành</h3>
-        <div className="health-grid">
+        <h3>Tình trạng dịch vụ & tích hợp</h3>
+        <div className="health-grid health-grid-3">
           {healthItems.map(item => (
             <div className="health-tile" key={item.label}>
               <div className="inline-actions space-between">
@@ -158,15 +324,6 @@ function SystemOverview({ rows, busy, onReindex }) {
             </div>
           ))}
         </div>
-        {runtime && (
-          <div className="runtime-strip">
-            <span><strong>Thời gian chạy:</strong> {formatUptime(runtime.uptime_seconds)}</span>
-            {runtime.requests_total !== undefined && <span><strong>Lượt yêu cầu:</strong> {Number(runtime.requests_total).toLocaleString('vi-VN')}</span>}
-            {runtime.avg_latency_ms !== undefined && <span><strong>Độ trễ TB:</strong> {Number(runtime.avg_latency_ms).toFixed(1)} ms</span>}
-            {runtime.errors_5xx !== undefined && <span><strong>Lỗi 5xx:</strong> {runtime.errors_5xx}</span>}
-            {runtime.fts5_available !== undefined && <span><strong>Chỉ mục FTS5:</strong> {runtime.fts5_available ? 'Đã kích hoạt' : 'Tắt'}</span>}
-          </div>
-        )}
       </section>
       <AIDiagnostics busy={busy} />
       <div className="panel">
