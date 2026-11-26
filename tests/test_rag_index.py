@@ -10,6 +10,12 @@ from app.services import rag_service as rag
 from app.services import catalog
 
 
+@pytest.fixture(autouse=True)
+def _isolate_vector_env(monkeypatch):
+    monkeypatch.setenv('COMPACT_BOOK_CHUNKS', 'false')
+    monkeypatch.delenv('EMBEDDING_EXPORT', raising=False)
+
+
 class Embedding:
     def __init__(self):
         self.documents = []
@@ -46,7 +52,8 @@ def test_large_rebuild_bounds_each_embedding_and_upsert_batch(tmp_path,monkeypat
         index.close()
 
 
-def test_rebuild_embeds_shared_text_once_but_keeps_distinct_source_points(tmp_path):
+def test_rebuild_embeds_shared_text_once_but_keeps_distinct_source_points(tmp_path, monkeypatch):
+    monkeypatch.setenv('COMPACT_BOOK_CHUNKS', 'false')
     index=index_at(tmp_path)
     sources=[row(i,question='TAILMARKER',answer=f'Nội dung riêng {i}') for i in range(100)]
     try:
@@ -634,5 +641,48 @@ def test_remote_qdrant_creates_source_id_payload_index(tmp_path, monkeypatch):
         assert len(created) == 1
         assert created[0][0] == index._collection('books')
         assert created[0][1]['field_name'] == 'source_id'
+    finally:
+        index.close()
+
+
+def test_prune_legacy_collections_reclaims_local_and_orphan_folders(tmp_path, monkeypatch):
+    from qdrant_client.models import Distance, PointStruct, VectorParams
+
+    monkeypatch.delenv('QDRANT_URL', raising=False)
+    monkeypatch.setenv('COMPACT_BOOK_CHUNKS', 'true')
+    index = index_at(tmp_path)
+    collections_dir = tmp_path / 'vectors' / 'collection'
+    try:
+        # 1. Registered legacy collection with real points (holds open storage.sqlite on Windows).
+        legacy_registered = 'books_chunks_v1_oldmodel0000'
+        index.client.create_collection(legacy_registered, vectors_config=VectorParams(size=2, distance=Distance.COSINE))
+        index.client.upsert(
+            legacy_registered,
+            points=[PointStruct(id=1, vector=[1.0, 0.0], payload={'source_id': 1, 'text': 'old'})],
+            wait=True,
+        )
+        # 2. Foreign registered collection must be preserved in Qdrant and on disk.
+        index.client.create_collection('foreign_registered', vectors_config=VectorParams(size=2, distance=Distance.COSINE))
+        # 3. Active knowledge + books collections.
+        index.rebuild([row(1, answer='TAILMARKER')], 'knowledge')
+        index.rebuild([row(2, answer='TAILMARKER')], 'books')
+        # 4. Already-unregistered orphan folder left behind from a prior deletion.
+        orphan_dir = collections_dir / 'books_chunks_v1_orphan999999'
+        orphan_dir.mkdir(parents=True, exist_ok=True)
+        (orphan_dir / 'storage.sqlite').write_bytes(b'stale sqlite bytes')
+
+        assert (collections_dir / legacy_registered).is_dir()
+        assert orphan_dir.is_dir()
+
+        removed = index.prune_legacy_collections()
+        assert removed == ['books_chunks_v1_oldmodel0000', 'books_chunks_v1_orphan999999']
+        assert not (collections_dir / legacy_registered).exists()
+        assert not orphan_dir.exists()
+        assert index.client.collection_exists(index._collection('knowledge'))
+        assert index.client.collection_exists(index._collection('books'))
+        assert index.client.collection_exists('foreign_registered')
+        assert (collections_dir / index._collection('knowledge')).is_dir()
+        assert (collections_dir / index._collection('books')).is_dir()
+        assert (collections_dir / 'foreign_registered').is_dir()
     finally:
         index.close()
