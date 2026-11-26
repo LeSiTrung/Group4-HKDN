@@ -2,6 +2,7 @@ import json
 import logging
 import os
 import re
+import sqlite3
 from datetime import date
 from typing import Annotated, Literal
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Request
@@ -173,10 +174,21 @@ def jobs(request: Request, user=Depends(require_admin)):
 @router.get('/status')
 def status(request: Request, user=Depends(require_admin)):
     with admin_database(request, user) as db:
-        counts = {name: db.execute(f'SELECT count(*) FROM {name}').fetchone()[0] for name in ('users', 'conversations', 'messages', 'knowledge', 'feedback')}
+        counts = {name: db.execute(f'SELECT count(*) FROM {name}').fetchone()[0] for name in ('users', 'conversations', 'messages', 'knowledge', 'feedback', 'books')}
         pending = db.execute("SELECT count(*) FROM knowledge WHERE published=0").fetchone()[0]
         audit_rows = [dict(x) for x in db.execute('SELECT * FROM audit ORDER BY id DESC LIMIT 30')]
         fts5_available = any('FTS5' in row[0].upper() for row in db.execute('PRAGMA compile_options'))
+        books_fts_rows = 0
+        if fts5_available:
+            try:
+                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='books_fts'").fetchone():
+                    books_fts_rows = int(db.execute('SELECT count(*) FROM books_fts').fetchone()[0])
+            except sqlite3.Error:
+                books_fts_rows = 0
+        try:
+            schema_version = int(db.execute('PRAGMA user_version').fetchone()[0])
+        except (sqlite3.Error, TypeError, ValueError):
+            schema_version = 0
     metrics = getattr(request.app.state, 'metrics', None)
     runtime_stats = metrics.snapshot() if metrics is not None else {
         'uptime_seconds': 0.0,
@@ -192,7 +204,12 @@ def status(request: Request, user=Depends(require_admin)):
         'library': {'configured': bool(os.getenv('LIBRARY_LOANS_URL') and os.getenv('LIBRARY_RENEW_URL'))},
         'channels': {'messenger': bool(os.getenv('MESSENGER_PAGE_ACCESS_TOKEN')), 'zalo': bool(os.getenv('ZALO_ACCESS_TOKEN'))},
         'audit': audit_rows,
-        'runtime': {**runtime_stats, 'fts5_available': fts5_available},
+        'runtime': {
+            **runtime_stats,
+            'fts5_available': fts5_available,
+            'books_fts_rows': books_fts_rows,
+            'schema_version': schema_version,
+        },
     }
 
 

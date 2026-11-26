@@ -86,6 +86,15 @@ describe('SafeMarkdown XSS safety and formatting', () => {
     expect(container.textContent).toContain('<script>alert(1)</script>')
     expect(container.textContent).toContain('[click](javascript:alert(3))')
   })
+
+  it('renders fenced code blocks safely as plain text without executing HTML', () => {
+    const md = 'Ví dụ:\n```python\nprint("<script>x</script>")\n```'
+    const { container } = render(<SafeMarkdown text={md} />)
+    const pre = container.querySelector('pre.md-pre code')
+    expect(pre).toBeTruthy()
+    expect(pre.textContent).toBe('print("<script>x</script>")')
+    expect(container.querySelector('script')).toBeNull()
+  })
 })
 
 describe('Academic citation generator (APA 7, IEEE, BibTeX)', () => {
@@ -316,6 +325,144 @@ describe('Audited bug fixes, Dark Theme, and Admin Dashboard', () => {
     expect(screen.getByText('Đã kích hoạt')).toBeTruthy()
     expect(screen.getByText('knowledge.update')).toBeTruthy()
     expect(screen.getByText('Xem dữ liệu kỹ thuật (JSON)')).toBeTruthy()
+  })
+
+  it('displays Embedding INT8 ONNX, compact chunks, vector points, FTS5 rows, schema version, and inline AI check result', async () => {
+    const statusPayload = {
+      counts: { users: 50, conversations: 200, messages: 900, knowledge: 34, feedback: 10, books: 27969 },
+      drafts: 0,
+      vectors: {
+        configured: true,
+        ready: true,
+        model: 'local/uth-minilm-2026-11-26',
+        quantization: 'int8',
+        compact_book_chunks: true,
+        model_file: 'model_quantized.onnx',
+        local_export: true,
+        error: null,
+        namespaces: {
+          knowledge: { sources: 34, chunks: 68, ready: true },
+          books: { sources: 27969, chunks: 31200, ready: true },
+        },
+      },
+      llm: { provider: 'ollama', model: 'qwen3:1.7b', configured: true },
+      library: { configured: false },
+      channels: { messenger: false, zalo: false },
+      runtime: {
+        uptime_seconds: 7320,
+        requests_total: 1540,
+        avg_latency_ms: 42.6,
+        errors_5xx: 0,
+        fts5_available: true,
+        books_fts_rows: 27969,
+        schema_version: 4,
+      },
+      audit: [],
+    }
+    const aiCheckResult = {
+      provider: 'ollama',
+      model: 'qwen3:1.7b',
+      configured: true,
+      ready: true,
+      reachable: true,
+      model_available: true,
+      error: null,
+      check: 'model_catalog',
+    }
+    fetch.mockImplementation(async url => {
+      if (url.includes('/admin/status')) return jsonResponse(statusPayload)
+      if (url.includes('/admin/ai/check')) return jsonResponse(aiCheckResult)
+      return jsonResponse([])
+    })
+    render(<Admin user={{ id: 1, role: 'admin' }} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Hệ thống' }))
+
+    // Embedding & Vector Search showcase card
+    expect(await screen.findByText('Embedding & Tìm kiếm ngữ nghĩa')).toBeTruthy()
+    const modelLabel = screen.getByText('UTH MiniLM (2026-11-26)')
+    expect(modelLabel.getAttribute('title')).toBe('local/uth-minilm-2026-11-26')
+    expect(screen.getByText('INT8 ONNX')).toBeTruthy()
+    expect(screen.getByText('Phân đoạn gọn: Bật')).toBeTruthy()
+    expect(screen.getByText('model_quantized.onnx')).toBeTruthy()
+    expect(screen.getByText('31.268')).toBeTruthy()
+    expect(screen.getByText(/31\.200 điểm vector/)).toBeTruthy()
+
+    // FTS5 Search & Database showcase card
+    expect(screen.getByText('Tìm kiếm FTS5 & Cơ sở dữ liệu')).toBeTruthy()
+    expect(screen.getByText('SQLite FTS5')).toBeTruthy()
+    expect(screen.getByText('v4')).toBeTruthy()
+    expect(screen.getByText('42.6 ms')).toBeTruthy()
+    expect(screen.getAllByText('27.969').length).toBeGreaterThanOrEqual(2)
+
+    // Interactive inline AI model check card (raw JSON hidden until expanded)
+    fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra mô hình' }))
+    const checkCard = await screen.findByRole('status')
+    expect(within(checkCard).getByText('ollama · qwen3:1.7b')).toBeTruthy()
+    expect(within(checkCard).getByText('Mô hình đã có trên máy chủ')).toBeTruthy()
+    expect(within(checkCard).queryByText(/"model_catalog"/)).toBeNull()
+
+    const details = checkCard.querySelector('details')
+    details.open = true
+    fireEvent(details, new Event('toggle'))
+    expect(await within(checkCard).findByText(/"model_catalog"/)).toBeTruthy()
+  })
+
+  it('renders FP32 ONNX pill, FTS5 off state, and inline AI error badge cleanly', async () => {
+    const statusPayload = {
+      counts: { users: 5, conversations: 10, messages: 20, knowledge: 12, feedback: 1, books: 100 },
+      drafts: 1,
+      vectors: {
+        configured: true,
+        ready: false,
+        model: 'local/uth-minilm-fp32',
+        quantization: 'fp32',
+        compact_book_chunks: false,
+        model_file: 'model.onnx',
+        error: 'IndexBusy',
+        namespaces: {},
+      },
+      llm: { provider: 'ollama', model: 'qwen3:1.7b', configured: true },
+      library: { configured: false },
+      channels: { messenger: false, zalo: false },
+      runtime: {
+        uptime_seconds: 45,
+        requests_total: 12,
+        avg_latency_ms: 8.5,
+        errors_5xx: 2,
+        fts5_available: false,
+        books_fts_rows: 0,
+        schema_version: 4,
+      },
+      audit: [],
+    }
+    const aiCheckError = {
+      provider: 'ollama',
+      model: 'qwen3:1.7b',
+      configured: true,
+      ready: false,
+      reachable: false,
+      model_available: false,
+      error: 'model_unreachable',
+      check: 'model_catalog',
+    }
+    fetch.mockImplementation(async url => {
+      if (url.includes('/admin/status')) return jsonResponse(statusPayload)
+      if (url.includes('/admin/ai/check')) return jsonResponse(aiCheckError)
+      return jsonResponse([])
+    })
+    render(<Admin user={{ id: 1, role: 'admin' }} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Hệ thống' }))
+
+    expect(await screen.findByText('FP32 ONNX')).toBeTruthy()
+    expect(screen.getByText('Phân đoạn gọn: Tắt')).toBeTruthy()
+    expect(screen.getByText(/Lỗi chỉ mục: IndexBusy/)).toBeTruthy()
+    expect(screen.getByText('Tắt')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra mô hình' }))
+    const checkCard = await screen.findByRole('status')
+    expect(within(checkCard).getByText('Chưa sẵn sàng')).toBeTruthy()
+    expect(within(checkCard).getByText('Chưa kết nối được máy chủ mô hình.')).toBeTruthy()
+    expect(within(checkCard).getByText('model_unreachable')).toBeTruthy()
   })
 
   it('shows side-by-side comparison and Select All toggle in IndexingReview', async () => {

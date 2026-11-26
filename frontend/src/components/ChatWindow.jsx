@@ -401,7 +401,8 @@ export default function ChatWindow({
   return (
     <section className="chat-workspace" aria-label="Trợ lý thư viện">
       <div className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</div>
-      <div className="chat-scroll" ref={scrollRef} onScroll={handleScroll}>
+      <div className="chat-scroll-wrap">
+        <div className="chat-scroll" ref={scrollRef} onScroll={handleScroll}>
         {historyLoading ? (
           <div className="loading-state" role="status">Đang mở cuộc trò chuyện…</div>
         ) : messages.length === 0 ? (
@@ -489,6 +490,7 @@ export default function ChatWindow({
           <span>Cuộn xuống cuối</span>
         </button>
       )}
+      </div>
       <div className="chat-bottom">
         <ErrorNotice>{error}</ErrorNotice>
         {listening && <Notice>Đang nghe tiếng Việt… Nhấn dừng khi hoàn tất. Lời nói được chuyển thành chữ trước khi gửi; dịch vụ giọng nói phụ thuộc trình duyệt.</Notice>}

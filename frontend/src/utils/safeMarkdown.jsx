@@ -56,7 +56,7 @@ function renderInline(text, keyPrefix, depth = 0) {
 }
 
 function hasMarkdownSyntax(text) {
-  return /(?:^|\n)\s*(?:#{1,4}\s+|[-*•]\s+|\d+\.\s+)|`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\s]+\)|https?:\/\//.test(text)
+  return /(?:^|\n)\s*(?:```|#{1,4}\s+|[-*•]\s+|\d+\.\s+)|`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\s]+\)|https?:\/\//.test(text)
 }
 
 export function SafeMarkdown({ text }) {
@@ -72,6 +72,22 @@ export function SafeMarkdown({ text }) {
     const line = lines[i]
     if (!line.trim()) {
       i++
+      continue
+    }
+    if (/^\s*```/.test(line)) {
+      const start = i
+      const codeLines = []
+      i++
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) {
+        codeLines.push(lines[i])
+        i++
+      }
+      if (i < lines.length && /^\s*```\s*$/.test(lines[i])) i++
+      blocks.push(
+        <pre key={`pre-${start}`} className="md-pre">
+          <code>{codeLines.join('\n')}</code>
+        </pre>,
+      )
       continue
     }
     const headingMatch = line.match(/^\s{0,3}(#{1,4})\s+(.+)$/)
@@ -107,6 +123,7 @@ export function SafeMarkdown({ text }) {
     while (
       i < lines.length &&
       lines[i].trim() &&
+      !/^\s*```/.test(lines[i]) &&
       !/^\s{0,3}#{1,4}\s+/.test(lines[i]) &&
       !/^\s*[-*•]\s+/.test(lines[i]) &&
       !/^\s*\d+\.\s+/.test(lines[i])
