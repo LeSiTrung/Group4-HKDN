@@ -144,7 +144,7 @@ def test_recommendation_deduplicates_and_respects_withdrawals(state):
 def test_model_outage_or_unmatched_topic_falls_back_to_catalog(state,monkeypatch):
     state.settings.testing=False
     for topic in (None,'zzzz999999'):
-        monkeypatch.setattr(recommendations,'extract_book_topic',lambda q:topic)
+        monkeypatch.setattr(recommendations,'extract_book_topic',lambda q,value=topic:value)
         response=assistant.answer_question(state,'Gợi ý sách Python cho người mới')
         assert response['books'][0]['title']=='Giáo trình lập trình Python cơ bản'
         assert response['mode']=='catalog'
