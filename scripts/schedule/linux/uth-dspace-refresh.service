@@ -1,0 +1,21 @@
+[Unit]
+Description=UTH Library DSpace incremental metadata refresh
+Documentation=file:///opt/uth-library/docs/dspace-import.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=uth-library
+Group=uth-library
+WorkingDirectory=/opt/uth-library
+EnvironmentFile=-/opt/uth-library/backend/.env
+ExecStart=/opt/uth-library/backend/.venv/bin/python /opt/uth-library/scripts/scheduled_dspace_refresh.py --config /opt/uth-library/backend/runtime/dspace-refresh.config.json
+Nice=10
+TimeoutStartSec=7200
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/uth-library/backend/runtime /opt/uth-library/backups
+StandardOutput=journal
+StandardError=journal

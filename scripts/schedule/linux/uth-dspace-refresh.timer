@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily off-hours UTH Library DSpace incremental metadata refresh
+
+[Timer]
+# Daily at 03:15 local server time (off-hours); adjust OnCalendar to change cadence.
+OnCalendar=*-*-* 03:15:00
+RandomizedDelaySec=10m
+Persistent=true
+Unit=uth-dspace-refresh.service
+
+[Install]
+WantedBy=timers.target

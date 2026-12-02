@@ -438,13 +438,21 @@ def collect(directory, limit=None, *, refresh='resume', verify_missing_urls=(), 
             print(f'Inventory: {len(urls)} public item URLs; target {len(selected)}; refresh={refresh}; workers=2', flush=True)
             with ThreadPoolExecutor(max_workers=2) as executor:
                 futures = [executor.submit(fetch_item, url) for url in selected]
+                active_since_checkpoint = 0
+                reused_since_checkpoint = 0
                 for future in as_completed(futures):
                     identifier, status = future.result()
                     statuses[identifier] = status
-                    if len(statuses) % 25 == 0:
+                    if status == 'reused':
+                        reused_since_checkpoint += 1
+                    else:
+                        active_since_checkpoint += 1
+                    if active_since_checkpoint >= 25 or reused_since_checkpoint >= 500:
                         current = report()
                         write_json(directory / 'manifest.json', current)
                         print(f"Collected {current['collected']}/{len(urls)}; fetched {current['fetched']}; failed {current['failed']}; reused {current['reused']}", flush=True)
+                        active_since_checkpoint = 0
+                        reused_since_checkpoint = 0
                 if missing_targets and not stop.is_set():
                     print(f'Verifying {len(missing_targets)} catalog URLs absent from fresh sitemap...', flush=True)
                     missing_futures = [executor.submit(verify_missing_item, url) for url in missing_targets]
