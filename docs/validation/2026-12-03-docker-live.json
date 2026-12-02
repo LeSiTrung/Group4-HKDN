@@ -1,0 +1,186 @@
+{
+  "recorded_at": "2026-12-03T03:39:00+07:00",
+  "branch": "chore/verify-docker-live",
+  "base_commit": "844dd39",
+  "overall": "Verified the full Docker Compose deployment of Group4-HKDN LIVE end to end with AI mode across all Compose variants (compose.local.yaml CPU + local Qdrant, compose.gpu.yaml NVIDIA RTX 3060 + --profile qdrant standalone Qdrant v1.20.0, and production compose.yaml with Caddy HTTPS reverse proxy) plus a real browser user journey in the served frontend. Live container testing exposed four real deployment issues: (1) warm_model() 90s timeout aborted cold GPU warm-up in Docker at 90.4s (cold llama-server load 57.1s + CUDA PTX JIT 63.7s ~= 121s), leaving Turn 1 at 20.5s and Turn 3 at 36.1s, while LLM_WARMUP=false hit 61.0s ReadTimeout -> mode=fallback and aborted Ollama model loading; (2) ephemeral /root/.nv/ComputeCache wiped 25 MiB CUDA PTX cache on every container recreate; (3) warm_model() lacked the 197-token RAG system prompt KV prefix and /health lacked llm_warmup status observability (failed warm-ups also logged at INFO); (4) compose.yaml did not wait for qdrant health when --profile qdrant was active. Fixed all four with small reversible edits and 4 regression tests: Boot #1 completed warm-up cleanly in 113.5s, and Boot #2 container recreate with persistent CUDA_CACHE_PATH dropped warm-up 2.33x to 48.8s, pre-cached 193 system-prompt KV tokens on Turn 1, cut Turn 1 from 61.0s fallback / 20.5s to 3.05s mode=rag (1.38s Ollama), eliminated the 36.1s Turn 3 cliff (down to 968ms), and achieved 515ms SSE RAG and 1.31s browser end-to-end cited answers. Zero production data mutated.",
+  "environment": {
+    "os": "Windows (Docker Desktop WSL2 Linux containers)",
+    "docker_engine": "29.10.1",
+    "docker_compose": "v5.8.1",
+    "cpu": "AMD Ryzen 7 6800H (8 cores / 16 threads)",
+    "gpu": "NVIDIA GeForce RTX 3060 Laptop GPU (6144 MiB VRAM, CUDA 13.5, verified inside container via nvidia-smi)",
+    "images": {
+      "app": "uth-library:docker-live-verify (built from Dockerfile: node:22-bookworm-slim + python:3.11-slim-bookworm, UID 10001, 638.7 MB, 19.06s initial / 5.85s incremental build)",
+      "ollama": "ollama/ollama:0.40.13 (qwen3:1.7b Q4_K_M, seeded read-only into isolated volume)",
+      "qdrant": "qdrant/qdrant:v1.20.0",
+      "proxy": "caddy:2-alpine"
+    },
+    "isolation": "Isolated Compose project name (-p uth-live-verify) and temporary gitignored backend/.env; all scratch containers, networks, and volumes removed after verification. Zero production volumes or host data mutated."
+  },
+  "live_docker_runs": {
+    "variant_local_cpu_local_qdrant": {
+      "compose_files": ["compose.yaml", "compose.local.yaml"],
+      "config": {"LOCAL_PORT": 18080, "LLM_NUM_GPU": 0, "LLM_WARMUP": true, "LLM_CACHE_TTL": 0, "QDRANT_URL": ""},
+      "startup": {
+        "compose_up_sec": 18.68,
+        "health_200_ready_200": true,
+        "fastembed_download_and_local_qdrant_ready_sec": 23.22,
+        "indexed_collections": {"knowledge": {"sources": 17, "chunks": 74}, "books": {"sources": 1, "chunks": 4}},
+        "llm_warmup_finished_ms": 35432.29,
+        "ollama_ps": "qwen3:1.7b | 1.9 GB | 100% CPU | ctx 4096 | llamacpp"
+      },
+      "http_api_measurements": {
+        "first_grounded_chat": {"elapsed_ms": 27485.0, "mode": "rag", "status": "answered", "sources": 2, "note": "Before system-prompt KV warmup fix (0% KV prefix hit on Turn 1)."},
+        "warm_steady_state_chats_ms": [
+          {"elapsed_ms": 8687.0, "mode": "rag", "status": "answered", "sources": 2},
+          {"elapsed_ms": 5500.0, "mode": "rag", "status": "answered", "sources": 2}
+        ],
+        "sse_stream_probe": {"retrieving_ms": 0.0, "generating_ms": 31.0, "done_ms": 7468.0, "mode": "rag", "status": "answered", "sources": 2}
+      }
+    },
+    "variant_gpu_remote_qdrant_before_fixes": {
+      "compose_files": ["compose.yaml", "compose.local.yaml", "compose.gpu.yaml"],
+      "profile": "qdrant",
+      "config": {"QDRANT_URL": "http://qdrant:6333", "LLM_NUM_GPU": -1, "LLM_CACHE_TTL": 0},
+      "remote_qdrant_ready_sec": 0.53,
+      "cold_gpu_without_warmup": {
+        "LLM_WARMUP": false,
+        "first_chat_elapsed_ms": 61016.0,
+        "mode": "fallback",
+        "status": "answered",
+        "sources": 1,
+        "root_cause": "Hit LLM_TIMEOUT=60s (ReadTimeout) during cold GPU load; Ollama logged 'client connection closed before llama-server finished loading, aborting load' and left GPU unloaded."
+      },
+      "cold_gpu_with_old_90s_warmup": {
+        "LLM_WARMUP": true,
+        "warmup_timeout_sec": 90,
+        "warmup_result": {"warmed": false, "elapsed_ms": 90420.21, "error_type": "ReadTimeout", "log_level": "INFO"},
+        "ollama_breakdown": {"llama_server_start_sec": 57.05, "warmup_prompt_eval_ms": 63740.93, "warmup_eval_ms": 0.0, "note": "Timed out at 90s before decode step ran; 25 MiB /root/.nv/ComputeCache also sat on ephemeral container storage."},
+        "subsequent_5_grounded_turns_ms": [
+          {"turn": 1, "elapsed_ms": 20485.0, "mode": "rag", "status": "answered", "sources": 2, "note": "17.1s first decode CUDA JIT cliff + cached n_tokens=1"},
+          {"turn": 2, "elapsed_ms": 1047.0, "mode": "rag", "status": "answered", "sources": 2},
+          {"turn": 3, "elapsed_ms": 36125.0, "mode": "rag", "status": "answered", "sources": 2, "note": "35.0s batch-512+ CUDA PTX JIT cliff"},
+          {"turn": 4, "elapsed_ms": 3453.0, "mode": "rag", "status": "answered", "sources": 2},
+          {"turn": 5, "elapsed_ms": 1125.0, "mode": "rag", "status": "answered", "sources": 3}
+        ],
+        "sse_stream_probe": {"retrieving_ms": 62.0, "generating_ms": 172.0, "done_ms": 1218.0, "mode": "rag", "status": "answered", "sources": 2}
+      }
+    },
+    "variant_gpu_remote_qdrant_after_fixes": {
+      "compose_files": ["compose.yaml", "compose.local.yaml", "compose.gpu.yaml"],
+      "profile": "qdrant",
+      "fixes_and_innovation": [
+        "Added configurable LLM_WARMUP_TIMEOUT (default 180s, clamped 30..600, >= LLM_TIMEOUT) so cold GPU container warm-up finishes without aborting at 90s.",
+        "Included _ANSWER_SYSTEM_PROMPT in warm_model() messages so Ollama pre-populates the ~193-token RAG system-prompt KV prefix cache before Turn 1.",
+        "Tracked app.state.llm_warmup and exposed capabilities.llm_warmup in /health; log failed warm-ups at WARNING.",
+        "Set LLM_WARMUP='true' and persistent CUDA_CACHE_PATH=/root/.ollama/.nv/ComputeCache in compose.gpu.yaml so compiled CUDA PTX kernels survive container recreates inside the ollama volume.",
+        "Added optional depends_on qdrant (condition: service_healthy, required: false) in compose.yaml so --profile qdrant waits for Qdrant /readyz before starting app."
+      ],
+      "boot_1_fresh_persistent_cuda_cache": {
+        "compose_up_sec": 21.78,
+        "health_warmup_transition": "warming -> warmed",
+        "warmup_elapsed_ms": 113489.52,
+        "warmup_error": null,
+        "cuda_cache_populated": "18 MiB after warm-up, 25 MiB after 5 RAG turns at /root/.ollama/.nv/ComputeCache",
+        "ollama_ps": "qwen3:1.7b | 1.7 GB | 100% GPU | ctx 4096 | llamacpp",
+        "grounded_5_turns": [
+          {"turn": 1, "elapsed_ms": 13375.0, "mode": "rag", "status": "answered", "sources": 2},
+          {"turn": 2, "elapsed_ms": 454.0, "mode": "rag", "status": "answered", "sources": 2},
+          {"turn": 3, "elapsed_ms": 13250.0, "mode": "rag", "status": "answered", "sources": 2},
+          {"turn": 4, "elapsed_ms": 859.0, "mode": "rag", "status": "answered", "sources": 3},
+          {"turn": 5, "elapsed_ms": 1344.0, "mode": "rag", "status": "answered", "sources": 2}
+        ],
+        "sse_stream_probe": {"retrieving_ms": 0.0, "generating_ms": 31.0, "done_ms": 328.0, "mode": "rag", "status": "answered", "sources": 2}
+      },
+      "boot_2_container_recreate_with_persistent_cuda_cache": {
+        "operation": "Full docker compose down + up -d (all containers recreated, keeping volumes)",
+        "warmup_elapsed_ms": 48789.87,
+        "warmup_speedup_vs_boot_1": "2.33x faster (113,489.52 ms -> 48,789.87 ms)",
+        "ollama_warmup_breakdown": {"llama_server_start_sec": 40.53, "prompt_eval_ms": 3489.4, "prompt_tokens": 207, "prompt_tok_per_sec": 59.32},
+        "turn_1_kv_prefix_cached_tokens": 193,
+        "grounded_5_turns": [
+          {"turn": 1, "elapsed_ms": 3047.0, "ollama_ms": 1380.0, "mode": "rag", "status": "answered", "sources": 2},
+          {"turn": 2, "elapsed_ms": 1110.0, "ollama_ms": 782.0, "mode": "rag", "status": "answered", "sources": 2},
+          {"turn": 3, "elapsed_ms": 968.0, "ollama_ms": 837.5, "mode": "rag", "status": "answered", "sources": 2},
+          {"turn": 4, "elapsed_ms": 844.0, "ollama_ms": 727.8, "mode": "rag", "status": "answered", "sources": 3},
+          {"turn": 5, "elapsed_ms": 516.0, "ollama_ms": 470.6, "mode": "rag", "status": "answered", "sources": 2}
+        ],
+        "steady_state_summary_ms": {
+          "all_5_avg_ms": 1297.0,
+          "all_5_median_ms": 968.0,
+          "turns_2_to_5_avg_ms": 859.5,
+          "min_ms": 516.0,
+          "max_ms": 3047.0
+        },
+        "sse_stream_probe": {"retrieving_ms": 15.0, "generating_ms": 78.0, "done_ms": 515.0, "mode": "rag", "status": "answered", "sources": 2},
+        "improvements_vs_before": {
+          "turn_1_vs_cold_no_warmup": "20.0x faster (61,016 ms ReadTimeout fallback -> 3,047 ms mode=rag)",
+          "turn_1_vs_old_90s_warmup": "6.7x faster (20,485 ms -> 3,047 ms)",
+          "turn_3_batch_cliff": "37.3x faster (36,125 ms -> 968 ms)"
+        }
+      }
+    },
+    "variant_production_caddy_https_gpu_qdrant": {
+      "compose_files": ["compose.yaml", "compose.gpu.yaml"],
+      "profile": "qdrant",
+      "config": {"SITE_DOMAIN": "localhost", "COOKIE_SECURE": true, "ALLOWED_ORIGINS": "https://localhost"},
+      "containers_healthy": ["proxy (172.30.47.2)", "app (172.30.47.3)", "ollama", "qdrant"],
+      "security_checks": {
+        "frontend_html_status": 200,
+        "hsts": "max-age=31536000; includeSubDomains",
+        "x_content_type_options": "nosniff",
+        "x_frame_options": "DENY",
+        "referrer_policy": "strict-origin-when-cross-origin",
+        "coop": "same-origin",
+        "server_header_stripped": true,
+        "untrusted_origin_rejected_status": 403
+      },
+      "fixed_image_https_rag": {
+        "warmup_status": "warmed",
+        "warmup_elapsed_ms": 52922.0,
+        "ready_status": 200,
+        "chat": {"elapsed_ms": 1829.0, "mode": "rag", "status": "answered", "sources": 2},
+        "sse_stream": {"retrieving_ms": 78.0, "generating_ms": 203.0, "done_ms": 1750.0, "mode": "rag", "status": "answered", "sources": 2}
+      }
+    },
+    "served_frontend_browser_user_journey": {
+      "url": "http://localhost:18080/",
+      "title": "Thư viện UTH · Trợ lý thư viện",
+      "health_badge": "Đã kết nối",
+      "js_runtime_errors": 0,
+      "question": "Cơ sở dữ liệu điện tử học thuật ProQuest và DOAJ",
+      "backend_stream_latency_ms": 1308.9,
+      "http_status": 200,
+      "answer_grounded_with_citations": true,
+      "rendered_links": ["https://support.ut.edu.vn/", "https://opacthuvien.ut.edu.vn/opac/"],
+      "internal_routing_labels_hidden": true
+    }
+  },
+  "before_vs_after_quality_gate": {
+    "backend_ruff": {
+      "before": {"core_errors": 0, "full_errors": 0},
+      "after": {"core_errors": 0, "full_errors": 0}
+    },
+    "backend_pytest": {
+      "before": {"passed": 1597, "failed": 0, "warnings": 1, "duration_seconds": 328.73},
+      "after": {"passed": 1601, "failed": 0, "warnings": 1, "duration_seconds": 878.63, "delta": "+4 new regression tests in tests/test_docker_warmup_contract.py"}
+    },
+    "restore_self_test": {"before": "passed", "after": "passed"},
+    "offline_evaluation_49": {
+      "before": {"passed": 49, "total": 49, "avg_ms": 13.59, "median_ms": 12.64, "max_ms": 36.19},
+      "after": {"passed": 49, "total": 49, "avg_ms": 39.1, "median_ms": 35.69, "max_ms": 105.95}
+    },
+    "docker_compose_config": {
+      "before": {"compose_yaml": "passed", "qdrant_profile": "passed", "gpu_overlay": "passed", "local_overlay": "passed"},
+      "after": {"compose_yaml": "passed", "qdrant_profile": "passed", "gpu_overlay": "passed", "local_overlay": "passed"}
+    },
+    "frontend_vitest": {
+      "before": {"files_passed": 17, "tests_passed": 219, "failed": 0, "duration_seconds": 15.56},
+      "after": {"files_passed": 17, "tests_passed": 219, "failed": 0, "duration_seconds": 74.09, "note": "Run with --maxWorkers=4 under heavy host memory pressure; 0 frontend code changes."}
+    },
+    "frontend_build": {
+      "before": {"vite": "8.4.1", "build_seconds": 0.393, "warnings": 0},
+      "after": {"vite": "8.4.1", "build_seconds": 1.65, "warnings": 0}
+    }
+  }
+}

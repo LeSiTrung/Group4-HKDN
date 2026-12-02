@@ -226,18 +226,46 @@ def create_app(data_dir=None, testing=False):
                 settings.demo_reservations,
             )
 
+        warmup_enabled = (
+            not testing
+            and provider_name() == 'ollama'
+            and os.getenv('LLM_WARMUP', 'false').strip().lower() == 'true'
+        )
+        app.state.llm_warmup = {
+            'enabled': warmup_enabled,
+            'status': 'warming' if warmup_enabled else 'disabled',
+            'model': os.getenv('LLM_MODEL', 'qwen3:1.7b') if provider_name() == 'ollama' else None,
+            'elapsed_ms': None,
+            'error': None,
+        }
         warmup_task = None
-        if not testing and provider_name() == 'ollama' and os.getenv('LLM_WARMUP', 'false').strip().lower() == 'true':
+        if warmup_enabled:
             async def run_llm_warmup():
                 try:
                     info = await asyncio.to_thread(warm_model, settings)
-                    logger.info(
+                    warmed = bool(info.get('warmed'))
+                    app.state.llm_warmup = {
+                        'enabled': True,
+                        'status': 'warmed' if warmed else 'failed',
+                        'model': info.get('model'),
+                        'elapsed_ms': info.get('elapsed_ms'),
+                        'error': info.get('error'),
+                    }
+                    log_fn = logger.info if warmed else logger.warning
+                    log_fn(
                         'llm_warmup_finished',
                         extra={'latency_ms': info.get('elapsed_ms'), 'error_type': info.get('error')},
                     )
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:  # noqa: BLE001 - isolate background warm-up errors
+                    app.state.llm_warmup = {
+                        'enabled': True,
+                        'status': 'failed',
+                        'model': os.getenv('LLM_MODEL', 'qwen3:1.7b'),
+                        'elapsed_ms': None,
+                        'error': type(exc).__name__,
+                    }
                     logger.warning('llm_warmup_failed', extra={'error_type': type(exc).__name__})
 
             warmup_task = asyncio.create_task(run_llm_warmup())
@@ -338,6 +366,7 @@ def create_app(data_dir=None, testing=False):
                 'demo_reservations': settings.demo_reservations,
                 'vectors': app.state.vectors.status(),
                 'llm_provider': provider_name(),
+                'llm_warmup': dict(getattr(app.state, 'llm_warmup', {'enabled': False, 'status': 'disabled'})),
                 'library_configured': bool(os.getenv('LIBRARY_RENEW_URL')),
                 'library_loans_configured': bool(os.getenv('LIBRARY_LOANS_URL')),
                 'messenger_configured': bool(os.getenv('MESSENGER_PAGE_ACCESS_TOKEN')),

@@ -4,7 +4,10 @@ services:
   app:
     environment:
       LLM_NUM_GPU: "-1"
+      LLM_WARMUP: "true"
   ollama:
+    environment:
+      CUDA_CACHE_PATH: /root/.ollama/.nv/ComputeCache
     deploy:
       resources:
         reservations:

@@ -4,6 +4,7 @@ Chạy bộ kiểm thử như trong [hướng dẫn cài đặt](getting-started
 
 [Ma trận 14 ca kiểm thử](test-cases.md) mô tả bước thực hiện, kết quả mong đợi và kiểm thử tự động tương ứng cho từng luồng chính.
 
+- [Kiểm thử trực tiếp Docker Compose đầy đủ với chế độ AI ngày 03/12/2026](validation/2026-12-03-docker-live.json) ghi kết quả chạy thực tế các biến thể `compose.yaml` (Caddy HTTPS), `compose.local.yaml`, `compose.gpu.yaml` (RTX 3060) và profile `--profile qdrant` (`qdrant/qdrant:v1.20.0`), xác minh `LLM_WARMUP=true` khi khởi động container, sửa lỗi timeout 90s lúc làm ấm GPU lạnh trong Docker, lưu cache CUDA PTX vào volume `ollama` (`CUDA_CACHE_PATH`), làm ấm trước KV prefix system prompt và kiểm thử toàn luồng trên giao diện trình duyệt.
 - [Đo độ trễ RAG ấm, tra cứu danh mục quy mô đầy đủ và kiểm duyệt quản trị ngày 03/12/2026](validation/2026-12-03-rag-latency.json) ghi phép đo `mode=rag` trên `qwen3:1.7b` ấm (CPU và GPU RTX 3060), độ trễ tra cứu từ khóa/ngữ nghĩa trên 27.969 biểu ghi (74.378 đoạn vector), sửa lỗi nghẽn `MatchAny` trên Qdrant cục bộ, cơ chế làm ấm 1 token và kiểm thử trực tiếp 35/35 luồng kiểm duyệt quản trị.
 - [Ổn định, cập nhật gói và kiểm thử ngày 03/12/2026](validation/2026-12-03-stabilize-update.json) ghi kết quả nâng cấp dependency, cơ chế dự phòng khi thiếu Ollama/Qdrant, ma trận 14 ca kiểm thử, hồi quy 03/11 và chạy thử Docker/AI cục bộ.
 - [Tích hợp MARC ngày 15/11/2026](validation/2026-11-15-marc-integration.json) ghi kết quả nhập, kiểm thử trình duyệt, Docker, Qdrant và hội thoại khi dùng dữ liệu cục bộ.

@@ -22,6 +22,9 @@ services:
     depends_on:
       ollama:
         condition: service_healthy
+      qdrant:
+        condition: service_healthy
+        required: false
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=5).close()"]
       interval: 30s
