@@ -22,7 +22,7 @@ def _values(metadata, key):
 
 def normalize_snapshot(snapshot, *, published=False):
     if not isinstance(snapshot,dict) or not isinstance(snapshot.get('record'),dict):
-        raise ValueError('invalid_snapshot')
+        raise ValueError('invalid_snapshot')  # noqa: TRY004 - stage_snapshots expects ValueError reason codes
     record=snapshot['record']
     try:
         identifier=str(UUID(record['uuid']))
@@ -38,7 +38,7 @@ def normalize_snapshot(snapshot, *, published=False):
     if record.get('inArchive') is not True or record.get('withdrawn') is not False or record.get('discoverable') is not True:
         raise ValueError('not_public_archived')
     try:
-        fetched=datetime.fromisoformat(snapshot['fetched_at'].replace('Z','+00:00'))
+        fetched=datetime.fromisoformat(snapshot['fetched_at'])
         if fetched.tzinfo is None:
             raise ValueError
         checked_at=fetched.astimezone(ZoneInfo('Asia/Ho_Chi_Minh')).date()
@@ -49,7 +49,7 @@ def normalize_snapshot(snapshot, *, published=False):
         raise ValueError('missing_title')
     metadata=record.get('metadata')
     if not isinstance(metadata,dict):
-        raise ValueError('invalid_metadata')
+        raise ValueError('invalid_metadata')  # noqa: TRY004 - stage_snapshots expects ValueError reason codes
     authors=[]
     for value in _values(metadata,'dc.contributor.author'):
         for author in value.split(';'):

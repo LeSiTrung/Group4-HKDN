@@ -1,8 +1,8 @@
 """Hybrid retrieval over current library sources; excerpts remain source substrings."""
-from collections import Counter
 import hashlib
 import logging
 import math
+from collections import Counter
 
 from .rag_service import chunk_text, keyword_search, sentence_aware_chunks, tokens
 
@@ -48,7 +48,7 @@ def retrieve_knowledge(question, rows, vectors=None, *, index_rows=None):
                 row = current.get(hit['row']['id'])
                 if row is not None and row == hit['row']:
                     semantic.append(hit)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - degrade semantic retrieval cleanly to lexical evidence
             logger.warning('Semantic knowledge retrieval degraded (%s); using lexical evidence', type(exc).__name__)
             degraded = True
     semantic_rows = {}

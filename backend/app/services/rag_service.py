@@ -1,4 +1,14 @@
 """Vietnamese lexical baseline and an optional persistent semantic vector index."""
+import gc
+import hashlib
+import json
+import logging
+import os
+import re
+import shutil
+import sqlite3
+import threading
+import unicodedata
 from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Sequence
@@ -6,25 +16,19 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from difflib import SequenceMatcher
 from functools import lru_cache
-import gc
-import hashlib
-import json
-import logging
-import os
 from pathlib import Path
-import re
-import shutil
-import sqlite3
-import threading
 from time import monotonic
-import unicodedata
 from uuid import NAMESPACE_URL, uuid5
 
 from ..config import auto_fastembed_threads
 
 logger = logging.getLogger(__name__)
 
-STOP = set('toi minh ban cho hoi la co khong nao nhu the mot nhung va cua ve tai thu vien duoc muon can lam cach huong dan'.split())
+STOP = {
+    'toi', 'minh', 'ban', 'cho', 'hoi', 'la', 'co', 'khong', 'nao', 'nhu',
+    'the', 'mot', 'nhung', 'va', 'cua', 've', 'tai', 'thu', 'vien', 'duoc',
+    'muon', 'can', 'lam', 'cach', 'huong', 'dan',
+}
 _FAQ_FILLERS = {'em', 'nha', 'nhe', 'giup', 'voi', 'oi', 'ad'}
 _FAQ_EDGE_FILLER = re.compile(r'^(?:da|cho hoi)\s+|\s+a$')
 NONSPACING_MARKS = dict.fromkeys(code for code in range(0x110000) if unicodedata.category(chr(code)) == 'Mn')
@@ -309,6 +313,7 @@ class VectorIndex:
         try:
             with closing(sqlite3.connect(str(db_path), timeout=5)) as db:
                 db.execute('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+                db.execute('BEGIN IMMEDIATE')
                 cat_rev = self._read_catalog_revision(db) if namespace == 'books' else None
                 payload = json.dumps({
                     'collection': collection,
@@ -359,7 +364,7 @@ class VectorIndex:
         try:
             info = self.client.get_collection(collection)
             points_count = getattr(info, 'points_count', None)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - fall back to full scan on any vector backend error
             logger.warning('Persisted vector check failed for %s (%s); falling back to full scan', collection, type(exc).__name__)
             return None
         if points_count != expected_chunks:
@@ -454,7 +459,7 @@ class VectorIndex:
         if callable(close):
             try:
                 close()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - best-effort handle release before deletion
                 logger.warning('Could not close local collection %s before deletion: %s', name, type(exc).__name__)
 
     def prune_legacy_collections(self):
@@ -519,7 +524,7 @@ class VectorIndex:
                 self.rebuild(rows)
                 if rows and not self.closing.is_set():
                     self._init()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - isolate background warmup failures and record error
                 logger.warning('Knowledge vector warmup failed: %s', type(exc).__name__)
                 self.error = type(exc).__name__
                 self.namespaces.setdefault('knowledge', {'sources': 0, 'chunks': 0})['ready'] = False
@@ -542,7 +547,7 @@ class VectorIndex:
                 self.rebuild(rows, 'books')
                 if rows and not self.closing.is_set():
                     self._init()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - isolate background warmup failures and back off retry
             logger.warning('Book vector warmup failed: %s', type(exc).__name__)
             with self.book_lock:
                 self.book_retry_at = monotonic() + 30
@@ -554,7 +559,13 @@ class VectorIndex:
                 self.book_retry_at = 0
 
     def rebuild(self, rows, namespace='knowledge'):
-        from qdrant_client.models import Distance, PayloadSchemaType, PointIdsList, PointStruct, VectorParams
+        from qdrant_client.models import (
+            Distance,
+            PayloadSchemaType,
+            PointIdsList,
+            PointStruct,
+            VectorParams,
+        )
         with self._write_access():
             try:
                 collection = self._collection(namespace)

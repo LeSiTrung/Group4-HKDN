@@ -1,9 +1,14 @@
 """Recommendations from published catalog metadata, never model-created books."""
 import re
 
-from .catalog import book_query, search_books_with_status, normalize_catalog, catalog_tokens
-from .rag_service import normalize
+from .catalog import (
+    book_query,
+    catalog_tokens,
+    normalize_catalog,
+    search_books_with_status,
+)
 from .llm_service import extract_book_topic
+from .rag_service import normalize
 
 BEGINNER=r'nguoi moi(?: bat dau)?|moi(?: bat dau)? hoc|tu dau|nhap mon|co ban|beginner|introduction|introductory|fundamentals'
 ADVANCED=r'nang cao|chuyen sau|advanced'
@@ -55,7 +60,7 @@ def recommend_books(state,question):
     planned=None
     # Invoke LLM topic extraction only when deterministic search finds no hits or advisory phrasing needs refinement.
     if not state.settings.testing and (not books or _ADVISORY_GOAL.search(normalize(question))):
-        expanded=re.sub(r'\b(?:it|cntt)\b','công nghệ thông tin',question,flags=re.I)
+        expanded=re.sub(r'\b(?:it|cntt)\b','công nghệ thông tin',question,flags=re.IGNORECASE)
         extracted=extract_book_topic(expanded)
         extracted=recommendation_topic(extracted)[0] if extracted else None
         if extracted:

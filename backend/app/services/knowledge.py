@@ -1,9 +1,10 @@
 import json
 from datetime import date, datetime
+from typing import Literal
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
+
 from pydantic import BaseModel, Field, field_validator, model_validator
-from typing import Literal
 
 
 def today():

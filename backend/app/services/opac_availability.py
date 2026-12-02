@@ -5,7 +5,7 @@ import re
 import threading
 import time
 from collections import OrderedDict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from bs4 import BeautifulSoup
 
@@ -102,7 +102,7 @@ def get_availability(source_url):
                 'status': ('available' if counts[0] > 0 else 'unavailable') if counts else 'unknown',
                 'available': counts[0] if counts else None,
                 'total': counts[1] if counts else None,
-                'checked_at': datetime.now(timezone.utc).isoformat(),
+                'checked_at': datetime.now(UTC).isoformat(),
                 'source_url': source_url,
             }
             with _lock:

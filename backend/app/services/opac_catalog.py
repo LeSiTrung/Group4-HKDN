@@ -17,7 +17,7 @@ CATEGORIES = {'1', '3', '9', '10', '23', '32', '36', '11-7'}
 
 def normalize_listing(row, *, published=False):
     if not isinstance(row, dict):
-        raise ValueError('invalid_listing')
+        raise ValueError('invalid_listing')  # noqa: TRY004 - stage_pack expects ValueError validation errors
     identifier = row.get('id')
     if not isinstance(identifier, str) or not re.fullmatch(r'[1-9][0-9]*', identifier) or row.get('source_url') != BASE + identifier:
         raise ValueError('source_identity')

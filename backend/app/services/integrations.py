@@ -1,6 +1,5 @@
 """Bounded public reads and an explicitly configured library bridge."""
 
-from contextlib import contextmanager
 import ipaddress
 import json
 import logging
@@ -10,6 +9,7 @@ import socket
 import sqlite3
 import threading
 import time
+from contextlib import contextmanager
 from datetime import date
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
@@ -17,6 +17,7 @@ from urllib.robotparser import RobotFileParser
 import httpx
 from bs4 import BeautifulSoup
 from fastapi import HTTPException
+
 from .opac_pacing import wait_for_turn
 
 USER_AGENT = 'UTHLibraryBot/1.0'
@@ -151,10 +152,14 @@ def _allowed_hosts():
     return {host.strip().lower() for host in os.getenv('CRAWL_ALLOWED_HOSTS', 'lic.ut.edu.vn,opacthuvien.ut.edu.vn').split(',') if host.strip()}
 
 
+def validate_crawl_url(url):
+    return _url(url, _allowed_hosts())
+
+
 def crawl_pages(url, max_pages=3):
     if isinstance(max_pages, bool) or not isinstance(max_pages, int) or not 1 <= max_pages <= 10:
         raise IntegrationError('Số trang cần nằm trong khoảng 1–10.', 400)
-    seed = _url(url, _allowed_hosts())
+    seed = validate_crawl_url(url)
     host = urlsplit(seed).hostname
     allowed = {host}
     with _client() as client:
@@ -270,9 +275,9 @@ def _bridge(token, env_name, payload=None, key=None):
             raise IntegrationError('Thư viện chưa xác nhận yêu cầu.', 502)
         data = json.loads(raw)
         if not isinstance(data, dict):
-            raise ValueError
+            raise TypeError
         return data
-    except (IntegrationError, ValueError, RecursionError) as error:
+    except (IntegrationError, ValueError, TypeError, RecursionError) as error:
         if payload is not None:
             raise IntegrationError('Chưa xác định kết quả gia hạn. Cần đối soát với thư viện trước khi gửi lại.', 409, uncertain=True) from None
         if isinstance(error, IntegrationError):

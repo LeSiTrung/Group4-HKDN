@@ -1,16 +1,18 @@
 """Bounded, citation-checked library generation; no tools are exposed."""
-from collections import OrderedDict
-from contextlib import contextmanager
-from contextvars import ContextVar
 import hashlib
 import json
 import logging
 import os
 import re
+import weakref
+from collections import OrderedDict
+from contextlib import contextmanager
+from contextvars import ContextVar
 from threading import BoundedSemaphore, Lock
 from time import monotonic
-import weakref
+
 import httpx
+
 from ..config import auto_llm_num_thread
 from .rag_service import normalize
 
@@ -86,7 +88,7 @@ def close_client():
     if existing is not None:
         try:
             existing.close()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - best-effort cleanup of pooled HTTP client
             logger.warning('Failed to close pooled LLM HTTP client: %s', type(exc).__name__)
 
 
@@ -113,7 +115,7 @@ def _http_client():
     if stale is not None and not stale.is_closed:
         try:
             stale.close()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - best-effort cleanup of replaced HTTP client
             logger.warning('Failed to close stale pooled LLM HTTP client: %s', type(exc).__name__)
     yield pooled
 

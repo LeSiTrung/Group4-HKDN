@@ -26,7 +26,7 @@ def indexing_preview(row):
     if summary and summary not in book['description']:
         suggestions.append({'field':'summary','value':summary,
                             'source_field':'MARC — tóm tắt','checked_at':marc['checked_at']})
-    classification=re.search(r'(?:Chỉ số Phân loại thập phân Dewey|DDC)\s*:\s*(\d{3}(?:\.\d+)?)(?=\s|$)',book['description'],re.I)
+    classification=re.search(r'(?:Chỉ số Phân loại thập phân Dewey|DDC)\s*:\s*(\d{3}(?:\.\d+)?)(?=\s|$)',book['description'],re.IGNORECASE)
     return {'revision':revision,'source_url':book['source_url'],'suggestions':suggestions,
             'classification':classification[1] if classification else None,
             'checked_at':book['checked_at']}
