@@ -1,0 +1,16 @@
+{
+  "_comment": "Default configuration for scripts/scheduled_dspace_refresh.py. Copy to backend/runtime/dspace-refresh.config.json (ignored by Git) to customize locally.",
+  "refresh": "lastmod",
+  "publish": true,
+  "max_withdrawals": 10,
+  "max_withdrawal_ratio": 0.02,
+  "min_inventory_ratio": 0.85,
+  "min_catalog_for_ratio": 100,
+  "max_rejected": 25,
+  "max_rejected_in_catalog": 10,
+  "backup_always": false,
+  "verify_backup": true,
+  "keep_backups": 14,
+  "reindex": "auto",
+  "stale_warning_hours": 36
+}

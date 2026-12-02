@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-16"?>
+<!--
+  Documented Windows Task Scheduler definition for UTH Library DSpace incremental refresh.
+  Default cadence: daily at 03:15 local time (off-hours).
+  Prefer registering via scripts/schedule/windows/register-task.ps1, which substitutes
+  __REPO_ROOT__ and __START_TIME__ automatically for the current checkout.
+  Exit codes from scripts/scheduled_dspace_refresh.py:
+    0 = applied / noop_up_to_date / dry_run_clean
+    3 = held_for_review (safety guard tripped; zero DB writes)
+    4 = aborted_lock_held (another collector/refresh active; zero DB writes)
+    5 = aborted_collection_failed / incomplete (zero DB writes)
+    6 = aborted_backup_failed (zero DB writes)
+    7 = apply or strict reindex failure
+-->
+<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>Daily off-hours UTH DSpace incremental metadata refresh (collect --refresh lastmod, dry-run guards, SQLite backup, atomic reconcile).</Description>
+    <URI>\UTH-Library-DSpace-Refresh</URI>
+  </RegistrationInfo>
+  <Triggers>
+    <CalendarTrigger>
+      <StartBoundary>2026-12-03T03:15:00</StartBoundary>
+      <Enabled>true</Enabled>
+      <ScheduleByDay>
+        <DaysInterval>1</DaysInterval>
+      </ScheduleByDay>
+      <RandomDelay>PT10M</RandomDelay>
+    </CalendarTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>true</RunOnlyIfNetworkAvailable>
+    <IdleSettings>
+      <StopOnIdleEnd>false</StopOnIdleEnd>
+      <RestartOnIdle>false</RestartOnIdle>
+    </IdleSettings>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>false</Hidden>
+    <RunOnlyIfIdle>false</RunOnlyIfIdle>
+    <DisallowStartOnRemoteAppSession>false</DisallowStartOnRemoteAppSession>
+    <UseUnifiedSchedulingEngine>true</UseUnifiedSchedulingEngine>
+    <WakeToRun>false</WakeToRun>
+    <ExecutionTimeLimit>PT2H</ExecutionTimeLimit>
+    <Priority>7</Priority>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>powershell.exe</Command>
+      <Arguments>-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "__REPO_ROOT__\scripts\schedule\windows\run-dspace-refresh.ps1"</Arguments>
+      <WorkingDirectory>__REPO_ROOT__</WorkingDirectory>
+    </Exec>
+  </Actions>
+</Task>

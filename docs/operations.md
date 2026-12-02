@@ -124,7 +124,22 @@ Job crawl bị ngắt được đánh dấu failed khi khởi động lại; qu�
 
 ## Danh mục và đối soát gia hạn
 
-Quản trị → Danh mục cho phép tạo/sửa/xóa và nhập mảng JSON metadata. Mỗi mục phải có nhan đề, URL HTTPS của biểu ghi/nguồn và ngày đối chiếu không ở tương lai; kiểm tra `published` trước nhập. Mặc định bản mới là nháp. URL đã có sẽ được cập nhật toàn bộ trường trong một transaction, không tự ghép giữ trường cũ. Tối đa 200 mục mỗi request, nhưng tổng body vẫn chỉ 64 KiB: mô tả dài cần lô nhỏ hơn. Không dùng import để đưa dữ liệu chưa được phép hoặc số lượng lưu thông suy đoán. Không có tác vụ đồng bộ catalog định kỳ; seed ban đầu chỉ chạy một lần.
+Quản trị → Danh mục cho phép tạo/sửa/xóa và nhập mảng JSON metadata. Mỗi mục phải có nhan đề, URL HTTPS của biểu ghi/nguồn và ngày đối chiếu không ở tương lai; kiểm tra `published` trước nhập. Mặc định bản mới là nháp. URL đã có sẽ được cập nhật toàn bộ trường trong một transaction, không tự ghép giữ trường cũ. Tối đa 200 mục mỗi request, nhưng tổng body vẫn chỉ 64 KiB: mô tả dài cần lô nhỏ hơn. Không dùng import để đưa dữ liệu chưa được phép hoặc số lượng lưu thông suy đoán. Seed ban đầu và nhập OPAC chạy thủ công có đối soát; danh mục DSpace công khai hỗ trợ lịch làm mới gia tăng tự động kèm chốt an toàn bên dưới.
+
+### Lịch làm mới DSpace tự động và quy trình xử lý sự cố
+
+Tác vụ làm mới danh mục DSpace chạy ngoài hệ điều hành bằng `scripts/scheduled_dspace_refresh.py` (mặc định hằng ngày lúc `03:15` giờ địa phương, cấu hình tại `scripts/schedule/dspace-refresh.config.example.json`; bản tùy chỉnh cục bộ đặt ở `backend/runtime/dspace-refresh.config.json` được Git bỏ qua). Chi tiết cờ dòng lệnh và định nghĩa lịch nằm trong [docs/dspace-import.md](dspace-import.md#scheduled-incremental-refresh-automation):
+
+- **Trình tự an toàn**: kiểm tra khóa độc quyền (`scheduled-refresh.lock` và `collector.lock`) → thu thập gia tăng `collect --refresh lastmod` → chạy dry-run chỉ đọc (`?mode=ro`) → kiểm tra chốt an toàn (thu thập đầy đủ, tỷ lệ tồn kho sitemap `>= 85%`, số bản ghi rút về nháp `<= 10` và `<= 2%`, số bản ghi cách ly trong ngưỡng) → bỏ qua ghi/backup nếu không có biến động (`noop_up_to_date`) → sao lưu SQLite trước khi ghi bằng `python -m app.cli backup` kèm kiểm tra `PRAGMA quick_check` (giữ mặc định 14 bản sao lưu định kỳ gần nhất, không đụng bản sao lưu thủ công) → áp dụng nguyên tử trong một transaction `BEGIN IMMEDIATE` → cập nhật chỉ mục sách (`--reindex auto` tự hoãn an toàn nếu Qdrant cục bộ đang được API giữ khóa).
+- **Lịch Windows Task Scheduler**: đăng ký bằng `scripts/schedule/windows/register-task.ps1 -Time 03:15` (dùng mẫu `scripts/schedule/windows/dspace-refresh-task.xml` và launcher `scripts/schedule/windows/run-dspace-refresh.ps1`, chính sách `IgnoreNew` tránh chồng chéo).
+- **Lịch Linux (máy chủ đích)**: dùng cặp systemd `scripts/schedule/linux/uth-dspace-refresh.service` + `scripts/schedule/linux/uth-dspace-refresh.timer`, hoặc cron `scripts/schedule/linux/dspace-refresh.cron` (bọc `flock -n`).
+- **Kiểm tra trạng thái & xử lý mã thoát**: chạy `backend/.venv/Scripts/python.exe scripts/scheduled_dspace_refresh.py --status` hoặc xem `<output>/runs/latest.json` và nhật ký JSONL `<output>/runs/scheduled-refresh.log.jsonl`:
+  - `0`: thành công (`applied`, `noop_up_to_date`, hoặc `dry_run_clean`).
+  - `3` (`held_for_review`): chốt an toàn đã giữ lại để cán bộ duyệt, chưa có thay đổi nào trên SQLite (ví dụ rút hàng loạt bất thường). Mở `dspace-reconcile-report.json`; nếu xác nhận đúng nghiệp vụ mới chạy lại thủ công với `--skip-collect --approve-withdrawals`. Không bao giờ đặt `--approve-withdrawals` trong lịch tự động.
+  - `4` (`aborted_lock_held`): đã có tiến trình thu thập/làm mới khác giữ khóa; không ghi dữ liệu.
+  - `5` (`aborted_collection_failed` / `aborted_collection_incomplete`): nguồn DSpace lỗi hoặc thu thập chưa đủ; không ghi dữ liệu, lần chạy kế tiếp tự thử lại.
+  - `6` (`aborted_backup_failed`): sao lưu SQLite hoặc `PRAGMA quick_check` thất bại; dừng trước khi ghi.
+  - `7`: lỗi khi áp dụng hoặc reindex chế độ bắt buộc (`--reindex cli`). Nếu cần quay lui, khôi phục bản sao lưu trong `<db_dir>/backups/dspace-refresh/` bằng `scripts/restore.py`.
 
 Tìm local dùng metadata đã xuất bản, phân trang và cảnh báo không phải tồn kho. OPAC chỉ đọc trang đầu; lỗi upstream/challenge cần mở nguồn gốc, không diễn giải là thư viện không có sách. Reindex UI/CLI tạo FAQ; chỉ mục ngữ nghĩa sách xây khi cần tìm semantic. Thay đổi sách/nội dung làm mất hiệu lực fingerprint; khi cập nhật nhiều metadata, lần truy xuất vector tiếp theo có thể chậm do rebuild.
 

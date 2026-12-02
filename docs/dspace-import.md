@@ -55,6 +55,71 @@ Reconciliation semantics:
   - **Changed records** (same canonical source URL, different canonical SHA-256) update bibliographic fields while preserving `published`/draft status and never overwriting operator edits (detected via `book_dspace_sync.synced_fields_sha256`, `audit` edit records, optional `--baseline-records`, and an in-transaction re-check).
   - **New records** are imported as drafts by default (or published with `--publish`). Previously withdrawn records that reappear upstream stay drafts until reviewed by an operator.
 
+## Scheduled incremental refresh automation
+
+Use `scripts/scheduled_dspace_refresh.py` to keep the DSpace catalog fresh automatically without manual CLI runs while preserving every safety invariant above (`collector.lock`, `--refresh lastmod`, dry-run default check, operator-edit/draft preservation, and a single `BEGIN IMMEDIATE` transaction):
+
+```powershell
+# Run once with the documented default configuration (daily off-hours template):
+backend/.venv/Scripts/python.exe scripts/scheduled_dspace_refresh.py --config scripts/schedule/dspace-refresh.config.example.json
+
+# Dry-run only (collect + dry-run + guard evaluation; never backs up or writes SQLite):
+backend/.venv/Scripts/python.exe scripts/scheduled_dspace_refresh.py --config scripts/schedule/dspace-refresh.config.example.json --dry-run-only
+
+# Inspect latest scheduled run health, age, and consecutive non-OK count (read-only):
+backend/.venv/Scripts/python.exe scripts/scheduled_dspace_refresh.py --status
+```
+
+### Pipeline and safety guards
+
+1. **Exclusive locks**: acquires `scheduled-refresh.lock` and checks/respects `collector.lock` inside the output directory. If either lock is held, the wrapper aborts immediately (`exit 4`, `decision="aborted_lock_held"`) with zero database writes.
+2. **Incremental collection (`--refresh lastmod`)**: reuses valid local snapshots and only fetches new, modified, or newly missing published catalog items. Incomplete or failed collection (`failed > 0`, `stopped = true`, `complete = false`, or upstream outage) aborts (`exit 5`) with zero database writes.
+3. **Read-only dry-run & guard evaluation**: runs `plan_reconciliation()` strictly read-only (`?mode=ro`) and evaluates configurable thresholds (defaults in `scripts/schedule/dspace-refresh.config.example.json`):
+   - `max_withdrawals = 10` (absolute cap)
+   - `max_withdrawal_ratio = 0.02` (2% cap when published DSpace catalog `>= 100`)
+   - `min_inventory_ratio = 0.85` (inventory floor relative to published DSpace catalog `>= 100`)
+   - `max_rejected = 25` and `max_rejected_in_catalog = 10`
+   If any guard trips, the run **holds for operator review** (`exit 3`, `decision="held_for_review"`) with zero backups and zero database writes, recording the exact diff in `dspace-reconcile-report.json` and actionable next steps in the run report. Mass withdrawals are never auto-applied.
+4. **No-op fast-path**: if dry-run shows zero pending database mutations, the wrapper skips SQLite backup, skips `--apply`, and skips Qdrant re-indexing (`exit 0`, `decision="noop_up_to_date"`).
+5. **Pre-apply SQLite backup & verification**: when mutations are pending, invokes `python -m app.cli backup <backup_dir>` into `<db_dir>/backups/dspace-refresh/dspace-refresh-<UTC>-<run_id>/` and verifies the backup read-only with `PRAGMA quick_check` before applying. Backup failure aborts (`exit 6`) with zero writes. After a successful apply, retains the newest `keep_backups` (default `14`) `dspace-refresh-*` folders without touching manual backups.
+6. **Atomic apply & optional books vector reindex**: applies all changes in one `BEGIN IMMEDIATE` transaction (`book.dspace_reconcile` audit entry). When published books changed, `--reindex auto` (default) runs `python -m app.cli index --namespace books` and gracefully defers if local Qdrant is locked by a running API (`status="deferred_qdrant_locked"`, `exit 0`); `--reindex cli` requires exclusive Qdrant access and fails loudly (`exit 7`) if locked; `--reindex off` skips re-indexing.
+7. **Structured logs & per-run reports**: writes rotating JSONL logs to `<output>/runs/scheduled-refresh.log.jsonl`, a full per-run JSON report to `<output>/runs/<UTC>-<run_id>.json`, an atomic pointer `<output>/runs/latest.json`, and a compact ledger `<output>/runs/history.jsonl`.
+
+### Windows Task Scheduler (default cadence: daily 03:15 local, off-hours)
+
+Copy `scripts/schedule/dspace-refresh.config.example.json` to `backend/runtime/dspace-refresh.config.json` (gitignored) to customize thresholds or paths, then register the task from the repository root:
+
+```powershell
+# Preview rendered XML first:
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/schedule/windows/register-task.ps1 -RenderOnly -Time 03:15
+
+# Register daily off-hours scheduled task (default 03:15 local, random delay up to 10m, IgnoreNew overlap policy):
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/schedule/windows/register-task.ps1 -Time 03:15
+
+# Verify registration or remove:
+schtasks.exe /Query /TN UTH-Library-DSpace-Refresh /FO LIST
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/schedule/windows/register-task.ps1 -Unregister
+```
+
+The task invokes `scripts/schedule/windows/run-dspace-refresh.ps1` (see `scripts/schedule/windows/dspace-refresh-task.xml`).
+
+### Linux server alternatives (systemd timer or cron)
+
+- **systemd timer (recommended on Linux)**: copy `scripts/schedule/linux/uth-dspace-refresh.service` and `scripts/schedule/linux/uth-dspace-refresh.timer` to `/etc/systemd/system/`, adjust paths/user (`/opt/uth-library`, `uth-library`) and `OnCalendar=*-*-* 03:15:00` if desired, then run `sudo systemctl daemon-reload && sudo systemctl enable --now uth-dspace-refresh.timer`.
+- **cron**: install `scripts/schedule/linux/dspace-refresh.cron` (daily `15 3 * * *` wrapped in `flock -n`) under `/etc/cron.d/uth-dspace-refresh` after adjusting paths.
+
+### Operator hold / recovery runbook
+
+- **Exit 3 (`held_for_review`)**: inspect `<output>/runs/latest.json` and `<output>/dspace-reconcile-report.json`. If the upstream withdrawals or rejections are confirmed legitimate, apply that exact staged directory without re-collecting:
+  ```powershell
+  backend/.venv/Scripts/python.exe scripts/scheduled_dspace_refresh.py --skip-collect --config scripts/schedule/dspace-refresh.config.example.json --approve-withdrawals
+  ```
+  If upstream DSpace had a transient partial sitemap, leave it untouched — the next scheduled run will re-collect cleanly. Never put `--approve-withdrawals` in an unattended schedule.
+- **Exit 4 (`aborted_lock_held`)**: wait for the active collector/refresh process to finish; no writes occurred.
+- **Exit 5 (`aborted_collection_failed` / `aborted_collection_incomplete`)**: inspect `<output>/manifest.json` and `<output>/runs/scheduled-refresh.log.jsonl`; no writes occurred and the next daily run retries with `--refresh lastmod`.
+- **Exit 6 (`aborted_backup_failed`)**: check free disk space, backup folder permissions, and SQLite health before retrying; no writes occurred.
+- **Rollback**: stop the API and restore the timestamped pre-apply backup from `<db_dir>/backups/dspace-refresh/dspace-refresh-<UTC>-<run_id>/library.sqlite3` using `scripts/restore.py` as documented in [docs/operations.md](operations.md#restore-và-rollback).
+
 The existing catalog normalizes/scans rows and performs fuzzy comparisons in Python. At several thousand records, measure real lookup latency before claiming capacity; this importer does not change ranking or search architecture.
 
 Prepare the books index **before** a demonstration after a bulk import. The current5,569 published records produce18,441 embedding chunks; the first CPU build takes many minutes and holds local Qdrant exclusively. Do not leave this first build to a reader's semantic-search request. Unchanged later builds reuse persisted hashes/embeddings. The five local full-catalog lexical probes measured680–1,044ms each; these are single-run measurements, not a concurrent-service SLA.

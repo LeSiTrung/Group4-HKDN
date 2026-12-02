@@ -1,0 +1,253 @@
+{
+  "recorded_at": "2026-12-03T06:26:00+07:00",
+  "branch": "feat/dspace-scheduled-refresh",
+  "base_commit": "0026828",
+  "overall": "Automated the scheduled DSpace incremental refresh workflow via scripts/scheduled_dspace_refresh.py, a default JSON configuration template (scripts/schedule/dspace-refresh.config.example.json), Windows Task Scheduler XML/PowerShell scripts (default daily off-hours 03:15 local with IgnoreNew overlap policy), and Linux systemd timer + cron alternatives. Preserves all existing reconciliation semantics (collector.lock + scheduled-refresh.lock, --refresh lastmod reuse, read-only dry-run default, operator-edit and draft preservation, single BEGIN IMMEDIATE transaction), adds configurable safety guards (incomplete collection, inventory floor, withdrawal absolute/ratio caps, rejected-record caps) that hold for operator review with zero DB writes, runs a verified pre-apply SQLite backup via python -m app.cli backup + PRAGMA quick_check with bounded scheduled-backup retention, and writes rotating JSONL logs plus per-run reports/history ledger. Verified live on strictly isolated scratch copies: Run 1 applied 5,764 inventory items (236 fetched, 5,519 reused, 95.9% reuse; 1 withdrawn, 11 metadata updated, 187 new published, 5,556 sync backfilled; verified 68.2 MB backup; 28,155 books re-indexed in Qdrant) in 117.68s; Run 2 achieved 100.0% lastmod reuse (0 item HTTP requests) and short-circuited as noop_up_to_date in 7.66s with zero DB/backup writes; forced lock-held (exit 4) and simulated upstream HTTP 503 outage (exit 5) aborted cleanly with zero DB writes; Windows Task Scheduler schtasks create/query/delete smoke succeeded; and isolated compose.local.yaml Docker smoke verified /ready, /health (qwen3:1.7b warmed), /api/catalog, and grounded /api/chat while production runtime remained untouched.",
+  "environment": {
+    "os": "Windows 11 (Python 3.11.17 virtualenv, Node v24.20.0, Docker 29.10.1 / Compose v5.8.1)",
+    "upstream_source": "https://thuvienso.ut.edu.vn (DSpace 7.6; public metadata only, no full-text download, no authentication)",
+    "embedding": {
+      "export": "training/runtime/uth-minilm-2026-11-26/onnx-int8-parity.json",
+      "quantization": "int8",
+      "compact_book_chunks": true,
+      "collection": "books_chunks_v2_161d77381b5e"
+    },
+    "isolation": "All live runs, forced failure checks, vector re-indexing, and Docker smoke tests operated strictly on gitignored scratch copies under tmp/dspace-scheduled-scratch/ (SQLite cloned via read-only sqlite3.backup URI) and an isolated Compose project (-p uth-dspace-sched-smoke) torn down with down -v afterward. Production backend/runtime/library.sqlite3 was verified untouched (27,969 books, 5,568 DSpace, 0 book_dspace_sync rows)."
+  },
+  "design_decisions": [
+    "Layered configuration (CLI flags > optional JSON config file > defaults/Settings.load()) with version-controlled default template scripts/schedule/dspace-refresh.config.example.json and gitignored local override path backend/runtime/dspace-refresh.config.json.",
+    "Dual non-blocking lock protection: acquires scheduled-refresh.lock for the full run lifecycle and respects collector.lock (aborts with exit 4, decision=aborted_lock_held, zero DB writes if either is held).",
+    "Read-only dry-run safety guards evaluated before any backup or database write: incomplete collection and plan warnings are non-overridable; mass withdrawals (max_withdrawals=10, max_withdrawal_ratio=0.02 for catalog>=100), sitemap inventory drops (min_inventory_ratio=0.85), and rejection spikes (max_rejected=25, max_rejected_in_catalog=10) hold for operator review (exit 3, decision=held_for_review) with explicit one-line operator resume instructions (--skip-collect --approve-withdrawals).",
+    "Pre-apply SQLite backup invokes the existing python -m app.cli backup CLI into <db_dir>/backups/dspace-refresh/dspace-refresh-<UTC>-<run_id>/ and verifies integrity read-only via PRAGMA quick_check before apply (exit 6 on failure, zero DB writes). Retention pruning (keep_backups=14) runs only after a successful apply and touches only dspace-refresh-* folders.",
+    "Vector reindex supports --reindex {off,auto,cli}: skips reindex on no-op or non-published runs; in auto mode gracefully defers (deferred_qdrant_locked, exit 0) if local Qdrant is locked by a live API process so committed SQLite refreshes do not false-fail; cli mode enforces strict reindex success (exit 7 on failure).",
+    "Structured observability: rotating JSONL log (<output>/runs/scheduled-refresh.log.jsonl), per-run JSON reports (<output>/runs/<UTC>-<run_id>.json), atomic latest.json pointer, compact history.jsonl ledger, and read-only --status health inspector.",
+    "Documented OS scheduler wiring for both Windows Task Scheduler (dspace-refresh-task.xml, run-dspace-refresh.ps1, register-task.ps1, daily 03:15 local with PT10M random delay and IgnoreNew overlap policy) and Linux target servers (uth-dspace-refresh.service + uth-dspace-refresh.timer and flock-wrapped dspace-refresh.cron)."
+  ],
+  "innovation_experiments": [
+    {
+      "idea": "No-op fast-path + verified pre-apply backup + active-only missing-URL verification in scripts/scheduled_dspace_refresh.py: skip SQLite backup, BEGIN IMMEDIATE write, and Qdrant reindex when dry-run proves 0 pending DB mutations, and only pass active/snapshotted catalog URLs to verify_missing_urls so already-withdrawn 404 drafts are not re-polled daily.",
+      "measured_result": {
+        "run1_apply_total_seconds": 117.679,
+        "run2_noop_total_seconds": 7.657,
+        "run2_item_http_requests": 0,
+        "run2_reuse_rate": 1.0,
+        "run2_backup_bytes_saved": 68239360,
+        "run2_db_bytes_written": 0,
+        "kept": true
+      }
+    },
+    {
+      "idea": "Reuse-aware manifest checkpoint throttling in scripts/collect_dspace.py: checkpoint manifest.json every 25 active (fetched/failed/inaccessible) items or every 500 reused items (always writing final manifest) instead of rewriting manifest.json every 25 cached items.",
+      "measured_result": {
+        "manifest_atomic_writes_before": 231,
+        "manifest_atomic_writes_after": 12,
+        "write_reduction": "19.25x fewer atomic NTFS manifest rewrites on a 5,764-item no-op run",
+        "local_reuse_elapsed_before_seconds": 3.012,
+        "local_reuse_elapsed_after_seconds": 3.214,
+        "note": "Eliminates 219 redundant atomic temp-file writes and progress log lines on quiet daily runs while keeping identical 25-item crash-resume granularity for active network fetches and zero regression across all 50 DSpace tests.",
+        "kept": true
+      }
+    }
+  ],
+  "live_scheduled_verification": {
+    "run_date": "2026-12-03",
+    "catalog_and_vector_counts": {
+      "before": {
+        "total_books": 27969,
+        "published_books": 27969,
+        "draft_books": 0,
+        "dspace_total": 5568,
+        "dspace_published": 5568,
+        "dspace_draft": 0,
+        "book_dspace_sync_rows": 0,
+        "vector_books_sources": 27969,
+        "vector_books_chunks": 74378
+      },
+      "after": {
+        "total_books": 28156,
+        "published_books": 28155,
+        "draft_books": 1,
+        "dspace_total": 5755,
+        "dspace_published": 5754,
+        "dspace_draft": 1,
+        "book_dspace_sync_rows": 5755,
+        "vector_books_sources": 28155,
+        "vector_books_chunks": 74565
+      }
+    },
+    "run_1_initial_apply": {
+      "run_id": "06e4e74e8fdb",
+      "decision": "applied",
+      "exit_code": 0,
+      "timings_seconds": {
+        "collect": 68.803,
+        "dry_run": 14.102,
+        "backup": 3.091,
+        "apply": 0.235,
+        "reindex": 31.419,
+        "total": 117.679
+      },
+      "collection": {
+        "refresh_mode": "lastmod",
+        "inventory_total": 5764,
+        "collected": 5755,
+        "fetched": 236,
+        "reused": 5519,
+        "reuse_rate": 0.959,
+        "restricted": 9,
+        "missing_verified": {
+          "7018fd52-70f4-46b1-979e-26d320495274": "missing_404"
+        },
+        "failed": 0,
+        "complete": true,
+        "stopped": false
+      },
+      "safety_guards_passed": true,
+      "backup": {
+        "status": "verified",
+        "method": "app.cli backup",
+        "size_bytes": 68239360,
+        "books_count": 27969,
+        "user_version": 4,
+        "quick_check": "ok"
+      },
+      "applied": {
+        "withdrawn": 1,
+        "updated": 11,
+        "sync_hash_only": 0,
+        "preserved_operator_edits": 0,
+        "imported_published": 187,
+        "sync_backfilled": 5556
+      },
+      "reindex": {
+        "mode": "cli",
+        "status": "completed",
+        "indexed": 28155
+      }
+    },
+    "run_2_repeat_noop": {
+      "run_id": "3395eb8ef700",
+      "decision": "noop_up_to_date",
+      "exit_code": 0,
+      "timings_seconds": {
+        "collect": 4.177,
+        "dry_run": 3.462,
+        "backup": 0.0,
+        "apply": 0.0,
+        "reindex": 0.0,
+        "total": 7.657
+      },
+      "collection": {
+        "refresh_mode": "lastmod",
+        "inventory_total": 5764,
+        "collected": 5755,
+        "fetched": 0,
+        "reused": 5755,
+        "reuse_rate": 1.0,
+        "restricted": 9,
+        "missing_verified": {},
+        "failed": 0,
+        "complete": true,
+        "stopped": false
+      },
+      "backup_status": "skipped_noop",
+      "reindex_status": "skipped_noop",
+      "db_sha256_unchanged": true
+    },
+    "forced_failure_cases": [
+      {
+        "case": "collector_lock_held",
+        "run_id": "49ba4947bc5f",
+        "decision": "aborted_lock_held",
+        "exit_code": 4,
+        "total_seconds": 0.085,
+        "db_sha256_unchanged": true,
+        "error": "DSpace collector already running for this output directory"
+      },
+      {
+        "case": "simulated_upstream_outage_http_503",
+        "decision": "aborted_collection_failed",
+        "exit_code": 5,
+        "total_seconds": 0.126,
+        "db_sha256_unchanged": true,
+        "error": "source_busy_503"
+      }
+    ],
+    "windows_task_scheduler_smoke": {
+      "script": "scripts/schedule/windows/register-task.ps1",
+      "smoke_task_name": "UTH-Library-DSpace-Refresh-SmokeTest",
+      "cadence": "daily 03:15 local + PT10M random delay",
+      "schtasks_create_exit": 0,
+      "queried_status": "Ready",
+      "schtasks_delete_exit": 0,
+      "left_registered": false
+    },
+    "docker_compose_local_smoke": {
+      "project": "uth-dspace-sched-smoke",
+      "compose_files": ["compose.yaml", "compose.local.yaml"],
+      "compose_up_sec": 47.19,
+      "ready_status": 200,
+      "health_status": "ok",
+      "health_warmup": {
+        "enabled": true,
+        "status": "warmed",
+        "model": "qwen3:1.7b",
+        "elapsed_ms": 34397.42,
+        "error": null
+      },
+      "catalog_new_query": {
+        "endpoint": "/api/catalog?q=VINAFREIGHT&kind=digital&source=local",
+        "status": 200,
+        "total": 6,
+        "scratch_dspace_vinafreight_published_before": 2,
+        "scratch_dspace_vinafreight_published_after": 4
+      },
+      "catalog_withdrawn_query": {
+        "endpoint": "/api/catalog?q=HANSHIN+6LU46A&source=local",
+        "status": 200,
+        "total": 2,
+        "excludes_withdrawn_url": true,
+        "withdrawn_book_2465_published": 0
+      },
+      "chat_grounded_faq": {
+        "status_code": 200,
+        "elapsed_ms": 11.27,
+        "mode": "faq",
+        "status": "answered",
+        "sources_count": 1
+      },
+      "teardown_clean": true,
+      "production_runtime_untouched": true
+    }
+  },
+  "before_vs_after_quality_gate": {
+    "backend_ruff": {
+      "before": {"core_errors": 0, "full_errors": 0},
+      "after": {"core_errors": 0, "full_errors": 0}
+    },
+    "backend_pytest": {
+      "before": {"passed": 1613, "failed": 0, "warnings": 1, "duration_seconds": 266.09},
+      "after": {"passed": 1622, "failed": 0, "warnings": 1, "duration_seconds": 298.42, "delta": "+9 new tests in tests/test_dspace_scheduled_refresh.py"}
+    },
+    "restore_self_test": {
+      "before": "passed",
+      "after": "passed"
+    },
+    "offline_evaluation_49": {
+      "before": {"passed": 49, "total": 49},
+      "after": {"passed": 49, "total": 49}
+    },
+    "docker_compose_config": {
+      "before": {"compose_yaml": "passed", "qdrant_profile": "passed", "gpu_overlay": "passed", "local_overlay": "passed"},
+      "after": {"compose_yaml": "passed", "qdrant_profile": "passed", "gpu_overlay": "passed", "local_overlay": "passed"}
+    },
+    "frontend_vitest": {
+      "before": {"files_passed": 17, "tests_passed": 219, "failed": 0, "duration_seconds": 10.17},
+      "after": {"files_passed": 17, "tests_passed": 219, "failed": 0, "duration_seconds": 13.97}
+    },
+    "frontend_build": {
+      "before": {"vite": "8.4.1", "build_seconds": 0.246, "warnings": 0},
+      "after": {"vite": "8.4.1", "build_seconds": 0.314, "warnings": 0}
+    }
+  }
+}

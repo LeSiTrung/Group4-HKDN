@@ -1,0 +1,7 @@
+# Alternative Linux cron definition (install via `crontab -u uth-library -e` or `/etc/cron.d/uth-dspace-refresh`).
+# Daily off-hours at 03:15 local time. Adjust schedule expression as needed.
+# flock -n provides an outer non-blocking guard in addition to the script's own lock files.
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+15 3 * * * uth-library cd /opt/uth-library && /usr/bin/flock -n /opt/uth-library/backend/runtime/uth-dspace/cron-wrapper.lock /opt/uth-library/backend/.venv/bin/python /opt/uth-library/scripts/scheduled_dspace_refresh.py --config /opt/uth-library/backend/runtime/dspace-refresh.config.json >> /opt/uth-library/backend/runtime/uth-dspace/runs/cron-stdout.log 2>&1
