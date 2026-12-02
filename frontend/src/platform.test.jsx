@@ -50,13 +50,14 @@ describe('reader workflows', () => {
     expect(screen.getByRole('button', { name: 'Gia hạn' }).disabled).toBe(true)
     expect(screen.getByText(/Gia hạn trực tuyến chưa được kết nối/)).toBeTruthy()
   })
-  it('renders grounded answer and safe sources, sends conversation ID', async () => {
-    fetch.mockResolvedValue(response({ answer: 'Hướng dẫn tìm tài liệu.', status: 'reviewed_public', sources: [{ title: 'Thư viện', url: 'https://lic.uth.edu.vn/', checked_at: '2026-10-28' }], suggestions: ['Tìm sách thế nào?'], mode: 'faq', conversation_id: 8 }))
+  it('renders grounded answer with inline link, hides references block, and sends conversation ID', async () => {
+    fetch.mockResolvedValue(response({ answer: 'Hướng dẫn tìm tài liệu tại [Thư viện](https://lic.uth.edu.vn/).', status: 'reviewed_public', sources: [{ title: 'Thư viện', url: 'https://lic.uth.edu.vn/', checked_at: '2026-10-28' }], suggestions: ['Tìm sách thế nào?'], mode: 'faq', conversation_id: 8 }))
     render(<ChatWindow user={null} conversationId={8} onCreated={() => {}} />)
     fireEvent.change(screen.getByLabelText('Câu hỏi của bạn'), { target: { value: 'Tìm tài liệu' } })
     fireEvent.submit(screen.getByRole('form', { name: 'Gửi câu hỏi' }))
-    expect(await screen.findByText('Hướng dẫn tìm tài liệu.')).toBeTruthy()
-    expect(screen.getByRole('link', { name: /Thư viện/ }).getAttribute('href')).toBe('https://lic.uth.edu.vn/')
+    expect((await screen.findByRole('link', { name: 'Thư viện' })).getAttribute('href')).toBe('https://lic.uth.edu.vn/')
+    expect(document.querySelector('.message.assistant .message-content').textContent).toContain('Hướng dẫn tìm tài liệu')
+    expect(screen.queryByText('NGUỒN THAM KHẢO')).toBeNull()
     expect(JSON.parse(fetch.mock.calls.at(-1)[1].body)).toMatchObject({ message: 'Tìm tài liệu', conversation_id: 8 })
   })
   it('preserves a failed question for correction and retry', async () => {

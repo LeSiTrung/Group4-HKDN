@@ -13,12 +13,12 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 const response = value => ({ ok: true, status: 200, json: async () => value })
 
-it.each(['faq', 'rag', 'catalog', 'catalog_ai', 'fallback'])('keeps %s routing details out of the reader conversation while retaining sources', mode => {
-  const { container } = render(<ChatMessage item={{ role: 'assistant', content: 'Bạn có thể tra cứu tại đây.', mode, status: 'answered', sources: [{ title: 'Thư viện UTH', url: 'https://lic.ut.edu.vn/', checked_at: '2026-11-03' }] }} onSpeak={() => {}} />)
+it.each(['faq', 'rag', 'catalog', 'catalog_ai', 'fallback'])('keeps %s routing details and reference list out of the reader conversation while rendering inline links', mode => {
+  const { container } = render(<ChatMessage item={{ role: 'assistant', content: 'Bạn có thể tra cứu tại [Thư viện UTH](https://lic.ut.edu.vn/).', mode, status: 'answered', sources: [{ title: 'Thư viện UTH', url: 'https://lic.ut.edu.vn/', checked_at: '2026-11-03' }] }} onSpeak={() => {}} />)
   expect(screen.getByText('Trợ lý Thư viện')).toBeTruthy()
-  expect(container.querySelector('.message-meta .badge, .message-status')).toBeNull()
+  expect(container.querySelector('.message-meta .badge, .message-status, .sources')).toBeNull()
   expect(screen.getByRole('link', { name: /Thư viện UTH/ }).href).toBe('https://lic.ut.edu.vn/')
-  expect(screen.getByText(/Đối chiếu:/)).toBeTruthy()
+  expect(screen.queryByText('NGUỒN THAM KHẢO')).toBeNull()
 })
 
 it('keeps review workflow details out of ordinary answers', () => {
@@ -30,6 +30,35 @@ it('keeps review workflow details out of ordinary answers', () => {
 it.each([['needs_confirmation', 'Cần xác nhận'], ['clarify', 'Cần làm rõ'], ['not_found', 'Chưa đủ thông tin'], ['failed', 'Thất bại']])('preserves the actionable %s answer status', (status, label) => {
   render(<ChatMessage item={{ role: 'assistant', content: 'Vui lòng liên hệ thư viện để xác nhận.', status, mode: 'rag' }} onSpeak={() => {}} />)
   expect(screen.getByText(label)).toBeTruthy()
+})
+
+it('labels out-of-scope refusals and missing catalog lookups accurately', () => {
+  const { rerender } = render(
+    <ChatMessage
+      item={{
+        role: 'assistant',
+        content: 'Mình là chatbot dành riêng cho thư viện UTH. Mình không trả lời kiến thức chung ngoài phạm vi này.',
+        status: 'not_found',
+        mode: 'faq',
+      }}
+      onSpeak={() => {}}
+    />,
+  )
+  expect(screen.getByText('Ngoài phạm vi hỗ trợ')).toBeTruthy()
+  expect(screen.queryByText('Chưa đủ thông tin')).toBeNull()
+
+  rerender(
+    <ChatMessage
+      item={{
+        role: 'assistant',
+        content: 'Mình chưa tìm thấy tài liệu phù hợp trong danh mục hiện có.',
+        status: 'not_found',
+        mode: 'catalog',
+      }}
+      onSpeak={() => {}}
+    />,
+  )
+  expect(screen.getByText('Không tìm thấy tài liệu')).toBeTruthy()
 })
 
 it.each(['available', 'unavailable', 'unknown'])('describes %s availability truthfully in reader language', status => {

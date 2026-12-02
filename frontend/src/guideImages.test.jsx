@@ -61,13 +61,14 @@ it.each(['close', 'escape', 'backdrop'])('restores focus to the guide button aft
   expect(document.activeElement).toBe(trigger)
 })
 
-it('retains the answer and PDF source when an illustration cannot load', () => {
+it('retains the answer when an illustration cannot load', () => {
   render(<ChatMessage item={message()} onSpeak={() => {}} />)
   fireEvent.error(screen.getByRole('img', { name: /nhập từ khóa/i }))
   expect(screen.queryByRole('img')).toBeNull()
   expect(screen.getByText(/không tải được ảnh minh họa/i)).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Xem trang 3 trong PDF gốc' }).href).toBe(`${pdf}#page=3`)
   expect(screen.getByText('Mở OPAC và nhập từ khóa để tìm sách.')).toBeTruthy()
-  expect(screen.getByRole('link', { name: /Hướng dẫn OPAC của thư viện UTH/ }).href).toBe(`${pdf}#page=3`)
+  expect(screen.queryByText('NGUỒN THAM KHẢO')).toBeNull()
 })
 
 it('shows one illustration when the same page is cited twice', () => {

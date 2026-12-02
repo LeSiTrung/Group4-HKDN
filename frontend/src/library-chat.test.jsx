@@ -145,7 +145,7 @@ it('sends six guest context excerpts with bounded book references while preservi
   expect(payload.history.slice(2)).toEqual([{ role: 'user', content: 'Câu hỏi ba' }, { role: 'assistant', content: 'Lượt ba.' }, { role: 'user', content: 'Câu hỏi bốn' }, { role: 'assistant', content: 'Lượt bốn.' }])
   expect([...document.querySelectorAll('.message-content')].map(node => node.textContent)).toContain(longQuestion)
   expect([...document.querySelectorAll('.message-content')].map(node => node.textContent)).toContain(longAnswer)
-  expect(screen.getByRole('link', { name: /Nguồn đã đối chiếu/ })).toBeTruthy()
+  expect(screen.queryByText('NGUỒN THAM KHẢO')).toBeNull()
   expect(screen.getByRole('link', { name: 'Biểu ghi thật' })).toBeTruthy()
   expect(payload.conversation_id).toBeUndefined()
 })

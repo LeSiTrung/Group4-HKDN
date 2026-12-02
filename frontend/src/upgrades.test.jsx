@@ -10,7 +10,8 @@ import Catalog from './components/Catalog.jsx'
 import ChatWindow, { clearGuestSession, GUEST_CHAT_STORAGE_KEY } from './components/ChatWindow.jsx'
 import IndexingReview from './components/IndexingReview.jsx'
 import { displayDate } from './components/UI.jsx'
-import { resetApiSession, streamChat } from './services/chatApi.js'
+import { quoteBookTitle, resetApiSession, streamChat } from './services/chatApi.js'
+import ChatMessage from './components/ChatMessage.jsx'
 import { SafeMarkdown } from './utils/safeMarkdown.jsx'
 import { formatCitation } from './utils/citations.js'
 import { clearBookmarks, getBookmarks, toggleBookmark } from './utils/bookmarks.js'
@@ -218,7 +219,7 @@ describe('SSE streaming, fallback, user abort, and guest persistence', () => {
     fireEvent.change(screen.getByLabelText('Câu hỏi của bạn'), { target: { value: 'Xin chào thư viện' } })
     fireEvent.submit(screen.getByRole('form', { name: 'Gửi câu hỏi' }))
     await screen.findByText('Đã lưu tạm phiên khách.')
-    expect(sessionStorage.getItem(GUEST_CHAT_STORAGE_KEY)).toContain('Đã lưu tạm phiên khách.')
+    await waitFor(() => expect(sessionStorage.getItem(GUEST_CHAT_STORAGE_KEY)).toContain('Đã lưu tạm phiên khách.'))
     unmount()
     render(<ChatWindow user={null} persistGuest />)
     expect(screen.getByText('Đã lưu tạm phiên khách.')).toBeTruthy()
@@ -488,5 +489,207 @@ describe('Audited bug fixes, Dark Theme, and Admin Dashboard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Chọn tất cả' }))
     expect(screen.getByRole('button', { name: 'Duyệt và ghép vào biểu ghi' }).disabled).toBe(false)
     expect(screen.getByRole('button', { name: 'Bỏ chọn tất cả' })).toBeTruthy()
+  })
+
+  it('quotes book titles safely with guillemets when titles contain double quotes', () => {
+    expect(quoteBookTitle('Sách Python')).toBe('"Sách Python"')
+    expect(quoteBookTitle('Dự án "Xây dựng mới"')).toBe('«Dự án "Xây dựng mới"»')
+    expect(quoteBookTitle('«Trích dẫn» "kép"')).toBe('«Trích dẫn "kép"»')
+  })
+
+  it('dispatches session expiry on SSE 401 and preserves error code on SSE 409 conflict', async () => {
+    const expired = vi.fn()
+    window.addEventListener('library-session-expired', expired)
+    try {
+      fetch.mockResolvedValueOnce(sseResponse([
+        'event: error\ndata: {"status":401,"detail":"Phiên đăng nhập đã hết hạn."}\n\n',
+      ]))
+      await expect(streamChat('Xin chào', 1, undefined)).rejects.toMatchObject({ status: 401 })
+      expect(expired).toHaveBeenCalledTimes(1)
+
+      fetch.mockResolvedValueOnce(sseResponse([
+        'event: error\ndata: {"status":409,"code":"chat_history_changed","detail":"Cuộc trò chuyện vừa thay đổi ở tab khác."}\n\n',
+      ]))
+      await expect(streamChat('Tiếp tục', 1, undefined)).rejects.toMatchObject({ status: 409, code: 'chat_history_changed' })
+    } finally {
+      window.removeEventListener('library-session-expired', expired)
+    }
+  })
+
+  it('shows an error instead of falsely reporting copied when clipboard APIs are unavailable', async () => {
+    const origClipboard = navigator.clipboard
+    const origExec = document.execCommand
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
+    document.execCommand = undefined
+    try {
+      render(
+        <ChatMessage
+          item={{ id: 1, role: 'assistant', content: 'Nội dung thử nghiệm', sources: [], books: [] }}
+          user={null}
+          onSpeak={() => {}}
+          isSpeaking={false}
+        />,
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Sao chép' }))
+      expect(await screen.findByText(/Không sao chép được câu trả lời/)).toBeTruthy()
+      expect(screen.queryByText('Đã sao chép')).toBeNull()
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', { value: origClipboard, configurable: true })
+      document.execCommand = origExec
+    }
+  })
+
+  it('sends server-side published/kind filters in BookAdmin and renders job imported counts', async () => {
+    fetch.mockImplementation(async url => {
+      if (url.includes('/admin/books')) {
+        return jsonResponse({ items: [], total: 0, page: 1, page_size: 20 })
+      }
+      if (url.includes('/admin/jobs')) {
+        return jsonResponse([{ id: 7, url: 'https://lic.ut.edu.vn/', status: 'done', imported: 4, created_at: '2026-11-29T00:00:00Z' }])
+      }
+      return jsonResponse([])
+    })
+    render(<Admin user={{ id: 1, role: 'admin' }} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Danh mục' }))
+    await screen.findByText('Trang 1 / 1')
+    expect(fetch.mock.calls.at(-1)[0]).toBe('/api/admin/books?page=1&page_size=20')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Đang công bố' }))
+    await waitFor(() => expect(fetch.mock.calls.at(-1)[0]).toBe('/api/admin/books?page=1&page_size=20&published=published'))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Chỉ tài liệu số' }))
+    await waitFor(() => expect(fetch.mock.calls.at(-1)[0]).toBe('/api/admin/books?page=1&page_size=20&kind=digital&published=published'))
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Thu thập dữ liệu' }))
+    expect(await screen.findByText(/4 bản nháp/)).toBeTruthy()
+  })
+
+  it('forwards exact book_id from book card follow-up chips to /api/chat/stream', async () => {
+    const onFollowUp = vi.fn()
+    const { unmount } = render(
+      <ChatMessage
+        item={{
+          id: 2,
+          role: 'assistant',
+          content: 'Mình tìm thấy nhiều biểu ghi.',
+          books: [
+            { id: 186, title: 'Sách trùng tên', author: 'Văn Duy; ThS. Hạnh', year: '2024', kind: 'books', url: 'https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=186' },
+            { id: 2256, title: 'Sách trùng tên', author: 'Văn Duy', year: '2024', kind: 'digital', url: 'https://thuvienso.ut.edu.vn/items/2256' },
+          ],
+          sources: [],
+        }}
+        user={null}
+        onSpeak={() => {}}
+        onFollowUp={onFollowUp}
+        isSpeaking={false}
+      />,
+    )
+    fireEvent.click(screen.getAllByRole('button', { name: 'Tóm tắt nội dung' })[1])
+    expect(onFollowUp).toHaveBeenLastCalledWith('Tóm tắt nội dung tài liệu "Sách trùng tên"', 2256)
+    // Digital book (2256) hides "Kiểm tra tình trạng mượn", print book (186) keeps it
+    const availButtons = screen.getAllByRole('button', { name: 'Kiểm tra tình trạng mượn' })
+    expect(availButtons).toHaveLength(1)
+    fireEvent.click(availButtons[0])
+    expect(onFollowUp).toHaveBeenLastCalledWith('Kiểm tra tình trạng mượn của "Sách trùng tên"', 186)
+    unmount()
+
+    // Hide "Tóm tắt nội dung" chip when book.has_summary is false and hide availability chip on digital docs
+    const { unmount: unmountSummary } = render(
+      <ChatMessage
+        item={{
+          id: 3,
+          role: 'assistant',
+          content: 'Mở OPAC để tra cứu.\n\nTruy cập trực tiếp: [OPAC Thư viện UTH](https://opacthuvien.ut.edu.vn/opac/)',
+          books: [
+            { id: 10, title: 'Sách có tóm tắt', kind: 'books', has_summary: true, url: 'https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=10' },
+            { id: 11, title: 'Sách không có tóm tắt', kind: 'digital', has_summary: false, url: 'https://thuvienso.ut.edu.vn/items/11' },
+          ],
+          sources: [],
+        }}
+        user={null}
+        onSpeak={() => {}}
+        onFollowUp={onFollowUp}
+        isSpeaking={false}
+      />,
+    )
+    expect(screen.getAllByRole('button', { name: 'Tóm tắt nội dung' })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: 'Kiểm tra tình trạng mượn' })).toHaveLength(1)
+    const opacLink = screen.getByRole('link', { name: 'OPAC Thư viện UTH' })
+    expect(opacLink.getAttribute('href')).toBe('https://opacthuvien.ut.edu.vn/opac/')
+    unmountSummary()
+
+    fetch.mockResolvedValueOnce(sseResponse([
+      'event: done\ndata: {"answer":"OK","status":"answered","mode":"catalog","sources":[],"books":[],"suggestions":[],"conversation_id":null}\n\n',
+    ]))
+    await streamChat('Tóm tắt nội dung tài liệu "Sách trùng tên"', null, [], { bookId: 2256 })
+    const sentBody = JSON.parse(fetch.mock.calls.at(-1)[1].body)
+    expect(sentBody.book_id).toBe(2256)
+  })
+
+  it('isolates the admin portal from reader features and lands on the project monitoring dashboard', async () => {
+    window.location.hash = '#chat'
+    fetch.mockImplementation(async url => {
+      if (url === '/api/auth/me') {
+        return jsonResponse({ user: { id: 1, name: 'Quản trị viên', email: 'admin@ut.edu.vn', role: 'admin' } })
+      }
+      if (url === '/health') {
+        return jsonResponse({ status: 'ok', version: '1.0.0', knowledge_count: 34, capabilities: { vectors: { ready: true }, llm_provider: 'ollama' } })
+      }
+      if (url === '/api/admin/status') {
+        return jsonResponse({
+          counts: { books: 27969, knowledge: 34, users: 4, conversations: 12, messages: 24, feedback: 5 },
+          drafts: 0,
+          vectors: { configured: true, ready: true, model: 'local/uth-minilm-abc', quantization: 'int8', namespaces: { knowledge: { sources: 34, chunks: 160, ready: true }, books: { sources: 27969, chunks: 74378, ready: true } } },
+          llm: { provider: 'ollama', model: 'qwen3:1.7b', configured: true },
+          library: { configured: false },
+          channels: { messenger: false, zalo: false },
+          audit: [],
+          runtime: { uptime_seconds: 120, requests_total: 40, errors_5xx: 0, avg_latency_ms: 12.5, fts5_available: true, books_fts_rows: 27969, schema_version: 4 },
+          overview: {
+            catalog: { total: 27969, published: 27969, drafts: 0, print_books: 14912, digital_books: 13057, marc_enriched: 7872, latest_checked_at: '2026-11-29' },
+            knowledge: { total: 34, published: 34, drafts: 0, verified: 4, reviewed_public: 26, needs_confirmation: 4 },
+            chatbot: { assistant_messages: 12, messages_24h: 8, messages_7d: 12, by_mode: { catalog: 7, faq: 5 }, by_status: { answered: 11, clarify: 1 }, feedback_positive: 4, feedback_negative: 1 },
+            operations: { users_total: 4, users_active: 4, admins_count: 1, active_sessions: 2, jobs_total: 1, jobs_running: 0, jobs_failed: 0, schedules_count: 3, renewals_total: 0, renewals_pending: 0 },
+          },
+        })
+      }
+      if (url === '/api/admin/users') {
+        return jsonResponse([
+          { id: 1, name: 'Quản trị viên', email: 'admin@ut.edu.vn', role: 'admin', active: 1, created_at: '2026-11-29T00:00:00Z' },
+          { id: 2, name: 'Nguyễn Việt Dũng', email: 'dung@ut.edu.vn', role: 'reader', active: 1, created_at: '2026-11-29T04:00:00Z' },
+        ])
+      }
+      return jsonResponse([])
+    })
+
+    render(<App />)
+
+    // Automatically lands on Admin monitoring dashboard with project analytics
+    expect(await screen.findByText('Hoạt động & Chất lượng Chatbot')).toBeTruthy()
+    expect(screen.getByText('Chất lượng dữ liệu & Vận hành')).toBeTruthy()
+    expect(screen.getByText('Hài lòng 80%')).toBeTruthy()
+
+    // ZERO reader features in admin shell
+    expect(screen.queryByRole('button', { name: /Cuộc trò chuyện mới/ })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Trợ lý thư viện' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Tra cứu tài liệu' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Sách đang mượn' })).toBeNull()
+    expect(screen.queryByText('TRÒ CHUYỆN GẦN ĐÂY')).toBeNull()
+    expect(fetch.mock.calls.some(call => call[0] === '/api/conversations')).toBe(false)
+
+    // Sidebar switches cleanly to user management with search/filter
+    fireEvent.click(screen.getByRole('link', { name: 'Tài khoản người dùng' }))
+    expect(await screen.findByText('Nguyễn Việt Dũng')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Tìm tài khoản người dùng'), { target: { value: 'dung@ut.edu.vn' } })
+    expect(screen.queryByText('admin@ut.edu.vn')).toBeNull()
+    expect(screen.getByText('dung@ut.edu.vn')).toBeTruthy()
+
+    // Admin account page hides reader export and self-delete danger zone, while showing real health metadata
+    fireEvent.click(screen.getByRole('button', { name: /Quản trị viên/ }))
+    expect(await screen.findByRole('heading', { name: 'Tài khoản quản trị viên' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Xuất dữ liệu JSON' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Xóa tài khoản' })).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Trạng thái dịch vụ' })).toBeTruthy()
+    expect(screen.getByText(/Phiên bản 1\.0\.0 · 34 mục tri thức/)).toBeTruthy()
   })
 })

@@ -155,9 +155,9 @@ it('renders only supplied book records in the chat answer', () => {
   expect(screen.getByText(/chưa xác nhận tình trạng còn sách hiện tại/)).toBeTruthy()
 })
 
-it('does not imply that an unchecked search link has been verified', () => {
+it('does not render a separate reference sources section in chat messages', () => {
   render(<ChatMessage item={{ role: 'assistant', content: 'Chưa tìm thấy bản ghi.', sources: [{ title: 'Tìm trên OPAC', url: 'https://example.edu/search', checked_at: null }] }} onSpeak={() => {}} />)
-  expect(screen.getByText('Liên kết tra cứu; chưa kiểm tra kết quả')).toBeTruthy()
+  expect(screen.queryByText('NGUỒN THAM KHẢO')).toBeNull()
   expect(screen.queryByText(/Đối chiếu:/)).toBeNull()
 })
 
