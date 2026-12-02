@@ -1,0 +1,230 @@
+{
+  "recorded_at": "2026-12-03T02:18:00+07:00",
+  "branch": "chore/verify-rag-latency",
+  "base_commit": "a7661b0",
+  "merged_main_commit": "68eb5c5",
+  "overall": "Verified warm-model live RAG synthesis (qwen3:1.7b on both CPU and RTX 3060 GPU, 5/5 grounded mode=rag answers with sources), full-scale catalog lookup latency (27,969 published records / 74,378 vector chunks including 5,568 DSpace + 22,401 OPAC records, single-run and concurrent c=4/c=8), and 35/35 live admin moderation checks. Fixed a >160s local-Qdrant MatchAny stall on kind=digital/books semantic search (>620x speedup to 257.1 ms) and added a 1-token structured JSON Ollama warm-up helper/CLI/opt-in startup hook that reduces cold-to-first-RAG latency on GPU from >90s (cold) / 35.6s (weight-only preload) to 247.6 ms. Zero production data mutated.",
+  "environment": {
+    "os": "Windows",
+    "cpu": "AMD Ryzen 7 6800H (8 cores / 16 threads)",
+    "gpu": "NVIDIA GeForce RTX 3060 Laptop GPU (6144 MiB VRAM, CUDA 13.5)",
+    "python": "3.11.17 (uv backend/.venv)",
+    "node": "v24.20.0 / npm 12.1.0",
+    "ollama": "0.40.16 (local server http://127.0.0.1:11435, qwen3:1.7b Q4_K_M)",
+    "embedding": "local/uth-minilm-2026-11-26 INT8 ONNX (model_quantized.onnx, COMPACT_BOOK_CHUNKS=true)",
+    "dataset_copy": "Isolated scratch copy of full runtime SQLite (27,969 published books: 14,912 print + 13,057 digital; 5,568 DSpace + 22,401 OPAC; 22,334 MARC; 27,969 FTS5 rows; 34 published knowledge entries) and local Qdrant vectors (knowledge: 160 chunks; books: 74,378 chunks)"
+  },
+  "warm_rag_synthesis": {
+    "previous_stabilize_baseline": {
+      "behavior": "Cold qwen3:1.7b generation exceeded LLM_TIMEOUT=60s while Docker Desktop WSL2 VM was active and degraded cleanly to mode=fallback (ReadTimeout)."
+    },
+    "cache_policy": "LLM_CACHE_TTL=0 during all uncached RAG latency measurements so every turn executed real Ollama inference.",
+    "cpu_num_gpu_0": {
+      "llm_num_gpu": 0,
+      "vram_bytes": 0,
+      "ram_bytes": 1768140307,
+      "cold_stream_probe": {
+        "ok": true,
+        "ttft_ms": 9413.17,
+        "total_ms": 10291.21,
+        "load_ms": 7280.89,
+        "prompt_eval_ms": 2073.6,
+        "eval_ms": 898.16,
+        "tokens_per_sec": 10.02
+      },
+      "explicit_weight_preload_ms": 4004.87,
+      "warm_stream_probes": {
+        "first_uncached_kv": {"ttft_ms": 2253.05, "total_ms": 2921.35, "tokens_per_sec": 13.47},
+        "steady_state_kv_warm_ms": [
+          {"ttft_ms": 125.06, "total_ms": 846.26, "tokens_per_sec": 12.64},
+          {"ttft_ms": 158.5, "total_ms": 785.24, "tokens_per_sec": 14.26}
+        ]
+      },
+      "live_api_chat_5_grounded_questions": {
+        "mode_rag_count": 5,
+        "total_questions": 5,
+        "all_answered_with_sources": true,
+        "min_ms": 3744.66,
+        "median_ms": 4569.78,
+        "avg_ms": 4926.26,
+        "max_ms": 6181.46,
+        "sse_stream_probe": {"retrieving_ms": 19.54, "generating_ms": 69.47, "done_ms": 8216.86, "mode": "rag", "sources_count": 3}
+      }
+    },
+    "gpu_num_gpu_minus1": {
+      "llm_num_gpu": -1,
+      "vram_bytes": 1588299037,
+      "ram_bytes": 1588299037,
+      "cold_stream_probe": {
+        "ok": false,
+        "error": "ReadTimeout (>90000 ms during cold CUDA graph/kernel JIT compilation)",
+        "elapsed_ms": 90019.67
+      },
+      "explicit_weight_preload_messages_empty": {
+        "preload_ms": 10693.65,
+        "first_inference_after_preload": {
+          "ttft_ms": 7440.43,
+          "total_ms": 35579.25,
+          "eval_ms": 28155.53,
+          "note": "Weight-only preload (messages=[]) still incurs first-inference CUDA/JSON-grammar JIT latency."
+        }
+      },
+      "steady_state_warm_stream_probes": [
+        {"ttft_ms": 195.49, "total_ms": 259.9, "prompt_eval_ms": 7.83, "eval_ms": 60.47, "tokens_per_sec": 148.83},
+        {"ttft_ms": 665.93, "total_ms": 733.64, "prompt_eval_ms": 10.23, "eval_ms": 67.61, "tokens_per_sec": 133.12}
+      ],
+      "live_api_chat_5_grounded_questions": {
+        "mode_rag_count": 5,
+        "total_questions": 5,
+        "all_answered_with_sources": true,
+        "min_ms": 383.69,
+        "median_ms": 549.97,
+        "avg_ms": 744.02,
+        "max_ms": 1484.01,
+        "per_question_ms": [
+          {"question": "Lớp hướng dẫn sử dụng và khai thác cơ sở dữ liệu", "elapsed_ms": 1484.01, "mode": "rag", "status": "answered", "sources": 1},
+          {"question": "Quy định dùng khu vực đọc tài liệu tại chỗ", "elapsed_ms": 383.69, "mode": "rag", "status": "answered", "sources": 2},
+          {"question": "Hỗ trợ xuất bản hoặc phát hành tài liệu học tập", "elapsed_ms": 440.84, "mode": "rag", "status": "answered", "sources": 3},
+          {"question": "Cơ sở dữ liệu điện tử học thuật ProQuest / DOAJ", "elapsed_ms": 861.59, "mode": "rag", "status": "answered", "sources": 2},
+          {"question": "Các cách liên hệ bộ phận hỗ trợ tài nguyên số", "elapsed_ms": 549.97, "mode": "rag", "status": "answered", "sources": 1}
+        ],
+        "sse_stream_probe": {"retrieving_ms": 7.93, "generating_ms": 73.01, "done_ms": 506.38, "mode": "rag", "sources_count": 3}
+      },
+      "innovation_1token_json_warmup": {
+        "idea": "Add llm_service.warm_model() (and opt-in LLM_WARMUP=true startup task + python -m app.cli ai-warmup) sending a 1-token structured JSON /api/chat probe with identical runtime options (num_gpu, num_ctx, keep_alive) so weights AND CUDA/JSON-grammar kernels are warmed before the first user turn.",
+        "cold_to_warm_elapsed_ms": 8656.0,
+        "load_ms": 7706.56,
+        "prompt_eval_ms": 600.4,
+        "eval_ms": 264.19,
+        "first_real_rag_after_warmup_ms": 247.6,
+        "second_real_rag_after_warmup_ms": 259.6,
+        "improvement_vs_weight_only_preload": "143.7x faster first RAG turn (35,579.25 ms -> 247.6 ms)",
+        "improvement_vs_cold_gpu": ">360x faster first RAG turn (>90,000 ms timeout -> 247.6 ms)"
+      }
+    },
+    "honest_operational_notes": [
+      "Warm CPU qwen3:1.7b is usable for single-user interactive chat (3.7–6.2 s/turn, well below LLM_TIMEOUT=60s) when the host is not CPU-starved, but cold loads under heavy host contention can still approach/exceed 60s.",
+      "Warm GPU (LLM_NUM_GPU=-1 on RTX 3060) is ~6.6x faster on average (744 ms vs 4,926 ms) and delivers sub-second SSE RAG synthesis (~506 ms), provided the model is pre-warmed with warm_model() / LLM_WARMUP=true so users never hit the cold CUDA JIT cliff."
+    ]
+  },
+  "catalog_lookup_full_scale": {
+    "catalog_composition": {
+      "books_published": 27969,
+      "dspace_records": 5568,
+      "opac_records": 22401,
+      "print_books": 14912,
+      "digital_books": 13057,
+      "marc_records": 22334,
+      "fts5_rows": 27969,
+      "vector_book_chunks": 74378,
+      "note": "Catalog has grown from the 5,569-record DSpace milestone (docs/dspace-import.md) to 27,969 published records after the 15/11/2026 OPAC + MARC integration; benchmarking the 27,969-record catalog is strictly more demanding (~5x larger)."
+    },
+    "lexical_only": {
+      "single_uncached_12_probes_after": {
+        "min_ms": 15.99,
+        "p50_ms": 76.28,
+        "avg_ms": 229.65,
+        "p95_ms": 1036.07,
+        "max_ms": 1158.27,
+        "highlights_ms": {
+          "exact_title": 46.3,
+          "author_exact": 15.99,
+          "phrase_warehouse": 20.06,
+          "phrase_bilingual_ai": 44.27,
+          "multi_word_marc": 49.32,
+          "smart_learning": 54.36,
+          "missing_term_single": 98.19,
+          "missing_term_multi": 109.37,
+          "digital_filter": 110.93,
+          "broad_topic_2364_hits": 936.09,
+          "typo_fuzzy_cold_vocab": 1158.27
+        }
+      },
+      "micro_profile_before_vs_after": {
+        "typo_fuzzy_python_warm_vocab_ms": {"before": 586.8, "after": 557.15},
+        "broad_logistics_warm_vocab_ms": {"before": 513.8, "after": 546.79}
+      },
+      "concurrent_16_requests": {
+        "c4_before": {"rps": 23.42, "p50_ms": 57.48, "p95_ms": 528.15, "max_ms": 629.12, "http_200": 16},
+        "c8_before": {"rps": 21.75, "p50_ms": 118.0, "p95_ms": 639.85, "max_ms": 725.97, "http_200": 16},
+        "c4_after": {"rps": 13.7, "p50_ms": 118.28, "p95_ms": 807.29, "max_ms": 995.49, "http_200": 16},
+        "c8_after": {"rps": 21.11, "p50_ms": 100.26, "p95_ms": 648.84, "max_ms": 740.83, "http_200": 16}
+      }
+    },
+    "hybrid_semantic": {
+      "critical_fix_local_qdrant_kind_filter": {
+        "root_cause": "Filtering catalog semantic search by kind=digital (13,057 IDs) or kind=books (14,912 IDs) passed MatchAny(any=list(source_ids)) to local Qdrant, whose Python payload evaluator scans all 74,378 chunks linearly per ID (O(points * ids) ~= 971M checks).",
+        "fix": "In VectorIndex.search_chunks(), when local Qdrant is active (QDRANT_URL unset) and len(source_ids) > 128, query vectorized top-k candidates unfiltered (192, widening once to 1024 if needed) and post-filter with O(1) Python set lookup. Small source_ids (<=128) and remote Qdrant keep server-side Filter.",
+        "kind_digital_single_probe_ms": {
+          "before": ">160000 (timed out / stalled after 2m40s holding local Qdrant read lock)",
+          "after": 257.09,
+          "speedup": ">620x",
+          "total_hits_after": 328
+        }
+      },
+      "single_uncached_before_kind_all_7_probes": {
+        "min_ms": 177.65,
+        "p50_ms": 206.52,
+        "avg_ms": 209.57,
+        "p95_ms": 250.17,
+        "max_ms": 262.99
+      },
+      "single_uncached_after_all_8_probes_incl_digital": {
+        "min_ms": 158.8,
+        "p50_ms": 190.99,
+        "avg_ms": 227.66,
+        "p95_ms": 363.12,
+        "max_ms": 404.42
+      },
+      "concurrent_16_requests_before_kind_all": {
+        "c4": {"rps": 41.4, "p50_ms": 54.88, "p95_ms": 251.28, "max_ms": 300.21, "http_200": 16, "semantic_statuses": {"ok": 15, "busy": 1}},
+        "c8": {"rps": 36.2, "p50_ms": 142.64, "p95_ms": 286.66, "max_ms": 289.39, "http_200": 16, "semantic_statuses": {"ok": 14, "busy": 2}}
+      },
+      "concurrent_16_requests_after_incl_digital": {
+        "c4": {"rps": 22.71, "p50_ms": 99.24, "p95_ms": 334.78, "max_ms": 431.37, "http_200": 16, "semantic_statuses": {"ok": 14, "busy": 2}},
+        "c8": {"rps": 27.58, "p50_ms": 143.53, "p95_ms": 490.47, "max_ms": 572.29, "http_200": 16, "semantic_statuses": {"ok": 14, "busy": 2}}
+      },
+      "concurrency_note": "Local Qdrant enforces 1 concurrent semantic reader by design (tested in tests/test_rag_index.py), returning lexical results cleanly with semantic_status=busy when saturated. For higher concurrent semantic load (>20k points), run Qdrant in Docker via compose.yaml --profile qdrant (QDRANT_URL set allows 4 concurrent readers)."
+    }
+  },
+  "admin_moderation_live": {
+    "target": "Live Uvicorn HTTP server (http://127.0.0.1:18088) + live Ollama/vector admin checks on isolated temp SQLite",
+    "passed": 35,
+    "total": 35,
+    "failed": 0,
+    "flows_verified": {
+      "rbac_and_auth": "Guest 401 on /api/admin/status; Reader 403 on /admin/status, /admin/knowledge, /admin/books, /admin/feedback; Admin login 200",
+      "knowledge_moderation": "List (17 seeded), validation guards (non-HTTPS 422, verified without verifier 422), create draft (published=false hidden from chat & /admin/retrieval), approve/publish (immediately answered with source in chat & retrieval), reject/unpublish (hidden from chat), delete (200 then 404)",
+      "catalog_moderation": "Create draft (hidden from /api/catalog & /api/catalog/{id} 404), admin draft filter with 64-hex revision, MARC indexing preview & approve (DDC 623.88, subjects + summary merged) + stale revision 409, publish with optimistic lock + stale edit 409, public visibility 200, unpublish 404, batch JSON import + duplicate URL 422, delete 200",
+      "reader_feedback_review": "Reader submits +1 and -1 feedback with comment; admin /api/admin/feedback returns summary {positive:1, negative:1}, rating filters (-1 / 1), zero reader PII (no email/name/user_id/conversation_id leaked); admin creates knowledge draft from negative feedback, approves it, and chat answers with curated source",
+      "operational_controls": "Verified schedule create -> live /api/chat hours override -> delete; user moderation (self-lockout 409, reader lock immediately revokes session 401, unlock 200); crawl allowlist blocks untrusted URL upfront (400, 0 jobs queued); /api/admin/ai/check live Ollama ready=true; /api/admin/reindex 17 sources; /api/admin/renewals list + reconcile + repeat-reconcile 409; /api/admin/status audit trail contains all 11 mutation actions"
+    },
+    "gaps_or_notes": [
+      "No broken endpoints found in live admin moderation. Note that knowledge/catalog 'rejection' is modeled via keeping published=false (draft/unpublish) or revoking via DELETE rather than a separate 'rejected' status enum."
+    ]
+  },
+  "before_vs_after_quality_gate": {
+    "backend_ruff": {
+      "before": {"core_errors": 0, "full_errors": 0},
+      "after": {"core_errors": 0, "full_errors": 0}
+    },
+    "backend_pytest": {
+      "before": {"passed": 1584, "failed": 0, "warnings": 1, "duration_seconds": 258.8, "base": "a7661b0"},
+      "after": {"passed": 1597, "failed": 0, "warnings": 0, "duration_seconds": 280.76, "base": "merged 68eb5c5 + 7 new tests"}
+    },
+    "offline_evaluation_49": {
+      "before": {"passed": 49, "total": 49, "avg_ms": 13.29, "median_ms": 12.11, "max_ms": 32.6, "warnings": 1},
+      "after": {"passed": 49, "total": 49, "avg_ms": 12.57, "median_ms": 12.25, "max_ms": 27.89, "warnings": 0}
+    },
+    "restore_self_test": {"before": "passed", "after": "passed"},
+    "docker_compose_config": {"compose_yaml": "passed", "qdrant_profile": "passed", "gpu_overlay": "passed"},
+    "frontend_vitest": {
+      "before": {"files_passed": 17, "tests_passed": 219, "failed": 0, "duration_seconds": 13.26, "vitest": "4.1.12"},
+      "after": {"files_passed": 17, "tests_passed": 219, "failed": 0, "duration_seconds": 14.36, "vitest": "5.1.2"}
+    },
+    "frontend_build": {
+      "before": {"vite": "6.4.5", "build_seconds": 1.27, "warnings": 0},
+      "after": {"vite": "8.4.1", "build_seconds": 0.443, "warnings": 0}
+    }
+  }
+}

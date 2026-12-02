@@ -277,6 +277,7 @@ def warm_model(settings=None, timeout=None):
             )
             response.raise_for_status()
             data = response.json()
+        _clear_unreachable(provider, endpoint, model)
         elapsed_ms = round((monotonic() - started) * 1000.0, 2)
         ns = 1_000_000.0
         return {
@@ -294,6 +295,10 @@ def warm_model(settings=None, timeout=None):
             'error': None,
         }
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)):
+            _mark_unreachable(provider, endpoint, model, reason='model_unreachable')
+        elif isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 404:
+            _mark_unreachable(provider, endpoint, model, reason='model_missing')
         elapsed_ms = round((monotonic() - started) * 1000.0, 2)
         logger.warning('Ollama model warm-up failed (%s) after %.1fms', type(exc).__name__, elapsed_ms)
         return {
