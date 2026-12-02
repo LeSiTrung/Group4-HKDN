@@ -49,7 +49,11 @@ def retrieve_knowledge(question, rows, vectors=None, *, index_rows=None):
                 if row is not None and row == hit['row']:
                     semantic.append(hit)
         except Exception as exc:  # noqa: BLE001 - degrade semantic retrieval cleanly to lexical evidence
-            logger.warning('Semantic knowledge retrieval degraded (%s); using lexical evidence', type(exc).__name__)
+            logger.warning(
+                'Semantic knowledge retrieval degraded (%s); using lexical evidence',
+                type(exc).__name__,
+                extra={'error_type': type(exc).__name__},
+            )
             degraded = True
     semantic_rows = {}
     semantic_excerpts = {}

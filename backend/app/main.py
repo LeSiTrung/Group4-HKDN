@@ -90,11 +90,12 @@ class RuntimeMetrics:
         self.errors_5xx = 0
         self.total_latency_ms = 0.0
 
-    def record(self, status_code: int, latency_ms: float) -> None:
+    def record(self, status_code: int, latency_ms: float, *, count_5xx: bool | None = None) -> None:
+        is_5xx = status_code >= 500 if count_5xx is None else count_5xx
         with self._lock:
             self.requests_total += 1
             self.total_latency_ms += latency_ms
-            if status_code >= 500:
+            if is_5xx:
                 self.errors_5xx += 1
 
     def snapshot(self) -> dict:
@@ -161,9 +162,10 @@ class ObservabilityMiddleware:
             await self.app(scope, receive, traced_send)
         finally:
             latency_ms = round((time.perf_counter() - started) * 1000.0, 2)
-            self.metrics.record(status_code, latency_ms)
+            unexpected_5xx = status_code >= 500 and not (path in ('/ready', '/health') and status_code == 503)
+            self.metrics.record(status_code, latency_ms, count_5xx=unexpected_5xx)
             if path.startswith('/api/') or path in ('/health', '/ready') or status_code >= 500:
-                log_level = logging.ERROR if status_code >= 500 else logging.WARNING if status_code >= 400 else logging.INFO
+                log_level = logging.ERROR if unexpected_5xx else logging.WARNING if status_code >= 400 else logging.INFO
                 logger.log(
                     log_level,
                     'http_request',
@@ -216,6 +218,13 @@ def create_app(data_dir=None, testing=False):
         if not testing and os.getenv('ENABLE_VECTORS', 'true').lower() == 'true':
             app.state.vectors.prepare_knowledge(lambda: published_rows(store.connect))
             app.state.vectors.prepare_books(lambda: semantic_catalog(store.connect)[1])
+        if not testing:
+            logger.info(
+                'app_startup provider=%s vectors=%s demo=%s',
+                provider_name(),
+                os.getenv('ENABLE_VECTORS', 'true').lower() == 'true',
+                settings.demo_reservations,
+            )
 
         async def scheduler():
             roots = [x.strip() for x in os.getenv('CRAWL_SEEDS', '').split(',') if x.strip()]
@@ -292,10 +301,18 @@ def create_app(data_dir=None, testing=False):
 
     @app.get('/health')
     def health():
-        return {
-            'status': 'ok',
+        database = True
+        knowledge_count = 0
+        try:
+            knowledge_count = _published_knowledge_count(app.state.db)
+        except (OSError, sqlite3.Error) as exc:
+            database = False
+            logger.warning('health_database_check_failed', extra={'error_type': type(exc).__name__})
+        payload = {
+            'status': 'ok' if database else 'degraded',
             'version': '1.0.0',
-            'knowledge_count': _published_knowledge_count(app.state.db),
+            'database': database,
+            'knowledge_count': knowledge_count,
             'capabilities': {
                 'accounts': True,
                 'history': True,
@@ -310,6 +327,7 @@ def create_app(data_dir=None, testing=False):
                 'zalo_configured': bool(os.getenv('ZALO_ACCESS_TOKEN')),
             },
         }
+        return JSONResponse(payload, status_code=200 if database else 503)
 
     @app.get('/ready')
     def ready(refresh: Annotated[int, Query(ge=0, le=1)] = 0):

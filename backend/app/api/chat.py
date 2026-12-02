@@ -204,7 +204,7 @@ async def chat_stream(payload: ChatRequest, request: Request, user: OptionalUser
             except Exception as exc:  # noqa: BLE001
                 if cancelled.is_set():
                     return
-                logger.warning('Unexpected error in /api/chat/stream: %s', type(exc).__name__)
+                logger.warning('Unexpected error in /api/chat/stream: %s', type(exc).__name__, extra={'error_type': type(exc).__name__})
                 emit('error', {
                     'detail': 'Không thể xử lý câu hỏi lúc này. Vui lòng thử lại.',
                     'status': 500,

@@ -288,11 +288,18 @@ def status(request: Request, user: AdminUser):
         'errors_5xx': 0,
         'avg_latency_ms': 0.0,
     }
+    circuit = llm_service.circuit_state()
     return {
         'counts': counts,
         'drafts': pending,
         'vectors': request.app.state.vectors.status(),
-        'llm': {'provider': provider_name(), 'model': os.getenv('LLM_MODEL', 'qwen3:1.7b'), 'configured': provider_name() != 'none'},
+        'llm': {
+            'provider': provider_name(),
+            'model': os.getenv('LLM_MODEL', 'qwen3:1.7b'),
+            'configured': provider_name() != 'none',
+            'degraded': circuit['degraded'],
+            'degraded_reason': circuit['reason'],
+        },
         'library': {'configured': bool(os.getenv('LIBRARY_LOANS_URL') and os.getenv('LIBRARY_RENEW_URL'))},
         'channels': {'messenger': bool(os.getenv('MESSENGER_PAGE_ACCESS_TOKEN')), 'zalo': bool(os.getenv('ZALO_ACCESS_TOKEN'))},
         'audit': audit_rows,

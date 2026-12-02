@@ -1,5 +1,6 @@
 """Curated metadata snapshots, distinct from live library circulation state."""
 import json
+import logging
 import math
 import os
 import re
@@ -16,6 +17,8 @@ from pydantic import BaseModel, Field, field_validator
 
 from .knowledge import KnowledgeInput, today
 from .rag_service import NONSPACING_MARKS, STOP, IndexBusy, VectorDocuments, normalize
+
+logger = logging.getLogger(__name__)
 
 _DOCUMENT_TYPES=r'(?:sach|tai lieu|(?:cuon|quyen)(?: (?:sach|tai lieu))?|luan van|luan an|khoa luan|do an|giao trinh|bai giang)'
 _BOOK_PREFIX=r'(?:(?:tim kiem|tim|tra cuu) '+_DOCUMENT_TYPES+r'|sach)'
@@ -902,7 +905,12 @@ def search_books_with_status(state,query,kind='all',field='all'):
         if matched or synonym_matched:
             return _fuse_hybrid_results(normalized, matched, synonym_matched, []), None
         return [],'busy' if status=='ready' else status
-    except Exception:  # noqa: BLE001 - degrade gracefully to lexical/synonym catalog matches when vector search fails
+    except Exception as exc:  # noqa: BLE001 - degrade gracefully to lexical/synonym catalog matches when vector search fails
+        logger.warning(
+            'Semantic catalog search degraded (%s); using lexical/synonym matches',
+            type(exc).__name__,
+            extra={'error_type': type(exc).__name__},
+        )
         if matched or synonym_matched:
             return _fuse_hybrid_results(normalized, matched, synonym_matched, []), None
         return [],'unavailable'
