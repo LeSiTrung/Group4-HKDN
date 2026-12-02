@@ -41,7 +41,7 @@ from app.services.assistant import answer_question
 from app.services.catalog import seed_books, semantic_catalog
 from app.services.integrations import close_client as close_integration_client
 from app.services.knowledge import has_published_knowledge, published_rows, seed, today
-from app.services.llm_service import check_model, provider_name
+from app.services.llm_service import check_model, provider_name, warm_model
 from app.services.llm_service import close_client as close_llm_client
 from app.services.rag_service import VectorIndex
 
@@ -226,6 +226,22 @@ def create_app(data_dir=None, testing=False):
                 settings.demo_reservations,
             )
 
+        warmup_task = None
+        if not testing and provider_name() == 'ollama' and os.getenv('LLM_WARMUP', 'false').strip().lower() == 'true':
+            async def run_llm_warmup():
+                try:
+                    info = await asyncio.to_thread(warm_model, settings)
+                    logger.info(
+                        'llm_warmup_finished',
+                        extra={'latency_ms': info.get('elapsed_ms'), 'error_type': info.get('error')},
+                    )
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:  # noqa: BLE001 - isolate background warm-up errors
+                    logger.warning('llm_warmup_failed', extra={'error_type': type(exc).__name__})
+
+            warmup_task = asyncio.create_task(run_llm_warmup())
+
         async def scheduler():
             roots = [x.strip() for x in os.getenv('CRAWL_SEEDS', '').split(',') if x.strip()]
             if interval < 1 or not roots:
@@ -242,10 +258,11 @@ def create_app(data_dir=None, testing=False):
             yield
         finally:
             try:
-                if task:
-                    task.cancel()
-                    with suppress(asyncio.CancelledError):
-                        await task
+                for bg_task in (task, warmup_task):
+                    if bg_task:
+                        bg_task.cancel()
+                        with suppress(asyncio.CancelledError):
+                            await bg_task
             finally:
                 await asyncio.to_thread(app.state.vectors.close)
                 close_integration_client()

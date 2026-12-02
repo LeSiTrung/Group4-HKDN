@@ -188,6 +188,7 @@ def main():
     indexing.add_argument('--namespace',choices=('knowledge','books','all'),default='knowledge')
     indexing.add_argument('--prune-legacy',action='store_true')
     sub.add_parser('ai-check')
+    sub.add_parser('ai-warmup')
     sub.add_parser('model-status')
     knowledge=sub.add_parser('import-knowledge')
     knowledge.add_argument('file',type=Path)
@@ -198,6 +199,10 @@ def main():
         result=llm_service.check_model()
         print(json.dumps(result,ensure_ascii=False))
         raise SystemExit(0 if result['ready'] else 1)
+    if args.command=='ai-warmup':
+        result=llm_service.warm_model(Settings.load())
+        print(json.dumps(result,ensure_ascii=False))
+        raise SystemExit(0 if result['warmed'] else 1)
     if args.command=='model-status':
         settings=Settings.load()
         print(json.dumps(_model_status(settings),ensure_ascii=False))

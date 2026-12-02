@@ -6,7 +6,6 @@ import os
 import re
 import sqlite3
 import unicodedata
-from collections import Counter
 from datetime import date
 from difflib import SequenceMatcher
 from functools import lru_cache, partial
@@ -193,10 +192,15 @@ def _similar_words(word,token):
             and word[differences[0]:differences[1]+1]==token[differences[0]:differences[1]+1][::-1])
 
 
+_NON_CATALOG_CHARACTER = re.compile(r'[^a-z0-9+# ]')
+
+
 def normalize_catalog(text):
     # C, C++ and C# are distinct catalog terms.
-    text=unicodedata.normalize('NFD',text.lower().replace('đ','d')).translate(NONSPACING_MARKS)
-    return ' '.join(re.sub(r'[^a-z0-9+# ]',' ',text).split())
+    lowered = text.lower()
+    if not lowered.isascii():
+        lowered = unicodedata.normalize('NFD', lowered.replace('đ', 'd')).translate(NONSPACING_MARKS)
+    return ' '.join(_NON_CATALOG_CHARACTER.sub(' ', lowered).split())
 
 
 @lru_cache(maxsize=65536)
@@ -281,6 +285,13 @@ def _discovery_rows(db_factory,kind,revision):
         return db.execute('SELECT * FROM books_discovery WHERE published=1'+(' AND kind=?' if kind!='all' else ''),(() if kind=='all' else (kind,))).fetchall()
 
 
+def _char_counts(text):
+    counts = {}
+    for ch in text:
+        counts[ch] = counts.get(ch, 0) + 1
+    return counts
+
+
 @lru_cache(maxsize=2)
 def _fts_vocab_by_length(db_factory, revision):
     """Compact revision-keyed unique vocabulary index from SQLite fts5vocab."""
@@ -291,7 +302,7 @@ def _fts_vocab_by_length(db_factory, revision):
         for row in rows:
             term = row[0]
             if len(term) >= 4:
-                by_len.setdefault(len(term), []).append((term, Counter(term)))
+                by_len.setdefault(len(term), []).append((term, _char_counts(term)))
     except sqlite3.OperationalError:
         return None
     return {length: tuple(items) for length, items in by_len.items()}
@@ -301,7 +312,7 @@ def _expand_fuzzy_word(word, vocab_by_len):
     if len(word) < 4 or not vocab_by_len:
         return ()
     w_len = len(word)
-    w_counts = Counter(word)
+    w_items = tuple(_char_counts(word).items())
     min_len = max(4, math.ceil(0.83 * w_len / (2.0 - 0.83)) - 1)
     max_len = math.floor((2.0 - 0.83) * w_len / 0.83) + 1
     found = []
@@ -315,7 +326,12 @@ def _expand_fuzzy_word(word, vocab_by_len):
         for term, t_counts in candidates:
             if term == word:
                 continue
-            if sum((w_counts & t_counts).values()) < min_common:
+            common = 0
+            for ch, count in w_items:
+                other = t_counts.get(ch)
+                if other:
+                    common += min(other, count)
+            if common < min_common:
                 continue
             if _similar_words(word, term):
                 found.append(term)
