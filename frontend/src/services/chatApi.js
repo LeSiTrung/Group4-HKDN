@@ -12,9 +12,16 @@ function buildError(data, status) {
     : Array.isArray(detail) ? detail.map(item => item.msg).join('. ')
     : detail?.message || `Yêu cầu chưa thực hiện được (${status}).`)
   error.status = status
-  error.code = detail?.code
+  error.code = detail?.code ?? data?.code
   error.search_url = data?.search_url
   return error
+}
+
+export function quoteBookTitle(title) {
+  const clean = String(title || '').trim()
+  if (!clean.includes('"')) return `"${clean}"`
+  if (!clean.includes('«') && !clean.includes('»')) return `«${clean}»`
+  return `«${clean.replace(/[«»]/g, '')}»`
 }
 
 function createRequestSignal(externalSignal, timeoutMs = 90000) {
@@ -91,19 +98,20 @@ export function safeUrl(value) {
   } catch { return undefined }
 }
 
-function buildChatBody(message, conversationId, guestHistory) {
+function buildChatBody(message, conversationId, guestHistory, bookId) {
   return {
     message,
     ...(conversationId ? { conversation_id: conversationId } : {}),
+    ...(Number.isSafeInteger(bookId) && bookId > 0 ? { book_id: bookId } : {}),
     ...(guestHistory?.length ? { history: guestHistory } : {}),
   }
 }
 
-export const sendMessage = (message, conversationId, guestHistory, { signal } = {}) => api('/chat', {
+export const sendMessage = (message, conversationId, guestHistory, { signal, bookId } = {}) => api('/chat', {
   method: 'POST',
   credentials: guestHistory === undefined ? 'include' : 'omit',
   signal,
-  body: buildChatBody(message, conversationId, guestHistory),
+  body: buildChatBody(message, conversationId, guestHistory, bookId),
 })
 
 function parseSseFrames(buffer, onFrame) {
@@ -117,7 +125,7 @@ function parseSseFrames(buffer, onFrame) {
     for (const line of rawFrame.split('\n')) {
       if (!line || line.startsWith(':')) continue
       if (line.startsWith('event:')) eventName = line.slice(6).trim()
-      else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart())
+      else if (line.startsWith('data:')) dataLines.push(line.startsWith('data: ') ? line.slice(6) : line.slice(5))
     }
     if (dataLines.length > 0) onFrame(eventName, dataLines.join('\n'))
     boundary = remaining.indexOf('\n\n')
@@ -125,13 +133,14 @@ function parseSseFrames(buffer, onFrame) {
   return remaining
 }
 
-export async function streamChat(message, conversationId, guestHistory, { signal, onStatus, onDelta } = {}) {
+export async function streamChat(message, conversationId, guestHistory, { signal, onStatus, onDelta, bookId } = {}) {
   const version = sessionVersion
   const credentials = guestHistory === undefined ? 'include' : 'omit'
   const bindSession = credentials !== 'omit'
-  const payload = buildChatBody(message, conversationId, guestHistory)
+  const payload = buildChatBody(message, conversationId, guestHistory, bookId)
   const req = createRequestSignal(signal, 90000)
   let fallback = false
+  let streamStarted = false
   try {
     const response = await fetch(`${API_BASE_URL}/api/chat/stream`, {
       method: 'POST',
@@ -160,11 +169,13 @@ export async function streamChat(message, conversationId, guestHistory, { signal
         }
         fallback = true
       } else {
+        streamStarted = true
         const reader = response.body.getReader()
         const decoder = new TextDecoder('utf-8')
         let buffer = ''
         let donePayload = null
         let streamError = null
+        let streamClosed = false
         const handleFrame = (eventName, rawData) => {
           let parsed = null
           try { parsed = JSON.parse(rawData) } catch { parsed = { text: rawData } }
@@ -179,19 +190,30 @@ export async function streamChat(message, conversationId, guestHistory, { signal
         try {
           while (true) {
             const { value, done } = await reader.read()
-            if (done) break
+            if (done) {
+              streamClosed = true
+              break
+            }
             buffer += decoder.decode(value, { stream: true })
             buffer = parseSseFrames(buffer, handleFrame)
             if (streamError) throw streamError
+            if (donePayload) break
           }
-          buffer += decoder.decode()
-          if (buffer.trim()) parseSseFrames(`${buffer}\n\n`, handleFrame)
+          if (streamClosed) {
+            buffer += decoder.decode()
+            if (buffer.trim()) parseSseFrames(`${buffer}\n\n`, handleFrame)
+          }
         } finally {
+          if (!streamClosed) {
+            try { await reader.cancel?.() } catch { /* ignore cancel errors */ }
+          }
           reader.releaseLock?.()
         }
         if (streamError) throw streamError
         if (donePayload) return donePayload
-        throw new Error('Máy chủ trả về dữ liệu không hợp lệ. Vui lòng thử lại.')
+        const invalid = new Error('Máy chủ trả về dữ liệu không hợp lệ. Vui lòng thử lại.')
+        invalid.noFallback = true
+        throw invalid
       }
     }
   } catch (error) {
@@ -204,9 +226,10 @@ export async function streamChat(message, conversationId, guestHistory, { signal
       throw new Error('Máy chủ chưa phản hồi kịp. Hãy kiểm tra trạng thái trước khi gửi lại thao tác.')
     }
     if (error instanceof TypeError) throw new Error('Không thể kết nối máy chủ. Câu hỏi của bạn vẫn được giữ lại.')
-    if (error.status !== undefined || error.aborted) throw error
+    if (error.status !== undefined || error.aborted || error.noFallback) throw error
+    if (streamStarted) throw new Error('Kết nối luồng phản hồi bị gián đoạn. Câu hỏi của bạn vẫn được giữ lại.')
     fallback = true
   } finally { req.cleanup() }
-  if (fallback) return sendMessage(message, conversationId, guestHistory, { signal })
+  if (fallback) return sendMessage(message, conversationId, guestHistory, { signal, bookId })
   throw new Error('Yêu cầu chưa thực hiện được.')
 }

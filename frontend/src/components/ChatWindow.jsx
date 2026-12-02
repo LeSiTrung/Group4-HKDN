@@ -1,8 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { api, sendMessage, streamChat } from '../services/chatApi.js'
+import { api, quoteBookTitle, sendMessage, streamChat } from '../services/chatApi.js'
 import ChatInput from './ChatInput.jsx'
 import ChatMessage from './ChatMessage.jsx'
 import { ErrorNotice, Icon, Notice } from './UI.jsx'
+import { SafeMarkdown } from '../utils/safeMarkdown.jsx'
 import readingRoom from '../assets/reading-room.webp'
 
 const BookDetails = lazy(() => import('./BookDetails.jsx'))
@@ -83,6 +84,7 @@ export default function ChatWindow({
   const mounted = useRef(true)
   const sending = useRef(false)
   const conversationVersion = useRef(0)
+  const lastConsumedPrompt = useRef(null)
   const messagesRef = useRef(messages)
   messagesRef.current = messages
 
@@ -98,7 +100,8 @@ export default function ChatWindow({
   function clearSpeech() {
     const current = speech.current
     speech.current = null
-    if (current?.utterance) window.speechSynthesis.cancel()
+    current?.abort?.abort()
+    if (current?.utterance) window.speechSynthesis?.cancel?.()
     if (current?.url) URL.revokeObjectURL(current.url)
   }
 
@@ -142,11 +145,15 @@ export default function ChatWindow({
     nearBottom.current = true
     setShowScrollBottom(false)
     if (!user || !conversationId) return
-    api(`/conversations/${conversationId}`)
+    const loadController = new AbortController()
+    api(`/conversations/${conversationId}`, { signal: loadController.signal })
       .then(data => { if (version === conversationVersion.current) setMessages(data.messages || []) })
-      .catch(err => { if (version === conversationVersion.current) setError(err.message) })
+      .catch(err => { if (version === conversationVersion.current && !err.aborted) setError(err.message) })
       .finally(() => { if (version === conversationVersion.current) setHistoryLoading(false) })
-    return () => { conversationVersion.current++ }
+    return () => {
+      conversationVersion.current++
+      loadController.abort()
+    }
   }, [user?.id, conversationId, persistGuest, stopVoice])
 
   useEffect(() => {
@@ -172,12 +179,20 @@ export default function ChatWindow({
     return () => { clearTimeout(first); clearTimeout(second) }
   }, [busy])
 
-  const send = useCallback(async (text) => {
+  const send = useCallback(async (text, bookIdOrOptions) => {
     const question = text
     if (!question.trim() || sending.current || historyLoading) return
+    const targetBookId = Number.isSafeInteger(bookIdOrOptions) && bookIdOrOptions > 0
+      ? bookIdOrOptions
+      : (Number.isSafeInteger(bookIdOrOptions?.bookId) && bookIdOrOptions.bookId > 0 ? bookIdOrOptions.bookId : null)
     stopVoice()
     const version = conversationVersion.current
-    const turn = { role: 'user', content: question, created_at: new Date().toISOString() }
+    const turn = {
+      role: 'user',
+      content: question,
+      ...(targetBookId ? { book_id: targetBookId } : {}),
+      created_at: new Date().toISOString(),
+    }
     const previousMessages = messagesRef.current
     sending.current = true
     nearBottom.current = true
@@ -207,6 +222,7 @@ export default function ChatWindow({
       const result = streaming
         ? await streamChat(question, activeId.current, history, {
             signal: controller.signal,
+            bookId: targetBookId,
             onStatus: payload => {
               if (mounted.current && version === conversationVersion.current && payload?.label) {
                 setStreamStatus(payload.label)
@@ -218,7 +234,7 @@ export default function ChatWindow({
               }
             },
           })
-        : await sendMessage(question, activeId.current, history, { signal: controller.signal })
+        : await sendMessage(question, activeId.current, history, { signal: controller.signal, bookId: targetBookId })
 
       if (!mounted.current || version !== conversationVersion.current) return
       activeId.current = result.conversation_id
@@ -246,7 +262,7 @@ export default function ChatWindow({
         } else {
           setError(err.message)
           inputRef.current?.restoreIfEmpty(question)
-          if (err.code === 'chat_history_changed') {
+          if (err.code === 'chat_history_changed' && activeId.current) {
             try {
               const updated = await api(`/conversations/${activeId.current}`)
               if (mounted.current && version === conversationVersion.current) {
@@ -272,15 +288,18 @@ export default function ChatWindow({
   }, [historyLoading, onCreated, stopVoice, streaming, user])
 
   useEffect(() => {
-    if (!pendingPrompt?.text || historyLoading) return
+    if (!pendingPrompt?.text || historyLoading || busy) return
+    if (lastConsumedPrompt.current === pendingPrompt) return
+    lastConsumedPrompt.current = pendingPrompt
     const text = pendingPrompt.text
+    const bookId = pendingPrompt.bookId
     onConsumePrompt?.()
-    if (pendingPrompt.autoSend) void send(text)
+    if (pendingPrompt.autoSend) void send(text, bookId)
     else {
       inputRef.current?.setText(text)
       inputRef.current?.focus()
     }
-  }, [pendingPrompt, historyLoading, onConsumePrompt, send])
+  }, [pendingPrompt, historyLoading, busy, onConsumePrompt, send])
 
   const stopGeneration = useCallback(() => {
     requestAbort.current?.abort()
@@ -334,21 +353,23 @@ export default function ChatWindow({
     const alreadySpeaking = speech.current?.item === item
     stopSpeech()
     if (alreadySpeaking) return
-    const text = item.content
+    const text = String(item.content || '').replace(/\[([^\]\n]+)\]\(https?:\/\/[^)\s]+\)/g, '$1')
     const current = { item }
     speech.current = current
     async function playServerSpeech() {
       if (speech.current !== current) return
       delete current.utterance
+      const controller = new AbortController()
+      current.abort = controller
       setSpeechView({ item, loading: true })
       try {
         if ([...text].length > 4000) throw new Error('Giọng đọc của máy chủ hỗ trợ câu trả lời dài tối đa 4.000 ký tự.')
-        const audio = await api('/speech', { method: 'POST', body: { text }, responseType: 'audio' })
+        const audio = await api('/speech', { method: 'POST', body: { text }, responseType: 'audio', signal: controller.signal })
         if (speech.current !== current) return
         current.url = URL.createObjectURL(audio)
         setSpeechView({ item, url: current.url })
       } catch (err) {
-        if (speech.current !== current) return
+        if (speech.current !== current || err.aborted) return
         speechFailed(item, err.message)
       }
     }
@@ -362,7 +383,10 @@ export default function ChatWindow({
     utterance.voice = chosenVoice
     utterance.lang = chosenVoice.lang
     utterance.onend = () => { if (speech.current === current && current.utterance) stopSpeech() }
-    utterance.onerror = playServerSpeech
+    utterance.onerror = event => {
+      if (speech.current !== current || event?.error === 'canceled') return
+      return playServerSpeech()
+    }
     try { synthesis.speak(utterance) } catch { void playServerSpeech() }
   }, [])
 
@@ -388,15 +412,17 @@ export default function ChatWindow({
     return -1
   })()
 
-  function retryLastPrompt() {
-    if (busy || lastAssistantIndex <= 0) return
+  const lastRetryPrompt = (() => {
     for (let idx = lastAssistantIndex - 1; idx >= 0; idx--) {
-      if (messages[idx].role === 'user') {
-        void send(messages[idx].content)
-        return
-      }
+      if (messages[idx].role === 'user') return messages[idx]
     }
-  }
+    return null
+  })()
+
+  const retryLastPrompt = useCallback(() => {
+    if (busy || !lastRetryPrompt) return
+    void send(lastRetryPrompt.content, lastRetryPrompt.book_id)
+  }, [busy, lastRetryPrompt, send])
 
   return (
     <section className="chat-workspace" aria-label="Trợ lý thư viện">
@@ -440,7 +466,7 @@ export default function ChatWindow({
                   onSpeak={speak}
                   onOpenBook={setDetailBookId}
                   onFollowUp={send}
-                  onRetry={isLastAssistant ? retryLastPrompt : undefined}
+                  onRetry={isLastAssistant && lastRetryPrompt ? retryLastPrompt : undefined}
                   busy={busy}
                   key={item.id || `${item.role}-${index}`}
                   isSpeaking={Boolean(playback && !playback.error)}
@@ -470,7 +496,7 @@ export default function ChatWindow({
                 <div className="avatar" aria-hidden="true"><Icon name="book" size={19} /></div>
                 <div className="message-main">
                   <div className="message-meta"><strong>Trợ lý Thư viện</strong></div>
-                  <div className="message-content">{streamText}</div>
+                  <div className="message-content"><SafeMarkdown text={streamText} /></div>
                 </div>
               </article>
             )}
@@ -507,7 +533,7 @@ export default function ChatWindow({
           ref={inputRef}
           onSend={send}
           onStop={stopGeneration}
-          canStop={true}
+          canStop={busy}
           busy={busy || historyLoading}
           onVoice={voice}
           listening={listening}
@@ -528,7 +554,7 @@ export default function ChatWindow({
             onSelectBook={setDetailBookId}
             onAskAssistant={book => {
               setDetailBookId(null)
-              void send(`Cho tôi biết thông tin và tóm tắt tài liệu "${book.title}"`)
+              void send(`Cho tôi biết thông tin và tóm tắt tài liệu ${quoteBookTitle(book.title)}`, book.id)
             }}
           />
         </Suspense>

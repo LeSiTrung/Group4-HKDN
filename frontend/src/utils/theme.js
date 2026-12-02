@@ -23,7 +23,7 @@ export function applyTheme(preference) {
   const resolved = resolveTheme(preference)
   document.documentElement.dataset.theme = resolved
   const meta = document.querySelector('meta[name="theme-color"]')
-  if (meta) meta.setAttribute('content', resolved === 'dark' ? '#0e1b1e' : '#f3f7f8')
+  if (meta) meta.setAttribute('content', resolved === 'dark' ? '#0e191c' : '#f3f7f8')
   return resolved
 }
 

@@ -14,43 +14,60 @@ const actions = {
 export default function DemoLibrary({ enabled, user, sessionLoading, onLogin }) {
   const [books, setBooks] = useState(null)
   const [selected, setSelected] = useState(null)
-  const [error, setError] = useState('')
+  const [loadError, setLoadError] = useState('')
+  const [actionError, setActionError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
+  const mounted = useRef(true)
   const [refresh, setRefresh] = useState(0)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+
+  useEffect(() => {
+    setActionError('')
+    setNotice('')
+  }, [user?.id])
 
   useEffect(() => {
     if (!enabled || !user) return
     let ignore = false
-    api(path)
-      .then(data => { if (!ignore) setBooks(data.books) })
-      .catch(err => { if (!ignore) setError(err.message) })
-    return () => { ignore = true }
+    const controller = new AbortController()
+    api(path, { signal: controller.signal })
+      .then(data => { if (!ignore) { setBooks(data.books); setLoadError('') } })
+      .catch(err => { if (!ignore && !err.aborted) setLoadError(err.message) })
+    return () => { ignore = true; controller.abort() }
   }, [enabled, user, refresh])
 
   async function confirm() {
-    if (pending.current) return
+    if (pending.current || !selected) return
     pending.current = true
-    setBusy(true); setError(''); setNotice('')
+    setBusy(true); setLoadError(''); setActionError(''); setNotice('')
     const { book, action } = selected
     const details = actions[action]
     try {
       const endpoint = `${path}/${book.id}${details.method === 'POST' ? `/${action}` : ''}`
       const data = await api(endpoint, { method: details.method })
+      if (!mounted.current) return
       if (action === 'cancel') setRefresh(value => value + 1)
       else setBooks(data.books)
       setSelected(null)
       setNotice(details.notice)
     } catch (err) {
+      if (!mounted.current) return
       setSelected(null)
-      setError(err.message)
+      setActionError(err.message)
       setRefresh(value => value + 1)
     } finally {
       pending.current = false
-      setBusy(false)
+      if (mounted.current) setBusy(false)
     }
   }
+
+  const error = actionError || loadError
 
   function actionButton(book, action, disabled = false) {
     const label = actions[action].label
@@ -88,7 +105,7 @@ export default function DemoLibrary({ enabled, user, sessionLoading, onLogin }) 
       ) : (
         <>
           <ErrorNotice>{error}</ErrorNotice>
-          {error && <button className="secondary" onClick={() => { setError(''); setRefresh(value => value + 1) }}>Tải lại danh mục mẫu</button>}
+          {error && <button className="secondary" onClick={() => { setLoadError(''); setActionError(''); setRefresh(value => value + 1) }}>Tải lại danh mục mẫu</button>}
           {notice && <div className="notice success-notice" role="status"><Icon name="check" /><span>{notice}</span></div>}
           {!books && !error && <div className="loading-state" role="status">Đang tải danh mục mẫu…</div>}
           <div className="demo-grid">

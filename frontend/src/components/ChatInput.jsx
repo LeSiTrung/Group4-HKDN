@@ -37,7 +37,7 @@ const ChatInput = forwardRef(function ChatInput({ onSend, onStop, busy, canStop 
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable) return
       if (document.querySelector('dialog[open]')) return
       const node = textareaRef.current
-      if (!node || !node.offsetParent) return
+      if (!node || !node.offsetParent || node.closest('[inert]')) return
       event.preventDefault()
       node.focus()
     }
@@ -62,7 +62,7 @@ const ChatInput = forwardRef(function ChatInput({ onSend, onStop, busy, canStop 
         onChange={event => setValue(event.target.value)}
         placeholder="Hỏi trợ lý về tài liệu, dịch vụ thư viện… (nhấn / để nhập nhanh)"
         onKeyDown={event => {
-          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
             event.preventDefault()
             submitText()
           }
@@ -89,7 +89,7 @@ const ChatInput = forwardRef(function ChatInput({ onSend, onStop, busy, canStop 
           </button>
           <button type="submit" className="primary send-button" disabled={busy || !value.trim()} aria-label="Gửi câu hỏi">
             <Icon name="send" size={18} />
-            <span>{busy ? 'Đang gửi' : 'Gửi'}</span>
+            <span>{busy && canStop ? 'Đang gửi' : 'Gửi'}</span>
           </button>
         </div>
       </div>

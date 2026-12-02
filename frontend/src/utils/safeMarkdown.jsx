@@ -39,7 +39,7 @@ function renderInline(text, keyPrefix, depth = 0) {
     } else if (match[5]) {
       nodes.push(<strong key={key}>{renderInline(match[6], `${key}-b`, depth + 1)}</strong>)
     } else if (match[7]) {
-      nodes.push(<em key={key}>{match[8]}</em>)
+      nodes.push(<em key={key}>{renderInline(match[8], `${key}-i`, depth + 1)}</em>)
     } else if (match[9]) {
       const [cleanUrl, trailing] = trimTrailingPunctuation(match[9])
       const href = safeUrl(cleanUrl)
@@ -56,7 +56,7 @@ function renderInline(text, keyPrefix, depth = 0) {
 }
 
 function hasMarkdownSyntax(text) {
-  return /(?:^|\n)\s*(?:```|#{1,4}\s+|[-*•]\s+|\d+\.\s+)|`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\s]+\)|https?:\/\//.test(text)
+  return /(?:^|\n)\s*(?:```|#{1,4}\s+|[-*•]\s+|\d+\.\s+)|`[^`\n]+`|\*\*[^*\n]+(?:\*[^*\n]+)*\*\*|(?<![\w*])\*[^*\n]+\*(?![\w*])|\[[^\]\n]+\]\([^)\s]+\)|https?:\/\//.test(text)
 }
 
 export function SafeMarkdown({ text }) {

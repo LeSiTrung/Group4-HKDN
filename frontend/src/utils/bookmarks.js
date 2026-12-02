@@ -1,9 +1,9 @@
-const STORAGE_KEY = 'uth_library_bookmarks_v1'
+export const BOOKMARKS_STORAGE_KEY = 'uth_library_bookmarks_v1'
 export const BOOKMARKS_EVENT = 'uth-bookmarks-changed'
 
 export function getBookmarks() {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
+    const raw = window.localStorage.getItem(BOOKMARKS_STORAGE_KEY)
     if (!raw) return []
     const parsed = JSON.parse(raw)
     return Array.isArray(parsed) ? parsed.filter(item => item && item.id && item.title) : []
@@ -13,14 +13,15 @@ export function getBookmarks() {
 }
 
 function saveBookmarks(items) {
+  const bounded = items.slice(0, 100)
   try {
-    if (items.length === 0) window.localStorage.removeItem(STORAGE_KEY)
-    else window.localStorage.setItem(STORAGE_KEY, JSON.stringify(items.slice(0, 100)))
+    if (bounded.length === 0) window.localStorage.removeItem(BOOKMARKS_STORAGE_KEY)
+    else window.localStorage.setItem(BOOKMARKS_STORAGE_KEY, JSON.stringify(bounded))
     window.dispatchEvent(new Event(BOOKMARKS_EVENT))
   } catch {
     // Ignore storage quota/privacy mode failures.
   }
-  return items
+  return bounded
 }
 
 export function isBookmarked(id) {

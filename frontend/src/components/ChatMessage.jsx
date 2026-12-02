@@ -1,9 +1,10 @@
-import { memo, useEffect, useState } from 'react'
-import { api } from '../services/chatApi.js'
+import { memo, useEffect, useRef, useState } from 'react'
+import { api, quoteBookTitle } from '../services/chatApi.js'
 import { displayDate, displayTime, ErrorNotice, ExternalLink, Icon, Status } from './UI.jsx'
 import GuideImage from './GuideImage.jsx'
 import { SafeMarkdown } from '../utils/safeMarkdown.jsx'
-import { BOOKMARKS_EVENT, isBookmarked, toggleBookmark } from '../utils/bookmarks.js'
+import { BOOKMARKS_EVENT, BOOKMARKS_STORAGE_KEY, isBookmarked, toggleBookmark } from '../utils/bookmarks.js'
+import { copyText } from '../utils/clipboard.js'
 
 function availabilityBadge(snapshot) {
   if (!snapshot || snapshot.status === 'unknown') return null
@@ -24,6 +25,28 @@ function availabilityBadge(snapshot) {
   return null
 }
 
+function resolveMessageStatus(item) {
+  const status = item?.status
+  if (!status || ['answered', 'reviewed_public'].includes(status)) return null
+  const text = String(item.content || '').toLocaleLowerCase('vi')
+  if (
+    status === 'not_found' && (
+      text.includes('ngoài phạm vi')
+      || text.includes('dành riêng cho thư viện')
+      || text.includes('không thể xem hoặc tiết lộ')
+    )
+  ) {
+    return 'out_of_scope'
+  }
+  if (status === 'clarify' && text.includes('chatbot chưa thực hiện giao dịch')) {
+    return 'out_of_scope'
+  }
+  if (status === 'not_found' && item.mode === 'catalog') {
+    return 'catalog_not_found'
+  }
+  return status
+}
+
 const ChatMessage = memo(function ChatMessage({
   item,
   user,
@@ -41,27 +64,51 @@ const ChatMessage = memo(function ChatMessage({
   const [ratingBusy, setRatingBusy] = useState(false)
   const [copied, setCopied] = useState(false)
   const [bookmarkTick, setBookmarkTick] = useState(0)
+  const copyTimer = useRef(null)
+  const ratingPending = useRef(false)
+  const mounted = useRef(true)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      clearTimeout(copyTimer.current)
+    }
+  }, [])
 
   useEffect(() => {
     setFeedback({ rating: item.feedback_rating, comment: item.feedback_comment || '' })
   }, [item.id, item.feedback_rating, item.feedback_comment])
 
+  const hasBooks = Boolean(item.books?.length)
   useEffect(() => {
+    if (!hasBooks) return
     const sync = () => setBookmarkTick(value => value + 1)
+    const onStorage = event => {
+      if (event.key === BOOKMARKS_STORAGE_KEY || event.key === null) sync()
+    }
     window.addEventListener(BOOKMARKS_EVENT, sync)
-    return () => window.removeEventListener(BOOKMARKS_EVENT, sync)
-  }, [])
+    window.addEventListener('storage', onStorage)
+    return () => {
+      window.removeEventListener(BOOKMARKS_EVENT, sync)
+      window.removeEventListener('storage', onStorage)
+    }
+  }, [hasBooks])
 
   async function rate(rating, comment = '', offerComment = false) {
+    if (ratingPending.current) return
+    ratingPending.current = true
     setRatingBusy(true); setError('')
     try {
       await api('/feedback', { method: 'POST', body: { message_id: item.id, rating, ...(comment ? { comment } : {}) } })
+      if (!mounted.current) return
       setFeedback({ rating, comment })
       setDraft(offerComment ? '' : null)
     } catch (err) {
-      setError(err.message)
+      if (mounted.current) setError(err.message)
     } finally {
-      setRatingBusy(false)
+      ratingPending.current = false
+      if (mounted.current) setRatingBusy(false)
     }
   }
 
@@ -72,18 +119,22 @@ const ChatMessage = memo(function ChatMessage({
   }
 
   async function copyContent() {
+    setError('')
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(item.content)
-      }
+      await copyText(item.content)
+      if (!mounted.current) return
       setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
+      clearTimeout(copyTimer.current)
+      copyTimer.current = setTimeout(() => {
+        if (mounted.current) setCopied(false)
+      }, 2000)
     } catch {
-      setError('Không sao chép được câu trả lời. Bạn có thể chọn văn bản trực tiếp.')
+      if (mounted.current) setError('Không sao chép được câu trả lời. Bạn có thể chọn văn bản trực tiếp.')
     }
   }
 
   const assistant = item.role === 'assistant'
+  const statusBadge = assistant ? resolveMessageStatus(item) : null
   const checkedAvailability = item.books?.some(book => book.availability_snapshot && book.availability_snapshot.status !== 'unknown')
   const timestamp = displayTime(item.created_at)
 
@@ -112,6 +163,9 @@ const ChatMessage = memo(function ChatMessage({
             {item.books.map((book, index) => {
               const availability = availabilityBadge(book.availability_snapshot)
               const saved = book.id ? isBookmarked(book.id) : false
+              const showSummaryChip = Boolean(onFollowUp && book.has_summary !== false)
+              const showAvailChip = Boolean(onFollowUp && book.kind !== 'digital')
+              const hasBookActions = Boolean(book.id || showSummaryChip || showAvailChip)
               return (
                 <article className="chat-book-card" key={book.id || index}>
                   <div className="chat-book-head">
@@ -126,7 +180,7 @@ const ChatMessage = memo(function ChatMessage({
                   {book.recommendation_reason && <p className="catalog-description"><strong>Vì sao gợi ý:</strong> {book.recommendation_reason}</p>}
                   {book.description && <p className="catalog-description">{book.description}</p>}
                   {book.checked_at && <small className="block">Đối chiếu: {displayDate(book.checked_at)}</small>}
-                  {(book.id || onFollowUp) && (
+                  {hasBookActions && (
                     <div className="inline-actions chat-book-actions">
                       {book.id && onOpenBook && (
                         <button type="button" className="text-button" onClick={() => onOpenBook(book.id)}>
@@ -144,15 +198,15 @@ const ChatMessage = memo(function ChatMessage({
                           {saved ? 'Đã lưu' : 'Lưu sách'}
                         </button>
                       )}
-                      {onFollowUp && (
-                        <>
-                          <button type="button" className="chip-button" disabled={busy} onClick={() => onFollowUp(`Tóm tắt nội dung tài liệu "${book.title}"`)}>
-                            Tóm tắt nội dung
-                          </button>
-                          <button type="button" className="chip-button" disabled={busy} onClick={() => onFollowUp(`Kiểm tra tình trạng mượn của "${book.title}"`)}>
-                            Kiểm tra tình trạng mượn
-                          </button>
-                        </>
+                      {showSummaryChip && (
+                        <button type="button" className="chip-button" disabled={busy} onClick={() => onFollowUp(`Tóm tắt nội dung tài liệu ${quoteBookTitle(book.title)}`, book.id)}>
+                          Tóm tắt nội dung
+                        </button>
+                      )}
+                      {showAvailChip && (
+                        <button type="button" className="chip-button" disabled={busy} onClick={() => onFollowUp(`Kiểm tra tình trạng mượn của ${quoteBookTitle(book.title)}`, book.id)}>
+                          Kiểm tra tình trạng mượn
+                        </button>
                       )}
                     </div>
                   )}
@@ -161,23 +215,8 @@ const ChatMessage = memo(function ChatMessage({
             })}
           </div>
         )}
-        {assistant && item.status && !['answered', 'reviewed_public'].includes(item.status) && (
-          <div className="message-status"><Status value={item.status} /></div>
-        )}
-        {item.sources?.length > 0 && (
-          <div className="sources">
-            <span className="eyebrow">NGUỒN THAM KHẢO</span>
-            {item.sources.map((source, index) => (
-              <ExternalLink className="source-link" key={`${source.url}-${index}`} href={source.url}>
-                <span className="source-number">{index + 1}</span>
-                <span>
-                  <strong>{source.title || 'Nguồn thư viện'}</strong>
-                  <small>{source.checked_at ? `Đối chiếu: ${displayDate(source.checked_at)}` : 'Liên kết tra cứu; chưa kiểm tra kết quả'}</small>
-                </span>
-                <Icon name="link" size={16} />
-              </ExternalLink>
-            ))}
-          </div>
+        {statusBadge && (
+          <div className="message-status"><Status value={statusBadge} /></div>
         )}
         {assistant && (
           <div className="message-actions">
@@ -194,10 +233,10 @@ const ChatMessage = memo(function ChatMessage({
             )}
             {user && item.id && (
               <>
-                <button type="button" className="icon-button small" title="Câu trả lời hữu ích" aria-label="Câu trả lời hữu ích" aria-pressed={feedback.rating === 1} disabled={ratingBusy} onClick={() => rate(1)}>
+                <button type="button" className="icon-button" title="Câu trả lời hữu ích" aria-label="Câu trả lời hữu ích" aria-pressed={feedback.rating === 1} disabled={ratingBusy} onClick={() => rate(1)}>
                   <Icon name="thumb" size={16} />
                 </button>
-                <button type="button" className="icon-button small" title="Câu trả lời chưa hữu ích" aria-label="Câu trả lời chưa hữu ích" aria-pressed={feedback.rating === -1} aria-expanded={draft !== null} disabled={ratingBusy} onClick={chooseNegativeRating}>
+                <button type="button" className="icon-button" title="Câu trả lời chưa hữu ích" aria-label="Câu trả lời chưa hữu ích" aria-pressed={feedback.rating === -1} aria-expanded={draft !== null} disabled={ratingBusy} onClick={chooseNegativeRating}>
                   <Icon name="thumb" size={16} style={{ transform: 'rotate(180deg)' }} />
                 </button>
                 {feedback.rating && <small role="status">Đã gửi đánh giá</small>}

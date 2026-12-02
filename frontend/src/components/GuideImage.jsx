@@ -16,7 +16,12 @@ export default function GuideImage({ sourceUrl }) {
   const [failed, setFailed] = useState(false)
   const image = Object.hasOwn(images, sourceUrl) ? images[sourceUrl] : null
   if (!image) return null
-  if (failed) return <p className="guide-note">Không tải được ảnh minh họa. Bạn vẫn có thể đọc hướng dẫn và mở nguồn PDF bên dưới.</p>
+  if (failed) return (
+    <p className="guide-note">
+      Không tải được ảnh minh họa. Bạn vẫn có thể đọc hướng dẫn và mở trực tiếp{' '}
+      <ExternalLink href={sourceUrl}>Xem trang {image.page} trong PDF gốc</ExternalLink>.
+    </p>
+  )
   return <figure className="guide-image">
     <button type="button" className="guide-preview" aria-label={`Phóng to hình: ${image.title}`} onClick={() => setEnlarged(true)}>
       <img src={image.src} alt={`OPAC: ${image.title} (trang ${image.page})`} width="1237" height="1600" loading="lazy" decoding="async" onError={() => setFailed(true)} />

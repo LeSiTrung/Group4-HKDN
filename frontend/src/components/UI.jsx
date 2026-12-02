@@ -67,11 +67,15 @@ export function ExternalLink({ href, children, ...props }) {
 }
 export function Modal({ title, onClose, children }) {
   const ref = useRef(null)
+  const pointerDownInside = useRef(false)
   useEffect(() => {
     const node = ref.current
     const trigger = document.activeElement
-    node.showModal()
-    return () => { if (node.open) node.close(); trigger?.focus() }
+    if (!node.open) node.showModal()
+    return () => {
+      if (node.open) node.close()
+      if (trigger && trigger.isConnected && typeof trigger.focus === 'function') trigger.focus()
+    }
   }, [])
   return (
     <dialog
@@ -79,7 +83,12 @@ export function Modal({ title, onClose, children }) {
       className="modal"
       aria-label={title}
       onCancel={event => { event.preventDefault(); onClose() }}
-      onClick={event => { if (event.target === ref.current) onClose() }}
+      onMouseDown={event => { pointerDownInside.current = event.target !== ref.current }}
+      onClick={event => {
+        const startedInside = pointerDownInside.current
+        pointerDownInside.current = false
+        if (!startedInside && event.target === ref.current) onClose()
+      }}
     >
       <div className="modal-head">
         <h2>{title}</h2>
@@ -96,8 +105,8 @@ export function Field({ label, children, hint }) {
 export function Status({ value }) {
   if (value === 'closed') return <span className="badge warning">Nghỉ phục vụ cả ngày</span>
   if (value === 'succeeded') return <span className="badge success">Đã xác nhận thành công</span>
-  const labels = { answered: 'Đã có câu trả lời', clarify: 'Cần làm rõ', not_found: 'Chưa đủ thông tin', verified: 'Đã xác minh', reviewed_public: 'Nguồn công khai đã duyệt', needs_confirmation: 'Cần xác nhận', draft: 'Bản nháp', fallback: 'Tra cứu dự phòng', faq: 'Kho tri thức', rag: 'AI có nguồn', catalog: 'Tra cứu danh mục', catalog_ai: 'AI tìm tài liệu', confirmed: 'Đã xác nhận', renewed: 'Đã gia hạn theo phản hồi thư viện', pending: 'Chờ đối soát', uncertain: 'Chờ đối soát', failed: 'Thất bại', completed: 'Hoàn tất', done: 'Hoàn tất', running: 'Đang chạy', queued: 'Đang chờ' }
-  return <span className={`badge ${['verified', 'confirmed', 'renewed', 'done', 'completed'].includes(value) ? 'success' : ['needs_confirmation', 'pending', 'uncertain', 'failed', 'not_found'].includes(value) ? 'warning' : ''}`}>{labels[value] || value || 'Chưa có trạng thái'}</span>
+  const labels = { answered: 'Đã có câu trả lời', clarify: 'Cần làm rõ', not_found: 'Chưa đủ thông tin', out_of_scope: 'Ngoài phạm vi hỗ trợ', catalog_not_found: 'Không tìm thấy tài liệu', verified: 'Đã xác minh', reviewed_public: 'Nguồn công khai đã duyệt', needs_confirmation: 'Cần xác nhận', draft: 'Bản nháp', fallback: 'Tra cứu dự phòng', faq: 'Kho tri thức', rag: 'AI có nguồn', catalog: 'Tra cứu danh mục', catalog_ai: 'AI tìm tài liệu', demo_reservation: 'Thư viện mẫu', confirmed: 'Đã xác nhận', renewed: 'Đã gia hạn theo phản hồi thư viện', pending: 'Chờ đối soát', uncertain: 'Chờ đối soát', failed: 'Thất bại', completed: 'Hoàn tất', done: 'Hoàn tất', running: 'Đang chạy', queued: 'Đang chờ' }
+  return <span className={`badge ${['verified', 'confirmed', 'renewed', 'done', 'completed'].includes(value) ? 'success' : ['needs_confirmation', 'pending', 'uncertain', 'failed', 'not_found', 'catalog_not_found'].includes(value) ? 'warning' : ''}`}>{labels[value] || value || 'Chưa có trạng thái'}</span>
 }
 export function displayDate(value) {
   if (!value) return 'Chưa cập nhật'
