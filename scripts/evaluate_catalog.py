@@ -3,7 +3,7 @@ import argparse
 import hashlib
 import json
 import sys
-from datetime import datetime,timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from statistics import mean
 from time import perf_counter
@@ -54,7 +54,7 @@ def main():
             for key in ('hit_at1','mrr_at5','returned_precision_at5','recall_at20')},
             'mean_ms':round(mean(row['elapsed_ms'] for row in results if row['field']==field),2)}
     negative=[row for row in results if 'empty_correct' in row]
-    report={'recorded_at':datetime.now(timezone.utc).isoformat(),'kind':pack['kind'],
+    report={'recorded_at':datetime.now(UTC).isoformat(),'kind':pack['kind'],
         'execution':'prior all-fields baseline' if args.baseline_all else 'structured field routing',
         'corpus_sha256':digest,'cases_sha256':hashlib.sha256(args.cases.read_bytes()).hexdigest(),
         'summary':summary,'negative_correct':sum(row['empty_correct'] for row in negative),

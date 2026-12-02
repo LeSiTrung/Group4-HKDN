@@ -3,7 +3,7 @@ import hashlib
 import json
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
 from unittest.mock import patch
@@ -21,7 +21,7 @@ MODEL = 'qwen3:1.7b'
 
 
 def now():
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def load_dataset():
@@ -101,7 +101,7 @@ def oracle(case, evidence, digest, generate_answer):
     try:
         with patch.object(httpx.Client, 'send', capture):
             result['validated_generation'] = generate_answer(case['question'], rows)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - record oracle runtime error in evaluation output
         result['error'] = f'{type(exc).__name__}: {exc}'
     result['elapsed_ms'] = round((perf_counter() - start) * 1000, 2)
     result['model_http_observed'] = bool(result['observed_model_http'])

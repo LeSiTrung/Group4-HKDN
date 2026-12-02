@@ -7,7 +7,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -39,7 +39,7 @@ def digest(record):
 def snapshot(identifier,record):
     if not isinstance(record,dict) or record.get('uuid')!=identifier or record.get('type')!='item' or not isinstance(record.get('metadata'),dict):
         raise ValueError('invalid_item_identity_or_metadata')
-    return {'source_url':BASE+'/items/'+identifier,'fetched_at':datetime.now(timezone.utc).isoformat(),
+    return {'source_url':BASE+'/items/'+identifier,'fetched_at':datetime.now(UTC).isoformat(),
         'sha256':digest(record),'record':record}
 
 
@@ -64,7 +64,7 @@ def retry_seconds(value):
         seconds=float(value)
     except (TypeError,ValueError):
         try:
-            seconds=max(0,(parsedate_to_datetime(value)-datetime.now(timezone.utc)).total_seconds())
+            seconds=max(0,(parsedate_to_datetime(value)-datetime.now(UTC)).total_seconds())
         except (TypeError,ValueError,OverflowError):
             seconds=2
     if not 0<=seconds<=60:
@@ -166,7 +166,7 @@ def collect(directory,limit=None):
         if not urls:
             raise ValueError('empty_public_item_inventory')
         urls=sorted(urls)
-        write_json(directory/'inventory.json',{'source':BASE+'/sitemap_index.xml','checked_at':datetime.now(timezone.utc).isoformat(),'items':urls})
+        write_json(directory/'inventory.json',{'source':BASE+'/sitemap_index.xml','checked_at':datetime.now(UTC).isoformat(),'items':urls})
         selected=urls[:limit] if limit else urls
         statuses={}
 
@@ -193,7 +193,7 @@ def collect(directory,limit=None):
             except (ValueError,OSError,RecursionError) as error:
                 status={'source_http_401':'restricted_401','source_http_404':'missing_404','source_http_410':'missing_410'}.get(str(error))
                 if status:
-                    write_json(terminal,{'source_url':url,'status':status,'checked_at':datetime.now(timezone.utc).isoformat()})
+                    write_json(terminal,{'source_url':url,'status':status,'checked_at':datetime.now(UTC).isoformat()})
                     return identifier,status
                 return identifier,str(error) if isinstance(error,ValueError) else 'snapshot_write_failed'
 
@@ -201,7 +201,7 @@ def collect(directory,limit=None):
             success=sum(value in ('fetched','reused') for value in statuses.values())
             inaccessible={key:value for key,value in statuses.items() if value in ('restricted_401','missing_404','missing_410')}
             pending=sum(value=='collection_stopped' for value in statuses.values())
-            return {'recorded_at':datetime.now(timezone.utc).isoformat(),'source':BASE,'inventory_total':len(urls),'target':len(selected),
+            return {'recorded_at':datetime.now(UTC).isoformat(),'source':BASE,'inventory_total':len(urls),'target':len(selected),
                 'processed':len(statuses)-pending,'collected':success,'fetched':sum(value=='fetched' for value in statuses.values()),
                 'reused':sum(value=='reused' for value in statuses.values()),'failed':len(statuses)-success-len(inaccessible)-pending,
                 'restricted':sum(value=='restricted_401' for value in inaccessible.values()),'inaccessible':inaccessible,

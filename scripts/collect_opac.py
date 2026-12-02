@@ -6,8 +6,8 @@ import os
 import re
 import sys
 import time
-from contextlib import ExitStack,contextmanager
-from datetime import datetime, timezone
+from contextlib import ExitStack, contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.robotparser import RobotFileParser
 
@@ -181,7 +181,7 @@ def _collect(directory, categories=None, max_pages=None, details=True, acknowled
     pages.mkdir(parents=True, exist_ok=True)
     records.mkdir(exist_ok=True)
     categories = [] if details_from_pack is not None else list(categories or CATEGORIES)
-    report = {'source': BASE, 'recorded_at': datetime.now(timezone.utc).isoformat(), 'complete': False,
+    report = {'source': BASE, 'recorded_at': datetime.now(UTC).isoformat(), 'complete': False,
               'blocked': None, 'categories': {}, 'listing_records': 0, 'detail_records': 0,
               'phase': 'listing', 'details_requested': details,
               'session_refreshes': 0, 'transport_retries': 0,
@@ -202,7 +202,7 @@ def _collect(directory, categories=None, max_pages=None, details=True, acknowled
 
     def checkpoint():
         report['listing_records'] = len(found)
-        report['recorded_at'] = datetime.now(timezone.utc).isoformat()
+        report['recorded_at'] = datetime.now(UTC).isoformat()
         write_json(directory / 'manifest.json', report)
 
     if details_from_pack is not None:
@@ -234,7 +234,7 @@ def _collect(directory, categories=None, max_pages=None, details=True, acknowled
             return raw
 
         def save(path, url, value):
-            row = {'source_url': url, 'fetched_at': datetime.now(timezone.utc).isoformat(), 'record': value, 'sha256': digest(value)}
+            row = {'source_url': url, 'fetched_at': datetime.now(UTC).isoformat(), 'record': value, 'sha256': digest(value)}
             write_json(path, row)
             return row
 
@@ -333,7 +333,7 @@ def _collect(directory, categories=None, max_pages=None, details=True, acknowled
                         except ValueError as error:
                             if not defer_missing_marc or str(error) != 'detail_marc_missing':
                                 raise
-                            deferred = {'id':identifier,'source_url':url,'checked_at':datetime.now(timezone.utc).isoformat(),
+                            deferred = {'id':identifier,'source_url':url,'checked_at':datetime.now(UTC).isoformat(),
                                         'reason':'detail_marc_missing','response_sha256':hashlib.sha256(raw).hexdigest()}
                             report.setdefault('deferred_details',[]).append(deferred)
                             checkpoint()

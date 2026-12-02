@@ -7,7 +7,7 @@ import sys
 import time
 import unicodedata
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import unquote, urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
@@ -82,12 +82,12 @@ def parse_page(raw, url):
     text = content.get_text('\n', strip=True)
     text = re.sub(r'[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}', '[email omitted]', text)
     # Old public examples may contain credentials; they are never evidence for login.
-    text = '\n'.join(line for line in text.splitlines() if not re.search(r'password|mật khẩu|mat khau', line, re.I))
+    text = '\n'.join(line for line in text.splitlines() if not re.search(r'password|mật khẩu|mat khau', line, re.IGNORECASE))
     return {'title': title, 'text': text, 'links': links, 'status': classify(title, text)}
 
 
 def classify(title, text):
-    title = re.split(r'\s[-|–]\sTrung tâm Thông tin', title, flags=re.I)[0]
+    title = re.split(r'\s[-|–]\sTrung tâm Thông tin', title, flags=re.IGNORECASE)[0]
     normalized = unicodedata.normalize('NFD', title + ' ' + text)
     normalized = ''.join(c for c in normalized if not unicodedata.combining(c)).lower().replace('đ', 'd')
     status = 'accepted' if any(word in normalized for word in ('thu vien', 'ban doc', 'tai lieu', 'library')) else 'quarantine_unrelated'
@@ -126,7 +126,7 @@ def collect(directory, max_pages=1000):
     pages = directory / 'pages'
     pages.mkdir(parents=True, exist_ok=True)
     statuses, queue, seen, hashes = {}, [], set(), {}
-    report = {'source': BASE, 'checked_at': datetime.now(timezone.utc).isoformat(), 'complete': False,
+    report = {'source': BASE, 'checked_at': datetime.now(UTC).isoformat(), 'complete': False,
               'blocked': None, 'reused': 0, 'sitemaps': [], 'sitemap_locations': 0, 'sitemap_all_loc_elements': 0,
               'minimum_request_gap_seconds': 1, 'scope': 'public HTML only; staged review candidates, not published facts'}
     robots = None
@@ -269,7 +269,7 @@ def collect(directory, max_pages=1000):
                             page = {'status': 'quarantine_non_html', 'links': []}
                         else:
                             page = parse_page(raw, final)
-                        row = {'source_url': url, 'final_url': final, 'fetched_at': datetime.now(timezone.utc).isoformat(), 'page': page, 'sha256': digest(page)}
+                        row = {'source_url': url, 'final_url': final, 'fetched_at': datetime.now(UTC).isoformat(), 'page': page, 'sha256': digest(page)}
                         write_json(path, row)
                     except ValueError as error:
                         if str(error).startswith('redirect_scope_excluded_'):

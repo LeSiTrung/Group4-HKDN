@@ -8,7 +8,7 @@ import sys
 import time
 import unicodedata
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from urllib.robotparser import RobotFileParser
@@ -73,7 +73,7 @@ def collect(pages, directory):
     files = directory / 'files'
     files.mkdir(parents=True, exist_ok=True)
     targets = inventory(pages)
-    report = {'checked_at': datetime.now(timezone.utc).isoformat(), 'source': BASE, 'complete': False,
+    report = {'checked_at': datetime.now(UTC).isoformat(), 'source': BASE, 'complete': False,
               'scope': 'linked public institutional PDF/DOCX; staging only, no licensed book full text',
               'discovered': len(targets), 'reused': 0, 'blocked': None, 'urls': {}}
     try:
@@ -148,7 +148,7 @@ def collect(pages, directory):
                     if status in (401, 403, 429) or status >= 500:
                         raise ValueError('source_http_' + str(status))
                     row = {'status': 'missing_' + str(status), 'parents': parents, 'final_url': final,
-                           'fetched_at': datetime.now(timezone.utc).isoformat(), 'content_type': kind}
+                           'fetched_at': datetime.now(UTC).isoformat(), 'content_type': kind}
                     if status == 200:
                         expected_type = 'application/pdf' if extension == '.pdf' else 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
                         if kind.split(';')[0].strip().lower() not in (expected_type, 'application/octet-stream') or not valid_file(raw, extension):
@@ -177,7 +177,7 @@ def extract(directory):
     text_directory = directory / 'text'
     text_directory.mkdir(exist_ok=True)
     manifest = json.loads((directory / 'manifest.json').read_text(encoding='utf-8'))
-    report = {'extracted_at': datetime.now(timezone.utc).isoformat(), 'extractor': 'pypdf ' + pypdf.__version__,
+    report = {'extracted_at': datetime.now(UTC).isoformat(), 'extractor': 'pypdf ' + pypdf.__version__,
               'documents': 0, 'pages': 0, 'characters': 0, 'needs_ocr_pages': 0,
               'login_example_pages_withheld': 0, 'encrypted_documents': 0, 'unsupported_documents': 0,
               'scope': 'offline PDF text only; not OCR, reviewed facts, or proof of current policy'}

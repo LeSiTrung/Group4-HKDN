@@ -5,7 +5,7 @@ import json
 import math
 import os
 import sys
-from datetime import datetime,timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from statistics import mean
 from time import perf_counter
@@ -33,8 +33,9 @@ def main():
     args=parser.parse_args()
     from app.config import Settings
     from app.database.connection import Store
-    from app.services.catalog import book_documents,published_book_rows
-    from app.services.rag_service import VectorIndex,row_fingerprint
+    from app.services.catalog import book_documents, published_book_rows
+    from app.services.rag_service import VectorIndex, row_fingerprint
+
     from training.prepare_data import load_frozen_dataset
     settings=Settings.load(args.data_dir.resolve() if args.data_dir else None)
     if os.getenv('QDRANT_URL','').strip():
@@ -68,7 +69,7 @@ def main():
             return {'cases':len(rows),**{key:round(mean(row[key] for row in rows),6) if rows else 0
                 for key in ('hit_at1','hit_at5','mrr_at5','recall_at5','ndcg_at5')},
                 'mean_ms':round(mean(row['elapsed_ms'] for row in rows),2) if rows else 0}
-        report={'recorded_at':datetime.now(timezone.utc).isoformat(),
+        report={'recorded_at':datetime.now(UTC).isoformat(),
             'kind':'synthetic frozen metadata queries through actual chunk/Qdrant path; not staff acceptance',
             'split':args.split,'dataset_manifest_sha256':hashlib.sha256((args.dataset/'manifest.json').read_bytes()).hexdigest(),
             'corpus_sha256':corpus_hash,'catalog_records':len(books),'training_manifest':manifest,

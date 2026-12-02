@@ -10,11 +10,12 @@ from statistics import mean
 from time import perf_counter
 from types import SimpleNamespace
 
-from .enrich_opac_marc import apply_marc, stage_marc
-from .evaluate_vector_index import retrieval_metrics
 from app.database.connection import Store
 from app.services.catalog import smart_catalog_search
 from app.services.opac_catalog import BASE, stage_pack
+
+from .enrich_opac_marc import apply_marc, stage_marc
+from .evaluate_vector_index import retrieval_metrics
 
 
 def measure(state, cases):

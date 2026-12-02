@@ -5,7 +5,7 @@ import os
 import sys
 import tempfile
 from contextlib import ExitStack
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter, sleep
 from urllib.parse import urlsplit
@@ -52,11 +52,12 @@ def main():
         else:
             os.environ['LLM_PROVIDER'] = 'none'
             os.environ['ENABLE_VECTORS'] = 'false'
-            from fastapi.testclient import TestClient
-            from app.main import create_app
-            from app.services.integrations import IntegrationError
             from collections import OrderedDict
             from unittest.mock import patch
+
+            from app.main import create_app
+            from app.services.integrations import IntegrationError
+            from fastapi.testclient import TestClient
             # Offline runs have no live observations, including cached OPAC counts.
             stack.enter_context(patch('app.services.opac_availability._cache', OrderedDict()))
             stack.enter_context(patch('app.services.opac_availability._fetch', side_effect=IntegrationError('Offline evaluation')))
@@ -83,7 +84,7 @@ def main():
             errors = failures(case, data) if response.status_code == 200 else [f'HTTP {response.status_code}']
             results.append({'id': case['id'], 'passed': not errors, 'errors': errors, 'elapsed_ms': elapsed, 'response': data})
             print(f"{'PASS' if not errors else 'FAIL'} {case['id']}: {elapsed} ms" + ('; ' + '; '.join(errors) if errors else ''), flush=True)
-        report = {'recorded_at': datetime.now(timezone.utc).isoformat(), 'kind': 'development regression; not held-out or library-validated',
+        report = {'recorded_at': datetime.now(UTC).isoformat(), 'kind': 'development regression; not held-out or library-validated',
                   'execution': args.base_url or 'isolated deterministic TestClient; vectors/LLM disabled; live availability unavailable',
                   'capabilities': capabilities, 'passed': sum(r['passed'] for r in results), 'total': len(results), 'results': results}
         args.output.parent.mkdir(parents=True, exist_ok=True)

@@ -6,10 +6,11 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from .collect_opac import read_snapshot
 from app.database.connection import Store
 from app.services.knowledge import today
 from app.services.opac_catalog import BASE, stage_pack
+
+from .collect_opac import read_snapshot
 
 
 def stage_marc(directory, urls):

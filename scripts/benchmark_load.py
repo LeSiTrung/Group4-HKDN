@@ -4,7 +4,7 @@ import json
 import os
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
 from urllib.parse import urlsplit
@@ -84,7 +84,7 @@ def main():
         warmup=[probe(index) for index in range(len(cases))]
         if not all(row['ok'] for row in warmup):
             parser.error('Public probe fixtures unavailable: '+json.dumps(warmup))
-        report={'recorded_at':datetime.now(timezone.utc).isoformat(),'base_url':args.base_url,
+        report={'recorded_at':datetime.now(UTC).isoformat(),'base_url':args.base_url,
                 'profile':args.profile,'client_cpu_count':os.cpu_count(),'capabilities':health['capabilities'],
                 'scope':'closed-loop synthetic guest clients on one local host; shared IP; no OPAC reads, account writes or transactions',
                 'limits':'Small samples; not a production capacity guarantee. LLM warm-up is reported separately; inspect modes/fallbacks.',

@@ -18,7 +18,7 @@ def prepare_snapshot(source,target):
         raise ValueError('An existing source and a new, empty target path are required; nothing was overwritten')
     with closing(sqlite3.connect(source.as_uri()+'?mode=ro',uri=True)) as db:
         db.row_factory=sqlite3.Row
-        if db.execute('PRAGMA user_version').fetchone()[0] not in (2, SCHEMA_VERSION):
+        if not 2 <= db.execute('PRAGMA user_version').fetchone()[0] <= SCHEMA_VERSION:
             raise ValueError('Unsupported source database version')
         db.execute('BEGIN')
         snapshot={table:[dict(row) for row in db.execute('SELECT * FROM '+table+
