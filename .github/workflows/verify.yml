@@ -44,6 +44,7 @@ jobs:
           SITE_DOMAIN=library.example.test docker compose --env-file backend/.env config -q
           SITE_DOMAIN=library.example.test docker compose --env-file backend/.env --profile qdrant config -q
           SITE_DOMAIN=library.example.test docker compose -f compose.yaml -f compose.gpu.yaml --env-file backend/.env config -q
+          SITE_DOMAIN=library.example.test docker compose -f compose.yaml -f compose.local.yaml --env-file backend/.env config -q
 
   frontend:
     runs-on: ubuntu-latest

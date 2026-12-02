@@ -251,6 +251,7 @@ class VectorIndex:
         self.book_revision = 0
         self.book_ready_revision = -1
         self.book_retry_at = 0
+        self.knowledge_retry_at = 0
         self.closing = threading.Event()
         self.error = None
         self.model_name = os.getenv('EMBEDDING_MODEL', 'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2')
@@ -374,8 +375,12 @@ class VectorIndex:
     def _init(self, model=True):
         if self.client is None:
             from qdrant_client import QdrantClient
-            url = os.getenv('QDRANT_URL')
-            self.client = QdrantClient(url=url, api_key=os.getenv('QDRANT_API_KEY') or None) if url else QdrantClient(path=str(self.settings.data_dir / 'vectors'))
+            url = os.getenv('QDRANT_URL', '').strip()
+            self.client = (
+                QdrantClient(url=url, api_key=os.getenv('QDRANT_API_KEY') or None, timeout=5, check_compatibility=False)
+                if url
+                else QdrantClient(path=str(self.settings.data_dir / 'vectors'))
+            )
         if model and self.model is None:
             threads = _configured_fastembed_threads(self.settings)
             if self.local_export:
@@ -423,6 +428,8 @@ class VectorIndex:
         with self._write_access():
             self.fingerprints.clear()
             self.fingerprint = None
+            with self.book_lock:
+                self.knowledge_retry_at = 0
             for status in self.namespaces.values():
                 status['ready'] = False
             self._clear_persisted_sync()
@@ -524,9 +531,14 @@ class VectorIndex:
                 self.rebuild(rows)
                 if rows and not self.closing.is_set():
                     self._init()
+                with self.book_lock:
+                    self.knowledge_retry_at = 0
             except Exception as exc:  # noqa: BLE001 - isolate background warmup failures and record error
-                logger.warning('Knowledge vector warmup failed: %s', type(exc).__name__)
+                logger.warning('Knowledge vector warmup failed: %s', type(exc).__name__, extra={'error_type': type(exc).__name__})
                 self.error = type(exc).__name__
+                with self.book_lock:
+                    if os.getenv('QDRANT_URL', '').strip() and not getattr(self.settings, 'testing', False):
+                        self.knowledge_retry_at = monotonic() + 30
                 self.namespaces.setdefault('knowledge', {'sources': 0, 'chunks': 0})['ready'] = False
 
     def prepare_books(self, load_rows):
@@ -548,7 +560,7 @@ class VectorIndex:
                 if rows and not self.closing.is_set():
                     self._init()
         except Exception as exc:  # noqa: BLE001 - isolate background warmup failures and back off retry
-            logger.warning('Book vector warmup failed: %s', type(exc).__name__)
+            logger.warning('Book vector warmup failed: %s', type(exc).__name__, extra={'error_type': type(exc).__name__})
             with self.book_lock:
                 self.book_retry_at = monotonic() + 30
                 self.namespaces.setdefault('books', {'sources': 0, 'chunks': 0})['ready'] = False
@@ -632,6 +644,9 @@ class VectorIndex:
                     self.client.delete(collection, points_selector=PointIdsList(points=obsolete), wait=True)
                 self.fingerprints[collection] = fingerprint
                 self.fingerprint, self.error = fingerprint, None
+                if namespace == 'knowledge':
+                    with self.book_lock:
+                        self.knowledge_retry_at = 0
                 self.namespaces[namespace] = {'sources': len(rows), 'chunks': len(documents), 'ready': True}
                 if exists or not documents:
                     self._write_persisted_sync(collection, fingerprint, len(rows), len(documents), namespace)
@@ -646,6 +661,10 @@ class VectorIndex:
     def search_chunks(self, question, rows, namespace='knowledge', source_ids=None, *, ready_only=False):
         if len(question.encode('utf-8')) > 384:
             raise ValueError('Embedding query exceeds 384 UTF-8 bytes')
+        if namespace == 'knowledge' and not ready_only and os.getenv('QDRANT_URL', '').strip() and not getattr(self.settings, 'testing', False):
+            with self.book_lock:
+                if monotonic() < self.knowledge_retry_at:
+                    raise IndexBusy('Vector index cooling down after previous error')
         access = self._read_access() if ready_only else self._write_access(blocking=False)
         with access:
             try:
@@ -726,6 +745,9 @@ class VectorIndex:
                 raise
             except Exception as exc:
                 self.error = type(exc).__name__
+                if namespace == 'knowledge' and os.getenv('QDRANT_URL', '').strip() and not getattr(self.settings, 'testing', False):
+                    with self.book_lock:
+                        self.knowledge_retry_at = monotonic() + 30
                 self.namespaces.setdefault(namespace, {'sources': 0, 'chunks': 0})['ready'] = False
                 raise
 
@@ -750,6 +772,9 @@ class VectorIndex:
     def status(self):
         namespaces = {name: dict(value) for name, value in self.namespaces.copy().items()}
         with self.book_lock:
+            if self.knowledge_job is not None and not self.knowledge_job.done():
+                knowledge = namespaces.setdefault('knowledge', {'sources': 0, 'chunks': 0, 'ready': False})
+                knowledge['ready'] = False
             if self.book_job is not None:
                 books = namespaces.setdefault('books', {'sources': 0, 'chunks': 0, 'ready': False})
                 if not self.book_job.done() or self.book_ready_revision != self.book_revision:

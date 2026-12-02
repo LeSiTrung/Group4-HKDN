@@ -4,6 +4,7 @@ Chạy bộ kiểm thử như trong [hướng dẫn cài đặt](getting-started
 
 [Ma trận 14 ca kiểm thử](test-cases.md) mô tả bước thực hiện, kết quả mong đợi và kiểm thử tự động tương ứng cho từng luồng chính.
 
+- [Ổn định, cập nhật gói và kiểm thử ngày 03/12/2026](validation/2026-12-03-stabilize-update.json) ghi kết quả nâng cấp dependency, cơ chế dự phòng khi thiếu Ollama/Qdrant, ma trận 14 ca kiểm thử, hồi quy 03/11 và chạy thử Docker/AI cục bộ.
 - [Tích hợp MARC ngày 15/11/2026](validation/2026-11-15-marc-integration.json) ghi kết quả nhập, kiểm thử trình duyệt, Docker, Qdrant và hội thoại khi dùng dữ liệu cục bộ.
 - [Đánh giá truy xuất embedding](validation/2026-10-31-candidate-integration.json) ghi kết quả so sánh trên tập truy vấn tổng hợp cố định. Quy trình chạy lại có tại [hướng dẫn embedding thử nghiệm](candidate-runtime.md).
 - [Kiểm thử truy xuất theo nhan đề và tác giả](validation/2026-10-31-retrieval-quality.json) ghi phép đo trên ảnh chụp danh mục cố định.
