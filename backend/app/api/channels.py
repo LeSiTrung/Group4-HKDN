@@ -1,6 +1,5 @@
 """Authenticated incoming text webhooks; no library transaction tools exposed."""
 
-from contextlib import contextmanager
 import hashlib
 import hmac
 import json
@@ -9,6 +8,7 @@ import os
 import re
 import threading
 import time
+from contextlib import contextmanager
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
@@ -70,9 +70,9 @@ def _json(raw):
     try:
         value = json.loads(raw)
         if not isinstance(value, dict):
-            raise ValueError
+            raise TypeError
         return value
-    except (ValueError, UnicodeError, RecursionError):
+    except (ValueError, TypeError, UnicodeError, RecursionError):
         raise HTTPException(400, 'Webhook JSON không hợp lệ.') from None
 
 
@@ -93,6 +93,7 @@ def _claim(state_or_request, channel, recipient, message_id):
     event_key = hashlib.sha256(f'{channel}:{recipient}:{message_id}'.encode()).hexdigest()
     with state.db() as connection:
         connection.execute('CREATE TABLE IF NOT EXISTS channel_events (event_key TEXT PRIMARY KEY, channel TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL)')
+        connection.execute('BEGIN IMMEDIATE')
         cursor = connection.execute('INSERT OR IGNORE INTO channel_events(event_key,channel,status,created_at) VALUES (?,?,?,?)', (event_key, channel, 'processing', int(time.time())))
         claimed = cursor.rowcount == 1
     return event_key if claimed else None
@@ -161,7 +162,7 @@ def _process(state_or_request, channel, events):
             if not isinstance(answer, str) or not answer.strip():
                 _status(state, event_key, 'failed')
                 continue
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - isolate per-message assistant failure in webhook loop
             logger.warning('channel_answer_failed', extra={'error_type': type(exc).__name__})
             _status(state, event_key, 'failed')
             continue

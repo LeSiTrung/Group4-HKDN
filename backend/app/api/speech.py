@@ -37,7 +37,7 @@ def _load_voice(model: Path, config: Path):
         return None
     try:
         loaded = PiperVoice.load(str(model), config_path=str(config))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - fall back to subprocess Piper CLI on any runtime error
         logger.warning('speech_in_process_load_failed', extra={'error_type': type(exc).__name__})
         return None
     with _voice_lock:
@@ -56,7 +56,7 @@ def _synthesize_in_process(model: Path, config: Path, text: str) -> bytes | None
         with wave.open(buffer, 'wb') as wav_file:
             voice.synthesize_wav(text, wav_file)
         return buffer.getvalue()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - fall back to subprocess Piper CLI on any synthesis error
         logger.warning('speech_in_process_synth_failed', extra={'error_type': type(exc).__name__})
         return None
 

@@ -1,7 +1,9 @@
 import json
-from typing import Literal
+from typing import Annotated, Literal
+
 from fastapi import APIRouter, Depends, Query, Request
-from .auth import admin_database, require_admin
+
+from .auth import AdminUser, admin_database, require_admin
 
 router = APIRouter(prefix='/admin', tags=['administration'], dependencies=[Depends(require_admin)])
 
@@ -9,10 +11,10 @@ router = APIRouter(prefix='/admin', tags=['administration'], dependencies=[Depen
 @router.get('/feedback')
 def review_feedback(
     request: Request,
+    user: AdminUser,
     rating: Literal['-1', '1'] | None = None,
-    page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=20, ge=1, le=50),
-    user=Depends(require_admin),
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=50)] = 20,
 ):
     # Drive from the compact feedback table and look up messages/conversations by INTEGER PRIMARY KEY.
     joined = (

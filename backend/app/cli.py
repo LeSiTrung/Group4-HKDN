@@ -1,17 +1,18 @@
 """Operator commands. Run from backend: python -m app.cli --help."""
 import argparse
-from contextlib import closing
 import getpass
 import json
 import os
 import sqlite3
+from contextlib import closing, suppress
 from pathlib import Path
-from .config import Settings, ROOT
+
+from .api.auth import Registration, password_hash
+from .config import ROOT, Settings
 from .database.connection import Store
-from .api.auth import password_hash, Registration
-from .services.knowledge import KnowledgeInput, insert_knowledge, seed, published_rows
-from .services.rag_service import VectorIndex
 from .services import llm_service
+from .services.knowledge import KnowledgeInput, insert_knowledge, published_rows, seed
+from .services.rag_service import VectorIndex
 
 
 def _sqlite_ro_uri(path: Path) -> str:
@@ -19,7 +20,7 @@ def _sqlite_ro_uri(path: Path) -> str:
 
 
 def _published_book_documents(store: Store):
-    from .services.catalog import item, book_documents
+    from .services.catalog import book_documents, item
     with store.connect() as db:
         return book_documents([item(row) for row in db.execute('SELECT * FROM books_discovery WHERE published=1 ORDER BY id')])
 
@@ -69,14 +70,12 @@ def _inspect_remote_vectors(url: str, active_collections: set[str]) -> dict:
             info = client.get_collection(name)
             collections[name] = {'points': getattr(info, 'points_count', None), 'active': name in active_collections}
         return {'mode': 'remote', 'collections': collections, 'error': None}
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - report remote vector inspection error in status JSON
         return {'mode': 'remote', 'collections': collections, 'error': type(exc).__name__}
     finally:
         if client is not None:
-            try:
+            with suppress(Exception):
                 client.close()
-            except Exception:
-                pass
 
 
 def _inspect_database(db_path: Path) -> dict:
@@ -151,7 +150,7 @@ def _model_status(settings: Settings) -> dict:
             'active_collections': active_collections,
             'error': None,
         }
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - surface vector index init error in CLI status output
         embedding = {
             'configured': os.getenv('ENABLE_VECTORS', 'true').lower() == 'true',
             'model': os.getenv('EMBEDDING_MODEL', 'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2'),
@@ -207,7 +206,7 @@ def main():
         try:
             raw=json.loads(args.file.read_text(encoding='utf-8'))
             if not isinstance(raw,list):
-                raise ValueError
+                raise TypeError
             entries=[KnowledgeInput.model_validate(row) for row in raw]
         except (OSError,ValueError,TypeError,RecursionError):
             parser.error('Knowledge pack must be a JSON list of valid, dated KnowledgeInput records; nothing was imported.')

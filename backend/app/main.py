@@ -1,7 +1,4 @@
 import asyncio
-from contextlib import asynccontextmanager, suppress
-from contextvars import ContextVar
-from datetime import datetime, timezone
 import json
 import logging
 import math
@@ -12,6 +9,10 @@ import sqlite3
 import threading
 import time
 import uuid
+from contextlib import asynccontextmanager, suppress
+from contextvars import ContextVar
+from datetime import UTC, datetime
+from typing import Annotated
 
 from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -21,10 +22,12 @@ from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import Headers
 from starlette.middleware.gzip import GZipMiddleware
 
-from app.api.admin import crawl_job, router as admin_router
+from app.api.admin import crawl_job
+from app.api.admin import router as admin_router
 from app.api.auth import router as auth_router
 from app.api.catalog import router as catalog_router
-from app.api.channels import close_client as close_channel_client, router as channels_router
+from app.api.channels import close_client as close_channel_client
+from app.api.channels import router as channels_router
 from app.api.chat import router as chat_router
 from app.api.demo_reservations import router as demo_reservations_router
 from app.api.feedback_review import router as feedback_review_router
@@ -39,6 +42,7 @@ from app.services.catalog import seed_books, semantic_catalog
 from app.services.integrations import close_client as close_integration_client
 from app.services.knowledge import has_published_knowledge, published_rows, seed, today
 from app.services.llm_service import check_model, provider_name
+from app.services.llm_service import close_client as close_llm_client
 from app.services.rag_service import VectorIndex
 
 REQUEST_ID_VAR: ContextVar[str] = ContextVar('uth_request_id', default='-')
@@ -52,7 +56,7 @@ class JsonLogFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         payload = {
-            'ts': datetime.now(timezone.utc).isoformat(timespec='milliseconds'),
+            'ts': datetime.now(UTC).isoformat(timespec='milliseconds'),
             'level': record.levelname,
             'logger': record.name,
             'msg': record.getMessage(),
@@ -206,7 +210,7 @@ def create_app(data_dir=None, testing=False):
         seed(store.connect, ROOT.parent / 'data' / 'faq' / 'library.json')
         seed_books(store.connect, ROOT.parent / 'data' / 'faq' / 'catalog.json')
         app.state.vectors = VectorIndex(settings)
-        app.state.answer = lambda text, history=None: answer_question(app.state, text, history)
+        app.state.answer = lambda text, history=None, book_id=None: answer_question(app.state, text, history, book_id=book_id)
         with store.connect() as db:
             db.execute("UPDATE jobs SET status='failed',error='Tiến trình đã dừng trước khi hoàn tất; cần chạy lại tác vụ.' WHERE status IN ('queued','running')")
         if not testing and os.getenv('ENABLE_VECTORS', 'true').lower() == 'true':
@@ -237,6 +241,7 @@ def create_app(data_dir=None, testing=False):
                 await asyncio.to_thread(app.state.vectors.close)
                 close_integration_client()
                 close_channel_client()
+                close_llm_client()
 
     app = FastAPI(title='UTH Library Assistant', version='1.0.0', lifespan=lifespan)
     app.add_exception_handler(RequestValidationError, validation_error)
@@ -307,7 +312,7 @@ def create_app(data_dir=None, testing=False):
         }
 
     @app.get('/ready')
-    def ready(refresh: int = Query(default=0, ge=0, le=1)):
+    def ready(refresh: Annotated[int, Query(ge=0, le=1)] = 0):
         database = False
         try:
             database = has_published_knowledge(app.state.db)

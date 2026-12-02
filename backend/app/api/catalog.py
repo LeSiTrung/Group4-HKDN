@@ -1,13 +1,22 @@
 import re
 import sqlite3
-from typing import Annotated,Literal
-from fastapi import APIRouter,Depends,HTTPException,Path,Query,Request
-from pydantic import BaseModel,Field,model_validator
-from .auth import admin_database, require_admin
-from .admin import audit
-from ..services.catalog import BookInput,find_related_books,item,normalize_catalog,public_book,save_book
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, HTTPException, Path, Query, Request
+from pydantic import BaseModel, Field, model_validator
+
+from ..services.catalog import (
+    BookInput,
+    find_related_books,
+    item,
+    normalize_catalog,
+    public_book,
+    save_book,
+)
 from ..services.catalog_indexing import indexing_preview
 from ..services.rag_service import row_fingerprint
+from .admin import audit
+from .auth import AdminUser, admin_database
 
 router=APIRouter(tags=['curated catalog'])
 _ADMIN_FTS_SAFE = re.compile(r'^[\w\s+#.-]+$')
@@ -32,14 +41,14 @@ class IndexingApproval(BaseModel):
 
 
 @router.get('/admin/books/{row_id}/indexing')
-def preview_indexing(row_id:Annotated[int,Path(gt=0,le=9223372036854775807)],request:Request,user=Depends(require_admin)):
+def preview_indexing(row_id:Annotated[int,Path(gt=0,le=9223372036854775807)],request:Request,user:AdminUser):
     with admin_database(request,user) as db:
         return indexing_preview(indexing_row(db,row_id))
 
 
 @router.post('/admin/books/{row_id}/indexing')
 def approve_indexing(row_id:Annotated[int,Path(gt=0,le=9223372036854775807)],body:IndexingApproval,
-                     request:Request,user=Depends(require_admin)):
+                     request:Request,user:AdminUser):
     with admin_database(request,user,write=True) as db:
         row=indexing_row(db,row_id)
         preview=indexing_preview(row)
@@ -80,14 +89,15 @@ def _admin_fts_expr(query):
 
 @router.get('/admin/books')
 def list_books(
-    request:Request,
-    q:str=Query('',max_length=500),
-    page:int=Query(1,ge=1),
-    page_size:int=Query(20,ge=1,le=50),
-    kind:Literal['all','books','digital']='all',
-    published:Literal['all','published','draft']='all',
-    user=Depends(require_admin),
+    request: Request,
+    user: AdminUser,
+    q: Annotated[str, Query(max_length=500)] = '',
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=50)] = 20,
+    kind: Literal['all', 'books', 'digital'] = 'all',
+    published: Literal['all', 'published', 'draft'] = 'all',
 ):
+    q = q.strip()
     with admin_database(request,user) as db:
         clauses = []
         params = []
@@ -119,7 +129,7 @@ def list_books(
 
 
 @router.post('/admin/books',status_code=201)
-def create_book(body:BookInput,request:Request,user=Depends(require_admin)):
+def create_book(body:BookInput,request:Request,user:AdminUser):
     try:
         with admin_database(request,user,write=True) as db:
             row=save_book(db,body)
@@ -135,7 +145,7 @@ class BookEdit(BookInput):
 
 
 @router.put('/admin/books/{row_id}')
-def update_book(row_id:Annotated[int,Path(gt=0,le=9223372036854775807)],body:BookEdit,request:Request,user=Depends(require_admin)):
+def update_book(row_id:Annotated[int,Path(gt=0,le=9223372036854775807)],body:BookEdit,request:Request,user:AdminUser):
     try:
         with admin_database(request,user,write=True) as db:
             current=db.execute('SELECT * FROM books WHERE id=?',(row_id,)).fetchone()
@@ -152,7 +162,7 @@ def update_book(row_id:Annotated[int,Path(gt=0,le=9223372036854775807)],body:Boo
 
 
 @router.delete('/admin/books/{row_id}')
-def delete_book(row_id:Annotated[int,Path(gt=0,le=9223372036854775807)],request:Request,user=Depends(require_admin)):
+def delete_book(row_id:Annotated[int,Path(gt=0,le=9223372036854775807)],request:Request,user:AdminUser):
     with admin_database(request,user,write=True) as db:
         if not db.execute('DELETE FROM books WHERE id=?',(row_id,)).rowcount:
             raise HTTPException(404,'Không tìm thấy biểu ghi.')
@@ -172,7 +182,7 @@ class ImportBooks(BaseModel):
 
 
 @router.post('/admin/books/import',status_code=201)
-def import_books(body:ImportBooks,request:Request,user=Depends(require_admin)):
+def import_books(body:ImportBooks,request:Request,user:AdminUser):
     with admin_database(request,user,write=True) as db:
         for book in body.items:
             existing=db.execute('SELECT id FROM books WHERE source_url=?',(book.source_url,)).fetchone()

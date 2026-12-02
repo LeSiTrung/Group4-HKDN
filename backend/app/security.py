@@ -1,13 +1,18 @@
 """Bound request size before parsing; reject cross-site mutations and bursts."""
 import hashlib
 import json
+import sqlite3
 import time
 from collections import OrderedDict, deque
 from threading import Lock
+
+import anyio
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 
 MAX_TRACKED_KEYS = 10000
+MAX_VERIFIED_SESSIONS = 4096
+SESSION_CACHE_TTL_SECONDS = 5.0
 CSP_POLICY = (
     "default-src 'self'; "
     "script-src 'self'; "
@@ -44,7 +49,7 @@ def _body_limit_for(path: str) -> tuple[int, str]:
     return 65_536, '64 KiB'
 
 
-def _session_bucket_id(headers: Headers) -> str | None:
+def _session_cookie_token(headers: Headers) -> str | None:
     cookie_header = headers.get('cookie', '')
     if not cookie_header:
         return None
@@ -52,8 +57,8 @@ def _session_bucket_id(headers: Headers) -> str | None:
         name, sep, value = part.strip().partition('=')
         if sep and name.strip() == 'library_session':
             token = value.strip().strip('"')
-            if token:
-                return hashlib.sha256(token.encode('utf-8', 'ignore')).hexdigest()[:24]
+            if token and len(token) <= 256 and token.isascii():
+                return token
             return None
     return None
 
@@ -73,10 +78,61 @@ def _login_email_hash(raw_body: bytes) -> str | None:
 
 
 class RequestGate:
-    def __init__(self, app, settings):
+    def __init__(self, app, settings, *, session_verifier=None):
         self.app, self.settings = app, settings
+        self.session_verifier = session_verifier
         self.hits = OrderedDict()
+        self._verified_sessions: OrderedDict[str, float] = OrderedDict()
         self.lock = Lock()
+
+    def _check_verified_cache(self, token_hash: str, now: float) -> bool:
+        with self.lock:
+            expires = self._verified_sessions.get(token_hash)
+            if expires is None:
+                return False
+            if expires <= now:
+                self._verified_sessions.pop(token_hash, None)
+                return False
+            self._verified_sessions.move_to_end(token_hash)
+            return True
+
+    def _remember_verified_session(self, token_hash: str, now: float) -> None:
+        with self.lock:
+            while len(self._verified_sessions) >= MAX_VERIFIED_SESSIONS:
+                self._verified_sessions.popitem(last=False)
+            self._verified_sessions[token_hash] = now + SESSION_CACHE_TTL_SECONDS
+
+    def _verify_session_db(self, db_factory, token_hash: str) -> bool:
+        try:
+            with db_factory() as db:
+                row = db.execute(
+                    'SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id '
+                    'WHERE s.token_hash=? AND s.expires_at>? AND u.active=1',
+                    (token_hash, int(time.time())),
+                ).fetchone()
+            return row is not None
+        except (sqlite3.Error, OSError):
+            return False
+
+    async def _verified_session_bucket(self, scope, headers: Headers, now: float) -> str | None:
+        token = _session_cookie_token(headers)
+        if not token:
+            return None
+        token_hash = hashlib.sha256(token.encode('utf-8')).hexdigest()
+        if self.session_verifier is not None:
+            return token_hash[:24] if self.session_verifier(token) else None
+        if self._check_verified_cache(token_hash, now):
+            return token_hash[:24]
+        app = scope.get('app')
+        state = getattr(app, 'state', None)
+        db_factory = getattr(state, 'db', None)
+        if not callable(db_factory):
+            return None
+        valid = await anyio.to_thread.run_sync(self._verify_session_db, db_factory, token_hash)
+        if not valid:
+            return None
+        self._remember_verified_session(token_hash, time.monotonic())
+        return token_hash[:24]
 
     def _consume_buckets(self, checks: list[tuple[tuple, int]], now: float) -> bool:
         """Atomically verify all buckets before recording a hit; O(1) LRU eviction."""
@@ -140,27 +196,35 @@ class RequestGate:
                 return await JSONResponse({'detail': 'Nguồn yêu cầu không hợp lệ.'}, 403)(scope, receive, secure_send)
 
         peer = scope.get('client', ('unknown',))[0]
-        session_id = _session_bucket_id(headers)
         is_login = unsafe and path == '/api/auth/login'
+        is_register = unsafe and path == '/api/auth/register'
 
         if not self.settings.testing and path.startswith('/api/'):
             now = time.monotonic()
             if path.startswith('/api/webhooks/'):
                 checks = [((peer, 'webhook'), 300)]
-            elif path == '/api/speech':
-                actor = f's:{session_id}' if session_id else peer
-                checks = [((actor, 'speech'), 20)]
             elif is_login:
-                # Defer account-scoped check until bounded body is read; apply campus-NAT IP cap upfront.
+                # Defer account-scoped check until bounded body is read; apply campus-NAT IP cap there.
                 checks = []
-            elif path.startswith('/api/auth/') and unsafe:
-                if session_id:
-                    checks = [((f's:{session_id}', 'auth'), 10), ((peer, 'auth_ip'), 60)]
-                else:
-                    checks = [((peer, 'auth'), 10)]
+            elif is_register:
+                # Unauthenticated signup stays strictly IP-capped regardless of any supplied cookie.
+                checks = [((peer, 'auth'), 10)]
             else:
-                actor = f's:{session_id}' if session_id else peer
-                checks = [((actor, 'api'), 120)]
+                session_id = await self._verified_session_bucket(scope, headers, now)
+                if path == '/api/speech':
+                    if session_id:
+                        checks = [((f's:{session_id}', 'speech'), 20), ((peer, 'speech_ip'), 120)]
+                    else:
+                        checks = [((peer, 'speech'), 20)]
+                elif path.startswith('/api/auth/') and unsafe:
+                    if session_id:
+                        checks = [((f's:{session_id}', 'auth'), 10), ((peer, 'auth_ip'), 60)]
+                    else:
+                        checks = [((peer, 'auth'), 10)]
+                elif session_id:
+                    checks = [((f's:{session_id}', 'api'), 120), ((peer, 'api_ip'), 1200)]
+                else:
+                    checks = [((peer, 'api'), 120)]
             if checks and self._consume_buckets(checks, now):
                 return await JSONResponse(
                     {'detail': 'Bạn gửi quá nhanh. Vui lòng thử lại sau một phút.'},

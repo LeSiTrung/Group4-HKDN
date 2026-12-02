@@ -1,11 +1,10 @@
 from datetime import date, timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Request
+from fastapi import APIRouter, HTTPException, Path, Request
 
-from .auth import ensure_current_account, require_user
 from ..services.knowledge import today
-
+from .auth import CurrentUser, ensure_current_account
 
 router = APIRouter(prefix='/demo/reservations', tags=['demo library'])
 SAMPLE_BOOKS = {
@@ -31,7 +30,7 @@ def inventory(db, user_id):
 
 
 @router.get('')
-def list_reservations(request: Request, user=Depends(require_user)):
+def list_reservations(request: Request, user: CurrentUser):
     with request.app.state.db() as db:
         db.execute('BEGIN')
         ensure_current_account(db, user)
@@ -39,10 +38,11 @@ def list_reservations(request: Request, user=Depends(require_user)):
 
 
 @router.put('/{book_id}')
-def reserve(book_id: BookId, request: Request, user=Depends(require_user)):
+def reserve(book_id: BookId, request: Request, user: CurrentUser):
     if book_id not in SAMPLE_BOOKS:
         raise HTTPException(404, 'Không tìm thấy sách mẫu.')
     with request.app.state.db() as db:
+        db.execute('BEGIN IMMEDIATE')
         ensure_current_account(db, user)
         snapshot = inventory(db, user['id'])
         book = next(book for book in snapshot['books'] if book['id'] == book_id)
@@ -55,8 +55,9 @@ def reserve(book_id: BookId, request: Request, user=Depends(require_user)):
 
 
 @router.delete('/{book_id}', status_code=204)
-def cancel(book_id: BookId, request: Request, user=Depends(require_user)):
+def cancel(book_id: BookId, request: Request, user: CurrentUser):
     with request.app.state.db() as db:
+        db.execute('BEGIN IMMEDIATE')
         ensure_current_account(db, user)
         key=(book_id,user['id'])
         if db.execute('SELECT 1 FROM demo_reservations WHERE book_id=? AND user_id=? AND due_date IS NOT NULL',key).fetchone():
@@ -65,8 +66,9 @@ def cancel(book_id: BookId, request: Request, user=Depends(require_user)):
 
 
 @router.post('/{book_id}/{action}')
-def circulate(book_id: BookId, action: Literal['checkout','renew','return'], request: Request, user=Depends(require_user)):
+def circulate(book_id: BookId, action: Literal['checkout','renew','return'], request: Request, user: CurrentUser):
     with request.app.state.db() as db:
+        db.execute('BEGIN IMMEDIATE')
         ensure_current_account(db,user)
         key=(book_id,user['id'])
         row=db.execute('SELECT due_date,renewed FROM demo_reservations WHERE book_id=? AND user_id=?',key).fetchone()

@@ -4,9 +4,11 @@ import secrets
 import sqlite3
 import time
 from contextlib import contextmanager
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, Field, field_validator
 from pwdlib import PasswordHash
+from pydantic import BaseModel, Field, field_validator
 
 router = APIRouter(prefix='/auth', tags=['accounts'])
 password_hash = PasswordHash.recommended()
@@ -80,16 +82,25 @@ def optional_user(request: Request):
     return user
 
 
-def require_user(user=Depends(optional_user)):
+OptionalUser = Annotated[dict | None, Depends(optional_user)]
+
+
+def require_user(user: OptionalUser):
     if not user:
         raise HTTPException(401, 'Vui lòng đăng nhập.')
     return user
 
 
-def require_admin(user=Depends(require_user)):
+CurrentUser = Annotated[dict, Depends(require_user)]
+
+
+def require_admin(user: CurrentUser):
     if user['role'] != 'admin':
         raise HTTPException(403, 'Chỉ quản trị viên được thực hiện thao tác này.')
     return user
+
+
+AdminUser = Annotated[dict, Depends(require_admin)]
 
 
 def ensure_current_account(db, user):
@@ -148,7 +159,7 @@ def login(body: Login, request: Request, response: Response):
 
 
 @router.get('/me')
-def me(request: Request, response: Response, user=Depends(require_user)):
+def me(request: Request, response: Response, user: CurrentUser):
     response.headers['X-Library-Session'] = tab_session(request.cookies['library_session'])
     return {'user': public_user(user)}
 
@@ -156,8 +167,9 @@ def me(request: Request, response: Response, user=Depends(require_user)):
 @router.post('/logout')
 def logout(request: Request, response: Response):
     token = request_token(request) or ''
-    with request.app.state.db() as db:
-        db.execute('DELETE FROM sessions WHERE token_hash=?', (hashlib.sha256(token.encode()).hexdigest(),))
+    if token:
+        with request.app.state.db() as db:
+            db.execute('DELETE FROM sessions WHERE token_hash=?', (hashlib.sha256(token.encode()).hexdigest(),))
     clear_session_cookie(response, secure=request.app.state.settings.secure_cookies)
     return {'ok': True}
 
@@ -168,7 +180,7 @@ class PasswordChange(BaseModel):
 
 
 @router.post('/password')
-def change_password(body: PasswordChange, request: Request, response: Response, user=Depends(require_user)):
+def change_password(body: PasswordChange, request: Request, response: Response, user: CurrentUser):
     if not password_hash.verify(body.current_password, user['password_hash']):
         raise HTTPException(400, 'Mật khẩu hiện tại không đúng.')
     hashed = password_hash.hash(body.new_password)
@@ -185,7 +197,7 @@ class DeleteAccount(BaseModel):
 
 
 @router.delete('/me')
-def delete_account(body: DeleteAccount, request: Request, response: Response, user=Depends(require_user)):
+def delete_account(body: DeleteAccount, request: Request, response: Response, user: CurrentUser):
     if not password_hash.verify(body.password, user['password_hash']):
         raise HTTPException(400, 'Mật khẩu không đúng.')
     if user['role'] == 'admin':

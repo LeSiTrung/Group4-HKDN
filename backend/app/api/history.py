@@ -1,8 +1,10 @@
 import json
 from typing import Annotated
-from fastapi import APIRouter, Depends, HTTPException, Path, Request
+
+from fastapi import APIRouter, HTTPException, Path, Request
 from pydantic import BaseModel, Field
-from .auth import require_user, public_user, ensure_current_account
+
+from .auth import CurrentUser, ensure_current_account, public_user
 
 router = APIRouter(tags=['history'])
 
@@ -29,7 +31,7 @@ def conversation(db, user_id, row):
 
 
 @router.get('/conversations')
-def conversations(request: Request, user=Depends(require_user)):
+def conversations(request: Request, user: CurrentUser):
     with request.app.state.db() as db:
         db.execute('BEGIN')
         ensure_current_account(db, user)
@@ -43,7 +45,7 @@ def conversations(request: Request, user=Depends(require_user)):
 
 
 @router.get('/conversations/{conversation_id}')
-def get_conversation(conversation_id: Annotated[int, Path(gt=0, le=9223372036854775807)], request: Request, user=Depends(require_user)):
+def get_conversation(conversation_id: Annotated[int, Path(gt=0, le=9223372036854775807)], request: Request, user: CurrentUser):
     with request.app.state.db() as db:
         db.execute('BEGIN')
         ensure_current_account(db, user)
@@ -54,7 +56,7 @@ def get_conversation(conversation_id: Annotated[int, Path(gt=0, le=9223372036854
 
 
 @router.delete('/conversations/{conversation_id}')
-def remove_conversation(conversation_id: Annotated[int, Path(gt=0, le=9223372036854775807)], request: Request, user=Depends(require_user)):
+def remove_conversation(conversation_id: Annotated[int, Path(gt=0, le=9223372036854775807)], request: Request, user: CurrentUser):
     with request.app.state.db() as db:
         ensure_current_account(db, user)
         count = db.execute('DELETE FROM conversations WHERE id=? AND user_id=?', (conversation_id, user['id'])).rowcount
@@ -64,7 +66,7 @@ def remove_conversation(conversation_id: Annotated[int, Path(gt=0, le=9223372036
 
 
 @router.get('/export')
-def export(request: Request, user=Depends(require_user)):
+def export(request: Request, user: CurrentUser):
     with request.app.state.db() as db:
         db.execute('BEGIN')
         ensure_current_account(db, user)
@@ -91,13 +93,13 @@ def export(request: Request, user=Depends(require_user)):
 
 
 class Feedback(BaseModel):
-    message_id: int = Field(gt=0, le=9223372036854775807)
-    rating: int
+    message_id: Annotated[int, Field(strict=True, gt=0, le=9223372036854775807)]
+    rating: Annotated[int, Field(strict=True)]
     comment: str = Field(default='', max_length=1000)
 
 
 @router.post('/feedback')
-def feedback(body: Feedback, request: Request, user=Depends(require_user)):
+def feedback(body: Feedback, request: Request, user: CurrentUser):
     if body.rating not in (-1, 1):
         raise HTTPException(422, 'Đánh giá phải là -1 hoặc 1.')
     with request.app.state.db() as db:
