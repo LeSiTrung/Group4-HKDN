@@ -35,7 +35,7 @@ _ANSWER_CACHE: OrderedDict[str, tuple[float, weakref.ReferenceType, dict]] = Ord
 _CACHE_MAXSIZE = 128
 
 _UNREACHABLE_LOCK = Lock()
-_UNREACHABLE_UNTIL: dict[tuple[str, str], float] = {}
+_UNREACHABLE_UNTIL: dict[tuple[str, str, str], tuple[float, str]] = {}
 _UNREACHABLE_COOLDOWN_SECONDS = 15.0
 
 _RUNTIME_OPTIONS: ContextVar[dict | None] = ContextVar('_llm_runtime_options', default=None)
@@ -105,27 +105,50 @@ def clear_cache():
         _UNREACHABLE_UNTIL.clear()
 
 
-def _is_unreachable_cooldown(provider: str, endpoint: str) -> bool:
+def _cooldown_reason(provider: str, endpoint: str, model: str = '') -> str | None:
     if client is not _default_client:
-        return False
+        return None
+    key = (provider, endpoint, model)
     with _UNREACHABLE_LOCK:
-        until = _UNREACHABLE_UNTIL.get((provider, endpoint), 0.0)
+        entry = _UNREACHABLE_UNTIL.get(key)
+        if entry is None:
+            return None
+        until, reason = entry
         if until <= monotonic():
-            _UNREACHABLE_UNTIL.pop((provider, endpoint), None)
-            return False
-        return True
+            _UNREACHABLE_UNTIL.pop(key, None)
+            return None
+        return reason
 
 
-def _mark_unreachable(provider: str, endpoint: str) -> None:
+def _is_unreachable_cooldown(provider: str, endpoint: str, model: str = '') -> bool:
+    return _cooldown_reason(provider, endpoint, model) is not None
+
+
+def _mark_unreachable(provider: str, endpoint: str, model: str = '', reason: str = 'model_unreachable') -> None:
     if client is not _default_client:
         return
     with _UNREACHABLE_LOCK:
-        _UNREACHABLE_UNTIL[(provider, endpoint)] = monotonic() + _UNREACHABLE_COOLDOWN_SECONDS
+        _UNREACHABLE_UNTIL[(provider, endpoint, model)] = (monotonic() + _UNREACHABLE_COOLDOWN_SECONDS, reason)
 
 
-def _clear_unreachable(provider: str, endpoint: str) -> None:
+def _clear_unreachable(provider: str, endpoint: str, model: str = '') -> None:
     with _UNREACHABLE_LOCK:
-        _UNREACHABLE_UNTIL.pop((provider, endpoint), None)
+        _UNREACHABLE_UNTIL.pop((provider, endpoint, model), None)
+
+
+def circuit_state() -> dict:
+    """Return read-only degraded circuit status for the currently configured provider without network I/O."""
+    provider = provider_name()
+    if provider == 'ollama':
+        endpoint = os.getenv('OLLAMA_URL', 'http://127.0.0.1:11434').rstrip('/')
+        model = os.getenv('LLM_MODEL', 'qwen3:1.7b')
+    elif provider == 'openai':
+        endpoint = os.getenv('LLM_BASE_URL', '').rstrip('/')
+        model = os.getenv('LLM_MODEL', '')
+    else:
+        return {'degraded': False, 'reason': None}
+    reason = _cooldown_reason(provider, endpoint, model)
+    return {'degraded': reason is not None, 'reason': reason}
 
 
 @contextmanager
@@ -202,14 +225,17 @@ def check_model():
             response.raise_for_status()
             models = response.json()['models']
             status['reachable'] = True
-            _clear_unreachable(provider, endpoint)
             status['model_available'] = any(m.get('name', m.get('model')) in (model, model + ':latest') for m in models)
             status['ready'] = status['model_available']
             status['error'] = None if status['ready'] else 'model_missing'
+            if status['ready']:
+                _clear_unreachable(provider, endpoint, model)
+            else:
+                _mark_unreachable(provider, endpoint, model, reason='model_missing')
     except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
         logger.warning('Ollama model catalog check failed: %s', type(exc).__name__, extra={'error_type': type(exc).__name__})
         if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)):
-            _mark_unreachable(provider, endpoint)
+            _mark_unreachable(provider, endpoint, model, reason='model_unreachable')
         status['error'] = 'model_unreachable'
     return status
 
@@ -346,8 +372,9 @@ def _default_generate(messages, schema):
         if cached is not None:
             return cached
 
-    if _is_unreachable_cooldown(provider, endpoint):
-        logger.info('Skipping LLM generation (%s) during unreachable cooldown; using FAQ fallback', provider, extra={'error_type': 'ConnectError'})
+    cooldown_reason = _cooldown_reason(provider, endpoint, model or '')
+    if cooldown_reason is not None:
+        logger.info('Skipping LLM generation (%s) during %s cooldown; using FAQ fallback', provider, cooldown_reason, extra={'error_type': cooldown_reason})
         return None
 
     if opts.get('queue_timeout') is not None:
@@ -409,14 +436,16 @@ def _default_generate(messages, schema):
             logger.warning('LLM output rejected by transaction-claim guard')
             return None
         result['answer'] = answer.strip()
-        _clear_unreachable(provider, endpoint)
+        _clear_unreachable(provider, endpoint, model or '')
         if cache_key is not None:
             _cache_put(cache_key, result, cache_ttl)
         return result
     except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError, RecursionError) as exc:
         logger.warning('LLM generation failed (%s): %s', provider, type(exc).__name__, extra={'error_type': type(exc).__name__})
         if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)):
-            _mark_unreachable(provider, endpoint)
+            _mark_unreachable(provider, endpoint, model or '', reason='model_unreachable')
+        elif provider == 'ollama' and isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 404:
+            _mark_unreachable(provider, endpoint, model or '', reason='model_missing')
         return None
     finally:
         _MODEL_CAPACITY.release()

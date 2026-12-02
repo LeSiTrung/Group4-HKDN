@@ -149,12 +149,90 @@ def test_knowledge_vector_cooldown_skips_repeated_failures_and_clears_on_invalid
 def test_llm_unreachable_cooldown_skips_repeat_connect_attempts_and_clears_on_clear_cache(monkeypatch):
     llm_service.clear_cache()
     monkeypatch.setenv('LLM_PROVIDER', 'ollama')
+    monkeypatch.setenv('LLM_MODEL', 'qwen3:1.7b')
     monkeypatch.setenv('OLLAMA_URL', 'http://127.0.0.1:19999')
-    assert llm_service._is_unreachable_cooldown('ollama', 'http://127.0.0.1:19999') is False
-    llm_service._mark_unreachable('ollama', 'http://127.0.0.1:19999')
-    assert llm_service._is_unreachable_cooldown('ollama', 'http://127.0.0.1:19999') is True
+    assert llm_service.circuit_state() == {'degraded': False, 'reason': None}
+    llm_service._mark_unreachable('ollama', 'http://127.0.0.1:19999', 'qwen3:1.7b', reason='model_unreachable')
+    assert llm_service.circuit_state() == {'degraded': True, 'reason': 'model_unreachable'}
     # During cooldown, generate_answer returns None immediately with outcome='unavailable'.
     out = llm_service.generate_answer_with_status('Cách tra cứu OPAC?', [{'id': 1, 'answer': 'Mở OPAC để tra cứu.'}])
     assert out == {'outcome': 'unavailable', 'result': None}
     llm_service.clear_cache()
-    assert llm_service._is_unreachable_cooldown('ollama', 'http://127.0.0.1:19999') is False
+    assert llm_service.circuit_state() == {'degraded': False, 'reason': None}
+
+
+def test_llm_model_missing_circuit_breaker_avoids_404_spam_and_recovers(tmp_path, monkeypatch):
+    import http.server
+    import threading
+
+    hits = []
+    state = {'has_model': False}
+
+    class MockOllama(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append(('GET', self.path))
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            models = [{'name': 'qwen3:1.7b'}] if state['has_model'] else []
+            self.wfile.write(json.dumps({'models': models}).encode('utf-8'))
+
+        def do_POST(self):
+            hits.append(('POST', self.path))
+            self.rfile.read(int(self.headers.get('Content-Length', 0)))
+            if not state['has_model']:
+                self.send_response(404)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(b'{"error":"model not found"}')
+                return
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(json.dumps({'message': {'content': '{"answer":"1"}'}}).encode('utf-8'))
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(('127.0.0.1', 0), MockOllama)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        llm_service.clear_cache()
+        monkeypatch.setenv('LLM_PROVIDER', 'ollama')
+        monkeypatch.setenv('LLM_MODEL', 'qwen3:1.7b')
+        monkeypatch.setenv('OLLAMA_URL', f'http://127.0.0.1:{port}')
+        monkeypatch.setenv('ENABLE_VECTORS', 'false')
+
+        # 1. check_model detects missing model and opens the circuit for model_missing.
+        check = llm_service.check_model()
+        assert check['reachable'] is True and check['ready'] is False and check['error'] == 'model_missing'
+        assert llm_service.circuit_state() == {'degraded': True, 'reason': 'model_missing'}
+
+        # 2. Repeated chat fallback turns skip hitting /api/chat with 404 while circuit is open.
+        with TestClient(create_app(tmp_path, testing=False), headers=HEADERS) as client:
+            for _ in range(3):
+                res = client.post('/api/chat', json={'message': 'Phòng đọc sách và quy định sử dụng thư viện có những lưu ý gì?'})
+                assert res.status_code == 200 and res.json()['mode'] == 'fallback'
+            assert sum(1 for method, _ in hits if method == 'POST') == 0
+
+            # Admin status surfaces circuit degradation cleanly.
+            assert client.post('/api/auth/register', json={
+                'name': 'Admin', 'email': 'circuit@ut.edu.vn', 'password': 'admin-password-123',
+            }).status_code == 201
+            with client.app.state.db() as db:
+                db.execute("UPDATE users SET role='admin'")
+            admin_llm = client.get('/api/admin/status').json()['llm']
+            assert admin_llm['degraded'] is True and admin_llm['degraded_reason'] == 'model_missing'
+
+        # 3. Once the model is pulled, check_model closes the circuit immediately and generation succeeds.
+        state['has_model'] = True
+        assert llm_service.check_model()['ready'] is True
+        assert llm_service.circuit_state() == {'degraded': False, 'reason': None}
+        out = llm_service.generate_answer('Cách tra cứu OPAC?', [{'id': 1, 'answer': 'Mở OPAC để tra cứu.'}])
+        assert out == {'answer': 'Mở OPAC để tra cứu.', 'source_ids': [1]}
+    finally:
+        llm_service.clear_cache()
+        server.shutdown()
+        server.server_close()
