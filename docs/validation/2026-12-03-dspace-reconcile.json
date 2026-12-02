@@ -1,0 +1,191 @@
+{
+  "recorded_at": "2026-12-03T05:29:00+07:00",
+  "branch": "feat/dspace-reconcile",
+  "base_commit": "2efe960",
+  "overall": "Built and verified the missing DSpace incremental reconciliation step (scripts/reconcile_dspace.py, backend/app/services/dspace_catalog.py, additive book_dspace_sync table keeping SCHEMA_VERSION=4, collector process lock and <lastmod>-aware incremental refresh in scripts/collect_dspace.py) and validated a live refresh against thuvienso.ut.edu.vn on 03/12/2026 using strictly isolated scratch copies of SQLite, local Qdrant, and uth-dspace snapshots. Live collection also uncovered and fixed a latent regression in scripts/collect_dspace.py where integrations._client() (refactored earlier into a @contextmanager) raised AttributeError on event_hooks when unmocked. Incremental <lastmod> refresh cut upstream item HTTP traffic 23.4x (246 item requests instead of 5,765; 10/10 reused-item empirical SHA-256 verification), reconciling 5,764 inventory URLs with zero technical failures: 1 withdrawn to draft (missing_404, book ID 2465 preserved in SQLite), 28 changed (11 metadata-updated, 17 hash-only, 0 operator-edited), 187 new published, 5,539 unchanged, and 1 quarantined (missing_title). Repeat dry-run confirmed 0 remaining drift (idempotent). Re-indexing the books vector namespace completed incrementally in 65.3s (28,155 sources / 74,565 chunks), keyword and semantic search confirmed exclusion of the withdrawn book and #1 ranking for newly imported 03/12 DSpace titles, and an isolated compose.local.yaml Docker smoke test verified /api/catalog and grounded /api/chat end to end with zero production data mutated.",
+  "environment": {
+    "os": "Windows 11 (Python 3.11.17 virtualenv + Docker Desktop WSL2 Linux containers)",
+    "upstream_source": "https://thuvienso.ut.edu.vn (DSpace 7.6; public metadata only, no full-text download, no authentication)",
+    "embedding": {
+      "export": "training/runtime/uth-minilm-2026-11-26/onnx-int8-parity.json",
+      "quantization": "int8",
+      "compact_book_chunks": true,
+      "collection": "books_chunks_v2_161d77381b5e"
+    },
+    "isolation": "All live collection, reconciliation, vector indexing, and search probes ran on gitignored scratch copies under tmp/dspace-live-scratch/ (SQLite copied via sqlite3.backup from read-only URI; local Qdrant and uth-dspace copied into scratch; production backend/runtime/ never mutated). Docker smoke test used isolated project name (-p uth-dspace-smoke) and isolated volumes, torn down completely afterward."
+  },
+  "design_decisions": [
+    "Added additive book_dspace_sync table (keeping SCHEMA_VERSION=4 for backward compatibility) tracking snapshot_sha256, synced_fields_sha256, last_reconciled_at, and upstream_status per DSpace book.",
+    "Protected operator edits across repeated reconciliations via three layers: synced_fields_sha256 hash comparison (never overwritten when an operator edit is detected), audit log inspection (book.update / book.indexing.approve), optional --baseline-records for pre-sync databases, and an in-transaction re-check inside BEGIN IMMEDIATE.",
+    "Withdrawn sources (missing from fresh inventory, HTTP 401/404/410, or rejected during normalization such as withdrawn=true/missing_title) are marked published=0 (draft/withdrawn) and never deleted; history, demo_reservations, book_marc, and non-DSpace (OPAC/manual) books are untouched.",
+    "Dry-run is the default: SQLite is opened strictly read-only (?mode=ro, or treated as empty if absent) with zero database writes. Explicit --apply runs all withdrawals, updates, imports, sync upserts, and a single book.dspace_reconcile audit row atomically inside one BEGIN IMMEDIATE transaction.",
+    "Refused withdrawal classification and --apply whenever collection is incomplete (failed>0, stopped=true, complete=false, or partial --limit), and added an exclusive non-blocking collector.lock per output directory to prevent concurrent DSpace collectors.",
+    "Fixed latent regression in scripts/collect_dspace.py by adding _open_worker_client() so live runs allocate a dedicated per-worker httpx.Client (compatible with integrations._client() contextmanager) while keeping existing monkeypatched unit tests intact."
+  ],
+  "innovation_experiment": {
+    "idea": "Sitemap <lastmod>-aware incremental refresh (--refresh lastmod, default for reconcile) with a 24-hour safety margin (covering DSpace's observed +07:00-stamped-as-Z sitemap timestamp quirk) plus recorded sitemap_lastmod for idempotent resume, combined with targeted verification of catalog URLs absent from the fresh sitemap.",
+    "measured_result": {
+      "naive_full_refetch_requests": 5765,
+      "incremental_lastmod_requests": 246,
+      "http_request_reduction": "23.4x fewer item HTTP requests (236 fetched + 9 restricted_401 rechecked + 1 missing-from-sitemap 404 verified; 5,519 reused locally)",
+      "wall_time_seconds": 141.93,
+      "empirical_reused_sample": {
+        "sampled": 10,
+        "sha256_identical": 10,
+        "note": "10 spread reused items with sitemap <lastmod> older than 31/10 fetched live; 10/10 returned HTTP 200 with byte-identical canonical SHA-256."
+      },
+      "kept": true
+    }
+  },
+  "live_reconcile_run": {
+    "baseline_date": "2026-10-31",
+    "refresh_date": "2026-12-03",
+    "collection": {
+      "refresh_mode": "lastmod",
+      "max_workers": 2,
+      "minimum_request_gap_seconds": 0.25,
+      "inventory_total_before": 5578,
+      "inventory_total_after": 5764,
+      "processed": 5764,
+      "collected": 5755,
+      "fetched": 236,
+      "reused": 5519,
+      "restricted_401": 9,
+      "missing_verified": {
+        "7018fd52-70f4-46b1-979e-26d320495274": "missing_404"
+      },
+      "failed": 0,
+      "remaining": 0,
+      "complete": true,
+      "stopped": false,
+      "dry_run_total_seconds": 141.93
+    },
+    "reconciliation_counts": {
+      "catalog_dspace_before": {"total": 5568, "published": 5568, "draft": 0},
+      "catalog_dspace_after": {"total": 5755, "published": 5754, "draft": 1},
+      "staged_discovered": 5755,
+      "staged_accepted": 5754,
+      "staged_rejected": 1,
+      "quarantined": [{"file": "d003e496-ceeb-4b5d-9b25-e19091bb3405.json", "reason": "missing_title", "in_catalog": false}],
+      "withdrawn": 1,
+      "withdrawn_details": [
+        {
+          "book_id": 2465,
+          "source_url": "https://thuvienso.ut.edu.vn/items/7018fd52-70f4-46b1-979e-26d320495274",
+          "reason": "missing_404",
+          "decision": "withdrawn_to_draft"
+        }
+      ],
+      "changed": 28,
+      "changed_metadata": 11,
+      "changed_hash_only": 17,
+      "changed_operator_edited": 0,
+      "new": 187,
+      "unchanged": 5539,
+      "apply_seconds": 25.02,
+      "applied": {
+        "withdrawn": 1,
+        "updated": 11,
+        "sync_hash_only": 17,
+        "preserved_operator_edits": 0,
+        "imported_published": 187,
+        "sync_backfilled": 5539
+      },
+      "repeat_dry_run_idempotency": {
+        "withdrawn": 0,
+        "already_draft_unavailable": 1,
+        "changed": 0,
+        "new": 0,
+        "unchanged": 5754
+      }
+    },
+    "catalog_and_vector_counts": {
+      "before": {
+        "total_books": 27969,
+        "published_books": 27969,
+        "draft_books": 0,
+        "dspace_total": 5568,
+        "dspace_published": 5568,
+        "dspace_draft": 0,
+        "book_dspace_sync_rows": 0,
+        "vector_books_sources": 27969,
+        "vector_books_chunks": 74378,
+        "catalog_revision": 11761
+      },
+      "after": {
+        "total_books": 28156,
+        "published_books": 28155,
+        "draft_books": 1,
+        "dspace_total": 5755,
+        "dspace_published": 5754,
+        "dspace_draft": 1,
+        "book_dspace_sync_rows": 5755,
+        "vector_books_sources": 28155,
+        "vector_books_chunks": 74565,
+        "catalog_revision": 11977,
+        "books_reindex_seconds": 65.3
+      }
+    },
+    "lookup_latency_spot_checks": {
+      "before": [
+        {"probe": "keyword_known_title", "mode": "keyword", "hits": 1, "elapsed_ms": 184.0},
+        {"probe": "keyword_known_author", "mode": "keyword", "hits": 3, "elapsed_ms": 74.16, "top_source_url": "https://thuvienso.ut.edu.vn/items/7018fd52-70f4-46b1-979e-26d320495274"},
+        {"probe": "keyword_removed_hanshin", "mode": "keyword", "hits": 3, "elapsed_ms": 886.69, "top_source_url": "https://thuvienso.ut.edu.vn/items/7018fd52-70f4-46b1-979e-26d320495274"},
+        {"probe": "keyword_kim_sun", "mode": "keyword", "hits": 1, "elapsed_ms": 1121.62, "top_source_url": "https://thuvienso.ut.edu.vn/items/03ab69a7-4c55-4166-a08f-54b40b6127f8"},
+        {"probe": "semantic_maritime_diesel", "mode": "hybrid_semantic", "hits": 4, "elapsed_ms": 78.69, "top_source_url": "https://thuvienso.ut.edu.vn/items/7018fd52-70f4-46b1-979e-26d320495274"},
+        {"probe": "semantic_logistics_import", "mode": "hybrid_semantic", "hits": 1, "elapsed_ms": 183.33, "top_source_url": "https://thuvienso.ut.edu.vn/items/03ab69a7-4c55-4166-a08f-54b40b6127f8"}
+      ],
+      "after": [
+        {"probe": "keyword_known_title", "mode": "keyword", "hits": 1, "contains_withdrawn": false, "elapsed_ms": 33.99},
+        {"probe": "keyword_known_author", "mode": "keyword", "hits": 2, "contains_withdrawn": false, "elapsed_ms": 21.45, "top_source_url": "https://thuvienso.ut.edu.vn/items/ea9ba8bf-2322-49e2-bb85-e491eab3d012"},
+        {"probe": "keyword_removed_hanshin", "mode": "keyword", "hits": 2, "contains_withdrawn": false, "elapsed_ms": 280.96, "top_source_url": "https://thuvienso.ut.edu.vn/items/ea9ba8bf-2322-49e2-bb85-e491eab3d012"},
+        {"probe": "keyword_kim_sun", "mode": "keyword", "hits": 1, "contains_withdrawn": false, "elapsed_ms": 542.21, "top_source_url": "https://thuvienso.ut.edu.vn/items/03ab69a7-4c55-4166-a08f-54b40b6127f8"},
+        {"probe": "semantic_maritime_diesel", "mode": "hybrid_semantic", "hits": 3, "contains_withdrawn": false, "elapsed_ms": 60.17, "top_source_url": "https://thuvienso.ut.edu.vn/items/ea9ba8bf-2322-49e2-bb85-e491eab3d012"},
+        {"probe": "semantic_logistics_import", "mode": "hybrid_semantic", "hits": 1, "contains_withdrawn": false, "elapsed_ms": 59.13, "top_source_url": "https://thuvienso.ut.edu.vn/items/03ab69a7-4c55-4166-a08f-54b40b6127f8"},
+        {"probe": "keyword_new_fpt_stock", "mode": "keyword", "hits": 2, "contains_withdrawn": false, "elapsed_ms": 21.4},
+        {"probe": "keyword_new_author_truong_khanh_duy", "mode": "keyword", "hits": 2, "contains_withdrawn": false, "elapsed_ms": 20.84},
+        {"probe": "semantic_new_ship_labor_safety", "mode": "hybrid_semantic", "hits": 2, "contains_withdrawn": false, "elapsed_ms": 19.67},
+        {"probe": "semantic_new_container_export", "mode": "hybrid_semantic", "hits": 2, "contains_withdrawn": false, "elapsed_ms": 21.58, "top_source_url": "https://thuvienso.ut.edu.vn/items/01ee0bfe-8aeb-4475-a347-4fbba26a6b50"}
+      ]
+    },
+    "docker_compose_local_smoke": {
+      "project": "uth-dspace-smoke",
+      "compose_files": ["compose.yaml", "compose.local.yaml"],
+      "compose_up_sec": 33.02,
+      "ready_status": 200,
+      "health_warmup": {"enabled": true, "status": "warmed", "model": "qwen3:1.7b", "elapsed_ms": 31714.41, "error": null},
+      "catalog_new_query": {"endpoint": "/api/catalog?q=VINAFREIGHT&kind=digital&source=local", "status": 200, "total": 6, "found_new_url": true},
+      "catalog_withdrawn_query": {"endpoint": "/api/catalog?q=HANSHIN+6LU46A&source=local", "status": 200, "total": 2, "excludes_withdrawn_url": true},
+      "chat_refreshed_catalog": {"status_code": 200, "elapsed_ms": 74.83, "mode": "catalog", "status": "answered", "books_count": 2, "cited_new_dspace_book": true},
+      "chat_grounded_faq": {"status_code": 200, "elapsed_ms": 40.63, "mode": "faq", "status": "answered", "sources_count": 1},
+      "teardown_clean": true
+    }
+  },
+  "before_vs_after_quality_gate": {
+    "backend_ruff": {
+      "before": {"core_errors": 0, "full_errors": 0},
+      "after": {"core_errors": 0, "full_errors": 0}
+    },
+    "backend_pytest": {
+      "before": {"passed": 1601, "failed": 0, "warnings": 1, "duration_seconds": 712.0},
+      "after": {"passed": 1613, "failed": 0, "warnings": 1, "duration_seconds": 289.04, "delta": "+12 new tests in tests/test_dspace_reconcile.py"}
+    },
+    "restore_self_test": {"before": "passed", "after": "passed"},
+    "offline_evaluation_49": {
+      "before": {"passed": 49, "total": 49},
+      "after": {"passed": 49, "total": 49}
+    },
+    "docker_compose_config": {
+      "before": {"compose_yaml": "passed", "qdrant_profile": "passed", "gpu_overlay": "passed", "local_overlay": "passed"},
+      "after": {"compose_yaml": "passed", "qdrant_profile": "passed", "gpu_overlay": "passed", "local_overlay": "passed"}
+    },
+    "frontend_vitest": {
+      "before": {"files_passed": 17, "tests_passed": 219, "failed": 0, "duration_seconds": 55.08},
+      "after": {"files_passed": 17, "tests_passed": 219, "failed": 0, "duration_seconds": 15.30}
+    },
+    "frontend_build": {
+      "before": {"vite": "8.4.1", "build_seconds": 1.49, "warnings": 0},
+      "after": {"vite": "8.4.1", "build_seconds": 0.426, "warnings": 0}
+    }
+  }
+}
