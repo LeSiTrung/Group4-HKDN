@@ -5,13 +5,21 @@ import re
 import sqlite3
 from datetime import date
 from typing import Annotated, Literal
+
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Request
 from pydantic import BaseModel, Field, field_validator, model_validator
-from .auth import admin_database, require_admin
-from ..services.knowledge import KnowledgeInput, decode_row, insert_knowledge, published_rows, today
-from ..services.integrations import crawl_pages, IntegrationError
-from ..services.llm_service import provider_name
+
 from ..services import llm_service, retrieval
+from ..services.integrations import IntegrationError, crawl_pages, validate_crawl_url
+from ..services.knowledge import (
+    KnowledgeInput,
+    decode_row,
+    insert_knowledge,
+    published_rows,
+    today,
+)
+from ..services.llm_service import provider_name
+from .auth import AdminUser, admin_database, require_admin
 
 router = APIRouter(prefix='/admin', tags=['administration'], dependencies=[Depends(require_admin)])
 logger = logging.getLogger('app.api.admin')
@@ -22,13 +30,13 @@ def audit(db, actor, action, target):
 
 
 @router.get('/knowledge')
-def list_knowledge(request: Request, user=Depends(require_admin)):
+def list_knowledge(request: Request, user: AdminUser):
     with admin_database(request, user) as db:
         return [decode_row(x) for x in db.execute('SELECT * FROM knowledge ORDER BY id DESC')]
 
 
 @router.post('/knowledge', status_code=201)
-def add_knowledge(body: KnowledgeInput, request: Request, user=Depends(require_admin)):
+def add_knowledge(body: KnowledgeInput, request: Request, user: AdminUser):
     with admin_database(request, user, write=True) as db:
         row = insert_knowledge(db, body)
         audit(db, user['id'], 'knowledge.create', row['id'])
@@ -37,7 +45,7 @@ def add_knowledge(body: KnowledgeInput, request: Request, user=Depends(require_a
 
 
 @router.put('/knowledge/{row_id}')
-def update_knowledge(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)], body: KnowledgeInput, request: Request, user=Depends(require_admin)):
+def update_knowledge(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)], body: KnowledgeInput, request: Request, user: AdminUser):
     with admin_database(request, user, write=True) as db:
         if not db.execute('SELECT id FROM knowledge WHERE id=?', (row_id,)).fetchone():
             raise HTTPException(404, 'Không tìm thấy nội dung.')
@@ -48,7 +56,7 @@ def update_knowledge(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)],
 
 
 @router.delete('/knowledge/{row_id}')
-def remove_knowledge(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)], request: Request, user=Depends(require_admin)):
+def remove_knowledge(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)], request: Request, user: AdminUser):
     with admin_database(request, user, write=True) as db:
         if not db.execute('DELETE FROM knowledge WHERE id=?', (row_id,)).rowcount:
             raise HTTPException(404, 'Không tìm thấy nội dung.')
@@ -58,19 +66,19 @@ def remove_knowledge(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)],
 
 
 @router.post('/reindex')
-def reindex(request: Request, user=Depends(require_admin)):
+def reindex(request: Request, user: AdminUser):
     with admin_database(request, user):
         pass
     try:
         count = request.app.state.vectors.rebuild(published_rows(request.app.state.db))
         return {'status': 'ready', 'count': count, **request.app.state.vectors.status()}
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.warning('admin_reindex_failed', extra={'error_type': type(exc).__name__})
         raise HTTPException(503, 'Chưa xây được chỉ mục embedding. Xem trạng thái quản trị và kiểm tra mô hình/kết nối.')
 
 
 @router.post('/ai/check')
-def check_ai(request: Request, user=Depends(require_admin)):
+def check_ai(request: Request, user: AdminUser):
     with admin_database(request, user):
         pass
     return llm_service.check_model()
@@ -88,7 +96,7 @@ class RetrievalInput(BaseModel):
 
 
 @router.post('/retrieval')
-def preview_retrieval(body: RetrievalInput, request: Request, user=Depends(require_admin)):
+def preview_retrieval(body: RetrievalInput, request: Request, user: AdminUser):
     with admin_database(request, user):
         pass
     index_rows = published_rows(request.app.state.db)
@@ -124,6 +132,7 @@ def crawl_job(state, job_id, url, max_pages):
         pages = crawl_pages(url, max_pages)
         imported = 0
         with state.db() as db:
+            db.execute('BEGIN IMMEDIATE')
             for page in pages:
                 if db.execute('SELECT id FROM knowledge WHERE source_url=?', (page['url'],)).fetchone():
                     continue
@@ -141,7 +150,7 @@ def crawl_job(state, job_id, url, max_pages):
                 insert_knowledge(db, body)
                 imported += 1
             db.execute("UPDATE jobs SET status='done',imported=? WHERE id=?", (imported, job_id))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.warning('crawl_job_failed', extra={'error_type': type(exc).__name__})
         error = str(exc.detail) if isinstance(exc, IntegrationError) else 'Không nhập được dữ liệu nguồn. Kiểm tra quyền truy cập, cấu trúc trang và dữ liệu.'
         with state.db() as db:
@@ -150,32 +159,31 @@ def crawl_job(state, job_id, url, max_pages):
 
 class CrawlInput(BaseModel):
     url: str = Field(min_length=10, max_length=1000)
-    max_pages: int = Field(default=3, ge=1, le=10)
+    max_pages: Annotated[int, Field(strict=True, ge=1, le=10)] = 3
 
 
 @router.post('/crawl', status_code=202)
-def start_crawl(body: CrawlInput, request: Request, tasks: BackgroundTasks, user=Depends(require_admin)):
+def start_crawl(body: CrawlInput, request: Request, tasks: BackgroundTasks, user: AdminUser):
+    validated_url = validate_crawl_url(body.url)
     with admin_database(request, user, write=True) as db:
         active = db.execute("SELECT count(*) FROM jobs WHERE status IN ('queued','running')").fetchone()[0]
         if active >= 2:
             raise HTTPException(409, 'Đang có tác vụ thu thập. Vui lòng đợi hoàn tất.')
-        job_id = db.execute('INSERT INTO jobs(url) VALUES (?)', (body.url,)).lastrowid
+        job_id = db.execute('INSERT INTO jobs(url) VALUES (?)', (validated_url,)).lastrowid
         audit(db, user['id'], 'crawl.start', job_id)
-    tasks.add_task(crawl_job, request.app.state, job_id, body.url, body.max_pages)
+    tasks.add_task(crawl_job, request.app.state, job_id, validated_url, body.max_pages)
     return {'job_id': job_id}
 
 
 @router.get('/jobs')
-def jobs(request: Request, user=Depends(require_admin)):
+def jobs(request: Request, user: AdminUser):
     with admin_database(request, user) as db:
         return [dict(x) for x in db.execute('SELECT * FROM jobs ORDER BY id DESC LIMIT 100')]
 
 
 @router.get('/status')
-def status(request: Request, user=Depends(require_admin)):
+def status(request: Request, user: AdminUser):
     with admin_database(request, user) as db:
-        counts = {name: db.execute(f'SELECT count(*) FROM {name}').fetchone()[0] for name in ('users', 'conversations', 'messages', 'knowledge', 'feedback', 'books')}
-        pending = db.execute("SELECT count(*) FROM knowledge WHERE published=0").fetchone()[0]
         audit_rows = [dict(x) for x in db.execute('SELECT * FROM audit ORDER BY id DESC LIMIT 30')]
         fts5_available = any('FTS5' in row[0].upper() for row in db.execute('PRAGMA compile_options'))
         books_fts_rows = 0
@@ -189,6 +197,90 @@ def status(request: Request, user=Depends(require_admin)):
             schema_version = int(db.execute('PRAGMA user_version').fetchone()[0])
         except (sqlite3.Error, TypeError, ValueError):
             schema_version = 0
+
+        # Project monitoring aggregates (counts only; no reader PII or private chat content)
+        book_stats = db.execute(
+            "SELECT count(*), coalesce(sum(published=1),0), coalesce(sum(kind='books'),0), "
+            "coalesce(sum(kind='digital'),0), max(CASE WHEN published=1 THEN checked_at END) FROM books"
+        ).fetchone()
+        books_total, books_published, books_print, books_digital, books_latest_checked = (
+            int(book_stats[0]), int(book_stats[1]), int(book_stats[2]), int(book_stats[3]), book_stats[4],
+        )
+        books_marc = int(db.execute(
+            'SELECT count(*) FROM book_marc m JOIN books b ON m.book_id=b.id AND m.source_url=b.source_url'
+        ).fetchone()[0])
+
+        knowledge_stats = db.execute(
+            'SELECT count(*), coalesce(sum(published=1),0), coalesce(sum(published=0),0) FROM knowledge'
+        ).fetchone()
+        knowledge_total, knowledge_published, pending = (
+            int(knowledge_stats[0]), int(knowledge_stats[1]), int(knowledge_stats[2]),
+        )
+        knowledge_statuses = {
+            row[0]: int(row[1])
+            for row in db.execute(
+                "SELECT coalesce(nullif(status,''),'unknown') AS status_key, count(*) FROM knowledge GROUP BY status_key"
+            )
+        }
+
+        conversations_total = int(db.execute('SELECT count(*) FROM conversations').fetchone()[0])
+        msg_stats = db.execute(
+            "SELECT count(*), coalesce(sum(role='assistant'),0), "
+            "coalesce(sum(role='assistant' AND created_at >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 day')),0), "
+            "coalesce(sum(role='assistant' AND created_at >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-7 days')),0) "
+            'FROM messages'
+        ).fetchone()
+        messages_total, assistant_messages, messages_24h, messages_7d = (
+            int(msg_stats[0]), int(msg_stats[1]), int(msg_stats[2]), int(msg_stats[3]),
+        )
+        by_mode = {
+            row[0]: int(row[1])
+            for row in db.execute(
+                "SELECT coalesce(nullif(mode,''),'faq') AS mode_key, count(*) "
+                "FROM messages WHERE role='assistant' GROUP BY mode_key ORDER BY count(*) DESC"
+            )
+        }
+        by_status = {
+            row[0]: int(row[1])
+            for row in db.execute(
+                "SELECT coalesce(nullif(status,''),'answered') AS status_key, count(*) "
+                "FROM messages WHERE role='assistant' GROUP BY status_key ORDER BY count(*) DESC"
+            )
+        }
+        fb_stats = db.execute(
+            'SELECT count(*), coalesce(sum(rating=1),0), coalesce(sum(rating=-1),0) FROM feedback'
+        ).fetchone()
+        feedback_total, feedback_positive, feedback_negative = (
+            int(fb_stats[0]), int(fb_stats[1]), int(fb_stats[2]),
+        )
+
+        user_stats = db.execute(
+            "SELECT count(*), coalesce(sum(active=1),0), coalesce(sum(role='admin'),0) FROM users"
+        ).fetchone()
+        users_total, users_active, admins_count = (
+            int(user_stats[0]), int(user_stats[1]), int(user_stats[2]),
+        )
+        active_sessions = int(db.execute(
+            "SELECT count(*) FROM sessions WHERE expires_at > CAST(strftime('%s','now') AS INTEGER)"
+        ).fetchone()[0])
+        job_stats = db.execute(
+            "SELECT count(*), coalesce(sum(status IN ('queued','running')),0), coalesce(sum(status='failed'),0) FROM jobs"
+        ).fetchone()
+        jobs_total, jobs_running, jobs_failed = int(job_stats[0]), int(job_stats[1]), int(job_stats[2])
+        schedules_count = int(db.execute('SELECT count(*) FROM schedules').fetchone()[0])
+        renewal_stats = db.execute(
+            "SELECT count(*), coalesce(sum(state IN ('pending','uncertain')),0) FROM renewals"
+        ).fetchone()
+        renewals_total, renewals_pending = int(renewal_stats[0]), int(renewal_stats[1])
+        counts = {
+            'users': users_total,
+            'conversations': conversations_total,
+            'messages': messages_total,
+            'knowledge': knowledge_total,
+            'feedback': feedback_total,
+            'books': books_total,
+        }
+
     metrics = getattr(request.app.state, 'metrics', None)
     runtime_stats = metrics.snapshot() if metrics is not None else {
         'uptime_seconds': 0.0,
@@ -210,11 +302,51 @@ def status(request: Request, user=Depends(require_admin)):
             'books_fts_rows': books_fts_rows,
             'schema_version': schema_version,
         },
+        'overview': {
+            'catalog': {
+                'total': counts['books'],
+                'published': books_published,
+                'drafts': max(0, counts['books'] - books_published),
+                'print_books': books_print,
+                'digital_books': books_digital,
+                'marc_enriched': books_marc,
+                'latest_checked_at': books_latest_checked,
+            },
+            'knowledge': {
+                'total': counts['knowledge'],
+                'published': knowledge_published,
+                'drafts': pending,
+                'verified': knowledge_statuses.get('verified', 0),
+                'reviewed_public': knowledge_statuses.get('reviewed_public', 0),
+                'needs_confirmation': knowledge_statuses.get('needs_confirmation', 0),
+            },
+            'chatbot': {
+                'assistant_messages': assistant_messages,
+                'messages_24h': messages_24h,
+                'messages_7d': messages_7d,
+                'by_mode': by_mode,
+                'by_status': by_status,
+                'feedback_positive': feedback_positive,
+                'feedback_negative': feedback_negative,
+            },
+            'operations': {
+                'users_total': counts['users'],
+                'users_active': users_active,
+                'admins_count': admins_count,
+                'active_sessions': active_sessions,
+                'jobs_total': jobs_total,
+                'jobs_running': jobs_running,
+                'jobs_failed': jobs_failed,
+                'schedules_count': schedules_count,
+                'renewals_total': renewals_total,
+                'renewals_pending': renewals_pending,
+            },
+        },
     }
 
 
 @router.get('/users')
-def users(request: Request, user=Depends(require_admin)):
+def users(request: Request, user: AdminUser):
     with admin_database(request, user) as db:
         return [dict(x) for x in db.execute('SELECT id,email,name,role,active,created_at FROM users ORDER BY id')]
 
@@ -224,7 +356,7 @@ class UserState(BaseModel):
 
 
 @router.patch('/users/{user_id}')
-def user_state(user_id: Annotated[int, Path(gt=0, le=9223372036854775807)], body: UserState, request: Request, user=Depends(require_admin)):
+def user_state(user_id: Annotated[int, Path(gt=0, le=9223372036854775807)], body: UserState, request: Request, user: AdminUser):
     if user_id == user['id']:
         raise HTTPException(409, 'Không thể tự khóa tài khoản quản trị.')
     with admin_database(request, user, write=True) as db:
@@ -238,7 +370,7 @@ def user_state(user_id: Annotated[int, Path(gt=0, le=9223372036854775807)], body
 
 class ScheduleInput(BaseModel):
     branch: str = Field(pattern='^[123]$')
-    weekday: int = Field(ge=0, le=6)
+    weekday: Annotated[int, Field(strict=True, ge=0, le=6)]
     opens: str = ''
     closes: str = ''
     valid_from: date
@@ -255,9 +387,8 @@ class ScheduleInput(BaseModel):
         KnowledgeInput.safe_url(self.source_url)
         if self.valid_from > self.valid_until or self.checked_at > today() or not self.verified_by.strip():
             raise ValueError('Khoảng ngày hoặc người xác nhận không hợp lệ.')
-        if not self.closed:
-            if not re_time(self.opens) or not re_time(self.closes) or self.opens >= self.closes:
-                raise ValueError('Giờ mở/đóng không hợp lệ. Chọn nghỉ phục vụ nếu đóng cả ngày.')
+        if not self.closed and (not re_time(self.opens) or not re_time(self.closes) or self.opens >= self.closes):
+            raise ValueError('Giờ mở/đóng không hợp lệ. Chọn nghỉ phục vụ nếu đóng cả ngày.')
         return self
 
 
@@ -266,13 +397,13 @@ def re_time(value):
 
 
 @router.get('/schedules')
-def schedules(request: Request, user=Depends(require_admin)):
+def schedules(request: Request, user: AdminUser):
     with admin_database(request, user) as db:
         return [dict(x) for x in db.execute('SELECT * FROM schedules ORDER BY branch,weekday,valid_from')]
 
 
 @router.post('/schedules', status_code=201)
-def add_schedule(body: ScheduleInput, request: Request, user=Depends(require_admin)):
+def add_schedule(body: ScheduleInput, request: Request, user: AdminUser):
     values = body.model_dump(mode='json')
     with admin_database(request, user, write=True) as db:
         row_id = db.execute(f"INSERT INTO schedules({','.join(values)}) VALUES ({','.join('?' for _ in values)})", tuple(values.values())).lastrowid
@@ -281,7 +412,7 @@ def add_schedule(body: ScheduleInput, request: Request, user=Depends(require_adm
 
 
 @router.delete('/schedules/{row_id}')
-def delete_schedule(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)], request: Request, user=Depends(require_admin)):
+def delete_schedule(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)], request: Request, user: AdminUser):
     with admin_database(request, user, write=True) as db:
         if not db.execute('DELETE FROM schedules WHERE id=?', (row_id,)).rowcount:
             raise HTTPException(404, 'Không tìm thấy lịch.')
@@ -290,7 +421,7 @@ def delete_schedule(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)], 
 
 
 @router.get('/renewals')
-def renewal_states(request: Request, user=Depends(require_admin)):
+def renewal_states(request: Request, user: AdminUser):
     with admin_database(request, user) as db:
         rows = [dict(r) for r in db.execute('SELECT * FROM renewals ORDER BY rowid DESC LIMIT 100')]
     for row in rows:
@@ -316,7 +447,7 @@ def reconcile_renewal(
     key: Annotated[str, Path(min_length=1, max_length=128, pattern=r'^[A-Za-z0-9_.:-]+$')],
     body: Reconciliation,
     request: Request,
-    user=Depends(require_admin),
+    user: AdminUser,
 ):
     with admin_database(request, user, write=True) as db:
         row = db.execute('SELECT * FROM renewals WHERE idempotency_key=?', (key,)).fetchone()
