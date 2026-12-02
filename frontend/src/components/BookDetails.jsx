@@ -1,41 +1,92 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
 import { displayDate, ErrorNotice, ExternalLink, Icon, Modal, Notice } from './UI.jsx'
 import { CITATION_STYLES, formatCitation } from '../utils/citations.js'
-import { BOOKMARKS_EVENT, isBookmarked, toggleBookmark } from '../utils/bookmarks.js'
+import { BOOKMARKS_EVENT, BOOKMARKS_STORAGE_KEY, isBookmarked, toggleBookmark } from '../utils/bookmarks.js'
+import { copyText } from '../utils/clipboard.js'
 
 export default function BookDetails({ id, onClose, onSelectBook, onAskAssistant }) {
   const [book, setBook] = useState(null)
   const [error, setError] = useState('')
+  const [copyError, setCopyError] = useState('')
   const [citeStyle, setCiteStyle] = useState('apa')
   const [copiedCite, setCopiedCite] = useState(false)
   const [saved, setSaved] = useState(() => isBookmarked(id))
+  const copyTimer = useRef(null)
+  const tabRefs = useRef([])
+  const mounted = useRef(true)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      clearTimeout(copyTimer.current)
+    }
+  }, [])
 
   useEffect(() => {
     let ignore = false
-    setBook(null); setError(''); setCopiedCite(false); setSaved(isBookmarked(id))
-    api(`/catalog/${id}`)
+    const controller = new AbortController()
+    clearTimeout(copyTimer.current)
+    setBook(null); setError(''); setCopyError(''); setCopiedCite(false); setSaved(isBookmarked(id))
+    api(`/catalog/${id}`, { signal: controller.signal })
       .then(data => { if (!ignore) setBook(data) })
-      .catch(err => { if (!ignore) setError(err.message) })
-    return () => { ignore = true }
+      .catch(err => { if (!ignore && !err.aborted) setError(err.message) })
+    return () => { ignore = true; controller.abort() }
   }, [id])
 
   useEffect(() => {
     const sync = () => setSaved(isBookmarked(id))
+    const onStorage = event => {
+      if (event.key === BOOKMARKS_STORAGE_KEY || event.key === null) sync()
+    }
     window.addEventListener(BOOKMARKS_EVENT, sync)
-    return () => window.removeEventListener(BOOKMARKS_EVENT, sync)
+    window.addEventListener('storage', onStorage)
+    return () => {
+      window.removeEventListener(BOOKMARKS_EVENT, sync)
+      window.removeEventListener('storage', onStorage)
+    }
   }, [id])
 
   const citation = book ? formatCitation(book, citeStyle) : null
 
+  function switchCitationStyle(nextStyle) {
+    clearTimeout(copyTimer.current)
+    setCiteStyle(nextStyle)
+    setCopiedCite(false)
+    setCopyError('')
+  }
+
+  function handleCitationTabKeyDown(event) {
+    const index = CITATION_STYLES.findIndex(item => item.id === citeStyle)
+    const next = event.key === 'ArrowRight'
+      ? (index + 1) % CITATION_STYLES.length
+      : event.key === 'ArrowLeft'
+        ? (index + CITATION_STYLES.length - 1) % CITATION_STYLES.length
+        : event.key === 'Home'
+          ? 0
+          : event.key === 'End'
+            ? CITATION_STYLES.length - 1
+            : null
+    if (next === null) return
+    event.preventDefault()
+    switchCitationStyle(CITATION_STYLES[next].id)
+    tabRefs.current[next]?.focus()
+  }
+
   async function copyCitation() {
     if (!citation) return
+    setCopyError('')
     try {
-      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(citation.text)
+      await copyText(citation.text)
+      if (!mounted.current) return
       setCopiedCite(true)
-      setTimeout(() => setCopiedCite(false), 2000)
+      clearTimeout(copyTimer.current)
+      copyTimer.current = setTimeout(() => {
+        if (mounted.current) setCopiedCite(false)
+      }, 2000)
     } catch {
-      setError('Không sao chép được trích dẫn. Bạn có thể bôi đen và sao chép thủ công.')
+      if (mounted.current) setCopyError('Không sao chép được trích dẫn. Bạn có thể bôi đen và sao chép thủ công.')
     }
   }
 
@@ -86,22 +137,27 @@ export default function BookDetails({ id, onClose, onSelectBook, onAskAssistant 
           <section className="citation-box" aria-label="Trích dẫn học thuật">
             <div className="citation-head">
               <h3><Icon name="quote" size={16} /> Trích dẫn tài liệu</h3>
-              <div className="citation-tabs" role="tablist" aria-label="Định dạng trích dẫn">
-                {CITATION_STYLES.map(item => (
+              <div className="citation-tabs" role="tablist" aria-label="Định dạng trích dẫn" onKeyDown={handleCitationTabKeyDown}>
+                {CITATION_STYLES.map((item, idx) => (
                   <button
                     key={item.id}
+                    id={`cite-tab-${item.id}`}
+                    ref={el => { tabRefs.current[idx] = el }}
                     type="button"
                     role="tab"
+                    tabIndex={citeStyle === item.id ? 0 : -1}
                     aria-selected={citeStyle === item.id}
+                    aria-controls="cite-panel"
                     className={`citation-tab ${citeStyle === item.id ? 'active' : ''}`}
-                    onClick={() => { setCiteStyle(item.id); setCopiedCite(false) }}
+                    onClick={() => switchCitationStyle(item.id)}
                   >
                     {item.label}
                   </button>
                 ))}
               </div>
             </div>
-            <pre className="citation-preview">{citation.text}</pre>
+            <pre id="cite-panel" role="tabpanel" aria-labelledby={`cite-tab-${citeStyle}`} className="citation-preview">{citation.text}</pre>
+            <ErrorNotice>{copyError}</ErrorNotice>
             <div className="citation-foot">
               {citation.missingFields.length > 0 && (
                 <small className="subtle">Nguồn chưa có {citation.missingFields.join(' và ')}; hãy bổ sung khi đưa vào bài viết.</small>

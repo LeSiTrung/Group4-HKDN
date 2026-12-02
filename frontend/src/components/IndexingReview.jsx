@@ -10,20 +10,27 @@ function existingFieldText(book, field) {
   return 'Chưa có dữ liệu.'
 }
 
-export default function IndexingReview({ book, busy, error, onMutate, onClose }) {
+export default function IndexingReview({ book, busy, error, onClearError, onMutate, onClose }) {
   const [preview, setPreview] = useState(null)
   const [loadError, setLoadError] = useState('')
   const [version, setVersion] = useState(0)
   const [fields, setFields] = useState([])
   const pending = useRef(false)
+  const mounted = useRef(true)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
 
   useEffect(() => {
     let ignore = false
+    const controller = new AbortController()
     setPreview(null); setLoadError(''); setFields([])
-    api(`/admin/books/${book.id}/indexing`)
+    api(`/admin/books/${book.id}/indexing`, { signal: controller.signal })
       .then(data => { if (!ignore) setPreview(data) })
-      .catch(err => { if (!ignore) setLoadError(err.message) })
-    return () => { ignore = true }
+      .catch(err => { if (!ignore && !err.aborted) setLoadError(err.message) })
+    return () => { ignore = true; controller.abort() }
   }, [book.id, version])
 
   async function approve(event) {
@@ -36,7 +43,7 @@ export default function IndexingReview({ book, busy, error, onMutate, onClose })
         message: 'Đã duyệt và ghép thông tin từ nguồn vào biểu ghi.',
         inModal: true,
       })
-      if (saved) onClose()
+      if (saved && mounted.current) onClose()
     } finally {
       pending.current = false
     }
@@ -94,7 +101,7 @@ export default function IndexingReview({ book, busy, error, onMutate, onClose })
         </form>
       )}
       <div className="form-actions">
-        <button className="secondary" disabled={busy || (!preview && !loadError)} onClick={() => setVersion(current => current + 1)}>Đọc lại nguồn</button>
+        <button className="secondary" disabled={busy || (!preview && !loadError)} onClick={() => { onClearError?.(); setVersion(current => current + 1) }}>Đọc lại nguồn</button>
         <button className="secondary" disabled={busy} onClick={onClose}>Đóng</button>
       </div>
     </Modal>

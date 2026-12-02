@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
 import { displayDate, Empty, ErrorNotice, ExternalLink, Field, Icon, Notice } from './UI.jsx'
 import BookDetails from './BookDetails.jsx'
-import { BOOKMARKS_EVENT, clearBookmarks, getBookmarks, removeBookmark, toggleBookmark } from '../utils/bookmarks.js'
+import { BOOKMARKS_EVENT, BOOKMARKS_STORAGE_KEY, clearBookmarks, getBookmarks, removeBookmark, toggleBookmark } from '../utils/bookmarks.js'
 import { formatCitation } from '../utils/citations.js'
+import { copyText } from '../utils/clipboard.js'
 
 const fieldLabels = { all: 'Tất cả nội dung', title: 'Tên tài liệu', author: 'Tác giả', smart: 'Câu hỏi tự nhiên' }
 const sortLabels = {
@@ -33,14 +34,15 @@ function parseCatalogHash() {
   const params = new URLSearchParams(hash.slice(queryIndex + 1))
   const q = (params.get('q') || '').trim()
   if (!q) return null
+  const cleanYear = value => (/^\d{4}$/.test(String(value || '').trim()) ? String(value).trim() : '')
   return {
     q,
     field: ['all', 'title', 'author', 'smart'].includes(params.get('field')) ? params.get('field') : 'all',
     kind: ['all', 'books', 'digital'].includes(params.get('kind')) ? params.get('kind') : 'all',
     source: ['auto', 'local', 'opac'].includes(params.get('source')) ? params.get('source') : 'auto',
     sort: ['relevance', 'year_desc', 'year_asc', 'title_asc'].includes(params.get('sort')) ? params.get('sort') : 'relevance',
-    year_from: params.get('year_from') || '',
-    year_to: params.get('year_to') || '',
+    year_from: cleanYear(params.get('year_from')),
+    year_to: cleanYear(params.get('year_to')),
     page: Math.max(1, Number(params.get('page')) || 1),
   }
 }
@@ -54,9 +56,11 @@ function buildSearchParams(params, page) {
     page,
     page_size: 20,
   }
-  if (params.sort && params.sort !== 'relevance') queryParams.sort = params.sort
-  if (params.year_from && /^\d{4}$/.test(String(params.year_from))) queryParams.year_from = String(params.year_from)
-  if (params.year_to && /^\d{4}$/.test(String(params.year_to))) queryParams.year_to = String(params.year_to)
+  if (params.source !== 'opac') {
+    if (params.sort && params.sort !== 'relevance') queryParams.sort = params.sort
+    if (params.year_from && /^\d{4}$/.test(String(params.year_from))) queryParams.year_from = String(params.year_from)
+    if (params.year_to && /^\d{4}$/.test(String(params.year_to))) queryParams.year_to = String(params.year_to)
+  }
   return new URLSearchParams(queryParams)
 }
 
@@ -81,16 +85,24 @@ export default function Catalog({ persistHash = false, onAskAssistant }) {
 
   const searching = useRef(false)
   const abortRef = useRef(null)
+  const copyTimer = useRef(null)
+  const lastHashRef = useRef(persistHash ? location.hash : '')
   const mounted = useRef(true)
 
   useEffect(() => {
     mounted.current = true
     const sync = () => setBookmarks(getBookmarks())
+    const onStorage = event => {
+      if (event.key === BOOKMARKS_STORAGE_KEY || event.key === null) sync()
+    }
     window.addEventListener(BOOKMARKS_EVENT, sync)
+    window.addEventListener('storage', onStorage)
     return () => {
       mounted.current = false
       abortRef.current?.abort()
+      clearTimeout(copyTimer.current)
       window.removeEventListener(BOOKMARKS_EVENT, sync)
+      window.removeEventListener('storage', onStorage)
     }
   }, [])
 
@@ -100,17 +112,44 @@ export default function Catalog({ persistHash = false, onAskAssistant }) {
     void search(rest, page, { keepResults: false })
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    if (!persistHash) return
+    const onHashChange = () => {
+      if (!location.hash.startsWith('#catalog')) return
+      if (location.hash === lastHashRef.current) return
+      lastHashRef.current = location.hash
+      const parsed = parseCatalogHash()
+      abortRef.current?.abort()
+      searching.current = false
+      if (!parsed) {
+        setBusy(false)
+        setQuery(''); setField('all'); setKind('all'); setSource('auto'); setSort('relevance'); setYearFrom(''); setYearTo('')
+        setSubmitted(null); setResult(null); setError(''); setFallbackUrl(null)
+        return
+      }
+      const { page: nextPage, ...rest } = parsed
+      setQuery(rest.q); setField(rest.field); setKind(rest.kind); setSource(rest.source)
+      setSort(rest.sort || 'relevance'); setYearFrom(rest.year_from || ''); setYearTo(rest.year_to || '')
+      void search(rest, nextPage, { keepResults: false })
+    }
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [persistHash]) // eslint-disable-line react-hooks/exhaustive-deps
+
   function writeHash(params, page) {
     if (!persistHash) return
     const qs = new URLSearchParams({ q: params.q })
     if (params.field && params.field !== 'all') qs.set('field', params.field)
     if (params.kind && params.kind !== 'all') qs.set('kind', params.kind)
     if (params.source && params.source !== 'auto') qs.set('source', params.source)
-    if (params.sort && params.sort !== 'relevance') qs.set('sort', params.sort)
-    if (params.year_from) qs.set('year_from', params.year_from)
-    if (params.year_to) qs.set('year_to', params.year_to)
+    if (params.source !== 'opac') {
+      if (params.sort && params.sort !== 'relevance') qs.set('sort', params.sort)
+      if (params.year_from && /^\d{4}$/.test(String(params.year_from))) qs.set('year_from', String(params.year_from))
+      if (params.year_to && /^\d{4}$/.test(String(params.year_to))) qs.set('year_to', String(params.year_to))
+    }
     if (page > 1) qs.set('page', String(page))
     const nextHash = `#catalog?${qs.toString()}`
+    lastHashRef.current = nextHash
     if (location.hash !== nextHash) {
       try { history.replaceState(null, '', nextHash) } catch { /* ignore */ }
     }
@@ -135,27 +174,40 @@ export default function Catalog({ persistHash = false, onAskAssistant }) {
         setFallbackUrl(err.search_url)
       }
     } finally {
-      if (abortRef.current === controller) abortRef.current = null
-      searching.current = false
-      if (mounted.current) setBusy(false)
+      if (abortRef.current === controller) {
+        abortRef.current = null
+        searching.current = false
+        if (mounted.current) setBusy(false)
+      }
     }
   }
 
   function currentParams(overrideQ) {
+    const localFilters = source !== 'opac'
+      ? {
+          ...(sort !== 'relevance' ? { sort } : {}),
+          ...(yearFrom.trim() ? { year_from: yearFrom.trim() } : {}),
+          ...(yearTo.trim() ? { year_to: yearTo.trim() } : {}),
+        }
+      : {}
     return {
       q: (overrideQ ?? query).trim(),
       kind,
       source,
       field,
-      ...(sort !== 'relevance' ? { sort } : {}),
-      ...(yearFrom.trim() ? { year_from: yearFrom.trim() } : {}),
-      ...(yearTo.trim() ? { year_to: yearTo.trim() } : {}),
+      ...localFilters,
     }
   }
 
   function submit(event) {
     event.preventDefault()
     if (!query.trim()) return
+    const fromVal = yearFrom.trim()
+    const toVal = yearTo.trim()
+    if (source !== 'opac' && /^\d{4}$/.test(fromVal) && /^\d{4}$/.test(toVal) && Number(fromVal) > Number(toVal)) {
+      setError('Năm bắt đầu không thể lớn hơn năm kết thúc.')
+      return
+    }
     void search(currentParams())
   }
 
@@ -167,11 +219,14 @@ export default function Catalog({ persistHash = false, onAskAssistant }) {
 
   function selectKeyword(text) {
     if (searching.current) return
-    setQuery(text); setField('smart'); setSource('local'); setKind(submitted.kind)
-    void search({ ...submitted, q: text, source: 'local', field: 'smart' })
+    const base = submitted || currentParams()
+    setQuery(text); setField('smart'); setSource('local'); setKind(base.kind)
+    setSort(base.sort || 'relevance'); setYearFrom(base.year_from || ''); setYearTo(base.year_to || '')
+    void search({ ...base, q: text, source: 'local', field: 'smart' })
   }
 
   function retrySearch() {
+    if (!submitted) return
     setQuery(submitted.q); setField(submitted.field); setKind(submitted.kind); setSource(submitted.source)
     setSort(submitted.sort || 'relevance'); setYearFrom(submitted.year_from || ''); setYearTo(submitted.year_to || '')
     void search(submitted)
@@ -184,18 +239,25 @@ export default function Catalog({ persistHash = false, onAskAssistant }) {
     setQuery(''); setField('all'); setKind('all'); setSource('auto'); setSort('relevance'); setYearFrom(''); setYearTo('')
     setSubmitted(null); setResult(null); setError(''); setFallbackUrl(null)
     if (persistHash) {
+      lastHashRef.current = '#catalog'
       try { history.replaceState(null, '', '#catalog') } catch { /* ignore */ }
     }
   }
 
   async function quickCopyCitation(item) {
+    setError('')
     try {
       const { text } = formatCitation(item, 'apa')
-      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text)
-      setCopiedId(item.id || item.title)
-      setTimeout(() => setCopiedId(current => (current === (item.id || item.title) ? null : current)), 2000)
+      await copyText(text)
+      if (!mounted.current) return
+      const key = item.id || item.title
+      setCopiedId(key)
+      clearTimeout(copyTimer.current)
+      copyTimer.current = setTimeout(() => {
+        if (mounted.current) setCopiedId(current => (current === key ? null : current))
+      }, 2000)
     } catch {
-      setError('Không sao chép được trích dẫn.')
+      if (mounted.current) setError('Không sao chép được trích dẫn.')
     }
   }
 
@@ -251,7 +313,7 @@ export default function Catalog({ persistHash = false, onAskAssistant }) {
                     <button type="button" className="text-button" onClick={() => quickCopyCitation(item)}>
                       {copiedId === item.id ? 'Đã chép APA' : 'Trích dẫn APA'}
                     </button>
-                    <button type="button" className="icon-button small destructive-text" aria-label={`Bỏ lưu ${item.title}`} onClick={() => setBookmarks(removeBookmark(item.id))}>
+                    <button type="button" className="icon-button destructive-text" aria-label={`Bỏ lưu ${item.title}`} onClick={() => setBookmarks(removeBookmark(item.id))}>
                       <Icon name="trash" size={15} />
                     </button>
                   </div>
@@ -342,7 +404,7 @@ export default function Catalog({ persistHash = false, onAskAssistant }) {
             </div>
           )}
           <div className="section-heading">
-            <h2>{semanticMessage && !total ? 'Danh mục đã đối chiếu' : `${total} tài liệu · ${local ? 'Danh mục đã đối chiếu' : 'Mục lục trực tuyến'}`}</h2>
+            <h2>{semanticMessage && !total ? 'Danh mục đã đối chiếu' : `${Number(total).toLocaleString('vi-VN')} tài liệu · ${local ? 'Danh mục đã đối chiếu' : 'Mục lục trực tuyến'}`}</h2>
             <ExternalLink className="text-button" href={result.search_url}>Mở mục lục gốc <Icon name="link" size={16} /></ExternalLink>
           </div>
           {semanticMessage && !total && (

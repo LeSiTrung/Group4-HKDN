@@ -7,15 +7,20 @@ export function AuthModal({ onClose, onSuccess }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const dialogVersion = useRef(0)
+  const submitting = useRef(false)
 
   useEffect(() => {
     dialogVersion.current++
+    submitting.current = false
     return () => { dialogVersion.current++ }
   }, [])
 
   async function submit(event) {
+    event.preventDefault()
+    if (submitting.current) return
+    submitting.current = true
     const version = dialogVersion.current
-    event.preventDefault(); setBusy(true); setError('')
+    setBusy(true); setError('')
     const form = event.currentTarget
     const data = Object.fromEntries(new FormData(form))
     try {
@@ -26,7 +31,10 @@ export function AuthModal({ onClose, onSuccess }) {
     } catch (err) {
       if (version === dialogVersion.current) setError(err.message)
     } finally {
-      if (version === dialogVersion.current) setBusy(false)
+      if (version === dialogVersion.current) {
+        submitting.current = false
+        setBusy(false)
+      }
     }
   }
 

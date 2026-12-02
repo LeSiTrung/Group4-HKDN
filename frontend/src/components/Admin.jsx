@@ -15,7 +15,32 @@ const tabs = [
   { id: 'feedback', label: 'Phản hồi chatbot' },
   { id: 'status', label: 'Hệ thống' },
 ]
+const TAB_META = {
+  status: { title: 'Tổng quan & Giám sát dự án', description: 'Theo dõi sức khỏe hệ thống, hiệu năng AI, chất lượng dữ liệu và nhật ký vận hành.' },
+  feedback: { title: 'Phản hồi & Đánh giá chatbot', description: 'Theo dõi mức độ hài lòng của bạn đọc và tạo bản nháp tri thức từ phản hồi thực tế.' },
+  jobs: { title: 'Thu thập dữ liệu tự động', description: 'Khởi chạy và theo dõi các tác vụ thu thập dữ liệu từ nguồn thư viện chính thức.' },
+  knowledge: { title: 'Quản trị kho tri thức', description: 'Kiểm duyệt, cập nhật và xuất bản câu hỏi thường gặp cùng quy định thư viện.' },
+  books: { title: 'Quản trị danh mục tài liệu', description: 'Rà soát, tìm kiếm, nhập và công bố các biểu ghi sách in và tài liệu số.' },
+  schedules: { title: 'Quản trị lịch phục vụ', description: 'Cập nhật giờ mở cửa và lịch nghỉ lễ có nguồn đối chiếu theo từng cơ sở.' },
+  users: { title: 'Quản trị tài khoản người dùng', description: 'Theo dõi danh sách tài khoản, phân quyền và quản lý trạng thái hoạt động.' },
+  renewals: { title: 'Theo dõi yêu cầu gia hạn', description: 'Kiểm tra trạng thái đối soát các yêu cầu gia hạn với hệ thống thư viện.' },
+}
+const MODE_LABELS = {
+  faq: 'Kho tri thức (FAQ)',
+  catalog: 'Tra cứu danh mục',
+  rag: 'AI có nguồn (RAG)',
+  catalog_ai: 'AI gợi ý tài liệu',
+  fallback: 'Tra cứu dự phòng',
+  demo_reservation: 'Thư viện mẫu',
+}
+const STATUS_LABELS = {
+  answered: 'Đã trả lời',
+  clarify: 'Cần làm rõ',
+  needs_confirmation: 'Cần xác nhận',
+  not_found: 'Chưa đủ thông tin',
+}
 const weekdays = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ Nhật']
+const formatBranch = value => (/^[123]$/.test(String(value ?? '').trim()) ? `Cơ sở ${String(value).trim()}` : String(value || ''))
 const listValue = value => Array.isArray(value) ? value.join(', ') : value || ''
 const splitList = value => String(value || '').split(/[,;\n]/).map(item => item.trim()).filter(Boolean)
 
@@ -72,20 +97,42 @@ function AIDiagnostics({ busy }) {
   const [showModelRaw, setShowModelRaw] = useState(false)
   const [query, setQuery] = useState('')
   const [retrieval, setRetrieval] = useState(null)
+  const mounted = useRef(true)
+  const reqId = useRef(0)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      reqId.current++
+    }
+  }, [])
 
   async function checkModel() {
+    const id = ++reqId.current
     setPending('model'); setError(''); setModel(null); setShowModelRaw(false)
-    try { setModel(await api('/admin/ai/check', { method: 'POST' })) }
-    catch (err) { setError(err.message) }
-    finally { setPending('') }
+    try {
+      const data = await api('/admin/ai/check', { method: 'POST' })
+      if (mounted.current && reqId.current === id) setModel(data)
+    } catch (err) {
+      if (mounted.current && reqId.current === id) setError(err.message)
+    } finally {
+      if (mounted.current && reqId.current === id) setPending('')
+    }
   }
 
   async function preview(event) {
     event.preventDefault()
+    const id = ++reqId.current
     setPending('retrieval'); setError(''); setRetrieval(null)
-    try { setRetrieval(await api('/admin/retrieval', { method: 'POST', body: { query: query.trim() } })) }
-    catch (err) { setError(err.message) }
-    finally { setPending('') }
+    try {
+      const data = await api('/admin/retrieval', { method: 'POST', body: { query: query.trim() } })
+      if (mounted.current && reqId.current === id) setRetrieval(data)
+    } catch (err) {
+      if (mounted.current && reqId.current === id) setError(err.message)
+    } finally {
+      if (mounted.current && reqId.current === id) setPending('')
+    }
   }
 
   const modelStatusMessage = model
@@ -106,7 +153,7 @@ function AIDiagnostics({ busy }) {
         <h3>Mô hình AI cục bộ</h3>
         <p className="subtle">Kiểm tra kết nối và danh sách mô hình; chưa xác minh khả năng sinh câu trả lời.</p>
         <div className="ai-check-row">
-          <button className="secondary fit" disabled={busy || Boolean(pending)} onClick={checkModel}>
+          <button type="button" className="secondary fit" disabled={busy || Boolean(pending)} onClick={checkModel}>
             {pending === 'model' ? 'Đang kiểm tra…' : 'Kiểm tra mô hình'}
           </button>
           {model && (
@@ -144,7 +191,7 @@ function AIDiagnostics({ busy }) {
               <article className="retrieval-card" key={source.id}>
                 <h4>{source.question}</h4>
                 <small className="block subtle">Đối chiếu: {displayDate(source.checked_at)} · Điểm truy xuất: {source.score}</small>
-                {source.excerpts.map((excerpt, index) => <p key={index}>{excerpt}</p>)}
+                {(source.excerpts || []).map((excerpt, index) => <p key={index}>{excerpt}</p>)}
                 <ExternalLink className="text-button" href={source.source_url}>Nguồn: {source.question}</ExternalLink>
               </article>
             )) : <Empty title="Không có nguồn phù hợp">Thử diễn đạt khác hoặc kiểm tra nội dung đã xuất bản.</Empty>}
@@ -156,19 +203,92 @@ function AIDiagnostics({ busy }) {
   )
 }
 
-function SystemOverview({ rows, busy, onReindex }) {
+function BreakdownBars({ title, entries, labels }) {
+  const list = Object.entries(entries || {}).filter(([, count]) => Number(count) > 0)
+  const total = list.reduce((sum, [, count]) => sum + Number(count), 0)
+  if (!total) return null
+  return (
+    <div className="breakdown-block">
+      <span className="eyebrow">{title}</span>
+      <div className="breakdown-list">
+        {list.map(([key, count]) => {
+          const pct = Math.max(2, Math.round((Number(count) / total) * 100))
+          return (
+            <div className="breakdown-row" key={key}>
+              <div className="breakdown-head">
+                <span>{labels[key] || key}</span>
+                <strong>{Number(count).toLocaleString('vi-VN')} ({Math.round((Number(count) / total) * 100)}%)</strong>
+              </div>
+              <div className="breakdown-track" aria-hidden="true">
+                <div className="breakdown-fill" style={{ width: `${pct}%` }} />
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function SystemOverview({ rows, busy, onReindex, onNavigateTab }) {
   const counts = rows?.counts
   const vectors = rows?.vectors
   const llm = rows?.llm
   const runtime = rows?.runtime
+  const overview = rows?.overview
   const audit = Array.isArray(rows?.audit) ? rows.audit : []
+
+  const positive = overview?.chatbot?.feedback_positive ?? 0
+  const negative = overview?.chatbot?.feedback_negative ?? 0
+  const ratedTotal = positive + negative
+  const satisfactionPct = ratedTotal > 0 ? Math.round((positive / ratedTotal) * 100) : null
+
   const kpis = [
-    counts?.books !== undefined && { label: 'Sách trong danh mục', value: counts.books },
-    counts?.knowledge !== undefined && { label: 'Kho tri thức', value: counts.knowledge },
-    rows?.drafts !== undefined && { label: 'Bản nháp chờ duyệt', value: rows.drafts, warn: rows.drafts > 0 },
-    counts?.users !== undefined && { label: 'Tài khoản bạn đọc', value: counts.users },
-    counts?.conversations !== undefined && { label: 'Cuộc trò chuyện', value: counts.conversations },
-    counts?.feedback !== undefined && { label: 'Phản hồi bạn đọc', value: counts.feedback },
+    counts?.books !== undefined && {
+      label: 'Sách trong danh mục',
+      value: counts.books,
+      sub: overview?.catalog
+        ? `${Number(overview.catalog.print_books ?? 0).toLocaleString('vi-VN')} sách in · ${Number(overview.catalog.digital_books ?? 0).toLocaleString('vi-VN')} tài liệu số`
+        : '',
+      target: 'books',
+    },
+    counts?.knowledge !== undefined && {
+      label: 'Kho tri thức',
+      value: counts.knowledge,
+      sub: overview?.knowledge
+        ? `${overview.knowledge.published}/${overview.knowledge.total} đã xuất bản`
+        : '',
+      target: 'knowledge',
+    },
+    rows?.drafts !== undefined && {
+      label: 'Bản nháp chờ duyệt',
+      value: rows.drafts,
+      warn: rows.drafts > 0,
+      sub: rows.drafts > 0 ? 'Cần kiểm duyệt trước khi công bố' : 'Không còn bản nháp tồn đọng',
+      target: 'knowledge',
+    },
+    counts?.users !== undefined && {
+      label: 'Tài khoản bạn đọc',
+      value: counts.users,
+      sub: overview?.operations
+        ? `${overview.operations.users_active} hoạt động · ${overview.operations.active_sessions} phiên`
+        : '',
+      target: 'users',
+    },
+    counts?.conversations !== undefined && {
+      label: 'Cuộc trò chuyện',
+      value: counts.conversations,
+      sub: overview?.chatbot
+        ? `${Number(overview.chatbot.assistant_messages ?? 0).toLocaleString('vi-VN')} lượt trả lời`
+        : '',
+      target: 'feedback',
+    },
+    counts?.feedback !== undefined && {
+      label: 'Phản hồi bạn đọc',
+      value: counts.feedback,
+      sub: satisfactionPct !== null ? `Hài lòng ${satisfactionPct}% (${positive}/${ratedTotal})` : 'Chưa có đánh giá',
+      target: 'feedback',
+    },
   ].filter(Boolean)
 
   const quantization = resolveQuantization(vectors)
@@ -198,12 +318,108 @@ function SystemOverview({ rows, busy, onReindex }) {
     <>
       {kpis.length > 0 && (
         <section className="kpi-grid" aria-label="Tổng quan hệ thống thư viện">
-          {kpis.map(kpi => (
-            <article className={`panel kpi-card ${kpi.warn ? 'kpi-warn' : ''}`} key={kpi.label}>
-              <span className="kpi-label">{kpi.label}</span>
-              <strong className="kpi-value">{Number(kpi.value).toLocaleString('vi-VN')}</strong>
-            </article>
-          ))}
+          {kpis.map(kpi => {
+            const interactive = Boolean(onNavigateTab && kpi.target)
+            if (interactive) {
+              return (
+                <button
+                  type="button"
+                  className={`panel kpi-card kpi-interactive ${kpi.warn ? 'kpi-warn' : ''}`}
+                  key={kpi.label}
+                  onClick={() => onNavigateTab(kpi.target)}
+                >
+                  <span className="kpi-label">{kpi.label}</span>
+                  <strong className="kpi-value">{Number(kpi.value).toLocaleString('vi-VN')}</strong>
+                  {kpi.sub && <small className="kpi-sub">{kpi.sub}</small>}
+                </button>
+              )
+            }
+            return (
+              <article className={`panel kpi-card ${kpi.warn ? 'kpi-warn' : ''}`} key={kpi.label}>
+                <span className="kpi-label">{kpi.label}</span>
+                <strong className="kpi-value">{Number(kpi.value).toLocaleString('vi-VN')}</strong>
+                {kpi.sub && <small className="kpi-sub">{kpi.sub}</small>}
+              </article>
+            )
+          })}
+        </section>
+      )}
+      {overview && (
+        <section className="showcase-grid" aria-label="Phân tích hoạt động và chất lượng dữ liệu dự án">
+          <article className="panel showcase-card">
+            <div className="inline-actions space-between showcase-head">
+              <h3>Hoạt động & Chất lượng Chatbot</h3>
+              <span className={`badge ${satisfactionPct === null ? '' : satisfactionPct >= 80 ? 'success' : 'warning'}`}>
+                {satisfactionPct === null ? 'Chưa có đánh giá' : `Hài lòng ${satisfactionPct}%`}
+              </span>
+            </div>
+            <dl className="metric-pairs">
+              <div>
+                <dt>Lượt trả lời (24 giờ)</dt>
+                <dd>{Number(overview.chatbot?.messages_24h ?? 0).toLocaleString('vi-VN')}</dd>
+              </div>
+              <div>
+                <dt>Lượt trả lời (7 ngày)</dt>
+                <dd>{Number(overview.chatbot?.messages_7d ?? 0).toLocaleString('vi-VN')}</dd>
+              </div>
+              <div>
+                <dt>Tổng lượt trợ lý</dt>
+                <dd>{Number(overview.chatbot?.assistant_messages ?? 0).toLocaleString('vi-VN')}</dd>
+              </div>
+              <div>
+                <dt>Đánh giá (Hữu ích / Chưa)</dt>
+                <dd>{positive} / {negative}</dd>
+              </div>
+            </dl>
+            <BreakdownBars title="PHÂN BỐ THEO CHẾ ĐỘ XỬ LÝ" entries={overview.chatbot?.by_mode} labels={MODE_LABELS} />
+            <BreakdownBars title="PHÂN BỐ THEO TRẠNG THÁI TRẢ LỜI" entries={overview.chatbot?.by_status} labels={STATUS_LABELS} />
+            {(overview.chatbot?.assistant_messages ?? 0) === 0 && (
+              <p className="subtle">Chưa có lượt hỏi đáp lưu trong tài khoản. Dữ liệu thống kê sẽ tự cập nhật khi có hội thoại.</p>
+            )}
+          </article>
+          <article className="panel showcase-card">
+            <div className="inline-actions space-between showcase-head">
+              <h3>Chất lượng dữ liệu & Vận hành</h3>
+              {overview.catalog?.latest_checked_at && (
+                <span className="badge info">Đối chiếu: {displayDate(overview.catalog.latest_checked_at)}</span>
+              )}
+            </div>
+            <dl className="metric-pairs">
+              <div>
+                <dt>Danh mục đã công bố</dt>
+                <dd>{Number(overview.catalog?.published ?? 0).toLocaleString('vi-VN')} / {Number(overview.catalog?.total ?? 0).toLocaleString('vi-VN')}</dd>
+              </div>
+              <div>
+                <dt>Bản ghi làm giàu MARC</dt>
+                <dd>{Number(overview.catalog?.marc_enriched ?? 0).toLocaleString('vi-VN')}</dd>
+              </div>
+              <div>
+                <dt>Tri thức đã duyệt / xác minh</dt>
+                <dd>{(overview.knowledge?.verified ?? 0) + (overview.knowledge?.reviewed_public ?? 0)} / {overview.knowledge?.total ?? 0}</dd>
+              </div>
+              <div>
+                <dt>Tri thức cần xác nhận</dt>
+                <dd>{overview.knowledge?.needs_confirmation ?? 0}</dd>
+              </div>
+              <div>
+                <dt>Tác vụ thu thập</dt>
+                <dd className={(overview.operations?.jobs_failed ?? 0) > 0 ? 'destructive-text' : ''}>
+                  {overview.operations?.jobs_total ?? 0} tổng{overview.operations?.jobs_running ? ` · ${overview.operations.jobs_running} đang chạy` : ''}{overview.operations?.jobs_failed ? ` · ${overview.operations.jobs_failed} lỗi` : ''}
+                </dd>
+              </div>
+              <div>
+                <dt>Lịch phục vụ / Gia hạn chờ</dt>
+                <dd>{overview.operations?.schedules_count ?? 0} lịch · {overview.operations?.renewals_pending ?? 0} chờ</dd>
+              </div>
+            </dl>
+            {onNavigateTab && (
+              <div className="inline-actions quick-jump-row">
+                <button type="button" className="secondary" onClick={() => onNavigateTab('books')}>Mở Danh mục</button>
+                <button type="button" className="secondary" onClick={() => onNavigateTab('knowledge')}>Mở Kho tri thức</button>
+                <button type="button" className="secondary" onClick={() => onNavigateTab('jobs')}>Mở Thu thập</button>
+              </div>
+            )}
+          </article>
         </section>
       )}
       {(vectors || runtime) && (
@@ -368,13 +584,16 @@ function SystemOverview({ rows, busy, onReindex }) {
   )
 }
 
-export default function Admin({ user }) {
-  const [tab, setTab] = useState('knowledge')
-  const [rowsState, setRowsState] = useState({ tab: 'knowledge', data: null })
+export default function Admin({ user, activeTab, onTabChange }) {
+  const controlled = Boolean(onTabChange)
+  const [internalTab, setInternalTab] = useState(activeTab || 'knowledge')
+  const tab = controlled ? (activeTab || 'status') : internalTab
+  const [rowsState, setRowsState] = useState({ tab, data: null })
   const [version, setVersion] = useState(0)
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
   const mutating = useRef(false)
+  const mounted = useRef(true)
   const [error, setError] = useState('')
   const [modalError, setModalError] = useState('')
   const [notice, setNotice] = useState('')
@@ -382,22 +601,41 @@ export default function Admin({ user }) {
   const [removing, setRemoving] = useState(null)
   const [filter, setFilter] = useState('all')
   const [search, setSearch] = useState('')
+  const [userSearch, setUserSearch] = useState('')
+  const [userFilter, setUserFilter] = useState('all')
   const [scheduleClosed, setScheduleClosed] = useState(false)
   const [feedbackQuery, setFeedbackQuery] = useState({ rating: '', page: 1 })
-  const [bookQuery, setBookQuery] = useState({ q: '', page: 1 })
+  const [bookQuery, setBookQuery] = useState({ q: '', page: 1, published: 'all', kind: 'all' })
+
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
 
   const rows = rowsState.tab === tab ? rowsState.data : null
   const clearModalError = useCallback(() => setModalError(''), [])
 
   function selectTab(next) {
     if (next === tab) return
-    setTab(next)
+    if (controlled) onTabChange(next)
+    else setInternalTab(next)
     setRowsState({ tab: next, data: null })
     setLoading(true)
     setNotice('')
     setError('')
     setModalError('')
+    setEditing(null)
+    setRemoving(null)
   }
+
+  useEffect(() => {
+    if (!controlled) return
+    setNotice('')
+    setError('')
+    setModalError('')
+    setEditing(null)
+    setRemoving(null)
+  }, [controlled, tab])
 
   function moveTab(event) {
     const index = tabs.findIndex(item => item.id === tab)
@@ -410,18 +648,25 @@ export default function Admin({ user }) {
 
   useEffect(() => {
     let ignore = false
+    const controller = new AbortController()
     setLoading(true)
     setError('')
     const params = tab === 'feedback'
       ? `?${new URLSearchParams({ page: feedbackQuery.page, page_size: 20, ...(feedbackQuery.rating ? { rating: feedbackQuery.rating } : {}) })}`
       : tab === 'books'
-        ? `?${new URLSearchParams({ page: bookQuery.page, page_size: 20, ...(bookQuery.q ? { q: bookQuery.q } : {}) })}`
+        ? `?${new URLSearchParams({
+          page: bookQuery.page,
+          page_size: 20,
+          ...(bookQuery.q ? { q: bookQuery.q } : {}),
+          ...(bookQuery.kind && bookQuery.kind !== 'all' ? { kind: bookQuery.kind } : {}),
+          ...(bookQuery.published && bookQuery.published !== 'all' ? { published: bookQuery.published } : {}),
+        })}`
         : ''
-    api(`/admin/${tab}${params}`)
+    api(`/admin/${tab}${params}`, { signal: controller.signal })
       .then(data => { if (!ignore) setRowsState({ tab, data }) })
-      .catch(err => { if (!ignore) setError(err.message) })
+      .catch(err => { if (!ignore && !err.aborted) setError(err.message) })
       .finally(() => { if (!ignore) setLoading(false) })
-    return () => { ignore = true }
+    return () => { ignore = true; controller.abort() }
   }, [tab, version, feedbackQuery, bookQuery])
 
   async function mutate(path, { body, method = 'POST', message = 'Đã cập nhật dữ liệu.', inModal = false } = {}) {
@@ -433,16 +678,19 @@ export default function Admin({ user }) {
     setNotice('')
     try {
       const data = await api(`/admin/${path}`, { method, body })
+      if (!mounted.current) return false
       setNotice(message)
       setVersion(current => current + 1)
       return data ?? true
     } catch (err) {
-      if (inModal) setModalError(err.message)
-      else setError(err.message)
+      if (mounted.current) {
+        if (inModal) setModalError(err.message)
+        else setError(err.message)
+      }
       return false
     } finally {
       mutating.current = false
-      setBusy(false)
+      if (mounted.current) setBusy(false)
     }
   }
 
@@ -492,27 +740,43 @@ export default function Admin({ user }) {
     })
   }
 
-  const knowledge = Array.isArray(rows) ? rows.filter(row => (filter === 'all' || (filter === 'draft' ? !row.published : row.status === filter)) && `${row.title} ${row.question} ${row.category}`.toLocaleLowerCase('vi').includes(search.toLocaleLowerCase('vi'))) : []
+  const knowledge = Array.isArray(rows) && tab === 'knowledge'
+    ? rows.filter(row => (filter === 'all' || (filter === 'draft' ? !row.published : row.status === filter)) && `${row.title} ${row.question} ${row.category}`.toLocaleLowerCase('vi').includes(search.toLocaleLowerCase('vi')))
+    : []
+  const filteredUsers = Array.isArray(rows) && tab === 'users'
+    ? rows.filter(row => {
+      if (userFilter === 'admin' && row.role !== 'admin') return false
+      if (userFilter === 'reader' && row.role !== 'reader') return false
+      if (userFilter === 'active' && !row.active) return false
+      if (userFilter === 'inactive' && row.active) return false
+      const needle = userSearch.trim().toLocaleLowerCase('vi')
+      if (!needle) return true
+      return `${row.name} ${row.email}`.toLocaleLowerCase('vi').includes(needle)
+    })
+    : []
+  const currentMeta = TAB_META[tab] || { title: tabs.find(item => item.id === tab)?.label || 'Quản trị', description: '' }
 
   return (
     <div className="content-page admin-page">
-      <div className="page-heading">
-        <span className="eyebrow">KHÔNG GIAN QUẢN TRỊ</span>
-        <h1>Thông tin đáng tin cậy,<br /><em>từ sự kiểm duyệt cẩn thận.</em></h1>
-        <p>Quản lý tri thức, nguồn dữ liệu và dịch vụ dành cho bạn đọc.</p>
+      <div className="page-heading admin-page-heading">
+        <span className="eyebrow">CỔNG THEO DÕI & QUẢN TRỊ DỰ ÁN</span>
+        <h1>{currentMeta.title}</h1>
+        <p>{currentMeta.description}</p>
       </div>
-      <div className="admin-tabs" role="tablist" aria-label="Chức năng quản trị" onKeyDown={moveTab}>
-        {tabs.map(item => (
-          <button key={item.id} role="tab" id={`tab-${item.id}`} tabIndex={tab === item.id ? 0 : -1} aria-controls={`panel-${item.id}`} aria-selected={tab === item.id} onClick={() => selectTab(item.id)}>
-            {item.label}
-          </button>
-        ))}
-      </div>
+      {!controlled && (
+        <div className="admin-tabs" role="tablist" aria-label="Chức năng quản trị" onKeyDown={moveTab}>
+          {tabs.map(item => (
+            <button key={item.id} role="tab" id={`tab-${item.id}`} tabIndex={tab === item.id ? 0 : -1} aria-controls={`panel-${item.id}`} aria-selected={tab === item.id} onClick={() => selectTab(item.id)}>
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
       <ErrorNotice>{error}</ErrorNotice>
       {notice && <div className="notice success-notice" role="status"><Icon name="check" /><span>{notice}</span></div>}
-      <section id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`}>
+      <section id={`panel-${tab}`} role={controlled ? undefined : 'tabpanel'} aria-labelledby={controlled ? undefined : `tab-${tab}`}>
         <div className="section-heading">
-          <h2>{tabs.find(item => item.id === tab).label}</h2>
+          <h2>{tabs.find(item => item.id === tab)?.label || 'Quản trị'}</h2>
           <div className="inline-actions">
             <button className="secondary" onClick={() => setVersion(current => current + 1)} disabled={loading || busy}><Icon name="refresh" size={16} />Làm mới</button>
             {tab === 'knowledge' && <button className="primary" onClick={() => { setModalError(''); setEditing({}) }} disabled={busy}><Icon name="plus" size={16} />Thêm tri thức</button>}
@@ -578,7 +842,14 @@ export default function Admin({ user }) {
                     <div>
                       <h3>Tác vụ #{row.id || row.job_id}</h3>
                       <p className="break-all">{row.url || row.seed_url || row.kind || 'Thu thập dữ liệu'}</p>
-                      <small>{displayDate(row.created_at)}{row.pages_count !== undefined ? ` · ${row.pages_count} trang` : ''}</small>
+                      <small>
+                        {displayDate(row.created_at)}
+                        {row.imported !== undefined
+                          ? ` · ${row.imported} bản nháp`
+                          : row.pages_count !== undefined
+                            ? ` · ${row.pages_count} trang`
+                            : ''}
+                      </small>
                       {row.error && <p className="destructive-text">{row.error}</p>}
                     </div>
                     <Status value={row.status} />
@@ -611,54 +882,79 @@ export default function Admin({ user }) {
             </form>
             {Array.isArray(rows) && (
               <div className="results-list">
-                {rows.length ? rows.map(row => (
+                {rows.length ? rows.map(row => {
+                  const branchName = formatBranch(row.branch)
+                  return (
                   <article className="panel job-card" key={row.id}>
                     <div>
-                      <h3>{row.branch} · {weekdays[row.weekday] || row.weekday}</h3>
+                      <h3>{branchName} · {weekdays[row.weekday] || row.weekday}</h3>
                       <p>{row.closed ? <Status value="closed" /> : `${row.opens} – ${row.closes}`} · {displayDate(row.valid_from)} đến {displayDate(row.valid_until)}</p>
                       <small>{row.note} · Xác minh: {row.verified_by}</small>
                       <ExternalLink className="text-button" href={row.source_url}>{row.source_title || 'Nguồn lịch phục vụ'}<Icon name="link" size={14} /></ExternalLink>
                     </div>
-                    <button className="icon-button destructive-text" aria-label={`Xóa lịch ${row.branch} ${weekdays[row.weekday]}`} onClick={() => { setModalError(''); setRemoving({ path: `schedules/${row.id}`, title: `${row.branch} · ${weekdays[row.weekday]}`, kind: 'schedule' }) }}>
+                    <button className="icon-button destructive-text" aria-label={`Xóa lịch ${branchName} ${weekdays[row.weekday]}`} onClick={() => { setModalError(''); setRemoving({ path: `schedules/${row.id}`, title: `${branchName} · ${weekdays[row.weekday]}`, kind: 'schedule' }) }}>
                       <Icon name="trash" size={18} />
                     </button>
                   </article>
-                )) : <Empty icon="clock" title="Chưa có lịch đã xác minh">Thêm lịch khi có nguồn đối chiếu và thời gian hiệu lực cụ thể.</Empty>}
+                  )
+                }) : <Empty icon="clock" title="Chưa có lịch đã xác minh">Thêm lịch khi có nguồn đối chiếu và thời gian hiệu lực cụ thể.</Empty>}
               </div>
             )}
           </>
         )}
         {tab === 'users' && Array.isArray(rows) && (
-          <div className="panel table-wrap">
-            <table>
-              <caption className="sr-only">Danh sách tài khoản bạn đọc</caption>
-              <thead><tr><th scope="col">Bạn đọc</th><th scope="col">Vai trò</th><th scope="col">Trạng thái</th><th scope="col">Thao tác</th></tr></thead>
-              <tbody>
-                {rows.map(row => (
-                  <tr key={row.id}>
-                    <td><strong>{row.name}</strong><small className="block">{row.email}</small></td>
-                    <td>{row.role === 'admin' ? 'Quản trị viên' : 'Bạn đọc'}</td>
-                    <td><span className={`badge ${row.active ? 'success' : 'warning'}`}>{row.active ? 'Hoạt động' : 'Đã khóa'}</span></td>
-                    <td><button className="secondary" disabled={busy || row.id === user.id} onClick={() => mutate(`users/${row.id}`, { method: 'PATCH', body: { active: !row.active }, message: row.active ? 'Đã khóa tài khoản và thu hồi phiên truy cập.' : 'Đã mở lại tài khoản.' })}>{row.id === user.id ? 'Tài khoản của bạn' : row.active ? 'Khóa tài khoản' : 'Mở khóa'}</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!rows.length && <Empty icon="user" title="Chưa có tài khoản">Danh sách bạn đọc sẽ xuất hiện tại đây.</Empty>}
-          </div>
+          <>
+            <div className="filter-row">
+              <label className="input-with-icon">
+                <Icon name="search" />
+                <input
+                  aria-label="Tìm tài khoản người dùng"
+                  value={userSearch}
+                  onChange={event => setUserSearch(event.target.value)}
+                  placeholder="Tìm theo tên hoặc email…"
+                />
+              </label>
+              <select aria-label="Lọc vai trò hoặc trạng thái tài khoản" value={userFilter} onChange={event => setUserFilter(event.target.value)}>
+                <option value="all">Tất cả tài khoản ({rows.length})</option>
+                <option value="admin">Quản trị viên ({rows.filter(r => r.role === 'admin').length})</option>
+                <option value="reader">Bạn đọc ({rows.filter(r => r.role === 'reader').length})</option>
+                <option value="active">Đang hoạt động ({rows.filter(r => r.active).length})</option>
+                <option value="inactive">Đã khóa ({rows.filter(r => !r.active).length})</option>
+              </select>
+            </div>
+            <div className="panel table-wrap">
+              <table>
+                <caption className="sr-only">Danh sách tài khoản người dùng</caption>
+                <thead><tr><th scope="col">Tài khoản</th><th scope="col">Vai trò</th><th scope="col">Ngày tạo</th><th scope="col">Trạng thái</th><th scope="col">Thao tác</th></tr></thead>
+                <tbody>
+                  {filteredUsers.map(row => (
+                    <tr key={row.id}>
+                      <td><strong>{row.name}</strong><small className="block">{row.email}</small></td>
+                      <td><span className={`badge ${row.role === 'admin' ? 'info' : ''}`}>{row.role === 'admin' ? 'Quản trị viên' : 'Bạn đọc'}</span></td>
+                      <td>{row.created_at ? displayDate(row.created_at) : '—'}</td>
+                      <td><span className={`badge ${row.active ? 'success' : 'warning'}`}>{row.active ? 'Hoạt động' : 'Đã khóa'}</span></td>
+                      <td><button className="secondary" disabled={busy || row.id === user.id} onClick={() => mutate(`users/${row.id}`, { method: 'PATCH', body: { active: !row.active }, message: row.active ? 'Đã khóa tài khoản và thu hồi phiên truy cập.' : 'Đã mở lại tài khoản.' })}>{row.id === user.id ? 'Tài khoản của bạn' : row.active ? 'Khóa tài khoản' : 'Mở khóa'}</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {!filteredUsers.length && <Empty icon="user" title="Không có tài khoản phù hợp">Thay đổi từ khóa hoặc bộ lọc để xem tài khoản.</Empty>}
+            </div>
+          </>
         )}
         {tab === 'status' && rows && (
           <SystemOverview
             rows={rows}
             busy={busy}
+            onNavigateTab={selectTab}
             onReindex={() => mutate('reindex', { message: 'Đã yêu cầu cập nhật chỉ mục. Xem trạng thái hệ thống để kiểm tra kết quả.' })}
           />
         )}
-        {loading && !rows && <div className="loading-state" role="status">Đang tải dữ liệu quản trị…</div>}
+        {!rows && !error && <div className="loading-state" role="status">Đang tải dữ liệu quản trị…</div>}
       </section>
       {editing && (
         <Modal title={editing.id ? 'Chỉnh sửa tri thức' : 'Thêm mục tri thức'} onClose={() => { if (!busy) { setModalError(''); setEditing(null) } }}>
-          <form className="stack" onSubmit={saveKnowledge}>
+          <form className="stack" key={editing.id ?? 'new'} onSubmit={saveKnowledge}>
             <div className="form-grid">
               <Field label="Tiêu đề"><input name="title" defaultValue={editing.title || ''} required maxLength={200} /></Field>
               <Field label="Danh mục"><input name="category" defaultValue={editing.category || 'general'} required maxLength={50} /></Field>

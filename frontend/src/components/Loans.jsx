@@ -1,6 +1,21 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
 import { Empty, ErrorNotice, ExternalLink, Field, Icon, Modal, Notice, Status } from './UI.jsx'
+
+function createIdempotencyKey() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16)
+    crypto.getRandomValues(bytes)
+    bytes[6] = (bytes[6] & 0x0f) | 0x40
+    bytes[8] = (bytes[8] & 0x3f) | 0x80
+    const hex = [...bytes].map(b => b.toString(16).padStart(2, '0')).join('')
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+  }
+  return `loan-${Date.now()}-${Math.random().toString(16).slice(2, 14)}`
+}
 
 export default function Loans({ user, onLogin, configured = true, renewalConfigured = true, demoEnabled = false }) {
   const [token, setToken] = useState('')
@@ -13,6 +28,12 @@ export default function Loans({ user, onLogin, configured = true, renewalConfigu
   const [blocked, setBlocked] = useState([])
   const pending = useRef(false)
   const requestVersion = useRef(0)
+  const mounted = useRef(true)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
 
   function clearTokenState() {
     requestVersion.current++
@@ -32,14 +53,15 @@ export default function Loans({ user, onLogin, configured = true, renewalConfigu
     setBusy(true); setError(''); setOutcome(null)
     try {
       const data = await api('/library/loans', { method: 'POST', body: { access_token: token } })
-      if (version === requestVersion.current) {
+      if (mounted.current && version === requestVersion.current) {
         setLoans(data.loans || data.items || [])
         if (data.warning) setError(data.warning)
       }
     } catch (err) {
-      if (version === requestVersion.current) setError(err.message)
+      if (mounted.current && version === requestVersion.current) setError(err.message)
     } finally {
-      pending.current = false; setBusy(false)
+      pending.current = false
+      if (mounted.current) setBusy(false)
     }
   }
 
@@ -53,11 +75,15 @@ export default function Loans({ user, onLogin, configured = true, renewalConfigu
     setBlocked(current => [...current, selected.id])
     try {
       const data = await api('/library/renew', { method: 'POST', body: { access_token: token, loan_id: String(selected.id), confirmation: true, idempotency_key: selected.key } })
-      if (version === requestVersion.current) setOutcome(data)
+      if (mounted.current && version === requestVersion.current) setOutcome(data)
     } catch (err) {
-      if (version === requestVersion.current) setError(`${err.message} Không gửi lại gia hạn khoản mượn này; hãy kiểm tra với thư viện để đối soát.`)
+      if (mounted.current && version === requestVersion.current) setError(`${err.message} Không gửi lại gia hạn khoản mượn này; hãy kiểm tra với thư viện để đối soát.`)
     } finally {
-      pending.current = false; if (version === requestVersion.current) setConfirm(null); setBusy(false)
+      pending.current = false
+      if (mounted.current) {
+        if (version === requestVersion.current) setConfirm(null)
+        setBusy(false)
+      }
     }
   }
 
@@ -147,7 +173,7 @@ export default function Loans({ user, onLogin, configured = true, renewalConfigu
                     <button
                       className="secondary"
                       disabled={busy || !renewalConfigured || !id || blocked.includes(id)}
-                      onClick={() => setConfirm({ id, title: loan.title || loan.book_title || 'Tài liệu', key: crypto.randomUUID() })}
+                      onClick={() => setConfirm({ id, title: loan.title || loan.book_title || 'Tài liệu', key: createIdempotencyKey() })}
                     >
                       {blocked.includes(id) ? 'Đã gửi · cần đối soát' : 'Gia hạn'}
                     </button>

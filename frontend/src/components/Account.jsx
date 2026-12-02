@@ -10,16 +10,21 @@ export default function Account({ user, onLogout, onDeleted, health }) {
   const [busy, setBusy] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const accountVersion = useRef(0)
+  const pending = useRef(false)
 
   useEffect(() => {
     accountVersion.current++
+    pending.current = false
     setError(''); setDeleteError(''); setNotice(''); setBusy(false); setDeleting(false)
     return () => { accountVersion.current++ }
   }, [user.id])
 
   async function changePassword(event) {
+    event.preventDefault()
+    if (pending.current) return
+    pending.current = true
     const version = accountVersion.current
-    event.preventDefault(); setBusy(true); setError(''); setNotice('')
+    setBusy(true); setError(''); setNotice('')
     const form = event.currentTarget
     try {
       await api('/auth/password', { method: 'POST', body: Object.fromEntries(new FormData(form)) })
@@ -30,11 +35,16 @@ export default function Account({ user, onLogout, onDeleted, health }) {
     } catch (err) {
       if (version === accountVersion.current) setError(err.message)
     } finally {
-      if (version === accountVersion.current) setBusy(false)
+      if (version === accountVersion.current) {
+        pending.current = false
+        setBusy(false)
+      }
     }
   }
 
   async function exportData() {
+    if (pending.current) return
+    pending.current = true
     const version = accountVersion.current
     setBusy(true); setError('')
     try {
@@ -50,13 +60,19 @@ export default function Account({ user, onLogout, onDeleted, health }) {
     } catch (err) {
       if (version === accountVersion.current) setError(err.message)
     } finally {
-      if (version === accountVersion.current) setBusy(false)
+      if (version === accountVersion.current) {
+        pending.current = false
+        setBusy(false)
+      }
     }
   }
 
   async function deleteAccount(event) {
+    event.preventDefault()
+    if (pending.current) return
+    pending.current = true
     const version = accountVersion.current
-    event.preventDefault(); setBusy(true); setDeleteError('')
+    setBusy(true); setDeleteError('')
     try {
       await api('/auth/me', { method: 'DELETE', body: { password: new FormData(event.currentTarget).get('password') } })
       if (version !== accountVersion.current) return
@@ -64,7 +80,10 @@ export default function Account({ user, onLogout, onDeleted, health }) {
     } catch (err) {
       if (version === accountVersion.current) setDeleteError(err.message)
     } finally {
-      if (version === accountVersion.current) setBusy(false)
+      if (version === accountVersion.current) {
+        pending.current = false
+        setBusy(false)
+      }
     }
   }
 
@@ -78,29 +97,35 @@ export default function Account({ user, onLogout, onDeleted, health }) {
     ['Kênh Zalo', capabilities?.zalo_configured, 'Sẵn sàng'],
   ]
 
+  const isAdmin = user.role === 'admin'
+
   return (
     <div className="content-page" key={user.id}>
       <div className="page-heading">
-        <span className="eyebrow">KHÔNG GIAN CÁ NHÂN</span>
-        <h1>Tài khoản của bạn</h1>
-        <p>Quản lý bảo mật và dữ liệu đã lưu trên hệ thống.</p>
+        <span className="eyebrow">{isAdmin ? 'TÀI KHOẢN QUẢN TRỊ' : 'KHÔNG GIAN CÁ NHÂN'}</span>
+        <h1>{isAdmin ? 'Tài khoản quản trị viên' : 'Tài khoản của bạn'}</h1>
+        <p>{isAdmin ? 'Quản lý bảo mật tài khoản quản trị và theo dõi trạng thái dịch vụ.' : 'Quản lý bảo mật và dữ liệu đã lưu trên hệ thống.'}</p>
       </div>
       <ErrorNotice>{error}</ErrorNotice>
-      {notice && <div className="notice success-notice" role="status"><Icon name="check" />{notice}</div>}
+      {notice && <div className="notice success-notice" role="status"><Icon name="check" /><span>{notice}</span></div>}
       <div className="account-grid">
         <section className="panel">
           <div className="profile-header">
-            <div className="profile-avatar">{user.name.slice(0, 1).toUpperCase()}</div>
+            <div className="profile-avatar">{(user.name || user.email || '?').trim().slice(0, 1).toUpperCase() || '?'}</div>
             <div>
               <h2>{user.name}</h2>
               <p>{user.email}</p>
-              <span className="badge">{user.role === 'admin' ? 'Quản trị viên' : 'Bạn đọc'}</span>
+              <span className="badge">{isAdmin ? 'Quản trị viên' : 'Bạn đọc'}</span>
             </div>
           </div>
-          <div className="divider" />
-          <h3>Dữ liệu của bạn</h3>
-          <p className="subtle">Tải bản sao tài khoản và những cuộc trò chuyện chỉ thuộc về bạn.</p>
-          <button className="secondary" onClick={exportData} disabled={busy}><Icon name="download" size={18} />Xuất dữ liệu JSON</button>
+          {!isAdmin && (
+            <>
+              <div className="divider" />
+              <h3>Dữ liệu của bạn</h3>
+              <p className="subtle">Tải bản sao tài khoản và những cuộc trò chuyện chỉ thuộc về bạn.</p>
+              <button className="secondary" onClick={exportData} disabled={busy}><Icon name="download" size={18} />Xuất dữ liệu JSON</button>
+            </>
+          )}
           <div className="divider" />
           <button className="secondary" onClick={onLogout} disabled={busy}>Đăng xuất</button>
         </section>
@@ -114,14 +139,16 @@ export default function Account({ user, onLogout, onDeleted, health }) {
           </form>
         </section>
       </div>
-      <section className="panel danger-zone">
-        <div>
-          <h2>Xóa tài khoản</h2>
-          <p>Xóa vĩnh viễn tài khoản và lịch sử của bạn. Hãy xuất dữ liệu cần giữ trước khi xóa.</p>
-        </div>
-        <button className="danger-outline" disabled={busy} onClick={() => { setDeleteError(''); setDeleting(true) }}>Xóa tài khoản của tôi</button>
-      </section>
-      {user.role === 'admin' && (
+      {!isAdmin && (
+        <section className="panel danger-zone">
+          <div>
+            <h2>Xóa tài khoản</h2>
+            <p>Xóa vĩnh viễn tài khoản và lịch sử của bạn. Hãy xuất dữ liệu cần giữ trước khi xóa.</p>
+          </div>
+          <button className="danger-outline" disabled={busy} onClick={() => { setDeleteError(''); setDeleting(true) }}>Xóa tài khoản của tôi</button>
+        </section>
+      )}
+      {isAdmin && (
         <section className="panel">
           <h2>Trạng thái dịch vụ</h2>
           <p className="subtle">Phiên bản {health?.version || 'chưa xác định'} · {health?.knowledge_count ?? '—'} mục tri thức</p>

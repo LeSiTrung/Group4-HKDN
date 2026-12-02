@@ -2,31 +2,43 @@ import { useEffect, useState } from 'react'
 import { displayDate, Empty, ErrorNotice, ExternalLink, Field, Icon, Modal, Notice } from './UI.jsx'
 import IndexingReview from './IndexingReview.jsx'
 
-export default function BookAdmin({ rows, busy = false, error = '', modalError, clearModalError, query = { q: '', page: 1 }, onQuery, onMutate }) {
+export default function BookAdmin({ rows, busy = false, error = '', modalError, clearModalError, query = { q: '', page: 1, published: 'all', kind: 'all' }, onQuery, onMutate }) {
   const [editing, setEditing] = useState(null)
   const [indexing, setIndexing] = useState(null)
   const [removing, setRemoving] = useState(null)
   const [importing, setImporting] = useState(false)
   const [importError, setImportError] = useState('')
   const [importResult, setImportResult] = useState(null)
-  const [search, setSearch] = useState(query.q)
-  const [statusFilter, setStatusFilter] = useState('all')
-  const [kindFilter, setKindFilter] = useState('all')
+  const [search, setSearch] = useState(query.q || '')
+  const [localStatusFilter, setLocalStatusFilter] = useState('all')
+  const [localKindFilter, setLocalKindFilter] = useState('all')
 
   useEffect(() => {
-    setSearch(query.q)
+    setSearch(query.q || '')
   }, [query.q])
 
+  const statusFilter = onQuery ? (query.published || 'all') : localStatusFilter
+  const kindFilter = onQuery ? (query.kind || 'all') : localKindFilter
   const dialogError = modalError !== undefined ? modalError : error
   const allBooks = rows?.items || []
-  const books = allBooks.filter(book => {
+  const books = onQuery ? allBooks : allBooks.filter(book => {
     if (statusFilter === 'published' && !book.published) return false
     if (statusFilter === 'draft' && book.published) return false
     if (kindFilter !== 'all' && book.kind !== kindFilter) return false
     return true
   })
-  const pages = rows ? Math.max(1, Math.ceil(rows.total / rows.page_size)) : 1
+  const pages = rows ? Math.max(1, Math.ceil(rows.total / (rows.page_size || 20))) : 1
   const currentPage = rows?.page || query.page
+
+  function setPublishedFilter(val) {
+    if (onQuery) onQuery({ ...query, published: val, page: 1 })
+    else setLocalStatusFilter(val)
+  }
+
+  function setKindFilterValue(val) {
+    if (onQuery) onQuery({ ...query, kind: val, page: 1 })
+    else setLocalKindFilter(val)
+  }
 
   function openEdit(book) { clearModalError?.(); setEditing(book) }
   function openIndexing(book) { clearModalError?.(); setIndexing(book) }
@@ -84,34 +96,39 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
           book={indexing}
           busy={busy}
           error={dialogError}
+          onClearError={clearModalError}
           onMutate={onMutate}
           onClose={() => { clearModalError?.(); setIndexing(null) }}
         />
       )}
       <Notice>Danh mục lưu bản ghi đã đối chiếu và nguồn gốc. Không nhập số lượng hay tình trạng lưu thông phỏng đoán. Bản ghi mới mặc định chưa xuất bản.</Notice>
       <div className="catalog-admin-toolbar">
-        <form className="input-with-icon" onSubmit={event => { event.preventDefault(); onQuery({ q: search, page: 1 }) }}>
-          <Icon name="search" />
-          <input aria-label="Tìm trong danh mục quản trị" value={search} maxLength={500} onChange={event => setSearch(event.target.value)} placeholder="Tìm nhan đề, tác giả, chủ đề…" />
-          {(search || query.q) && (
-            <button type="button" className="secondary" disabled={busy} onClick={() => { setSearch(''); onQuery({ q: '', page: 1 }) }}>
-              Xóa tìm
-            </button>
-          )}
-          <button className="secondary" disabled={busy}>Tìm danh mục</button>
+        <form className="admin-search-form" onSubmit={event => { event.preventDefault(); onQuery?.({ ...query, q: search, page: 1 }) }}>
+          <div className="input-with-icon">
+            <Icon name="search" />
+            <input aria-label="Tìm trong danh mục quản trị" value={search} maxLength={500} onChange={event => setSearch(event.target.value)} placeholder="Tìm nhan đề, tác giả, chủ đề…" />
+          </div>
+          <div className="inline-actions admin-search-actions">
+            {(search || query.q) && (
+              <button type="button" className="secondary" disabled={busy} onClick={() => { setSearch(''); onQuery?.({ ...query, q: '', page: 1 }) }}>
+                Xóa tìm
+              </button>
+            )}
+            <button className="secondary" disabled={busy}>Tìm danh mục</button>
+          </div>
         </form>
         <div className="inline-actions">
           <button className="secondary" disabled={busy} onClick={openImport}><Icon name="download" size={16} />Nhập JSON</button>
           <button className="primary" disabled={busy} onClick={() => openEdit({})}><Icon name="plus" size={16} />Thêm tài liệu</button>
         </div>
       </div>
-      <div className="inline-actions admin-pills" role="group" aria-label="Lọc nhanh trang hiện tại">
+      <div className="inline-actions admin-pills" role="group" aria-label="Lọc danh mục">
         {[
           ['all', 'Tất cả trạng thái'],
           ['published', 'Đang công bố'],
           ['draft', 'Chưa xuất bản'],
         ].map(([val, label]) => (
-          <button key={val} type="button" className={`pill-button ${statusFilter === val ? 'active' : ''}`} aria-pressed={statusFilter === val} onClick={() => setStatusFilter(val)}>
+          <button key={val} type="button" className={`pill-button ${statusFilter === val ? 'active' : ''}`} aria-pressed={statusFilter === val} disabled={busy} onClick={() => setPublishedFilter(val)}>
             {label}
           </button>
         ))}
@@ -121,7 +138,7 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
           ['books', 'Sách in'],
           ['digital', 'Chỉ tài liệu số'],
         ].map(([val, label]) => (
-          <button key={val} type="button" className={`pill-button ${kindFilter === val ? 'active' : ''}`} aria-pressed={kindFilter === val} onClick={() => setKindFilter(val)}>
+          <button key={val} type="button" className={`pill-button ${kindFilter === val ? 'active' : ''}`} aria-pressed={kindFilter === val} disabled={busy} onClick={() => setKindFilterValue(val)}>
             {label}
           </button>
         ))}
@@ -153,15 +170,15 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
       )}
       {rows && (
         <nav className="inline-actions pagination" aria-label="Phân trang danh mục quản trị">
-          <button className="secondary" disabled={busy || currentPage <= 1} onClick={() => onQuery({ ...query, page: currentPage - 1 })}>Trang trước</button>
+          <button className="secondary" disabled={busy || !onQuery || currentPage <= 1} onClick={() => onQuery?.({ ...query, page: currentPage - 1 })}>Trang trước</button>
           <span aria-live="polite">Trang {currentPage} / {pages}</span>
-          <button className="secondary" disabled={busy || currentPage >= pages} onClick={() => onQuery({ ...query, page: currentPage + 1 })}>Trang sau</button>
+          <button className="secondary" disabled={busy || !onQuery || currentPage >= pages} onClick={() => onQuery?.({ ...query, page: currentPage + 1 })}>Trang sau</button>
           <small className="subtle">{rows.total} biểu ghi</small>
         </nav>
       )}
       {editing && (
         <Modal title={editing.id ? 'Sửa biểu ghi tài liệu' : 'Thêm tài liệu vào danh mục'} onClose={() => { if (!busy) { clearModalError?.(); setEditing(null) } }}>
-          <form className="stack" onSubmit={save}>
+          <form className="stack" key={editing.id ?? 'new'} onSubmit={save}>
             <Field label="Nhan đề"><input name="title" defaultValue={editing.title || ''} required maxLength={500} /></Field>
             <div className="form-grid">
               <Field label="Tác giả"><input name="author" defaultValue={editing.author || ''} maxLength={300} /></Field>

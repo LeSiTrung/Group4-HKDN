@@ -59,7 +59,7 @@ export default function RenewalAdmin({ rows, busy = false, error = '', modalErro
         <Modal title="Ghi nhận đối soát gia hạn" onClose={closeReconcile}>
           <p>Khoản mượn <strong>{selected.loan_id}</strong> của bạn đọc #{selected.user_id}.</p>
           <Notice>Không chọn thành công nếu chưa có xác nhận thực tế và hạn trả mới từ thư viện. Không dùng câu trả lời chatbot làm bằng chứng đối soát.</Notice>
-          <form className="stack" onSubmit={reconcile}>
+          <form className="stack" key={selected.idempotency_key} onSubmit={reconcile}>
             <Field label="Kết quả đã xác nhận">
               <select value={state} onChange={event => setState(event.target.value)} required>
                 <option value="" disabled>Chọn sau khi đối soát</option>

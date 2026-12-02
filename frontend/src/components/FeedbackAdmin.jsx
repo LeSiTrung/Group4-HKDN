@@ -60,11 +60,11 @@ export default function FeedbackAdmin({ rows, loading, query, onQuery, onCreateK
           )) : <Empty title="Chưa có phản hồi phù hợp">Đánh giá do bạn đọc chủ động gửi sẽ xuất hiện tại đây.</Empty>}
         </div>
       )}
-      <div className="inline-actions pagination">
+      <nav className="inline-actions pagination" aria-label="Phân trang phản hồi">
         <button className="secondary" disabled={loading || query.page <= 1} onClick={() => onQuery({ ...query, page: query.page - 1 })}>Trang trước</button>
         <span>Trang {query.page}{rows ? ` / ${pages}` : ''}</span>
         <button className="secondary" disabled={loading || !rows || query.page >= pages} onClick={() => onQuery({ ...query, page: query.page + 1 })}>Trang sau</button>
-      </div>
+      </nav>
     </>
   )
 }
