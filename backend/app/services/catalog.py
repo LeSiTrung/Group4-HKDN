@@ -9,19 +9,29 @@ from collections import Counter
 from datetime import date
 from difflib import SequenceMatcher
 from functools import lru_cache, partial
-from itertools import combinations
+from itertools import combinations, pairwise
 from typing import Literal
+
 from pydantic import BaseModel, Field, field_validator
+
 from .knowledge import KnowledgeInput, today
-from .rag_service import IndexBusy, VectorDocuments, normalize, STOP, NONSPACING_MARKS
+from .rag_service import NONSPACING_MARKS, STOP, IndexBusy, VectorDocuments, normalize
 
 _DOCUMENT_TYPES=r'(?:sach|tai lieu|(?:cuon|quyen)(?: (?:sach|tai lieu))?|luan van|luan an|khoa luan|do an|giao trinh|bai giang)'
-_BOOK_PREFIX=r'(?:(?:tim|tra cuu) '+_DOCUMENT_TYPES+r'|sach)'
-_FIND_DOCUMENT=r'(?:tim|tra cuu|kiem|goi y|de xuat|tu van|gioi thieu)(?: (?:cho|giup|toi|minh|ban|nhung|cac|vai|mot|so|em|0*[1-9][0-9]*))* '+_DOCUMENT_TYPES
-_SEARCH_LEAD=r'(?:(?:hay|vui long|lam on) )?(?:(?:toi|minh|em|ban) )?'
+_BOOK_PREFIX=r'(?:(?:tim kiem|tim|tra cuu) '+_DOCUMENT_TYPES+r'|sach)'
+_FIND_DOCUMENT=r'(?:tim kiem|tim|tra cuu|kiem|goi y|de xuat|tu van|gioi thieu)(?: (?:cho|giup|toi|minh|ban|nhung|cac|vai|mot|so|em|e|0*[1-9][0-9]*))* '+_DOCUMENT_TYPES
+_SEARCH_LEAD=r'(?:(?:hay|vui long|lam on) )?(?:(?:toi|minh|em|e|ban) )?'
+_OPAC_METADATA_LINE = re.compile(r'(?im)^\s*(?:Thông tin xuất bản|Dạng tài liệu|Chỉ số Phân loại thập phân Dewey|DDC)\s*:.*$')
+_ANCHOR_TECH_TERMS = frozenset({
+    'python', 'java', 'javascript', 'typescript', 'kotlin', 'golang', 'php', 'ruby', 'swift',
+    'sql', 'mysql', 'postgresql', 'mongodb', 'html', 'css', 'react', 'angular', 'vue', 'nodejs',
+    'matlab', 'autocad', 'solidworks', 'revit', 'spss', 'stata', 'excel', 'arduino', 'plc', 'linux',
+})
 _QUOTED_TEXT=r'"[^"]*"|“[^”]*”|\'[^\']*\'|‘[^’]*’|«[^»]*»'
+_QUOTE_PAIRS={'\"':'\"','“':'”','«':'»',"'":"'",'‘':'’'}
+_MULTI_QUOTE_SPLIT=re.compile(r'["”»\'’]\s*(?:,|và|va|với|voi|cùng|cung|hay|hoặc|hoac)\s*["“«\'‘]',re.IGNORECASE)
 _SPACED_SEARCH_TERM=re.compile(_QUOTED_TEXT+r'|(?P<term>(?<![\w+#])(?:p\s+y\s+t\s+h\s+o\s+n|'
-    r'o\s+p\s+a\s+c|h\s+t\s+m\s+l|c\s+s\s+s|j\s+a\s+v\s+a|c\s*\+\s*\+|c\s+#)(?![\w+#]))',re.I)
+    r'o\s+p\s+a\s+c|h\s+t\s+m\s+l|c\s+s\s+s|j\s+a\s+v\s+a|c\s*\+\s*\+|c\s+#)(?![\w+#]))',re.IGNORECASE)
 _QUESTION_CLAUSE=re.compile(_QUOTED_TEXT+r'|(?P<end>[.!?;](?=\s|$)|\n)')
 _TOPIC_REFINEMENT=r'^(?:(?:toi|minh|em) )?(?:muon )?tap trung (?:vao|ve) (.+)$'
 _SEARCH_NOISE={'tim','sach','tai','lieu','theo','quyen','cuon','tac','gia','chu','de','nguoi'}
@@ -30,6 +40,13 @@ _ENGLISH_PREPOSITIONS=frozenset({'the','of','for','with','and'})
 _RESOURCE_NAMES=r'proquest|stinet|doab|doaj|co so du lieu'
 # Accent folding merges "phạt" with "phát"; these library phrases are not penalties.
 PENALTY_WORD = r'phat(?! (?:hanh(?! (?:vi|chinh|khach)\b)|trien)\b)'
+_BARE_TITLE_START = re.compile(r'^(?:giao trinh|bai giang|luan van|luan an|khoa luan|do an|sach|tai lieu) \S+')
+_NON_BOOK_SERVICE = re.compile(
+    r'\b(?:xuat ban|phat hanh|muon|tra|gia han|phi|' + PENALTY_WORD + r'|qua han|tre han|han tra|thoi han|'
+    r'gio|mo cua|dong cua|opac|thu vien so|dspace|proquest|stinet|doab|doaj|co so du lieu|the (?:sinh vien|ban doc|thu vien)|'
+    r'phong doc|may tinh|internet|dong phuc|lien thu vien|mltv|tap huan|huong dan|cach|lam sao|lam the nao|(?:nhu )?the nao|'
+    r'ra sao|o dau|vao dau|la gi|dang lai|chia se|ban quyen|giay phep|co (?:duoc|can|phai|nen))\b'
+)
 
 # Curated bilingual UTH academic synonym/acronym expansions for topical searches only.
 _BILINGUAL_SYNONYMS = (
@@ -107,6 +124,16 @@ class BookInput(BaseModel):
         return value
 
 
+def description_content(book):
+    lines = [line.strip() for line in (book.get('description') or '').splitlines() if line.strip()]
+    content = [line for line in lines if not _OPAC_METADATA_LINE.fullmatch(line)]
+    return '\n'.join(content).strip()
+
+
+def _required_terms(words):
+    return {word for word in words if word == 'c' or '+' in word or '#' in word or word in _ANCHOR_TECH_TERMS}
+
+
 def item(row):
     row=dict(row)
     marc={key:row.pop('marc_'+key,None) for key in ('subjects','summary','audience','checked_at')}
@@ -114,6 +141,7 @@ def item(row):
         row['marc']=marc
     row['url']=row['source_url']
     row['published']=bool(row['published'])
+    row['has_summary']=bool((marc.get('summary') or '').strip() or description_content(row))
     return row
 
 
@@ -198,7 +226,7 @@ def _matches_programming_topic(row,languages):
     # Author initials, publication codes and MARC $c labels are not subject evidence.
     text=' '.join(filter(None,(row['title'],row['subjects'],row.get('marc_subjects'),row.get('marc_summary'),
                                marc.get('subjects'),marc.get('summary'))))
-    text=normalize_catalog(re.sub(r'\$[a-z0-9]',' ',text,flags=re.I))
+    text=normalize_catalog(re.sub(r'\$[a-z0-9]',' ',text,flags=re.IGNORECASE))
     if not languages<=set(text.split()):
         return False
     programming=re.search(r'\b(lap trinh|programming|coding|cau truc du lieu|data structures|thuat toan|algorithms|ngon ngu c)\b',text)
@@ -355,7 +383,7 @@ def _fts_search_rows(db_factory, revision, normalized, words, languages, kind, f
         return tuple(_rank_keyword_rows(rows, normalized, words, languages, fuzzy=False))
 
     # Fuzzy mode: expand query terms using compact SQLite fts5vocab, then fetch minimal candidates.
-    required = {word for word in words if word == 'c' or '+' in word or '#' in word}
+    required = _required_terms(words)
     vocab_by_len = _fts_vocab_by_length(db_factory, revision)
     if vocab_by_len is None:
         return tuple(_rank_keyword_rows(_discovery_rows(db_factory, kind, revision), normalized, words, languages, fuzzy=True))
@@ -424,7 +452,7 @@ def search_local(db_factory,query,kind='all',field='all',*,fuzzy=True):
 
 
 def _rank_keyword_rows(rows,normalized,words,languages,*,fuzzy):
-    required={word for word in words if word=='c' or '+' in word or '#' in word}
+    required=_required_terms(words)
     exact_needles=tuple(f' {word} ' for word in words) if not fuzzy else ()
     fuzzy_matchers={word:partial(_similar_words,word) for word in words if len(word)>=4} if fuzzy else {}
     ranked=[]
@@ -498,12 +526,6 @@ def _bilingual_expansion_pairs(normalized):
                 pairs.append((replaced, target))
             extra_tokens.update(target.split())
     return pairs[:4], extra_tokens - STOP - _SEARCH_NOISE
-
-
-def _bilingual_expansions(normalized):
-    """Expand curated Vietnamese/English academic topic phrases for topical recall."""
-    pairs, extra_tokens = _bilingual_expansion_pairs(normalized)
-    return [alt for alt, _ in pairs], extra_tokens
 
 
 def _english_article_relaxation(raw_query, normalized):
@@ -581,7 +603,7 @@ def _extract_meaningful_subjects(row):
     terms = []
     seen = set()
     for part in raw.split(';'):
-        cleaned = re.sub(r'^(?:TV|TA|EBOOK|KL|LV)\s+', '', part.strip(), flags=re.I)
+        cleaned = re.sub(r'^(?:TV|TA|EBOOK|KL|LV)\s+', '', part.strip(), flags=re.IGNORECASE)
         norm = normalize_catalog(cleaned)
         if not norm or norm in _GENERIC_SUBJECT_TAGS or norm in seen:
             continue
@@ -804,7 +826,7 @@ def search_books_with_status(state,query,kind='all',field='all'):
             return warehouse_matches,None
     words=catalog_tokens(query)-_SEARCH_NOISE
     languages=_programming_languages(query) if field!='author' else set()
-    required={word for word in words if word=='c' or '+' in word or '#' in word}
+    required=_required_terms(words)
     phrase_matched = False
     if field=='all':
         # Fast contiguous FTS5 phrase match avoids scanning thousands of bag-of-words rows on common Vietnamese words.
@@ -880,7 +902,7 @@ def search_books_with_status(state,query,kind='all',field='all'):
         if matched or synonym_matched:
             return _fuse_hybrid_results(normalized, matched, synonym_matched, []), None
         return [],'busy' if status=='ready' else status
-    except Exception:
+    except Exception:  # noqa: BLE001 - degrade gracefully to lexical/synonym catalog matches when vector search fails
         if matched or synonym_matched:
             return _fuse_hybrid_results(normalized, matched, synonym_matched, []), None
         return [],'unavailable'
@@ -941,18 +963,20 @@ def search_guidance(question, *, allow_bare=False):
     quoted=re.split(r'["“\'‘«]',question,maxsplit=1)
     if len(quoted)>1 and re.fullmatch(_SEARCH_LEAD+_FIND_DOCUMENT,normalize(quoted[0])):
         return None
-    if allow_bare and re.fullmatch(_SEARCH_LEAD+r'(?:tim|tra cuu|kiem) '+_DOCUMENT_TYPES,q):
+    if allow_bare and re.fullmatch(_SEARCH_LEAD+r'(?:tim kiem|tim|tra cuu|kiem) '+_DOCUMENT_TYPES,q):
         return 'Hướng dẫn tra cứu OPAC'
-    if re.fullmatch(_SEARCH_LEAD+r'(?:muon )?(?:tim|tra cuu|kiem) '+_DOCUMENT_TYPES+
+    if re.fullmatch(_SEARCH_LEAD+r'(?:muon )?(?:tim kiem|tim|tra cuu|kiem) '+_DOCUMENT_TYPES+
                     r' theo (?:ten )?(?:tac gia|nguoi viet)(?: (?:a|voi))?',q):
         return 'Tìm theo tác giả hoặc nhan đề như thế nào?'
-    if 'opac' not in q.split() and re.search(r'\b(?:'+_RESOURCE_NAMES+r')\b',q):
+    if 'opac' not in q.split() and re.search(r'\b(?:'+_RESOURCE_NAMES+r'|thu vien so|dspace)\b',q):
+        return None
+    if re.search(r'\b(?:lop (?:tap huan|huong dan|dinh huong)|(?:buoi )?tap huan|to chuc (?:cac )?(?:lop|buoi))\b',q):
         return None
     if 'opac' in q.split() and re.search(r'\bra (?:so )?0\b',q):
         return 'OPAC không có kết quả thì làm sao?'
     chatbot=bool(re.search(r'\b(?:chatbot|tro ly thu vien)\b',q))
     lookup=re.search(r'\b(tim|kiem|tra cuu|truy cap|tai (?:ebook|sach|tai lieu)|(?:su dung|dung) opac|opac (?:su dung|dung))\b',q)
-    if not lookup or not (chatbot or re.search(r'\b('+_DOCUMENT_TYPES+r'|opac|ebook|thu vien)\b',q)):
+    if not lookup or not (chatbot or re.search(r'\b('+_DOCUMENT_TYPES+r'|opac|ebook|thu vien|tac gia|nhan de)\b',q)):
         return None
     how=re.search(r'\b(huong dan|hdsd|cach|lam the nao|lam sao|quy trinh|cac buoc|chi (?:cho )?(?:toi|minh|em)|khong biet|ho tro(?= tra cuu opac\b))\b',q)
     ending=re.search(r'\b((?:nhu )?the nao|lam sao|ra sao|bang cach nao|o dau|(?:can|phai) lam gi)(?: (?:a|vay|nhi|khong))?$',q)
@@ -979,9 +1003,9 @@ def search_guidance(question, *, allow_bare=False):
 
 def is_book_request(question):
     q=normalize(unquoted_text(question))
-    if search_guidance(question) or is_borrowing_procedure(question) or (re.search(r'\bmuon '+_DOCUMENT_TYPES+r'\b',q) and re.search(r'\b(bao lau|bao nhieu ngay|han tra|thoi han)\b',q)):
+    if search_guidance(question) or is_borrowing_procedure(question) or (re.search(r'\bmuon '+_DOCUMENT_TYPES+r'\b',q) and re.search(r'\b(bao lau|bao nhieu ngay|han tra|thoi han|toi da)\b',q)) or re.search(r'\bmuon toi da (?:may|bao nhieu)\b',q):
         return False
-    if re.fullmatch(r'(?:tim|tra cuu) '+_DOCUMENT_TYPES+r'(?: (?:(?:va|hoac) )?'+_DOCUMENT_TYPES+r')*',q):
+    if re.fullmatch(r'(?:tim kiem|tim|tra cuu) '+_DOCUMENT_TYPES+r'(?: (?:(?:va|hoac) )?'+_DOCUMENT_TYPES+r')*',q):
         return False
     if re.search(r'\bco (sach|cuon|quyen)\b',q) and re.search(r'\b(qua han|phi|'+PENALTY_WORD+r'|han tra|gia han)\b',q):
         return False
@@ -994,6 +1018,14 @@ def is_book_request(question):
         return False
     if re.search(r'\b(?:'+_RESOURCE_NAMES+r')\b',q) and re.search(r'\b(nguon|truy cap|huong dan|khac nhau|dang lai|ban quyen)\b',q):
         return False
+    if (
+        _BARE_TITLE_START.match(q)
+        and not _NON_BOOK_SERVICE.search(q)
+        and not book_reference(question)
+        and book_position(question) is None
+        and not re.match(r'^(?:sach|tai lieu) (?:nay|do|ay|so|dien tu|truyen thong|giay|in)\b',q)
+    ):
+        return True
     return bool(re.search(r'\b('+_FIND_DOCUMENT+r'|co (?:sach|cuon|quyen) .+|sach ve|sach cua|sach tuong tu|sach danh cho|(?:nen|muon|can) (?:doc )?'+_DOCUMENT_TYPES+r'|'+_DOCUMENT_TYPES+r' (?:nao|gi))\b',q)) and (bool(explicit) or not any(x in q for x in ('huong dan','cach tim','lam sao','nhu the nao','o dau','vao dau')))
 
 
@@ -1002,7 +1034,7 @@ _BOOK_ATTRIBUTES=(
         ('isbn',r'isbn'),('shelf',r'o ke|ke nao|xep gia|vi tri(?: ke)?'),
         ('publisher',r'nha xuat ban'),('author',r'tac gia|ai viet|nguoi viet|cua ai'),
         ('year',r'(?<!nha )xuat ban|in nam (?:nao|may)|nam nao|(?<=tac gia va )nam'),
-        ('format',r'(?:co phai|la) (?:sach (?:in|giay)|ban in|tai lieu so|ebook)(?: khong)?'),
+        ('format',r'(?:co phai|la|co) (?:(?:sach (?:in|giay)|ban in) hay (?:tai lieu so|ban so|ebook)|(?:tai lieu so|ban so|ebook) hay (?:sach (?:in|giay)|ban in)|sach (?:in|giay)|ban in|tai lieu so|ban so|ebook)(?: khong)?'),
         ('summary',r'noi ve gi|tom tat(?: ngan gon)?(?: noi dung)?|noi dung (?:la )?gi'),
         ('audience',r'danh cho ai|doi tuong doc'),
 )
@@ -1017,24 +1049,37 @@ def book_attribute(question):
     return next(iter(book_attributes(question)),None)
 
 
-def _attribute_phrase(question):
+def _attribute_phrase(question, *, direct=False):
     q=normalize(question)
     attributes=book_attributes(q)
     if not attributes:
         return False
-    if 'availability' in attributes:
-        q=re.sub(r'\bde muon(?: duoc)?\b',' ',q)
-    q=re.sub(r'^(?:(?:vui long|lam on) )?(?:ban )?(?:co the )?cho (?:toi|minh|em) biet\b','',q).strip()
+    if direct:
+        if 'availability' in attributes:
+            q=re.sub(r'\b(?:de muon(?: duoc)?|muon|co)\b',' ',q)
+        if 'summary' in attributes:
+            q=re.sub(r'\bthong tin(?: chi tiet)?\b',' ',q)
+        q=re.sub(r'^(?:(?:hay|vui long|lam on) )?(?:ban )?(?:co the )?(?:cho (?:toi|minh|em|e) (?:biet|hoi)|(?:kiem tra|tra cuu|xem)(?: (?:giup|ho) (?:toi|minh|em|e))?(?: xem)?)\b','',q).strip()
+    else:
+        if 'availability' in attributes:
+            q=re.sub(r'\bde muon(?: duoc)?\b',' ',q)
+        q=re.sub(r'^(?:(?:hay|vui long|lam on) )?(?:ban )?(?:co the )?cho (?:toi|minh|em|e) (?:biet|hoi)\b','',q).strip()
     q=re.sub(r'\s+(?:duoc )?khong(?: a)?$','',q)
     q=re.sub(r'\s+thi sao$','',q)
     for _,pattern in _BOOK_ATTRIBUTES:
         q=re.sub(r'\b(?:'+pattern+r')\b',' ',q)
-    q=re.sub(r'\b(?:cho (?:toi|minh|em) biet|o dau|va|cung|voi|cua|tai lieu|cuon sach|cuon|quyen|sach|no|nay|do|ay|nam|la|ai|gi|nao|vay|the|con|nhi|a)\b',' ',q)
+    if direct:
+        q=re.sub(r'\b(?:cho (?:toi|minh|em|e) (?:biet|hoi)|(?:kiem tra|xem)(?: (?:giup|ho) (?:toi|minh|em|e))?|o dau|va|cung|voi|cua|co|tai lieu|cuon sach|cuon|quyen|sach|no|nay|do|ay|nam|la|ai|gi|nao|vay|the|con|nhi|a)\b',' ',q)
+    else:
+        q=re.sub(r'\b(?:cho (?:toi|minh|em|e) (?:biet|hoi)|o dau|va|cung|voi|cua|tai lieu|cuon sach|cuon|quyen|sach|no|nay|do|ay|nam|la|ai|gi|nao|vay|the|con|nhi|a)\b',' ',q)
     return not q.split()
 
 
-_BOOK_POSITION = re.compile(r'\b(?:cuon|quyen|sach|tai lieu)(?: sach)? (?:thu (nhat|mot|hai|ba|tu|bon|nam|\d{1,3})'
-                            r'|(dau tien|dau(?= (?:thi sao|do ai viet|xuat ban)\b|$)))\b')
+_BOOK_POSITION = re.compile(
+    r'\b(?:cuon|quyen|sach|tai lieu)(?: sach)? '
+    r'(?:(?:thu|so) (nhat|mot|hai|ba|tu|bon|nam|\d{1,3})'
+    r'|(dau tien|dau(?= (?:thi sao|do ai viet|tac gia|xuat ban|in nam|nam nao|noi ve|tom tat|noi dung|co |con |isbn|o ke|ke nao|xep gia|vi tri|nha xuat ban|danh cho|doi tuong|tinh trang|ddc|dewey)\b|$)))\b'
+)
 
 
 def book_reference(question, *, ordinal=False):
@@ -1081,25 +1126,44 @@ def book_followup(question):
 
 
 def author_query(question):
-    q=normalize_catalog(re.sub(r'\s+(?:nhé|nhe)[.!?]?\s*$','',question,flags=re.I))
+    q=normalize_catalog(re.sub(r'\s+(?:nhé|nhe)[.!?]?\s*$','',question,flags=re.IGNORECASE))
     match=re.fullmatch(_SEARCH_LEAD+_BOOK_PREFIX+r' do (?:tac gia )?(.+) viet',q)
     if not match:
         match=re.fullmatch(_SEARCH_LEAD+_BOOK_PREFIX+r' (?:cua(?: tac gia)?|theo (?:ten )?(?:tac gia|nguoi viet)|tac gia) (.+)',q)
     return match[1] if match else None
 
 
+def _single_quoted_span(question):
+    match=re.search(_QUOTED_TEXT,question)
+    if not match:
+        return None
+    if not re.search(_QUOTED_TEXT,question[match.end():]):
+        return match.start(),match.end()
+    if _MULTI_QUOTE_SPLIT.search(question):
+        return None
+    close_ch=_QUOTE_PAIRS.get(question[match.start()])
+    if close_ch:
+        last_close=question.rfind(close_ch)
+        if last_close>match.start():
+            return match.start(),last_close+1
+    return match.start(),match.end()
+
+
 def structured_book_query(question):
-    quoted=re.search(r'('+_QUOTED_TEXT+r')\s*[?.!]?\s*$',question)
-    if quoted and re.fullmatch(_SEARCH_LEAD+_FIND_DOCUMENT,normalize(question[:quoted.start()])):
-        title=normalize_catalog(quoted[1][1:-1])
-        if title:
-            return 'title',title
+    span=_single_quoted_span(question)
+    if span and not question[span[1]:].strip(' ?.!\t\r\n'):
+        lead=normalize(question[:span[0]])
+        if (re.fullmatch(_SEARCH_LEAD+_FIND_DOCUMENT,lead)
+                or re.fullmatch(_SEARCH_LEAD+r'(?:(?:muon )?(?:xem|biet|hoi)|cho (?:toi|minh|em|e) (?:xem|biet|hoi)) thong tin(?: chi tiet)?(?: (?:ve|cua))? '+_DOCUMENT_TYPES,lead)):
+            title=normalize_catalog(question[span[0]+1:span[1]-1])
+            if title:
+                return 'title',title
     author=author_query(question)
     if author and not re.match(_SEARCH_LEAD+_BOOK_PREFIX+r' cua (?!tac gia\b)',normalize_catalog(question)):
         return 'author',author
-    match=re.fullmatch(_SEARCH_LEAD+r'(?:tim|tra cuu|kiem)(?: '+_DOCUMENT_TYPES+r')? theo '
+    match=re.fullmatch(_SEARCH_LEAD+r'(?:tim kiem|tim|tra cuu|kiem)(?: '+_DOCUMENT_TYPES+r')? theo '
                        r'(nhan de|(?:ten )?(?:tac gia|nguoi viet)|ten) (.+)',normalize_catalog(question))
-    if match:
+    if match and not re.search(r'\b(?:nhu the nao|the nao|lam sao|ra sao|o dau)$',match[2]):
         return ('title' if match[1] in ('nhan de','ten') else 'author'),match[2]
     viewed=re.fullmatch(r'(?:(?:em|toi|minh) )?dang (?:xem|doc) (?:cuon(?: sach)?|quyen(?: sach)?|sach|tai lieu) (.+?) (?:trong|tren) danh muc(?: thu vien)?',normalize_catalog(question))
     if viewed:
@@ -1108,16 +1172,16 @@ def structured_book_query(question):
 
 
 def direct_document_question(question):
-    quoted=re.search(_QUOTED_TEXT,question)
-    if not quoted:
+    span=_single_quoted_span(question)
+    if not span:
         return None
-    prefix=normalize(question[:quoted.start()])
-    suffix=normalize(question[quoted.end():])
-    title=normalize_catalog(quoted[0][1:-1])
+    prefix=normalize(question[:span[0]])
+    suffix=normalize(question[span[1]:])
+    title=normalize_catalog(question[span[0]+1:span[1]-1])
     if not title:
         return None
     attributes=book_attributes(prefix+' '+suffix)
-    if attributes and _attribute_phrase(prefix+' '+suffix):
+    if attributes and _attribute_phrase(prefix+' '+suffix, direct=True):
         return attributes[0],title
     if re.fullmatch(r'tac gia(?: cua)?(?: tai lieu| sach| cuon sach)?',prefix) and suffix in ('','la ai'):
         return 'author',title
@@ -1140,6 +1204,14 @@ def direct_document_question(question):
     return None
 
 
+def direct_document_intent(question):
+    """Return normalized text outside the single quoted title for direct attribute extraction."""
+    span=_single_quoted_span(question)
+    if not span:
+        return normalize(unquoted_text(question))
+    return normalize(question[:span[0]]+' '+question[span[1]:])
+
+
 def edited_book_year_question(question):
     if unquoted_text(question)!=question:
         return None
@@ -1152,8 +1224,8 @@ def explicit_metadata_lookups(question):
     # shortcut: recover separate author/year clauses only; broaden after evaluating mixed intents.
     boundaries=[0,*question_clause_ends(question),len(question)]
     lookups={}
-    for start,end in zip(boundaries,boundaries[1:]):
-        clause=re.sub(r'^\s*(?:sau đó|sau do)\s+','',question[start:end],flags=re.I).strip()
+    for start,end in pairwise(boundaries):
+        clause=re.sub(r'^\s*(?:sau đó|sau do)\s+','',question[start:end],flags=re.IGNORECASE).strip()
         direct=direct_document_question(clause)
         attributes=book_attributes(unquoted_text(clause))
         if direct and attributes and set(attributes)<={'author','year'}:
@@ -1171,7 +1243,7 @@ def explicit_metadata_lookups(question):
 
 def search_correction(question):
     question=repair_search_spacing(question)
-    prefix=re.match(r'^\s*(?:ý tôi là|y toi la|ý mình là|y minh la|tôi hỏi nhầm|toi hoi nham|mình hỏi nhầm|minh hoi nham|không,|khong,)\s*[,;:]?\s*',question,re.I)
+    prefix=re.match(r'^\s*(?:ý tôi là|y toi la|ý mình là|y minh la|tôi hỏi nhầm|toi hoi nham|mình hỏi nhầm|minh hoi nham|không,|khong,)\s*[,;:]?\s*',question,re.IGNORECASE)
     corrected=question[prefix.end():] if prefix else question
     return corrected if prefix and is_book_request(corrected) else question
 
@@ -1185,24 +1257,24 @@ def book_query(question):
     if author:
         return author
     if re.match(_SEARCH_LEAD+_FIND_DOCUMENT,normalize(question)):
-        question=re.split(r'[,;]\s*(?:và |va )?(?=(?:tóm tắt|tom tat)\b)',question,maxsplit=1,flags=re.I)[0]
+        question=re.split(r'[,;]\s*(?:và |va )?(?=(?:tóm tắt|tom tat)\b)',question,maxsplit=1,flags=re.IGNORECASE)[0]
     q=normalize_catalog(question)
     if re.match(_SEARCH_LEAD+_FIND_DOCUMENT,normalize(question)):
-        q=re.split(r'\b(?:giup (?:toi|minh|em) (?:xac dinh|cho biet)|ban ghi (?:thu vien )?ghi)\b',q,maxsplit=1)[0]
+        q=re.split(r'\b(?:giup (?:toi|minh|em|e) (?:xac dinh|cho biet)|ban ghi (?:thu vien )?ghi)\b',q,maxsplit=1)[0]
         q=re.sub(r'\b(?:hinh nhu ten co chu|bang|voi|chu bien)\b',' ',q)
     q=re.sub(r'^(?:hay|vui long|lam on) ','',q)
     interrogative=bool(re.match(r'^co '+_DOCUMENT_TYPES+r'\b',q))
-    wrapper=r'(?:(?:toi|minh|em|ban) )?(?:'+_FIND_DOCUMENT+r'|(?:(?:co|(?:nen|muon|can)(?: doc)?) )?'+_DOCUMENT_TYPES+r'(?: (?:nao|gi))?)'
+    wrapper=r'(?:(?:toi|minh|em|e|ban) )?(?:'+_FIND_DOCUMENT+r'|(?:(?:co|(?:nen|muon|can)(?: doc)?) )?'+_DOCUMENT_TYPES+r'(?: (?:nao|gi))?)'
     q=re.sub(r'^'+wrapper+r'\b','',q,count=1).strip()
     q=re.sub(r'^(?:ve|tuong tu|theo chu de|theo ten)\b','',q)
     q=re.sub(r'\bco '+_DOCUMENT_TYPES+r' (?:nao|gi)\b',' ',q)
     q=re.sub(r'\b(?:nen|can) doc '+_DOCUMENT_TYPES+r'(?: (?:gi|nao))?$','',q)
     q=re.split(r'\b(?:con muon|muon duoc|con ban|con sach|co san|bao nhieu ban|tinh trang)\b',q,maxsplit=1)[0]
     if interrogative:
-        q=re.sub(r'^giup (?:toi|minh|em|ban) (?:hieu )?','',q)
+        q=re.sub(r'^giup (?:toi|minh|em|e|ban) (?:hieu )?','',q)
         q=re.sub(r'\bkhong$','',q)
     if re.match(_SEARCH_LEAD+_FIND_DOCUMENT,normalize(question)):
-        trimmed=re.sub(r'\b(?:giup (?:toi|minh|em)(?: voi| nhe)?|tren opac|tai thu vien)$','',q).strip()
+        trimmed=re.sub(r'\b(?:giup (?:toi|minh|em|e)(?: voi| nhe)?|tren opac|tai thu vien)$','',q).strip()
         q=trimmed or q
     return ' '.join(q.split())
 

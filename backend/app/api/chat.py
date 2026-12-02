@@ -1,15 +1,16 @@
 import asyncio
 import json
 import logging
+import threading
 from typing import Annotated, Literal
 
 import anyio
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
-from .auth import ensure_current_account, optional_user
 from ..services.assistant import stage_callback
+from .auth import OptionalUser, ensure_current_account
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["chat"])
@@ -27,7 +28,8 @@ class HistoryTurn(BaseModel):
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, strict=True)
-    conversation_id: int | None = Field(default=None, gt=0, le=9223372036854775807)
+    conversation_id: BookId | None = None
+    book_id: BookId | None = None
     history: list[HistoryTurn] = Field(default_factory=list, max_length=MAX_HISTORY_TURNS)
 
     @field_validator('message')
@@ -73,15 +75,22 @@ def _load_context(request: Request, payload: ChatRequest, user):
             turn = dict(row)
             turn.pop('id')
             turn['book_ids'] = [book['id'] for book in json.loads(turn.pop('books'))[:5]]
-            turn['list_book_ids'] = json.loads(turn['list_book_ids'])
+            turn['list_book_ids'] = json.loads(turn['list_book_ids'])[:5]
             history.append(turn)
     return cid, last_message_id, history
 
 
-def _persist_reply(request: Request, payload: ChatRequest, user, cid, last_message_id, result):
+class _StreamCancelled(Exception):
+    """Internal sentinel used to abort and roll back persistence after client SSE disconnect."""
+
+
+def _persist_reply(request: Request, payload: ChatRequest, user, cid, last_message_id, result, *, cancelled=None):
     mid = None
     if user:
         with request.app.state.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if cancelled is not None and cancelled.is_set():
+                raise _StreamCancelled
             ensure_current_account(db, user)
             if cid:
                 if not db.execute('SELECT id FROM conversations WHERE id=? AND user_id=?', (cid, user['id'])).fetchone():
@@ -113,6 +122,8 @@ def _persist_reply(request: Request, payload: ChatRequest, user, cid, last_messa
                 ),
             ).lastrowid
             db.execute("UPDATE conversations SET updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id=?", (cid,))
+            if cancelled is not None and cancelled.is_set():
+                raise _StreamCancelled
     return cid, mid
 
 
@@ -120,45 +131,84 @@ def _sse_event(name: str, data: dict) -> str:
     return f'event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n'
 
 
+def _run_answer(request: Request, payload: ChatRequest, history):
+    if payload.book_id is not None:
+        return request.app.state.answer(payload.message, history, book_id=payload.book_id)
+    return request.app.state.answer(payload.message, history)
+
+
 @router.post("/chat", response_model=ChatResponse)
-def chat(payload: ChatRequest, request: Request, user=Depends(optional_user)):
+def chat(payload: ChatRequest, request: Request, user: OptionalUser):
     cid, last_message_id, history = _load_context(request, payload, user)
-    result = request.app.state.answer(payload.message, history)
+    result = _run_answer(request, payload, history)
     cid, mid = _persist_reply(request, payload, user, cid, last_message_id, result)
     return {**result, 'conversation_id': cid, 'message_id': mid}
 
 
 @router.post("/chat/stream")
-async def chat_stream(payload: ChatRequest, request: Request, user=Depends(optional_user)):
+async def chat_stream(payload: ChatRequest, request: Request, user: OptionalUser):
     cid, last_message_id, history = await anyio.to_thread.run_sync(_load_context, request, payload, user)
 
     async def event_stream():
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue[tuple[str, dict]] = asyncio.Queue()
+        cancelled = threading.Event()
+        finished = False
         initial_stage = 'retrieving'
         yield _sse_event('status', {'stage': initial_stage, 'label': 'Đang tra cứu danh mục và tài liệu thư viện...'})
         last_stage = initial_stage
 
+        def emit(event_name: str, data: dict) -> None:
+            if cancelled.is_set() or loop.is_closed():
+                return
+            try:
+                loop.call_soon_threadsafe(queue.put_nowait, (event_name, data))
+            except RuntimeError:
+                return
+
         def on_stage(stage: str, label: str):
             nonlocal last_stage
-            if stage == last_stage:
+            if cancelled.is_set() or stage == last_stage:
                 return
             last_stage = stage
-            loop.call_soon_threadsafe(queue.put_nowait, ('status', {'stage': stage, 'label': label}))
+            emit('status', {'stage': stage, 'label': label})
 
         def run_turn():
             try:
                 with stage_callback(on_stage):
-                    result = request.app.state.answer(payload.message, history)
-                saved_cid, mid = _persist_reply(request, payload, user, cid, last_message_id, result)
+                    result = _run_answer(request, payload, history)
+                if cancelled.is_set():
+                    return
+                saved_cid, mid = _persist_reply(
+                    request, payload, user, cid, last_message_id, result, cancelled=cancelled,
+                )
+                if cancelled.is_set():
+                    return
                 response_body = ChatResponse(**{**result, 'conversation_id': saved_cid, 'message_id': mid}).model_dump()
-                loop.call_soon_threadsafe(queue.put_nowait, ('done', response_body))
+                emit('done', response_body)
+            except _StreamCancelled:
+                return
             except HTTPException as exc:
-                detail = exc.detail if isinstance(exc.detail, str) else exc.detail.get('message', 'Không thể lưu hội thoại.')
-                loop.call_soon_threadsafe(queue.put_nowait, ('error', {'detail': detail}))
-            except Exception as exc:
+                if cancelled.is_set():
+                    return
+                if isinstance(exc.detail, dict):
+                    error_payload = {
+                        'detail': exc.detail.get('message', 'Không thể lưu hội thoại.'),
+                        'status': exc.status_code,
+                    }
+                    if exc.detail.get('code'):
+                        error_payload['code'] = exc.detail['code']
+                else:
+                    error_payload = {'detail': exc.detail, 'status': exc.status_code}
+                emit('error', error_payload)
+            except Exception as exc:  # noqa: BLE001
+                if cancelled.is_set():
+                    return
                 logger.warning('Unexpected error in /api/chat/stream: %s', type(exc).__name__)
-                loop.call_soon_threadsafe(queue.put_nowait, ('error', {'detail': 'Không thể xử lý câu hỏi lúc này. Vui lòng thử lại.'}))
+                emit('error', {
+                    'detail': 'Không thể xử lý câu hỏi lúc này. Vui lòng thử lại.',
+                    'status': 500,
+                })
 
         worker = asyncio.create_task(anyio.to_thread.run_sync(run_turn))
         try:
@@ -166,8 +216,11 @@ async def chat_stream(payload: ChatRequest, request: Request, user=Depends(optio
                 event_name, event_data = await queue.get()
                 yield _sse_event(event_name, event_data)
                 if event_name in ('done', 'error'):
+                    finished = True
                     break
         finally:
+            if not finished:
+                cancelled.set()
             if not worker.done():
                 worker.add_done_callback(lambda task: task.exception() if not task.cancelled() else None)
             else:
