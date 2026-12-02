@@ -179,6 +179,72 @@ def check_model():
     return status
 
 
+def warm_model(settings=None, timeout=None):
+    """Pre-load the configured Ollama model and warm its JSON-grammar path with a 1-token probe."""
+    provider = provider_name()
+    model = os.getenv('LLM_MODEL', 'qwen3:1.7b')
+    if provider != 'ollama':
+        return {
+            'provider': provider,
+            'model': model,
+            'warmed': False,
+            'skipped': True,
+            'error': 'provider_not_ollama',
+        }
+    endpoint = os.getenv('OLLAMA_URL', 'http://127.0.0.1:11434').rstrip('/')
+    with runtime_options(settings):
+        opts = _RUNTIME_OPTIONS.get() or {}
+        keep_alive, ollama_options = _resolve_ollama_options(opts)
+    ollama_options['num_predict'] = 1
+    warm_timeout = float(timeout) if timeout is not None else max(_timeout_seconds(), 90.0)
+    schema = {'type': 'object', 'properties': {'answer': {'type': 'string'}}, 'required': ['answer'], 'additionalProperties': False}
+    started = monotonic()
+    try:
+        with _http_client() as http:
+            response = http.post(
+                endpoint + '/api/chat',
+                json={
+                    'model': model,
+                    'messages': [{'role': 'user', 'content': 'ok'}],
+                    'stream': False,
+                    'think': False,
+                    'keep_alive': keep_alive,
+                    'format': schema,
+                    'options': ollama_options,
+                },
+                timeout=warm_timeout,
+            )
+            response.raise_for_status()
+            data = response.json()
+        elapsed_ms = round((monotonic() - started) * 1000.0, 2)
+        ns = 1_000_000.0
+        return {
+            'provider': provider,
+            'model': model,
+            'warmed': True,
+            'skipped': False,
+            'keep_alive': keep_alive,
+            'num_gpu': ollama_options['num_gpu'],
+            'num_ctx': ollama_options['num_ctx'],
+            'elapsed_ms': elapsed_ms,
+            'load_ms': round(data.get('load_duration', 0) / ns, 2),
+            'prompt_eval_ms': round(data.get('prompt_eval_duration', 0) / ns, 2),
+            'eval_ms': round(data.get('eval_duration', 0) / ns, 2),
+            'error': None,
+        }
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        elapsed_ms = round((monotonic() - started) * 1000.0, 2)
+        logger.warning('Ollama model warm-up failed (%s) after %.1fms', type(exc).__name__, elapsed_ms)
+        return {
+            'provider': provider,
+            'model': model,
+            'warmed': False,
+            'skipped': False,
+            'elapsed_ms': elapsed_ms,
+            'error': type(exc).__name__,
+        }
+
+
 def _recent_history(history):
     recent = [{'role': m['role'], 'content': m['content']} for m in (history or [])[-6:]
               if m.get('role') in ('user', 'assistant') and isinstance(m.get('content'), str)]

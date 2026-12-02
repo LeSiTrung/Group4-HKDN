@@ -667,10 +667,37 @@ class VectorIndex:
                 else:
                     self._init()
                 vector = next(self.model.query_embed(question)).tolist()
-                query_filter = None if source_ids is None else Filter(must=[FieldCondition(key='source_id', match=MatchAny(any=list(source_ids)))])
+                allowed_ids = None
+                if source_ids is None:
+                    query_filter = None
+                elif not os.getenv('QDRANT_URL') and len(source_ids) > 128:
+                    # Local Qdrant evaluates MatchAny linearly per point (O(points * ids));
+                    # post-filter vectorized top-k candidates with an O(1) set lookup instead.
+                    allowed_ids = source_ids if isinstance(source_ids, (set, frozenset)) else set(source_ids)
+                    query_filter = None
+                else:
+                    query_filter = Filter(must=[FieldCondition(key='source_id', match=MatchAny(any=list(source_ids)))])
                 collection = self._collection(namespace)
                 query_options = {'query': vector, 'query_filter': query_filter, 'limit': 6, 'score_threshold': 0.45}
-                if namespace == 'books':
+                if allowed_ids is not None:
+                    by_source = {}
+                    hits = []
+                    for candidate_limit in (192, 1024):
+                        candidates = self.client.query_points(collection, **{**query_options, 'limit': candidate_limit}).points
+                        if namespace == 'books':
+                            by_source.clear()
+                            for point in candidates:
+                                sid = (point.payload or {}).get('source_id')
+                                if sid in allowed_ids:
+                                    by_source.setdefault(sid, point)
+                                    if len(by_source) >= 6:
+                                        break
+                            hits = list(by_source.values())[:6]
+                        else:
+                            hits = [point for point in candidates if (point.payload or {}).get('source_id') in allowed_ids][:6]
+                        if len(hits) >= 6 or len(candidates) < candidate_limit:
+                            break
+                elif namespace == 'books':
                     # A slightly larger chunk pool usually gives six sources in one query.
                     candidates = self.client.query_points(collection, **{**query_options, 'limit': 18}).points
                     by_source = {}
