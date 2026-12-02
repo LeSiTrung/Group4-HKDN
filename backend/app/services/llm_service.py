@@ -34,6 +34,10 @@ _CACHE_LOCK = Lock()
 _ANSWER_CACHE: OrderedDict[str, tuple[float, weakref.ReferenceType, dict]] = OrderedDict()
 _CACHE_MAXSIZE = 128
 
+_UNREACHABLE_LOCK = Lock()
+_UNREACHABLE_UNTIL: dict[tuple[str, str], float] = {}
+_UNREACHABLE_COOLDOWN_SECONDS = 15.0
+
 _RUNTIME_OPTIONS: ContextVar[dict | None] = ContextVar('_llm_runtime_options', default=None)
 _LAST_OUTCOME: ContextVar[str] = ContextVar('_llm_last_outcome', default='unavailable')
 
@@ -85,16 +89,43 @@ def close_client():
         existing = _POOLED_CLIENT
         _POOLED_CLIENT = None
         _POOLED_TIMEOUT = None
+    with _UNREACHABLE_LOCK:
+        _UNREACHABLE_UNTIL.clear()
     if existing is not None:
         try:
             existing.close()
         except Exception as exc:  # noqa: BLE001 - best-effort cleanup of pooled HTTP client
-            logger.warning('Failed to close pooled LLM HTTP client: %s', type(exc).__name__)
+            logger.warning('Failed to close pooled LLM HTTP client: %s', type(exc).__name__, extra={'error_type': type(exc).__name__})
 
 
 def clear_cache():
     with _CACHE_LOCK:
         _ANSWER_CACHE.clear()
+    with _UNREACHABLE_LOCK:
+        _UNREACHABLE_UNTIL.clear()
+
+
+def _is_unreachable_cooldown(provider: str, endpoint: str) -> bool:
+    if client is not _default_client:
+        return False
+    with _UNREACHABLE_LOCK:
+        until = _UNREACHABLE_UNTIL.get((provider, endpoint), 0.0)
+        if until <= monotonic():
+            _UNREACHABLE_UNTIL.pop((provider, endpoint), None)
+            return False
+        return True
+
+
+def _mark_unreachable(provider: str, endpoint: str) -> None:
+    if client is not _default_client:
+        return
+    with _UNREACHABLE_LOCK:
+        _UNREACHABLE_UNTIL[(provider, endpoint)] = monotonic() + _UNREACHABLE_COOLDOWN_SECONDS
+
+
+def _clear_unreachable(provider: str, endpoint: str) -> None:
+    with _UNREACHABLE_LOCK:
+        _UNREACHABLE_UNTIL.pop((provider, endpoint), None)
 
 
 @contextmanager
@@ -164,17 +195,21 @@ def check_model():
     if provider != 'ollama':
         status['error'] = 'external_provider_not_checked' if configured else 'provider_not_configured'
         return status
+    endpoint = os.getenv('OLLAMA_URL', 'http://127.0.0.1:11434').rstrip('/')
     try:
         with _http_client() as http:
-            response = http.get(os.getenv('OLLAMA_URL', 'http://127.0.0.1:11434').rstrip('/') + '/api/tags', timeout=3)
+            response = http.get(endpoint + '/api/tags', timeout=3)
             response.raise_for_status()
             models = response.json()['models']
             status['reachable'] = True
+            _clear_unreachable(provider, endpoint)
             status['model_available'] = any(m.get('name', m.get('model')) in (model, model + ':latest') for m in models)
             status['ready'] = status['model_available']
             status['error'] = None if status['ready'] else 'model_missing'
     except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
-        logger.warning('Ollama model catalog check failed: %s', type(exc).__name__)
+        logger.warning('Ollama model catalog check failed: %s', type(exc).__name__, extra={'error_type': type(exc).__name__})
+        if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)):
+            _mark_unreachable(provider, endpoint)
         status['error'] = 'model_unreachable'
     return status
 
@@ -311,6 +346,10 @@ def _default_generate(messages, schema):
         if cached is not None:
             return cached
 
+    if _is_unreachable_cooldown(provider, endpoint):
+        logger.info('Skipping LLM generation (%s) during unreachable cooldown; using FAQ fallback', provider, extra={'error_type': 'ConnectError'})
+        return None
+
     if opts.get('queue_timeout') is not None:
         queue_timeout = max(0.0, min(10.0, float(opts['queue_timeout'])))
     else:
@@ -370,11 +409,14 @@ def _default_generate(messages, schema):
             logger.warning('LLM output rejected by transaction-claim guard')
             return None
         result['answer'] = answer.strip()
+        _clear_unreachable(provider, endpoint)
         if cache_key is not None:
             _cache_put(cache_key, result, cache_ttl)
         return result
     except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError, RecursionError) as exc:
-        logger.warning('LLM generation failed (%s): %s', provider, type(exc).__name__)
+        logger.warning('LLM generation failed (%s): %s', provider, type(exc).__name__, extra={'error_type': type(exc).__name__})
+        if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)):
+            _mark_unreachable(provider, endpoint)
         return None
     finally:
         _MODEL_CAPACITY.release()

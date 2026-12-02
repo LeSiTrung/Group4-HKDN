@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 from typing import Annotated, Literal
 from urllib.parse import urlencode
@@ -21,6 +22,7 @@ from ..services.integrations import (
 from .auth import CurrentUser, ensure_current_account
 
 router = APIRouter(tags=['library'])
+logger = logging.getLogger('app.api.library')
 
 
 @router.get('/catalog')
@@ -117,6 +119,8 @@ def renew(body: Renewal, request: Request, user: CurrentUser):
     try:
         result = library_renew(body.access_token, body.loan_id, body.idempotency_key)
     except Exception as exc:
+        if not isinstance(exc, IntegrationError):
+            logger.warning('library_renew_failed', extra={'error_type': type(exc).__name__})
         uncertain = getattr(exc, 'uncertain', True)
         with request.app.state.db() as db:
             # Record the already authorized attempt even if its caller logged out.

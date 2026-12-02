@@ -54,6 +54,14 @@ docker build -t uth-library:dev .
 docker run --rm --name uth-library-dev -p 127.0.0.1:8000:8000 -e LLM_PROVIDER=none -e ENABLE_VECTORS=false -v uth-library-dev-data:/var/lib/library uth-library:dev
 ```
 
+Để chạy đầy đủ dịch vụ `app` + `ollama` qua Docker Compose trên HTTP cục bộ (không cần tên miền hay cổng 80/443):
+
+```sh
+SITE_DOMAIN=localhost docker compose -f compose.yaml -f compose.local.yaml --env-file backend/.env up -d --build
+```
+
+Ứng dụng phục vụ tại `http://127.0.0.1:8000` (hoặc đặt `LOCAL_PORT` nếu cổng 8000 bận) và tự dự phòng về FAQ/tra cứu danh mục khi Ollama chưa tải xong mô hình.
+
 Dừng ứng dụng native trước khi chạy Docker trên cùng cổng. Xem [vận hành](operations.md) để cấu hình Compose, tên miền và HTTPS.
 
 ## Cập nhật dữ liệu và bật AI
