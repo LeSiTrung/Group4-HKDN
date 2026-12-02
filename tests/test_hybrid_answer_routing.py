@@ -1,11 +1,15 @@
-from pathlib import Path
 import json
+from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app.main import create_app
-from app.services.knowledge import KnowledgeInput, insert_knowledge, published_rows, today
+from app.services.knowledge import (
+    KnowledgeInput,
+    insert_knowledge,
+    published_rows,
+    today,
+)
+from fastapi.testclient import TestClient
 
 
 @pytest.mark.parametrize('ambiguous',[False,True])

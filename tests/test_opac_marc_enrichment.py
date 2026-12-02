@@ -2,6 +2,7 @@ import json
 
 from app.database.connection import Store
 from app.services.catalog import BookInput, public_book, save_book
+
 from scripts.collect_opac import digest
 from scripts.enrich_opac_marc import apply_marc, stage_marc
 

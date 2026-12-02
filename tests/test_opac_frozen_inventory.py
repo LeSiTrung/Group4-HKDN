@@ -7,7 +7,6 @@ from runpy import run_path
 import httpx
 import pytest
 
-
 SCRIPT=Path(__file__).resolve().parents[1]/'scripts/collect_opac.py'
 BASE='https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId='
 

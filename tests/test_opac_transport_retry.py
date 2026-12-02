@@ -3,7 +3,6 @@ from runpy import run_path
 
 import httpx
 import pytest
-
 from app.services import integrations as network
 
 SCRIPT=Path(__file__).resolve().parents[1]/'scripts/collect_opac.py'

@@ -3,11 +3,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
 from app.database.connection import Store
 from app.services import assistant, llm_service
 from app.services.knowledge import KnowledgeInput, insert_knowledge, today
-
 
 QUESTION = 'Vậy tôi muốn mượn sách ở thư viện để mang về trong 2 ngày thì phải làm sao, tôi muốn mượn sách ở cơ sở 3 trường mình'
 GUIDE = 'Xuất trình thẻ bạn đọc. Mang sách đến quầy thủ thư để ghi mượn. Kiểm tra hạn trả trước khi rời quầy.'

@@ -1,7 +1,6 @@
 import pytest
-from fastapi.testclient import TestClient
-
 from app.main import create_app
+from fastapi.testclient import TestClient
 
 
 @pytest.mark.parametrize('loans,renewal', [(False,False),(True,False),(False,True),(True,True)])

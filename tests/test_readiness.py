@@ -1,8 +1,7 @@
 import pytest
-from fastapi.testclient import TestClient
-
-from app.main import create_app
 from app import main
+from app.main import create_app
+from fastapi.testclient import TestClient
 
 
 def test_blank_crawl_interval_disables_scheduler_and_shuts_down(tmp_path, monkeypatch):
@@ -17,9 +16,8 @@ def test_blank_crawl_interval_disables_scheduler_and_shuts_down(tmp_path, monkey
 def test_invalid_crawl_interval_fails_at_startup(tmp_path, monkeypatch, interval):
     monkeypatch.setenv('CRAWL_INTERVAL_HOURS', interval)
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
-    with pytest.raises(ValueError, match='CRAWL_INTERVAL_HOURS'):
-        with TestClient(create_app(tmp_path)):
-            pytest.fail('Invalid crawl configuration reached a running server')
+    with pytest.raises(ValueError, match='CRAWL_INTERVAL_HOURS'), TestClient(create_app(tmp_path)):
+        pytest.fail('Invalid crawl configuration reached a running server')
     assert not (tmp_path / 'library.sqlite3').exists()
 
 

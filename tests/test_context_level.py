@@ -1,7 +1,6 @@
 from types import SimpleNamespace
 
 import pytest
-
 from app.database.connection import Store
 from app.services.assistant import answer_question
 from app.services.catalog import BookInput, save_book

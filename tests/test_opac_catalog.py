@@ -98,7 +98,7 @@ def test_import_is_idempotent_preserves_operator_edits_and_rolls_back(tmp_path):
 
 def test_cli_dry_run_and_bad_pack_apply_never_create_database(tmp_path, monkeypatch, capsys):
     from runpy import run_path
-    path, manifest = pack(tmp_path, [listing()])
+    path, _ = pack(tmp_path, [listing()])
     runtime = tmp_path / 'not-created'
     monkeypatch.setenv('DATA_DIR', str(runtime))
     monkeypatch.setattr(sys, 'argv', ['import_opac.py', str(path), '--publish'])

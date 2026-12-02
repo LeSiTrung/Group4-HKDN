@@ -1,8 +1,7 @@
 import mimetypes
 
-from fastapi.testclient import TestClient
-
 from app import main
+from fastapi.testclient import TestClient
 
 
 def test_guide_images_keep_image_media_type_without_windows_mime_registration(tmp_path, monkeypatch):

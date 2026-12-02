@@ -1,13 +1,13 @@
 import hashlib
 import json
 import sys
-from types import SimpleNamespace
+from itertools import pairwise
 from pathlib import Path
 from runpy import run_path
+from types import SimpleNamespace
 
 import httpx
 import pytest
-
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/collect_lic_attachments.py'
 BASE = 'https://lic.ut.edu.vn'
@@ -163,7 +163,7 @@ def test_redirect_requests_are_paced_and_large_download_bound_is_scoped(tmp_path
     monkeypatch.setattr(module['time'], 'sleep', lambda delay: clock.__setitem__(0, clock[0] + delay))
     result = module['collect'](tmp_path / 'pages', tmp_path / 'output')
     assert result['complete'] and len(starts) == 3
-    assert all(b - a >= 2 for a, b in zip(starts, starts[1:]))
+    assert all(b - a >= 2 for a, b in pairwise(starts))
     assert module['network'].MAX_BYTES == original
 
 

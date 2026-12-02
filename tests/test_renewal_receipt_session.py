@@ -1,11 +1,10 @@
 import hashlib
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app.api import library
 from app.main import create_app
 from app.services.integrations import IntegrationError
+from fastapi.testclient import TestClient
 
 
 @pytest.mark.parametrize('session_state',['revoked','expired'])

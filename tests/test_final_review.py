@@ -1,12 +1,11 @@
 """Independent final-review reproductions; synthetic data and mocked IO."""
 import httpx
 import pytest
-from fastapi.testclient import TestClient
-
+from app.api import library
 from app.main import create_app
 from app.services import llm_service
-from app.api import library
 from app.services.integrations import IntegrationError
+from fastapi.testclient import TestClient
 
 
 @pytest.mark.parametrize('envelope', [{'choices': []}, {'choices': [{'message': {'content': '[' * 3000 + ']' * 3000}}]}])

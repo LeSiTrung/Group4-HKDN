@@ -4,12 +4,11 @@ import json
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
-
-from app.main import create_app
 from app.api import auth as account_auth
+from app.main import create_app
 from app.services import assistant, llm_service
 from app.services.knowledge import today
+from fastapi.testclient import TestClient
 
 PASSWORD = 'Synthetic-review-password-123'
 HEADERS = {'X-Requested-With': 'LibraryAssistant'}

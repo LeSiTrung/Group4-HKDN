@@ -4,12 +4,11 @@ from datetime import timedelta
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
-
 from app import cli
 from app.main import create_app
 from app.services import llm_service
 from app.services.knowledge import today
+from fastapi.testclient import TestClient
 
 
 @pytest.fixture
@@ -176,7 +175,7 @@ def test_index_cli_reports_chunk_totals_and_releases_lock(tmp_path, monkeypatch,
 
 def test_index_cli_can_prebuild_only_published_book_metadata(tmp_path,monkeypatch,capsys):
     from app.database.connection import Store
-    from app.services.catalog import BookInput,save_book
+    from app.services.catalog import BookInput, save_book
     store=Store(tmp_path/'library.sqlite3')
     with store.connect() as db:
         for published in (True,False):

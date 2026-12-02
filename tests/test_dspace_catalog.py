@@ -1,12 +1,11 @@
 import hashlib
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from runpy import run_path
 
 import pytest
-
 from app.database.connection import Store
 from app.services import dspace_catalog
 
@@ -24,7 +23,7 @@ def snapshot(identifier=ID, **record_changes):
             'dc.type':[{'value':'Khóa luận'}]}}
     record.update(record_changes)
     return {'source_url':'https://thuvienso.ut.edu.vn/items/'+identifier,
-        'fetched_at':datetime.now(timezone.utc).isoformat(),
+        'fetched_at':datetime.now(UTC).isoformat(),
         'sha256':hashlib.sha256(json.dumps(record,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()).hexdigest(),
         'record':record}
 

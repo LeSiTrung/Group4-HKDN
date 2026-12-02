@@ -1,6 +1,6 @@
 import pytest
-
 from app.database.connection import Store
+
 from scripts.prepare_candidate import prepare_snapshot
 
 

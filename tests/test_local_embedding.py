@@ -1,14 +1,10 @@
 import hashlib
 import json
 import sys
-from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, VectorParams
-
 from app import cli
 from app.config import Settings
 from app.database.connection import Store
@@ -16,6 +12,8 @@ from app.services import embedding_model, llm_service
 from app.services.catalog import BookInput, save_book
 from app.services.knowledge import today
 from app.services.rag_service import VectorIndex
+from qdrant_client import QdrantClient
+from qdrant_client.models import Distance, VectorParams
 
 
 class _FakeEmbedding:

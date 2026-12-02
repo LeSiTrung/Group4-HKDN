@@ -1,11 +1,10 @@
 from types import SimpleNamespace
 
 import pytest
-
 from app.database.connection import Store
 from app.services import assistant
-from app.services.catalog import BookInput,save_book
-from app.services.knowledge import KnowledgeInput,insert_knowledge,today
+from app.services.catalog import BookInput, save_book
+from app.services.knowledge import KnowledgeInput, insert_knowledge, today
 
 
 @pytest.fixture

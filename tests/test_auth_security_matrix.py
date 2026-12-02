@@ -7,11 +7,10 @@ from contextlib import contextmanager
 from threading import Barrier
 
 import pytest
-from fastapi import Request
-from fastapi.testclient import TestClient
-
 from app.api import auth
 from app.main import create_app
+from fastapi import Request
+from fastapi.testclient import TestClient
 
 PASSWORD = 'Synthetic-matrix-password-123'
 HEADERS = {'X-Requested-With': 'LibraryAssistant', 'Origin': 'http://app.example'}

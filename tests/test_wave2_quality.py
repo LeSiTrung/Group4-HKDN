@@ -4,13 +4,13 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
-
 from app.database.connection import Store
 from app.main import create_app
 from app.services import catalog, llm_service
 from app.services.catalog import BookInput, save_book
 from app.services.knowledge import KnowledgeInput, insert_knowledge, today
+from fastapi.testclient import TestClient
+
 from scripts.benchmark_load import loopback_url
 
 

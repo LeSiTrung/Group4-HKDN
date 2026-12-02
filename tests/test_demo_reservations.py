@@ -2,10 +2,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app.main import create_app
-
+from fastapi.testclient import TestClient
 
 HEADERS = {'X-Requested-With': 'LibraryAssistant'}
 QUESTION = 'vậy bạn có thể đăng kí mượn sách giúp tôi được không'

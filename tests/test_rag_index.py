@@ -1,13 +1,12 @@
-from types import SimpleNamespace
 from concurrent.futures import ThreadPoolExecutor
+from threading import Event, Semaphore
+from types import SimpleNamespace
 
 import numpy as np
-from threading import Event, Semaphore
 import pytest
-from qdrant_client import QdrantClient
-
-from app.services import rag_service as rag
 from app.services import catalog
+from app.services import rag_service as rag
+from qdrant_client import QdrantClient
 
 
 @pytest.fixture(autouse=True)

@@ -1,7 +1,9 @@
 import sqlite3
+
 import pytest
 from app.config import ROOT, Settings
 from app.database.connection import SCHEMA, SCHEMA_VERSION, Store
+
 from scripts.restore import restore
 
 

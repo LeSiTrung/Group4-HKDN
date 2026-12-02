@@ -1,8 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 
-from fastapi.testclient import TestClient
-
 from app.main import create_app
+from fastapi.testclient import TestClient
 
 
 def test_five_readers_can_save_conversations_concurrently_without_cross_account_access(tmp_path,monkeypatch):

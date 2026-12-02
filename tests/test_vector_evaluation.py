@@ -1,9 +1,10 @@
 import math
 import sys
-import pytest
 
+import pytest
 from app.database.connection import Store
 from app.services import rag_service
+
 from scripts import evaluate_vector_index
 from scripts.evaluate_vector_index import retrieval_metrics
 from training import prepare_data

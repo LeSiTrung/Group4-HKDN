@@ -1,11 +1,9 @@
 from types import SimpleNamespace
 
 import pytest
-
 from app.database.connection import Store
 from app.services import assistant, catalog
 from app.services.knowledge import KnowledgeInput, insert_knowledge, today
-
 
 QUESTIONS=[
     'Tôi cần chuẩn bị gì để mượn sách?',

@@ -3,12 +3,10 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app.api import library
 from app.main import create_app
 from app.services.integrations import IntegrationError
-
+from fastapi.testclient import TestClient
 
 HEADERS={'X-Requested-With':'LibraryAssistant'}
 PASSWORD='Synthetic-transaction-password-123'

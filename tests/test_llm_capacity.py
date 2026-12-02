@@ -5,7 +5,6 @@ from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
-
 from app.services import llm_service
 
 ROWS = [{'id': 1, 'answer': 'Tra cứu sách tại https://lic.ut.edu.vn/.'}]

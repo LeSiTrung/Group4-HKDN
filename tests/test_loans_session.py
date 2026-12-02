@@ -1,11 +1,10 @@
 import hashlib
 
 import pytest
+from app.api import auth, library
+from app.main import create_app
 from fastapi import Request
 from fastapi.testclient import TestClient
-
-from app.api import auth,library
-from app.main import create_app
 
 
 @pytest.mark.parametrize('when',['before_fetch','during_fetch'])

@@ -1,10 +1,8 @@
 import pytest
-from fastapi.testclient import TestClient
-
 from app.main import create_app
-from app.services.catalog import BookInput,save_book
+from app.services.catalog import BookInput, save_book
 from app.services.knowledge import today
-
+from fastapi.testclient import TestClient
 
 TITLE='Python thực hành qua dự án'
 URL='https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=987'

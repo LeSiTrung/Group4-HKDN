@@ -1,9 +1,8 @@
 import pytest
-from fastapi.testclient import TestClient
-
 from app.main import create_app
-from app.services.catalog import search_guidance,is_book_request
-from app.services.knowledge import KnowledgeInput,insert_knowledge,today
+from app.services.catalog import is_book_request, search_guidance
+from app.services.knowledge import KnowledgeInput, insert_knowledge, today
+from fastapi.testclient import TestClient
 
 
 @pytest.mark.parametrize('question',[

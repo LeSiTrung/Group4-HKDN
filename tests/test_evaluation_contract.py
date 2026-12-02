@@ -1,8 +1,7 @@
-from pathlib import Path
-from runpy import run_path
-
 import json
 from collections import OrderedDict
+from pathlib import Path
+from runpy import run_path
 
 
 def test_evaluation_rejects_wrong_answer_provenance_mode():

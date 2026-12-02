@@ -4,11 +4,10 @@ import hashlib
 import time
 
 import pytest
-from fastapi import Request
-from fastapi.testclient import TestClient
-
 from app.api import auth
 from app.main import create_app
+from fastapi import Request
+from fastapi.testclient import TestClient
 
 PASSWORD = 'Synthetic-revocation-password-123'
 HEADERS = {'X-Requested-With': 'LibraryAssistant'}

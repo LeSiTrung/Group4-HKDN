@@ -2,7 +2,6 @@ import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-
 from app.services import opac_pacing as pacing
 
 

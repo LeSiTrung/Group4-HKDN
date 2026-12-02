@@ -5,13 +5,12 @@ import hashlib
 import time
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-
-from app.config import Settings
 from app.api.auth import optional_user
+from app.config import Settings
 from app.main import create_app
 from app.security import RequestGate
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 PASSWORD = 'Synthetic-test-password-123'
 HEADERS = {'X-Requested-With': 'LibraryAssistant', 'Origin': 'http://app.example'}

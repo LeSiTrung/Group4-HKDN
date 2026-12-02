@@ -5,11 +5,10 @@ import time
 
 import httpx
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-
 from app.api import channels
 from app.database.connection import Store
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 
 @pytest.fixture

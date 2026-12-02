@@ -4,9 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
 from app.services.retrieval import retrieve_knowledge
-
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -63,7 +61,7 @@ def test_source_body_supplement_does_not_override_curated_intent():
 
 
 def test_stale_semantic_row_cannot_restore_withdrawn_evidence(snapshot):
-    rows,cases=snapshot
+    rows, _ = snapshot
     withdrawn=next(row for row in rows if row['id']==24)
     current=[row for row in rows if row['id']!=24]
     vectors=SimpleNamespace(search_chunks=lambda *args:[{'row':withdrawn,'text':withdrawn['answer'],'score':.99}])

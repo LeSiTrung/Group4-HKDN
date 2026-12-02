@@ -1,11 +1,10 @@
-from difflib import SequenceMatcher
-from contextlib import contextmanager
-from types import SimpleNamespace
 import re
 import unicodedata
+from contextlib import contextmanager
+from difflib import SequenceMatcher
+from types import SimpleNamespace
 
 import pytest
-
 from app.database.connection import Store
 from app.services import catalog
 from app.services.knowledge import today
@@ -272,7 +271,7 @@ def test_document_words_inside_a_title_are_not_removed_as_a_type_prefix():
 
 
 def reference_search(store,query,kind='all'):
-    from app.services.rag_service import normalize,tokens
+    from app.services.rag_service import normalize, tokens
     words=tokens(query)-{'tim','sach','tai','lieu','theo','quyen','cuon','tac','gia','chu','de','nguoi','viet'}
     if not words:
         return []

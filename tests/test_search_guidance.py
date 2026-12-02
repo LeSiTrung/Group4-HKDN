@@ -3,7 +3,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
 from app.database.connection import Store
 from app.services import assistant, catalog
 from app.services.knowledge import seed

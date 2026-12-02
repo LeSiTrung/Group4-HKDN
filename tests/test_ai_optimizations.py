@@ -3,20 +3,18 @@ import json
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from types import SimpleNamespace
 
 import httpx
 import numpy as np
 import pytest
-from fastapi.testclient import TestClient
-from qdrant_client import QdrantClient
-
 from app.config import Settings, auto_fastembed_threads, auto_llm_num_thread
 from app.database.connection import Store
 from app.main import create_app
-from app.services import assistant, embedding_model, llm_service, rag_service, retrieval
+from app.services import assistant, embedding_model, llm_service, rag_service
 from app.services.catalog import BookInput, save_book
 from app.services.knowledge import KnowledgeInput, insert_knowledge, today
+from fastapi.testclient import TestClient
+from qdrant_client import QdrantClient
 
 
 class _FakeEmbedding:
@@ -211,7 +209,7 @@ def test_llm_distinguishes_explicit_abstention_from_transport_failure(tmp_path, 
 
 
 def test_vector_persisted_fingerprint_skips_restart_scroll_and_invalidates_cleanly(tmp_path, monkeypatch):
-    store = Store(tmp_path / 'library.sqlite3')
+    Store(tmp_path / 'library.sqlite3')
     rows = [{'id': i, 'question': f'Câu hỏi {i}', 'aliases': [], 'answer': f'Nội dung tài liệu số {i}.'} for i in range(1, 6)]
     settings = Settings.load(tmp_path, testing=True)
 

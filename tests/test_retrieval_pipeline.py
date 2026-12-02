@@ -3,7 +3,6 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-
 from app.services import llm_service
 
 

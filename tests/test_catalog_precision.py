@@ -1,7 +1,6 @@
 from types import SimpleNamespace
 
 import pytest
-
 from app.database.connection import Store
 from app.services import catalog
 from app.services.knowledge import today

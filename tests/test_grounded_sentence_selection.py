@@ -2,7 +2,6 @@ import json
 
 import httpx
 import pytest
-
 from app.services.llm_service import generate_answer
 
 

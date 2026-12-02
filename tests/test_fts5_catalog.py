@@ -3,12 +3,12 @@ import sqlite3
 from types import SimpleNamespace
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app.database.connection import SCHEMA_VERSION, Store
 from app.main import create_app
 from app.services import catalog
 from app.services.knowledge import today
+from fastapi.testclient import TestClient
+
 from scripts.restore import restore
 
 

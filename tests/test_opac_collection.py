@@ -1,4 +1,5 @@
 import json
+from itertools import pairwise
 from pathlib import Path
 from runpy import run_path
 
@@ -120,12 +121,12 @@ def test_collector_resumes_pages_reconciles_ids_and_stops_denial(tmp_path, monke
     result = module['collect'](tmp_path, categories=['1'], max_pages=1, details=False, acknowledge_robots=True)
     assert not result['complete'] and result['listing_records'] == 1
     assert result['robots_disallow_acknowledged'] and result['blocked'] == 'page_budget_exhausted'
-    assert all(b-a >= 10 for a, b in zip(starts, starts[1:]))
+    assert all(b-a >= 10 for a, b in pairwise(starts))
     starts.clear()
     result = module['collect'](tmp_path, categories=['1'], details=False, acknowledge_robots=True)
     assert result['complete'] and result['listing_records'] == 2
     assert result['categories']['1']['unique_records'] == 2
-    assert all(b-a >= 10 for a, b in zip(starts, starts[1:]))
+    assert all(b-a >= 10 for a, b in pairwise(starts))
     calls.clear()
     result = module['collect'](tmp_path, categories=['1'], details=False, acknowledge_robots=True)
     assert result['complete'] and not any(method == 'POST' for method, _ in calls)

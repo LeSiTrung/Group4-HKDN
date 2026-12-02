@@ -1,10 +1,9 @@
 """Reader-facing gaps from the exposed evaluation; these are regression cases."""
 import pytest
-from fastapi.testclient import TestClient
-
 from app.main import create_app
-from app.services.catalog import BookInput,save_book
-from app.services.knowledge import KnowledgeInput,insert_knowledge,today
+from app.services.catalog import BookInput, save_book
+from app.services.knowledge import KnowledgeInput, insert_knowledge, today
+from fastapi.testclient import TestClient
 
 
 @pytest.fixture

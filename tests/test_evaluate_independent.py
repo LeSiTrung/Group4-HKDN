@@ -1,7 +1,7 @@
 """Checks for the independent recorder; no answer/prompt tuning."""
 import importlib.util
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 spec = importlib.util.spec_from_file_location('evaluate_independent', Path(__file__).resolve().parents[1] / 'scripts/evaluate_independent.py')
 runner = importlib.util.module_from_spec(spec)

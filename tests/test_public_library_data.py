@@ -3,11 +3,10 @@ import sys
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app import cli
 from app.main import create_app
 from app.services.knowledge import KnowledgeInput, insert_knowledge, today
+from fastapi.testclient import TestClient
 
 
 @pytest.fixture

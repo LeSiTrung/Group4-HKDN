@@ -1,7 +1,6 @@
 from types import SimpleNamespace
 
 import pytest
-
 from app.database.connection import Store
 from app.services import assistant, catalog, llm_service, recommendations
 from app.services.knowledge import today
@@ -103,8 +102,9 @@ def test_local_model_extracts_topic_before_search_and_preserves_source(state, mo
 
 @pytest.mark.parametrize('answer', ['công nghệ thông tin', 'machine learning'])
 def test_topic_extractor_uses_bounded_schema_and_question_phrases(monkeypatch, answer):
-    import httpx
     import json
+
+    import httpx
     monkeypatch.setenv('LLM_PROVIDER','ollama')
     requests=[]
     def handle(request):

@@ -1,5 +1,5 @@
-from fastapi.testclient import TestClient
 from app.main import create_app
+from fastapi.testclient import TestClient
 
 
 def test_strong_lexical_match_preserves_specific_guidance(tmp_path,monkeypatch):
@@ -49,7 +49,12 @@ def test_admin_boundary_and_expired_source(tmp_path):
         assert c.get('/api/admin/knowledge').status_code == 403
         with c.app.state.db() as db:
             db.execute("UPDATE users SET role='admin'")
-        body = dict(title='Expired', question='Kiểm chứng hết hạn abcxyz', aliases=[], keywords=['abcxyz'], answer='Must not serve', category='faq', source_url='https://lic.ut.edu.vn/', source_title='LIC', checked_at='2026-10-28', status='reviewed_public', published=True, valid_until='2020-01-01')
+        body = {
+            'title': 'Expired', 'question': 'Kiểm chứng hết hạn abcxyz', 'aliases': [], 'keywords': ['abcxyz'],
+            'answer': 'Must not serve', 'category': 'faq', 'source_url': 'https://lic.ut.edu.vn/',
+            'source_title': 'LIC', 'checked_at': '2026-10-28', 'status': 'reviewed_public',
+            'published': True, 'valid_until': '2020-01-01',
+        }
         assert c.post('/api/admin/knowledge', json=body).status_code == 201
         assert c.post('/api/chat', json={'message':body['question']}).json()['status'] == 'not_found'
         body['source_url'] = 'javascript:alert(1)'

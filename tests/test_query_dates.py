@@ -1,7 +1,7 @@
-from fastapi.testclient import TestClient
 import pytest
 from app.main import create_app
 from app.services.knowledge import today
+from fastapi.testclient import TestClient
 
 
 @pytest.fixture

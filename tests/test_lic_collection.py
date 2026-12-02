@@ -1,10 +1,10 @@
 import json
+from itertools import pairwise
 from pathlib import Path
 from runpy import run_path
 
 import httpx
 import pytest
-
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/collect_lic.py'
 BASE = 'https://lic.ut.edu.vn'
@@ -71,7 +71,7 @@ def test_redirect_hops_are_paced_and_busy_source_has_bounded_retries(tmp_path, m
     result = module['collect'](tmp_path)
     assert result['blocked'] == 'source_busy_503' and not result['complete']
     assert calls.count('/sitemap_index.xml') == 3 and calls.count('/actual-sitemap.xml') == 3
-    assert all(b - a >= 1 for a, b in zip(starts, starts[1:]))
+    assert all(b - a >= 1 for a, b in pairwise(starts))
 
 
 def test_collection_resume_corrupt_snapshot_and_denial(tmp_path, monkeypatch):
@@ -99,7 +99,7 @@ def test_collection_resume_corrupt_snapshot_and_denial(tmp_path, monkeypatch):
     result = module['collect'](tmp_path)
     assert result['complete'] and result['counts']['accepted'] == 1 and result['counts']['duplicate'] == 1
     assert result['counts']['missing_404'] == 1 and result['counts']['skipped_personnel'] == 1
-    assert all(b - a >= 2 for a, b in zip(starts[1:], starts[2:]))
+    assert all(b - a >= 2 for a, b in pairwise(starts[1:]))
     calls.clear()
     result = module['collect'](tmp_path)
     assert result['complete'] and result['reused'] == 3 and '/' not in calls

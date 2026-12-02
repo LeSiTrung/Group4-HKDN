@@ -4,7 +4,12 @@ import json
 import numpy as np
 import pytest
 
-from training.export_onnx import check_candidate, check_parity, file_hashes, verify_hashes
+from training.export_onnx import (
+    check_candidate,
+    check_parity,
+    file_hashes,
+    verify_hashes,
+)
 
 
 @pytest.fixture

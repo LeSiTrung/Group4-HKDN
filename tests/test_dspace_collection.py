@@ -1,10 +1,10 @@
 import json
+from itertools import pairwise
 from pathlib import Path
 from runpy import run_path
 
 import httpx
 import pytest
-
 
 SCRIPT=Path(__file__).resolve().parents[1]/'scripts/collect_dspace.py'
 UID='0009688f-12f3-4902-9b95-7a31e878ee77'
@@ -67,7 +67,7 @@ def test_collection_resumes_without_refetching_item_and_honors_robots(tmp_path,m
     monkeypatch.setattr(service,'_client',lambda:httpx.Client(transport=httpx.MockTransport(handler)))
     result=module['collect'](tmp_path)
     assert result['complete'] and result['collected']==1 and result['failed']==0
-    assert all(later-earlier>=max(0.25,crawl_delay) for earlier,later in zip(starts,starts[1:]))
+    assert all(later-earlier>=max(0.25,crawl_delay) for earlier,later in pairwise(starts))
     calls.clear()
     result=module['collect'](tmp_path)
     assert result['complete'] and result['reused']==1 and '/server/api/core/items/'+UID not in calls

@@ -1,8 +1,6 @@
 """Tests for MARC-enhanced recommendations, year recency, and LLM topic-extraction gating."""
 from types import SimpleNamespace
 
-import pytest
-
 from app.database.connection import Store
 from app.services import assistant, catalog, recommendations
 from app.services.knowledge import today

@@ -1,10 +1,9 @@
 """Conversation regressions using a temporary synthetic catalog and no model IO."""
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app.main import create_app
 from app.services.catalog import BookInput, save_book
+from fastapi.testclient import TestClient
 
 
 @pytest.fixture
