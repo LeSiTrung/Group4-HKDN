@@ -1,7 +1,6 @@
 from types import SimpleNamespace
 
 import pytest
-
 from app.database.connection import Store
 from app.services import assistant, catalog
 from app.services.knowledge import today
@@ -31,7 +30,7 @@ def test_borrowable_topic_routes_to_catalog_with_live_idle_count(state, monkeypa
     response = assistant.answer_question(state, question)
     assert response['status'] == 'answered' and response['books']
     assert '2/3' in response['answer'] and 'rỗi' in response['answer']
-    assert '2026-11-03' in response['answer'] and calls
+    assert '09:00 ngày 03/11/2026' in response['answer'] and calls
     assert len(calls) <= 2
     if question == QUESTION:
         assert 'Đăng ký mượn' in response['answer'] and 'mật khẩu' in response['answer']

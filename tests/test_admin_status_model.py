@@ -1,8 +1,7 @@
 """Tests for Wave 2 /api/admin/status observability fields (FTS5 rows, schema version, vector metadata)."""
 
-from fastapi.testclient import TestClient
-
 from app.main import create_app
+from fastapi.testclient import TestClient
 
 PASSWORD = 'Admin-status-model-pw-123'
 
@@ -70,6 +69,18 @@ def test_admin_status_reports_fts5_rows_schema_version_and_vector_metadata(tmp_p
 
         # Verify all Wave 2 vector metadata fields pass through untouched.
         assert payload['vectors'] == custom_vector_status
+
+        # Verify project monitoring overview aggregates.
+        overview = payload['overview']
+        assert overview['catalog']['total'] == expected_books
+        assert overview['catalog']['published'] >= 1
+        assert overview['catalog']['print_books'] >= 1
+        assert overview['knowledge']['total'] == payload['counts']['knowledge']
+        assert overview['operations']['users_total'] == 1
+        assert overview['operations']['admins_count'] == 1
+        assert 'assistant_messages' in overview['chatbot']
+        assert 'by_mode' in overview['chatbot']
+        assert 'by_status' in overview['chatbot']
 
 
 def test_admin_status_handles_missing_books_fts_table_gracefully(tmp_path, monkeypatch):

@@ -3,11 +3,10 @@ import json
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
-
 from app.main import create_app
 from app.services import assistant, llm_service
 from app.services.knowledge import KnowledgeInput, insert_knowledge, today
+from fastapi.testclient import TestClient
 
 HEADERS = {'X-Requested-With': 'LibraryAssistant'}
 
@@ -151,3 +150,23 @@ def test_stream_emits_error_on_concurrent_history_change(client):
     events = parse_sse(response.text)
     assert events[-1][0] == 'error'
     assert 'tab khác' in events[-1][1]['detail']
+    assert events[-1][1]['status'] == 409
+    assert events[-1][1]['code'] == 'chat_history_changed'
+
+
+def test_stream_emits_401_status_when_session_revoked_mid_stream(client):
+    assert client.post('/api/auth/register', json={
+        'name': 'Revoked Reader', 'email': 'revoked-stream@example.test', 'password': 'revoked-stream-password-123',
+    }).status_code == 201
+
+    def revoke_mid_turn(message, history=None):
+        with client.app.state.db() as db:
+            db.execute('DELETE FROM sessions')
+        return {'answer': 'OK', 'status': 'answered', 'sources': [], 'suggestions': [], 'mode': 'faq'}
+
+    client.app.state.answer = revoke_mid_turn
+    response = client.post('/api/chat/stream', json={'message': 'Xin chào'})
+    assert response.status_code == 200
+    events = parse_sse(response.text)
+    assert events[-1][0] == 'error'
+    assert events[-1][1]['status'] == 401

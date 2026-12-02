@@ -1,8 +1,8 @@
 import json
-import pytest
-from fastapi.testclient import TestClient
-from app.main import create_app
 
+import pytest
+from app.main import create_app
+from fastapi.testclient import TestClient
 
 PASSWORD = 'feedback-test-password-123'
 
@@ -96,6 +96,13 @@ def test_large_valid_page_is_empty_not_server_error(client):
 def test_review_validates_query_bounds(client, params):
     admin(client)
     assert client.get('/api/admin/feedback', params=params).status_code == 422
+
+
+@pytest.mark.parametrize('bad_rating', [True, False])
+def test_feedback_rejects_boolean_rating(client, bad_rating):
+    _, message_id = rated_answer(client)
+    resp = client.post('/api/feedback', json={'message_id': message_id, 'rating': bad_rating})
+    assert resp.status_code == 422
 
 
 @pytest.mark.parametrize('delete_account', [False, True])

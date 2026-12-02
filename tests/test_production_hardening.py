@@ -11,16 +11,15 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
 import httpx
-from fastapi import FastAPI
-from fastapi.responses import PlainTextResponse, StreamingResponse
-from fastapi.testclient import TestClient
-
 from app import main
 from app.api import channels, speech
 from app.config import Settings
 from app.main import create_app
 from app.security import RequestGate
 from app.services import integrations, opac_availability, opac_pacing
+from fastapi import FastAPI
+from fastapi.responses import PlainTextResponse, StreamingResponse
+from fastapi.testclient import TestClient
 
 PASSWORD = 'Production-hardening-pw-123'
 
@@ -119,7 +118,12 @@ def test_body_limits_match_webhooks_import_and_chat_stream(tmp_path):
 
 def test_campus_nat_rate_limiter_separates_students_and_evicts_lru(tmp_path):
     app = FastAPI()
-    app.add_middleware(RequestGate, settings=Settings(tmp_path, testing=False))
+    valid_sessions = {'session-alpha', 'session-beta', 'session-tts'}
+    app.add_middleware(
+        RequestGate,
+        settings=Settings(tmp_path, testing=False),
+        session_verifier=valid_sessions.__contains__,
+    )
 
     @app.post('/api/auth/login')
     def login():
