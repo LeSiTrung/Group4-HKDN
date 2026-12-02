@@ -1,0 +1,169 @@
+{
+  "recorded_at": "2026-12-03T01:18:00+07:00",
+  "branch": "chore/stabilize-update",
+  "base_commit": "a7661b0",
+  "overall": "Stabilization, dependency updates, graceful degradation hardening, and full Verify + 14-case matrix + 03/11 regression verification passed locally and in Docker on Windows host (zero production data mutated; no public HTTPS or external library API acceptance claimed).",
+  "environment": {
+    "os": "Windows",
+    "python": "3.11.17 (uv backend/.venv)",
+    "node_host": "v24.20.0 / npm 12.1.0",
+    "node_docker": "node:22-bookworm-slim",
+    "python_docker": "python:3.11-slim-bookworm",
+    "docker_engine": "29.10.1 (Docker Desktop WSL2)",
+    "ollama_host": "0.40.16 (qwen3:1.7b cached)"
+  },
+  "dependency_updates": {
+    "backend_requirements": {
+      "fastapi": ["0.162.0", "0.165.0"],
+      "uvicorn[standard]": ["0.54.0", "0.55.0"],
+      "pydantic": ["2.14.1", "2.14.4"],
+      "httpx": ["0.28.1", "0.29.0"],
+      "pwdlib[argon2]": ["0.3.1", "0.4.2"],
+      "unchanged_at_latest": [
+        "python-dotenv==1.2.4",
+        "beautifulsoup4==4.15.0",
+        "qdrant-client==1.20.0",
+        "fastembed==0.9.1",
+        "tzdata==2026.6"
+      ]
+    },
+    "backend_requirements_dev": {
+      "pytest": "9.2.0 (unchanged, latest)",
+      "httpx2": "added 2.17.0 (eliminated StarletteDeprecationWarning in TestClient)"
+    },
+    "frontend_package_json": {
+      "react": ["^19.0.0", "^19.3.1"],
+      "react-dom": ["^19.0.0", "^19.3.1"],
+      "@testing-library/react": ["^16.3.0", "^16.3.3"],
+      "@vitejs/plugin-react": ["^4.3.0", "^6.3.1"],
+      "vite": ["^6.0.0", "^8.4.1"],
+      "vitest": ["^4.1.12", "^5.1.2"],
+      "jsdom": ["^26.1.0", "^31.0.1"],
+      "security_audit": {
+        "before": {"high": 1, "advisory": "ws 8.0.0-8.22.2"},
+        "after": {"high": 0, "total": 0}
+      }
+    }
+  },
+  "before_vs_after_metrics": {
+    "backend_pytest": {
+      "before": {"passed": 1584, "failed": 0, "warnings": 1},
+      "after": {"passed": 1590, "failed": 0, "warnings": 0}
+    },
+    "backend_ruff": {
+      "before": {"errors": 0, "warnings": 0},
+      "after": {"errors": 0, "warnings": 0}
+    },
+    "offline_evaluation_49": {
+      "before": {"passed": 49, "total": 49, "avg_ms": 11.67, "median_ms": 10.94, "max_ms": 30.89},
+      "after": {"passed": 49, "total": 49, "avg_ms": 11.31, "median_ms": 10.62, "max_ms": 27.09, "warnings": 0}
+    },
+    "restore_self_test": {
+      "before": "passed",
+      "after": "passed"
+    },
+    "frontend_vitest": {
+      "before": {"files_passed": 17, "tests_passed": 219, "failed": 0, "duration_seconds": 25.62},
+      "after": {"files_passed": 17, "tests_passed": 219, "failed": 0, "duration_seconds": 11.62}
+    },
+    "frontend_build": {
+      "before": {"vite_version": "6.4.5", "build_seconds": 2.78, "js_css_kb": 434.19, "js_css_gzip_kb": 133.15, "warnings": 0},
+      "after": {"vite_version": "8.4.1", "build_seconds": 0.393, "fastest_build_seconds": 0.259, "js_css_kb": 430.96, "js_css_gzip_kb": 130.90, "warnings": 0}
+    },
+    "frontend_npm_ci": {
+      "before": {"packages": 140, "seconds": 9, "deprecation_warnings": 1, "vulnerabilities": 1},
+      "after": {"packages": 83, "seconds": 6, "deprecation_warnings": 0, "vulnerabilities": 0}
+    },
+    "degraded_chat_repeat_latency_ms": {
+      "before_ollama_and_remote_qdrant_down": 2076.7,
+      "after_ollama_and_remote_qdrant_down": [15.6, 32.6]
+    },
+    "innovation_experiment_model_missing_circuit_breaker": {
+      "scenario": "5 consecutive RAG-eligible /api/chat turns against Ollama missing qwen3:1.7b after /ready",
+      "before": {"ollama_post_404_hits": 5, "warning_logs": 5, "total_ms": 117.3},
+      "after": {"ollama_post_404_hits": 0, "warning_logs": 0, "total_ms": 107.9, "admin_status_exposed": true}
+    },
+    "typecheck": "not_applicable (plain JSX frontend without TypeScript; no Python typechecker configured)"
+  },
+  "getting_started_verification": {
+    "no_ai_mode": {
+      "env": {"LLM_PROVIDER": "none", "ENABLE_VECTORS": "false"},
+      "run_ps1_check": true,
+      "health_status": 200,
+      "ready_status": 200
+    },
+    "docker_single_container_path": {
+      "command": "docker build + docker run -e LLM_PROVIDER=none -e ENABLE_VECTORS=false (isolated port 18001 and temp volume)",
+      "get_root_status": 200,
+      "health_status": 200,
+      "ready_status": 200,
+      "chat_opac_faq": {"status": 200, "mode": "faq", "sources": 1},
+      "catalog_olympic": {"status": 200, "items": 1, "title": "10 năm Olympic cơ học toàn quốc 1989 - 1998"}
+    },
+    "docker_compose_local_path": {
+      "configs_validated": ["compose.yaml", "compose.yaml --profile qdrant", "compose.gpu.yaml", "compose.local.yaml"],
+      "live_stack_services": ["app", "ollama"],
+      "app_health_before_model_pull": "healthy (/health 200; /ready 503 logged as WARNING)",
+      "chat_fallback_and_sse_passed": true
+    },
+    "full_ai_mode": {
+      "ollama_host_url": "http://127.0.0.1:11435",
+      "model": "qwen3:1.7b",
+      "ready_status": 200,
+      "ready_checks": {"database": true, "model": true},
+      "vectors_enabled": true,
+      "vectors_ready": true,
+      "vectors_warmup_seconds": 18,
+      "vectors_namespaces": {
+        "knowledge": {"sources": 17, "chunks": 74, "ready": true},
+        "books": {"sources": 1, "chunks": 4, "ready": true}
+      },
+      "live_inference_note": "Cold qwen3:1.7b generation exceeded LLM_TIMEOUT=60s on this host while Docker VM was active and degraded cleanly to grounded FAQ fallback (HTTP 200, mode=fallback, sources=1, error_type=ReadTimeout)."
+    }
+  },
+  "e2e_user_flows": {
+    "dataset": "Clean temporary SQLite seeded from data/faq/library.json + data/faq/catalog.json with ENABLE_DEMO_RESERVATIONS=true and attached MARC fixture for book_id=1",
+    "flows": [
+      {"name": "opac_faq", "query": "Làm thế nào để tra cứu sách tại thư viện?", "status": 200, "reply_status": "answered", "sources_count": 1, "source_matches_pdf_page_3": true},
+      {"name": "catalog_search_and_marc", "query": "10 năm Olympic cơ học", "catalog_status": 200, "detail_status": 200, "marc_loaded": true},
+      {"name": "marc_summary_in_chat", "status": 200, "mode": "catalog", "reply_status": "answered", "sources_count": 1},
+      {"name": "same_conversation_followup", "query": "Cuốn này tác giả là ai?", "status": 200, "reply_status": "answered", "sources_count": 1},
+      {"name": "reader_registration_and_history", "register_status": 201, "saved_messages": 14, "reader_b_isolation_status": 404},
+      {"name": "feedback_create_and_update", "passed": true},
+      {"name": "demo_borrow_checkout_renew_reject_second_return", "reserve": 200, "checkout": 200, "first_renew": 200, "second_renew": 409, "return": 200}
+    ]
+  },
+  "regressions_2026_11_03": {
+    "suites": [
+      "tests/test_loans_session.py",
+      "tests/test_model_output_contract.py",
+      "tests/test_renewal_receipt_session.py",
+      "tests/test_session_revocation.py",
+      "tests/test_webhook_text_validation.py"
+    ],
+    "passed": 43,
+    "failed": 0,
+    "warnings": 0,
+    "duration_seconds": 10.58
+  },
+  "test_case_matrix_14": {
+    "automated_backend_suites_passed": 371,
+    "automated_backend_suites_failed": 0,
+    "cases": {
+      "TC-01": {"status": "passed", "evidence": "Live E2E OPAC FAQ (PDF page 3 source) + frontend/src/guideImages.test.jsx"},
+      "TC-02": {"status": "passed", "evidence": "Live E2E late-fee confirmation with source + tests/test_reader_service_regressions.py"},
+      "TC-03": {"status": "passed", "evidence": "Live E2E campus 1 -> An Khánh (campus 2) follow-up + tests/test_reader_service_regressions.py"},
+      "TC-04": {"status": "passed", "evidence": "tests/test_programming_topic_precision.py + tests/test_reader_service_regressions.py + offline eval 49/49"},
+      "TC-05": {"status": "passed", "evidence": "Live E2E MARC summary + same-conversation author follow-up (seeded MARC fixture) + tests/test_conversation_memory.py"},
+      "TC-06": {"status": "passed", "evidence": "tests/test_catalog.py + tests/test_opac_availability.py"},
+      "TC-07": {"status": "passed", "evidence": "tests/test_session_revocation.py (21 passed) + frontend/src/failureFlows.test.jsx"},
+      "TC-08": {"status": "passed", "evidence": "tests/test_auth_security_matrix.py + frontend/src/failureFlows.test.jsx"},
+      "TC-09": {"status": "passed", "evidence": "Live E2E Reader A feedback update + Reader B 404 isolation + tests/test_auth_security_matrix.py + frontend/src/feedback.test.jsx"},
+      "TC-10": {"status": "passed", "evidence": "tests/test_auth_security_matrix.py"},
+      "TC-11": {"status": "passed", "evidence": "tests/test_catalog.py + tests/test_auth_security_matrix.py"},
+      "TC-12": {"status": "passed", "evidence": "Live E2E reserve/checkout/renew/2nd-renew(409)/return + tests/test_demo_reservations.py + frontend/src/demoReservations.test.jsx"},
+      "TC-13": {"status": "passed", "evidence": "Live Ollama timeout fallback + Docker/Uvicorn Ollama & Qdrant outage tests + tests/test_retrieval_pipeline.py + tests/test_model_output_contract.py + tests/test_stability_and_degradation.py"},
+      "TC-14": {"status": "passed", "evidence": "tests/test_storage.py + scripts/restore.py --self-test"}
+    }
+  }
+}
