@@ -71,6 +71,11 @@ CREATE TABLE IF NOT EXISTS book_marc (
  book_id INTEGER PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
  source_url TEXT NOT NULL, checked_at TEXT NOT NULL, snapshot_sha256 TEXT NOT NULL,
  subjects TEXT NOT NULL, summary TEXT NOT NULL, audience TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS book_dspace_sync (
+ book_id INTEGER PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+ source_url TEXT NOT NULL UNIQUE, snapshot_sha256 TEXT NOT NULL,
+ synced_fields_sha256 TEXT NOT NULL, last_reconciled_at TEXT NOT NULL,
+ upstream_status TEXT NOT NULL DEFAULT 'active');
 CREATE VIEW IF NOT EXISTS books_discovery AS
  SELECT b.*, m.subjects AS marc_subjects, m.summary AS marc_summary,
         m.audience AS marc_audience, m.checked_at AS marc_checked_at

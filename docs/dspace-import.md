@@ -27,7 +27,33 @@ Without `--publish`, new records remain drafts. Without `--apply`, no catalog wr
 
 `normalize_snapshot(snapshot, published=False)` returns the existing `BookInput`. It requires canonical matching UTH item URLs/UUIDs, matching content hashes, an aware fetch timestamp, item type and explicit archived/discoverable/nonwithdrawn flags. It keeps source metadata missing instead of inventing an abstract, year or availability. Unknown/multiple issue years remain blank. Labelled supervisor entries (`GVHD`, `CBHD`, người hướng dẫn) are omitted from the author display; raw metadata remains untouched. Overlong bibliographic fields are rejected for review, never silently clipped. Every staged JSON file is accepted or reported rejected, including malformed files and filename/record identity mismatches.
 
-Imports use one `BEGIN IMMEDIATE` transaction and source URL identity. An existing record is always skipped, preserving operator edits, draft status and withdrawals. No missing source is deleted, and this command is not a complete incremental synchronization policy: an existing published record is not automatically withdrawn merely because its newly collected snapshot is rejected. Source withdrawals and later updates need a separately reviewed reconciliation step.
+Imports use one `BEGIN IMMEDIATE` transaction and source URL identity. An existing record is always skipped, preserving operator edits, draft status and withdrawals. No missing source is deleted.
+
+## Incremental refresh and reconciliation
+
+Use `scripts/reconcile_dspace.py` for reviewed incremental refreshes against the live DSpace sitemap and catalog:
+
+```powershell
+# 1. Refresh snapshots incrementally using sitemap <lastmod> and write a dry-run report (no SQLite writes).
+backend/.venv/Scripts/python.exe scripts/reconcile_dspace.py --output backend/runtime/uth-dspace --refresh lastmod --publish --report backend/runtime/uth-dspace/dspace-reconcile-report.json
+# 2. Review withdrawn, changed, new and rejected entries in the report.
+# 3. Back up SQLite first, then apply the exact reviewed snapshot directory in one BEGIN IMMEDIATE transaction.
+backend/.venv/Scripts/python.exe scripts/reconcile_dspace.py --skip-collect --output backend/runtime/uth-dspace --apply --publish --report backend/runtime/uth-dspace/dspace-reconcile-report.json
+# 4. Stop the API before opening local Qdrant from CLI, then refresh the books vector index.
+Push-Location backend
+./.venv/Scripts/python.exe -m app.cli index --namespace books
+Pop-Location
+```
+
+Reconciliation semantics:
+
+- **Single-owner safety**: `scripts/collect_dspace.py` acquires an exclusive non-blocking `collector.lock` per output directory so two collectors cannot run concurrently. Incomplete or `--limit` collections refuse withdrawal classification and `--apply`.
+- **`<lastmod>` incremental refresh (`--refresh lastmod`, default)**: reuses valid local snapshots whose sitemap `<lastmod>` is strictly older than `fetched_at - 24h` (or matches a recorded `sitemap_lastmod`), while re-fetching new, recently modified and previously unavailable items plus confirming catalog URLs absent from the fresh sitemap. Pass `--refresh all` to force full re-fetch.
+- **Dry-run default**: without `--apply`, SQLite is opened strictly read-only (`?mode=ro`, or treated as empty if absent) and zero database writes occur. Every decision is recorded in the JSON report file outside `records/` and never overwriting SQLite or its `-wal`/`-shm`/`-journal` files.
+- **Explicit `--apply`**: runs in one `BEGIN IMMEDIATE` transaction with a `book.dspace_reconcile` audit entry.
+  - **Withdrawn sources** (previously published DSpace records missing or rejected upstream) are marked `published = 0` (draft/withdrawn) — records and their history are never deleted, and non-DSpace (OPAC/manual) books are never touched.
+  - **Changed records** (same canonical source URL, different canonical SHA-256) update bibliographic fields while preserving `published`/draft status and never overwriting operator edits (detected via `book_dspace_sync.synced_fields_sha256`, `audit` edit records, optional `--baseline-records`, and an in-transaction re-check).
+  - **New records** are imported as drafts by default (or published with `--publish`). Previously withdrawn records that reappear upstream stay drafts until reviewed by an operator.
 
 The existing catalog normalizes/scans rows and performs fuzzy comparisons in Python. At several thousand records, measure real lookup latency before claiming capacity; this importer does not change ranking or search architecture.
 
