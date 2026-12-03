@@ -2,7 +2,10 @@ name: uth-library
 services:
   app:
     image: ${LIBRARY_IMAGE:-uth-library:local}
-    build: .
+    build:
+      context: .
+      args:
+        INSTALL_TTS: ${INSTALL_TTS:-true}
     restart: unless-stopped
     env_file: backend/.env
     environment:

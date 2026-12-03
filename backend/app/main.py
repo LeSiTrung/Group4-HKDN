@@ -365,7 +365,7 @@ def create_app(data_dir=None, testing=False):
                 'admin': True,
                 'crawler': True,
                 'demo_reservations': settings.demo_reservations,
-                'speech_configured': speech_configured(settings.data_dir),
+                'speech_configured': speech_configured(settings.data_dir, settings.tts_model_dir),
                 'vectors': app.state.vectors.status(),
                 'llm_provider': provider_name(),
                 'llm_warmup': dict(getattr(app.state, 'llm_warmup', {'enabled': False, 'status': 'disabled'})),

@@ -43,6 +43,7 @@ class Settings:
     llm_num_thread: int = 0
     rag_fastembed_threads: int = 0
     llm_cache_ttl: int = 120
+    tts_model_dir: Path | None = None
 
     @property
     def resolved_llm_num_thread(self) -> int:
@@ -62,6 +63,8 @@ class Settings:
                 raise RuntimeError('Ambiguous legacy DATA_DIR. Set an absolute path to the existing database before continuing.')
             directory = anchored
         keep_alive = os.getenv('LLM_KEEP_ALIVE', '30m').strip() or '30m'
+        raw_tts_dir = os.getenv('TTS_MODEL_DIR', '').strip()
+        tts_model_dir = Path(raw_tts_dir).resolve() if raw_tts_dir else None
         return cls(
             directory.resolve(),
             testing,
@@ -73,4 +76,5 @@ class Settings:
             _clamped_int('LLM_NUM_THREAD', 0, 0, 64),
             _clamped_int('RAG_FASTEMBED_THREADS', 0, 0, 32),
             _clamped_int('LLM_CACHE_TTL', 120, 0, 3600),
+            tts_model_dir,
         )

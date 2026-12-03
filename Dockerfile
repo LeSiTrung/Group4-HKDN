@@ -11,6 +11,15 @@ RUN python -m venv /opt/venv
 COPY backend/requirements.txt /tmp/requirements.txt
 RUN /opt/venv/bin/python -m pip install --no-cache-dir -r /tmp/requirements.txt \
     && rm -f /tmp/requirements.txt
+ARG INSTALL_TTS=true
+ARG PIPER_TTS_VERSION=1.8.0
+COPY scripts/download_tts_model.py /tmp/download_tts_model.py
+RUN if [ "$INSTALL_TTS" = "true" ]; then \
+        /opt/venv/bin/python -m pip install --no-cache-dir "piper-tts==${PIPER_TTS_VERSION}" \
+        && /opt/venv/bin/python /tmp/download_tts_model.py --dest /opt/piper-voices \
+        && /opt/venv/bin/python -c "from piper.voice import PiperVoice; print('Piper TTS ready')"; \
+    fi \
+    && rm -f /tmp/download_tts_model.py
 RUN useradd --uid 10001 --create-home app && mkdir -p /var/lib/library && chown app:app /var/lib/library
 WORKDIR /app/backend
 COPY --chown=app:app backend/app ./app
@@ -19,7 +28,7 @@ COPY --chown=app:app scripts/restore.py /app/scripts/restore.py
 COPY --chown=app:app scripts/collect_opac.py /app/scripts/collect_opac.py
 COPY --from=frontend --chown=app:app /build/dist /app/frontend/dist
 USER app
-ENV DATA_DIR=/var/lib/library
+ENV DATA_DIR=/var/lib/library TTS_MODEL_DIR=/opt/piper-voices
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).close()"]
