@@ -45,7 +45,7 @@ Lệnh index chủ động tải embedding lần đầu. `DATA_DIR` tương đ�
 
 | Nhóm | Biến và ý nghĩa |
 | --- | --- |
-| Dữ liệu | `DATA_DIR`: SQLite, vectors, cache model. Mặc định backend/runtime khi không cấu hình |
+| Dữ liệu | `DATA_DIR`: SQLite, vectors, cache model. Mặc định `backend/runtime` khi không cấu hình; `TTS_MODEL_DIR`: thư mục model Piper dự phòng (mặc định `/opt/piper-voices` trong Docker, bỏ trống để tắt model đóng gói) |
 | Browser | `COOKIE_SECURE=true` trên HTTPS; `ALLOWED_ORIGINS=https://hostname-thuc-te`, không wildcard, không path |
 | Retrieval | `ENABLE_VECTORS`, `EMBEDDING_MODEL`, `EMBEDDING_EXPORT` (tùy chọn `onnx-parity.json` FP32 hoặc `onnx-int8-parity.json` INT8, hỗ trợ đường dẫn tương đối từ gốc repo), `COMPACT_BOOK_CHUNKS` (`true` dùng `books_chunks_v2_*` gọn hơn), `RAG_FASTEMBED_THREADS`; `QDRANT_URL`/`QDRANT_API_KEY` trống dùng local |
 | LLM local | `LLM_PROVIDER=ollama`, `OLLAMA_URL`, `LLM_MODEL=qwen3:1.7b`, `LLM_NUM_GPU=0`, `LLM_TIMEOUT=60` trong mẫu cấu hình |
@@ -100,19 +100,37 @@ Không bật access log chứa URL nhạy cảm: Uvicorn tắt access log trong 
 
 ## Giọng đọc tiếng Việt
 
-Ứng dụng dùng giọng tiếng Việt cài sẵn trên thiết bị khi có. Để hỗ trợ trình duyệt
-thiếu giọng Việt, cài Piper CLI trong môi trường Python của backend và tải model
-vào thư mục `tts` bên trong `DATA_DIR`. Ví dụ trên Linux, chạy từ `backend/` với
-môi trường ảo đã kích hoạt và `DATA_DIR` mặc định:
+Ứng dụng ưu tiên giọng tiếng Việt cài sẵn trên thiết bị khi có; khi trình duyệt không có giọng Việt cục bộ, giao diện tự gọi `POST /api/speech`.
+
+- **Đóng gói sẵn trong Docker mặc định (`INSTALL_TTS=true`)**: image `app` cài sẵn `piper-tts==1.8.0` và tải hai tệp model `vi_VN-vais1000-medium.onnx` + `vi_VN-vais1000-medium.onnx.json` từ revision cố định của `rhasspy/piper-voices` kèm kiểm tra SHA-256 qua `scripts/download_tts_model.py`, đặt chỉ đọc tại `/opt/piper-voices` (`ENV TTS_MODEL_DIR=/opt/piper-voices`). Vì model nằm ngoài volume `/var/lib/library`, giọng đọc vẫn sẵn sàng sau khi nâng cấp image, gắn volume cũ hoặc khôi phục sang `DATA_DIR` mới. Nếu đặt bộ model riêng trong `DATA_DIR/tts/`, backend ưu tiên `DATA_DIR/tts/` trước `TTS_MODEL_DIR`.
+- **Kiểm tra hoạt động**: `GET /health` trả `"capabilities": { "speech_configured": true }`. Kiểm tra nhanh API bằng yêu cầu có header `X-Requested-With: LibraryAssistant`:
+
+```bash
+curl --fail https://HOSTNAME-THUC-TE/health
+curl --fail -X POST https://HOSTNAME-THUC-TE/api/speech \
+  -H 'Content-Type: application/json' \
+  -H 'X-Requested-With: LibraryAssistant' \
+  -d '{"text":"Xin chào bạn đọc Thư viện UTH."}' \
+  --output /tmp/uth-tts-check.wav
+```
+
+- **Giới hạn và bộ nhớ đệm**: backend nhận tối đa 4.000 ký tự mỗi lượt, xử lý một yêu cầu tổng hợp mới tại một thời điểm (trả `429` nếu đang bận), giữ model Piper trong tiến trình sau lần gọi đầu tiên và dùng bộ đệm LRU giới hạn (tối đa 16 mục / 8 MiB) cho các đoạn văn bản lặp lại.
+- **Ý nghĩa mã `503`**: `POST /api/speech` trả `503` (và `/health` báo `speech_configured: false`) khi chạy image tối giản không cài TTS (`INSTALL_TTS=false`), khi tắt dự phòng lúc chạy (`TTS_MODEL_DIR=` bỏ trống mà `DATA_DIR/tts/` không có model), khi cài native chưa tải model, hoặc khi tiến trình tổng hợp Piper gặp lỗi cục bộ.
+- **Chạy không cần TTS (tùy chọn)**: để giảm ~205 MB dung lượng image, build biến thể tối giản không có `piper-tts` và model:
+
+```bash
+INSTALL_TTS=false docker compose --env-file backend/.env build app
+# hoặc: docker build --build-arg INSTALL_TTS=false -t uth-library:minimal .
+```
+
+  Hoặc tắt ngay trên image mặc định mà không cần build lại bằng cách đặt `TTS_MODEL_DIR=` (để trống) trong `backend/.env` rồi khởi động lại service `app`.
+- **Cài thủ công ngoài Docker (Linux/Windows)**: kích hoạt `backend/.venv`, cài `piper-tts==1.8.0` và tải model có kiểm tra SHA-256 vào `DATA_DIR/tts`:
 
 ```sh
 python -m pip install piper-tts==1.8.0
-python -m piper.download_voices --download-dir runtime/tts vi_VN-vais1000-medium
+python scripts/download_tts_model.py --dest backend/runtime/tts
 ```
 
-Piper chạy trên máy chủ khi bạn đọc bấm nút. Backend nhận tối đa 4.000 ký tự mỗi
-lượt và xử lý một yêu cầu tổng hợp giọng nói tại một thời điểm. Docker mặc định
-cần cài thêm Piper và đặt hai tệp model trong `DATA_DIR/tts` để bật phương án này.
 Xem [tài liệu Piper](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/API_PYTHON.md)
 và [thẻ model VAIS1000](https://huggingface.co/rhasspy/piper-voices/blob/main/vi/vi_VN/vais1000/medium/MODEL_CARD).
 

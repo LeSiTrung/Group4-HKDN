@@ -1,0 +1,150 @@
+{
+  "recorded_at": "2026-12-03T08:28:00+07:00",
+  "branch": "feat/tts-docker",
+  "base_commit": "21b8eea",
+  "overall": "Bundled Piper Vietnamese TTS (piper-tts==1.8.0 + SHA-256-verified vi_VN-vais1000-medium from pinned rhasspy/piper-voices@670c4b326e8dfbdbbe6c14a9c5f56d4bb93dcd05) into the default Group4-HKDN Docker image at read-only /opt/piper-voices (ENV TTS_MODEL_DIR=/opt/piper-voices), with an opt-out minimal image build arg (INSTALL_TTS=false) and runtime opt-out (TTS_MODEL_DIR=). Reused speech_model_paths()/speech_configured() with DATA_DIR/tts precedence over TTS_MODEL_DIR so persistent runtime volumes and restored DATA_DIR directories work out of the box without mutating volumes. Added a bounded in-process LRU WAV cache (16 entries / 8 MiB) on top of the existing in-process voice cache, cutting repeated FAQ synthesis latency by 60x-1040x in live Docker tests. Verified live in an isolated Docker Compose stack and Chromium browser (real 22,050 Hz Vietnamese WAV playback, guards 403/422, minimal & opt-out 503) and cleaned up all temporary Docker resources.",
+  "environment": {
+    "os": "Windows 11 (Docker Desktop 4.101.0 WSL2 Linux containers)",
+    "python": "3.11.17 (worktree backend/.venv)",
+    "node_host": "v24.20.0",
+    "docker_compose": "compose.yaml + compose.local.yaml (-p uth-tts-verify, LOCAL_PORT=18089, LLM_PROVIDER=none, ENABLE_VECTORS=false, ENABLE_DEMO_RESERVATIONS=true)",
+    "browser": "Chromium via T3 Code preview automation (1280x800, 0 local Vietnamese voices)",
+    "isolation": "Strictly isolated Docker Compose project (-p uth-tts-verify) with disposable runtime/ollama volumes and temporary gitignored backend/.env. All containers, networks, disposable volumes, temporary env files, and scratch image tags were removed after verification. Zero production volumes or host data mutated."
+  },
+  "baseline_gap_verified": {
+    "commit": "21b8eea",
+    "piper_installed_in_image": false,
+    "model_files_in_image": false,
+    "baseline_image_size_bytes": 638751511,
+    "baseline_clean_build_seconds": 79.92
+  },
+  "design_decisions": [
+    "Bundled piper-tts==1.8.0 and vi_VN-vais1000-medium into the default Docker image (INSTALL_TTS=true) because onnxruntime and numpy are already installed by fastembed, requiring zero extra apt packages and adding 204.7 MB (+32.0%, 843 MB total) and +25.60 s clean build time (9.6 s for the TTS layer itself) — small relative to the 8.47 GB Ollama image while making Vietnamese speech work out of the box.",
+    "Added scripts/download_tts_model.py pinned to rhasspy/piper-voices commit 670c4b326e8dfbdbbe6c14a9c5f56d4bb93dcd05 with streaming SHA-256 verification and atomic writes for both vi_VN-vais1000-medium.onnx (0567643f67b8329a46b3f0b549befc58e1e7e21ef558677768068d23a41d8471, 63,221,984 bytes) and vi_VN-vais1000-medium.onnx.json (19240ab1eb13e5eb9c7dd00f9d1de5db08ff88d591c5008cbd24f1a25f51e13a, 6,197 bytes).",
+    "Stored bundled model files at read-only /opt/piper-voices (ENV TTS_MODEL_DIR=/opt/piper-voices) instead of /var/lib/library so mounting an existing persistent runtime volume or switching to a restored DATA_DIR never hides or duplicates the 63 MB model weights. Extended existing speech_model_paths()/speech_configured() so DATA_DIR/tts/ overrides TTS_MODEL_DIR when present.",
+    "Placed ARG INSTALL_TTS after the base requirements.txt pip install layer in Dockerfile so switching between default and minimal (INSTALL_TTS=false) builds shares the base Python dependency layer cache. Minimal image stays at 638,784,382 bytes (639 MB), reports /health speech_configured: false, and returns 503 cleanly.",
+    "Left # TTS_MODEL_DIR= commented in backend/.env.example so Docker Compose env_file inherits the image default /opt/piper-voices while allowing operators to disable bundled TTS at runtime by setting TTS_MODEL_DIR= blank."
+  ],
+  "innovation_experiment": {
+    "idea": "Add a bounded, thread-safe in-process LRU WAV cache (max 16 entries, 8 MiB total, keyed by resolved model path + mtime_ns + size + SHA-256 of text) in backend/app/api/speech.py for in-process Piper syntheses, checked before acquiring the single-slot speech_slot semaphore.",
+    "measured_result": {
+      "live_api_warm_uncached_ms": 252.31,
+      "live_api_cached_repeat_ms": 4.17,
+      "live_api_speedup_x": 60.5,
+      "live_browser_faq_22_5s_audio_uncached_ms": 1986.77,
+      "live_browser_faq_22_5s_audio_cached_ms": 1.91,
+      "live_browser_faq_speedup_x": 1040.2,
+      "idle_memory_overhead_bytes": 0,
+      "max_memory_cap_bytes": 8388608,
+      "regressions": 0,
+      "kept": true
+    }
+  },
+  "docker_image_impact": {
+    "before_baseline_21b8eea": {
+      "size_bytes": 638751511,
+      "size_mb": 639,
+      "clean_no_cache_build_seconds": 79.92
+    },
+    "after_default_install_tts_true": {
+      "size_bytes": 843450859,
+      "size_mb": 843,
+      "delta_bytes": 204699348,
+      "delta_pct": 32.0,
+      "clean_no_cache_build_seconds": 105.52,
+      "delta_build_seconds": 25.6,
+      "tts_layer_seconds": 9.6
+    },
+    "after_minimal_install_tts_false": {
+      "size_bytes": 638784382,
+      "size_mb": 639,
+      "health_speech_configured": false,
+      "post_speech_status": 503
+    },
+    "after_runtime_opt_out_blank_tts_model_dir": {
+      "health_speech_configured": false,
+      "post_speech_status": 503
+    }
+  },
+  "live_verification": {
+    "health_status": 200,
+    "health_speech_configured": true,
+    "ready_status": 200,
+    "api_speech_cold_first_request": {
+      "status": 200,
+      "content_type": "audio/wav",
+      "bytes": 172076,
+      "sample_rate_hz": 22050,
+      "channels": 1,
+      "sample_width_bytes": 2,
+      "duration_seconds": 3.9,
+      "server_latency_ms": 4902.38,
+      "client_latency_ms": 4958.78
+    },
+    "api_speech_warm_new_text": {
+      "status": 200,
+      "content_type": "audio/wav",
+      "bytes": 178732,
+      "sample_rate_hz": 22050,
+      "duration_seconds": 4.05,
+      "server_latency_ms": 252.31,
+      "client_latency_ms": 258.8
+    },
+    "api_speech_cached_repeat": {
+      "status": 200,
+      "content_type": "audio/wav",
+      "bytes": 172076,
+      "byte_identical": true,
+      "server_latency_ms": 4.17,
+      "client_latency_ms": 10.36
+    },
+    "api_guards": {
+      "missing_x_requested_with_status": 403,
+      "blank_text_status": 422,
+      "over_4000_chars_status": 422
+    },
+    "browser_fallback_end_to_end": {
+      "local_vietnamese_voices": 0,
+      "fallback_triggered": true,
+      "post_api_speech_status": 200,
+      "first_click_server_latency_ms": 1986.77,
+      "repeat_click_server_latency_ms": 1.91,
+      "audio_element_mounted": true,
+      "audio_src_blob": true,
+      "audio_ready_state": 4,
+      "audio_duration_seconds": 22.5,
+      "audio_error": null,
+      "playback_verified_current_time_seconds": 21.89
+    }
+  },
+  "before_vs_after_quality_gate": {
+    "backend_ruff": {
+      "before": {"errors": 0},
+      "after": {"errors": 0}
+    },
+    "backend_pytest": {
+      "before": {"passed": 1622, "failed": 0},
+      "after": {"passed": 1626, "failed": 0, "warnings": 0, "duration_seconds": 255.2, "delta": "+4 tests in tests/test_speech.py (TTS_MODEL_DIR fallback/precedence, LRU audio cache + invalidation, SHA-256 downloader verification, Dockerfile/Compose TTS contract)"}
+    },
+    "restore_self_test": {
+      "before": "passed",
+      "after": "passed"
+    },
+    "offline_evaluation_49": {
+      "before": {"passed": 49, "total": 49},
+      "after": {"passed": 49, "total": 49, "avg_ms": 11.21, "median_ms": 11.07, "max_ms": 26.4}
+    },
+    "docker_compose_config": {
+      "before": {"compose_yaml": "passed", "qdrant_profile": "passed", "gpu_overlay": "passed", "local_overlay": "passed"},
+      "after": {"compose_yaml": "passed", "qdrant_profile": "passed", "gpu_overlay": "passed", "local_overlay": "passed", "install_tts_false": "passed"}
+    },
+    "frontend_vitest": {
+      "before": {"files_passed": 17, "tests_passed": 220, "failed": 0, "duration_seconds": 13.16},
+      "after": {"files_passed": 17, "tests_passed": 220, "failed": 0, "duration_seconds": 14.87}
+    },
+    "frontend_build": {
+      "before": {"vite": "8.4.1", "build_ms": 343, "warnings": 0},
+      "after": {"vite": "8.4.1", "build_ms": 375, "warnings": 0}
+    }
+  }
+}
