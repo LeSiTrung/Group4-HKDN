@@ -53,7 +53,7 @@ def test_sample_circulation_keeps_stock_and_due_date_consistent(tmp_path, monkey
         response=first.post(route+'/checkout')
         assert response.status_code==200,response.text
         book=response.json()['books'][1]
-        assert book['available']==0 and book['due_date']=='2026-11-21' and not book['renewed']
+        assert book['available']==0 and book['due_date']=='2026-11-21' and not book['renewed'] and not book['overdue']
         assert first.post(route+'/checkout').status_code==409
         assert first.delete(route).status_code==409
         assert other.put(route).status_code==409
@@ -89,11 +89,17 @@ def test_overdue_sample_loan_can_be_returned_but_not_renewed(tmp_path,monkeypatc
     with TestClient(create_app(tmp_path,testing=True),headers=HEADERS) as client:
         register(client,'reader@example.test')
         assert client.put(route).status_code==200
-        assert client.post(route+'/checkout').status_code==200
+        checked_out=client.post(route+'/checkout')
+        assert checked_out.status_code==200
+        assert checked_out.json()['books'][1]['overdue'] is False
         with client.app.state.db() as db:
             db.execute("UPDATE demo_reservations SET due_date='2000-01-01'")
+        overdue_book=client.get(PATH).json()['books'][1]
+        assert overdue_book['overdue'] is True
         assert client.post(route+'/renew').status_code==409
-        assert client.post(route+'/return').status_code==200
+        returned=client.post(route+'/return')
+        assert returned.status_code==200
+        assert returned.json()['books'][1]['overdue'] is False
 
 
 @pytest.mark.parametrize('question',['Gia hạn sách mẫu thế nào?', 'Tôi muốn trả sách mẫu'])

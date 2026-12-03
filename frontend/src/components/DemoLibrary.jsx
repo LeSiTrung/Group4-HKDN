@@ -110,8 +110,9 @@ export default function DemoLibrary({ enabled, user, sessionLoading, onLogin }) 
           {!books && !error && <div className="loading-state" role="status">Đang tải danh mục mẫu…</div>}
           <div className="demo-grid">
             {books?.map(book => {
-              const statusTone = book.due_date ? 'success' : book.reserved ? 'warning' : book.available > 0 ? 'success' : 'warning'
-              const statusLabel = book.due_date ? 'Đang mượn mẫu' : book.reserved ? 'Đã đăng ký' : book.available > 0 ? `Còn ${book.available} bản mẫu` : 'Hết bản mẫu'
+              const overdue = Boolean(book.due_date && book.overdue)
+              const statusTone = overdue ? 'warning' : book.due_date ? 'success' : book.reserved ? 'warning' : book.available > 0 ? 'success' : 'warning'
+              const statusLabel = overdue ? 'Quá hạn' : book.due_date ? 'Đang mượn mẫu' : book.reserved ? 'Đã đăng ký' : book.available > 0 ? `Còn ${book.available} bản mẫu` : 'Hết bản mẫu'
               return (
                 <article className="panel demo-book-card" key={book.id}>
                   <div className="demo-card-head">
@@ -122,9 +123,11 @@ export default function DemoLibrary({ enabled, user, sessionLoading, onLogin }) 
                   <p className="subtle">{book.available > 0 ? `Còn ${book.available} bản mẫu` : 'Hết bản mẫu'}</p>
                   {book.due_date ? (
                     <>
-                      <p><strong>Đang mượn mẫu</strong> · Hạn trả {displayDate(book.due_date)}</p>
-                      {book.renewed && <p className="subtle">Đã dùng lượt gia hạn mẫu.</p>}
-                      <div className="form-actions">{actionButton(book, 'renew', book.renewed)}{actionButton(book, 'return')}</div>
+                      <p><strong>{overdue ? 'Quá hạn mẫu' : 'Đang mượn mẫu'}</strong> · Hạn trả {displayDate(book.due_date)}</p>
+                      {overdue
+                        ? <p className="subtle">Khoản mượn mẫu đã quá hạn — không thể gia hạn, hãy trả sách mẫu.</p>
+                        : book.renewed && <p className="subtle">Đã dùng lượt gia hạn mẫu.</p>}
+                      <div className="form-actions">{actionButton(book, 'renew', book.renewed || overdue)}{actionButton(book, 'return')}</div>
                     </>
                   ) : book.reserved ? (
                     <>

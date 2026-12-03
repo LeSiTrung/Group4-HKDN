@@ -74,3 +74,23 @@ it('offers the sample circulation from the unavailable real loans page only in d
   expect((await screen.findByRole('link', { name: 'Thử mượn sách mẫu' })).getAttribute('href')).toBe('#demo-library')
   expect(screen.queryByLabelText('Mã truy cập thư viện')).toBeNull()
 })
+
+it('marks an overdue sample loan, disables renewal and still allows returning', async () => {
+  const overdueBook = { ...book, available: 0, reserved: true, due_date: '2026-11-25', renewed: false, overdue: true }
+  const fetcher = vi.fn(async (url, options) => {
+    if (url === '/health') return reply({ capabilities: { demo_reservations: true } })
+    if (url === '/api/auth/me') return reply({ user: { id: 1, name: 'Bạn đọc thử', role: 'reader' } })
+    if (url === '/api/conversations') return reply([])
+    if (url === '/api/demo/reservations') return reply({ books: [overdueBook] })
+    if (options.method === 'POST' && url.endsWith('/return')) return reply({ books: [{ ...book, overdue: false }] })
+    throw new Error(`Unexpected request ${url}`)
+  })
+  vi.stubGlobal('fetch', fetcher)
+  render(<App />)
+  expect(await screen.findByText('Quá hạn')).toBeTruthy()
+  expect(screen.getByText(/đã quá hạn — không thể gia hạn/i)).toBeTruthy()
+  expect(screen.getByRole('button', { name: /gia hạn cơ sở dữ liệu/i }).disabled).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: /trả sách cơ sở dữ liệu/i }))
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận trả sách' }))
+  expect(await screen.findByRole('button', { name: /đăng ký mượn cơ sở dữ liệu/i })).toBeTruthy()
+})

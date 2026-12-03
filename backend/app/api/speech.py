@@ -74,10 +74,19 @@ def _synthesize_subprocess(model: Path, text: str) -> bytes:
         return wav_path.read_bytes()
 
 
+def speech_model_paths(data_dir: Path) -> tuple[Path, Path]:
+    model = data_dir / 'tts' / 'vi_VN-vais1000-medium.onnx'
+    return model, model.with_suffix('.onnx.json')
+
+
+def speech_configured(data_dir: Path) -> bool:
+    model, config = speech_model_paths(data_dir)
+    return model.is_file() and config.is_file()
+
+
 @router.post('/speech', response_class=Response)
 def speech(payload: SpeechRequest, request: Request):
-    model = request.app.state.settings.data_dir / 'tts' / 'vi_VN-vais1000-medium.onnx'
-    config = model.with_suffix('.onnx.json')
+    model, config = speech_model_paths(request.app.state.settings.data_dir)
     if not model.is_file() or not config.is_file():
         raise HTTPException(503, 'Máy chủ chưa cài giọng đọc tiếng Việt.')
     if not speech_slot.acquire(blocking=False):
