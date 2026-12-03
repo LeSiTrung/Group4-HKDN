@@ -19,6 +19,7 @@ def test_speech_uses_local_vietnamese_model(tmp_path,monkeypatch):
         Path(command[-1]).write_bytes(b'RIFF0000WAVE'+bytes(40))
 
     with TestClient(create_app(tmp_path,testing=True)) as client:
+        assert client.get('/health').json()['capabilities']['speech_configured'] is True
         monkeypatch.setattr(subprocess,'run',synthesize)
         headers={'X-Requested-With':'LibraryAssistant'}
         response=client.post('/api/speech',json={'text':text},headers=headers)
@@ -31,5 +32,6 @@ def test_speech_uses_local_vietnamese_model(tmp_path,monkeypatch):
 
 def test_speech_unavailable_without_model(tmp_path):
     with TestClient(create_app(tmp_path,testing=True),headers={'X-Requested-With':'LibraryAssistant'}) as client:
+        assert client.get('/health').json()['capabilities']['speech_configured'] is False
         response=client.post('/api/speech',json={'text':'Thư viện UTH'})
         assert response.status_code==503 and 'giọng đọc tiếng Việt' in response.json()['detail']

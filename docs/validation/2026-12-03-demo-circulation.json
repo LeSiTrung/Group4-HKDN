@@ -1,0 +1,174 @@
+{
+  "recorded_at": "2026-12-03T07:45:00+07:00",
+  "branch": "feat/demo-circulation-verify",
+  "base_commit": "4f88d56",
+  "overall": "Verified the Group4-HKDN demo circulation lifecycle (mượn/nhận/gia hạn/quá hạn/trả giả lập), speech input/output (Web Speech API STT + Piper TTS fallback), channel webhook guards, and remaining unverified flows from the 14-case test matrix LIVE in a real browser against an isolated Docker Compose stack (compose.yaml + compose.local.yaml, AI mode on with warmed qwen3:1.7b, ENABLE_DEMO_RESERVATIONS=true, zero production data or volumes mutated). Live browser testing uncovered a real UX defect on the overdue demo loan path: DemoLibrary rendered a green 'Đang mượn mẫu' badge with an enabled 'Gia hạn' button for overdue loans, forcing readers through a doomed confirmation dialog into an HTTP 409 conflict without ever surfacing overdue status. Fixed by adding server-authoritative overdue detection in backend/app/api/demo_reservations.py and warning badge + explanation + disabled 'Gia hạn' button in frontend/src/components/DemoLibrary.jsx, then rebuilt the container and re-verified the overdue path live in the browser (0 wasted 409 clicks, 'Quá hạn' badge shown, return succeeds cleanly). Also added /health capabilities.speech_configured observability, clarified TC-02/TC-04/TC-12 dataset prerequisites and overdue assertions in docs/test-cases.md, and verified the full quality gate green.",
+  "environment": {
+    "os": "Windows 11 (Docker Desktop WSL2 Linux containers)",
+    "python": "3.11.17 (backend/.venv)",
+    "node_host": "v24.20.0",
+    "docker_compose": "compose.yaml + compose.local.yaml (-p uth-demo-verify, LOCAL_PORT=18088, ENABLE_DEMO_RESERVATIONS=true, LLM_PROVIDER=ollama, LLM_MODEL=qwen3:1.7b, LLM_WARMUP=true)",
+    "browser": "Chromium via T3 Code preview automation (1280x800)",
+    "isolation": "Strictly isolated Docker Compose project (-p uth-demo-verify) with disposable runtime volume, read-only seeded Ollama model cache copy, and temporary gitignored backend/.env. All containers, networks, image tag, scratch volumes, and temporary env files were removed after verification. Zero production volumes or host runtime SQLite mutated."
+  },
+  "decisions_and_fixes": [
+    "Added server-authoritative overdue boolean to GET/PUT/POST /api/demo/reservations inventory payload (using app.services.knowledge.today() in Asia/Ho_Chi_Minh timezone) so client clock skew cannot disagree with server renewal eligibility.",
+    "Updated frontend/src/components/DemoLibrary.jsx to render a warning 'Quá hạn' badge, explicit Vietnamese guidance ('Khoản mượn mẫu đã quá hạn — không thể gia hạn, hãy trả sách mẫu.'), and disabled 'Gia hạn' button while keeping 'Trả sách' enabled for overdue demo loans.",
+    "Added speech_model_paths() and speech_configured() helpers in backend/app/api/speech.py and exposed capabilities.speech_configured in /health so operators can check server-side Piper Vietnamese TTS readiness without triggering a 503 probe on POST /api/speech.",
+    "Updated docs/test-cases.md to explicitly document that TC-02 requires the reviewed public FAQ packs (public-library-2026-10-31.json+) beyond the 17-item starter seed, TC-04 requires a public catalog containing C/C++/C# ebooks, and TC-12 includes the overdue non-renewable/returnable path."
+  ],
+  "innovation_experiment": {
+    "idea": "Expose capabilities.speech_configured in /health (reusing shared speech_model_paths() from backend/app/api/speech.py) alongside demo_reservations, library_configured, library_loans_configured, messenger_configured, and zalo_configured.",
+    "measured_result": {
+      "default_docker_container_health": {
+        "speech_configured": false,
+        "probe_503_errors_needed": 0
+      },
+      "unit_test_with_model_files": {
+        "speech_configured": true
+      },
+      "regressions": 0,
+      "kept": true
+    }
+  },
+  "live_verification_flows": {
+    "demo_circulation_tc12_browser_and_api": {
+      "startup": {
+        "health_200_ready_200": true,
+        "llm_warmup_status": "warmed",
+        "llm_warmup_elapsed_ms": 17265.56,
+        "vectors_ready": true,
+        "demo_reservations_enabled": true
+      },
+      "chat_and_loans_entry_points": {
+        "chat_question": "Có đăng ký mượn sách trực tiếp trong chatbot được không?",
+        "chat_mode": "demo_reservation",
+        "chat_demo_link_rendered": "#demo-library",
+        "loans_page_demo_cta_rendered": "Thử mượn sách mẫu (#demo-library)"
+      },
+      "lifecycle_steps": {
+        "initial_inventory": [
+          {"id": 1, "title": "Python nhập môn", "available": 2},
+          {"id": 2, "title": "Cơ sở dữ liệu thực hành", "available": 1},
+          {"id": 3, "title": "Nhập môn logistics", "available": 2}
+        ],
+        "reserve_book_2": {"method": "PUT", "status": 200, "available_after": 0, "ui_notice": "Đã lưu đăng ký giả lập.", "ui_badge": "Đã đăng ký"},
+        "multi_user_isolation_reader_b": {
+          "b_sees_available": 0,
+          "b_sees_reserved": false,
+          "b_sees_due_date": null,
+          "b_reserve_status": 409,
+          "b_checkout_status": 404
+        },
+        "cancel_book_2": {"method": "DELETE", "status": 204, "available_after": 1, "ui_notice": "Đã hủy đăng ký giả lập."},
+        "re_reserve_and_checkout_book_2": {"method": "POST /checkout", "status": 200, "due_date": "2026-12-10", "ui_due_date": "10/12/2026", "ui_notice": "Đã nhận sách mẫu."},
+        "first_renew_book_2": {"method": "POST /renew", "status": 200, "due_date": "2026-12-17", "ui_due_date": "17/12/2026", "ui_badge": "Đã gia hạn", "ui_renew_button_disabled": true, "ui_notice": "Đã gia hạn khoản mượn mẫu."},
+        "second_renew_and_invalid_transitions_api": {
+          "second_renew_status": 409,
+          "delete_while_checked_out_status": 409,
+          "duplicate_checkout_status": 409
+        },
+        "return_book_2": {"method": "POST /return", "status": 200, "available_after": 1, "ui_notice": "Đã trả sách mẫu."}
+      },
+      "overdue_path_before_vs_after_fix": {
+        "scenario": "Book 1 ('Python nhập môn') checked out and backdated to due_date='2026-11-25' (8 days overdue on 2026-12-03) in isolated container SQLite.",
+        "before_fix": {
+          "api_overdue_field": "absent",
+          "ui_badge": "Đang mượn mẫu (success/green)",
+          "ui_renew_button_disabled": false,
+          "user_clicks_renew_result": "Modal opened -> confirmed -> HTTP 409 ('Khoản mượn mẫu đã gia hạn hoặc đã quá hạn.'); renew button still enabled afterward",
+          "return_status": 200
+        },
+        "after_fix": {
+          "api_overdue_field": true,
+          "ui_badge": "Quá hạn (warning)",
+          "ui_guidance": "Khoản mượn mẫu đã quá hạn — không thể gia hạn, hãy trả sách mẫu.",
+          "ui_renew_button_disabled": true,
+          "wasted_409_clicks_in_ui": 0,
+          "return_status": 200,
+          "ui_return_notice": "Đã trả sách mẫu.",
+          "available_restored": 2
+        }
+      },
+      "catalog_isolation": {
+        "books_table_count": 1,
+        "demo_reservations_table_after_return": 0,
+        "sample_titles_in_public_catalog": {"Python nhập môn": 0, "Cơ sở dữ liệu thực hành": 0, "Nhập môn logistics": 0}
+      }
+    },
+    "speech_and_channels_live": {
+      "speech_input_stt_browser": {
+        "implementation": "Client-side Web Speech API (window.SpeechRecognition || window.webkitSpeechRecognition, lang=vi-VN); no server STT endpoint.",
+        "chromium_api_present": true,
+        "click_mic_transition": "aria-pressed=true, label='Dừng ghi âm', notice='Đang nghe tiếng Việt… Nhấn dừng khi hoàn tất. Lời nói được chuyển thành chữ trước khi gửi; dịch vụ giọng nói phụ thuộc trình duyệt.'",
+        "click_stop_clean": true,
+        "container_limitation": "Real audio transcription requires user microphone hardware/permission and browser vendor speech service (Chrome/Edge); headless/container environments have no physical microphone audio stream."
+      },
+      "speech_output_tts_browser_and_api": {
+        "browser_local_vietnamese_voices": 0,
+        "browser_fallback_to_server_api": true,
+        "api_missing_header_status": 403,
+        "api_blank_text_status": 422,
+        "api_over_4000_chars_status": 422,
+        "api_valid_text_in_default_container_status": 503,
+        "api_valid_text_detail": "Máy chủ chưa cài giọng đọc tiếng Việt.",
+        "ui_error_rendered": true,
+        "health_speech_configured_after_fix": false,
+        "container_limitation": "Default Dockerfile/backend/requirements.txt intentionally excludes piper-tts (~ONNX runtime + voice weights) and DATA_DIR/tts/vi_VN-vais1000-medium.onnx(.json), as documented in docs/operations.md#giọng-đọc-tiếng-việt."
+      },
+      "channels_webhooks_unconfigured": {
+        "health_messenger_configured": false,
+        "health_zalo_configured": false,
+        "get_webhooks_messenger_status": 503,
+        "post_webhooks_messenger_status": 503,
+        "post_webhooks_zalo_status": 503
+      }
+    },
+    "test_case_matrix_14_live_coverage": {
+      "TC-01": {"status": "passed_live_browser", "evidence": "Starter OPAC FAQ rendered opac-page-3-C5zAvzCw.webp (1237x1600, complete=true) and PDF page 3 link (#page=3)."},
+      "TC-02": {"status": "passed_live_docker", "evidence": "Observed starter-seed gap (17 FAQs returned not_found for borrow prep); after importing reviewed public FAQ packs (public-library-2026-10-31/11-01/11-12.json, +17 FAQs), Turn 1 returned 200 faq/answered with 1 source (card + counter steps) and Turn 2 returned 200 faq/needs_confirmation with 1 source."},
+      "TC-03": {"status": "passed_live_docker", "evidence": "Turn 1 (17:15 Saturday Campus 1 -> 200 faq/answered 11.2ms) -> Turn 2 ('Còn An Khánh thì sao?' -> 200 faq/answered 5.9ms, Campus 2 08:30–16:30)."},
+      "TC-04": {"status": "passed_with_dataset_note", "evidence": "Typo query ('10 nam Olmpic co hoc') matched starter catalog book (200 catalog/answered 89.8ms); C/C++/C# ebook queries ran live RAG (200 rag/answered, OPAC digital guidance) because starter DB contains only 1 book; precision on C/C++/C# catalog records remains covered by tests/test_programming_topic_precision.py and offline eval 49/49."},
+      "TC-05": {"status": "already_verified", "evidence": "Previously recorded in 2026-12-03-stabilize-update.json and 2026-11-15-marc-integration.json; tests/test_conversation_memory.py green."},
+      "TC-06": {"status": "passed_live_docker", "evidence": "Missing book query -> 200 catalog/not_found (55.6ms, 0 books, suggests OPAC); availability query on starter book -> 200 catalog/needs_confirmation (584.9ms, honestly reports unverified OPAC count)."},
+      "TC-07": {"status": "passed_live_docker", "evidence": "Guest conversation_id=null; Reader A conversation_id=3; Reader B sees 0 conversations and gets 404 on A's conversation; revoked A session cookie gets 401."},
+      "TC-08": {"status": "passed_live_docker", "evidence": "Two concurrent sends on Reader A's conversation #3 returned [200, 409] with code='chat_history_changed' and exactly 4 saved messages (1 winning turn)."},
+      "TC-09": {"status": "passed_live_browser_and_api", "evidence": "Browser thumbs-up -> thumbs-down with comment persisted on reload; API create (200) -> update (200) persisted rating=-1 + comment; Reader B received 404."},
+      "TC-10": {"status": "passed_live_docker", "evidence": "Concurrent GET /api/export (200, consistent snapshot [3,4]) during DELETE /api/conversations/4 (200); second export (200) returned [3] with deleted conversation absent."},
+      "TC-11": {"status": "passed_live_docker", "evidence": "Reader POST /api/admin/books returned 403; admin created draft (public total=0) -> published (public total=1) -> unpublished (public total=0) -> cleaned up."},
+      "TC-12": {"status": "passed_live_browser_and_api", "evidence": "Full demo circulation lifecycle verified live in Chromium + Docker (reserve, multi-user 409/404, cancel, checkout, 1st renew, 2nd renew limit UI disabled + API 409, overdue fix UI 'Quá hạn' + disabled renew + return, catalog isolation)."},
+      "TC-13": {"status": "passed_live_docker", "evidence": "Live AI mode RAG synthesis on ProQuest/DOAJ returned 200 mode=rag status=answered with 2 sources in 3,780.2ms; Ollama outage fallback already verified live in 2026-12-03-docker-live.json."},
+      "TC-14": {"status": "passed_live_docker", "evidence": "Live in-container app.cli backup + scripts/restore.py preserved users/conversations/messages (3,3,8), passed PRAGMA quick_check=ok, revoked all sessions (4 -> 0), and refused second overwrite with FileExistsError; plus scripts/restore.py --self-test passed."}
+    }
+  },
+  "before_vs_after_quality_gate": {
+    "backend_ruff": {
+      "before": {"errors": 0},
+      "after": {"errors": 0}
+    },
+    "backend_pytest": {
+      "before": {"passed": 1622, "failed": 0, "warnings": 1},
+      "after": {"passed": 1622, "failed": 0, "warnings": 1, "note": "Extended assertions in tests/test_demo_reservations.py (overdue flag lifecycle) and tests/test_speech.py (/health speech_configured)."}
+    },
+    "restore_self_test": {
+      "before": "passed",
+      "after": "passed"
+    },
+    "offline_evaluation_49": {
+      "before": {"passed": 49, "total": 49},
+      "after": {"passed": 49, "total": 49, "avg_ms": 11.16, "median_ms": 11.08, "max_ms": 25.86}
+    },
+    "docker_compose_config": {
+      "before": {"compose_yaml": "passed", "qdrant_profile": "passed", "gpu_overlay": "passed", "local_overlay": "passed"},
+      "after": {"compose_yaml": "passed", "qdrant_profile": "passed", "gpu_overlay": "passed", "local_overlay": "passed"}
+    },
+    "frontend_vitest": {
+      "before": {"files_passed": 17, "tests_passed": 219, "failed": 0},
+      "after": {"files_passed": 17, "tests_passed": 220, "failed": 0, "duration_seconds": 11.16, "delta": "+1 new overdue demo loan UI test in frontend/src/demoReservations.test.jsx"}
+    },
+    "frontend_build": {
+      "before": {"vite": "8.4.1", "build_ms": 239, "warnings": 0},
+      "after": {"vite": "8.4.1", "build_ms": 279, "warnings": 0}
+    }
+  }
+}

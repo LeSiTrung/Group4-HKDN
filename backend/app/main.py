@@ -34,6 +34,7 @@ from app.api.feedback_review import router as feedback_review_router
 from app.api.history import router as history_router
 from app.api.library import router as library_router
 from app.api.speech import router as speech_router
+from app.api.speech import speech_configured
 from app.config import ROOT, Settings
 from app.database.connection import Store
 from app.security import RequestGate, validation_error
@@ -364,6 +365,7 @@ def create_app(data_dir=None, testing=False):
                 'admin': True,
                 'crawler': True,
                 'demo_reservations': settings.demo_reservations,
+                'speech_configured': speech_configured(settings.data_dir),
                 'vectors': app.state.vectors.status(),
                 'llm_provider': provider_name(),
                 'llm_warmup': dict(getattr(app.state, 'llm_warmup', {'enabled': False, 'status': 'disabled'})),

@@ -1,6 +1,6 @@
 # Ma trận kiểm thử Trợ lý Thư viện UTH
 
-Chạy trên bản build của nhóm với database thử nghiệm riêng. Dùng hai tài khoản bạn đọc A và B, một tài khoản quản trị và dữ liệu mẫu. Các ca ghi rõ MARC cần [bản sao danh mục công khai](getting-started.md#cập-nhật-dữ-liệu-và-bật-ai). Chạy các kiểm thử tự động theo [hướng dẫn cài đặt](getting-started.md#phát-triển-và-kiểm-thử).
+Chạy trên bản build của nhóm với database thử nghiệm riêng. Dùng hai tài khoản bạn đọc A và B, một tài khoản quản trị và dữ liệu mẫu. TC-02 cần nạp thêm các gói FAQ công khai; TC-04 và các ca ghi rõ MARC cần [bản sao danh mục công khai](getting-started.md#cập-nhật-dữ-liệu-và-bật-ai). Chạy các kiểm thử tự động theo [hướng dẫn cài đặt](getting-started.md#phát-triển-và-kiểm-thử).
 
 | Mã | Cách thực hiện | Kết quả mong đợi | Kiểm thử tự động tương ứng |
 | --- | --- | --- | --- |
@@ -15,7 +15,7 @@ Chạy trên bản build của nhóm với database thử nghiệm riêng. Dùng
 | TC-09 | Tài khoản A đánh giá một câu trả lời, mở lại hội thoại và đổi đánh giá. Thử mở lịch sử của A từ B. | Đánh giá mới thay giá trị cũ. A thấy đánh giá sau khi tải lại. B nhận 404 khi yêu cầu hội thoại của A. | [Đánh giá](../frontend/src/feedback.test.jsx) · [Quyền sở hữu](../tests/test_auth_security_matrix.py) |
 | TC-10 | Xuất lịch sử của A trong lúc một hội thoại của A bị xóa ở tab khác. | Tệp phản ánh một thời điểm nhất quán. Lần xuất tiếp theo phản ánh việc xóa. | [Hồi quy dữ liệu riêng tư](../tests/test_auth_security_matrix.py) |
 | TC-11 | Quản trị tạo biểu ghi nháp, công bố rồi rút công bố. Mở lại danh mục công khai sau mỗi thao tác. | Chỉ biểu ghi đã công bố xuất hiện. Bạn đọc không có quyền thay đổi biểu ghi. | [Danh mục](../tests/test_catalog.py) · [Kiểm thử quyền](../tests/test_auth_security_matrix.py) |
-| TC-12 | Bật thư viện mẫu. Đặt cuốn còn bản, nhận, gia hạn, thử gia hạn lần hai rồi trả. | Số bản và hạn trả cập nhật theo bước. Lần gia hạn thứ hai bị từ chối. | [Luồng thư viện mẫu](../tests/test_demo_reservations.py) · [Màn hình thư viện mẫu](../frontend/src/demoReservations.test.jsx) |
+| TC-12 | Bật thư viện mẫu. Đặt cuốn còn bản, nhận, gia hạn, thử gia hạn lần hai, kiểm tra khoản quá hạn rồi trả. | Số bản và hạn trả cập nhật theo bước. Lần gia hạn thứ hai và khoản quá hạn bị chặn gia hạn; khoản quá hạn hiển thị trạng thái quá hạn và vẫn trả được. | [Luồng thư viện mẫu](../tests/test_demo_reservations.py) · [Màn hình thư viện mẫu](../frontend/src/demoReservations.test.jsx) |
 | TC-13 | Hỏi câu cần tổng hợp từ FAQ dài khi Ollama bật, rồi thử lại với cấu hình Ollama không phản hồi. | Câu trả lời có nguồn. Khi model không phản hồi hoặc đầu ra không đạt điều kiện, trợ lý trả nội dung có căn cứ từ nguồn. | [Truy xuất và câu trả lời dự phòng](../tests/test_retrieval_pipeline.py) · [Đầu ra mô hình](../tests/test_model_output_contract.py) |
 | TC-14 | Khôi phục bản sao vào thư mục mới, mở dữ liệu, kiểm tra phiên cũ và thử khôi phục thêm lần nữa vào cùng đường dẫn. | Nội dung được giữ, phiên cũ hết hiệu lực, quyền sở hữu dữ liệu được bảo toàn và công cụ từ chối ghi đè. | [Phục hồi](../tests/test_storage.py) · `scripts/restore.py --self-test` |
 

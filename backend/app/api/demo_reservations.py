@@ -20,12 +20,15 @@ def inventory(db, user_id):
         'SELECT book_id,COUNT(*) AS total FROM demo_reservations GROUP BY book_id')}
     own = {row['book_id']: row for row in db.execute(
         'SELECT book_id,due_date,renewed FROM demo_reservations WHERE user_id=?',(user_id,))}
+    current_day = today()
     books = []
     for book_id, (title, stock) in SAMPLE_BOOKS.items():
         row = own.get(book_id)
+        due_date = row['due_date'] if row else None
+        overdue = bool(due_date and date.fromisoformat(due_date) < current_day)
         books.append({'id': book_id,'title': title,'available': stock-counts.get(book_id,0),
-                      'reserved': row is not None,'due_date': row['due_date'] if row else None,
-                      'renewed': bool(row and row['renewed'])})
+                      'reserved': row is not None,'due_date': due_date,
+                      'renewed': bool(row and row['renewed']), 'overdue': overdue})
     return {'books': books}
 
 
