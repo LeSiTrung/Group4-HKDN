@@ -13,7 +13,7 @@ import httpx
 
 ROOT = Path(__file__).resolve().parents[1]
 DATASET = ROOT / 'tests/evaluation/independent-library-2026-11-07.json'
-OUTPUT = ROOT / 'docs/validation/2026-11-07-independent-results.json'
+OUTPUT = ROOT / 'tmp/independent-library-results.json'
 EXPECTED_HASH = '535808732cad9d415ffdcafe82552a8e59690a07ea64e15caf5b904ce1bf25a7'
 BASE_URL = 'http://127.0.0.1:8000'
 OLLAMA_URL = 'http://127.0.0.1:11434'
@@ -41,6 +41,7 @@ def payload(case):
 
 def save(report):
     report['checkpoint_at_utc'] = now()
+    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     temporary = OUTPUT.with_suffix('.json.tmp')
     temporary.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     temporary.replace(OUTPUT)

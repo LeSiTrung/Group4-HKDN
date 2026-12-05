@@ -47,9 +47,10 @@ selected published public evidence. The initial run and review are retained in
 backend/.venv/Scripts/python.exe scripts/evaluate_independent.py
 ```
 
-The recorder refuses to overwrite its initial result or silently accept a
-different dataset hash. It records twenty guest API cases and seven local Qwen
-calls supplied with correct frozen evidence. Actual Ollama HTTP receipts, raw
+The recorder writes to `tmp/independent-library-results.json`, refuses to
+overwrite an existing run, and checks the frozen dataset hash. It records twenty
+guest API cases and seven local Qwen calls supplied with correct frozen evidence.
+Actual Ollama HTTP receipts, raw
 outputs, validated results and latency are separate from the content review.
 The runner does not grade semantic correctness automatically. Keep full,
 partial, failed, rejected and critical-error counts separate.
