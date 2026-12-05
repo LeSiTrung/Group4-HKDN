@@ -1,125 +1,126 @@
-# Import public DSpace metadata
+# Nhập siêu dữ liệu DSpace công khai
 
-The collector stores raw public item snapshots under `backend/runtime/uth-dspace/records/<uuid>.json`. This importer does not make network requests, download full text, or access Qdrant.
+Trình thu thập lưu bản chụp biểu ghi công khai tại `backend/runtime/uth-dspace/records/<uuid>.json`. Bước nhập đọc các bản chụp cục bộ và cập nhật danh mục SQLite.
 
-Each snapshot contains `source_url`, an aware ISO `fetched_at` timestamp, `record` (the DSpace JSON object) and `sha256`. The hash is SHA-256 of the UTF-8 canonical JSON record using `ensure_ascii=False`, `sort_keys=True`, `separators=(',', ':')`.
+Mỗi bản chụp chứa `source_url`, thời điểm `fetched_at` theo ISO có múi giờ, đối tượng DSpace `record` và `sha256`. Mã SHA-256 tính từ JSON UTF-8 chuẩn hóa của biểu ghi với `ensure_ascii=False`, `sort_keys=True` và `separators=(',', ':')`.
 
-From the repository root:
+Chạy từ thư mục gốc của dự án.
 
 ```powershell
-# Collect the current public sitemap inventory; reuse valid local snapshots on resume.
+# Thu thập danh sách công khai và dùng lại bản chụp hợp lệ khi tiếp tục.
 backend/.venv/Scripts/python.exe scripts/collect_dspace.py --output backend/runtime/uth-dspace
-# Stage and review without opening/creating the application database.
+# Chuẩn bị và rà soát bản chụp trước khi mở hoặc tạo cơ sở dữ liệu.
 backend/.venv/Scripts/python.exe scripts/import_dspace.py backend/runtime/uth-dspace/records --publish
-# Back up the existing SQLite database first; then apply explicitly.
+# Sao lưu SQLite đang dùng, sau đó áp dụng thay đổi.
 backend/.venv/Scripts/python.exe scripts/import_dspace.py backend/runtime/uth-dspace/records --publish --apply
-# Stop the API before opening local Qdrant from CLI.
+# Dừng API trước khi mở Qdrant cục bộ từ dòng lệnh.
 Push-Location backend
 ./.venv/Scripts/python.exe -m app.cli index --namespace books
 Pop-Location
 ```
 
-Collection is fixed to UTH's public digital repository. It rechecks robots, uses at most two workers with globally paced starts (at least0.25 seconds apart, slower if robots requires), respects Retry-After and checkpoints canonical hashes. Per-item401/404/410 are recorded separately; authentication is never attempted. Global403/robots denial or persistent busy responses stop collection. `--limit N` is a partial smoke only. Inspect manifest.json for every target, collected/restricted/failed/remaining counts; complete means reconciled inventory, not universally readable metadata. Never run two collectors or two local-Qdrant owners concurrently. Resume preserves the first successful snapshot; use a separately reviewed refresh/reconciliation policy for changed or withdrawn upstream records.
+Trình thu thập chỉ đọc kho số công khai của UTH. Công cụ kiểm tra lại robots, dùng tối đa hai luồng xử lý với khoảng cách giữa các thời điểm bắt đầu yêu cầu ít nhất 0,25 giây hoặc lâu hơn theo robots, tôn trọng `Retry-After` và ghi điểm tiếp tục kèm mã băm chuẩn hóa. Các mã 401, 404 và 410 được ghi riêng cho từng mục. Công cụ không đăng nhập. Nếu gặp 403 trên toàn nguồn, robots từ chối hoặc nguồn liên tục báo bận, công cụ sẽ dừng. `--limit N` chỉ chạy thử một phần. Xem `manifest.json` để đối chiếu mục tiêu, số mục đã lấy, bị hạn chế, thất bại và còn lại. Trạng thái hoàn tất xác nhận toàn bộ mục trong danh sách đã được đối soát. Mỗi lần chỉ chạy một trình thu thập và một tiến trình giữ Qdrant cục bộ. Khi tiếp tục, công cụ giữ bản chụp thành công đầu tiên. Với mục có thay đổi hoặc bị rút, dùng quy trình đối soát bên dưới.
 
-The31/10/2026 run reconciled5,578 items:5,569 public metadata snapshots and9 restricted401 items, zero technical failures/remaining. Import accepted5,568 and quarantined one missing-title source. The main catalog contains5,569 records including its earlier OPAC seed. Repeat apply imported0/skipped5,568. The initial SQLite backup is local/private; runtime metadata, vectors, training weights and backups are ignored by Git. A fresh checkout must collect/import or restore an authorized data package.
+Ngày 31/10/2026, nhóm đối soát 5.578 mục, gồm 5.569 bản chụp công khai, 9 mục trả 401, 0 lỗi kỹ thuật và 0 mục còn chờ. Bước nhập chấp nhận 5.568 biểu ghi và cách ly một mục thiếu nhan đề. Tại mốc đó, danh mục chính có 5.569 biểu ghi, gồm dữ liệu OPAC khởi tạo. Áp dụng lần nữa nhập thêm 0 và bỏ qua 5.568 biểu ghi. Bản sao lưu SQLite ban đầu, dữ liệu lúc chạy, vectơ và trọng số được giữ cục bộ. Khi mới tải dự án về, thu thập và nhập dữ liệu hoặc phục hồi gói được phép sử dụng.
 
-Without `--publish`, new records remain drafts. Without `--apply`, no catalog writes occur. The report defaults to `dspace-import-report.json` alongside the records directory; `--report PATH` selects another path outside the raw records directory. A rejected snapshot produces exit1 and a filename/reason entry in the report. An explicit apply imports accepted records atomically even if other snapshots were rejected; reconcile the report before claiming complete coverage.
+Nếu bỏ `--publish`, biểu ghi mới vẫn ở trạng thái nháp. Chỉ ghi danh mục khi có `--apply`. Báo cáo mặc định là `dspace-import-report.json` nằm cạnh thư mục chứa biểu ghi. Dùng `--report PATH` để đặt đường dẫn khác ngoài thư mục bản chụp. Nếu có mục bị loại, lệnh trả mã thoát 1 và ghi tên tệp kèm lý do. Khi dùng `--apply`, các mục hợp lệ vẫn được ghi trong một giao dịch dù một số mục khác bị loại. Đối chiếu báo cáo trước khi kết luận về độ bao phủ.
 
-`normalize_snapshot(snapshot, published=False)` returns the existing `BookInput`. It requires canonical matching UTH item URLs/UUIDs, matching content hashes, an aware fetch timestamp, item type and explicit archived/discoverable/nonwithdrawn flags. It keeps source metadata missing instead of inventing an abstract, year or availability. Unknown/multiple issue years remain blank. Labelled supervisor entries (`GVHD`, `CBHD`, người hướng dẫn) are omitted from the author display; raw metadata remains untouched. Overlong bibliographic fields are rejected for review, never silently clipped. Every staged JSON file is accepted or reported rejected, including malformed files and filename/record identity mismatches.
+`normalize_snapshot(snapshot, published=False)` trả `BookInput`. Hàm yêu cầu URL và UUID chuẩn của cùng một mục UTH, mã băm nội dung khớp, thời điểm có múi giờ, kiểu biểu ghi hợp lệ và các cờ xác định rõ mục đã lưu trữ, có thể tìm thấy và chưa bị rút. Các trường tóm tắt, năm và tình trạng còn sách giữ trống nếu nguồn thiếu dữ liệu. Nếu năm xuất bản không rõ hoặc có nhiều giá trị, trường năm được để trống. Những mục ghi rõ vai trò hướng dẫn như `GVHD`, `CBHD` hoặc người hướng dẫn được bỏ khỏi tên tác giả hiển thị. Biểu ghi có trường quá dài được đưa ra xem xét. Các tệp JSON lỗi hoặc có tên tệp lệch định danh nguồn đều được báo cáo.
 
-Imports use one `BEGIN IMMEDIATE` transaction and source URL identity. An existing record is always skipped, preserving operator edits, draft status and withdrawals. No missing source is deleted.
+Quy trình nhập ghi trong một giao dịch `BEGIN IMMEDIATE` và nhận diện tài liệu theo URL nguồn. Biểu ghi đã tồn tại được bỏ qua để giữ sửa đổi của người vận hành, trạng thái nháp và trạng thái đã rút. Biểu ghi mất nguồn được xử lý qua bước đối soát.
 
-## Incremental refresh and reconciliation
+## Làm mới gia tăng và đối soát
 
-Use `scripts/reconcile_dspace.py` for reviewed incremental refreshes against the live DSpace sitemap and catalog:
+Dùng `scripts/reconcile_dspace.py` để làm mới có kiểm duyệt dựa trên sơ đồ trang DSpace và danh mục đang dùng.
 
 ```powershell
-# 1. Refresh snapshots incrementally using sitemap <lastmod> and write a dry-run report (no SQLite writes).
+# 1. Làm mới theo <lastmod> và ghi báo cáo xem trước ở chế độ chỉ đọc.
 backend/.venv/Scripts/python.exe scripts/reconcile_dspace.py --output backend/runtime/uth-dspace --refresh lastmod --publish --report backend/runtime/uth-dspace/dspace-reconcile-report.json
-# 2. Review withdrawn, changed, new and rejected entries in the report.
-# 3. Back up SQLite first, then apply the exact reviewed snapshot directory in one BEGIN IMMEDIATE transaction.
+# 2. Rà soát mục bị rút, có thay đổi, mới và bị loại.
+# 3. Sao lưu SQLite, sau đó áp dụng đúng thư mục đã rà trong một giao dịch BEGIN IMMEDIATE.
 backend/.venv/Scripts/python.exe scripts/reconcile_dspace.py --skip-collect --output backend/runtime/uth-dspace --apply --publish --report backend/runtime/uth-dspace/dspace-reconcile-report.json
-# 4. Stop the API before opening local Qdrant from CLI, then refresh the books vector index.
+# 4. Dừng API để mở Qdrant cục bộ, rồi dựng lại chỉ mục sách.
 Push-Location backend
 ./.venv/Scripts/python.exe -m app.cli index --namespace books
 Pop-Location
 ```
 
-Reconciliation semantics:
+- **Khóa độc quyền.** `scripts/collect_dspace.py` lấy `collector.lock` không chờ trong từng thư mục đầu ra. Lượt thu thập thiếu mục hoặc dùng `--limit` sẽ từ chối phân loại mục cần rút và áp dụng `--apply`.
+- **Làm mới theo `<lastmod>`.** `--refresh lastmod` mặc định dùng lại bản chụp hợp lệ nếu `<lastmod>` cũ hơn `fetched_at - 24h` hoặc khớp `sitemap_lastmod` đã ghi. Công cụ tải lại mục mới, mục đổi gần đây, mục trước đó không truy cập được và kiểm tra các URL trong danh mục nhưng vắng trong sơ đồ trang mới. Dùng `--refresh all` để tải lại toàn bộ.
+- **Xem trước theo mặc định.** Khi chưa có `--apply`, SQLite được mở ở chế độ `?mode=ro` hoặc được coi là rỗng nếu tệp chưa tồn tại. Báo cáo JSON ghi từng quyết định và được đặt ngoài `records/`, tách khỏi tệp SQLite và các tệp `-wal`, `-shm`, `-journal`.
+- **Áp dụng bằng `--apply`.** Ghi trong một giao dịch `BEGIN IMMEDIATE` và tạo nhật ký `book.dspace_reconcile`.
+  - Nguồn DSpace đã công bố nhưng mất hoặc bị từ chối ở hệ thống nguồn được chuyển về `published = 0`. Giữ biểu ghi, lịch sử và sách đến từ OPAC hoặc được nhập tay.
+  - Cùng URL chuẩn nhưng đổi SHA-256 thì cập nhật trường biên mục, giữ trạng thái công bố hoặc nháp và bảo toàn sửa đổi của người vận hành. Việc đối chiếu dùng `book_dspace_sync.synced_fields_sha256`, nhật ký `audit`, `--baseline-records` nếu có và một lần kiểm tra trong giao dịch.
+  - Mục mới vào dạng nháp. Chỉ dùng `--publish` khi muốn công bố. Mục từng bị rút rồi xuất hiện lại vẫn ở trạng thái nháp cho đến khi được duyệt.
 
-- **Single-owner safety**: `scripts/collect_dspace.py` acquires an exclusive non-blocking `collector.lock` per output directory so two collectors cannot run concurrently. Incomplete or `--limit` collections refuse withdrawal classification and `--apply`.
-- **`<lastmod>` incremental refresh (`--refresh lastmod`, default)**: reuses valid local snapshots whose sitemap `<lastmod>` is strictly older than `fetched_at - 24h` (or matches a recorded `sitemap_lastmod`), while re-fetching new, recently modified and previously unavailable items plus confirming catalog URLs absent from the fresh sitemap. Pass `--refresh all` to force full re-fetch.
-- **Dry-run default**: without `--apply`, SQLite is opened strictly read-only (`?mode=ro`, or treated as empty if absent) and zero database writes occur. Every decision is recorded in the JSON report file outside `records/` and never overwriting SQLite or its `-wal`/`-shm`/`-journal` files.
-- **Explicit `--apply`**: runs in one `BEGIN IMMEDIATE` transaction with a `book.dspace_reconcile` audit entry.
-  - **Withdrawn sources** (previously published DSpace records missing or rejected upstream) are marked `published = 0` (draft/withdrawn) — records and their history are never deleted, and non-DSpace (OPAC/manual) books are never touched.
-  - **Changed records** (same canonical source URL, different canonical SHA-256) update bibliographic fields while preserving `published`/draft status and never overwriting operator edits (detected via `book_dspace_sync.synced_fields_sha256`, `audit` edit records, optional `--baseline-records`, and an in-transaction re-check).
-  - **New records** are imported as drafts by default (or published with `--publish`). Previously withdrawn records that reappear upstream stay drafts until reviewed by an operator.
+## Lập lịch làm mới gia tăng
 
-## Scheduled incremental refresh automation
-
-Use `scripts/scheduled_dspace_refresh.py` to keep the DSpace catalog fresh automatically without manual CLI runs while preserving every safety invariant above (`collector.lock`, `--refresh lastmod`, dry-run default check, operator-edit/draft preservation, and a single `BEGIN IMMEDIATE` transaction):
+`scripts/scheduled_dspace_refresh.py` điều phối các bước khóa, làm mới `lastmod`, chạy xem trước, giữ sửa đổi của người vận hành và áp dụng trong một giao dịch.
 
 ```powershell
-# Run once with the documented default configuration (daily off-hours template):
+# Chạy một lần theo cấu hình mẫu cho lịch ngoài giờ.
 backend/.venv/Scripts/python.exe scripts/scheduled_dspace_refresh.py --config scripts/schedule/dspace-refresh.config.example.json
 
-# Dry-run only (collect + dry-run + guard evaluation; never backs up or writes SQLite):
+# Chỉ thu thập, xem trước và kiểm tra ngưỡng. Bỏ qua bước sao lưu và ghi SQLite.
 backend/.venv/Scripts/python.exe scripts/scheduled_dspace_refresh.py --config scripts/schedule/dspace-refresh.config.example.json --dry-run-only
 
-# Inspect latest scheduled run health, age, and consecutive non-OK count (read-only):
+# Xem trạng thái, thời gian kể từ lượt cuối và số lần lỗi liên tiếp.
 backend/.venv/Scripts/python.exe scripts/scheduled_dspace_refresh.py --status
 ```
 
-### Pipeline and safety guards
+### Các bước kiểm tra trước khi ghi
 
-1. **Exclusive locks**: acquires `scheduled-refresh.lock` and checks/respects `collector.lock` inside the output directory. If either lock is held, the wrapper aborts immediately (`exit 4`, `decision="aborted_lock_held"`) with zero database writes.
-2. **Incremental collection (`--refresh lastmod`)**: reuses valid local snapshots and only fetches new, modified, or newly missing published catalog items. Incomplete or failed collection (`failed > 0`, `stopped = true`, `complete = false`, or upstream outage) aborts (`exit 5`) with zero database writes.
-3. **Read-only dry-run & guard evaluation**: runs `plan_reconciliation()` strictly read-only (`?mode=ro`) and evaluates configurable thresholds (defaults in `scripts/schedule/dspace-refresh.config.example.json`):
-   - `max_withdrawals = 10` (absolute cap)
-   - `max_withdrawal_ratio = 0.02` (2% cap when published DSpace catalog `>= 100`)
-   - `min_inventory_ratio = 0.85` (inventory floor relative to published DSpace catalog `>= 100`)
-   - `max_rejected = 25` and `max_rejected_in_catalog = 10`
-   If any guard trips, the run **holds for operator review** (`exit 3`, `decision="held_for_review"`) with zero backups and zero database writes, recording the exact diff in `dspace-reconcile-report.json` and actionable next steps in the run report. Mass withdrawals are never auto-applied.
-4. **No-op fast-path**: if dry-run shows zero pending database mutations, the wrapper skips SQLite backup, skips `--apply`, and skips Qdrant re-indexing (`exit 0`, `decision="noop_up_to_date"`).
-5. **Pre-apply SQLite backup & verification**: when mutations are pending, invokes `python -m app.cli backup <backup_dir>` into `<db_dir>/backups/dspace-refresh/dspace-refresh-<UTC>-<run_id>/` and verifies the backup read-only with `PRAGMA quick_check` before applying. Backup failure aborts (`exit 6`) with zero writes. After a successful apply, retains the newest `keep_backups` (default `14`) `dspace-refresh-*` folders without touching manual backups.
-6. **Atomic apply & optional books vector reindex**: applies all changes in one `BEGIN IMMEDIATE` transaction (`book.dspace_reconcile` audit entry). When published books changed, `--reindex auto` (default) runs `python -m app.cli index --namespace books` and gracefully defers if local Qdrant is locked by a running API (`status="deferred_qdrant_locked"`, `exit 0`); `--reindex cli` requires exclusive Qdrant access and fails loudly (`exit 7`) if locked; `--reindex off` skips re-indexing.
-7. **Structured logs & per-run reports**: writes rotating JSONL logs to `<output>/runs/scheduled-refresh.log.jsonl`, a full per-run JSON report to `<output>/runs/<UTC>-<run_id>.json`, an atomic pointer `<output>/runs/latest.json`, and a compact ledger `<output>/runs/history.jsonl`.
+1. **Khóa độc quyền.** Lấy `scheduled-refresh.lock` và kiểm tra `collector.lock` trong thư mục đầu ra. Nếu một trong hai đang được giữ, lệnh trả mã 4, `decision="aborted_lock_held"` trước khi ghi dữ liệu.
+2. **Thu thập gia tăng.** Dùng `--refresh lastmod` để tận dụng bản chụp hợp lệ. Tải các mục mới, mục thay đổi và mục đã công bố nhưng vừa biến mất. Nếu `failed > 0`, `stopped = true`, `complete = false` hoặc hệ thống nguồn gặp sự cố, lệnh trả mã 5 trước khi ghi dữ liệu.
+3. **Xem trước chỉ đọc và kiểm tra ngưỡng.** Chạy `plan_reconciliation()` ở chế độ `?mode=ro`. Các ngưỡng mặc định nằm trong `scripts/schedule/dspace-refresh.config.example.json`.
+   - `max_withdrawals = 10` giới hạn tuyệt đối số mục rút.
+   - `max_withdrawal_ratio = 0.02` giới hạn 2% khi danh mục DSpace đã công bố có ít nhất 100 mục.
+   - `min_inventory_ratio = 0.85` đặt mức tối thiểu so với danh mục đã công bố khi có ít nhất 100 mục.
+   - `max_rejected = 25` và `max_rejected_in_catalog = 10` giới hạn số mục bị loại.
 
-### Windows Task Scheduler (default cadence: daily 03:15 local, off-hours)
+   Nếu vượt ngưỡng, lệnh trả mã 3 với `decision="held_for_review"` trước bước sao lưu và ghi SQLite. `dspace-reconcile-report.json` ghi chính xác các thay đổi đề xuất. Báo cáo của lượt chạy ghi các bước để người vận hành xử lý.
+4. **Danh mục đã cập nhật.** Nếu không có thay đổi, lệnh bỏ qua sao lưu, `--apply` và dựng lại chỉ mục. Lượt chạy trả mã 0, `decision="noop_up_to_date"`.
+5. **Sao lưu và kiểm tra SQLite.** Gọi `python -m app.cli backup <backup_dir>` và lưu tại `<db_dir>/backups/dspace-refresh/dspace-refresh-<UTC>-<run_id>/`. Chạy `PRAGMA quick_check` trên bản sao lưu ở chế độ chỉ đọc trước khi áp dụng. Sao lưu lỗi trả mã 6 trước khi ghi SQLite. Sau khi áp dụng thành công, giữ số thư mục `dspace-refresh-*` mới nhất theo `keep_backups`, mặc định là `14`. Bản sao lưu thủ công được quản lý riêng.
+6. **Ghi giao dịch và tùy chọn dựng chỉ mục sách.** Áp dụng trong một giao dịch `BEGIN IMMEDIATE`, ghi nhật ký `book.dspace_reconcile`. Nếu sách đã công bố thay đổi, `--reindex auto` mặc định gọi `python -m app.cli index --namespace books`. Khi API giữ khóa Qdrant cục bộ, bước dựng chỉ mục được hoãn với `status="deferred_qdrant_locked"` và mã 0. `--reindex cli` yêu cầu quyền truy cập độc quyền vào Qdrant và trả mã 7 nếu bị khóa. `--reindex off` bỏ qua bước dựng chỉ mục.
+7. **Nhật ký và báo cáo.** Ghi nhật ký JSONL luân phiên tại `<output>/runs/scheduled-refresh.log.jsonl`. Báo cáo từng lượt nằm tại `<output>/runs/<UTC>-<run_id>.json`, tệp chỉ mục cập nhật nguyên tử tại `<output>/runs/latest.json` và lịch sử rút gọn tại `<output>/runs/history.jsonl`.
 
-Copy `scripts/schedule/dspace-refresh.config.example.json` to `backend/runtime/dspace-refresh.config.json` (gitignored) to customize thresholds or paths, then register the task from the repository root:
+### Windows Task Scheduler, mặc định 03:15 giờ địa phương mỗi ngày
+
+Để đổi ngưỡng hoặc đường dẫn, sao chép `scripts/schedule/dspace-refresh.config.example.json` vào `backend/runtime/dspace-refresh.config.json`, rồi đăng ký lịch từ thư mục gốc.
 
 ```powershell
-# Preview rendered XML first:
+# Xem trước XML được tạo.
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/schedule/windows/register-task.ps1 -RenderOnly -Time 03:15
 
-# Register daily off-hours scheduled task (default 03:15 local, random delay up to 10m, IgnoreNew overlap policy):
+# Đăng ký lịch 03:15 giờ địa phương, trễ ngẫu nhiên tối đa 10 phút, dùng IgnoreNew khi trùng lượt.
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/schedule/windows/register-task.ps1 -Time 03:15
 
-# Verify registration or remove:
+# Xác minh hoặc hủy đăng ký.
 schtasks.exe /Query /TN UTH-Library-DSpace-Refresh /FO LIST
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/schedule/windows/register-task.ps1 -Unregister
 ```
 
-The task invokes `scripts/schedule/windows/run-dspace-refresh.ps1` (see `scripts/schedule/windows/dspace-refresh-task.xml`).
+Tác vụ gọi `scripts/schedule/windows/run-dspace-refresh.ps1` theo cấu hình `scripts/schedule/windows/dspace-refresh-task.xml`.
 
-### Linux server alternatives (systemd timer or cron)
+### Lịch trên máy chủ Linux
 
-- **systemd timer (recommended on Linux)**: copy `scripts/schedule/linux/uth-dspace-refresh.service` and `scripts/schedule/linux/uth-dspace-refresh.timer` to `/etc/systemd/system/`, adjust paths/user (`/opt/uth-library`, `uth-library`) and `OnCalendar=*-*-* 03:15:00` if desired, then run `sudo systemctl daemon-reload && sudo systemctl enable --now uth-dspace-refresh.timer`.
-- **cron**: install `scripts/schedule/linux/dspace-refresh.cron` (daily `15 3 * * *` wrapped in `flock -n`) under `/etc/cron.d/uth-dspace-refresh` after adjusting paths.
+- **Timer systemd.** Sao chép `scripts/schedule/linux/uth-dspace-refresh.service` và `scripts/schedule/linux/uth-dspace-refresh.timer` vào `/etc/systemd/system/`. Điều chỉnh đường dẫn, người dùng (`/opt/uth-library`, `uth-library`) và `OnCalendar=*-*-* 03:15:00` nếu cần. Chạy `sudo systemctl daemon-reload && sudo systemctl enable --now uth-dspace-refresh.timer`.
+- **Cron.** Sau khi chỉnh đường dẫn, cài `scripts/schedule/linux/dspace-refresh.cron` vào `/etc/cron.d/uth-dspace-refresh`. Lịch hằng ngày là `15 3 * * *` và dùng `flock -n`.
 
-### Operator hold / recovery runbook
+### Xử lý lượt chạy bị giữ hoặc thất bại
 
-- **Exit 3 (`held_for_review`)**: inspect `<output>/runs/latest.json` and `<output>/dspace-reconcile-report.json`. If the upstream withdrawals or rejections are confirmed legitimate, apply that exact staged directory without re-collecting:
+- **Mã 3 (`held_for_review`).** Xem `<output>/runs/latest.json` và `<output>/dspace-reconcile-report.json`. Nếu đã xác nhận việc rút hoặc loại mục là đúng, áp dụng chính thư mục đã xem xét bằng lệnh dưới đây.
+
   ```powershell
   backend/.venv/Scripts/python.exe scripts/scheduled_dspace_refresh.py --skip-collect --config scripts/schedule/dspace-refresh.config.example.json --approve-withdrawals
   ```
-  If upstream DSpace had a transient partial sitemap, leave it untouched — the next scheduled run will re-collect cleanly. Never put `--approve-withdrawals` in an unattended schedule.
-- **Exit 4 (`aborted_lock_held`)**: wait for the active collector/refresh process to finish; no writes occurred.
-- **Exit 5 (`aborted_collection_failed` / `aborted_collection_incomplete`)**: inspect `<output>/manifest.json` and `<output>/runs/scheduled-refresh.log.jsonl`; no writes occurred and the next daily run retries with `--refresh lastmod`.
-- **Exit 6 (`aborted_backup_failed`)**: check free disk space, backup folder permissions, and SQLite health before retrying; no writes occurred.
-- **Rollback**: stop the API and restore the timestamped pre-apply backup from `<db_dir>/backups/dspace-refresh/dspace-refresh-<UTC>-<run_id>/library.sqlite3` using `scripts/restore.py` as documented in [docs/operations.md](operations.md#restore-và-rollback).
 
-The existing catalog normalizes/scans rows and performs fuzzy comparisons in Python. At several thousand records, measure real lookup latency before claiming capacity; this importer does not change ranking or search architecture.
+  Nếu sơ đồ trang DSpace tạm thiếu dữ liệu, để lượt kế tiếp thu thập lại. Chỉ dùng `--approve-withdrawals` khi người vận hành đã kiểm tra và chạy thủ công.
+- **Mã 4 (`aborted_lock_held`).** Đợi tiến trình thu thập hoặc làm mới đang giữ khóa kết thúc. Lượt bị giữ chưa ghi SQLite.
+- **Mã 5 (`aborted_collection_failed` hoặc `aborted_collection_incomplete`).** Xem `<output>/manifest.json` và `<output>/runs/scheduled-refresh.log.jsonl`. Lượt tiếp theo sẽ thử lại với `--refresh lastmod`.
+- **Mã 6 (`aborted_backup_failed`).** Kiểm tra dung lượng đĩa, quyền thư mục sao lưu và tính toàn vẹn của SQLite trước khi chạy lại.
+- **Khôi phục.** Dừng API và chạy `scripts/restore.py` với bản sao lưu trước khi ghi, tại `<db_dir>/backups/dspace-refresh/dspace-refresh-<UTC>-<run_id>/library.sqlite3`. [Hướng dẫn khôi phục](operations.md#khôi-phục-và-quay-lui)
 
-Prepare the books index **before** a demonstration after a bulk import. The current5,569 published records produce18,441 embedding chunks; the first CPU build takes many minutes and holds local Qdrant exclusively. Do not leave this first build to a reader's semantic-search request. Unchanged later builds reuse persisted hashes/embeddings. The five local full-catalog lexical probes measured680–1,044ms each; these are single-run measurements, not a concurrent-service SLA.
+Danh mục chuẩn hóa, quét biểu ghi và so khớp gần đúng bằng Python. Khi có hàng nghìn biểu ghi, đo độ trễ tra cứu trong môi trường cần phục vụ. Bước nhập chỉ thay đổi dữ liệu danh mục.
+
+Dựng chỉ mục sách trước buổi trình diễn sau khi nhập một lô lớn. Ở mốc 5.569 biểu ghi đã công bố, chỉ mục tạo 18.441 đoạn. Lần dựng CPU đầu tiên mất nhiều phút và giữ Qdrant cục bộ độc quyền. Lần dựng sau có thể tái sử dụng mã băm và vectơ đã lưu nếu dữ liệu giữ nguyên. Năm phép thử từ khóa trên danh mục cục bộ mất từ 680 đến 1.044 ms mỗi truy vấn. Tải đồng thời cần được đo riêng.

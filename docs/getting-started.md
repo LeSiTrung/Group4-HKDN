@@ -62,7 +62,7 @@ SITE_DOMAIN=localhost docker compose -f compose.yaml -f compose.local.yaml --env
 
 Ứng dụng phục vụ tại `http://127.0.0.1:8000` (hoặc đặt `LOCAL_PORT` nếu cổng 8000 bận) và tự dự phòng về FAQ/tra cứu danh mục khi Ollama chưa tải xong mô hình.
 
-Dừng ứng dụng native trước khi chạy Docker trên cùng cổng. Xem [vận hành](operations.md) để cấu hình Compose, tên miền và HTTPS.
+Dừng ứng dụng trực tiếp trên máy trước khi chạy Docker trên cùng cổng. Xem [vận hành](operations.md) để cấu hình Compose, tên miền và HTTPS.
 
 ## Cập nhật dữ liệu và bật AI
 
@@ -76,9 +76,9 @@ Push-Location backend
 Pop-Location
 ```
 
-**Danh mục đầy đủ.** Xin nhóm cấp ảnh chụp chỉ chứa dữ liệu công khai hoặc bộ JSONL, manifest và thư mục `records/` đã xác minh để [nhập OPAC và MARC](opac-import.md). Nếu cấp ảnh chụp SQLite, đặt `DATA_DIR` thành đường dẫn tuyệt đối tới thư mục riêng chứa `library.sqlite3` trước khi khởi động. Người cung cấp có thể dùng `scripts/prepare_candidate.py` để tạo ảnh chụp nội dung công khai. Không dùng database có tài khoản hoặc lịch sử của bạn đọc để chia sẻ.
+**Danh mục đầy đủ.** Xin nhóm cấp ảnh chụp chỉ chứa dữ liệu công khai hoặc bộ JSONL, manifest và thư mục `records/` đã xác minh để [nhập OPAC và MARC](opac-import.md). Nếu cấp ảnh chụp SQLite, đặt `DATA_DIR` thành đường dẫn tuyệt đối tới thư mục riêng chứa `library.sqlite3` trước khi khởi động. Người cung cấp có thể dùng `scripts/prepare_candidate.py` để tạo ảnh chụp nội dung công khai. Không dùng cơ sở dữ liệu có tài khoản hoặc lịch sử của bạn đọc để chia sẻ.
 
-**Ollama và Qdrant.** Cài Ollama, khởi động bằng `ollama serve` nếu dịch vụ chưa chạy và tải mô hình bằng `ollama pull qwen3:1.7b`. Đặt `LLM_PROVIDER=ollama`, `LLM_MODEL=qwen3:1.7b` và `ENABLE_VECTORS=true` trong `backend/.env`. Khởi động từ terminal mới để các biến dành cho chế độ FAQ ở trên không ghi đè tệp cấu hình. API xây chỉ mục ở nền. Lần đầu cần tải model embedding. Xem `capabilities.vectors.namespaces` trong [health](http://127.0.0.1:8000/health) để biết khi nào nạp xong. Với Qdrant cục bộ, dùng một tiến trình backend cho mỗi `DATA_DIR`.
+**Ollama và Qdrant.** Cài Ollama, khởi động bằng `ollama serve` nếu dịch vụ chưa chạy và tải mô hình bằng `ollama pull qwen3:1.7b`. Đặt `LLM_PROVIDER=ollama`, `LLM_MODEL=qwen3:1.7b` và `ENABLE_VECTORS=true` trong `backend/.env`. Khởi động từ cửa sổ dòng lệnh mới để các biến dành cho chế độ FAQ ở trên không ghi đè tệp cấu hình. API xây chỉ mục ở nền. Lần đầu cần tải mô hình embedding. Xem `capabilities.vectors.namespaces` trong [trạng thái dịch vụ](http://127.0.0.1:8000/health) để biết khi nào nạp xong. Với Qdrant cục bộ, dùng một tiến trình máy chủ ứng dụng cho mỗi `DATA_DIR`.
 
 **Tài khoản quản trị.** Từ thư mục `backend`, chạy lệnh dưới đây, thay email bằng email của bạn và nhập mật khẩu ít nhất 12 ký tự khi được hỏi.
 
@@ -90,7 +90,7 @@ Pop-Location
 
 ## Phát triển và kiểm thử
 
-API chính chạy cổng 8000. Để có hot reload cho React, chạy `npm run dev` từ `frontend` và mở [Vite](http://localhost:5173). Vite chuyển yêu cầu API đến backend.
+API chính chạy cổng 8000. Để có chế độ tự tải lại cho React, chạy `npm run dev` từ `frontend` và mở [Vite](http://localhost:5173). Vite chuyển yêu cầu API đến backend.
 
 ```powershell
 backend/.venv/Scripts/python.exe -m pytest -q
@@ -102,4 +102,4 @@ npm.cmd run build
 Pop-Location
 ```
 
-`backend/.env`, SQLite, chỉ mục Qdrant, model và backup thuộc máy chạy. Giữ các tệp này ngoài Git. Xem [quy ước commit](../CONTRIBUTING.md) và [kết quả kiểm thử](validation.md).
+`backend/.env`, SQLite, chỉ mục Qdrant, mô hình và sao lưu thuộc máy chạy. Giữ các tệp này ngoài Git. Xem [quy ước commit](../CONTRIBUTING.md) và [kết quả kiểm thử](validation.md).

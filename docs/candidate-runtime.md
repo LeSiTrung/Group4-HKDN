@@ -1,43 +1,44 @@
-# Verified local candidate runtime
+# Kiểm chứng mô hình nhúng thử nghiệm trong ứng dụng
 
-The trained metadata checkpoint now runs through the application's actual FastEmbed/Qdrant path. It is opt-in through `EMBEDDING_EXPORT`; an empty value keeps the existing registry embedding. The current main environment remains on that baseline.
+Điểm lưu đã huấn luyện từ siêu dữ liệu chạy qua FastEmbed và Qdrant của ứng dụng. Để dùng mô hình này, đặt `EMBEDDING_EXPORT`. Giá trị rỗng chọn mô hình mặc định từ danh mục FastEmbed. Mốc kiểm thử này dùng mô hình mặc định cho môi trường chính.
 
-## Asset and index boundary
+## Tệp mô hình và chỉ mục
 
-Point `EMBEDDING_EXPORT` to either:
-- a verified FP32 `onnx-parity.json` (sibling `onnx/model/` containing exactly `model.onnx`, `config.json`, `tokenizer.json`, and `tokenizer_config.json`; checks finite FP32 ONNX/FastEmbed parity `max_abs_error < 1e-3` and `min_cosine > 0.999`), or
-- a verified INT8 `onnx-int8-parity.json` (sibling `export-int8/model/` containing exactly `model_quantized.onnx`, `config.json`, `tokenizer.json`, and `tokenizer_config.json`; checks finite `ort_parity` and `fastembed.parity_vs_fp32_fastembed` with `N >= 10`, `mean_cosine >= 0.985`, `min_cosine >= 0.95`, and `top5_overlap >= 0.85`).
+Đặt `EMBEDDING_EXPORT` trỏ đến một trong hai bản xác minh sau:
 
-Relative `EMBEDDING_EXPORT` values (such as `training/runtime/uth-minilm-2026-11-26/onnx-int8-parity.json`) resolve against the current working directory first and fall back to the repository root so commands work identically from `backend/` or the repo root. In both modes the loader checks 384 dimensions, mean pooling, normalization, 128-token settings, and every asset SHA-256. Missing, changed, or unexpected files (including an unverified `special_tokens_map.json`) fail closed before cached vectors are accepted. Local loading is offline and never silently substitutes another Hub model. This receipt is an operator-owned local artifact, not a signed approval or staff acceptance.
+- **FP32** dùng `onnx-parity.json` với thư mục `onnx/model/` bên cạnh. Thư mục chứa đúng `model.onnx`, `config.json`, `tokenizer.json` và `tokenizer_config.json`. Kiểm tra kết quả ONNX và FastEmbed hữu hạn với `max_abs_error < 1e-3` và `min_cosine > 0.999`.
+- **INT8** dùng `onnx-int8-parity.json` với thư mục `export-int8/model/` bên cạnh. Thư mục chứa đúng `model_quantized.onnx`, `config.json`, `tokenizer.json` và `tokenizer_config.json`. Kiểm tra `ort_parity` và `fastembed.parity_vs_fp32_fastembed` hữu hạn, với `N >= 10`, `mean_cosine >= 0.985`, `min_cosine >= 0.95` và `top5_overlap >= 0.85`.
 
-The model name and collection identity depend on model **and tokenizer/config** hashes. Both `books` and `knowledge` namespaces get separate candidate collections; existing baseline collections remain intact until explicitly pruned. Setting `COMPACT_BOOK_CHUNKS=true` packs book title, subjects, and summary into compact `books_chunks_v2_*` chunks (omitting standalone author-only vectors) and persists the corpus fingerprint in SQLite `meta` so server restarts skip full Qdrant scrolling. Asset changes require a new validated export/restart. Batches contain at most 64 embedding texts/points; failures retain old points and completed batches can be reused after restart. Obsolete chunks are deleted only after all updates succeed.
+Đường dẫn tương đối, chẳng hạn `training/runtime/uth-minilm-2026-11-26/onnx-int8-parity.json`, được tìm từ thư mục làm việc trước, rồi từ thư mục gốc của dự án. Vì vậy có thể chạy lệnh tại `backend/` hoặc thư mục gốc. Cả hai chế độ đều kiểm tra 384 chiều, tổng hợp trung bình, chuẩn hóa, giới hạn 128 đơn vị tách từ và SHA-256 của từng tệp. Thiếu tệp, tệp đổi nội dung hoặc có tệp ngoài danh sách, kể cả `special_tokens_map.json` chưa kiểm chứng, đều khiến trình nạp từ chối dùng vectơ lưu sẵn. Trình nạp chạy ngoại tuyến. Tệp xác minh do người vận hành quản lý và ghi kết quả kỹ thuật cục bộ.
 
-## Operator rebuild and status commands
+Tên mô hình và định danh bộ sưu tập phụ thuộc vào mã băm của **mô hình, bộ tách từ và cấu hình**. Hai vùng `books` và `knowledge` đều có bộ sưu tập riêng cho mô hình thử nghiệm. Bộ sưu tập của mô hình gốc được giữ đến khi người vận hành dọn. `COMPACT_BOOK_CHUNKS=true` gộp nhan đề, chủ đề và tóm tắt vào đoạn `books_chunks_v2_*`, bỏ vectơ riêng chỉ chứa tác giả. Dấu vân tay tập dữ liệu được lưu trong `meta` của SQLite để tránh quét toàn bộ Qdrant khi khởi động lại. Nếu tệp mô hình thay đổi, cần xác minh bản xuất mới và khởi động lại. Mỗi lô xử lý tối đa 64 đoạn văn bản hoặc điểm vectơ. Khi có lỗi, các điểm cũ được giữ và các lô đã xong có thể tái sử dụng. Chỉ xóa đoạn cũ sau khi toàn bộ cập nhật thành công.
 
-Stop the API before rebuilding local Qdrant collections. Run from `backend/`:
+## Dựng lại chỉ mục và xem trạng thái
+
+Dừng API trước khi dựng lại bộ sưu tập Qdrant cục bộ. Chạy từ `backend/`.
 
 ```powershell
-# Rebuild both knowledge and books collections and remove obsolete library collections:
+# Dựng lại bộ sưu tập tri thức và sách, rồi dọn bộ sưu tập cũ.
 ./.venv/Scripts/python.exe -m app.cli index --namespace all --prune-legacy
 
-# Read-only status snapshot (safe while API is running; never locks local Qdrant or mutates SQLite):
+# Xem trạng thái chỉ đọc khi API đang chạy. Lệnh không khóa Qdrant cục bộ hoặc ghi SQLite.
 ./.venv/Scripts/python.exe -m app.cli model-status
 ```
 
-`model-status` prints JSON with active embedding metadata (`model`, `local_export`, `quantization`, `model_file`, `compact_book_chunks`), Qdrant collection point counts, SQLite `user_version` and `books`/`book_marc`/`books_fts`/`knowledge` counts, and `llm_service.check_model()` status.
+`model-status` in JSON với thông tin mô hình nhúng đang dùng (`model`, `local_export`, `quantization`, `model_file`, `compact_book_chunks`), số điểm trong mỗi bộ sưu tập Qdrant, phiên bản `user_version` của SQLite, số dòng `books`, `book_marc`, `books_fts` và `knowledge` cùng trạng thái `llm_service.check_model()`.
 
-## Measured INT8 export, 26 November 2026
+## Kết quả xuất INT8 ngày 26/11/2026
 
-`training/runtime/uth-minilm-2026-11-26/onnx-int8-parity.json` packages the full-catalog fine-tuned checkpoint as dynamic QUInt8 ONNX (`model_quantized.onnx`, 112.83 MB vs 448.45 MB FP32, -74.84% size) with verified ORT and FastEmbed parity (`mean_cosine = 0.991553`, `min_cosine = 0.967905`, `top5_overlap = 0.936` on 50 diverse Vietnamese+English library queries). See [2026-11-26 production upgrade summary](validation/2026-11-26-production-upgrade-summary.json) for full A/B metrics (full-catalog 459q Hit@5: 0.6492 INT8 vs 0.6645 FP32 vs 0.2571 baseline; CPU single-query mean 6.00 ms INT8 vs 8.31 ms FP32).
+`training/runtime/uth-minilm-2026-11-26/onnx-int8-parity.json` ghi bản ONNX lượng tử hóa động QUInt8 của mô hình tinh chỉnh trên toàn bộ danh mục. `model_quantized.onnx` có 112,83 MB so với 448,45 MB của FP32, giảm 74,84%. Trên 50 truy vấn thư viện tiếng Việt và tiếng Anh, ONNX Runtime và FastEmbed cho `mean_cosine = 0.991553`, `min_cosine = 0.967905` và `top5_overlap = 0.936`. Trên 459 truy vấn toàn danh mục, Hit@5 lần lượt là 0.6492 với INT8, 0.6645 với FP32 và 0.2571 với mô hình gốc. Thời gian trung bình mỗi truy vấn CPU là 6,00 ms với INT8 và 8,31 ms với FP32. [Báo cáo nâng cấp ngày 26/11/2026](validation/2026-11-26-production-upgrade-summary.json)
 
-## Reproduce on Windows
+## Tái hiện trên Windows
 
-Use a new trial directory. The snapshot command opens the source DB read-only and copies published books and knowledge, public schedule records, and MARC data whose source still matches a published book. It preserves original IDs and seed markers. Accounts, sessions, chats, jobs and audit are never copied. An existing target is refused. Do not restore a private full database into a demonstration environment.
+Tạo thư mục thử mới. Lệnh tạo bản chụp mở cơ sở dữ liệu nguồn ở chế độ chỉ đọc. Nó sao chép sách và nội dung tri thức đã công bố, lịch phục vụ công khai, và MARC còn khớp nguồn của sách đã công bố. Lệnh giữ ID gốc và dấu mốc dữ liệu khởi tạo, chỉ sao chép dữ liệu công khai và từ chối thư mục đích đã tồn tại. Dùng bản chụp công khai cho môi trường trình diễn.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
 backend/.venv/Scripts/python.exe scripts/prepare_candidate.py --source backend/runtime/library.sqlite3 --output backend/runtime/trial-01
-if ($LASTEXITCODE -ne 0) { throw 'Public snapshot failed.' }
+if ($LASTEXITCODE -ne 0) { throw 'Tạo bản chụp công khai thất bại.' }
 $trialData = (Resolve-Path backend/runtime/trial-01).Path
 $trialExport = (Resolve-Path training/runtime/uth-minilm-2026-10-31/onnx-parity.json).Path
 $oldData = $env:DATA_DIR
@@ -52,12 +53,12 @@ try {
     Push-Location backend
     try {
         ./.venv/Scripts/python.exe -m app.cli index --namespace books
-        if ($LASTEXITCODE -ne 0) { throw 'Book index failed.' }
+        if ($LASTEXITCODE -ne 0) { throw 'Dựng chỉ mục sách thất bại.' }
         ./.venv/Scripts/python.exe -m app.cli index
-        if ($LASTEXITCODE -ne 0) { throw 'Knowledge index failed.' }
+        if ($LASTEXITCODE -ne 0) { throw 'Dựng chỉ mục tri thức thất bại.' }
     } finally { Pop-Location }
     backend/.venv/Scripts/python.exe scripts/evaluate_vector_index.py --data-dir $trialData --dataset training/runtime/dataset-2026-10-31 --output tmp/trial-vector.json
-    if ($LASTEXITCODE -ne 0) { throw 'Vector evaluation failed.' }
+    if ($LASTEXITCODE -ne 0) { throw 'Đánh giá chỉ mục vectơ thất bại.' }
     Push-Location backend
     try {
         ./.venv/Scripts/python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8001 --workers 1 --no-proxy-headers --no-access-log
@@ -70,27 +71,27 @@ try {
 }
 ```
 
-CPU indexing is portable but takes time. Stop the owning API before opening its local Qdrant index from CLI. Start Ollama separately and run `app.cli ai-check`; a healthy API or installed model does not establish live generation. Use `scripts/evaluate.py --base-url http://localhost:8001` with the existing case files for real chat/LLM checks. Linux uses the corresponding venv `bin/python` paths.
+Dựng chỉ mục bằng CPU dùng được trên nhiều máy nhưng có thể mất thời gian. Dừng API đang giữ chỉ mục Qdrant cục bộ trước khi mở chỉ mục từ dòng lệnh. Khởi động Ollama riêng rồi chạy `app.cli ai-check`. Sau đó chạy `scripts/evaluate.py --base-url http://localhost:8001` với các bộ ca có sẵn để xác minh hội thoại và lượt sinh thực tế. Trên Linux, dùng đường dẫn `bin/python` tương ứng trong môi trường ảo.
 
-## Measured trial, 31 October 2026
+## Kết quả thử nghiệm ngày 31/10/2026
 
-The isolated trial contains5,569 public book records/27 knowledge entries,18,441 books chunks/126 knowledge chunks. Candidate preparation used13,684 unique texts encoded in FP32 on the existing local GPU (23.27s,516,385,792 peak allocated bytes);32 sampled vectors matched FastEmbed CPU within1.44e-7. This is sampled numerical parity, not a bitwise proof for the whole corpus. Qdrant preparation took161.01s using those vectors. Runtime query embedding used the actual CPU FastEmbed loader. The CPU CLI above is the normal reproduction path; it does not require PyTorch in the backend.
+Môi trường riêng có 5.569 biểu ghi sách công khai và 27 mục tri thức, tạo 18.441 đoạn sách và 126 đoạn tri thức. GPU cục bộ mã hóa 13.684 đoạn văn bản duy nhất ở FP32 trong 23,27 giây, với mức cấp phát bộ nhớ cao nhất 516.385.792 byte. Mẫu 32 vectơ lệch tối đa 1,44e-7 so với FastEmbed trên CPU. Chuẩn bị Qdrant mất 161,01 giây. Phần phục vụ truy vấn nạp FastEmbed thật trên CPU. Quy trình dòng lệnh bằng CPU ở trên chạy trong môi trường backend mà không cần PyTorch.
 
-Same frozen354 synthetic queries, same5,569-record corpus, unchanged384-byte guard/six chunk hits/0.45 score threshold:
+Phép so sánh dùng cùng 354 truy vấn tổng hợp đã chốt, cùng 5.569 biểu ghi, ngưỡng 384 byte, tối đa sáu đoạn kết quả và ngưỡng điểm 0,45.
 
-| Metric | Baseline | Candidate |
+| Chỉ số | Mô hình gốc | Mô hình thử nghiệm |
 |---|---:|---:|
 | Hit@1 | 0.432203 | 0.576271 |
 | Hit@5 | 0.485876 | 0.661017 |
 | MRR@5 | 0.456309 | 0.610829 |
 | nDCG@5 | 0.463898 | 0.623509 |
 
-There were81 per-query nDCG improvements,7 regressions and266 ties. No over-budget query was excluded; no training, parameter/threshold tuning or gold answer was supplied to retrieval. These chunk-path scores differ from earlier full-document training scores and are not staff-reviewed relevance. Single-run mean query times244.85/222.59ms include lazy model loading; no concurrency/SLA conclusion follows.
+Có 81 truy vấn tăng nDCG, 7 giảm và 266 giữ nguyên. Phép đo giữ cả truy vấn vượt ngân sách. Hệ thống tra cứu không nhận câu trả lời chuẩn, dữ liệu huấn luyện mới hay điều chỉnh tham số trong phép thử. Các số liệu ở đây đo truy xuất theo đoạn. Độ phù hợp cần thêm đánh giá của cán bộ thư viện. Độ trễ trung bình trong một lần chạy là 244,85 và 222,59 ms, gồm thời gian nạp mô hình khi cần. Để đánh giá tải đồng thời, cần phép thử riêng.
 
-Both baseline and candidate passed80 live chat cases with Ollama running. Initial semantic checks used sourced fallback while Ollama was offline; the provider was started and the complete checks rerun without weakening guards. A temporary administrator in the trial verified20-row pages, page2, filtered reset to1/1 and source links; its account/sessions were removed afterward. Main reader accounts were not copied or modified.
+Cả mô hình gốc và mô hình thử đều vượt qua 80 ca hỏi đáp trực tiếp khi Ollama hoạt động. Ở lần đầu, kiểm tra ngữ nghĩa dùng câu trả lời dự phòng có nguồn vì Ollama đang tắt. Nhóm khởi động Ollama rồi chạy lại đầy đủ với các điều kiện kiểm tra cũ. Tài khoản quản trị tạm đã kiểm tra phân trang 20 dòng, trang 2, đặt lại trang về 1/1 sau khi lọc và liên kết nguồn. Nhóm xóa tài khoản và phiên tạm sau khi thử.
 
-## Next gate
+## Điều kiện đưa vào phục vụ
 
-The durable [integration evidence and seven-query review queue](https://github.com/LeSiTrung/Group4-HKDN/blob/c70df9f13f28d3745452233402659aaa5206fd75/docs/validation/2026-10-31-candidate-integration.json) records corpus/dataset hashes, both metric summaries, returned sources, build/parity checks and QA cleanup. Reviewers should label relevance independently; do not retrain or tune against this frozen test queue.
+Báo cáo lưu mã băm danh mục và bộ câu hỏi, bảng chỉ số của hai mô hình, nguồn truy xuất, kết quả dựng và kiểm tra tương đương, cùng việc dọn dữ liệu thử. Người đánh giá nên gắn nhãn độ phù hợp độc lập và giữ nguyên bộ câu hỏi này khi huấn luyện hoặc điều chỉnh mô hình. [Bằng chứng tích hợp và bảy truy vấn cần rà soát](https://github.com/LeSiTrung/Group4-HKDN/blob/c70df9f13f28d3745452233402659aaa5206fd75/docs/validation/2026-10-31-candidate-integration.json)
 
-Technical candidate integration is verified; production promotion remains pending a staff/user relevance pilot, review of the7 regressions, target-host memory/concurrency and deployment checks. Docker's Linux-engine endpoint is currently unavailable on this Windows host. Printed holdings, actual renewals and current dated policies still need authorized library sources. Keep the baseline configuration for the main service until those gates are satisfied.
+Trước khi thay mô hình đang phục vụ, cần thử với cán bộ và bạn đọc, rà bảy ca giảm điểm, đo bộ nhớ và tải đồng thời trên máy đích, rồi kiểm tra triển khai. Ở thời điểm thử, máy Windows này chưa truy cập được Docker Engine Linux. Dữ liệu tồn kho sách in, giao dịch gia hạn thật và chính sách hiện hành vẫn cần nguồn được thư viện chấp thuận.
