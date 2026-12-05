@@ -7,7 +7,7 @@ Không đưa dữ liệu cá nhân hoặc tài liệu chưa được phép sử 
 
 `public-library-2026-11-01.json` adds four manually reviewed summaries: publishing support, library orientation, the dated uniform notice and the differently worded hours in the33-page guide linked from LIC's2024/11 directory. The hours and uniform policy remain `needs_confirmation`; no current effective interval or staff verifier is invented. Multiple published hours references are displayed together until a verified date/branch schedule is available. The misleading `photo-scan` URL is interpreted from its actual orientation content, never as a price list.
 
-Use the existing `app.cli import-knowledge` command after a private backup. Repeat import skips all four entries and preserves edits/withdrawals. This pack does not contain the bulk HTML staging, staff profiles, spam or example credentials. Technical source/hash evidence: `docs/validation/2026-11-01-data-container.json`.
+Use the existing `app.cli import-knowledge` command after a private backup. Repeat import skips all four entries and preserves edits/withdrawals. This pack does not contain the bulk HTML staging, staff profiles, spam or example credentials. Technical source/hash evidence: [2026-11-01-data-container.json](https://github.com/LeSiTrung/Group4-HKDN/blob/c70df9f13f28d3745452233402659aaa5206fd75/docs/validation/2026-11-01-data-container.json).
 
 ## Đối chiếu LIC ngày 12/11/2026
 

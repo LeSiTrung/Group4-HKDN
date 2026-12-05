@@ -40,8 +40,8 @@ snapshot from this session is not a deployment backup or a public artifact.
 `tests/evaluation/independent-library-2026-11-07.json` was authored by a separate
 agent without inspecting the chatbot implementation or outputs. It embeds only
 selected published public evidence. The initial run and review are retained in
-`docs/validation/2026-11-07-independent-results.json` and
-`docs/validation/2026-11-07-independent-review.json`.
+[2026-11-07-independent-results.json](https://github.com/LeSiTrung/Group4-HKDN/blob/c70df9f13f28d3745452233402659aaa5206fd75/docs/validation/2026-11-07-independent-results.json) and
+[2026-11-07-independent-review.json](https://github.com/LeSiTrung/Group4-HKDN/blob/c70df9f13f28d3745452233402659aaa5206fd75/docs/validation/2026-11-07-independent-review.json).
 
 ```powershell
 backend/.venv/Scripts/python.exe scripts/evaluate_independent.py
@@ -67,7 +67,7 @@ not prove a complete answer.
 
 The user confirmed on 07/11/2026 that the library has not supplied permission or
 an API. Actual transaction acceptance is blocked. The local bridge tests and
-`2026-11-07-transaction-readiness.json` document authentication, confirmation,
+[2026-11-07-transaction-readiness.json](https://github.com/LeSiTrung/Group4-HKDN/blob/c70df9f13f28d3745452233402659aaa5206fd75/docs/validation/2026-11-07-transaction-readiness.json) document authentication, confirmation,
 idempotency, timeout uncertainty, receipt isolation and audited reconciliation.
 They are synthetic contracts, not a real loan/renewal result.
 

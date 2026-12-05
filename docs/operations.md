@@ -2,11 +2,7 @@
 
 Lịch chung của ba cơ sở dùng hướng dẫn LIC 2024/11, trang 12. Thứ Hai đến thứ Sáu phục vụ 07:30–18:30, thứ Bảy 08:30–16:30, Chủ nhật và Lễ, Tết nghỉ. Dùng Quản trị → Lịch phục vụ để nhập ngoại lệ có ngày hiệu lực và nguồn. Khi bạn đọc hỏi hôm nay hoặc ngày mai, chatbot ưu tiên ngoại lệ của cơ sở vào ngày đó. [Hướng dẫn LIC, trang 12](https://lic.ut.edu.vn/wp-content/uploads/2024/11/1.HD-su-dung-thu-vien-va-khai-thac-hieu-qua-cac-CSDL-tai-nguyen-thong-tin-thu-vien.pdf#page=12).
 
-Ngày03/11/2026: gói Docker `uth-library:2026-11-03` đã build và kiểm tra trên Linux với UID10001, model Qwen qua Ollama của máy hiện tại, readiness200 và tình huống thiếu model503. Giao diện bạn đọc bỏ nhãn định tuyến/phiên bản nội bộ. Xem [gói triển khai cục bộ](local-release.md); đây là bước chuẩn bị theo yêu cầu nhóm chưa có máy chủ/tên miền, không phải nghiệm thu publicHTTPS hay toàn bộ Compose/Ollama volume.
-
-Đợt kiểm thử Docker ngày 01/11/2026 dùng snapshot công khai riêng để kiểm tra API/LLM, backup/restore và HTTPS cục bộ qua Caddy. Phạm vi triển khai trên máy đích vẫn cần kiểm tra riêng, gồm tên miền, ACME, sức tải và toàn bộ Compose. [Kết quả Docker ngày 01/11](validation/2026-11-01-data-container.json)
-
-Gói FAQ ngày01/11 bổ sung4 mục đã rà nguồn, nâng runtime đã nhập gói lên31 mục/145 đoạn. Sau backup, dùng `python -m app.cli import-knowledge ../data/faq/public-library-2026-11-01.json`. Hai tài liệu giờ phục vụ2022/2024 đang khác nhau: giữ cả hai với `needs_confirmation`, không tạo lịch hiện hành hoặc tự chọn theo tên thư mục mới hơn. Lịch theo ngày/cơ sở được cán bộ xác nhận vẫn ưu tiên. [Collector LIC](lic-collection.md) chỉ lưu staging, không tự nhập/công bố HTML thô.
+Kiểm tra DNS, HTTPS, sức tải và quy trình khôi phục trên máy đích trước khi triển khai. Xem [các kết quả kiểm thử](validation.md) và [cách chuẩn bị nguồn LIC](lic-collection.md).
 
 Pipeline LLM/RAG và cách xem nguồn/kiểm tra model: [rag-pipeline.md](rag-pipeline.md). CLI `ai-check` và `model-status` có thể chạy khi API phục vụ vì chỉ đọc trạng thái/metadata mà không khóa Qdrant local hay ghi database; CLI `index` cần dừng API local. Dùng `python -m app.cli index --namespace all --prune-legacy` để dựng lại đồng thời `knowledge` + `books`, lưu fingerprint đồng bộ vào SQLite `meta` (bỏ qua quét toàn bộ Qdrant khi khởi động lại) và dọn các collection cũ không còn hoạt động; dùng `python -m app.cli model-status` để kiểm tra JSON trạng thái model embedding (tên/lượng tử hóa/compact mode), số điểm từng collection, `user_version`/số bản ghi SQLite và kết nối LLM. Khi API đang chạy, dùng quản trị để đồng bộ. Không xóa volume/runtime khi đổi phiên bản.
 
@@ -195,6 +191,8 @@ Quản trị → Gia hạn hiển thị tối đa 100 yêu cầu mới nhất. C
 
 ## Backup
 
+Bản sao lưu chứa dữ liệu bạn đọc và giao dịch. Đơn vị vận hành quyết định quyền truy cập và thời hạn lưu. Kiểm tra phục hồi trên một thư mục riêng trước khi đổi dữ liệu đang phục vụ.
+
 CLI dùng SQLite backup API để có bản nhất quán khi API đang chạy. Không copy riêng `library.sqlite3` trong khi còn WAL đang ghi. Chọn thư mục mới mỗi lần; CLI từ chối ghi đè file backup đã có.
 
 Windows, từ `backend`:
@@ -235,7 +233,7 @@ docker compose --env-file backend/.env run --rm --no-deps -v "${PWD}/backups:/re
 
 Sửa `environment.DATA_DIR` của service app trong Compose thành `/var/lib/library/recovered-2026-10-29` (chỉ đổi `.env` không đủ vì Compose đang override), chạy `run --rm --no-deps app python -m app.cli index`, rồi `up -d`. Thư mục mới vẫn nằm trong volume bền vững. Xác nhận số lượng dữ liệu, đăng nhập mới, nguồn và lịch sử thử trước khi tiếp tục phục vụ. Giữ bản runtime cũ và tệp cấu hình trước restore.
 
-Trước nâng cấp, tag image hiện tại để giữ lại, ví dụ `docker image tag uth-library:local uth-library:before-update-2026-10-29`, rồi backup. Rollback phần mềm bằng đặt `LIBRARY_IMAGE` về tag đã giữ và chạy `docker compose --env-file backend/.env up -d --no-build app proxy`. Database mới không được mặc định coi là tương thích phiên bản cũ: nếu schema đã đổi, restore backup trước nâng cấp vào thư mục mới và trỏ DATA_DIR tương ứng. Sao lưu trước khi mở kho bằng bản mới. Xem [schema dữ liệu](database-design.md). Không hạ schema bằng cách xóa bảng/cột.
+Trước nâng cấp, tag image hiện tại để giữ lại, ví dụ `docker image tag uth-library:local uth-library:before-update-2026-10-29`, rồi backup. Rollback phần mềm bằng đặt `LIBRARY_IMAGE` về tag đã giữ và chạy `docker compose --env-file backend/.env up -d --no-build app proxy`. Database mới không được mặc định coi là tương thích phiên bản cũ: nếu schema đã đổi, restore backup trước nâng cấp vào thư mục mới và trỏ DATA_DIR tương ứng. Sao lưu trước khi mở kho bằng bản mới. Xem [schema SQLite](../backend/app/database/connection.py). Không hạ schema bằng cách xóa bảng/cột.
 
 ## Nguồn cấu hình
 

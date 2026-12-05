@@ -91,6 +91,6 @@ Both baseline and candidate passed80 live chat cases with Ollama running. Initia
 
 ## Next gate
 
-The durable [integration evidence and seven-query review queue](validation/2026-10-31-candidate-integration.json) records corpus/dataset hashes, both metric summaries, returned sources, build/parity checks and QA cleanup. Reviewers should label relevance independently; do not retrain or tune against this frozen test queue.
+The durable [integration evidence and seven-query review queue](https://github.com/LeSiTrung/Group4-HKDN/blob/c70df9f13f28d3745452233402659aaa5206fd75/docs/validation/2026-10-31-candidate-integration.json) records corpus/dataset hashes, both metric summaries, returned sources, build/parity checks and QA cleanup. Reviewers should label relevance independently; do not retrain or tune against this frozen test queue.
 
 Technical candidate integration is verified; production promotion remains pending a staff/user relevance pilot, review of the7 regressions, target-host memory/concurrency and deployment checks. Docker's Linux-engine endpoint is currently unavailable on this Windows host. Printed holdings, actual renewals and current dated policies still need authorized library sources. Keep the baseline configuration for the main service until those gates are satisfied.

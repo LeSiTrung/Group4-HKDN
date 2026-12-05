@@ -2,6 +2,10 @@
 
 Checked 2026-10-28. The application provides contract-tested adapters. Public OPAC reads, provider approval, real channel delivery and library transactions have separate acceptance requirements below.
 
+## Application API
+
+Use `/docs` or `/openapi.json` on the running application for the operations enabled on that instance. See the [catalog tests](../tests/test_catalog.py) and [transaction tests](../tests/test_transaction_contract.py) for concrete request and response examples.
+
 ## Python contracts
 
 `app.services.integrations` exports synchronous functions:
@@ -39,6 +43,8 @@ The public result DOM was also inspected in Edge using the query `tàu`: each re
 No undocumented library API is assumed. A 403, timeout, challenge page or changed/unrecognized markup is an explicit 502; it never becomes a successful empty list. Only explicit Vietnamese no-result text permits an empty result.
 
 **Live acceptance:** a direct unauthenticated HTTP request to the OPAC homepage on 2026-10-28 returned HTTP 403 with a Cloudflare challenge. The previously observed browser result does not establish that this backend can read it. Do not bypass the challenge. Obtain an authorized upstream integration or permitted backend access and verify the parser against current public results, no-result pages, special characters and each filter before claiming working live catalog search.
+
+For printed holdings, read live idle-copy counts as a timestamped OPAC observation. A successful reading with zero copies differs from a source timeout or invalid page. Lending eligibility and the reservation result come from the library system.
 
 ## Approved library bridge
 

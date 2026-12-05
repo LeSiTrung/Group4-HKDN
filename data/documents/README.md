@@ -8,4 +8,4 @@ The exhaustive in-scope LIC HTML frontier is now staged through `scripts/collect
 
 The guide linked from LIC's orientation page at `wp-content/uploads/2024/11/1.HD-su-dung-thu-vien-va-khai-thac-hieu-qua-cac-CSDL-tai-nguyen-thong-tin-thu-vien.pdf` was separately downloaded within a16MiB operator-only bound:7,486,705 bytes,33 pages, SHA256 `a2e1bfcb91744de396dbcc65e954583b6e684e5209d9853b73a0c0bfed89a6cc`. Page12 was rendered and visually read, plus text extraction. Its hours differ from the2022 guide; both remain unconfirmed references. The application crawler's1MiB limit is unchanged. Raw PDF/extracted text are not committed or treated as model instructions.
 
-Current OPAC browser counters and robots/access evidence are in `docs/opac-access-2026-11-01.md`. They do not establish a deduplicated export, copies available, or permission to acquire full text. No OPAC bulk collection is claimed.
+See the [OPAC metadata guide](../../docs/opac-collection.md) for collection scope, checkpoints and reconciliation.

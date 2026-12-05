@@ -3,7 +3,7 @@
 ## Tải đồng thời, Qwen và hợp đồng giao dịch07/11/2026
 
 Xem [quy trình và giới hạn](../docs/performance-quality-validation.md) và
-[báo cáo tổng hợp](../docs/validation/2026-11-07-load-quality-summary.json).
+[báo cáo tổng hợp](https://github.com/LeSiTrung/Group4-HKDN/blob/c70df9f13f28d3745452233402659aaa5206fd75/docs/validation/2026-11-07-load-quality-summary.json).
 `scripts/benchmark_load.py` chỉ cho phép localhost, tối đa100 lượt, giữ rate
 limit và ghi cả lỗi HTTP, p50/p95, throughput, mode/fallback. Không gọi OPAC,
 đăng ký tài khoản hay giao dịch thật. `test_multi_reader_concurrency.py` kiểm
@@ -25,7 +25,7 @@ thay ngữ cảnh cũ khi hỏi tác giả/tóm tắt/ISBN/nhà xuất bản/k�
 phải nói chưa xác nhận. Hai nhan đề chưa rõ phải hỏi lại, kể cả câu hỏi tiếp
 theo, không dùng lại sách cũ. Kiểm cả khách/tài khoản và URL kiểm tra số bản
 bằng dữ liệu giả lập; không gửi giao dịch thật hoặc giả kết quả OPAC.
-Xem [bằng chứng và kỳ vọng đã rà lại](../docs/validation/2026-11-07-conversation-regressions.json).
+Xem [bằng chứng và kỳ vọng đã rà lại](https://github.com/LeSiTrung/Group4-HKDN/blob/c70df9f13f28d3745452233402659aaa5206fd75/docs/validation/2026-11-07-conversation-regressions.json).
 Backend1097/frontend144/build,49 ca offline,12 ca API mới và21 ca bạn đọc đạt;
 đây không phải phép đo độ chính xác tổng quát hay kiểm thử tải production.
 
@@ -36,14 +36,14 @@ Backend1097/frontend144/build,49 ca offline,12 ca API mới và21 ca bạn đọ
 vector, gồm cả ý định thực sự mơ hồ. `frontend/src/guideImages.test.jsx`
 kiểm tra trả focus sau đóng ảnh bằng nút, Escape và nền hộp thoại.
 Đã xác nhận13 lỗi đỏ trước sửa và giữ một ca mơ hồ làm đối chứng.
-Xem [bằng chứng kiểm thử web](../docs/validation/2026-11-06-web-quality.json)
+Xem [bằng chứng kiểm thử web](https://github.com/LeSiTrung/Group4-HKDN/blob/c70df9f13f28d3745452233402659aaa5206fd75/docs/validation/2026-11-06-web-quality.json)
 cho backend1083/frontend144/build,49 ca offline,8 câu hỏi mở rộng qua API và
 kiểm thử Edge thực tế ở desktop/390px. Đây là kiểm thử có giới hạn; không phải
 điểm chính xác tổng quát của LLM, chấp nhận của thư viện hay kiểm thử tải.
 
 ## Định tuyến hướng dẫn tra cứu03/11/2026
 
-`test_search_guidance.py` kiểm tra câu thật trên màn hình mở đầu và các cách hỏi cùng ý, lịch sử, nhan đề chứa từ hướng dẫn/ngoặc kép, hỏi nhiều ý và rút công bố nguồn. Bộ live riêng `evaluation/search-guidance-2026-11-03.json` kiểm cả bốn nút gợi ý với FAQ/danh mục hiện hành. Cần kiểm nội dung + nguồn + không có sách sai, không chỉ HTTP200. Xem [cách tái hiện và giới hạn](../docs/search-guidance.md).
+`test_search_guidance.py` kiểm tra câu thật trên màn hình mở đầu và các cách hỏi cùng ý, lịch sử, nhan đề chứa từ hướng dẫn/ngoặc kép, hỏi nhiều ý và rút công bố nguồn. Bộ live riêng `evaluation/search-guidance-2026-11-03.json` kiểm cả bốn nút gợi ý với FAQ/danh mục hiện hành. Cần kiểm nội dung + nguồn + không có sách sai, không chỉ HTTP200. Xem [bộ ca tra cứu qua API](evaluation/search-guidance-2026-11-03.json).
 
 Harness offline không truy cập OPAC để lấy tình trạng sách; các ca đó phải giữ `needs_confirmation`. Chỉ chế độ live mới dùng quan sát thực tế. Không thay đổi kỳ vọng của bộ câu hỏi đã đóng băng.
 
@@ -58,7 +58,7 @@ backend/.venv/Scripts/python.exe -m pytest -q tests
 backend/.venv/Scripts/python.exe scripts/evaluate.py --base-url http://127.0.0.1:8000 --cases tests/evaluation/edge-library-2026-11-03.json --output tmp/edge-library-live.json
 ```
 
-Kiểm tra tải nhỏ được thực hiện trên container riêng:16lượt chào/FAQ,4luồng; chỉ đo luồng không sinhLLM. Các phép thử burst/rate-limit dùng dữ liệu và container riêng, không chạy trên deployment đang phục vụ bạn đọc. Kết quả và giới hạn tại [bằng chứng](../docs/validation/2026-11-03-edge-cases.json).
+Kiểm tra tải nhỏ được thực hiện trên container riêng:16lượt chào/FAQ,4luồng; chỉ đo luồng không sinhLLM. Các phép thử burst/rate-limit dùng dữ liệu và container riêng, không chạy trên deployment đang phục vụ bạn đọc. Kết quả và giới hạn tại [bằng chứng](https://github.com/LeSiTrung/Group4-HKDN/blob/c70df9f13f28d3745452233402659aaa5206fd75/docs/validation/2026-11-03-edge-cases.json).
 
 Tại root: `backend/.venv/Scripts/python.exe -m pytest -q`. Frontend: `cd frontend`, `npm test`, `npm run build`.
 
@@ -89,7 +89,7 @@ chữ C trong điểm tuyến đường, mã thiết bị, vitamin, tên tác gi
 không chứng minh nội dung lập trình. Kiểm tra từ khóa/nhan đề/smart/chat và
 candidate ngữ nghĩa, đồng thời giữ tra cứu Vitamin C, nhan đề đầy đủ và tác giả
 tên C. Báo cáo reader-questions cũ chỉ kiểm tra ký hiệu đã được ghi chú giới hạn;
-kết quả mới ở `docs/validation/2026-11-05-programming-topic-precision.json`.
+kết quả mới ở [2026-11-05-programming-topic-precision.json](https://github.com/LeSiTrung/Group4-HKDN/blob/c70df9f13f28d3745452233402659aaa5206fd75/docs/validation/2026-11-05-programming-topic-precision.json).
 
 `test_reader_question_matrix.py` bổ sung 40 ca kiểm tra C/C++/C# qua từ khóa,
 nhan đề, chat, tóm tắt, đề xuất và kiểm chứng chủ đề từ model; thiếu ngôn ngữ
@@ -138,7 +138,7 @@ privacy guidance and description-only summaries. Missing MARC retains
 Identical citations collapse, and the existing mixed-date provenance test keeps
 different dates. These exposed-set cases are regression checks, not a new
 independent accuracy estimate. Latest results and limits:
-`docs/validation/2026-11-07-reader-quality-summary.json`.
+[2026-11-07-reader-quality-summary.json](https://github.com/LeSiTrung/Group4-HKDN/blob/c70df9f13f28d3745452233402659aaa5206fd75/docs/validation/2026-11-07-reader-quality-summary.json).
 
 `test_rag_index.py` uses real local Qdrant with a deterministic fake embedding: Unicode coverage, persisted restart reuse, incremental edits, partial write/delete recovery, stale hashes, namespace and catalog filtering. `test_retrieval_pipeline.py` checks lexical/hybrid evidence selection, outage fallback, unseen evidence and complete number/URL validation. `test_rag_operations.py` checks admin/CLI diagnostics without external inference; `frontend/src/rag.test.jsx` checks the admin UI. None of these mocked-provider tests proves real model quality. See docs/validation.md for separately recorded local inference and browser checks.
 
@@ -148,4 +148,4 @@ and listing/MARC review dates are retained. The cross-source case in
 `test_grounded_sentence_selection.py` keeps one copy of an identical selected
 sentence while preserving both citations. Original source wording is not rewritten.
 Actual desktop browser evidence and verification bounds:
-`docs/validation/2026-11-07-answer-fluency-summary.json`.
+[2026-11-07-answer-fluency-summary.json](https://github.com/LeSiTrung/Group4-HKDN/blob/c70df9f13f28d3745452233402659aaa5206fd75/docs/validation/2026-11-07-answer-fluency-summary.json).
