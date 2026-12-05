@@ -235,7 +235,7 @@ docker compose --env-file backend/.env run --rm --no-deps -v "${PWD}/backups:/re
 
 Sửa `environment.DATA_DIR` của service app trong Compose thành `/var/lib/library/recovered-2026-10-29` (chỉ đổi `.env` không đủ vì Compose đang override), chạy `run --rm --no-deps app python -m app.cli index`, rồi `up -d`. Thư mục mới vẫn nằm trong volume bền vững. Xác nhận số lượng dữ liệu, đăng nhập mới, nguồn và lịch sử thử trước khi tiếp tục phục vụ. Giữ bản runtime cũ và tệp cấu hình trước restore.
 
-Trước nâng cấp, tag image hiện tại để giữ lại, ví dụ `docker image tag uth-library:local uth-library:before-update-2026-10-29`, rồi backup. Rollback phần mềm bằng đặt `LIBRARY_IMAGE` về tag đã giữ và chạy `docker compose --env-file backend/.env up -d --no-build app proxy`. Database mới không được mặc định coi là tương thích phiên bản cũ: nếu schema đã đổi, restore backup trước nâng cấp vào thư mục mới và trỏ DATA_DIR tương ứng. Bản hiện tại dùng schema 3. Lần mở đầu tiên sau nâng cấp sẽ chuyển mã hội thoại và tin nhắn sang AUTOINCREMENT. Sao lưu trước khi mở kho bằng bản mới. Xem [schema dữ liệu](database-design.md). Không hạ schema bằng cách xóa bảng/cột.
+Trước nâng cấp, tag image hiện tại để giữ lại, ví dụ `docker image tag uth-library:local uth-library:before-update-2026-10-29`, rồi backup. Rollback phần mềm bằng đặt `LIBRARY_IMAGE` về tag đã giữ và chạy `docker compose --env-file backend/.env up -d --no-build app proxy`. Database mới không được mặc định coi là tương thích phiên bản cũ: nếu schema đã đổi, restore backup trước nâng cấp vào thư mục mới và trỏ DATA_DIR tương ứng. Sao lưu trước khi mở kho bằng bản mới. Xem [schema dữ liệu](database-design.md). Không hạ schema bằng cách xóa bảng/cột.
 
 ## Nguồn cấu hình
 

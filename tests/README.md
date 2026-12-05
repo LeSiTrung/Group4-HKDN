@@ -78,30 +78,9 @@ Lệnh đầu dùng database tạm, tắt LLM/vector; live chỉ nhận API loop
 
 `evaluation/library-conversation.json` bổ sung10 case về chào/cảm ơn, câu ngắn, điều hướng ngoài phạm vi, tin nhắn dài và kế thừa ngữ cảnh. Chạy bằng `scripts/evaluate.py --cases tests/evaluation/library-conversation.json --output tmp/library-conversation.json` (thêm base-url để kiểm API live). Không có corpus hội thoại kiến thức chung; các test mở rộng đó đã được thay thế theo chỉ đạo chỉ hỗ trợ thư viện. `test_llm_capacity.py` kiểm tra prompt toàn văn, Unicode/history budget, capacity và provider guards bằng mock; không tự gọi API tính phí.
 
-## CI và chạy lại tại máy
+## Chạy kiểm thử
 
-Workflow `.github/workflows/verify.yml` chạy khi push, pull request hoặc chạy thủ công. Hai job độc lập dùng Ubuntu, Python 3.11 và Node 22; token chỉ có `contents: read`, checkout không lưu credential. CI không deploy/publish và không cần secret, tài khoản thư viện, Ollama hay Qdrant đang chạy. Cài dependency vẫn cần truy cập registry; kiểm thử tích hợp dùng mock, không gọi hệ thống thư viện hoặc nhà cung cấp AI thật.
-
-Backend đặt `LLM_PROVIDER=none`, `ENABLE_VECTORS=false`, tạo virtual environment rồi chạy pytest, restore self-test và evaluation offline. Không chạy evaluation với `--base-url` hoặc bộ semantic trong CI. Frontend dùng `npm ci` theo lockfile, `npm test` và `npm run build`.
-
-Để chuẩn bị backend và chạy cùng các kiểm tra trong PowerShell tại root:
-
-```powershell
-py -3.11 -m venv backend/.venv
-backend/.venv/Scripts/python.exe -m pip install -r backend/requirements-dev.txt
-$env:LLM_PROVIDER = 'none'
-$env:ENABLE_VECTORS = 'false'
-backend/.venv/Scripts/python.exe -m pytest -q
-backend/.venv/Scripts/python.exe scripts/restore.py --self-test
-backend/.venv/Scripts/python.exe scripts/evaluate.py --output tmp/evaluation-offline.json
-Push-Location frontend
-npm ci
-npm test
-npm run build
-Pop-Location
-```
-
-Workflow dùng major version được tài liệu chính thức minh họa: [checkout v7](https://github.com/actions/checkout), [setup-python v7](https://github.com/actions/setup-python), [setup-node v7](https://github.com/actions/setup-node). Chạy các lệnh local không xác nhận GitHub Actions đã chạy; cần kiểm tra kết quả từng job sau khi workflow được push.
+[Workflow Verify](../.github/workflows/verify.yml) chứa các lệnh CI. [Hướng dẫn phát triển](../docs/getting-started.md) có lệnh chạy trên Windows.
 
 ## LLM/RAG integration regressions
 
