@@ -20,6 +20,7 @@ from ..services.knowledge import (
 )
 from ..services.llm_service import provider_name
 from .auth import AdminUser, admin_database, require_admin
+from .speech import speech_configured
 
 router = APIRouter(prefix='/admin', tags=['administration'], dependencies=[Depends(require_admin)])
 logger = logging.getLogger('app.api.admin')
@@ -281,6 +282,13 @@ def status(request: Request, user: AdminUser):
                 "FROM messages WHERE role='assistant' GROUP BY status_key ORDER BY count(*) DESC"
             )
         }
+        open_gaps = int(db.execute(
+            "SELECT count(*) FROM messages m "
+            'INNER JOIN conversations c ON c.id=m.conversation_id '
+            'LEFT JOIN gap_resolutions g ON g.message_id=m.id '
+            "WHERE m.role='assistant' AND (m.status IN ('not_found','needs_confirmation','clarify') OR m.mode='fallback') "
+            'AND g.message_id IS NULL'
+        ).fetchone()[0])
         fb_stats = db.execute(
             'SELECT count(*), coalesce(sum(rating=1),0), coalesce(sum(rating=-1),0) FROM feedback'
         ).fetchone()
@@ -327,6 +335,8 @@ def status(request: Request, user: AdminUser):
         'sample_window': 0,
     }
     circuit = llm_service.circuit_state()
+    settings = request.app.state.settings
+    warmup_state = dict(getattr(request.app.state, 'llm_warmup', {'enabled': False, 'status': 'disabled'}))
     return {
         'counts': counts,
         'drafts': pending,
@@ -337,7 +347,10 @@ def status(request: Request, user: AdminUser):
             'configured': provider_name() != 'none',
             'degraded': circuit['degraded'],
             'degraded_reason': circuit['reason'],
+            'warmup': warmup_state,
         },
+        'speech': {'configured': speech_configured(settings.data_dir, settings.tts_model_dir)},
+        'demo_reservations': bool(settings.demo_reservations),
         'library': {'configured': bool(os.getenv('LIBRARY_LOANS_URL') and os.getenv('LIBRARY_RENEW_URL'))},
         'channels': {'messenger': bool(os.getenv('MESSENGER_PAGE_ACCESS_TOKEN')), 'zalo': bool(os.getenv('ZALO_ACCESS_TOKEN'))},
         'audit': audit_rows,
@@ -371,6 +384,7 @@ def status(request: Request, user: AdminUser):
                 'messages_7d': messages_7d,
                 'resolved_messages': resolved_messages,
                 'unresolved_messages': unresolved_messages,
+                'open_gaps': open_gaps,
                 'fallback_messages': fallback_messages,
                 'resolution_rate_pct': resolution_rate_pct,
                 'fallback_rate_pct': fallback_rate_pct,

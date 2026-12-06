@@ -297,6 +297,23 @@ function downloadStatusSnapshot(rows) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
+function downloadTrendCsv(rows) {
+  const trend = rows?.overview?.chatbot?.daily_trend
+  if (!Array.isArray(trend) || !trend.length) return
+  const stamp = new Date().toISOString().slice(0, 10)
+  const header = 'date,total,resolved,unresolved'
+  const body = trend.map(item => `${item.date},${Number(item.total || 0)},${Number(item.resolved || 0)},${Number(item.unresolved || 0)}`).join('\n')
+  const blob = new Blob([`\uFEFF${header}\n${body}\n`], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `uth-library-trend-${stamp}.csv`
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
 function SystemOverview({ rows, busy, onReindex, onNavigateTab }) {
   const counts = rows?.counts
   const vectors = rows?.vectors
@@ -363,26 +380,52 @@ function SystemOverview({ rows, busy, onReindex, onNavigateTab }) {
   const totalPoints = namespaceEntries.reduce((sum, [, ns]) => sum + Number(ns?.chunks ?? ns?.points ?? 0), 0)
   const hasNamespaceStats = namespaceEntries.length > 0
 
+  const warmupLabel = llm?.warmup?.enabled
+    ? (llm.warmup.status === 'warmed'
+      ? `Đã làm ấm${llm.warmup.elapsed_ms ? ` (${(llm.warmup.elapsed_ms / 1000).toFixed(1)}s)` : ''}`
+      : llm.warmup.status === 'warming' ? 'Đang làm ấm…' : 'Làm ấm thất bại')
+    : ''
   const healthItems = [
     {
       label: 'Mô hình AI (LLM)',
-      ok: Boolean(llm?.configured),
-      detail: llm?.configured ? `${llm.provider || 'ollama'} · ${llm.model || 'mặc định'}` : 'Chưa cấu hình',
+      ok: Boolean(llm?.configured) && !llm?.degraded,
+      detail: llm?.degraded
+        ? `Đang dự phòng (${llm.degraded_reason || 'ngắt mạch'})`
+        : llm?.configured
+          ? `${llm.provider || 'ollama'} · ${llm.model || 'mặc định'}${warmupLabel ? ` · ${warmupLabel}` : ''}`
+          : 'Chưa cấu hình',
+    },
+    rows?.speech !== undefined && {
+      label: 'Giọng đọc tiếng Việt (Piper TTS)',
+      ok: Boolean(rows.speech?.configured),
+      detail: rows.speech?.configured ? 'Sẵn sàng trên máy chủ' : 'Chưa cấu hình (dùng giọng trình duyệt)',
+    },
+    rows?.demo_reservations !== undefined && {
+      label: 'Thư viện mẫu',
+      ok: Boolean(rows.demo_reservations),
+      detail: rows.demo_reservations ? 'Đang bật (cô lập danh mục thật)' : 'Đang tắt',
     },
     {
       label: 'Kết nối lưu thông thư viện',
       ok: Boolean(rows?.library?.configured),
-      detail: rows?.library?.configured ? 'Đã cấu hình' : 'Chưa kết nối',
+      detail: rows?.library?.configured ? 'Đã cấu hình' : 'Chờ cấp API từ LIC',
     },
     {
       label: 'Kênh Messenger / Zalo',
       ok: Boolean(rows?.channels?.messenger || rows?.channels?.zalo),
-      detail: [rows?.channels?.messenger && 'Messenger', rows?.channels?.zalo && 'Zalo'].filter(Boolean).join(', ') || 'Chưa cấu hình',
+      detail: [rows?.channels?.messenger && 'Messenger', rows?.channels?.zalo && 'Zalo'].filter(Boolean).join(', ') || 'Chờ cấu hình OA / Page',
     },
-  ]
+  ].filter(Boolean)
+
+  const openGapCount = overview?.chatbot?.open_gaps ?? overview?.chatbot?.unresolved_messages ?? 0
 
   return (
     <>
+      {llm?.degraded && (
+        <Notice>
+          Mô hình AI đang tạm chuyển sang chế độ dự phòng có nguồn ({llm.degraded_reason || 'ngắt mạch bảo vệ'}). Câu hỏi vẫn được trả lời từ kho tri thức đã duyệt.
+        </Notice>
+      )}
       {kpis.length > 0 && (
         <section className="kpi-grid" aria-label="Tổng quan hệ thống thư viện">
           {kpis.map(kpi => {
@@ -445,9 +488,9 @@ function SystemOverview({ rows, busy, onReindex, onNavigateTab }) {
               )}
               {overview.chatbot?.unresolved_messages !== undefined && (
                 <div>
-                  <dt>Câu cần bổ sung tri thức</dt>
-                  <dd className={overview.chatbot.unresolved_messages > 0 ? 'destructive-text' : ''}>
-                    {Number(overview.chatbot.unresolved_messages).toLocaleString('vi-VN')}
+                  <dt>Khoảng trống chưa xử lý</dt>
+                  <dd className={openGapCount > 0 ? 'destructive-text' : ''}>
+                    {Number(openGapCount).toLocaleString('vi-VN')}
                   </dd>
                 </div>
               )}
@@ -455,7 +498,7 @@ function SystemOverview({ rows, busy, onReindex, onNavigateTab }) {
             <DailyTrendChart trend={overview.chatbot?.daily_trend} />
             <BreakdownBars title="PHÂN BỐ THEO CHẾ ĐỘ XỬ LÝ" entries={overview.chatbot?.by_mode} labels={MODE_LABELS} />
             <BreakdownBars title="PHÂN BỐ THEO TRẠNG THÁI TRẢ LỜI" entries={overview.chatbot?.by_status} labels={STATUS_LABELS} />
-            {onNavigateTab && (overview.chatbot?.unresolved_messages ?? 0) > 0 && (
+            {onNavigateTab && openGapCount > 0 && (
               <div className="inline-actions quick-jump-row">
                 <button type="button" className="secondary" onClick={() => onNavigateTab('gaps')}>
                   Rà soát khoảng trống tri thức
@@ -680,9 +723,16 @@ function SystemOverview({ rows, busy, onReindex, onNavigateTab }) {
         <summary>Xem dữ liệu kỹ thuật (JSON)</summary>
         <div className="inline-actions space-between">
           <p className="subtle">Khả năng và trạng thái được trả về trực tiếp từ máy chủ.</p>
-          <button type="button" className="secondary" onClick={() => downloadStatusSnapshot(rows)}>
-            <Icon name="download" size={15} />Xuất báo cáo hệ thống (JSON)
-          </button>
+          <div className="inline-actions">
+            {Array.isArray(overview?.chatbot?.daily_trend) && overview.chatbot.daily_trend.length > 0 && (
+              <button type="button" className="secondary" onClick={() => downloadTrendCsv(rows)}>
+                <Icon name="download" size={15} />Xuất xu hướng (CSV)
+              </button>
+            )}
+            <button type="button" className="secondary" onClick={() => downloadStatusSnapshot(rows)}>
+              <Icon name="download" size={15} />Xuất báo cáo hệ thống (JSON)
+            </button>
+          </div>
         </div>
         <pre className="status-json">{JSON.stringify(rows, null, 2)}</pre>
       </details>
@@ -711,7 +761,7 @@ export default function Admin({ user, activeTab, onTabChange }) {
   const [userFilter, setUserFilter] = useState('all')
   const [scheduleClosed, setScheduleClosed] = useState(false)
   const [feedbackQuery, setFeedbackQuery] = useState({ rating: '', page: 1 })
-  const [gapQuery, setGapQuery] = useState({ kind: 'all', page: 1 })
+  const [gapQuery, setGapQuery] = useState({ kind: 'all', state: 'open', q: '', page: 1 })
   const [bookQuery, setBookQuery] = useState({ q: '', page: 1, published: 'all', kind: 'all' })
 
   useEffect(() => {
@@ -761,7 +811,13 @@ export default function Admin({ user, activeTab, onTabChange }) {
     const params = tab === 'feedback'
       ? `?${new URLSearchParams({ page: feedbackQuery.page, page_size: 20, ...(feedbackQuery.rating ? { rating: feedbackQuery.rating } : {}) })}`
       : tab === 'gaps'
-        ? `?${new URLSearchParams({ page: gapQuery.page, page_size: 20, kind: gapQuery.kind || 'all' })}`
+        ? `?${new URLSearchParams({
+          page: gapQuery.page,
+          page_size: 20,
+          kind: gapQuery.kind || 'all',
+          ...(gapQuery.state && gapQuery.state !== 'open' ? { state: gapQuery.state } : {}),
+          ...(gapQuery.q ? { q: gapQuery.q } : {}),
+        })}`
         : tab === 'books'
           ? `?${new URLSearchParams({
             page: bookQuery.page,
@@ -808,13 +864,27 @@ export default function Admin({ user, activeTab, onTabChange }) {
     const data = Object.fromEntries(new FormData(event.currentTarget))
     data.aliases = splitList(data.aliases); data.keywords = splitList(data.keywords); data.published = data.published === 'on'
     for (const key of ['valid_from', 'valid_until', 'verified_by']) if (!data[key]) data[key] = null
+    const linkedGapId = editing._gapMessageId
     const result = await mutate(`knowledge${editing.id ? `/${editing.id}` : ''}`, {
       method: editing.id ? 'PUT' : 'POST',
       body: data,
-      message: 'Đã lưu mục tri thức. Chỉ mục đã xuất bản và còn hiệu lực mới được dùng để trả lời.',
+      message: linkedGapId
+        ? 'Đã lưu mục tri thức mới và tự động đánh dấu đã xử lý khoảng trống tri thức.'
+        : 'Đã lưu mục tri thức. Chỉ mục đã xuất bản và còn hiệu lực mới được dùng để trả lời.',
       inModal: true,
     })
     if (result) {
+      if (linkedGapId && result?.id) {
+        try {
+          await api(`/admin/gaps/${linkedGapId}/resolve`, {
+            method: 'POST',
+            body: { resolution: 'resolved', knowledge_id: result.id },
+          })
+          if (mounted.current) setVersion(current => current + 1)
+        } catch {
+          // Knowledge item is already saved; operator can still resolve manually if needed.
+        }
+      }
       setModalError('')
       setEditing(null)
     }
@@ -836,9 +906,10 @@ export default function Admin({ user, activeTab, onTabChange }) {
     if (result) { form.reset(); setScheduleClosed(false) }
   }
 
-  function createKnowledgeFromFeedback(item) {
+  function createKnowledgeFromFeedback(item, { fromGap = false } = {}) {
     setModalError('')
     setEditing({
+      ...(fromGap && item.message_id ? { _gapMessageId: item.message_id } : {}),
       title: String(item.question || '').slice(0, 120),
       question: item.question || '',
       answer: item.comment ? `Ghi chú cần cập nhật: ${item.comment}\n\n${item.answer || ''}` : (item.answer || ''),
@@ -846,6 +917,23 @@ export default function Admin({ user, activeTab, onTabChange }) {
       source_title: item.sources?.[0]?.title || '',
       status: 'needs_confirmation',
       published: false,
+    })
+  }
+
+  function resolveGap(messageId, resolution) {
+    return mutate(`gaps/${messageId}/resolve`, {
+      method: 'POST',
+      body: { resolution },
+      message: resolution === 'resolved'
+        ? 'Đã đánh dấu khoảng trống tri thức là đã xử lý.'
+        : 'Đã bỏ qua câu hỏi ngoài phạm vi khỏi hàng đợi.',
+    })
+  }
+
+  function reopenGap(messageId) {
+    return mutate(`gaps/${messageId}/resolve`, {
+      method: 'DELETE',
+      message: 'Đã mở lại khoảng trống tri thức vào hàng đợi rà soát.',
     })
   }
 
@@ -894,7 +982,18 @@ export default function Admin({ user, activeTab, onTabChange }) {
         {tab === 'books' && <BookAdmin rows={rows} busy={busy || loading} error={error} modalError={modalError} clearModalError={clearModalError} query={bookQuery} onQuery={setBookQuery} onMutate={mutate} />}
         {tab === 'renewals' && <RenewalAdmin rows={rows} busy={busy} error={error} modalError={modalError} clearModalError={clearModalError} onMutate={mutate} />}
         {tab === 'feedback' && <FeedbackAdmin rows={rows} loading={loading} query={feedbackQuery} onQuery={setFeedbackQuery} onCreateKnowledge={createKnowledgeFromFeedback} />}
-        {tab === 'gaps' && <KnowledgeGapAdmin rows={rows} loading={loading} query={gapQuery} onQuery={setGapQuery} onCreateKnowledge={createKnowledgeFromFeedback} />}
+        {tab === 'gaps' && (
+          <KnowledgeGapAdmin
+            rows={rows}
+            loading={loading}
+            busy={busy}
+            query={gapQuery}
+            onQuery={setGapQuery}
+            onCreateKnowledge={item => createKnowledgeFromFeedback(item, { fromGap: true })}
+            onResolveGap={resolveGap}
+            onReopenGap={reopenGap}
+          />
+        )}
         {tab === 'knowledge' && (
           <>
             <Notice>Dữ liệu thu thập cần được đối chiếu trước khi xuất bản. Chính sách, phí và giờ phục vụ cần nguồn xác minh còn hiệu lực.</Notice>

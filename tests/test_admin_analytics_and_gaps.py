@@ -119,6 +119,9 @@ def test_knowledge_gaps_exposes_unresolved_turns_without_pii_and_ranks_top_quest
 
     assert payload['summary'] == {
         'total': 5,
+        'open': 5,
+        'resolved': 0,
+        'dismissed': 0,
         'not_found': 2,
         'needs_confirmation': 1,
         'clarify': 1,
@@ -127,7 +130,8 @@ def test_knowledge_gaps_exposes_unresolved_turns_without_pii_and_ranks_top_quest
     assert payload['total'] == 5
     assert len(payload['items']) == 5
     for item in payload['items']:
-        assert set(item) == {'message_id', 'question', 'answer', 'status', 'mode', 'sources', 'created_at'}
+        assert set(item) == {'message_id', 'question', 'answer', 'status', 'mode', 'sources', 'created_at', 'resolution'}
+        assert item['resolution'] is None
 
     # Zero PII or private conversation titles leaked.
     serialized = json.dumps(payload, ensure_ascii=False)
@@ -148,8 +152,76 @@ def test_knowledge_gaps_exposes_unresolved_turns_without_pii_and_ranks_top_quest
     assert not_found_only['total'] == 2
     assert len(not_found_only['items']) == 1
 
+    # Search filter works and escapes LIKE wildcards safely.
+    searched = client.get('/api/admin/gaps', params={'q': 'Phí trả trễ'}).json()
+    assert searched['total'] == 1
+    assert 'Phí trả trễ' in searched['items'][0]['question']
+    assert client.get('/api/admin/gaps', params={'q': '100%'}).json()['total'] == 0
 
-@pytest.mark.parametrize('params', [{'kind': 'invalid'}, {'page': 0}, {'page_size': 0}, {'page_size': 51}])
+
+def test_knowledge_gap_resolve_dismiss_reopen_lifecycle_and_admin_status_fields(client):
+    _, answered_mid = seed_turn(client, 'Giờ mở cửa?', '07:30-18:30', status='answered', mode='faq')
+    _, gap_mid_1 = seed_turn(client, 'Đặt phòng học nhóm ở đâu?', 'Chưa có thông tin.', status='not_found', mode='faq')
+    _, gap_mid_2 = seed_turn(client, 'Viết giúp code Python', 'Ngoài phạm vi thư viện.', status='not_found', mode='faq')
+
+    # Reader cannot resolve or reopen gaps.
+    assert client.post(f'/api/admin/gaps/{gap_mid_1}/resolve', json={'resolution': 'resolved'}).status_code == 403
+    assert client.delete(f'/api/admin/gaps/{gap_mid_1}/resolve').status_code == 403
+
+    promote_admin(client)
+    # Resolving a non-gap (answered) turn returns 404.
+    assert client.post(f'/api/admin/gaps/{answered_mid}/resolve', json={'resolution': 'resolved'}).status_code == 404
+    # Linking a non-existent knowledge_id returns 404.
+    assert client.post(f'/api/admin/gaps/{gap_mid_1}/resolve', json={'resolution': 'resolved', 'knowledge_id': 999999}).status_code == 404
+
+    with client.app.state.db() as db:
+        kid = db.execute('SELECT id FROM knowledge LIMIT 1').fetchone()[0]
+
+    # Status initially shows 2 open gaps plus speech/demo/warmup fields.
+    st_before = client.get('/api/admin/status').json()
+    assert st_before['overview']['chatbot']['open_gaps'] == 2
+    assert 'configured' in st_before['speech']
+    assert isinstance(st_before['demo_reservations'], bool)
+    assert 'warmup' in st_before['llm']
+
+    # Resolve gap 1 linked to FAQ and dismiss gap 2.
+    r1 = client.post(f'/api/admin/gaps/{gap_mid_1}/resolve', json={'resolution': 'resolved', 'knowledge_id': kid, 'note': 'Đã bổ sung FAQ'})
+    assert r1.status_code == 200
+    assert r1.json()['resolution']['knowledge_id'] == kid
+    r2 = client.post(f'/api/admin/gaps/{gap_mid_2}/resolve', json={'resolution': 'dismissed', 'note': 'Ngoài phạm vi'})
+    assert r2.status_code == 200
+
+    # Open queue is now empty; resolved queue contains both with zero PII.
+    open_view = client.get('/api/admin/gaps', params={'state': 'open'}).json()
+    assert open_view['total'] == 0
+    assert open_view['top_questions'] == []
+    assert open_view['summary']['open'] == 0
+    assert open_view['summary']['resolved'] == 1
+    assert open_view['summary']['dismissed'] == 1
+
+    resolved_view = client.get('/api/admin/gaps', params={'state': 'resolved'}).json()
+    assert resolved_view['total'] == 2
+    assert 'reader@example.test' not in json.dumps(resolved_view, ensure_ascii=False)
+    assert 'Private Student' not in json.dumps(resolved_view, ensure_ascii=False)
+
+    st_after = client.get('/api/admin/status').json()
+    assert st_after['overview']['chatbot']['open_gaps'] == 0
+
+    # Reopen gap 1 -> open_gaps returns to 1; reopening again returns 404.
+    reopen = client.delete(f'/api/admin/gaps/{gap_mid_1}/resolve')
+    assert reopen.status_code == 200
+    assert client.delete(f'/api/admin/gaps/{gap_mid_1}/resolve').status_code == 404
+    assert client.get('/api/admin/status').json()['overview']['chatbot']['open_gaps'] == 1
+
+    # Audit log records resolve, dismiss, and reopen actions.
+    with client.app.state.db() as db:
+        actions = [row[0] for row in db.execute('SELECT action FROM audit ORDER BY id')]
+    assert 'gap.resolved' in actions
+    assert 'gap.dismissed' in actions
+    assert 'gap.reopen' in actions
+
+
+@pytest.mark.parametrize('params', [{'kind': 'invalid'}, {'state': 'bad'}, {'page': 0}, {'page_size': 0}, {'page_size': 51}])
 def test_knowledge_gaps_validates_query_bounds(client, params):
     promote_admin(client)
     assert client.get('/api/admin/gaps', params=params).status_code == 422

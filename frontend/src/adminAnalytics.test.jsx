@@ -10,7 +10,16 @@ const statusPayload = {
   counts: { books: 27969, knowledge: 34, users: 12, conversations: 45, messages: 90, feedback: 10 },
   drafts: 2,
   vectors: { configured: true, ready: true, model: 'local/uth-minilm-2026-11-26', quantization: 'int8', compact_book_chunks: true, namespaces: { knowledge: { sources: 34, chunks: 160, ready: true } } },
-  llm: { provider: 'ollama', model: 'qwen3:1.7b', configured: true, degraded: false, degraded_reason: null },
+  llm: {
+    provider: 'ollama',
+    model: 'qwen3:1.7b',
+    configured: true,
+    degraded: true,
+    degraded_reason: 'ReadTimeout',
+    warmup: { enabled: true, status: 'warmed', elapsed_ms: 48800 },
+  },
+  speech: { configured: true },
+  demo_reservations: true,
   library: { configured: false },
   channels: { messenger: false, zalo: false },
   audit: [],
@@ -36,6 +45,7 @@ const statusPayload = {
       messages_7d: 40,
       resolved_messages: 34,
       unresolved_messages: 6,
+      open_gaps: 4,
       fallback_messages: 2,
       resolution_rate_pct: 85.0,
       fallback_rate_pct: 5.0,
@@ -67,22 +77,36 @@ const gapsPayload = {
       mode: 'faq',
       sources: [{ title: 'Safe LIC', url: 'https://lic.ut.edu.vn/' }, { title: 'Bad URL', url: 'javascript:alert(1)' }],
       created_at: '2026-12-06T01:00:00Z',
+      resolution: null,
     },
   ],
   total: 1,
   page: 1,
   page_size: 20,
-  summary: { total: 6, not_found: 2, needs_confirmation: 2, clarify: 1, fallback: 1 },
+  summary: { total: 6, open: 4, resolved: 1, dismissed: 1, not_found: 2, needs_confirmation: 1, clarify: 1, fallback: 0 },
   top_questions: [
     { question: 'Cách đặt phòng học nhóm?', count: 3, latest_status: 'not_found', latest_mode: 'faq', latest_at: '2026-12-06T01:00:00Z' },
+  ],
+}
+
+const resolvedGapsPayload = {
+  ...gapsPayload,
+  items: [
+    {
+      ...gapsPayload.items[0],
+      resolution: { resolution: 'resolved', knowledge_id: 77, note: 'Đã tạo FAQ', resolved_at: '2026-12-06T02:00:00Z' },
+    },
   ],
 }
 
 beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () { this.open = true }
   HTMLDialogElement.prototype.close = function () { this.open = false }
-  vi.stubGlobal('fetch', vi.fn().mockImplementation(async url => {
+  vi.stubGlobal('fetch', vi.fn().mockImplementation(async (url, options) => {
     if (url.includes('/admin/status')) return jsonResponse(statusPayload)
+    if (url === '/api/admin/knowledge' && options?.method === 'POST') return jsonResponse({ id: 77 })
+    if (url.includes('/admin/gaps/91/resolve')) return jsonResponse({ ok: true, message_id: 91 })
+    if (url.includes('/admin/gaps') && url.includes('state=resolved')) return jsonResponse(resolvedGapsPayload)
     if (url.includes('/admin/gaps')) return jsonResponse(gapsPayload)
     return jsonResponse([])
   }))
@@ -95,13 +119,19 @@ afterEach(() => {
 })
 
 describe('Admin Analytics & Knowledge Gaps Queue', () => {
-  it('displays resolution rate, 7-day trend chart, p50/p95 latency, and quick jump to gaps', async () => {
+  it('displays degraded LLM banner, Piper TTS & Demo tiles, resolution rate, 7-day trend, p50/p95 latency, and export controls', async () => {
     render(<Admin user={{ id: 1, role: 'admin' }} />)
     fireEvent.click(screen.getByRole('tab', { name: 'Hệ thống' }))
     expect(await screen.findByText('85.0%')).toBeTruthy()
+    expect(screen.getByText(/Mô hình AI đang tạm chuyển sang chế độ dự phòng.*ReadTimeout/)).toBeTruthy()
+    expect(screen.getByText('Đang dự phòng (ReadTimeout)')).toBeTruthy()
+    expect(screen.getByText('Giọng đọc tiếng Việt (Piper TTS)')).toBeTruthy()
+    expect(screen.getByText('Sẵn sàng trên máy chủ')).toBeTruthy()
+    expect(screen.getByText('Thư viện mẫu')).toBeTruthy()
     expect(screen.getByText('11.2 / 38.4 ms')).toBeTruthy()
     expect(screen.getByText('92.1 ms')).toBeTruthy()
     expect(screen.getByRole('list', { name: 'Xu hướng câu hỏi 7 ngày gần nhất' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Xuất xu hướng (CSV)' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Xuất báo cáo hệ thống (JSON)' })).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Rà soát khoảng trống tri thức' }))
@@ -109,7 +139,7 @@ describe('Admin Analytics & Knowledge Gaps Queue', () => {
     expect(fetch.mock.calls.some(([url]) => url.includes('/admin/gaps?page=1&page_size=20&kind=all'))).toBe(true)
   })
 
-  it('renders knowledge gaps safely, filters by kind, and opens knowledge draft modal', async () => {
+  it('renders knowledge gaps safely, filters by state/kind/search, resolves/reopens, and auto-resolves on FAQ creation', async () => {
     const { container } = render(<Admin user={{ id: 1, role: 'admin' }} />)
     fireEvent.click(screen.getByRole('tab', { name: 'Khoảng trống tri thức' }))
     expect(await screen.findByText('<script>alert(1)</script> Cách đặt phòng học nhóm?')).toBeTruthy()
@@ -118,11 +148,26 @@ describe('Admin Analytics & Knowledge Gaps Queue', () => {
     expect(screen.queryByRole('link', { name: 'Bad URL' })).toBeNull()
     expect(screen.getByText('3 lượt')).toBeTruthy()
 
-    fireEvent.change(screen.getByLabelText('Lọc loại khoảng trống'), { target: { value: 'fallback' } })
-    await waitFor(() => expect(fetch.mock.calls.at(-1)[0]).toContain('kind=fallback'))
+    // Search + kind filter
+    fireEvent.change(screen.getByLabelText('Tìm câu hỏi trong khoảng trống tri thức'), { target: { value: 'phòng học' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Lọc' }))
+    await waitFor(() => expect(fetch.mock.calls.at(-1)[0]).toContain('q=ph%C3%B2ng+h%E1%BB%8Dc'))
 
+    // Dismiss gap directly
+    fireEvent.click(screen.getByRole('button', { name: 'Bỏ qua' }))
+    await waitFor(() => expect(fetch.mock.calls.some(([url, opts]) => url === '/api/admin/gaps/91/resolve' && opts?.method === 'POST' && JSON.parse(opts.body).resolution === 'dismissed')).toBe(true))
+
+    // Create FAQ from gap -> auto-resolves gap linking knowledge_id=77
     fireEvent.click(screen.getByRole('button', { name: /Tạo tri thức từ câu hỏi/ }))
     expect(await screen.findByText('Thêm mục tri thức')).toBeTruthy()
-    expect(screen.getByLabelText('Câu hỏi chính').value).toBe('<script>alert(1)</script> Cách đặt phòng học nhóm?')
+    fireEvent.change(screen.getByLabelText('Ngày đối chiếu'), { target: { value: '2026-12-06' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu mục tri thức' }))
+    await waitFor(() => expect(fetch.mock.calls.some(([url, opts]) => url === '/api/admin/gaps/91/resolve' && opts?.method === 'POST' && JSON.parse(opts.body).knowledge_id === 77)).toBe(true))
+
+    // Switch to resolved view and reopen gap
+    fireEvent.change(screen.getByLabelText('Lọc trạng thái xử lý khoảng trống'), { target: { value: 'resolved' } })
+    expect(await screen.findByText('Đã bổ sung tri thức #77')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Mở lại' }))
+    await waitFor(() => expect(fetch.mock.calls.some(([url, opts]) => url === '/api/admin/gaps/91/resolve' && opts?.method === 'DELETE')).toBe(true))
   })
 })

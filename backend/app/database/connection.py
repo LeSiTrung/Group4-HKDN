@@ -40,6 +40,13 @@ CREATE TABLE IF NOT EXISTS messages {HISTORY_TABLES['messages']};
 CREATE TABLE IF NOT EXISTS feedback (
  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
  rating INTEGER NOT NULL CHECK(rating IN (-1,1)), comment TEXT NOT NULL DEFAULT '', PRIMARY KEY(user_id,message_id));
+CREATE TABLE IF NOT EXISTS gap_resolutions (
+ message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+ resolution TEXT NOT NULL CHECK(resolution IN ('resolved','dismissed')),
+ knowledge_id INTEGER REFERENCES knowledge(id) ON DELETE SET NULL,
+ note TEXT NOT NULL DEFAULT '',
+ resolved_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+ resolved_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')));
 CREATE TABLE IF NOT EXISTS knowledge (
  id INTEGER PRIMARY KEY, title TEXT NOT NULL, question TEXT NOT NULL, aliases TEXT NOT NULL DEFAULT '[]', keywords TEXT NOT NULL DEFAULT '[]',
  answer TEXT NOT NULL, category TEXT NOT NULL, source_url TEXT NOT NULL, source_title TEXT NOT NULL,
