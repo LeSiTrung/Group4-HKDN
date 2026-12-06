@@ -1,0 +1,124 @@
+import { displayDate, displayTime, Empty, ExternalLink, Field, Icon, Notice, Status } from './UI.jsx'
+
+export default function KnowledgeGapAdmin({ rows, loading, query, onQuery, onCreateKnowledge }) {
+  const pages = rows ? Math.max(1, Math.ceil(rows.total / rows.page_size)) : 1
+  const summary = rows?.summary || { total: 0, not_found: 0, needs_confirmation: 0, clarify: 0, fallback: 0 }
+  const topQuestions = Array.isArray(rows?.top_questions) ? rows.top_questions : []
+
+  const summaryItems = [
+    { key: 'all', label: 'Tổng cần rà soát', value: summary.total },
+    { key: 'not_found', label: 'Chưa đủ thông tin', value: summary.not_found },
+    { key: 'needs_confirmation', label: 'Cần xác nhận', value: summary.needs_confirmation },
+    { key: 'clarify', label: 'Cần làm rõ', value: summary.clarify },
+    { key: 'fallback', label: 'Dự phòng AI', value: summary.fallback },
+  ]
+
+  return (
+    <>
+      <Notice>Hiển thị các lượt chatbot chưa trả lời dứt điểm, cần xác nhận hoặc dùng chế độ dự phòng cùng câu hỏi liền trước để bổ sung kho tri thức. Không kèm thông tin tài khoản hay toàn bộ hội thoại.</Notice>
+      {rows && (
+        <section className="gap-summary-grid" aria-label="Tổng hợp khoảng trống tri thức">
+          {summaryItems.map(entry => (
+            <button
+              type="button"
+              key={entry.key}
+              className={`panel gap-summary-card ${query.kind === entry.key ? 'is-active' : ''}`}
+              disabled={loading}
+              onClick={() => onQuery({ kind: entry.key, page: 1 })}
+            >
+              <span className="kpi-label">{entry.label}</span>
+              <strong className="gap-summary-value">{Number(entry.value ?? 0).toLocaleString('vi-VN')}</strong>
+            </button>
+          ))}
+        </section>
+      )}
+      {topQuestions.length > 0 && (
+        <section className="panel stack" aria-label="Câu hỏi thường gặp cần bổ sung">
+          <div className="inline-actions space-between">
+            <h3>Câu hỏi lặp lại cần bổ sung tri thức</h3>
+            <span className="badge info">Top {topQuestions.length}</span>
+          </div>
+          <div className="top-gap-list">
+            {topQuestions.map((item, index) => (
+              <div className="top-gap-row" key={`${item.question}-${index}`}>
+                <div className="top-gap-copy">
+                  <div className="inline-actions">
+                    <span className="badge warning">{item.count} lượt</span>
+                    <Status value={item.latest_status} />
+                  </div>
+                  <p className="message-content">{item.question}</p>
+                </div>
+                {onCreateKnowledge && (
+                  <button
+                    type="button"
+                    className="secondary fit"
+                    onClick={() => onCreateKnowledge({ question: item.question, answer: '', sources: [] })}
+                  >
+                    <Icon name="plus" size={15} />Tạo bản nháp
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+      <div className="filter-row">
+        <Field label="Lọc loại khoảng trống">
+          <select
+            aria-label="Lọc loại khoảng trống"
+            value={query.kind}
+            disabled={loading}
+            onChange={event => onQuery({ kind: event.target.value, page: 1 })}
+          >
+            <option value="all">Tất cả loại ({summary.total})</option>
+            <option value="not_found">Chưa đủ thông tin ({summary.not_found})</option>
+            <option value="needs_confirmation">Cần xác nhận ({summary.needs_confirmation})</option>
+            <option value="clarify">Cần làm rõ ({summary.clarify})</option>
+            <option value="fallback">Dự phòng AI ({summary.fallback})</option>
+          </select>
+        </Field>
+      </div>
+      {rows && (
+        <div className={`results-list ${loading ? 'is-refreshing' : ''}`}>
+          {rows.items.length ? rows.items.map(item => (
+            <article className="panel stack" key={item.message_id}>
+              <div className="inline-actions space-between">
+                <div className="inline-actions">
+                  <Status value={item.status} />
+                  <Status value={item.mode} />
+                  {item.created_at && (
+                    <small className="subtle">
+                      {displayDate(item.created_at)} {displayTime(item.created_at)}
+                    </small>
+                  )}
+                </div>
+                {onCreateKnowledge && item.question && (
+                  <button type="button" className="secondary" onClick={() => onCreateKnowledge(item)}>
+                    <Icon name="plus" size={15} />Tạo tri thức từ câu hỏi
+                  </button>
+                )}
+              </div>
+              <div><h3>Câu hỏi của bạn đọc</h3><p className="message-content">{item.question || 'Không có câu hỏi liền trước.'}</p></div>
+              <div><h3>Câu trả lời hiện tại</h3><p className="message-content">{item.answer}</p></div>
+              {item.sources?.length > 0 && (
+                <div className="sources">
+                  <span className="eyebrow">NGUỒN ĐÃ ĐỐI CHIẾU</span>
+                  {item.sources.map((source, index) => (
+                    <ExternalLink className="source-link" key={index} href={source.url}>
+                      {source.title || 'Nguồn thư viện'}
+                    </ExternalLink>
+                  ))}
+                </div>
+              )}
+            </article>
+          )) : <Empty title="Chưa ghi nhận khoảng trống tri thức">Các câu hỏi chưa có câu trả lời dứt điểm sẽ xuất hiện tại đây để thư viện bổ sung FAQ.</Empty>}
+        </div>
+      )}
+      <nav className="inline-actions pagination" aria-label="Phân trang khoảng trống tri thức">
+        <button className="secondary" disabled={loading || query.page <= 1} onClick={() => onQuery({ ...query, page: query.page - 1 })}>Trang trước</button>
+        <span>Trang {query.page}{rows ? ` / ${pages}` : ''}</span>
+        <button className="secondary" disabled={loading || !rows || query.page >= pages} onClick={() => onQuery({ ...query, page: query.page + 1 })}>Trang sau</button>
+      </nav>
+    </>
+  )
+}

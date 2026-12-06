@@ -19,6 +19,7 @@ const adminGroups = [
     items: [
       { id: 'status', title: 'Tổng quan & Hệ thống', icon: 'monitor' },
       { id: 'feedback', title: 'Phản hồi chatbot', icon: 'thumb' },
+      { id: 'gaps', title: 'Khoảng trống tri thức', icon: 'info' },
       { id: 'jobs', title: 'Thu thập dữ liệu', icon: 'globe' },
     ],
   },

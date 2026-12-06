@@ -4,6 +4,7 @@ import { displayDate, displayTime, Empty, ErrorNotice, ExternalLink, Field, Icon
 import BookAdmin from './BookAdmin.jsx'
 import RenewalAdmin from './RenewalAdmin.jsx'
 import FeedbackAdmin from './FeedbackAdmin.jsx'
+import KnowledgeGapAdmin from './KnowledgeGapAdmin.jsx'
 
 const tabs = [
   { id: 'knowledge', label: 'Kho tri thức' },
@@ -13,11 +14,13 @@ const tabs = [
   { id: 'users', label: 'Bạn đọc' },
   { id: 'renewals', label: 'Gia hạn' },
   { id: 'feedback', label: 'Phản hồi chatbot' },
+  { id: 'gaps', label: 'Khoảng trống tri thức' },
   { id: 'status', label: 'Hệ thống' },
 ]
 const TAB_META = {
   status: { title: 'Tổng quan & Giám sát dự án', description: 'Theo dõi sức khỏe hệ thống, hiệu năng AI, chất lượng dữ liệu và nhật ký vận hành.' },
   feedback: { title: 'Phản hồi & Đánh giá chatbot', description: 'Theo dõi mức độ hài lòng của bạn đọc và tạo bản nháp tri thức từ phản hồi thực tế.' },
+  gaps: { title: 'Khoảng trống tri thức & Câu hỏi cần bổ sung', description: 'Rà soát câu hỏi chưa đủ căn cứ, cần xác nhận hoặc dùng chế độ dự phòng để cập nhật FAQ.' },
   jobs: { title: 'Thu thập dữ liệu tự động', description: 'Khởi chạy và theo dõi các tác vụ thu thập dữ liệu từ nguồn thư viện chính thức.' },
   knowledge: { title: 'Quản trị kho tri thức', description: 'Kiểm duyệt, cập nhật và xuất bản câu hỏi thường gặp cùng quy định thư viện.' },
   books: { title: 'Quản trị danh mục tài liệu', description: 'Rà soát, tìm kiếm, nhập và công bố các biểu ghi sách in và tài liệu số.' },
@@ -230,6 +233,70 @@ function BreakdownBars({ title, entries, labels }) {
   )
 }
 
+function DailyTrendChart({ trend }) {
+  if (!Array.isArray(trend) || !trend.length) return null
+  const maxTotal = Math.max(1, ...trend.map(item => Number(item.total || 0)))
+  const sumTotal = trend.reduce((sum, item) => sum + Number(item.total || 0), 0)
+  return (
+    <div className="breakdown-block">
+      <div className="inline-actions space-between">
+        <span className="eyebrow">XU HƯỚNG 7 NGÀY GẦN NHẤT</span>
+        <small className="subtle">{sumTotal.toLocaleString('vi-VN')} lượt</small>
+      </div>
+      <div className="trend-chart" role="list" aria-label="Xu hướng câu hỏi 7 ngày gần nhất">
+        {trend.map(item => {
+          const total = Number(item.total || 0)
+          const resolved = Number(item.resolved || 0)
+          const unresolved = Number(item.unresolved || 0)
+          const totalPct = total > 0 ? Math.max(10, Math.round((total / maxTotal) * 100)) : 0
+          const resolvedPct = total > 0 ? Math.round((resolved / total) * 100) : 0
+          const unresolvedPct = total > 0 ? Math.max(0, 100 - resolvedPct) : 0
+          const shortDate = typeof item.date === 'string' && item.date.length >= 10
+            ? `${item.date.slice(8, 10)}/${item.date.slice(5, 7)}`
+            : item.date
+          return (
+            <div
+              className="trend-col"
+              role="listitem"
+              key={item.date}
+              title={`${shortDate}: ${total} lượt (${resolved} đã giải quyết, ${unresolved} cần rà soát)`}
+            >
+              <span className="trend-count">{total > 0 ? total : ''}</span>
+              <div className="trend-track" aria-hidden="true">
+                {total > 0 && (
+                  <div className="trend-bar-stack" style={{ height: `${totalPct}%` }}>
+                    {unresolved > 0 && <div className="trend-bar-unresolved" style={{ height: `${unresolvedPct}%` }} />}
+                    {resolved > 0 && <div className="trend-bar-resolved" style={{ height: `${resolvedPct}%` }} />}
+                  </div>
+                )}
+              </div>
+              <span className="trend-label">{shortDate}</span>
+            </div>
+          )
+        })}
+      </div>
+      <div className="trend-legend">
+        <span><i className="legend-dot legend-resolved" aria-hidden="true" />Đã giải quyết</span>
+        <span><i className="legend-dot legend-unresolved" aria-hidden="true" />Cần bổ sung / dự phòng</span>
+      </div>
+    </div>
+  )
+}
+
+function downloadStatusSnapshot(rows) {
+  if (!rows) return
+  const stamp = new Date().toISOString().slice(0, 10)
+  const blob = new Blob([JSON.stringify(rows, null, 2)], { type: 'application/json;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `uth-library-status-${stamp}.json`
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
 function SystemOverview({ rows, busy, onReindex, onNavigateTab }) {
   const counts = rows?.counts
   const vectors = rows?.vectors
@@ -370,9 +437,31 @@ function SystemOverview({ rows, busy, onReindex, onNavigateTab }) {
                 <dt>Đánh giá (Hữu ích / Chưa)</dt>
                 <dd>{positive} / {negative}</dd>
               </div>
+              {overview.chatbot?.resolution_rate_pct !== undefined && overview.chatbot?.resolution_rate_pct !== null && (
+                <div>
+                  <dt>Tỷ lệ tự giải quyết</dt>
+                  <dd>{Number(overview.chatbot.resolution_rate_pct).toFixed(1)}%</dd>
+                </div>
+              )}
+              {overview.chatbot?.unresolved_messages !== undefined && (
+                <div>
+                  <dt>Câu cần bổ sung tri thức</dt>
+                  <dd className={overview.chatbot.unresolved_messages > 0 ? 'destructive-text' : ''}>
+                    {Number(overview.chatbot.unresolved_messages).toLocaleString('vi-VN')}
+                  </dd>
+                </div>
+              )}
             </dl>
+            <DailyTrendChart trend={overview.chatbot?.daily_trend} />
             <BreakdownBars title="PHÂN BỐ THEO CHẾ ĐỘ XỬ LÝ" entries={overview.chatbot?.by_mode} labels={MODE_LABELS} />
             <BreakdownBars title="PHÂN BỐ THEO TRẠNG THÁI TRẢ LỜI" entries={overview.chatbot?.by_status} labels={STATUS_LABELS} />
+            {onNavigateTab && (overview.chatbot?.unresolved_messages ?? 0) > 0 && (
+              <div className="inline-actions quick-jump-row">
+                <button type="button" className="secondary" onClick={() => onNavigateTab('gaps')}>
+                  Rà soát khoảng trống tri thức
+                </button>
+              </div>
+            )}
             {(overview.chatbot?.assistant_messages ?? 0) === 0 && (
               <p className="subtle">Chưa có lượt hỏi đáp lưu trong tài khoản. Dữ liệu thống kê sẽ tự cập nhật khi có hội thoại.</p>
             )}
@@ -516,6 +605,18 @@ function SystemOverview({ rows, busy, onReindex, onNavigateTab }) {
                   <dt>Độ trễ trung bình</dt>
                   <dd>{runtime.avg_latency_ms !== undefined ? `${Number(runtime.avg_latency_ms).toFixed(1)} ms` : '—'}</dd>
                 </div>
+                {runtime.p50_latency_ms !== undefined && (
+                  <div>
+                    <dt>Độ trễ p50 / p95</dt>
+                    <dd>{`${Number(runtime.p50_latency_ms).toFixed(1)} / ${Number(runtime.p95_latency_ms ?? 0).toFixed(1)} ms`}</dd>
+                  </div>
+                )}
+                {runtime.max_latency_ms !== undefined && (
+                  <div>
+                    <dt>Độ trễ tối đa (mẫu)</dt>
+                    <dd>{`${Number(runtime.max_latency_ms).toFixed(1)} ms`}</dd>
+                  </div>
+                )}
                 <div>
                   <dt>Lỗi 5xx</dt>
                   <dd className={runtime.errors_5xx > 0 ? 'destructive-text' : ''}>
@@ -577,7 +678,12 @@ function SystemOverview({ rows, busy, onReindex, onNavigateTab }) {
       )}
       <details className="panel json-disclosure">
         <summary>Xem dữ liệu kỹ thuật (JSON)</summary>
-        <p className="subtle">Khả năng và trạng thái được trả về trực tiếp từ máy chủ.</p>
+        <div className="inline-actions space-between">
+          <p className="subtle">Khả năng và trạng thái được trả về trực tiếp từ máy chủ.</p>
+          <button type="button" className="secondary" onClick={() => downloadStatusSnapshot(rows)}>
+            <Icon name="download" size={15} />Xuất báo cáo hệ thống (JSON)
+          </button>
+        </div>
         <pre className="status-json">{JSON.stringify(rows, null, 2)}</pre>
       </details>
     </>
@@ -605,6 +711,7 @@ export default function Admin({ user, activeTab, onTabChange }) {
   const [userFilter, setUserFilter] = useState('all')
   const [scheduleClosed, setScheduleClosed] = useState(false)
   const [feedbackQuery, setFeedbackQuery] = useState({ rating: '', page: 1 })
+  const [gapQuery, setGapQuery] = useState({ kind: 'all', page: 1 })
   const [bookQuery, setBookQuery] = useState({ q: '', page: 1, published: 'all', kind: 'all' })
 
   useEffect(() => {
@@ -653,21 +760,23 @@ export default function Admin({ user, activeTab, onTabChange }) {
     setError('')
     const params = tab === 'feedback'
       ? `?${new URLSearchParams({ page: feedbackQuery.page, page_size: 20, ...(feedbackQuery.rating ? { rating: feedbackQuery.rating } : {}) })}`
-      : tab === 'books'
-        ? `?${new URLSearchParams({
-          page: bookQuery.page,
-          page_size: 20,
-          ...(bookQuery.q ? { q: bookQuery.q } : {}),
-          ...(bookQuery.kind && bookQuery.kind !== 'all' ? { kind: bookQuery.kind } : {}),
-          ...(bookQuery.published && bookQuery.published !== 'all' ? { published: bookQuery.published } : {}),
-        })}`
-        : ''
+      : tab === 'gaps'
+        ? `?${new URLSearchParams({ page: gapQuery.page, page_size: 20, kind: gapQuery.kind || 'all' })}`
+        : tab === 'books'
+          ? `?${new URLSearchParams({
+            page: bookQuery.page,
+            page_size: 20,
+            ...(bookQuery.q ? { q: bookQuery.q } : {}),
+            ...(bookQuery.kind && bookQuery.kind !== 'all' ? { kind: bookQuery.kind } : {}),
+            ...(bookQuery.published && bookQuery.published !== 'all' ? { published: bookQuery.published } : {}),
+          })}`
+          : ''
     api(`/admin/${tab}${params}`, { signal: controller.signal })
       .then(data => { if (!ignore) setRowsState({ tab, data }) })
       .catch(err => { if (!ignore && !err.aborted) setError(err.message) })
       .finally(() => { if (!ignore) setLoading(false) })
     return () => { ignore = true; controller.abort() }
-  }, [tab, version, feedbackQuery, bookQuery])
+  }, [tab, version, feedbackQuery, gapQuery, bookQuery])
 
   async function mutate(path, { body, method = 'POST', message = 'Đã cập nhật dữ liệu.', inModal = false } = {}) {
     if (mutating.current) return false
@@ -785,6 +894,7 @@ export default function Admin({ user, activeTab, onTabChange }) {
         {tab === 'books' && <BookAdmin rows={rows} busy={busy || loading} error={error} modalError={modalError} clearModalError={clearModalError} query={bookQuery} onQuery={setBookQuery} onMutate={mutate} />}
         {tab === 'renewals' && <RenewalAdmin rows={rows} busy={busy} error={error} modalError={modalError} clearModalError={clearModalError} onMutate={mutate} />}
         {tab === 'feedback' && <FeedbackAdmin rows={rows} loading={loading} query={feedbackQuery} onQuery={setFeedbackQuery} onCreateKnowledge={createKnowledgeFromFeedback} />}
+        {tab === 'gaps' && <KnowledgeGapAdmin rows={rows} loading={loading} query={gapQuery} onQuery={setGapQuery} onCreateKnowledge={createKnowledgeFromFeedback} />}
         {tab === 'knowledge' && (
           <>
             <Notice>Dữ liệu thu thập cần được đối chiếu trước khi xuất bản. Chính sách, phí và giờ phục vụ cần nguồn xác minh còn hiệu lực.</Notice>

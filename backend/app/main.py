@@ -9,6 +9,7 @@ import sqlite3
 import threading
 import time
 import uuid
+from collections import deque
 from contextlib import asynccontextmanager, suppress
 from contextvars import ContextVar
 from datetime import UTC, datetime
@@ -83,19 +84,35 @@ def configure_logging() -> None:
         app_logger.setLevel(logging.INFO)
 
 
+def _percentile(sorted_values: list[float], pct: float) -> float:
+    if not sorted_values:
+        return 0.0
+    if len(sorted_values) == 1:
+        return round(sorted_values[0], 2)
+    rank = (pct / 100.0) * (len(sorted_values) - 1)
+    lo = int(math.floor(rank))
+    hi = int(math.ceil(rank))
+    if lo == hi:
+        return round(sorted_values[lo], 2)
+    interpolated = sorted_values[lo] + (sorted_values[hi] - sorted_values[lo]) * (rank - lo)
+    return round(interpolated, 2)
+
+
 class RuntimeMetrics:
-    def __init__(self):
+    def __init__(self, window_size: int = 512):
         self._lock = threading.Lock()
         self.started_at = time.monotonic()
         self.requests_total = 0
         self.errors_5xx = 0
         self.total_latency_ms = 0.0
+        self._latencies: deque[float] = deque(maxlen=window_size)
 
     def record(self, status_code: int, latency_ms: float, *, count_5xx: bool | None = None) -> None:
         is_5xx = status_code >= 500 if count_5xx is None else count_5xx
         with self._lock:
             self.requests_total += 1
             self.total_latency_ms += latency_ms
+            self._latencies.append(latency_ms)
             if is_5xx:
                 self.errors_5xx += 1
 
@@ -103,11 +120,16 @@ class RuntimeMetrics:
         with self._lock:
             total = self.requests_total
             avg = round(self.total_latency_ms / total, 2) if total else 0.0
+            samples = sorted(self._latencies)
             return {
                 'uptime_seconds': round(time.monotonic() - self.started_at, 1),
                 'requests_total': total,
                 'errors_5xx': self.errors_5xx,
                 'avg_latency_ms': avg,
+                'p50_latency_ms': _percentile(samples, 50.0),
+                'p95_latency_ms': _percentile(samples, 95.0),
+                'max_latency_ms': round(samples[-1], 2) if samples else 0.0,
+                'sample_window': len(samples),
             }
 
 

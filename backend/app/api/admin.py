@@ -3,7 +3,7 @@ import logging
 import os
 import re
 import sqlite3
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Request
@@ -227,12 +227,46 @@ def status(request: Request, user: AdminUser):
         msg_stats = db.execute(
             "SELECT count(*), coalesce(sum(role='assistant'),0), "
             "coalesce(sum(role='assistant' AND created_at >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 day')),0), "
-            "coalesce(sum(role='assistant' AND created_at >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-7 days')),0) "
+            "coalesce(sum(role='assistant' AND created_at >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-7 days')),0), "
+            "coalesce(sum(role='assistant' AND coalesce(nullif(status,''),'answered')='answered' AND coalesce(nullif(mode,''),'faq')!='fallback'),0), "
+            "coalesce(sum(role='assistant' AND (status IN ('not_found','needs_confirmation','clarify') OR mode='fallback')),0), "
+            "coalesce(sum(role='assistant' AND mode='fallback'),0) "
             'FROM messages'
         ).fetchone()
-        messages_total, assistant_messages, messages_24h, messages_7d = (
-            int(msg_stats[0]), int(msg_stats[1]), int(msg_stats[2]), int(msg_stats[3]),
-        )
+        (
+            messages_total,
+            assistant_messages,
+            messages_24h,
+            messages_7d,
+            resolved_messages,
+            unresolved_messages,
+            fallback_messages,
+        ) = (int(msg_stats[i]) for i in range(7))
+        resolution_rate_pct = round((resolved_messages / assistant_messages) * 100.0, 1) if assistant_messages else None
+        fallback_rate_pct = round((fallback_messages / assistant_messages) * 100.0, 1) if assistant_messages else None
+        today_utc = datetime.now(UTC).date()
+        trend_days = [(today_utc - timedelta(days=offset)).isoformat() for offset in range(6, -1, -1)]
+        trend_by_day = {
+            row[0]: {'total': int(row[1]), 'resolved': int(row[2]), 'unresolved': int(row[3])}
+            for row in db.execute(
+                "SELECT substr(created_at, 1, 10) AS day, "
+                'count(*) AS total, '
+                "coalesce(sum(coalesce(nullif(status,''),'answered')='answered' AND coalesce(nullif(mode,''),'faq')!='fallback'),0) AS resolved, "
+                "coalesce(sum(status IN ('not_found','needs_confirmation','clarify') OR mode='fallback'),0) AS unresolved "
+                "FROM messages WHERE role='assistant' AND substr(created_at, 1, 10) >= ? "
+                'GROUP BY day ORDER BY day ASC',
+                (trend_days[0],),
+            )
+        }
+        daily_trend = [
+            {
+                'date': day,
+                'total': trend_by_day.get(day, {}).get('total', 0),
+                'resolved': trend_by_day.get(day, {}).get('resolved', 0),
+                'unresolved': trend_by_day.get(day, {}).get('unresolved', 0),
+            }
+            for day in trend_days
+        ]
         by_mode = {
             row[0]: int(row[1])
             for row in db.execute(
@@ -287,6 +321,10 @@ def status(request: Request, user: AdminUser):
         'requests_total': 0,
         'errors_5xx': 0,
         'avg_latency_ms': 0.0,
+        'p50_latency_ms': 0.0,
+        'p95_latency_ms': 0.0,
+        'max_latency_ms': 0.0,
+        'sample_window': 0,
     }
     circuit = llm_service.circuit_state()
     return {
@@ -331,6 +369,12 @@ def status(request: Request, user: AdminUser):
                 'assistant_messages': assistant_messages,
                 'messages_24h': messages_24h,
                 'messages_7d': messages_7d,
+                'resolved_messages': resolved_messages,
+                'unresolved_messages': unresolved_messages,
+                'fallback_messages': fallback_messages,
+                'resolution_rate_pct': resolution_rate_pct,
+                'fallback_rate_pct': fallback_rate_pct,
+                'daily_trend': daily_trend,
                 'by_mode': by_mode,
                 'by_status': by_status,
                 'feedback_positive': feedback_positive,
