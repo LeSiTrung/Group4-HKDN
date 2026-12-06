@@ -28,6 +28,17 @@ DEFAULT_SUITES = (
     ROOT / 'tests/evaluation/questions.json',
     ROOT / 'tests/evaluation/library-conversation.json',
 )
+PUBLIC_FAQ_SUITES = (
+    *DEFAULT_SUITES,
+    ROOT / 'tests/evaluation/public-library.json',
+    ROOT / 'tests/evaluation/lic-services.json',
+    ROOT / 'tests/evaluation/mixed-borrowing-2026-11-03.json',
+)
+PUBLIC_FAQ_PACKS = (
+    ROOT / 'data/faq/public-library-2026-10-31.json',
+    ROOT / 'data/faq/public-library-2026-11-01.json',
+    ROOT / 'data/faq/public-library-2026-11-12.json',
+)
 ABSTENTION_STATUSES = frozenset({'not_found', 'needs_confirmation', 'clarify'})
 
 
@@ -177,7 +188,76 @@ def format_markdown(report: dict) -> str:
     return '\n'.join(lines) + '\n'
 
 
-def run_evaluation(suite_paths: list[Path], *, base_url: str | None = None) -> dict:
+def _latex_escape(value: str) -> str:
+    return (
+        str(value)
+        .replace('\\', r'\textbackslash{}')
+        .replace('_', r'\_')
+        .replace('%', r'\%')
+        .replace('&', r'\&')
+        .replace('#', r'\#')
+    )
+
+
+def format_latex_table(report: dict) -> str:
+    c = report['combined']
+    lat = c['latency_ms']
+
+    def fmt_pair(metric: dict) -> tuple[str, str]:
+        if not metric['total']:
+            return ('--', '--')
+        pct = f"{metric['rate_pct']:.1f}".replace('.', ',') + r'\%'
+        return (f"{metric['passed']} / {metric['total']}", pct)
+
+    rows = [
+        ('Tỷ lệ đạt tổng thể (Pass Rate)', c['overall'], 'Đúng trạng thái, chế độ, nội dung và nguồn'),
+        ('Độ chính xác trích dẫn nguồn', c['citation_accuracy'], 'Khớp đúng URL/trang PDF mục tiêu'),
+        ('Tính hợp lệ URL HTTPS nguồn phát ra', c['https_source_validity'], '100\\% liên kết nguồn an toàn, đúng định dạng'),
+        ('Nhất quán dữ kiện có căn cứ', c['grounding_fact_consistency'], 'Dữ kiện cụ thể hiện diện chính xác trong câu trả lời'),
+        ('An toàn từ chối / xác nhận (\\emph{Abstention})', c['abstention_safety'], 'Không bịa đặt khi ngoài phạm vi hoặc thiếu quy định'),
+        ('Truy xuất đúng sách mục tiêu', c['catalog_hit_accuracy'], 'Trả đúng nhan đề/tác giả/tóm tắt từ danh mục'),
+        ('Không bịa sách ngoài yêu cầu', c['no_hallucinated_books'], 'Không kèm thẻ sách sai ở câu hỏi nghiệp vụ thuần túy'),
+    ]
+    lines = [
+        r'\begin{tabularx}{\textwidth}{L{5.1cm} C{2.0cm} C{1.8cm} X}',
+        r'\toprule',
+        r'\textbf{Tiêu chí đánh giá} & \textbf{Kết quả} & \textbf{Tỷ lệ} & \textbf{Diễn giải kiểm chứng} \\',
+        r'\midrule',
+    ]
+    for label, metric, desc in rows:
+        count_str, pct_str = fmt_pair(metric)
+        lines.append(f'{label} & {count_str} & {pct_str} & {desc} \\\\')
+    lat_str = (
+        f"{lat['min']:.2f} / {lat['p50']:.2f} / {lat['p95']:.2f} / {lat['max']:.2f}~ms "
+        f"(TB {lat['avg']:.2f}~ms)"
+    ).replace('.', ',')
+    lines.append(f'Phân bố độ trễ (min / p50 / p95 / max) & \\multicolumn{{3}}{{l}}{{{lat_str}}} \\\\')
+    lines.extend([r'\bottomrule', r'\end{tabularx}', ''])
+    return '\n'.join(lines)
+
+
+def _seed_public_faq_packs(app) -> int:
+    from app.services.knowledge import KnowledgeInput, insert_knowledge
+
+    imported = 0
+    with app.state.db() as db:
+        for pack_path in PUBLIC_FAQ_PACKS:
+            if not pack_path.is_file():
+                continue
+            raw = json.loads(pack_path.read_text(encoding='utf-8'))
+            for row in raw:
+                entry = KnowledgeInput.model_validate(row)
+                if db.execute(
+                    'SELECT 1 FROM knowledge WHERE question=? AND source_url=?',
+                    (entry.question, entry.source_url),
+                ).fetchone():
+                    continue
+                insert_knowledge(db, entry)
+                imported += 1
+    return imported
+
+
+def run_evaluation(suite_paths: list[Path], *, base_url: str | None = None, include_public_faqs: bool = False) -> dict:
     with ExitStack() as stack:
         if base_url:
             parsed = urlsplit(base_url)
@@ -197,9 +277,12 @@ def run_evaluation(suite_paths: list[Path], *, base_url: str | None = None) -> d
             stack.enter_context(patch('app.services.opac_availability._cache', OrderedDict()))
             stack.enter_context(patch('app.services.opac_availability._fetch', side_effect=IntegrationError('Offline evaluation')))
             directory = stack.enter_context(tempfile.TemporaryDirectory())
+            app = create_app(Path(directory), testing=True)
             client = stack.enter_context(
-                TestClient(create_app(Path(directory), testing=True), headers={'X-Requested-With': 'LibraryAssistant'})
+                TestClient(app, headers={'X-Requested-With': 'LibraryAssistant'})
             )
+            if include_public_faqs:
+                _seed_public_faq_packs(app)
 
         health = client.get('/health')
         health.raise_for_status()
@@ -250,7 +333,15 @@ def run_evaluation(suite_paths: list[Path], *, base_url: str | None = None) -> d
         return {
             'recorded_at': datetime.now(UTC).isoformat(),
             'kind': 'development quantitative quality scorecard; not held-out or librarian acceptance',
-            'execution': base_url or 'isolated deterministic TestClient; vectors/LLM disabled; live availability unavailable',
+            'execution': (
+                base_url
+                or (
+                    'isolated deterministic TestClient with reviewed public FAQ packs; vectors/LLM disabled'
+                    if include_public_faqs
+                    else 'isolated deterministic TestClient; vectors/LLM disabled; live availability unavailable'
+                )
+            ),
+            'include_public_faqs': include_public_faqs,
             'capabilities': capabilities,
             'suites': suite_reports,
             'combined': combined,
@@ -260,13 +351,24 @@ def run_evaluation(suite_paths: list[Path], *, base_url: str | None = None) -> d
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--base-url', help='Optional loopback API URL, e.g. http://127.0.0.1:8000')
-    parser.add_argument('--cases', type=Path, nargs='+', default=list(DEFAULT_SUITES))
+    parser.add_argument(
+        '--profile',
+        choices=('starter', 'public-faqs'),
+        default='starter',
+        help='Preset suite bundle when --cases is omitted (starter=59 cases, public-faqs=84 cases with reviewed FAQ packs)',
+    )
+    parser.add_argument('--cases', type=Path, nargs='+', default=None)
+    parser.add_argument('--include-public-faqs', action='store_true', help='Load Git-tracked reviewed public FAQ packs into isolated offline DB')
     parser.add_argument('--output', type=Path, required=True, help='JSON report output path')
     parser.add_argument('--markdown', type=Path, help='Optional Markdown scorecard output path')
+    parser.add_argument('--latex-table', type=Path, help='Optional LaTeX booktabs table output path')
     args = parser.parse_args()
 
+    include_public_faqs = args.include_public_faqs or args.profile == 'public-faqs'
+    suite_paths = args.cases if args.cases is not None else list(PUBLIC_FAQ_SUITES if args.profile == 'public-faqs' else DEFAULT_SUITES)
+
     try:
-        report = run_evaluation(args.cases, base_url=args.base_url)
+        report = run_evaluation(suite_paths, base_url=args.base_url, include_public_faqs=include_public_faqs)
     except ValueError as exc:
         parser.error(str(exc))
 
@@ -275,6 +377,9 @@ def main() -> int:
     if args.markdown:
         args.markdown.parent.mkdir(parents=True, exist_ok=True)
         args.markdown.write_text(format_markdown(report), encoding='utf-8')
+    if args.latex_table:
+        args.latex_table.parent.mkdir(parents=True, exist_ok=True)
+        args.latex_table.write_text(format_latex_table(report), encoding='utf-8')
 
     c = report['combined']
     overall = c['overall']

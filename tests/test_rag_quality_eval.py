@@ -113,3 +113,19 @@ def test_format_markdown_includes_key_tables():
     assert 'Tỷ lệ đạt tổng thể' in md
     assert 'questions.json' in md
     assert '49/49 (100.0%)' in md
+
+    tex = eval_q.format_latex_table(sample_report)
+    assert r'\begin{tabularx}' in tex
+    assert r'49 / 49 & 100,0\%' in tex
+    assert r'30 / 30 & 100,0\%' in tex
+
+
+def test_run_evaluation_with_public_faqs_passes_public_library_suite():
+    report = eval_q.run_evaluation(
+        [ROOT / 'tests/evaluation/public-library.json'],
+        include_public_faqs=True,
+    )
+    assert report['include_public_faqs'] is True
+    assert report['combined']['overall'] == {'passed': 10, 'total': 10, 'rate_pct': 100.0}
+    assert report['combined']['citation_accuracy']['rate_pct'] == 100.0
+    assert report['combined']['abstention_safety']['rate_pct'] == 100.0
