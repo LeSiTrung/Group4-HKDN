@@ -105,9 +105,21 @@ export function Field({ label, children, hint }) {
 export function Status({ value }) {
   if (value === 'closed') return <span className="badge warning">Nghỉ phục vụ cả ngày</span>
   if (value === 'succeeded') return <span className="badge success">Đã xác nhận thành công</span>
-  const labels = { answered: 'Đã có câu trả lời', clarify: 'Cần làm rõ', not_found: 'Chưa đủ thông tin', out_of_scope: 'Ngoài phạm vi hỗ trợ', catalog_not_found: 'Không tìm thấy tài liệu', verified: 'Đã xác minh', reviewed_public: 'Nguồn công khai đã duyệt', needs_confirmation: 'Cần xác nhận', draft: 'Bản nháp', fallback: 'Tra cứu dự phòng', faq: 'Kho tri thức', rag: 'AI có nguồn', catalog: 'Tra cứu danh mục', catalog_ai: 'AI tìm tài liệu', demo_reservation: 'Thư viện mẫu', confirmed: 'Đã xác nhận', renewed: 'Đã gia hạn theo phản hồi thư viện', pending: 'Chờ đối soát', uncertain: 'Chờ đối soát', failed: 'Thất bại', completed: 'Hoàn tất', done: 'Hoàn tất', running: 'Đang chạy', queued: 'Đang chờ' }
+  const labels = { answered: 'Đã có câu trả lời', clarify: 'Cần làm rõ', not_found: 'Chưa đủ thông tin', out_of_scope: 'Ngoài phạm vi hỗ trợ', catalog_not_found: 'Không tìm thấy tài liệu', record_summary: 'Mô tả từ biểu ghi', verified: 'Đã xác minh', reviewed_public: 'Nguồn công khai đã duyệt', needs_confirmation: 'Cần xác nhận', draft: 'Bản nháp', fallback: 'Tra cứu dự phòng', faq: 'Kho tri thức', rag: 'AI có nguồn', catalog: 'Tra cứu danh mục', catalog_ai: 'AI tìm tài liệu', demo_reservation: 'Thư viện mẫu', confirmed: 'Đã xác nhận', renewed: 'Đã gia hạn theo phản hồi thư viện', pending: 'Chờ đối soát', uncertain: 'Chờ đối soát', failed: 'Thất bại', completed: 'Hoàn tất', done: 'Hoàn tất', running: 'Đang chạy', queued: 'Đang chờ' }
   return <span className={`badge ${['verified', 'confirmed', 'renewed', 'done', 'completed'].includes(value) ? 'success' : ['needs_confirmation', 'pending', 'uncertain', 'failed', 'not_found', 'catalog_not_found'].includes(value) ? 'warning' : ''}`}>{labels[value] || value || 'Chưa có trạng thái'}</span>
 }
+const SNAPSHOT_DISCLAIMER_RE = /(?:^|\s+)(?:Metadata được đọc trực tiếp từ bản ghi|Đây là bản chụp thông tin thư mục)[^.\n]*(?:\.|$)/gi
+
+export function cleanBookDescription(text) {
+  if (!text) return ''
+  return String(text)
+    .split('\n')
+    .map(line => line.replace(SNAPSHOT_DISCLAIMER_RE, '').trim())
+    .filter(Boolean)
+    .join('\n')
+    .trim()
+}
+
 export function displayDate(value) {
   if (!value) return 'Chưa cập nhật'
   const parsed = new Date(value)

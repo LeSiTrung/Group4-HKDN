@@ -61,6 +61,56 @@ it('labels out-of-scope refusals and missing catalog lookups accurately', () => 
   expect(screen.getByText('Không tìm thấy tài liệu')).toBeTruthy()
 })
 
+it('polishes single-book summary cards by hiding duplicate descriptions, redundant summary chip, and raw snapshot notes', () => {
+  const onFollowUp = vi.fn()
+  const book = {
+    id: 1,
+    title: '10 năm Olympic cơ học toàn quốc 1989 - 1998',
+    author: 'GS. TS. Đào Huy Bích (Chủ biên)',
+    year: '1998',
+    kind: 'books',
+    has_summary: true,
+    description: 'Giới thiệu các kỳ thi Olympic cơ học từ 1989 - 1998. Metadata được đọc trực tiếp từ bản ghi OPAC ngày 28/10/2026; đây là bản chụp thông tin thư mục, không phải trạng thái còn sách hiện tại.',
+    url: 'https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=1967',
+  }
+  const { rerender } = render(
+    <ChatMessage
+      item={{
+        role: 'assistant',
+        mode: 'catalog',
+        status: 'needs_confirmation',
+        content: '“10 năm Olympic cơ học toàn quốc 1989 - 1998”\n\n**Tóm tắt nội dung (theo mô tả biểu ghi):**\nGiới thiệu các kỳ thi Olympic cơ học từ 1989 - 1998.\n\nĐây là phần mô tả trong biểu ghi. Mình chưa kiểm chứng toàn văn.',
+        books: [book],
+      }}
+      onSpeak={() => {}}
+      onFollowUp={onFollowUp}
+    />,
+  )
+  expect(screen.getByText('Mô tả từ biểu ghi')).toBeTruthy()
+  expect(screen.queryByText('Cần xác nhận')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Tóm tắt nội dung' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Kiểm tra tình trạng mượn' })).toBeTruthy()
+  expect(screen.queryByText(/Metadata được đọc trực tiếp/i)).toBeNull()
+
+  // On ordinary search replies, description shows cleanly without snapshot boilerplate and keeps the summary chip
+  rerender(
+    <ChatMessage
+      item={{
+        role: 'assistant',
+        mode: 'catalog',
+        status: 'answered',
+        content: 'Mình tìm được 1 tài liệu phù hợp.',
+        books: [book],
+      }}
+      onSpeak={() => {}}
+      onFollowUp={onFollowUp}
+    />,
+  )
+  expect(screen.getByText('Giới thiệu các kỳ thi Olympic cơ học từ 1989 - 1998.')).toBeTruthy()
+  expect(screen.queryByText(/Metadata được đọc trực tiếp/i)).toBeNull()
+  expect(screen.getByRole('button', { name: 'Tóm tắt nội dung' })).toBeTruthy()
+})
+
 it.each(['available', 'unavailable', 'unknown'])('describes %s availability truthfully in reader language', status => {
   render(<ChatMessage item={{ role: 'assistant', content: 'Kết quả tìm tài liệu.', books: [{ title: 'Python cơ bản', url: 'https://lic.ut.edu.vn/book/1', availability_snapshot: { status } }] }} onSpeak={() => {}} />)
   expect(screen.getByText(status === 'unknown' ? /chưa xác nhận tình trạng còn sách hiện tại/ : /chưa phải xác nhận đặt mượn/)).toBeTruthy()

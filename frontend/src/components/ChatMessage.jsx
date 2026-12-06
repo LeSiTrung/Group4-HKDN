@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import { api, quoteBookTitle } from '../services/chatApi.js'
-import { displayDate, displayTime, ErrorNotice, ExternalLink, Icon, Status } from './UI.jsx'
+import { cleanBookDescription, displayDate, displayTime, ErrorNotice, ExternalLink, Icon, Status } from './UI.jsx'
 import GuideImage from './GuideImage.jsx'
 import { SafeMarkdown } from '../utils/safeMarkdown.jsx'
 import { BOOKMARKS_EVENT, BOOKMARKS_STORAGE_KEY, isBookmarked, toggleBookmark } from '../utils/bookmarks.js'
@@ -43,6 +43,9 @@ function resolveMessageStatus(item) {
   }
   if (status === 'not_found' && item.mode === 'catalog') {
     return 'catalog_not_found'
+  }
+  if (status === 'needs_confirmation' && item.mode === 'catalog' && text.includes('đây là phần mô tả trong biểu ghi')) {
+    return 'record_summary'
   }
   return status
 }
@@ -135,6 +138,7 @@ const ChatMessage = memo(function ChatMessage({
 
   const assistant = item.role === 'assistant'
   const statusBadge = assistant ? resolveMessageStatus(item) : null
+  const isSummaryReply = assistant && item.books?.length === 1 && /Tóm tắt nội dung(?:\s*\(theo mô tả biểu ghi\))?:/i.test(item.content || '')
   const checkedAvailability = item.books?.some(book => book.availability_snapshot && book.availability_snapshot.status !== 'unknown')
   const timestamp = displayTime(item.created_at)
 
@@ -163,7 +167,8 @@ const ChatMessage = memo(function ChatMessage({
             {item.books.map((book, index) => {
               const availability = availabilityBadge(book.availability_snapshot)
               const saved = book.id ? isBookmarked(book.id) : false
-              const showSummaryChip = Boolean(onFollowUp && book.has_summary !== false)
+              const displayDesc = isSummaryReply ? '' : cleanBookDescription(book.description)
+              const showSummaryChip = Boolean(onFollowUp && book.has_summary !== false && !isSummaryReply)
               const showAvailChip = Boolean(onFollowUp && book.kind !== 'digital')
               const hasBookActions = Boolean(book.id || showSummaryChip || showAvailChip)
               return (
@@ -178,7 +183,7 @@ const ChatMessage = memo(function ChatMessage({
                   <p>{book.author || 'Chưa có tác giả'}{book.year ? ` · ${book.year}` : ''}</p>
                   {availability && <p className="chat-book-availability"><span className={`badge ${availability.tone}`}>{availability.text}</span></p>}
                   {book.recommendation_reason && <p className="catalog-description"><strong>Vì sao gợi ý:</strong> {book.recommendation_reason}</p>}
-                  {book.description && <p className="catalog-description">{book.description}</p>}
+                  {displayDesc && <p className="catalog-description">{displayDesc}</p>}
                   {book.checked_at && <small className="block">Đối chiếu: {displayDate(book.checked_at)}</small>}
                   {hasBookActions && (
                     <div className="inline-actions chat-book-actions">

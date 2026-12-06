@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
-import { displayDate, ErrorNotice, ExternalLink, Icon, Modal, Notice } from './UI.jsx'
+import { cleanBookDescription, displayDate, ErrorNotice, ExternalLink, Icon, Modal, Notice } from './UI.jsx'
 import { CITATION_STYLES, formatCitation } from '../utils/citations.js'
 import { BOOKMARKS_EVENT, BOOKMARKS_STORAGE_KEY, isBookmarked, toggleBookmark } from '../utils/bookmarks.js'
 import { copyText } from '../utils/clipboard.js'
@@ -104,7 +104,7 @@ export default function BookDetails({ id, onClose, onSelectBook, onAskAssistant 
           <p className="subtle">{book.author || 'Chưa có tác giả'}{book.year ? ` · ${book.year}` : ''}</p>
           <Notice>Thông tin được đối chiếu ngày {displayDate(book.checked_at)}. Chưa xác nhận tình trạng còn sách hiện tại; vui lòng kiểm tra với thư viện trước khi mượn.</Notice>
           {book.subjects && <p className="subtle"><strong>Chủ đề: </strong>{book.subjects}</p>}
-          {book.description && <p className="book-description">{book.description}</p>}
+          {cleanBookDescription(book.description) && <p className="book-description">{cleanBookDescription(book.description)}</p>}
           {book.marc && (
             <section className="marc-section" aria-label="Thông tin từ biểu ghi OPAC">
               <h3>Thông tin từ biểu ghi OPAC</h3>

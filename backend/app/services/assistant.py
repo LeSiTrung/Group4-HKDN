@@ -17,6 +17,8 @@ from .catalog import (
     book_position,
     book_query,
     book_reference,
+    clean_subjects,
+    clean_summary_text,
     contextual_question,
     description_content,
     direct_document_intent,
@@ -565,12 +567,13 @@ def _available_metadata_fields(book):
 def book_metadata(book,attributes):
     labels={'isbn':'ISBN','shelf':'vị trí kệ / ký hiệu xếp giá','publisher':'nhà xuất bản',
             'author':'tác giả','year':'năm xuất bản','summary':'tóm tắt nội dung','audience':'đối tượng đọc','format':'dạng tài liệu'}
+    requested=list(dict.fromkeys(attributes))
     lines=[]
     facts=[]
     missing=[]
     sources=[]
     unconfirmed_summary=False
-    for field in dict.fromkeys(attributes):
+    for field in requested:
         label=labels[field]
         checked_at=book['checked_at']
         if field in ('author','year') and book[field].strip():
@@ -583,11 +586,14 @@ def book_metadata(book,attributes):
             facts.append('là tài liệu số')
         elif field=='format' and 'dang tai lieu sach truyen thong' in normalize(book['description']):
             facts.append('là sách giấy')
-        elif field in ('summary','audience') and book.get('marc',{}).get(field):
-            lines.append(f"{label[0].upper()+label[1:]}:\n\n{book['marc'][field]}")
+        elif field=='summary' and (marc_summary:=clean_summary_text(book.get('marc',{}).get('summary'))):
+            lines.append(f'**Tóm tắt nội dung:**\n{marc_summary}')
+            checked_at=book['marc']['checked_at']
+        elif field=='audience' and (marc_audience:=clean_summary_text(book.get('marc',{}).get('audience'))):
+            lines.append(f'**Đối tượng đọc:**\n{marc_audience}')
             checked_at=book['marc']['checked_at']
         elif field=='summary' and (desc_content:=description_content(book)):
-            lines.append(f"{desc_content}\n\nĐây là phần mô tả trong biểu ghi. Mình chưa kiểm chứng toàn văn.")
+            lines.append(f'**Tóm tắt nội dung (theo mô tả biểu ghi):**\n{desc_content}\n\nĐây là phần mô tả trong biểu ghi. Mình chưa kiểm chứng toàn văn.')
             unconfirmed_summary=True
         else:
             missing.append(label)
@@ -595,6 +601,26 @@ def book_metadata(book,attributes):
         if citation not in sources:
             sources.append(citation)
     opening=f"“{book['title']}”"+(' '+', '.join(facts)+'.' if facts else '')
+    if requested==['summary']:
+        meta_parts=[]
+        if (book.get('author') or '').strip():
+            meta_parts.append(f"Tác giả: {book['author'].strip()}")
+        if (book.get('year') or '').strip():
+            meta_parts.append(f"Năm xuất bản: {book['year'].strip()}")
+        if book.get('kind')=='digital':
+            meta_parts.append('Dạng tài liệu: Tài liệu số')
+        elif book.get('kind')=='books':
+            meta_parts.append('Dạng tài liệu: Sách in')
+        context_bullets=[]
+        if meta_parts:
+            context_bullets.append('• '+' · '.join(meta_parts))
+        topics=clean_subjects(book)
+        if topics:
+            context_bullets.append('• Chủ đề: '+'; '.join(topics))
+        if audience:=clean_summary_text(book.get('marc',{}).get('audience')):
+            context_bullets.append('• Đối tượng đọc: '+audience)
+        if context_bullets:
+            lines.insert(0,'\n'.join(context_bullets))
     if missing:
         lines.append('Biểu ghi đang có chưa xác nhận '+', '.join(missing)+'. Bạn hãy mở nguồn gốc hoặc hỏi thư viện; mình không tự suy đoán thông tin này.')
     return '\n\n'.join([opening,*lines]),'needs_confirmation' if (missing or unconfirmed_summary) else 'answered',sources

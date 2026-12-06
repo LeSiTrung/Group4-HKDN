@@ -24,6 +24,14 @@ _BOOK_PREFIX=r'(?:(?:tim kiem|tim|tra cuu) '+_DOCUMENT_TYPES+r'|sach)'
 _FIND_DOCUMENT=r'(?:tim kiem|tim|tra cuu|kiem|goi y|de xuat|tu van|gioi thieu)(?: (?:cho|giup|toi|minh|ban|nhung|cac|vai|mot|so|em|e|0*[1-9][0-9]*))* '+_DOCUMENT_TYPES
 _SEARCH_LEAD=r'(?:(?:hay|vui long|lam on) )?(?:(?:toi|minh|em|e|ban) )?'
 _OPAC_METADATA_LINE = re.compile(r'(?im)^\s*(?:Thông tin xuất bản|Dạng tài liệu|Chỉ số Phân loại thập phân Dewey|DDC)\s*:.*$')
+_SNAPSHOT_DISCLAIMER = re.compile(
+    r'(?i)(?:^|\s+)(?:Metadata được đọc trực tiếp từ bản ghi|Đây là bản chụp thông tin thư mục)[^.\n]*(?:\.|$)'
+)
+_LEADING_SUMMARY_PREFIX = re.compile(
+    r'^(?:tóm tắt(?:\s+nội dung)?|nội dung(?:\s+tóm tắt)?)\s*[:\-–]\s*',
+    re.IGNORECASE,
+)
+_MISSING_SENTENCE_SPACE = re.compile(r'(?<=[a-zà-ỹ])\.(?=[A-ZÀ-ỸĐ])')
 _ANCHOR_TECH_TERMS = frozenset({
     'python', 'java', 'javascript', 'typescript', 'kotlin', 'golang', 'php', 'ruby', 'swift',
     'sql', 'mysql', 'postgresql', 'mongodb', 'html', 'css', 'react', 'angular', 'vue', 'nodejs',
@@ -126,10 +134,51 @@ class BookInput(BaseModel):
         return value
 
 
+def clean_summary_text(text):
+    raw = str(text or '').strip()
+    if not raw:
+        return ''
+    cleaned_lines = []
+    for line in raw.splitlines():
+        part = _SNAPSHOT_DISCLAIMER.sub('', line).strip()
+        if part:
+            cleaned_lines.append(part)
+    cleaned = '\n'.join(cleaned_lines).strip()
+    if not cleaned:
+        return ''
+    stripped = _LEADING_SUMMARY_PREFIX.sub('', cleaned, count=1).strip()
+    if stripped:
+        cleaned = stripped
+    cleaned = _MISSING_SENTENCE_SPACE.sub('. ', cleaned)
+    return re.sub(r'[ \t]{2,}', ' ', cleaned).strip()
+
+
 def description_content(book):
     lines = [line.strip() for line in (book.get('description') or '').splitlines() if line.strip()]
     content = [line for line in lines if not _OPAC_METADATA_LINE.fullmatch(line)]
-    return '\n'.join(content).strip()
+    return clean_summary_text('\n'.join(content))
+
+
+def clean_subjects(book, *, limit=5):
+    raw = (book.get('subjects') or '').strip() or (book.get('marc', {}).get('subjects') or '').strip()
+    if not raw:
+        return []
+    seen = set()
+    topics = []
+    for part in re.split(r'[;\n]+', raw):
+        label = part.strip(' ,.;')
+        if not label:
+            continue
+        norm = normalize_catalog(label)
+        if not norm or norm in seen or norm in _GENERIC_SUBJECT_TAGS or norm in ('book', 'article', 'sach iec'):
+            continue
+        if re.match(r'^(?:tv|ta)\s+', norm):
+            continue
+        seen.add(norm)
+        topics.append(label)
+        if len(topics) >= limit:
+            break
+    return topics
 
 
 def _required_terms(words):
@@ -143,7 +192,7 @@ def item(row):
         row['marc']=marc
     row['url']=row['source_url']
     row['published']=bool(row['published'])
-    row['has_summary']=bool((marc.get('summary') or '').strip() or description_content(row))
+    row['has_summary']=bool(clean_summary_text(marc.get('summary')) or description_content(row))
     return row
 
 

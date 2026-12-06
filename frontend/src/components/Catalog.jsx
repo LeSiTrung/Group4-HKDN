@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
-import { displayDate, Empty, ErrorNotice, ExternalLink, Field, Icon, Notice } from './UI.jsx'
+import { cleanBookDescription, displayDate, Empty, ErrorNotice, ExternalLink, Field, Icon, Notice } from './UI.jsx'
 import BookDetails from './BookDetails.jsx'
 import { BOOKMARKS_EVENT, BOOKMARKS_STORAGE_KEY, clearBookmarks, getBookmarks, removeBookmark, toggleBookmark } from '../utils/bookmarks.js'
 import { formatCitation } from '../utils/citations.js'
@@ -427,7 +427,7 @@ export default function Catalog({ persistHash = false, onAskAssistant }) {
                       {item.kind && <span className="badge">{item.kind === 'digital' ? 'Tài liệu số' : 'Sách in'}</span>}
                     </div>
                     <p>{item.author || 'Chưa có tác giả'}{item.year ? ` · ${item.year}` : ''}</p>
-                    {item.description && <p className="catalog-description">{item.description}</p>}
+                    {cleanBookDescription(item.description) && <p className="catalog-description">{cleanBookDescription(item.description)}</p>}
                     {item.marc_match && <small className="subtle block">{item.marc_match === 'subjects' ? 'Khớp chủ đề OPAC' : 'Khớp mô tả nội dung OPAC'} · {displayDate(item.marc?.checked_at)}</small>}
                     {item.checked_at && <small className="subtle block">Đối chiếu: {displayDate(item.checked_at)}</small>}
                     <div className="inline-actions catalog-actions">

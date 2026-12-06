@@ -404,4 +404,69 @@ def test_opac_answers_include_inline_clickable_opac_link(qa_client, monkeypatch)
         assert 'opacthuvien.ut.edu.vn/opac' not in resp['answer'], (msg, resp)
 
 
+def test_summary_strips_snapshot_boilerplate_and_includes_structured_context(qa_client):
+    with qa_client.app.state.db() as db:
+        snap_book = save_book(db, BookInput(
+            title='10 năm Olympic cơ học thử nghiệm',
+            author='GS. TS. Đào Huy Bích (Chủ biên)',
+            year='1998',
+            kind='books',
+            subjects='Cơ học; TV Kỹ thuật cơ khí; Tiếng Việt; Olympic cơ học',
+            description=(
+                'Giới thiệu các kỳ thi Olympic cơ học từ 1989 - 1998. '
+                'Metadata được đọc trực tiếp từ bản ghi OPAC ngày 28/10/2026; '
+                'đây là bản chụp thông tin thư mục, không phải trạng thái còn sách hiện tại.'
+            ),
+            source_url='https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=991967',
+            checked_at=today(),
+            published=True,
+        ))
+        marc_book = save_book(db, BookInput(
+            title='Cơ học kết cấu nâng cao',
+            author='Nguyễn Văn K',
+            year='2008',
+            kind='books',
+            subjects='Cơ học kết cấu; TV Xây dựng cầu đường',
+            description='Dạng tài liệu: Sách truyền thống',
+            source_url='https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=995629',
+            checked_at=today(),
+            published=True,
+        ))
+        db.execute(
+            'INSERT INTO book_marc(book_id,source_url,checked_at,snapshot_sha256,subjects,summary,audience) VALUES (?,?,?,?,?,?,?)',
+            (
+                marc_book['id'],
+                marc_book['url'],
+                '2026-11-03',
+                'b' * 64,
+                'Cơ học kết cấu',
+                'Nội dung: Sách giới thiệu đề thi Olympic.Nội dung gồm 3 phần chính.',
+                'Sinh viên ngành Xây dựng',
+            ),
+        )
+
+    # 1. Description-based summary strips internal OPAC snapshot boilerplate and formats context cleanly
+    r_snap = qa_client.post('/api/chat', json={
+        'message': 'Tóm tắt nội dung tài liệu "10 năm Olympic cơ học thử nghiệm"',
+        'book_id': snap_book['id'],
+    }).json()
+    assert r_snap['mode'] == 'catalog' and r_snap['status'] == 'needs_confirmation'
+    assert 'Giới thiệu các kỳ thi Olympic cơ học từ 1989 - 1998.' in r_snap['answer']
+    assert 'Metadata được đọc trực tiếp' not in r_snap['answer']
+    assert 'bản chụp thông tin thư mục' not in r_snap['answer']
+    assert 'Tác giả: GS. TS. Đào Huy Bích (Chủ biên)' in r_snap['answer']
+    assert 'Chủ đề: Cơ học; Olympic cơ học' in r_snap['answer']
+    assert 'TV Kỹ thuật cơ khí' not in r_snap['answer']
+    assert '**Tóm tắt nội dung (theo mô tả biểu ghi):**' in r_snap['answer']
+
+    # 2. MARC summary strips duplicate "Nội dung:" prefix, fixes missing period spacing, and keeps exact MARC source
+    r_marc = qa_client.post('/api/chat', json={
+        'message': 'Tóm tắt nội dung tài liệu "Cơ học kết cấu nâng cao"',
+        'book_id': marc_book['id'],
+    }).json()
+    assert r_marc['mode'] == 'catalog' and r_marc['status'] == 'answered'
+    assert '**Tóm tắt nội dung:**\nSách giới thiệu đề thi Olympic. Nội dung gồm 3 phần chính.' in r_marc['answer']
+    assert 'Đối tượng đọc: Sinh viên ngành Xây dựng' in r_marc['answer']
+    assert r_marc['sources'] == [{'title': 'Cơ học kết cấu nâng cao', 'url': marc_book['url'], 'checked_at': '2026-11-03'}]
+
 
