@@ -29,8 +29,8 @@ def test_ambiguous_branch_or_different_date_cannot_use_today_schedule(client,que
 def test_explicit_pair_uses_the_verified_schedule_only_for_its_campus(client):
     result=client.post('/api/chat',json={'message':'Giờ mở cửa hôm nay cơ sở 1 và cơ sở 2'}).json()
     assert result['status']=='answered'
-    assert 'Cơ sở 1 — 08:00–17:00' in result['answer']
-    assert any(line.startswith('Cơ sở 2 — ') and 'lịch chung' in line for line in result['answer'].splitlines())
+    assert any(line.startswith('• Cơ sở 1 (') and '08:00–17:00' in line for line in result['answer'].splitlines()),result
+    assert any(line.startswith('• Cơ sở 2 (') and 'LIC 2024/11' in line for line in result['answer'].splitlines()),result
     assert 'Cơ sở 3' not in result['answer']
 
 

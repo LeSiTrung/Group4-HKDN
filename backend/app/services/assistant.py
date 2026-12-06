@@ -85,27 +85,53 @@ HOURS_SOURCE = {
     'url': 'https://lic.ut.edu.vn/wp-content/uploads/2024/11/1.HD-su-dung-thu-vien-va-khai-thac-hieu-qua-cac-CSDL-tai-nguyen-thong-tin-thu-vien.pdf#page=12',
     'checked_at': '2026-11-12',
 }
+BRANCH_DIRECTORY_SOURCE = {
+    'title': 'LIC UTH — Thư viện các cơ sở',
+    'url': 'https://lic.ut.edu.vn/',
+    'checked_at': '2026-11-12',
+}
+DEFAULT_CAMPUS_ADDRESSES = {
+    '1': 'B301A, lầu 3, khu B, số 2 Võ Oanh, phường Thạnh Mỹ Tây',
+    '2': 'P003, khu P, số 10 đường số 12, phường An Khánh',
+    '3': 'lầu 1, khu K, số 70 Tô Ký, phường Trung Mỹ Tây',
+}
 WEEKDAY_LABELS = ('Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ nhật')
 WEEKDAY_HOURS = ('07:30–18:30',) * 5 + ('08:30–16:30', 'nghỉ phục vụ')
 LIBRARY_CAMPUSES = ('1','2','3')
-DAY_OFFSETS = {'hom nay': 0, 'bay gio': 0, 'luc nay': 0, 'mai': 1, 'ngay mai': 1, 'ngay mot': 2, 'ngay kia': 2}
+DAY_OFFSETS = {
+    'hom nay': 0, 'bay gio': 0, 'luc nay': 0,
+    'sang nay': 0, 'trua nay': 0, 'chieu nay': 0, 'toi nay': 0,
+    'mai': 1, 'ngay mai': 1, 'ngay mot': 2, 'ngay kia': 2,
+}
 HOURS_DAY = r'thu (?:hai|ba|tu|nam|sau|bay|[2-7])|chu nhat|t[2-7]|cn'
 LIBRARY_CAMPUS_NAMES = {'1':'thanh my tay|binh thanh|vo oanh','2':'an khanh|thu duc','3':'trung my tay|quan 12|to ky'}
+_CAMPUS_PLACE_NAMES = '|'.join(LIBRARY_CAMPUS_NAMES.values())
 HOURS_CLOCK = (r'(?:(?:luc|vao) )?(\d{1,2})\s*(?:h|gio)(?:\s*(\d{2})(?: phut)?)?\b'
                r'(?: (?:buoi )?(sang|trua|chieu|toi|am|pm))?\b')
-_HOURS_DAY_EXPR = r'(?:'+HOURS_DAY+r'|hom nay|(?:ngay )?mai|ngay mot|ngay kia)'
-_HOURS_CAMPUS_EXPR = r'(?:(?:co so|cs)\s*[123]|'+'|'.join(LIBRARY_CAMPUS_NAMES.values())+r')'
+_HOURS_DAY_EXPR = r'(?:'+HOURS_DAY+r'|hom nay|sang nay|trua nay|chieu nay|toi nay|(?:ngay )?mai|ngay mot|ngay kia)'
+_HOURS_CAMPUS_EXPR = (
+    r'(?:(?:(?:thu vien )?(?:co so|cs)\s*[123])'
+    r'|(?:(?:thu vien )?(?:co so|cs)(?: (?:o|tai))? (?:'+_CAMPUS_PLACE_NAMES+r'))'
+    r'|(?:(?:thu vien )?(?:'+_CAMPUS_PLACE_NAMES+r')))'
+)
 _HOURS_PLACE = r'\b(?:thu vien|'+_HOURS_CAMPUS_EXPR+r')\b'
-HOURS_FOLLOWUP = re.compile(r'(?:(?:con|vay|the) )?'+_HOURS_DAY_EXPR+r'(?: '+HOURS_CLOCK+r')?(?: thi sao| khong)?(?: a)?')
-HOURS_TIME_FOLLOWUP = re.compile(r'(?:(?:con|vay|the) )?'+HOURS_CLOCK+r'(?: thi sao| khong)?(?: a)?')
+_FOLLOWUP_LEAD = r'(?:(?:vay|the) con|con|vay|the)'
+HOURS_FOLLOWUP = re.compile(r'(?:'+_FOLLOWUP_LEAD+r' )?'+_HOURS_DAY_EXPR+r'(?: '+HOURS_CLOCK+r')?(?: thi sao| khong)?(?: a)?')
+HOURS_TIME_FOLLOWUP = re.compile(r'(?:'+_FOLLOWUP_LEAD+r' )?'+HOURS_CLOCK+r'(?: thi sao| khong)?(?: a)?')
 DISPLAYED_SCHEDULE = re.compile(
     r'^(?:lich phuc vu )?(?P<weekday>'+HOURS_DAY+r')'
     r'(?: (?P<date>\d{2} \d{2} \d{4}))?(?: (?:luc )?(?P<hour>\d{2})h(?P<minute>\d{2}))?'
     r' (?:lich chung|thu vien uth|nam (?:trong khung|ngoai) gio phuc vu|tai |co so )')
+_DISPLAYED_CLOCK_DIRECT = re.compile(
+    r'^(?:co|khong|chua xac nhan duoc) .+? luc (?P<hour>\d{2})h(?P<minute>\d{2}) vao (?P<weekday>'
+    + HOURS_DAY + r')(?: (?P<date>\d{2} \d{2} \d{4}))?\b')
+_DISPLAYED_CLOSED_DIRECT = re.compile(
+    r'^khong co so [123] nghi phuc vu vao (?P<weekday>' + HOURS_DAY
+    + r')(?: (?P<date>\d{2} \d{2} \d{4}))? luc (?P<hour>\d{2})h(?P<minute>\d{2})\b')
 HOURS_CAMPUS_FOLLOWUP = re.compile(
-    r'(?:(?:con|vay|the) )?(?:(?:o|tai) )?'+_HOURS_CAMPUS_EXPR+r'(?: '+HOURS_CLOCK+r')?(?: thi sao| khong)?(?: a)?')
+    r'(?:'+_FOLLOWUP_LEAD+r' )?(?:(?:o|tai) )?'+_HOURS_CAMPUS_EXPR+r'(?: cua truong)?(?: '+HOURS_CLOCK+r')?(?: thi sao| khong)?(?: a)?')
 HOURS_CAMPUS_DAY_FOLLOWUP = re.compile(
-    r'(?:(?:con|vay|the) )?(?:'
+    r'(?:'+_FOLLOWUP_LEAD+r' )?(?:'
     r'(?:(?:o|tai) )?'+_HOURS_CAMPUS_EXPR+r' (?:(?:vao|ngay) )?'+_HOURS_DAY_EXPR
     +r'|'+_HOURS_DAY_EXPR+r' (?:(?:o|tai) )?'+_HOURS_CAMPUS_EXPR
     +r')(?: '+HOURS_CLOCK+r')?(?: thi sao| khong)?(?: a)?')
@@ -203,9 +229,32 @@ def asks_library_hours(q):
                 or re.search(r'\b(?:co mo(?!(?: (?:lop|buoi|khoa|tai khoan|the|dich vu|hoi thao|chuong trinh|tap huan|lien|rong)\b))|'+HOURS_NOW+r'|co lam viec|co phuc vu|gio lam viec|co nghi|nghi khong|(?:mo|dong) (?:luc|tu|den) may (?:gio|h))\b',q))))
 
 
-def campus_hours(default, overrides=None, campuses=LIBRARY_CAMPUSES):
+def campus_hours(default, overrides=None, campuses=LIBRARY_CAMPUSES, addresses=None):
     overrides = overrides or {}
-    return '\n'.join(f'Cơ sở {campus} — {overrides.get(campus,default)}' for campus in campuses)
+    addresses = addresses or {}
+    lines = []
+    for campus in campuses:
+        addr = addresses.get(campus)
+        label = f'Cơ sở {campus} ({addr})' if addr else f'Cơ sở {campus}'
+        lines.append(f'• {label}: {overrides.get(campus, default)}')
+    return '\n'.join(lines)
+
+
+def _campus_directory(load_published):
+    addresses = dict(DEFAULT_CAMPUS_ADDRESSES)
+    dir_source = BRANCH_DIRECTORY_SOURCE
+    directory = [
+        row for row in load_published()
+        if row['category'] == 'branch_directory' and row['status'] in ('reviewed_public', 'verified')
+    ]
+    if directory:
+        row = max(directory, key=lambda r: r['checked_at'])
+        dir_source = source(row)
+        for line in row['answer'].splitlines():
+            match = re.match(r'^•\s*Cơ sở\s*([123])\s*:\s*(.+?)\s*$', line)
+            if match:
+                addresses[match[1]] = match[2].rstrip('.')
+    return addresses, dir_source
 
 
 def clock_service(clock, windows):
@@ -213,6 +262,31 @@ def clock_service(clock, windows):
         if opens<=clock<closes:
             return 'trong khung giờ phục vụ'
     return 'ngoài giờ phục vụ'
+
+
+def _clock_verdict(clock, window):
+    intervals = re.findall(r'(\d{2}:\d{2})–(\d{2}:\d{2})', window)
+    if not intervals:
+        return False, 'nghỉ phục vụ', f'Không, nghỉ phục vụ (lúc {clock} nằm ngoài giờ phục vụ)'
+    for opens, closes in intervals:
+        if opens <= clock < closes:
+            return True, f'mở cửa đến {closes}', f'Có, mở cửa đến {closes} (trong khung giờ phục vụ {window})'
+    first_open = intervals[0][0]
+    last_close = intervals[-1][1]
+    if clock < first_open:
+        return False, 'chưa mở cửa', f'Không, chưa mở cửa lúc {clock} (ngoài giờ phục vụ; khung giờ {window})'
+    if clock >= last_close:
+        return False, 'đã đóng cửa', f'Không, đã đóng cửa lúc {clock} (ngoài giờ phục vụ; khung giờ {window})'
+    return False, 'nằm ngoài giờ phục vụ', f'Không, nằm ngoài giờ phục vụ lúc {clock} (khung giờ {window})'
+
+
+def _parse_displayed_schedule(content):
+    norm_clock = normalized_clock_query(content)
+    for pattern in (DISPLAYED_SCHEDULE, _DISPLAYED_CLOCK_DIRECT, _DISPLAYED_CLOSED_DIRECT):
+        match = pattern.match(norm_clock)
+        if match:
+            return match.groupdict()
+    return None
 
 
 def requested_campuses(query):
@@ -250,8 +324,13 @@ def answer_library_hours(state, question, q, history, *, get_published_rows=None
             if turn['role'] != 'user':
                 if not recent_hours:
                     displayed = normalize(re.sub(r'\b\d{1,2}:\d{2}\b', ' ', turn['content']))
-                    schedule=DISPLAYED_SCHEDULE.match(normalized_clock_query(turn['content']))
-                    if schedule or displayed.startswith(('lich phuc vu ','thu vien uth ap dung lich chung ')):
+                    schedule = _parse_displayed_schedule(turn['content'])
+                    if schedule or displayed.startswith((
+                        'lich phuc vu ',
+                        'thu vien uth ap dung lich chung ',
+                        'gio phuc vu thu vien uth ',
+                        'dia chi va gio phuc vu thu vien uth ',
+                    )):
                         recent_hours = displayed
                 continue
             previous = normalize(unquoted_text(turn['content']))
@@ -279,9 +358,9 @@ def answer_library_hours(state, question, q, history, *, get_published_rows=None
             branch_query = campus_turn or recent_hours
             q = date_turn or (schedule['weekday'] if schedule else '')
             if schedule:
-                if not clock_matches and schedule['hour']:
+                if not clock_matches and schedule.get('hour'):
                     clock_matches=[(schedule['hour'],schedule['minute'],'')]
-                if not date_turn and schedule['date']:
+                if not date_turn and schedule.get('date'):
                     current=today()
                     q=next((term for term,delta in DAY_OFFSETS.items()
                             if (current+timedelta(days=delta)).strftime('%d %m %Y')==schedule['date']),None)
@@ -303,7 +382,7 @@ def answer_library_hours(state, question, q, history, *, get_published_rows=None
         contacts = [row for row in load_published() if row['category']=='hours_contact']
         contact = max(contacts,key=lambda row:row['checked_at'],default=None)
     if lunch:
-        answer=f'Lịch chung của thư viện chưa ghi rõ giờ nghỉ trưa{location}. Bạn nên xác nhận trước khi đến vào buổi trưa.'
+        answer=f'Hướng dẫn LIC 2024/11 chưa ghi rõ giờ nghỉ trưa{location}. Bạn nên xác nhận trước khi đến vào buổi trưa.'
         if contact:
             answer+='\n\n'+contact['answer']
             references.append(source(contact))
@@ -311,13 +390,12 @@ def answer_library_hours(state, question, q, history, *, get_published_rows=None
     if contact:
         return result(contact['answer'],sources=[source(contact)])
 
-    general = (f'Thư viện UTH áp dụng lịch chung{location}.\n'
-               f'• Thứ Hai đến thứ Sáu: {WEEKDAY_HOURS[0]}.\n'
-               f'• Thứ Bảy: {WEEKDAY_HOURS[5]}.\n'
-               '• Chủ nhật và ngày Lễ, Tết: nghỉ phục vụ.')
-    if not branch:
-        general = f'Thư viện UTH áp dụng lịch chung{location}.\n'+campus_hours(
-            f'Thứ Hai đến thứ Sáu {WEEKDAY_HOURS[0]} · Thứ Bảy {WEEKDAY_HOURS[5]} · Chủ nhật và ngày Lễ, Tết nghỉ phục vụ.',campuses=campuses)
+    addresses, dir_source = _campus_directory(load_published)
+    weekly_line = f'Thứ Hai đến thứ Sáu {WEEKDAY_HOURS[0]} · Thứ Bảy {WEEKDAY_HOURS[5]} · Chủ nhật và ngày Lễ, Tết nghỉ phục vụ.'
+    general = (
+        f'Giờ phục vụ thư viện UTH{location} (theo hướng dẫn LIC 2024/11):\n'
+        + campus_hours(weekly_line, campuses=campuses, addresses=addresses)
+    )
     if re.search(r'\b(?:hai (?:nguon|moc)|ban huong dan khac)\b',q) and '20:30' in unquoted_text(question):
         older=next((row for row in load_published() if row['category']=='hours_reference'
                     and '/uploads/2022/10/' in row['source_url'] and '07:30–20:30' in row['answer']),None)
@@ -328,13 +406,15 @@ def answer_library_hours(state, question, q, history, *, get_published_rows=None
                     'Bạn nên dùng mốc 18:30 theo lịch chung để lên kế hoạch. Nếu đi vào một ngày cụ thể, '
                     'hãy kiểm tra thông báo của thư viện xem cơ sở đó có lịch riêng hay không.')
             return result(answer,sources=[source(older),*references])
+    with_dir = [*references, dir_source]
     if re.search(r'\b(nguon nao|hai nguon|ban huong dan khac|thuong le|mac dinh)\b',q):
-        return result(general,sources=references)
+        return result(general,sources=with_dir)
     if re.search(r'\b(ngay le|nghi le|tet)\b',q):
-        answer=f'Thư viện UTH nghỉ phục vụ{location} vào ngày Lễ, Tết theo lịch chung.'
-        if not branch:
-            answer+='\n'+campus_hours('nghỉ phục vụ',campuses=campuses)
-        return result(answer,sources=references)
+        answer = (
+            f'Lịch phục vụ ngày Lễ, Tết{location} (theo hướng dẫn LIC 2024/11):\n'
+            + campus_hours('nghỉ phục vụ vào ngày Lễ, Tết.', campuses=campuses, addresses=addresses)
+        )
+        return result(answer,sources=with_dir)
 
     q = re.sub(r'\bthu bya\b','thu bay',q)
     offsets = {DAY_OFFSETS[match] for match in re.findall(r'\b(?:'+ '|'.join(DAY_OFFSETS) +r')\b',q)}
@@ -364,29 +444,62 @@ def answer_library_hours(state, question, q, history, *, get_published_rows=None
             or re.search(r'\b(hom qua|tuan sau|tuan truoc|ngay \d+|thang \d+)\b',q)
             or re.search(r'\b\d{1,2}[/-]\d{1,2}\b',question)):
         return result('Bạn muốn xem lịch cho hôm nay, ngày mai hay một thứ cụ thể trong tuần?', 'clarify')
-    midday_notice=f'Lịch chung chưa ghi rõ giờ nghỉ trưa{location}. Bạn nên xác nhận với thư viện trước khi đến lúc {clock}.'
     if not offsets and not days:
         if clock:
             if midday:
-                return result(midday_notice,'needs_confirmation',references)
+                midday_notice = (
+                    f'Chưa xác nhận được{location} có mở cửa lúc {clock} hay không vì hướng dẫn LIC 2024/11 chưa ghi rõ giờ nghỉ trưa. '
+                    f'Bạn nên xác nhận với thư viện trước khi đến lúc {clock}.\n'
+                    + campus_hours(weekly_line, campuses=campuses, addresses=addresses)
+                )
+                return result(midday_notice,'needs_confirmation',with_dir)
             service_days=[label for label,window in zip(WEEKDAY_LABELS,WEEKDAY_HOURS)
                           if clock_service(clock,window)=='trong khung giờ phục vụ']
             if not service_days:
-                return result(f'{clock} nằm ngoài giờ phục vụ{location} theo lịch chung.\n\n'+general,sources=references)
-            return result(f'Theo lịch chung{location}, {clock} nằm trong khung giờ phục vụ vào {", ".join(service_days)}.\n\n'+general,
-                          sources=references)
-        return result(general,sources=references)
+                return result(
+                    f'Không, lúc {clock} nằm ngoài giờ phục vụ{location} vào tất cả các ngày trong tuần.\n'
+                    + campus_hours(weekly_line, campuses=campuses, addresses=addresses),
+                    sources=with_dir,
+                )
+            return result(
+                f'Có, lúc {clock} nằm trong khung giờ phục vụ{location} vào {", ".join(service_days)}.\n'
+                + campus_hours(weekly_line, campuses=campuses, addresses=addresses),
+                sources=with_dir,
+            )
+        return result(general,sources=with_dir)
     if not offsets:
         weekday = next(iter(days))
         hours = WEEKDAY_HOURS[weekday]
         if clock:
             if midday and weekday!=6:
-                return result(midday_notice,'needs_confirmation',references)
-            return result(f'{WEEKDAY_LABELS[weekday]}, {clock} nằm {clock_service(clock,hours)}{location} theo lịch chung.\n'
-                          +campus_hours(hours,campuses=campuses),sources=references)
-        if not branch:
-            return result(f'{WEEKDAY_LABELS[weekday]}, lịch chung{location}.\n'+campus_hours(hours,campuses=campuses),sources=references)
-        return result(f'{WEEKDAY_LABELS[weekday]}, thư viện UTH{location} {"nghỉ phục vụ" if weekday==6 else "phục vụ từ " + hours} theo lịch chung.',sources=references)
+                midday_notice = (
+                    f'Chưa xác nhận được{location} có mở cửa lúc {clock} vào {WEEKDAY_LABELS[weekday]} hay không vì hướng dẫn LIC 2024/11 chưa ghi rõ giờ nghỉ trưa. '
+                    f'Bạn nên xác nhận với thư viện trước khi đến lúc {clock}.\n'
+                    + campus_hours(f'{hours} (chưa rõ giờ nghỉ trưa).', campuses=campuses, addresses=addresses)
+                )
+                return result(midday_notice,'needs_confirmation',with_dir)
+            is_open, detail, line_verdict = _clock_verdict(clock, hours)
+            if branch:
+                if is_open:
+                    lead = f'Có, cơ sở {branch} mở cửa lúc {clock} vào {WEEKDAY_LABELS[weekday]} ({detail}, trong khung giờ phục vụ {hours}).'
+                elif weekday == 6:
+                    lead = f'Không, cơ sở {branch} nghỉ phục vụ vào {WEEKDAY_LABELS[weekday]} (lúc {clock} nằm ngoài giờ phục vụ).'
+                else:
+                    lead = f'Không, cơ sở {branch} {detail} lúc {clock} vào {WEEKDAY_LABELS[weekday]} (ngoài giờ phục vụ; khung giờ phục vụ là {hours}).'
+                return result(
+                    lead + '\n' + campus_hours(f'{hours} (theo hướng dẫn LIC 2024/11).', campuses=campuses, addresses=addresses),
+                    sources=with_dir,
+                )
+            return result(
+                f'{WEEKDAY_LABELS[weekday]}, lúc {clock}{location}:\n'
+                + campus_hours(f'{line_verdict}.', campuses=campuses, addresses=addresses),
+                sources=with_dir,
+            )
+        return result(
+            f'Lịch phục vụ {WEEKDAY_LABELS[weekday]}{location} (theo hướng dẫn LIC 2024/11):\n'
+            + campus_hours(f'{hours}.', campuses=campuses, addresses=addresses),
+            sources=with_dir,
+        )
 
     selected = today()+timedelta(days=next(iter(offsets)))
     weekday = selected.weekday()
@@ -394,6 +507,7 @@ def answer_library_hours(state, question, q, history, *, get_published_rows=None
         rows = db.execute('''SELECT * FROM schedules WHERE weekday=? AND valid_from<=? AND valid_until>=?
                              ORDER BY branch,opens,id''',(weekday,selected.isoformat(),selected.isoformat())).fetchall()
     overrides = {}
+    override_windows = {}
     clock_overrides = {}
     for campus in campuses:
         candidates = [row for row in rows if row['branch']==campus]
@@ -403,37 +517,149 @@ def answer_library_hours(state, question, q, history, *, get_published_rows=None
         shortest = min(spans)
         applicable = [row for row,span in zip(candidates,spans) if span==shortest]
         window = 'nghỉ phục vụ' if any(row['closed'] for row in applicable) else '; '.join(f"{row['opens']}–{row['closes']}" for row in applicable)
+        override_windows[campus] = window
         if clock:
-            clock_overrides[campus]=f'{clock_service(clock,window)} ({window})'
+            _, _, verdict_line = _clock_verdict(clock, window)
+            clock_overrides[campus] = f'{verdict_line}.'
         notes = ' '.join(row['note'] for row in applicable if row['note'])
         overrides[campus]=f'{window}. {notes}'.strip()
         references.extend(source(row) for row in applicable)
 
     label = f'{WEEKDAY_LABELS[weekday]} {selected:%d/%m/%Y}'
-    if clock:
-        hours=WEEKDAY_HOURS[weekday]
-        use_default=len(overrides)!=len(campuses)
-        uncertain=use_default and midday and weekday!=6
-        usual=('lịch chung chưa ghi rõ giờ nghỉ trưa' if uncertain else
-               f'{clock_service(clock,hours)} theo lịch chung ({hours})')
-        return result(f'{label}, lúc {clock}{location}.\n'+campus_hours(usual,clock_overrides,campuses),
-                      'needs_confirmation' if uncertain else 'answered',references if use_default else references[1:])
-    if branch and overrides:
-        return result(f'Lịch phục vụ {label}.\nCơ sở {branch} — {overrides[branch]}',sources=references[1:])
     hours = WEEKDAY_HOURS[weekday]
-    if not branch:
-        opening=f'Lịch phục vụ {label}{location}.'
-        return result(opening+'\n'+campus_hours(hours+' (lịch chung)',overrides,campuses),
-                      sources=references[1:] if len(overrides)==len(campuses) else references)
-    window = 'nghỉ phục vụ' if weekday==6 else f'phục vụ từ {hours}'
-    return result(f'{label}, thư viện UTH{location} {window} theo lịch chung.',sources=references)
+    use_default = len(overrides) != len(campuses)
+    final_sources = [*(references if use_default else references[1:]), dir_source]
+    if clock:
+        uncertain = use_default and midday and weekday != 6
+        if branch:
+            window = override_windows.get(branch, hours)
+            has_override = branch in overrides
+            if not has_override and midday and weekday != 6:
+                midday_notice = (
+                    f'Chưa xác nhận được cơ sở {branch} có mở cửa lúc {clock} vào {label} hay không vì hướng dẫn LIC 2024/11 chưa ghi rõ giờ nghỉ trưa. '
+                    f'Bạn nên xác nhận với thư viện trước khi đến lúc {clock}.\n'
+                    + campus_hours(f'{hours} (theo hướng dẫn LIC 2024/11, chưa rõ giờ nghỉ trưa).', campuses=campuses, addresses=addresses)
+                )
+                return result(midday_notice, 'needs_confirmation', final_sources)
+            is_open, detail, _ = _clock_verdict(clock, window)
+            if is_open:
+                lead = f'Có, cơ sở {branch} mở cửa lúc {clock} vào {label} ({detail}, trong khung giờ phục vụ {window}).'
+            elif window == 'nghỉ phục vụ':
+                lead = f'Không, cơ sở {branch} nghỉ phục vụ vào {label} (lúc {clock} nằm ngoài giờ phục vụ).'
+            else:
+                lead = f'Không, cơ sở {branch} {detail} lúc {clock} vào {label} (ngoài giờ phục vụ; khung giờ phục vụ là {window}).'
+            line_detail = overrides[branch] if has_override else f'{hours} (theo hướng dẫn LIC 2024/11).'
+            return result(
+                lead + '\n' + campus_hours(line_detail, campuses=campuses, addresses=addresses),
+                'answered',
+                final_sources,
+            )
+        _, _, default_verdict = _clock_verdict(clock, hours)
+        usual = (
+            f'chưa xác nhận được lúc {clock} (hướng dẫn LIC 2024/11 chưa ghi rõ giờ nghỉ trưa; khung giờ {hours}).'
+            if uncertain else f'{default_verdict} (theo hướng dẫn LIC 2024/11).'
+        )
+        return result(
+            f'{label}, lúc {clock}{location}:\n' + campus_hours(usual, clock_overrides, campuses, addresses=addresses),
+            'needs_confirmation' if uncertain else 'answered',
+            final_sources,
+        )
+    if branch and overrides:
+        return result(
+            f'Lịch phục vụ {label} tại cơ sở {branch}:\n' + campus_hours(overrides[branch], campuses=campuses, addresses=addresses),
+            sources=final_sources,
+        )
+    return result(
+        f'Lịch phục vụ {label}{location}:\n'
+        + campus_hours(f'{hours} (theo hướng dẫn LIC 2024/11).', overrides, campuses, addresses=addresses),
+        sources=final_sources,
+    )
+
+
+_CAMPUS_SERVICE_EXCLUSIONS = re.compile(
+    r'\b(?:muon|tra|gia han|phi|' + PENALTY_WORD + r'|qua han|han tra|phong hoc|hoc nhom|'
+    r'may tinh|internet|wifi|the (?:sinh vien|ban doc|thu vien)|dong phuc|opac|dspace|'
+    r'thu vien so|sach|tai lieu|luan van|luan an|khoa luan|giao trinh|ebook|'
+    r'lien thu vien|mltv|xuat ban|lop |tap huan|huong dan|proquest|stinet|doab|doaj|'
+    r'co so du lieu|tai khoan|mat khau|lien he|ho tro|email|gui|dat phong|dat cho|'
+    r'photo|scan|in an)\b'
+)
+_CAMPUS_LOCATION_INTENT = re.compile(
+    r'\b(?:o dau|nam o dau|dia chi|vi tri|duong nao|phuong nao|quan nao|phong nao|khu nao|'
+    r'lau may|tang may|cho nao|co may co so|co nhung co so nao|co cac co so nao|gom nhung co so nao|'
+    r'cac co so|danh sach co so|thong tin(?: ve)?)\b'
+)
+_EXPLICIT_CAMPUS_CUE = re.compile(r'\b(?:co so|cs\s*\d+|thu vien|uth|lic)\b')
+
+
+def _has_campus_history(history):
+    for turn in reversed((history or [])[-8:]):
+        text = normalize(turn.get('content') or '')
+        if _EXPLICIT_CAMPUS_CUE.search(text) or requested_campuses(text):
+            return True
+    return False
+
+
+def answer_campus_info(state, question, q, intent_q, history, *, get_published_rows=None):
+    if _CAMPUS_SERVICE_EXCLUSIONS.search(intent_q):
+        return None
+    load_published = get_published_rows or (lambda: published_rows(state.db))
+    branches = requested_campuses(intent_q)
+    if branches is None:
+        if re.search(r'\b(?:co so|cs)\s*\d+\b', intent_q):
+            return result(
+                'Thư viện UTH hiện có thông tin đã đối chiếu cho 3 cơ sở (Cơ sở 1, Cơ sở 2 và Cơ sở 3). '
+                'Mình chưa có thông tin xác nhận về cơ sở bạn nêu; bạn muốn xem địa chỉ và giờ phục vụ của cơ sở 1, 2 hay 3?',
+                'clarify',
+            )
+        return None
+    has_cue = bool(_EXPLICIT_CAMPUS_CUE.search(intent_q))
+    is_location_q = bool(_CAMPUS_LOCATION_INTENT.search(intent_q))
+    is_campus_followup = bool(HOURS_CAMPUS_FOLLOWUP.fullmatch(intent_q))
+    if branches:
+        if not (has_cue or (is_campus_followup and _has_campus_history(history))):
+            return None
+        if not (is_location_q or is_campus_followup or re.fullmatch(
+            r'(?:(?:cho (?:toi|minh|em|e) (?:hoi|biet) )?)?(?:(?:thu vien )?(?:co so|cs)\s*[123](?: cua truong(?: uth)?)?|'
+            r'(?:thu vien )?(?:co so|cs)(?: (?:o|tai))? (?:' + _CAMPUS_PLACE_NAMES + r')(?: cua truong(?: uth)?)?)(?: a)?',
+            intent_q,
+        )):
+            return None
+        campuses = tuple(sorted(branches))
+    else:
+        if not (has_cue and is_location_q):
+            return None
+        if not re.search(r'\b(?:thu vien|co so)\b', intent_q):
+            return None
+        campuses = LIBRARY_CAMPUSES
+
+    addresses, dir_source = _campus_directory(load_published)
+    weekly_line = f'Thứ Hai đến thứ Sáu {WEEKDAY_HOURS[0]} · Thứ Bảy {WEEKDAY_HOURS[5]} · Chủ nhật và ngày Lễ, Tết nghỉ phục vụ.'
+    branch = campuses[0] if len(campuses) == 1 else None
+    location = (f' tại cơ sở {branch}' if branch else ' tại cả ba cơ sở' if len(campuses) == 3
+                else f' tại cơ sở {campuses[0]} và {campuses[1]}')
+    if branch:
+        answer = (
+            f'Địa chỉ và giờ phục vụ Thư viện UTH{location}:\n'
+            f'• Cơ sở {branch}: {addresses[branch]}.\n'
+            f'• Giờ phục vụ (theo hướng dẫn LIC 2024/11): {weekly_line}'
+        )
+    else:
+        lines = [f'• Cơ sở {c}: {addresses[c]} — {weekly_line}' for c in campuses]
+        answer = (
+            f'Địa chỉ và giờ phục vụ Thư viện UTH{location} (theo hướng dẫn LIC 2024/11):\n'
+            + '\n'.join(lines)
+        )
+    return result(answer, 'answered', [dir_source, HOURS_SOURCE])
 
 
 def library_subject(question):
     return bool(re.search(
         r'\b(thu vien|opac|uth|lic|sach|tai lieu|luan van|luan an|khoa luan|do an|giao trinh|bai giang|'
         r'gia han|qua han|han tra|muon tra|muon (?:cuon|quyen|toi da|bao lau|duoc (?:may|bao nhieu) ngay)|'
-        r'mo cua|dong cua|gio phuc vu|lich phuc vu|proquest|stinet|xep gia|isbn|ddc|ebook)\b',
+        r'mo cua|dong cua|gio phuc vu|lich phuc vu|proquest|stinet|xep gia|isbn|ddc|ebook|'
+        r'(?:co so|cs)\s*[123]|(?:co so|cs)(?: (?:o|tai))? (?:' + _CAMPUS_PLACE_NAMES + r')|'
+        r'(?:cac )?co so (?:cua truong|cua thu vien|uth|dao tao))\b',
         normalize(question),
     ))
 
@@ -1449,19 +1675,6 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
     if hours_answer is not None:
         if hours_answer['status']=='clarify':
             return hours_answer
-        if re.search(r'\b(?:(?:dia chi|vi tri) (?:cua )?thu vien|thu vien(?: uth)? o dau)\b',q):
-            directory=[row for row in turn_published_rows() if row['category']=='branch_directory' and row['status'] in ('reviewed_public','verified')]
-            if directory:
-                row=max(directory,key=lambda row:row['checked_at'])
-                campuses=requested_campuses(q)
-                addresses=[line for line in row['answer'].splitlines() if (match:=re.match(r'^• Cơ sở ([123])\b',line))
-                           and (not campuses or match[1] in campuses)]
-                if addresses:
-                    hours_answer=result('Địa chỉ thư viện\n'+'\n'.join(addresses)+'\n\n'+hours_answer['answer'],
-                                        hours_answer['status'],[source(row),*hours_answer['sources']])
-            if not directory or not addresses:
-                hours_answer=result('Mình chưa có địa chỉ đã đối chiếu cho cơ sở bạn hỏi.\n\n'+hours_answer['answer'],
-                                    'needs_confirmation',hours_answer['sources'])
         if GROUP_ROOM.search(intent_q):
             room=max((row for row in turn_published_rows() if row['category']=='support'
                       and GROUP_ROOM.search(normalize(row['question']))),key=lambda row:row['checked_at'],default=None)
@@ -1473,12 +1686,9 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
             return result(hours_answer['answer']+'\n\n'+notice,'needs_confirmation',
                           hours_answer['sources']+([source(room)] if room else []))
         return hours_answer
-    if re.fullmatch(r'(?:dia chi |vi tri )?(?:thu vien )?(?:co so|cs)\s*[123](?: o dau| nam o dau)?(?: (?:vay|nhi|a))?',intent_q):
-        directory=[row for row in turn_published_rows() if row['category']=='branch_directory' and row['status'] in ('reviewed_public','verified')]
-        if directory:
-            row=max(directory,key=lambda r:r['checked_at'])
-            return result(row['answer'],sources=[source(row)])
-        return result('Mình chưa có địa chỉ đã đối chiếu cho cơ sở bạn hỏi. Bạn hãy kiểm tra trang thông tin hoặc liên hệ thư viện.', 'needs_confirmation')
+    campus_answer = answer_campus_info(state, question, q, intent_q, history, get_published_rows=turn_published_rows)
+    if campus_answer is not None:
+        return campus_answer
     if outside_definition(question) or _OUTSIDE_TASK.search(q):
         return library_redirect(question, out_of_scope=True)
     emit_stage('retrieving', 'Đang tra cứu danh mục và tài liệu thư viện...')
@@ -1566,7 +1776,9 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
     lexical_ranked=ranked
     if not ranked and not procedure and not library_question(question,history):
         return library_redirect(question)
-    if not ranked and not procedure and not library_subject(question):
+    if not ranked and not procedure and (
+        not library_subject(question) or HOURS_CAMPUS_DAY_FOLLOWUP.fullmatch(normalized_clock_query(question))
+    ):
         return result('Bạn đang hỏi tiếp về dịch vụ thư viện nào, ở cơ sở và ngày nào? Mình cần thông tin cụ thể để đối chiếu nguồn, chưa thể xác nhận từ câu hỏi ngắn này.', 'clarify',suggestions=SUGGESTIONS)
     asks_fee = bool(re.search(r'\b(phi|'+PENALTY_WORD+r'|qua han|tre han|nop (?:chinh xac )?bao nhieu tien)\b',q))
     asks_loan_term = bool(re.search(

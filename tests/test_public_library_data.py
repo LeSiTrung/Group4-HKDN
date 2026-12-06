@@ -32,14 +32,16 @@ def test_old_guides_do_not_override_current_hours(client, message):
     response=client.post('/api/chat', json={'message':message}).json()
     assert response['status']=='answered' and response['mode']=='faq'
     assert '20:30' not in response['answer']
-    assert len(response['sources'])==1 and '/2024/11/' in response['sources'][0]['url']
+    assert any('/2024/11/' in row['url'] for row in response['sources'])
+    assert not any('guide.pdf' in row['url'] for row in response['sources'])
     day=today()
     with client.app.state.db() as db:
         db.execute('INSERT INTO schedules(branch,weekday,opens,closes,valid_from,valid_until,verified_by,source_url,source_title,checked_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
             ('1',day.weekday(),'09:00','15:00',str(day),str(day),'Synthetic operator','https://lic.ut.edu.vn/current','Current',str(day)))
     confirmed=client.post('/api/chat',json={'message':'Giờ mở cửa hôm nay cơ sở 1'}).json()
     assert confirmed['status']=='answered' and '09:00' in confirmed['answer']
-    assert len(confirmed['sources'])==1 and confirmed['sources'][0]['url']=='https://lic.ut.edu.vn/current'
+    assert any(row['url']=='https://lic.ut.edu.vn/current' for row in confirmed['sources'])
+    assert not any('/2024/11/' in row['url'] for row in confirmed['sources'])
 
 
 @pytest.mark.parametrize('message', ['Giờ mở cửa hôm nay cơ sở 12',
@@ -146,7 +148,8 @@ def test_lic_contact_remains_available_without_reference_guides(lic_update):
 def test_published_campus_directory_keeps_the_homepage_source(lic_update):
     result=lic_update.post('/api/chat',json={'message':'Thư viện cơ sở 2 ở đâu?'}).json()
     assert result['status']=='answered' and 'P003' in result['answer'] and 'An Khánh' in result['answer'],result
-    assert [row['url'] for row in result['sources']]==['https://lic.ut.edu.vn/']
+    assert '07:30–18:30' in result['answer'],result
+    assert 'https://lic.ut.edu.vn/' in [row['url'] for row in result['sources']]
 
 
 @pytest.mark.parametrize('question',[
@@ -168,8 +171,8 @@ def test_public_database_overview_uses_reviewed_resource_faq(lic_update,question
 def test_combined_hours_and_addresses_use_the_same_campuses(lic_update, location, campuses):
     result = lic_update.post('/api/chat', json={'message': f'Thư viện ở đâu và mở cửa lúc mấy giờ tại {location}?'}).json()
     assert result['status'] == 'answered', result
-    address, _ = result['answer'].split('\n\n', 1)
-    assert {line.split()[3].rstrip(':') for line in address.splitlines()[1:]} == campuses
+    bullet_lines = [line for line in result['answer'].splitlines() if line.startswith('• Cơ sở ')]
+    assert {line.split()[3] for line in bullet_lines} == campuses, result
 
 
 @pytest.mark.parametrize('location', ['cơ sở 1 và 4', 'cơ sở 1, 4 và 3'])
@@ -184,8 +187,9 @@ def test_named_campus_selects_the_approved_schedule_and_conflicting_campus_asks(
         db.execute('INSERT INTO schedules(branch,weekday,opens,closes,valid_from,valid_until,verified_by,source_url,source_title,checked_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
             ('2',day.weekday(),'09:00','15:00',str(day),str(day),'Synthetic operator','https://lic.ut.edu.vn/current','Current',str(day)))
     result=lic_update.post('/api/chat',json={'message':'Giờ mở cửa hôm nay ở An Khánh?'}).json()
-    assert result['status']=='answered' and '09:00–15:00' in result['answer'],result
-    assert [row['url'] for row in result['sources']]==['https://lic.ut.edu.vn/current']
+    assert result['status']=='answered' and '09:00–15:00' in result['answer'] and 'P003' in result['answer'],result
+    assert any(row['url']=='https://lic.ut.edu.vn/current' for row in result['sources'])
+    assert not any('/2024/11/' in row['url'] for row in result['sources'])
     conflict=lic_update.post('/api/chat',json={'message':'Giờ mở cửa hôm nay cơ sở 1 ở An Khánh?'}).json()
     assert conflict['status']=='clarify' and '09:00' not in conflict['answer'],conflict
 
@@ -213,7 +217,8 @@ def test_common_hours_use_the_current_lic_guide(client,question,facts):
     assert reply['status']=='answered' and not reply['books'],reply
     assert all(fact.lower() in reply['answer'].lower() for fact in facts),reply
     assert '20:30' not in reply['answer'],reply
-    assert len(reply['sources'])==1 and '/2024/11/' in reply['sources'][0]['url']
+    assert any('/2024/11/' in row['url'] for row in reply['sources'])
+    assert not any('2022/10' in row['url'] for row in reply['sources'])
 
 
 def test_compares_documented_hours_when_reader_asks_about_both_sources(lic_update):
@@ -237,7 +242,7 @@ def test_compares_documented_hours_when_reader_asks_about_both_sources(lic_updat
 ])
 def test_hours_answers_a_specific_clock_time(client,question,clock,expected):
     reply=client.post('/api/chat',json={'message':question}).json()
-    assert reply['status']=='answered' and all(x in reply['answer'] for x in (clock,expected,'lịch chung','cơ sở 2')),reply
+    assert reply['status']=='answered' and all(x in reply['answer'] for x in (clock,expected,'cơ sở 2','An Khánh')),reply
     assert reply['sources'] and not reply['books']
 
 
@@ -250,8 +255,8 @@ def test_hours_answers_a_specific_clock_time(client,question,clock,expected):
 def test_hours_lists_each_campus_with_its_hours(client,question,windows):
     reply=client.post('/api/chat',json={'message':question}).json()
     assert reply['status']=='answered' and not reply['books'],reply
-    lines=[line for line in reply['answer'].splitlines() if line.startswith('Cơ sở ')]
-    assert [line.split()[2] for line in lines]==['1','2','3'],reply
+    lines=[line for line in reply['answer'].splitlines() if line.startswith('• Cơ sở ')]
+    assert [line.split()[3] for line in lines]==['1','2','3'],reply
     assert all(all(window in line for window in windows) for line in lines),reply
 
 
@@ -263,7 +268,8 @@ def test_today_and_tomorrow_use_the_right_weekday_without_a_campus(client,monkey
     assert saturday['status']=='answered' and '08:30–16:30' in saturday['answer'],saturday
     assert sunday['status']=='answered' and 'Chủ nhật' in sunday['answer'] and 'nghỉ' in sunday['answer'].lower(),sunday
     for reply, window in [(saturday,'08:30–16:30'),(sunday,'nghỉ phục vụ')]:
-        assert all(f'Cơ sở {campus} — {window}' in reply['answer'] for campus in (1,2,3)),reply
+        lines=[line for line in reply['answer'].splitlines() if line.startswith('• Cơ sở ')]
+        assert len(lines)==3 and all(f'Cơ sở {campus} (' in line and window in line for campus, line in zip((1,2,3), lines)),reply
 
 
 def test_weekday_followup_uses_the_hours_topic_and_campus(client):
@@ -287,10 +293,11 @@ def test_today_without_a_campus_mentions_a_dated_closure(client):
         db.execute('INSERT INTO schedules(branch,weekday,opens,closes,valid_from,valid_until,verified_by,source_url,source_title,checked_at,closed) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
             ('2',day.weekday(),'','',str(day),str(day),'Synthetic operator','https://lic.ut.edu.vn/current','Current',str(day),1))
     result=client.post('/api/chat',json={'message':'Giờ mở cửa hôm nay của thư viện?'}).json()
-    assert result['status']=='answered' and 'Cơ sở 2 — nghỉ phục vụ' in result['answer'],result
+    assert result['status']=='answered' and any(line.startswith('• Cơ sở 2 (') and 'nghỉ phục vụ' in line for line in result['answer'].splitlines()),result
     for campus in (1,3):
-        assert any(line.startswith(f'Cơ sở {campus} — ') and 'lịch chung' in line for line in result['answer'].splitlines()),result
+        assert any(line.startswith(f'• Cơ sở {campus} (') and 'LIC 2024/11' in line for line in result['answer'].splitlines()),result
     assert any(row['url']=='https://lic.ut.edu.vn/current' for row in result['sources']),result
     at_clock=client.post('/api/chat',json={'message':'Thư viện cơ sở 2 có mở cửa hôm nay lúc 10h không?'}).json()
-    assert '10:00' in at_clock['answer'] and 'Cơ sở 2 — ngoài giờ phục vụ (nghỉ phục vụ)' in at_clock['answer'],at_clock
-    assert [row['url'] for row in at_clock['sources']]==['https://lic.ut.edu.vn/current']
+    assert '10:00' in at_clock['answer'] and 'Không, cơ sở 2 nghỉ phục vụ' in at_clock['answer'] and 'ngoài giờ phục vụ' in at_clock['answer'],at_clock
+    assert any(row['url']=='https://lic.ut.edu.vn/current' for row in at_clock['sources'])
+    assert not any('/2024/11/' in row['url'] for row in at_clock['sources'])

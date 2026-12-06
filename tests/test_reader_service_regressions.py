@@ -119,7 +119,8 @@ def test_clock_followup_keeps_the_verified_date_after_original_turn_expires(clie
     for question, expected in [('Còn lúc 17h thì sao?', 'ngoài giờ phục vụ'),('Còn lúc 14h thì sao?', 'trong khung giờ phục vụ')]:
         reply=client.post('/api/chat',json={'message':question,'history':[{'role':'assistant','content':reply['answer']}]}).json()
         assert reply['status']=='answered' and '16/11/2026' in reply['answer'] and expected in reply['answer'],reply
-        assert [source['url'] for source in reply['sources']]==['https://lic.ut.edu.vn/synthetic-hours']
+        assert any(source['url']=='https://lic.ut.edu.vn/synthetic-hours' for source in reply['sources'])
+        assert not any('/2024/11/' in source['url'] for source in reply['sources'])
 
 
 def test_clock_followup_with_an_old_dated_schedule_asks_which_day(client,monkeypatch):
@@ -140,7 +141,7 @@ def test_now_question_compares_local_time_with_opening_window(client,monkeypatch
     monkeypatch.setattr('app.services.assistant.today',lambda:date(2026,11,14))
     monkeypatch.setattr('app.services.assistant.datetime',FrozenTime)
     reply=client.post('/api/chat',json={'message':'Thư viện cơ sở 2 còn mở cửa bây giờ không?'}).json()
-    assert reply['status']==status and all(value in reply['answer'] for value in (f'{hour}:05',expected,'lịch chung')),reply
+    assert reply['status']==status and all(value in reply['answer'] for value in (f'{hour}:05',expected,'LIC 2024/11','An Khánh')),reply
 
 
 def test_midday_clock_preserves_unconfirmed_lunch_break(client):
@@ -261,7 +262,7 @@ def test_ordered_lookup_does_not_split_a_quoted_title(client):
 
 def test_hours_for_two_explicit_campuses(client):
     reply=client.post('/api/chat',json={'message':'Hôm nay cơ sở 2 và cơ sở 3 mở cửa lúc mấy giờ?'}).json()
-    assert reply['status']=='answered' and all(f'Cơ sở {campus} — ' in reply['answer'] for campus in (2,3)),reply
+    assert reply['status']=='answered' and all(f'• Cơ sở {campus} (' in reply['answer'] for campus in (2,3)),reply
     assert 'Cơ sở 1' not in reply['answer'],reply
 
 
@@ -283,7 +284,7 @@ def test_hours_remembers_a_campus_switch_across_turns(client,signed_in):
     history=[]
     cid=None
     for question,expected in [
-        ('Thư viện hôm nay mở cửa mấy giờ?',('Cơ sở 1','Cơ sở 2','Cơ sở 3','lịch chung')),
+        ('Thư viện hôm nay mở cửa mấy giờ?',('Cơ sở 1','Cơ sở 2','Cơ sở 3','Võ Oanh','An Khánh','Tô Ký')),
         ('Cơ sở 2 thì sao?',('cơ sở 2',)),
         ('Còn thứ Bảy?',('cơ sở 2','08:30–16:30')),
         ('Cảm ơn',('rất vui',)),

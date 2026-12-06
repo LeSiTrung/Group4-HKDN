@@ -1,0 +1,111 @@
+import json
+from datetime import date
+from pathlib import Path
+
+import pytest
+from app.main import create_app
+from app.services.knowledge import KnowledgeInput, insert_knowledge
+from fastapi.testclient import TestClient
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv('LLM_PROVIDER', 'none')
+    monkeypatch.setenv('ENABLE_VECTORS', 'false')
+    with TestClient(create_app(tmp_path, testing=True), headers={'X-Requested-With': 'LibraryAssistant'}) as client:
+        pack = Path('data/faq/public-library-2026-11-12.json')
+        with client.app.state.db() as db:
+            for row in json.loads(pack.read_text(encoding='utf-8')):
+                entry = KnowledgeInput.model_validate(row)
+                if not db.execute(
+                    'SELECT 1 FROM knowledge WHERE question=? AND source_url=?',
+                    (entry.question, entry.source_url),
+                ).fetchone():
+                    insert_knowledge(db, entry)
+        yield client
+
+
+def test_campus_an_khanh_standalone_and_followup_are_in_scope(client, monkeypatch):
+    monkeypatch.setattr('app.services.assistant.today', lambda: date(2026, 12, 7))
+    standalone = client.post('/api/chat', json={'message': 'vậy còn cơ sở ở An Khánh'}).json()
+    assert standalone['status'] == 'answered', standalone
+    assert 'ngoài phạm vi' not in standalone['answer'].lower()
+    assert 'P003' in standalone['answer'] and 'số 10 đường số 12' in standalone['answer'] and 'An Khánh' in standalone['answer']
+    assert '07:30–18:30' in standalone['answer'] and '08:30–16:30' in standalone['answer']
+    assert any(s['url'] == 'https://lic.ut.edu.vn/' for s in standalone['sources'])
+    assert any('/2024/11/' in s['url'] for s in standalone['sources'])
+
+    history = [{'role': 'user', 'content': 'Thư viện mở cửa lúc mấy giờ hôm nay?'}]
+    followup = client.post('/api/chat', json={'message': 'vậy còn cơ sở ở An Khánh', 'history': history}).json()
+    assert followup['status'] == 'answered', followup
+    assert 'Cơ sở 2' in followup['answer'] and 'P003' in followup['answer'] and '07:30–18:30' in followup['answer']
+    assert 'Cơ sở 1' not in followup['answer'] and 'Cơ sở 3' not in followup['answer']
+
+
+def test_cs2_of_school_location_is_in_scope_with_address_and_hours(client):
+    reply = client.post('/api/chat', json={'message': 'cs2 của trường nằm ở đâu'}).json()
+    assert reply['status'] == 'answered', reply
+    assert 'ngoài phạm vi' not in reply['answer'].lower()
+    assert 'P003' in reply['answer'] and 'số 10 đường số 12' in reply['answer'] and 'An Khánh' in reply['answer']
+    assert '07:30–18:30' in reply['answer'] and '08:30–16:30' in reply['answer']
+    assert any(s['url'] == 'https://lic.ut.edu.vn/' for s in reply['sources'])
+
+
+@pytest.mark.parametrize('question,expected_tokens', [
+    ('cs1 của trường nằm ở đâu', ('Cơ sở 1', 'B301A', 'Võ Oanh', '07:30–18:30')),
+    ('cs3 của trường ở đâu?', ('Cơ sở 3', '70 Tô Ký', 'Trung Mỹ Tây', '07:30–18:30')),
+    ('cơ sở Võ Oanh nằm ở đâu', ('Cơ sở 1', 'B301A', 'Võ Oanh')),
+    ('cơ sở Tô Ký ở đâu', ('Cơ sở 3', '70 Tô Ký')),
+    ('Các cơ sở của trường UTH ở đâu?', ('Cơ sở 1', 'Võ Oanh', 'Cơ sở 2', 'An Khánh', 'Cơ sở 3', 'Tô Ký')),
+])
+def test_other_campus_queries_answer_with_verified_addresses_and_hours(client, question, expected_tokens):
+    reply = client.post('/api/chat', json={'message': question}).json()
+    assert reply['status'] == 'answered', reply
+    assert all(token in reply['answer'] for token in expected_tokens), reply
+
+
+def test_today_hours_lists_each_campus_separately_with_full_address(client, monkeypatch):
+    monkeypatch.setattr('app.services.assistant.today', lambda: date(2026, 12, 7))
+    reply = client.post('/api/chat', json={'message': 'Thư viện mở cửa lúc mấy giờ hôm nay?'}).json()
+    assert reply['status'] == 'answered', reply
+    assert 'lịch chung' not in reply['answer'].lower()
+    lines = [line for line in reply['answer'].splitlines() if line.startswith('• Cơ sở ')]
+    assert len(lines) == 3, reply
+    assert 'B301A' in lines[0] and 'Võ Oanh' in lines[0] and '07:30–18:30' in lines[0]
+    assert 'P003' in lines[1] and 'An Khánh' in lines[1] and '07:30–18:30' in lines[1]
+    assert '70 Tô Ký' in lines[2] and 'Trung Mỹ Tây' in lines[2] and '07:30–18:30' in lines[2]
+
+
+def test_campus3_today_5pm_answers_directly_yes_no_with_address(client, monkeypatch):
+    # Monday 07/12/2026 -> open until 18:30 -> direct "Có"
+    monkeypatch.setattr('app.services.assistant.today', lambda: date(2026, 12, 7))
+    open_reply = client.post('/api/chat', json={'message': 'cơ sở 3 hôm nay 5 giờ chiều có mở không'}).json()
+    assert open_reply['status'] == 'answered', open_reply
+    assert open_reply['answer'].startswith('Có, cơ sở 3 mở cửa lúc 17:00'), open_reply
+    assert 'mở cửa đến 18:30' in open_reply['answer']
+    assert '70 Tô Ký' in open_reply['answer'] and 'Trung Mỹ Tây' in open_reply['answer']
+
+    # Saturday 12/12/2026 -> closes at 16:30 -> direct "Không"
+    monkeypatch.setattr('app.services.assistant.today', lambda: date(2026, 12, 12))
+    closed_reply = client.post('/api/chat', json={'message': 'cơ sở 3 hôm nay 5 giờ chiều có mở không'}).json()
+    assert closed_reply['status'] == 'answered', closed_reply
+    assert closed_reply['answer'].startswith('Không, cơ sở 3 đã đóng cửa lúc 17:00'), closed_reply
+    assert '08:30–16:30' in closed_reply['answer'] and '70 Tô Ký' in closed_reply['answer']
+
+    # Sunday 13/12/2026 -> closed all day -> direct "Không"
+    monkeypatch.setattr('app.services.assistant.today', lambda: date(2026, 12, 13))
+    sunday_reply = client.post('/api/chat', json={'message': 'cơ sở 3 hôm nay 5 giờ chiều có mở không'}).json()
+    assert sunday_reply['status'] == 'answered', sunday_reply
+    assert sunday_reply['answer'].startswith('Không, cơ sở 3 nghỉ phục vụ'), sunday_reply
+    assert '70 Tô Ký' in sunday_reply['answer']
+
+
+def test_unknown_campus_clarifies_and_general_non_library_stays_out_of_scope(client):
+    unknown = client.post('/api/chat', json={'message': 'cs4 của trường nằm ở đâu'}).json()
+    assert unknown['status'] == 'clarify', unknown
+    assert '3 cơ sở' in unknown['answer']
+
+    for oos in ('Bình Thạnh hôm nay có mưa không?', 'Thủ đô của Pháp là gì?', 'Cơ sở dữ liệu SQL là gì?'):
+        reply = client.post('/api/chat', json={'message': oos}).json()
+        assert reply['status'] == 'not_found', (oos, reply)
+        assert 'ngoài phạm vi' in reply['answer'].lower(), (oos, reply)
