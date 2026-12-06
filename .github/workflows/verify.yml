@@ -20,11 +20,22 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
           cache: 'pip'
           cache-dependency-path: 'backend/requirements*.txt'
+      - name: Check tracked artifacts and new commit subjects
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [[ "$BASE" == "0000000000000000000000000000000000000000" ]]; then
+            BASE="refs/remotes/origin/$DEFAULT_BRANCH"
+          fi
+          python scripts/check_contributions.py --base "$BASE" --head "$HEAD"
       - name: Install backend dependencies in a virtual environment
         run: |
           python -m venv .venv

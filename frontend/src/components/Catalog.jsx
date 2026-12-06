@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
-import { cleanBookDescription, displayDate, Empty, ErrorNotice, ExternalLink, Field, Icon, Notice } from './UI.jsx'
+import { cleanBookDescription, displayDate, Empty, ErrorNotice, ExternalLink, Field, Icon, Modal, Notice } from './UI.jsx'
 import BookDetails from './BookDetails.jsx'
 import { BOOKMARKS_EVENT, BOOKMARKS_STORAGE_KEY, clearBookmarks, getBookmarks, removeBookmark, toggleBookmark } from '../utils/bookmarks.js'
 import { formatCitation } from '../utils/citations.js'
@@ -64,7 +64,7 @@ function buildSearchParams(params, page) {
   return new URLSearchParams(queryParams)
 }
 
-export default function Catalog({ persistHash = false, onAskAssistant }) {
+export default function Catalog({ persistHash = false, onAskAssistant, user = null, circulationEnabled = false, onLogin }) {
   const initialHash = persistHash ? parseCatalogHash() : null
   const [query, setQuery] = useState(() => initialHash?.q || '')
   const [field, setField] = useState(() => initialHash?.field || 'all')
@@ -82,6 +82,11 @@ export default function Catalog({ persistHash = false, onAskAssistant }) {
   const [bookmarks, setBookmarks] = useState(() => getBookmarks())
   const [showSaved, setShowSaved] = useState(false)
   const [copiedId, setCopiedId] = useState(null)
+  const [userLoans, setUserLoans] = useState({})
+  const [borrowTarget, setBorrowTarget] = useState(null)
+  const [borrowBusy, setBorrowBusy] = useState(false)
+  const [borrowNotice, setBorrowNotice] = useState('')
+  const [borrowError, setBorrowError] = useState('')
 
   const searching = useRef(false)
   const abortRef = useRef(null)
@@ -105,6 +110,48 @@ export default function Catalog({ persistHash = false, onAskAssistant }) {
       window.removeEventListener('storage', onStorage)
     }
   }, [])
+
+  useEffect(() => {
+    if (!circulationEnabled || !user) {
+      setUserLoans({})
+      return
+    }
+    let ignore = false
+    const controller = new AbortController()
+    api('/circulation/loans?status=active&page_size=50', { signal: controller.signal })
+      .then(payload => {
+        if (ignore) return
+        const mapped = {}
+        for (const loan of payload.items || []) mapped[loan.book_id] = loan
+        setUserLoans(mapped)
+      })
+      .catch(() => {})
+    return () => { ignore = true; controller.abort() }
+  }, [circulationEnabled, user])
+
+  async function confirmBorrow() {
+    if (!borrowTarget || borrowBusy) return
+    setBorrowBusy(true); setBorrowError(''); setBorrowNotice('')
+    const book = borrowTarget
+    try {
+      const payload = await api(`/circulation/books/${book.id}/reserve`, { method: 'POST' })
+      if (!mounted.current) return
+      setBorrowTarget(null)
+      setUserLoans(current => ({ ...current, [book.id]: payload.loan }))
+      setResult(current => current ? {
+        ...current,
+        items: (current.items || []).map(entry => (entry.id === book.id ? { ...entry, circulation: payload.circulation } : entry)),
+      } : current)
+      setBorrowNotice(`Đã đăng ký mượn “${book.title}” thành công.`)
+    } catch (err) {
+      if (mounted.current) {
+        setBorrowTarget(null)
+        setBorrowError(err.message)
+      }
+    } finally {
+      if (mounted.current) setBorrowBusy(false)
+    }
+  }
 
   useEffect(() => {
     if (!initialHash) return
@@ -387,9 +434,16 @@ export default function Catalog({ persistHash = false, onAskAssistant }) {
       )}
 
       <ErrorNotice>{error}</ErrorNotice>
+      <ErrorNotice>{borrowError}</ErrorNotice>
+      {borrowNotice && (
+        <div className="notice success-notice" role="status">
+          <Icon name="check" />
+          <span>{borrowNotice} <a href="#loans">Mở Sách đang mượn</a></span>
+        </div>
+      )}
       {fallbackUrl && <ExternalLink className="secondary" href={fallbackUrl}>Tra cứu trực tiếp trên mục lục <Icon name="link" size={16} /></ExternalLink>}
       {local && !result.warning && <Notice>Thông tin được lưu từ mục lục thư viện, không phản ánh tình trạng mượn hiện tại hoặc số bản còn trên kệ.</Notice>}
-      {result?.warning && <Notice>{result.warning}</Notice>}
+      {result?.warning && !circulationEnabled && <Notice>{result.warning}</Notice>}
       {busy && <div className="loading-state" role="status">Đang tra cứu tài liệu…</div>}
       {result?.guidance && <Empty icon="chat" title="Bạn đang hỏi cách sử dụng thư viện">Trợ lý có thể hướng dẫn quy trình tra cứu và mượn sách. <a href="#chat">Hỏi Trợ lý thư viện</a></Empty>}
 
@@ -418,19 +472,55 @@ export default function Catalog({ persistHash = false, onAskAssistant }) {
             {result.items?.length ? result.items.map((item, index) => {
               const saved = item.id ? savedIds.has(String(item.id)) : false
               const copyKey = item.id || item.title
+              const isDigital = item.kind === 'digital'
+              const circ = item.circulation
+              const activeLoan = item.id ? (userLoans[item.id] || circ?.user_loan || null) : null
               return (
                 <article className="panel catalog-card" key={item.id || `${item.url}-${index}`}>
                   <div className="book-cover" aria-hidden="true"><Icon name="book" size={25} /></div>
                   <div className="catalog-detail">
                     <div className="catalog-card-head">
                       <h3><ExternalLink href={item.url || item.source_url}>{item.title}</ExternalLink></h3>
-                      {item.kind && <span className="badge">{item.kind === 'digital' ? 'Tài liệu số' : 'Sách in'}</span>}
+                      <div className="inline-actions">
+                        {item.kind && <span className="badge">{isDigital ? 'Tài liệu số' : 'Sách in'}</span>}
+                        {circulationEnabled && local && !isDigital && circ && (
+                          <span className={`badge ${activeLoan ? 'info' : circ.available > 0 ? 'success' : 'warning'}`}>
+                            {activeLoan
+                              ? (activeLoan.status === 'reserved' ? 'Bạn đã đăng ký' : 'Bạn đang mượn')
+                              : (circ.available > 0 ? `Còn ${circ.available}/${circ.total_copies} bản` : 'Hết bản')}
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <p>{item.author || 'Chưa có tác giả'}{item.year ? ` · ${item.year}` : ''}</p>
                     {cleanBookDescription(item.description) && <p className="catalog-description">{cleanBookDescription(item.description)}</p>}
                     {item.marc_match && <small className="subtle block">{item.marc_match === 'subjects' ? 'Khớp chủ đề OPAC' : 'Khớp mô tả nội dung OPAC'} · {displayDate(item.marc?.checked_at)}</small>}
                     {item.checked_at && <small className="subtle block">Đối chiếu: {displayDate(item.checked_at)}</small>}
                     <div className="inline-actions catalog-actions">
+                      {circulationEnabled && local && item.id && isDigital && (
+                        <ExternalLink className="primary compact-action" href={item.url || item.source_url}>
+                          Đọc trực tuyến <Icon name="link" size={15} />
+                        </ExternalLink>
+                      )}
+                      {circulationEnabled && local && item.id && !isDigital && (
+                        activeLoan ? (
+                          <a className="secondary compact-action" href="#loans">
+                            Quản lý khoản mượn <Icon name="arrow" size={14} />
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            className="primary compact-action"
+                            disabled={borrowBusy || (circ && circ.available <= 0)}
+                            onClick={() => {
+                              if (!user) { onLogin?.(); return }
+                              setBorrowError(''); setBorrowNotice(''); setBorrowTarget(item)
+                            }}
+                          >
+                            Đăng ký mượn
+                          </button>
+                        )
+                      )}
                       {local && item.id && <button type="button" className="text-button" onClick={() => setDetailId(item.id)}>Xem chi tiết <Icon name="arrow" size={16} /></button>}
                       {local && item.id && (
                         <button type="button" className="text-button" aria-pressed={saved} onClick={() => setBookmarks(toggleBookmark(item).items)}>
@@ -460,10 +550,40 @@ export default function Catalog({ persistHash = false, onAskAssistant }) {
       {detailId !== null && (
         <BookDetails
           id={detailId}
+          user={user}
+          circulationEnabled={circulationEnabled}
+          onLogin={onLogin}
+          onCirculationChanged={(bookId, payload) => {
+            if (payload?.circulation) {
+              setResult(current => current ? {
+                ...current,
+                items: (current.items || []).map(entry => (entry.id === bookId ? { ...entry, circulation: payload.circulation } : entry)),
+              } : current)
+              setUserLoans(current => {
+                const next = { ...current }
+                if (payload.circulation.user_loan) next[bookId] = payload.circulation.user_loan
+                else delete next[bookId]
+                return next
+              })
+            }
+          }}
           onClose={() => setDetailId(null)}
           onSelectBook={setDetailId}
           onAskAssistant={onAskAssistant ? book => { setDetailId(null); onAskAssistant(book) } : undefined}
         />
+      )}
+      {borrowTarget && (
+        <Modal title="Xác nhận đăng ký mượn sách" onClose={() => { if (!borrowBusy) setBorrowTarget(null) }}>
+          <p><strong>{borrowTarget.title}</strong></p>
+          <p>{borrowTarget.author || 'Chưa có tác giả'}{borrowTarget.year ? ` · ${borrowTarget.year}` : ''}</p>
+          <p className="subtle">Sau khi đăng ký, bạn có thể nhấn “Nhận sách”, “Gia hạn” và “Trả sách” trong mục Sách đang mượn.</p>
+          <div className="form-actions">
+            <button type="button" className="secondary" disabled={borrowBusy} onClick={() => setBorrowTarget(null)}>Quay lại</button>
+            <button type="button" className="primary" disabled={borrowBusy} onClick={confirmBorrow}>
+              {borrowBusy ? 'Đang xử lý…' : 'Xác nhận đăng ký mượn'}
+            </button>
+          </div>
+        </Modal>
       )}
     </div>
   )

@@ -792,6 +792,96 @@ table code { background: var(--code-bg); color: var(--ink); border: 1px solid va
   .profile-header { gap: 11px; }
   .profile-avatar { width: 48px; height: 48px; border-radius: 13px; }
 }
+.circulation-panel {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--line);
+}
+.circulation-panel-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.circulation-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.circulation-toolbar > input {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.circulation-kpi-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.circulation-admin-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.circulation-card-main {
+  flex: 1 1 260px;
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+.loan-card-body {
+  flex: 1 1 240px;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.loan-card-actions {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+.compact-action {
+  padding: 6px 12px;
+  font-size: 13px;
+  min-height: 34px;
+}
+.chat-circulation-card {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--soft-border);
+  display: grid;
+  gap: 10px;
+}
+.chat-circulation-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.chat-circulation-loan-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.chat-circulation-loan-row:last-of-type {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+@media (max-width: 900px) {
+  .circulation-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+  .loan-card-actions { margin-left: 0; width: 100%; }
+  .circulation-panel-row { flex-direction: column; align-items: stretch; }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; scroll-behavior: auto !important; transition: none !important; }
 }

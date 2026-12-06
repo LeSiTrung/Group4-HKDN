@@ -54,6 +54,8 @@ export default function ChatWindow({
   conversationId,
   onCreated,
   persistGuest = false,
+  circulationEnabled = false,
+  onLogin,
   streaming = import.meta.env.MODE !== 'test',
   pendingPrompt = null,
   onConsumePrompt,
@@ -247,6 +249,7 @@ export default function ChatWindow({
         mode: result.mode,
         books: result.books,
         list_book_ids: result.list_book_ids,
+        circulation_action: result.circulation_action || null,
         created_at: new Date().toISOString(),
       }
       setMessages(current => [...current, reply])
@@ -467,6 +470,8 @@ export default function ChatWindow({
                   onOpenBook={setDetailBookId}
                   onFollowUp={send}
                   onRetry={isLastAssistant && lastRetryPrompt ? retryLastPrompt : undefined}
+                  circulationEnabled={circulationEnabled}
+                  onLogin={onLogin}
                   busy={busy}
                   key={item.id || `${item.role}-${index}`}
                   isSpeaking={Boolean(playback && !playback.error)}
@@ -550,6 +555,9 @@ export default function ChatWindow({
         <Suspense fallback={<div className="loading-state" role="status">Đang mở chi tiết tài liệu…</div>}>
           <BookDetails
             id={detailBookId}
+            user={user}
+            circulationEnabled={circulationEnabled}
+            onLogin={onLogin}
             onClose={() => setDetailBookId(null)}
             onSelectBook={setDetailBookId}
             onAskAssistant={book => {

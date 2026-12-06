@@ -74,6 +74,19 @@ def test_unknown_or_multiple_issue_years_are_not_invented():
     assert dspace_catalog.normalize_snapshot(source).year==''
 
 
+@pytest.mark.parametrize('rows', [None, {}, 'text', [None], [{}], [{'value': False}]])
+def test_import_rejects_malformed_metadata_without_silently_losing_fields(rows):
+    with pytest.raises(ValueError, match='^invalid_metadata$'):
+        dspace_catalog.normalize_snapshot(snapshot(metadata={'dc.subject': rows}))
+
+
+def test_import_preserves_order_after_trimming_duplicate_vietnamese_terms():
+    source = snapshot(metadata={'dc.subject': [
+        {'value': term} for term in ('  Vận tải', 'Cảng biển', 'Vận tải ', '  ')
+    ]})
+    assert dspace_catalog.normalize_snapshot(source).subjects == 'Vận tải; Cảng biển'
+
+
 def test_stage_reconciles_every_file_and_does_not_accept_misnamed_identity(tmp_path):
     (tmp_path/(ID+'.json')).write_text(json.dumps(snapshot()),encoding='utf-8')
     (tmp_path/'bad.json').write_text('{bad json',encoding='utf-8')

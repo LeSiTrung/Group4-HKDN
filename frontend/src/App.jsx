@@ -34,6 +34,7 @@ const adminGroups = [
   {
     label: 'VẬN HÀNH & TÀI KHOẢN',
     items: [
+      { id: 'circulation', title: 'Quản lý mượn trả', icon: 'book' },
       { id: 'users', title: 'Tài khoản người dùng', icon: 'user' },
       { id: 'renewals', title: 'Yêu cầu gia hạn', icon: 'refresh' },
     ],
@@ -325,6 +326,7 @@ export default function App() {
   }
 
   const demoEnabled = health?.capabilities?.demo_reservations
+  const circulationEnabled = Boolean(health?.capabilities?.circulation)
   const links = demoEnabled ? [...navigation, demoLink] : navigation
   const activeAdminTitle = adminNavItems.find(item => item.id === adminTab)?.title || 'Tổng quan & Hệ thống'
   const title = isAdmin
@@ -538,6 +540,8 @@ export default function App() {
                   user={user}
                   conversationId={openedId}
                   persistGuest={import.meta.env.MODE !== 'test'}
+                  circulationEnabled={circulationEnabled}
+                  onLogin={() => setAuth(true)}
                   pendingPrompt={pendingPrompt}
                   onConsumePrompt={consumePrompt}
                   onCreated={handleChatCreated}
@@ -546,8 +550,8 @@ export default function App() {
             </div>
           )}
           <Suspense fallback={<div className="loading-state" role="status">Đang tải trang…</div>}>
-            {!isAdmin && view === 'catalog' && <Catalog persistHash onAskAssistant={handleAskAssistantFromBook} />}
-            {!isAdmin && view === 'loans' && !sessionLoading && <Loans key={user?.id || 'guest'} user={user} configured={Boolean(health?.capabilities?.library_loans_configured)} renewalConfigured={Boolean(health?.capabilities?.library_configured)} demoEnabled={demoEnabled} onLogin={() => setAuth(true)} />}
+            {!isAdmin && view === 'catalog' && <Catalog persistHash user={user} circulationEnabled={circulationEnabled} onLogin={() => setAuth(true)} onAskAssistant={handleAskAssistantFromBook} />}
+            {!isAdmin && view === 'loans' && !sessionLoading && <Loans key={user?.id || 'guest'} user={user} circulationEnabled={circulationEnabled} configured={Boolean(health?.capabilities?.library_loans_configured)} renewalConfigured={Boolean(health?.capabilities?.library_configured)} demoEnabled={demoEnabled} onLogin={() => setAuth(true)} />}
             {!isAdmin && view === demoLink.id && <DemoLibrary key={user?.id || 'guest'} enabled={health ? Boolean(demoEnabled) : undefined} user={user} sessionLoading={sessionLoading} onLogin={() => setAuth(true)} />}
             {view === 'account' && user && <Account user={user} health={health} onLogout={() => logout().catch(() => {})} onDeleted={() => { resetSession(); navigate('chat') }} />}
             {view === 'admin' && isAdmin && <Admin user={user} activeTab={adminTab} onTabChange={navigateAdmin} />}

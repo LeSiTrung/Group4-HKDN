@@ -13,6 +13,7 @@ from ..services.catalog import (
     search_books_with_status,
     smart_catalog_search,
 )
+from ..services.circulation import attach_circulation
 from ..services.integrations import (
     IntegrationError,
     library_loans,
@@ -56,8 +57,12 @@ def catalog(
         if rows or source == 'local' or field != 'all' or metadata or page > 1 or year_from is not None or year_to is not None or '<' in q or '>' in q:
             page = min(page, max(1, (len(rows) + page_size - 1) // page_size))
             start = (page - 1) * page_size
+            page_items = rows[start:start + page_size]
+            if page_items and getattr(request.app.state.settings, 'circulation', False):
+                with request.app.state.db() as db:
+                    page_items = attach_circulation(db, page_items, request.app.state.settings)
             return {
-                'items': rows[start:start + page_size],
+                'items': page_items,
                 'total': len(rows),
                 'page': page,
                 'page_size': page_size,

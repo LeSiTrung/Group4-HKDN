@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
 import { displayDate, displayTime, Empty, ErrorNotice, ExternalLink, Field, Icon, Modal, Notice, Status } from './UI.jsx'
 import BookAdmin from './BookAdmin.jsx'
+import CirculationAdmin from './CirculationAdmin.jsx'
 import RenewalAdmin from './RenewalAdmin.jsx'
 import FeedbackAdmin from './FeedbackAdmin.jsx'
 import KnowledgeGapAdmin from './KnowledgeGapAdmin.jsx'
@@ -12,6 +13,7 @@ const tabs = [
   { id: 'jobs', label: 'Thu thập dữ liệu' },
   { id: 'schedules', label: 'Lịch phục vụ' },
   { id: 'users', label: 'Bạn đọc' },
+  { id: 'circulation', label: 'Mượn trả' },
   { id: 'renewals', label: 'Gia hạn' },
   { id: 'feedback', label: 'Phản hồi chatbot' },
   { id: 'gaps', label: 'Khoảng trống tri thức' },
@@ -26,6 +28,7 @@ const TAB_META = {
   books: { title: 'Quản trị danh mục tài liệu', description: 'Rà soát, tìm kiếm, nhập và công bố các biểu ghi sách in và tài liệu số.' },
   schedules: { title: 'Quản trị lịch phục vụ', description: 'Cập nhật giờ mở cửa và lịch nghỉ lễ có nguồn đối chiếu theo từng cơ sở.' },
   users: { title: 'Quản trị tài khoản người dùng', description: 'Theo dõi danh sách tài khoản, phân quyền và quản lý trạng thái hoạt động.' },
+  circulation: { title: 'Quản lý mượn trả tài liệu', description: 'Theo dõi phiếu đăng ký, sách đang mượn, khoản quá hạn và số bản tài liệu giấy trong kho.' },
   renewals: { title: 'Theo dõi yêu cầu gia hạn', description: 'Kiểm tra trạng thái đối soát các yêu cầu gia hạn với hệ thống thư viện.' },
 }
 const MODE_LABELS = {
@@ -33,6 +36,7 @@ const MODE_LABELS = {
   catalog: 'Tra cứu danh mục',
   rag: 'AI có nguồn (RAG)',
   catalog_ai: 'AI gợi ý tài liệu',
+  circulation: 'Mượn trả tài liệu',
   fallback: 'Tra cứu dự phòng',
   demo_reservation: 'Thư viện mẫu',
 }
@@ -804,6 +808,11 @@ export default function Admin({ user, activeTab, onTabChange }) {
   }
 
   useEffect(() => {
+    if (tab === 'circulation') {
+      setLoading(false)
+      setError('')
+      return
+    }
     let ignore = false
     const controller = new AbortController()
     setLoading(true)
@@ -1151,6 +1160,7 @@ export default function Admin({ user, activeTab, onTabChange }) {
             </div>
           </>
         )}
+        {tab === 'circulation' && <CirculationAdmin />}
         {tab === 'status' && rows && (
           <SystemOverview
             rows={rows}
@@ -1159,7 +1169,7 @@ export default function Admin({ user, activeTab, onTabChange }) {
             onReindex={() => mutate('reindex', { message: 'Đã yêu cầu cập nhật chỉ mục. Xem trạng thái hệ thống để kiểm tra kết quả.' })}
           />
         )}
-        {!rows && !error && <div className="loading-state" role="status">Đang tải dữ liệu quản trị…</div>}
+        {tab !== 'circulation' && !rows && !error && <div className="loading-state" role="status">Đang tải dữ liệu quản trị…</div>}
       </section>
       {editing && (
         <Modal title={editing.id ? 'Chỉnh sửa tri thức' : 'Thêm mục tri thức'} onClose={() => { if (!busy) { setModalError(''); setEditing(null) } }}>

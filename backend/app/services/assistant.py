@@ -39,6 +39,7 @@ from .catalog import (
     structured_book_query,
     unquoted_text,
 )
+from .circulation import attach_circulation, build_book_circulation, list_user_loans
 from .knowledge import published_rows, today
 from .llm_service import (
     MAX_MODEL_MESSAGE_CHARS,
@@ -626,7 +627,372 @@ def book_metadata(book,attributes):
     return '\n\n'.join([opening,*lines]),'needs_confirmation' if (missing or unconfirmed_summary) else 'answered',sources
 
 
-def answer_question(state, question, history=None, *, on_stage=None, book_id=None):
+def _format_iso_vn(value: str | None) -> str:
+    if not value:
+        return ''
+    try:
+        parsed = date.fromisoformat(value)
+        return parsed.strftime('%d/%m/%Y')
+    except ValueError:
+        return value
+
+
+_CIRC_EXCLUDED = re.compile(
+    r'\b(?:sach mau|thu vien mau|lien thu vien|mltv|o dau|the nao|lam sao|can gi|'
+    r'can chuan bi|thu tuc|quy trinh|bao lau|bao gio|khi nao|phai tra|vi sao|tai sao|'
+    r'may ngay|toi da|phi|phat|con roi|co nhung|(?:qua|trong|tren) (?:chatbot|(?:doan |khung |o )?chat)|'
+    r'tai day|truc tiep trong|co duoc khong|duoc may|bao nhieu cuon|goi y|de xuat|tu van|nen muon)\b'
+)
+_OWN_LOANS_QUERY = re.compile(
+    r'^(?:(?:hay|cho|giup|vui long) )*(?:(?:toi|minh|em|e) )*'
+    r'(?:(?:xem|kiem tra|liet ke|cho (?:toi|minh|em|e) (?:xem|biet)) )?'
+    r'(?:(?:danh sach|cac|nhung) )?'
+    r'(?:(?:sach|tai lieu|khoan borrowtoken) )?'
+    r'(?:(?:ma )?(?:toi|minh|em|e) )?(?:dang borrowtoken|da dang ky borrowtoken|dang giu cho)'
+    r'(?: (?:nhung )?(?:sach|tai lieu|cuon) (?:nao|gi)| (?:sach |cuon )?(?:gi|nao)| cua (?:toi|minh|em))?'
+    r'(?: khong| a| nhe| voi)?$'
+)
+_OWN_DUE_QUERY = re.compile(
+    r'^(?:(?:xem|kiem tra|cho (?:toi|minh|em|e) (?:xem|biet)) )?'
+    r'(?:han tra|ngay tra)(?: (?:sach|tai lieu))? cua (?:toi|minh|em)(?: a| nhe)?$'
+)
+_BORROW_ASSIST_PREFIX = re.compile(
+    r'^(?:(?:vay|the|hay|nho|giup|ban|tro ly|chatbot|vui long|cho|toi|minh|em|e|wanttoken|can) )*'
+    r'(?:dang k[iy] borrowtoken|dat borrowtoken|dat cho borrowtoken|borrowtoken)'
+    r'(?: (?:giup|ho|cho)(?: (?:toi|minh|em|e))?)?\s*(.*)$'
+)
+_MANAGE_LOAN_PREFIX = re.compile(
+    r'^(?:(?:vay|the|hay|nho|giup|ban|tro ly|chatbot|vui long|cho|toi|minh|em|e|wanttoken|can) )*'
+    r'(?P<verb>nhan sach|gia han|returntoken sach|returntoken|huy dang k[iy](?: borrowtoken)?)'
+    r'(?: (?:giup|ho|cho)(?: (?:toi|minh|em|e))?)?\s*(?P<rest>.*)$'
+)
+_DEMONSTRATIVE_BOOK = re.compile(r'^(?:(?:cuon|quyen|sach|tai lieu) )?(?:nay|do|ay|tren|vua roi)$')
+_COURTESY_TAIL = re.compile(r'(?:\s+(?:giup|ho|cho)(?:\s+(?:toi|minh|em|e))?|\s+(?:nhe|nha|voi|di|a|duoc khong|ngay|luon))+$')
+
+
+def _circulation_intent_text(unquoted: str) -> str:
+    """Normalize unquoted text while separating Vietnamese muốn (want) vs mượn (borrow) and trả (return) vs tra (search)."""
+    tagged = re.sub(r'\bmuốn\b', ' wanttoken ', unquoted, flags=re.IGNORECASE)
+    tagged = re.sub(r'\bmượn\b', ' borrowtoken ', tagged, flags=re.IGNORECASE)
+    tagged = re.sub(r'\btrả\b', ' returntoken ', tagged, flags=re.IGNORECASE)
+    norm = normalize(tagged)
+    # Handle unaccented Vietnamese borrow/return verbs safely without colliding with want/search.
+    norm = re.sub(r'\b(dang k[iy]|dat|dat cho|dang|khoan) muon\b', r'\1 borrowtoken', norm)
+    norm = re.sub(r'\bmuon (?=(?:giup|ho|cuon|quyen|sach|tai lieu)\b)', 'borrowtoken ', norm)
+    norm = re.sub(r'\bcho (?:toi|minh|em|e) muon\b', 'cho toi borrowtoken', norm)
+    norm = re.sub(r'\btra (?=(?:sach|cuon|quyen|tai lieu)\b)', 'returntoken ', norm)
+    return norm
+
+
+_QUOTED_TITLE_RE = re.compile(r'«([^«»]+)»|“([^“”]+)”|"([^"]+)"')
+
+
+def _extract_quoted_title(text: str) -> str:
+    match = _QUOTED_TITLE_RE.search(text or '')
+    if not match:
+        return ''
+    return next((group.strip() for group in match.groups() if group and group.strip()), '')
+
+
+def _history_book_ids(history) -> tuple[list[int], list[int]]:
+    last_books: list[int] = []
+    last_list: list[int] = []
+    for turn in reversed(history or []):
+        if turn.get('role') != 'assistant':
+            continue
+        if not last_books and turn.get('book_ids'):
+            last_books = [x for x in turn['book_ids'] if isinstance(x, int)]
+        if not last_list and turn.get('list_book_ids'):
+            last_list = [x for x in turn['list_book_ids'] if isinstance(x, int)]
+        if last_books or last_list:
+            break
+    return last_books, last_list
+
+
+def _resolve_target_books(state, question: str, raw_target: str, history, book_id: int | None) -> list[dict]:
+    if book_id is not None:
+        book = public_book(state.db, book_id)
+        return [book] if book else []
+    quoted = _extract_quoted_title(question)
+    pos = book_position(question)
+    last_books, last_list = _history_book_ids(history)
+    pool = last_list or last_books
+    if pos is not None and pool:
+        if 1 <= pos <= len(pool):
+            book = public_book(state.db, pool[pos - 1])
+            return [book] if book else []
+        return []
+    cleaned = _COURTESY_TAIL.sub('', normalize(raw_target)).strip()
+    if not quoted and _DEMONSTRATIVE_BOOK.fullmatch(cleaned) and len(last_books) == 1:
+        book = public_book(state.db, last_books[0])
+        return [book] if book else []
+    query = quoted or re.sub(r'^(?:cuon|quyen|sach|tai lieu|ten sach)\s+', '', cleaned).strip()
+    query = _COURTESY_TAIL.sub('', query).strip()
+    if not query or query in ('sach', 'tai lieu', 'cuon', 'quyen', 'nay', 'do', 'ay'):
+        return []
+    matches = search_books(state, query, field='title') or search_books(state, query)
+    if not matches:
+        return []
+    norm_q = normalize_catalog(query)
+    exact = [book for book in matches if normalize_catalog(book['title']) == norm_q]
+    return exact if len(exact) == 1 else matches
+
+
+def _try_circulation_assist(state, question: str, intent_q: str, unquoted: str, history, book_id: int | None, user) -> dict | None:
+    if not getattr(state.settings, 'circulation', False):
+        return None
+    if book_id is None and _CIRC_EXCLUDED.search(intent_q):
+        return None
+    circ_q = _circulation_intent_text(unquoted)
+
+    # 1. Check own active loans
+    if _OWN_LOANS_QUERY.fullmatch(circ_q) or _OWN_DUE_QUERY.fullmatch(circ_q):
+        if not user:
+            return {
+                **result(
+                    'Hãy đăng nhập tài khoản bạn đọc để xem danh sách tài liệu bạn đang đăng ký, đang mượn và hạn trả.',
+                    'needs_confirmation',
+                    mode='circulation',
+                ),
+                'circulation_action': {'type': 'login_required', 'intent': 'my_loans'},
+            }
+        with state.db() as db:
+            data = list_user_loans(db, user['id'], state.settings, status_filter='active', page_size=10)
+        loans = data['items']
+        if not loans:
+            return {
+                **result(
+                    'Hiện bạn chưa có tài liệu giấy nào đang đăng ký hoặc đang mượn. Bạn có thể tìm sách và nhắn “Mượn giúp tôi cuốn …” để đăng ký ngay.',
+                    'answered',
+                    mode='circulation',
+                    suggestions=['Tìm sách Python', 'Tìm giáo trình logistics'],
+                ),
+                'circulation_action': {'type': 'my_loans', 'loans': [], 'summary': data['summary']},
+            }
+        lines = [f'Bạn hiện có {len(loans)} tài liệu giấy đang đăng ký/mượn:']
+        for idx, loan in enumerate(loans, 1):
+            book_title = loan['book']['title']
+            if loan['status'] == 'reserved':
+                status_text = 'Đã đăng ký (chờ nhận sách)'
+            elif loan['overdue']:
+                status_text = f'Quá hạn {loan["days_overdue"]} ngày (hạn trả {_format_iso_vn(loan["due_date"])})'
+            else:
+                suffix = ' · đã gia hạn' if loan['renewed'] else ''
+                status_text = f'Đang mượn · hạn trả {_format_iso_vn(loan["due_date"])}{suffix}'
+            lines.append(f'{idx}. **{book_title}** — {status_text}')
+        return {
+            **result('\n'.join(lines), 'answered', mode='circulation'),
+            'circulation_action': {'type': 'my_loans', 'loans': loans, 'summary': data['summary']},
+        }
+
+    # 2. Manage an existing loan (checkout / renew / return / cancel) for a specific book
+    manage_match = _MANAGE_LOAN_PREFIX.match(circ_q)
+    quoted = _extract_quoted_title(question)
+    if manage_match:
+        verb = manage_match.group('verb')
+        rest = manage_match.group('rest').strip()
+        rest_clean = _COURTESY_TAIL.sub('', rest).strip()
+        last_books, last_list = _history_book_ids(history)
+        has_context_loan_target = (
+            book_id is not None
+            or (book_position(question) is not None and bool(last_list or last_books))
+            or (_DEMONSTRATIVE_BOOK.fullmatch(rest_clean) and len(last_books) == 1)
+        )
+        has_assist_phrase = bool(re.search(r'\b(?:giup|ho)\b', circ_q))
+        is_duration_question = bool(re.search(r'\b(?:them|mot tuan|\d+ ngay|\d+ tuan|duoc khong)\b', rest))
+        has_explicit_target = bool(
+            has_context_loan_target
+            or quoted
+            or (
+                not is_duration_question
+                and (user is not None or has_assist_phrase)
+                and rest_clean
+                and rest_clean not in ('sach', 'tai lieu', 'cuon', 'quyen', 'borrowtoken', 'dang borrowtoken')
+                and not _DEMONSTRATIVE_BOOK.fullmatch(rest_clean)
+            )
+        )
+        if has_explicit_target:
+            action_map = {'nhan sach': 'checkout', 'gia han': 'renew', 'returntoken sach': 'return', 'returntoken': 'return'}
+            action = action_map.get(verb, 'cancel')
+            action_labels = {
+                'checkout': 'nhận sách',
+                'renew': 'gia hạn',
+                'return': 'trả sách',
+                'cancel': 'hủy đăng ký',
+            }
+            if not user:
+                return {
+                    **result(
+                        f'Hãy đăng nhập tài khoản bạn đọc để thực hiện {action_labels[action]} cho tài liệu này.',
+                        'needs_confirmation',
+                        mode='circulation',
+                    ),
+                    'circulation_action': {'type': 'login_required', 'intent': action},
+                }
+            with state.db() as db:
+                active_data = list_user_loans(db, user['id'], state.settings, status_filter='active', page_size=50)
+            active_loans = active_data['items']
+            target_books = _resolve_target_books(state, question, rest, history, book_id)
+            target_ids = {b['id'] for b in target_books}
+            matched_loans = [loan for loan in active_loans if loan['book_id'] in target_ids]
+            if not matched_loans and (quoted or rest_clean):
+                needle = normalize_catalog(quoted or re.sub(r'^(?:cuon|quyen|sach|tai lieu)\s+', '', rest_clean))
+                if needle:
+                    matched_loans = [loan for loan in active_loans if needle in normalize_catalog(loan['book']['title'])]
+            if len(matched_loans) == 1:
+                loan = matched_loans[0]
+                book_title = loan['book']['title']
+                return {
+                    **result(
+                        f'Mình đã tìm thấy khoản mượn cho “{book_title}”. Nhấn nút bên dưới để xác nhận {action_labels[action]}.',
+                        'answered',
+                        mode='circulation',
+                    ),
+                    'circulation_action': {
+                        'type': 'manage_loan',
+                        'suggested_action': action,
+                        'loan': loan,
+                        'book_id': loan['book_id'],
+                        'title': book_title,
+                    },
+                }
+            if len(matched_loans) > 1:
+                return {
+                    **result(
+                        f'Bạn có {len(matched_loans)} khoản mượn khớp yêu cầu. Hãy chọn tài liệu cần {action_labels[action]} bên dưới.',
+                        'clarify',
+                        mode='circulation',
+                    ),
+                    'circulation_action': {'type': 'my_loans', 'loans': matched_loans, 'summary': active_data['summary']},
+                }
+            return {
+                **result(
+                    'Bạn hiện chưa có khoản đăng ký hoặc đang mượn nào khớp với tài liệu này.',
+                    'not_found',
+                    mode='circulation',
+                ),
+                'circulation_action': {'type': 'my_loans', 'loans': active_loans, 'summary': active_data['summary']},
+            }
+
+    # 3. Borrow / Reserve a specific book ("Mượn giúp tôi cuốn X", "Đăng ký mượn cuốn này", ...)
+    borrow_match = _BORROW_ASSIST_PREFIX.match(circ_q)
+    if not borrow_match:
+        return None
+    rest = borrow_match.group(1).strip()
+    rest_clean = _COURTESY_TAIL.sub('', rest).strip()
+    last_books, last_list = _history_book_ids(history)
+    has_context_target = (
+        book_id is not None
+        or (book_position(question) is not None and bool(last_list or last_books))
+        or (_DEMONSTRATIVE_BOOK.fullmatch(rest_clean) and len(last_books) == 1)
+    )
+    has_named_target = bool(
+        quoted
+        or (
+            rest_clean
+            and rest_clean not in ('sach', 'tai lieu', 'cuon', 'quyen', 'sach giay', 'sach in')
+            and not _DEMONSTRATIVE_BOOK.fullmatch(rest_clean)
+        )
+    )
+    if not (has_context_target or has_named_target):
+        return None
+
+    matches = _resolve_target_books(state, question, rest, history, book_id)
+    if not matches:
+        return result(
+            'Mình chưa tìm thấy tài liệu phù hợp trong danh mục để đăng ký mượn. Bạn hãy ghi rõ tên sách hoặc tìm trong mục Tra cứu tài liệu.',
+            'not_found',
+            mode='circulation',
+        )
+
+    if len(matches) == 1:
+        book = matches[0]
+        with state.db() as db:
+            circ = build_book_circulation(db, book, state.settings, user['id'] if user else None)
+        enriched = {**book, 'circulation': circ}
+        cite = [{'title': book['title'], 'url': book['url'], 'checked_at': book['checked_at']}]
+        if book['kind'] == 'digital':
+            return {
+                **result(
+                    f'“{book["title"]}” là tài liệu trực tuyến. Bạn có thể mở đọc trực tiếp online mà không cần đăng ký mượn bản giấy.',
+                    'answered',
+                    cite,
+                    mode='circulation',
+                ),
+                'books': [enriched],
+                'list_book_ids': [book['id']],
+                'context_query': 'Tìm theo nhan đề ' + book['title'],
+                'circulation_action': {
+                    'type': 'read_online',
+                    'book_id': book['id'],
+                    'title': book['title'],
+                    'author': book['author'],
+                    'year': book['year'],
+                    'kind': 'digital',
+                    'read_online_url': book['url'],
+                },
+            }
+        if not user:
+            if circ['available'] <= 0:
+                answer = f'Tài liệu giấy “{book["title"]}” hiện đã hết bản rỗi (0/{circ["total_copies"]} bản). Bạn có thể lưu lại để theo dõi sau.'
+                action_type = 'unavailable'
+            else:
+                answer = f'Tài liệu giấy “{book["title"]}” hiện còn {circ["available"]}/{circ["total_copies"]} bản. Hãy đăng nhập tài khoản bạn đọc và nhấn xác nhận bên dưới để đăng ký mượn.'
+                action_type = 'login_required'
+        elif circ['user_loan']:
+            loan = circ['user_loan']
+            if loan['status'] == 'reserved':
+                answer = f'Bạn đã đăng ký mượn “{book["title"]}”. Bạn có thể nhấn “Nhận sách” hoặc “Hủy đăng ký” ngay bên dưới.'
+            elif loan['overdue']:
+                answer = f'Bạn đang mượn “{book["title"]}” (quá hạn {loan["days_overdue"]} ngày, hạn trả {_format_iso_vn(loan["due_date"])}). Khoản mượn quá hạn không thể gia hạn; hãy chọn “Trả sách”.'
+            else:
+                answer = f'Bạn đang mượn “{book["title"]}” (hạn trả {_format_iso_vn(loan["due_date"])}). Bạn có thể gia hạn hoặc trả sách ngay bên dưới.'
+            action_type = 'manage_loan'
+        elif circ['available'] <= 0:
+            answer = f'Tài liệu giấy “{book["title"]}” hiện đã hết bản rỗi (0/{circ["total_copies"]} bản). Bạn có thể lưu lại để theo dõi khi có bản trống.'
+            action_type = 'unavailable'
+        else:
+            answer = f'Tài liệu giấy “{book["title"]}” hiện còn {circ["available"]}/{circ["total_copies"]} bản. Nhấn “Xác nhận đăng ký mượn” bên dưới để hoàn tất đăng ký cho tài khoản của bạn.'
+            action_type = 'reserve'
+        return {
+            **result(answer, 'answered', cite, mode='circulation'),
+            'books': [enriched],
+            'list_book_ids': [book['id']],
+            'context_query': 'Tìm theo nhan đề ' + book['title'],
+            'circulation_action': {
+                'type': action_type,
+                'book_id': book['id'],
+                'title': book['title'],
+                'author': book['author'],
+                'year': book['year'],
+                'kind': 'books',
+                'available': circ['available'],
+                'total_copies': circ['total_copies'],
+                'loan': circ['user_loan'],
+            },
+        }
+
+    # Multiple matching books -> present cards with direct borrow / read-online buttons
+    ordered = sorted(matches, key=lambda b: (0 if b.get('kind') != 'digital' else 1))
+    top_books = ordered[:5]
+    with state.db() as db:
+        enriched_list = attach_circulation(db, top_books, state.settings, user['id'] if user else None)
+    sources = [{'title': b['title'], 'url': b['url'], 'checked_at': b['checked_at']} for b in enriched_list]
+    return {
+        **result(
+            f'Mình tìm thấy {len(matches)} tài liệu phù hợp. Với tài liệu giấy, bạn hãy nhấn “Đăng ký mượn” ngay trên thẻ sách hoặc nhắn “Mượn cuốn số 1”; với tài liệu trực tuyến, hãy nhấn “Đọc trực tuyến”.',
+            'clarify',
+            sources,
+            mode='circulation',
+            suggestions=['Mượn cuốn số 1', 'Mượn cuốn số 2'][:len(enriched_list)],
+        ),
+        'books': enriched_list,
+        'list_book_ids': [b['id'] for b in enriched_list],
+        'context_query': 'Tìm sách ' + (quoted or rest_clean),
+    }
+
+
+def answer_question(state, question, history=None, *, on_stage=None, book_id=None, user=None):
     callback = on_stage if on_stage is not None else _STAGE_CALLBACK.get()
     def emit_stage(stage, label):
         if callback is not None:
@@ -717,6 +1083,9 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         if policies:
             return result('\n\n'.join(row['answer'] for row in policies),'needs_confirmation',[source(row) for row in policies])
         return result('Mình chưa có thông tin về dịch vụ mượn liên thư viện. Bạn có thể hỏi thư viện đã cấp tài khoản cho mình.','not_found')
+    circulation_reply = _try_circulation_assist(state, question, intent_q, unquoted, history, book_id, user)
+    if circulation_reply is not None:
+        return circulation_reply
     reservation_request = re.match(r'^(?:(?:vay|the|ban|toi|minh|em|co|the|muon|hay|giup|vui|long) )*(?:dang k[iy] (?:muon|sach)|dat cho (?:muon|sach)|dat muon)\b', intent_q)
     reservation_guidance = re.search(r'\b(?:khac|co phai|gia han|the nao|lam sao|opac)\b', intent_q)
     chat_borrow = re.fullmatch(

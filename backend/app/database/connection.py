@@ -83,6 +83,20 @@ CREATE TABLE IF NOT EXISTS book_dspace_sync (
  source_url TEXT NOT NULL UNIQUE, snapshot_sha256 TEXT NOT NULL,
  synced_fields_sha256 TEXT NOT NULL, last_reconciled_at TEXT NOT NULL,
  upstream_status TEXT NOT NULL DEFAULT 'active');
+CREATE TABLE IF NOT EXISTS catalog_stock (
+ book_id INTEGER PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+ total_copies INTEGER NOT NULL CHECK(total_copies >= 0 AND total_copies <= 999),
+ updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')));
+CREATE TABLE IF NOT EXISTS catalog_loans (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+ user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ status TEXT NOT NULL CHECK(status IN ('reserved','checked_out','returned','cancelled')),
+ reserved_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+ checked_out_at TEXT,
+ due_date TEXT,
+ returned_at TEXT,
+ renewed INTEGER NOT NULL DEFAULT 0 CHECK(renewed IN (0,1)));
 CREATE VIEW IF NOT EXISTS books_discovery AS
  SELECT b.*, m.subjects AS marc_subjects, m.summary AS marc_summary,
         m.audience AS marc_audience, m.checked_at AS marc_checked_at
@@ -101,6 +115,8 @@ CREATE INDEX IF NOT EXISTS idx_renewals_user_loan_state ON renewals(user_id,loan
 CREATE INDEX IF NOT EXISTS idx_feedback_message ON feedback(message_id);
 CREATE INDEX IF NOT EXISTS idx_schedules_lookup ON schedules(weekday,valid_from,valid_until,branch);
 CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status);
+CREATE INDEX IF NOT EXISTS idx_catalog_loans_user_status ON catalog_loans(user_id,status,id DESC);
+CREATE INDEX IF NOT EXISTS idx_catalog_loans_book_status ON catalog_loans(book_id,status);
 CREATE TABLE IF NOT EXISTS catalog_revision (id INTEGER PRIMARY KEY CHECK(id=1), value INTEGER NOT NULL);
 INSERT OR IGNORE INTO catalog_revision VALUES (1,0);
 """

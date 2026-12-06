@@ -30,6 +30,7 @@ from app.api.catalog import router as catalog_router
 from app.api.channels import close_client as close_channel_client
 from app.api.channels import router as channels_router
 from app.api.chat import router as chat_router
+from app.api.circulation import router as circulation_router
 from app.api.demo_reservations import router as demo_reservations_router
 from app.api.feedback_review import router as feedback_review_router
 from app.api.history import router as history_router
@@ -235,7 +236,7 @@ def create_app(data_dir=None, testing=False):
         seed(store.connect, ROOT.parent / 'data' / 'faq' / 'library.json')
         seed_books(store.connect, ROOT.parent / 'data' / 'faq' / 'catalog.json')
         app.state.vectors = VectorIndex(settings)
-        app.state.answer = lambda text, history=None, book_id=None: answer_question(app.state, text, history, book_id=book_id)
+        app.state.answer = lambda text, history=None, book_id=None, user=None: answer_question(app.state, text, history, book_id=book_id, user=user)
         with store.connect() as db:
             db.execute("UPDATE jobs SET status='failed',error='Tiến trình đã dừng trước khi hoàn tất; cần chạy lại tác vụ.' WHERE status IN ('queued','running')")
         if not testing and os.getenv('ENABLE_VECTORS', 'true').lower() == 'true':
@@ -366,6 +367,8 @@ def create_app(data_dir=None, testing=False):
     app.include_router(catalog_router, prefix='/api')
     if settings.demo_reservations:
         app.include_router(demo_reservations_router, prefix='/api')
+    if settings.circulation:
+        app.include_router(circulation_router, prefix='/api')
 
     @app.get('/health')
     def health():
@@ -387,6 +390,7 @@ def create_app(data_dir=None, testing=False):
                 'admin': True,
                 'crawler': True,
                 'demo_reservations': settings.demo_reservations,
+                'circulation': settings.circulation,
                 'speech_configured': speech_configured(settings.data_dir, settings.tts_model_dir),
                 'vectors': app.state.vectors.status(),
                 'llm_provider': provider_name(),

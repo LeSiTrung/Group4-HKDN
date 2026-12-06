@@ -5,8 +5,21 @@ import { CITATION_STYLES, formatCitation } from '../utils/citations.js'
 import { BOOKMARKS_EVENT, BOOKMARKS_STORAGE_KEY, isBookmarked, toggleBookmark } from '../utils/bookmarks.js'
 import { copyText } from '../utils/clipboard.js'
 
-export default function BookDetails({ id, onClose, onSelectBook, onAskAssistant }) {
+export default function BookDetails({
+  id,
+  onClose,
+  onSelectBook,
+  onAskAssistant,
+  user = null,
+  circulationEnabled = false,
+  onLogin,
+  onCirculationChanged,
+}) {
   const [book, setBook] = useState(null)
+  const [circulation, setCirculation] = useState(null)
+  const [circBusy, setCircBusy] = useState(false)
+  const [circError, setCircError] = useState('')
+  const [circNotice, setCircNotice] = useState('')
   const [error, setError] = useState('')
   const [copyError, setCopyError] = useState('')
   const [citeStyle, setCiteStyle] = useState('apa')
@@ -28,12 +41,28 @@ export default function BookDetails({ id, onClose, onSelectBook, onAskAssistant 
     let ignore = false
     const controller = new AbortController()
     clearTimeout(copyTimer.current)
-    setBook(null); setError(''); setCopyError(''); setCopiedCite(false); setSaved(isBookmarked(id))
+    setBook(null); setCirculation(null); setCircError(''); setCircNotice('')
+    setError(''); setCopyError(''); setCopiedCite(false); setSaved(isBookmarked(id))
     api(`/catalog/${id}`, { signal: controller.signal })
-      .then(data => { if (!ignore) setBook(data) })
+      .then(data => {
+        if (!ignore) {
+          setBook(data)
+          if (data.circulation) setCirculation(data.circulation)
+        }
+      })
       .catch(err => { if (!ignore && !err.aborted) setError(err.message) })
     return () => { ignore = true; controller.abort() }
   }, [id])
+
+  useEffect(() => {
+    if (!circulationEnabled || !user) return
+    let ignore = false
+    const controller = new AbortController()
+    api(`/circulation/books/${id}`, { signal: controller.signal })
+      .then(data => { if (!ignore) setCirculation(data) })
+      .catch(() => {})
+    return () => { ignore = true; controller.abort() }
+  }, [id, circulationEnabled, user])
 
   useEffect(() => {
     const sync = () => setSaved(isBookmarked(id))
@@ -90,6 +119,40 @@ export default function BookDetails({ id, onClose, onSelectBook, onAskAssistant 
     }
   }
 
+  async function runCirculationAction(action, loanId = null) {
+    if (circBusy || !book) return
+    if (!user) {
+      onLogin?.()
+      return
+    }
+    setCircBusy(true); setCircError(''); setCircNotice('')
+    const messages = {
+      reserve: 'Đã đăng ký mượn tài liệu thành công.',
+      checkout: 'Đã xác nhận nhận sách.',
+      renew: 'Đã gia hạn khoản mượn thành công.',
+      return: 'Đã trả sách thành công.',
+      cancel: 'Đã hủy đăng ký mượn.',
+    }
+    try {
+      const endpoint = action === 'reserve'
+        ? `/circulation/books/${book.id}/reserve`
+        : `/circulation/loans/${loanId}/${action}`
+      const payload = await api(endpoint, { method: 'POST' })
+      if (!mounted.current) return
+      if (payload.circulation) setCirculation(payload.circulation)
+      setCircNotice(messages[action] || 'Đã cập nhật trạng thái mượn trả.')
+      onCirculationChanged?.(book.id, payload)
+    } catch (err) {
+      if (mounted.current) setCircError(err.message)
+    } finally {
+      if (mounted.current) setCircBusy(false)
+    }
+  }
+
+  const isDigital = book?.kind === 'digital'
+  const activeCirc = circulation || book?.circulation || null
+  const userLoan = activeCirc?.user_loan || null
+
   return (
     <Modal title="Chi tiết tài liệu" onClose={onClose}>
       <ErrorNotice>{error}</ErrorNotice>
@@ -97,21 +160,104 @@ export default function BookDetails({ id, onClose, onSelectBook, onAskAssistant 
       {book && (
         <div className="book-details">
           <div className="inline-actions">
-            <span className="badge">{book.kind === 'digital' ? 'Tài liệu số' : 'Sách và tài liệu khác'}</span>
+            <span className="badge">{isDigital ? 'Tài liệu trực tuyến' : 'Tài liệu giấy'}</span>
             {book.year && <span className="badge">{book.year}</span>}
+            {circulationEnabled && !isDigital && activeCirc && (
+              <span className={`badge ${activeCirc.available > 0 ? 'success' : 'warning'}`}>
+                {activeCirc.available > 0
+                  ? `Còn ${activeCirc.available}/${activeCirc.total_copies} bản`
+                  : `Hết bản (0/${activeCirc.total_copies})`}
+              </span>
+            )}
           </div>
           <h2>{book.title}</h2>
           <p className="subtle">{book.author || 'Chưa có tác giả'}{book.year ? ` · ${book.year}` : ''}</p>
-          <Notice>Thông tin được đối chiếu ngày {displayDate(book.checked_at)}. Chưa xác nhận tình trạng còn sách hiện tại; vui lòng kiểm tra với thư viện trước khi mượn.</Notice>
+          {!circulationEnabled && (
+            <Notice>Thông tin được đối chiếu ngày {displayDate(book.checked_at)}. Chưa xác nhận tình trạng còn sách hiện tại; vui lòng kiểm tra với thư viện trước khi mượn.</Notice>
+          )}
+          {circulationEnabled && (
+            <section className="circulation-panel" aria-label="Trạng thái mượn và đọc tài liệu">
+              {isDigital ? (
+                <div className="circulation-panel-row">
+                  <p className="subtle">Tài liệu trực tuyến — mở liên kết để đọc online ngay, không cần đăng ký mượn bản giấy.</p>
+                  <ExternalLink className="primary" href={book.url || book.source_url}>
+                    Đọc trực tuyến <Icon name="link" size={16} />
+                  </ExternalLink>
+                </div>
+              ) : (
+                <div className="stack">
+                  <div className="circulation-panel-row">
+                    <div>
+                      <strong>Mượn tài liệu giấy</strong>
+                      <p className="subtle">
+                        {activeCirc
+                          ? (activeCirc.available > 0
+                            ? `Hiện còn ${activeCirc.available}/${activeCirc.total_copies} bản giấy sẵn sàng phục vụ.`
+                            : `Hiện đã hết bản giấy rỗi (0/${activeCirc.total_copies} bản).`)
+                          : `Đối chiếu ngày ${displayDate(book.checked_at)}.`}
+                      </p>
+                      {userLoan && (
+                        <p className="subtle">
+                          {userLoan.status === 'reserved'
+                            ? 'Trạng thái của bạn: Đã đăng ký — sẵn sàng nhận sách.'
+                            : userLoan.overdue
+                              ? `Trạng thái của bạn: Quá hạn ${userLoan.days_overdue} ngày (hạn trả ${displayDate(userLoan.due_date)}) — vui lòng trả sách.`
+                              : `Trạng thái của bạn: Đang mượn · Hạn trả ${displayDate(userLoan.due_date)}${userLoan.renewed ? ' (đã gia hạn)' : ''}.`}
+                        </p>
+                      )}
+                    </div>
+                    <div className="inline-actions">
+                      {!userLoan ? (
+                        <button
+                          type="button"
+                          className="primary"
+                          disabled={circBusy || (activeCirc && activeCirc.available <= 0)}
+                          onClick={() => runCirculationAction('reserve')}
+                        >
+                          <Icon name="book" size={16} />
+                          {!user ? 'Đăng nhập để mượn' : circBusy ? 'Đang xử lý…' : 'Đăng ký mượn'}
+                        </button>
+                      ) : userLoan.status === 'reserved' ? (
+                        <>
+                          <button type="button" className="primary" disabled={circBusy} onClick={() => runCirculationAction('checkout', userLoan.id)}>
+                            Nhận sách
+                          </button>
+                          <button type="button" className="secondary" disabled={circBusy} onClick={() => runCirculationAction('cancel', userLoan.id)}>
+                            Hủy đăng ký
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button type="button" className="secondary" disabled={circBusy || !userLoan.can_renew} onClick={() => runCirculationAction('renew', userLoan.id)}>
+                            Gia hạn
+                          </button>
+                          <button type="button" className="primary" disabled={circBusy} onClick={() => runCirculationAction('return', userLoan.id)}>
+                            Trả sách
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  <ErrorNotice>{circError}</ErrorNotice>
+                  {circNotice && (
+                    <div className="notice success-notice" role="status">
+                      <Icon name="check" />
+                      <span>{circNotice} <a href="#loans" onClick={onClose}>Xem sách đang mượn</a></span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
           {book.subjects && <p className="subtle"><strong>Chủ đề: </strong>{book.subjects}</p>}
           {cleanBookDescription(book.description) && <p className="book-description">{cleanBookDescription(book.description)}</p>}
           {book.marc && (
-            <section className="marc-section" aria-label="Thông tin từ biểu ghi OPAC">
-              <h3>Thông tin từ biểu ghi OPAC</h3>
+            <section className="marc-section" aria-label="Thông tin chi tiết từ mục lục">
+              <h3>Thông tin chi tiết từ mục lục</h3>
               <p className="subtle">Đối chiếu ngày {displayDate(book.marc.checked_at)}</p>
               {book.marc.subjects && <p><strong>Chủ đề OPAC</strong> · {book.marc.subjects}</p>}
               {book.marc.summary && <p className="book-description">{book.marc.summary}</p>}
-              <p className="subtle">{book.marc.audience ? `Đối tượng đọc · ${book.marc.audience}` : 'Chưa có thông tin đối tượng đọc trong biểu ghi.'}</p>
+              <p className="subtle">{book.marc.audience ? `Đối tượng đọc · ${book.marc.audience}` : 'Chưa có thông tin đối tượng đọc cho tài liệu này.'}</p>
             </section>
           )}
           <div className="inline-actions book-detail-actions">

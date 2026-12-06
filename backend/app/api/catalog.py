@@ -14,6 +14,7 @@ from ..services.catalog import (
     save_book,
 )
 from ..services.catalog_indexing import indexing_preview
+from ..services.circulation import build_book_circulation
 from ..services.rag_service import row_fingerprint
 from .admin import audit
 from .auth import AdminUser, admin_database
@@ -198,4 +199,8 @@ def detail(row_id:Annotated[int,Path(gt=0,le=9223372036854775807)],request:Reque
     if not row:
         raise HTTPException(404,'Không tìm thấy biểu ghi đã công bố.')
     related=find_related_books(request.app.state.db,row,limit=3)
-    return {**row,'related':related,'warning':'Thông tin có nguồn và ngày đối chiếu. Hãy kiểm tra tình trạng còn sách tại thư viện trước khi đến.'}
+    extra = {}
+    if getattr(request.app.state.settings, 'circulation', False):
+        with request.app.state.db() as db:
+            extra['circulation'] = build_book_circulation(db, row, request.app.state.settings)
+    return {**row,**extra,'related':related,'warning':'Thông tin có nguồn và ngày đối chiếu. Hãy kiểm tra tình trạng còn sách tại thư viện trước khi đến.'}

@@ -1,4 +1,5 @@
 import asyncio
+import inspect
 import json
 import logging
 import threading
@@ -10,6 +11,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from ..services.assistant import stage_callback
+from ..services.circulation import attach_circulation
 from .auth import OptionalUser, ensure_current_account
 
 logger = logging.getLogger(__name__)
@@ -50,6 +52,7 @@ class ChatResponse(BaseModel):
     message_id: int | None = None
     books: list[dict] = Field(default_factory=list)
     list_book_ids: list[BookId] = Field(default_factory=list, max_length=5)
+    circulation_action: dict | None = None
 
 
 def _load_context(request: Request, payload: ChatRequest, user):
@@ -131,16 +134,38 @@ def _sse_event(name: str, data: dict) -> str:
     return f'event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n'
 
 
-def _run_answer(request: Request, payload: ChatRequest, history):
-    if payload.book_id is not None:
-        return request.app.state.answer(payload.message, history, book_id=payload.book_id)
-    return request.app.state.answer(payload.message, history)
+def _run_answer(request: Request, payload: ChatRequest, history, user=None):
+    answer_fn = request.app.state.answer
+    params = inspect.signature(answer_fn).parameters
+    kwargs = {}
+    if payload.book_id is not None and 'book_id' in params:
+        kwargs['book_id'] = payload.book_id
+    if 'user' in params:
+        kwargs['user'] = user
+    result = answer_fn(payload.message, history, **kwargs)
+    if (
+        isinstance(result, dict)
+        and result.get('books')
+        and getattr(request.app.state.settings, 'circulation', False)
+        and any('circulation' not in book for book in result['books'] if isinstance(book, dict))
+    ):
+        with request.app.state.db() as db:
+            result = {
+                **result,
+                'books': attach_circulation(
+                    db,
+                    result['books'],
+                    request.app.state.settings,
+                    user['id'] if user else None,
+                ),
+            }
+    return result
 
 
 @router.post("/chat", response_model=ChatResponse)
 def chat(payload: ChatRequest, request: Request, user: OptionalUser):
     cid, last_message_id, history = _load_context(request, payload, user)
-    result = _run_answer(request, payload, history)
+    result = _run_answer(request, payload, history, user)
     cid, mid = _persist_reply(request, payload, user, cid, last_message_id, result)
     return {**result, 'conversation_id': cid, 'message_id': mid}
 
@@ -176,7 +201,7 @@ async def chat_stream(payload: ChatRequest, request: Request, user: OptionalUser
         def run_turn():
             try:
                 with stage_callback(on_stage):
-                    result = _run_answer(request, payload, history)
+                    result = _run_answer(request, payload, history, user)
                 if cancelled.is_set():
                     return
                 saved_cid, mid = _persist_reply(
