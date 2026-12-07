@@ -11,7 +11,11 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from ..services.assistant import stage_callback
-from ..services.circulation import attach_circulation
+from ..services.circulation import (
+    attach_circulation,
+    locally_managed_book_ids,
+    sync_books_opac_snapshots,
+)
 from .auth import OptionalUser, ensure_current_account
 
 logger = logging.getLogger(__name__)
@@ -149,14 +153,30 @@ def _run_answer(request: Request, payload: ChatRequest, history, user=None):
         and getattr(request.app.state.settings, 'circulation', False)
         and any('circulation' not in book for book in result['books'] if isinstance(book, dict))
     ):
+        books_list = result['books']
+        candidate_ids = [
+            book['id'] for book in books_list
+            if isinstance(book, dict) and isinstance(book.get('id'), int) and book.get('kind', 'books') != 'digital'
+        ]
+        with request.app.state.db() as db:
+            managed_ids = locally_managed_book_ids(db, candidate_ids)
+        opac_snapshots = sync_books_opac_snapshots(
+            books_list,
+            request.app.state.settings,
+            live=True,
+            max_live=1,
+            max_pacing_wait=1.5 if len(books_list) == 1 else 0,
+            skip_book_ids=managed_ids,
+        )
         with request.app.state.db() as db:
             result = {
                 **result,
                 'books': attach_circulation(
                     db,
-                    result['books'],
+                    books_list,
                     request.app.state.settings,
                     user['id'] if user else None,
+                    opac_snapshots=opac_snapshots,
                 ),
             }
     return result

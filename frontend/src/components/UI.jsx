@@ -65,7 +65,7 @@ export function ExternalLink({ href, children, ...props }) {
   const url = safeUrl(href)
   return url ? <a href={url} target="_blank" rel="noopener noreferrer" {...props}>{children}</a> : <span {...props}>{children}</span>
 }
-export function Modal({ title, onClose, children }) {
+export function Modal({ title, onClose, className = '', children }) {
   const ref = useRef(null)
   const pointerDownInside = useRef(false)
   useEffect(() => {
@@ -80,7 +80,7 @@ export function Modal({ title, onClose, children }) {
   return (
     <dialog
       ref={ref}
-      className="modal"
+      className={`modal ${className}`.trim()}
       aria-label={title}
       onCancel={event => { event.preventDefault(); onClose() }}
       onMouseDown={event => { pointerDownInside.current = event.target !== ref.current }}
@@ -132,4 +132,18 @@ export function displayTime(value) {
   const parsed = new Date(value)
   if (Number.isNaN(parsed.getTime())) return ''
   return parsed.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+}
+export function formatCirculationBadge(circ, { showZeroTotal = false } = {}) {
+  if (!circ) return null
+  const isOpac = circ.stock_source === 'opac'
+  const available = Number(circ.available ?? 0)
+  const total = Number(circ.total_copies ?? 0)
+  const checked = isOpac ? displayTime(circ.opac_checked_at) : ''
+  const label = available > 0
+    ? (isOpac ? `OPAC: Còn ${available}/${total} bản` : `Còn ${available}/${total} bản`)
+    : (isOpac || showZeroTotal ? `${isOpac ? 'OPAC: ' : ''}Hết bản (0/${total})` : 'Hết bản')
+  const title = isOpac
+    ? `Đồng bộ trực tiếp từ OPAC thư viện UTH${checked ? ` lúc ${checked}` : ''}`
+    : 'Tồn kho cục bộ (chưa đồng bộ được OPAC)'
+  return { label, title, isOpac, checked }
 }

@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
 import { ErrorNotice, Field, Icon, Modal } from './UI.jsx'
 
 export function AuthModal({ onClose, onSuccess }) {
   const [register, setRegister] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const passwordId = useId()
+  const passwordHintId = useId()
   const dialogVersion = useRef(0)
   const submitting = useRef(false)
 
@@ -39,22 +42,44 @@ export function AuthModal({ onClose, onSuccess }) {
   }
 
   return (
-    <Modal title={register ? 'Tạo tài khoản bạn đọc' : 'Chào mừng bạn trở lại'} onClose={onClose}>
-      <p className="subtle">Lưu cuộc trò chuyện và tiếp tục khám phá cùng trợ lý thư viện.</p>
+    <Modal title={register ? 'Tạo tài khoản bạn đọc' : 'Chào mừng bạn trở lại'} className="auth-modal" onClose={onClose}>
+      <p className="subtle auth-subtitle">Lưu cuộc trò chuyện và tiếp tục khám phá cùng trợ lý thư viện.</p>
       <form className="stack" onSubmit={submit} key={register ? 'register' : 'login'}>
-        {register && <Field label="Họ và tên"><input name="name" autoComplete="name" required maxLength={100} /></Field>}
-        <Field label="Email"><input name="email" type="email" autoComplete="username" required maxLength={254} /></Field>
-        <Field label="Mật khẩu" hint={register ? 'Ít nhất 12 ký tự. Không dùng mật khẩu của hệ thống thư viện.' : undefined}>
-          <input name="password" type="password" autoComplete={register ? 'new-password' : 'current-password'} minLength={register ? 12 : undefined} maxLength={128} required />
-        </Field>
+        {register && <Field label="Họ và tên"><input name="name" autoComplete="name" placeholder="Nguyễn Văn A" required maxLength={100} /></Field>}
+        <Field label="Email"><input name="email" type="email" autoComplete="username" placeholder="ban-doc@ut.edu.vn" required maxLength={254} /></Field>
+        <div className="field">
+          <label htmlFor={passwordId}>Mật khẩu</label>
+          <div className="password-input-wrap">
+            <input
+              id={passwordId}
+              name="password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete={register ? 'new-password' : 'current-password'}
+              aria-describedby={register ? passwordHintId : undefined}
+              minLength={register ? 12 : undefined}
+              maxLength={128}
+              required
+            />
+            <button
+              type="button"
+              className="icon-button password-toggle"
+              aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+              aria-pressed={showPassword}
+              onClick={() => setShowPassword(current => !current)}
+            >
+              <Icon name={showPassword ? 'eyeOff' : 'eye'} size={17} />
+            </button>
+          </div>
+          {register && <small id={passwordHintId}>Ít nhất 12 ký tự. Không dùng mật khẩu của hệ thống thư viện.</small>}
+        </div>
         <ErrorNotice>{error}</ErrorNotice>
-        <button className="primary full-width" disabled={busy}>
+        <button className="primary full-width auth-submit" disabled={busy}>
           {busy ? 'Đang xử lý…' : register ? 'Tạo tài khoản' : 'Đăng nhập'}<Icon name="arrow" size={18} />
         </button>
       </form>
       <div className="auth-switch">
-        {register ? 'Đã có tài khoản?' : 'Bạn chưa có tài khoản?'}{' '}
-        <button className="text-button" disabled={busy} onClick={() => { setRegister(!register); setError('') }}>
+        <span>{register ? 'Đã có tài khoản?' : 'Bạn chưa có tài khoản?'}</span>
+        <button type="button" className="text-button" disabled={busy} onClick={() => { setRegister(!register); setShowPassword(false); setError('') }}>
           {register ? 'Đăng nhập' : 'Đăng ký'}
         </button>
       </div>

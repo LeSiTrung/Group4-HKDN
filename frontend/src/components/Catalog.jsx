@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
-import { cleanBookDescription, displayDate, Empty, ErrorNotice, ExternalLink, Field, Icon, Modal, Notice } from './UI.jsx'
+import { cleanBookDescription, displayDate, Empty, ErrorNotice, ExternalLink, Field, formatCirculationBadge, Icon, Modal, Notice } from './UI.jsx'
 import BookDetails from './BookDetails.jsx'
 import { BOOKMARKS_EVENT, BOOKMARKS_STORAGE_KEY, clearBookmarks, getBookmarks, removeBookmark, toggleBookmark } from '../utils/bookmarks.js'
 import { formatCitation } from '../utils/citations.js'
@@ -474,6 +474,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
               const copyKey = item.id || item.title
               const isDigital = item.kind === 'digital'
               const circ = item.circulation
+              const circBadge = circulationEnabled && local && !isDigital && circ ? formatCirculationBadge(circ) : null
               const activeLoan = item.id ? (userLoans[item.id] || circ?.user_loan || null) : null
               return (
                 <article className="panel catalog-card" key={item.id || `${item.url}-${index}`}>
@@ -483,11 +484,14 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
                       <h3><ExternalLink href={item.url || item.source_url}>{item.title}</ExternalLink></h3>
                       <div className="inline-actions">
                         {item.kind && <span className="badge">{isDigital ? 'Tài liệu số' : 'Sách in'}</span>}
-                        {circulationEnabled && local && !isDigital && circ && (
-                          <span className={`badge ${activeLoan ? 'info' : circ.available > 0 ? 'success' : 'warning'}`}>
+                        {circBadge && (
+                          <span
+                            className={`badge ${activeLoan ? 'info' : circ.available > 0 ? 'success' : 'warning'}`}
+                            title={activeLoan ? undefined : circBadge.title}
+                          >
                             {activeLoan
                               ? (activeLoan.status === 'reserved' ? 'Bạn đã đăng ký' : 'Bạn đang mượn')
-                              : (circ.available > 0 ? `Còn ${circ.available}/${circ.total_copies} bản` : 'Hết bản')}
+                              : circBadge.label}
                           </span>
                         )}
                       </div>

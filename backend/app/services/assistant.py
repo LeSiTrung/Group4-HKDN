@@ -39,7 +39,15 @@ from .catalog import (
     structured_book_query,
     unquoted_text,
 )
-from .circulation import attach_circulation, build_book_circulation, list_user_loans
+from .circulation import (
+    attach_circulation,
+    build_book_circulation,
+    is_book_locally_managed,
+    list_user_loans,
+    locally_managed_book_ids,
+    sync_book_opac_snapshot,
+    sync_books_opac_snapshots,
+)
 from .knowledge import published_rows, today
 from .llm_service import (
     MAX_MODEL_MESSAGE_CHARS,
@@ -1134,7 +1142,20 @@ def _try_circulation_assist(state, question: str, intent_q: str, unquoted: str, 
     if len(matches) == 1:
         book = matches[0]
         with state.db() as db:
-            circ = build_book_circulation(db, book, state.settings, user['id'] if user else None)
+            managed = is_book_locally_managed(db, book['id'])
+        opac_snapshot = (
+            None
+            if managed
+            else sync_book_opac_snapshot(book, state.settings, live=True, max_pacing_wait=1.5)
+        )
+        with state.db() as db:
+            circ = build_book_circulation(
+                db,
+                book,
+                state.settings,
+                user['id'] if user else None,
+                opac_snapshot=opac_snapshot,
+            )
         enriched = {**book, 'circulation': circ}
         cite = [{'title': book['title'], 'url': book['url'], 'checked_at': book['checked_at']}]
         if book['kind'] == 'digital':
@@ -1194,6 +1215,8 @@ def _try_circulation_assist(state, question: str, intent_q: str, unquoted: str, 
                 'kind': 'books',
                 'available': circ['available'],
                 'total_copies': circ['total_copies'],
+                'stock_source': circ.get('stock_source', 'local'),
+                'opac_checked_at': circ.get('opac_checked_at'),
                 'loan': circ['user_loan'],
             },
         }
@@ -1202,7 +1225,20 @@ def _try_circulation_assist(state, question: str, intent_q: str, unquoted: str, 
     ordered = sorted(matches, key=lambda b: (0 if b.get('kind') != 'digital' else 1))
     top_books = ordered[:5]
     with state.db() as db:
-        enriched_list = attach_circulation(db, top_books, state.settings, user['id'] if user else None)
+        managed_ids = locally_managed_book_ids(
+            db, [b['id'] for b in top_books if isinstance(b.get('id'), int) and b.get('kind') != 'digital']
+        )
+    opac_snapshots = sync_books_opac_snapshots(
+        top_books, state.settings, live=True, max_live=1, max_pacing_wait=0, skip_book_ids=managed_ids
+    )
+    with state.db() as db:
+        enriched_list = attach_circulation(
+            db,
+            top_books,
+            state.settings,
+            user['id'] if user else None,
+            opac_snapshots=opac_snapshots,
+        )
     sources = [{'title': b['title'], 'url': b['url'], 'checked_at': b['checked_at']} for b in enriched_list]
     return {
         **result(
@@ -1611,14 +1647,25 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
                 if attribute=='availability' or (borrowing and natural):
                     if len(attributes)>1:
                         return {**result('Bạn đang hỏi tình trạng còn sách và thông tin biểu ghi. Hãy hỏi riêng từng phần để mình kiểm tra đúng nguồn và thời điểm.','clarify'),'books':books,'context_query':question}
+                    local_checked=[]
+                    managed_ids=set()
+                    if getattr(state.settings,'circulation',False):
+                        print_ids=[b['id'] for b in books if isinstance(b.get('id'),int) and b.get('kind')!='digital']
+                        with state.db() as db:
+                            managed_ids=locally_managed_book_ids(db,print_ids)
+                            for book in books:
+                                if isinstance(book.get('id'),int) and book['id'] in managed_ids:
+                                    circ=build_book_circulation(db,book,state.settings,user['id'] if user else None,use_opac=False)
+                                    book['circulation']=circ
+                                    local_checked.append((book,circ))
                     checked=[]
-                    # At most two public detail reads per turn; do not scan every hit.
-                    candidates=[b for b in books if b['kind']=='books' and re.fullmatch(r'https://opacthuvien\.ut\.edu\.vn/opac/ODetail\.aspx\?intItemId=[1-9][0-9]*',b['url'])][:2]
+                    # At most two public detail reads per turn; skip books already managed by local DB.
+                    candidates=[b for b in books if b['kind']=='books' and b.get('id') not in managed_ids and re.fullmatch(r'https://opacthuvien\.ut\.edu\.vn/opac/ODetail\.aspx\?intItemId=[1-9][0-9]*',b['url'])][:2]
                     for book in candidates:
                         snapshot=get_availability(book['url'])
                         book['availability_snapshot']=snapshot
                         checked.append((book,snapshot))
-                    if not candidates and all(b['kind']=='digital' for b in books):
+                    if not candidates and not local_checked and all(b['kind']=='digital' for b in books):
                         if len(books)==1:
                             answer=(f"“{books[0]['title']}” là tài liệu số (không phải sách in mượn bản giấy tại quầy). "
                                     'Bạn có thể mở liên kết nguồn gốc bên dưới để xem thông tin và điều kiện truy cập trực tuyến.')
@@ -1628,6 +1675,8 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
                         status='answered'
                     else:
                         lines=[]
+                        for book,circ in local_checked:
+                            lines.append(f"• {book['title']}: Hệ thống thư viện hiện còn {circ['available']}/{circ['total_copies']} bản (đang theo dõi mượn trả tại cơ sở dữ liệu web).")
                         for book,snapshot in checked:
                             if snapshot['status']=='unknown':
                                 lines.append('• '+book['title']+': Chưa kiểm tra được số bản rỗi trên OPAC.')
@@ -1635,8 +1684,9 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
                                 when=datetime.fromisoformat(snapshot['checked_at']).astimezone(ZoneInfo('Asia/Ho_Chi_Minh')).strftime('%H:%M ngày %d/%m/%Y')
                                 lines.append(f"• {book['title']}: OPAC hiển thị {snapshot['available']}/{snapshot['total']} bản rỗi (kiểm tra lúc {when}).")
                         answer='\n'.join(lines) if lines else 'Các biểu ghi tìm được chưa cung cấp trạng thái bản rỗi có thể kiểm tra trực tiếp.'
-                        answer+='\n\nCó bản rỗi là thông tin OPAC tại thời điểm kiểm tra; chưa phải xác nhận đặt mượn thành công hay bảo đảm đủ điều kiện mượn. Những biểu ghi khác bên dưới chưa được kiểm tra trạng thái. Tài liệu số không được suy ra là sách có thể mượn bản in.'
-                        status='answered' if checked and any(s['status']!='unknown' for _,s in checked) else 'needs_confirmation'
+                        if checked or not local_checked:
+                            answer+='\n\nCó bản rỗi là thông tin OPAC tại thời điểm kiểm tra; chưa phải xác nhận đặt mượn thành công hay bảo đảm đủ điều kiện mượn. Những biểu ghi khác bên dưới chưa được kiểm tra trạng thái. Tài liệu số không được suy ra là sách có thể mượn bản in.'
+                        status='answered' if (local_checked or (checked and any(s['status']!='unknown' for _,s in checked))) else 'needs_confirmation'
                     if re.search(r'\b(huong dan|qua trinh|quy trinh|cach)\b',original_q) and re.search(r'\bdang k[iy] muon\b',original_q):
                         answer+='\n\nĐăng ký mượn: mở liên kết biểu ghi gốc, xem Thông tin xếp giá và nút “Đăng ký mượn”. Nếu OPAC yêu cầu, đăng nhập trực tiếp tại OPAC bằng tài khoản thư viện của bạn rồi thực hiện các bước và kiểm tra thông báo kết quả trên màn hình. Nếu không có nút hoặc không gửi được yêu cầu, liên hệ thư viện. Không gửi mật khẩu vào chat; chatbot chưa gửi giao dịch thay bạn.'
                 elif ((selected_book and attribute) or direct or attribute in ('summary','audience')

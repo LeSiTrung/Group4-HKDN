@@ -443,7 +443,7 @@ export default function App() {
               {sessionLoading ? (
                 <p className="sidebar-note">Đang kiểm tra phiên…</p>
               ) : !user ? (
-                <p className="sidebar-note">Đăng nhập để lưu lịch sử trò chuyện.</p>
+                <p className="sidebar-note sidebar-empty-hint">Đăng nhập để lưu lịch sử trò chuyện.</p>
               ) : (
                 <>
                   {historyError && <p className="sidebar-note" role="alert">{historyError}</p>}
@@ -477,21 +477,21 @@ export default function App() {
         <div className="sidebar-bottom">
           {user ? (
             <button
-              className="sidebar-account"
+              className="sidebar-account sidebar-account--user"
               aria-current={view === 'account' ? 'page' : undefined}
               onMouseEnter={() => preloadView('account')}
               onFocus={() => preloadView('account')}
               onClick={() => navigate('account')}
             >
               <span className="small-avatar">{(user.name || user.email || '?').trim().slice(0, 1).toUpperCase() || '?'}</span>
-              <span><strong>{user.name}</strong><small>{isAdmin ? 'Quản trị viên' : 'Tài khoản bạn đọc'}</small></span>
-              <Icon name="arrow" size={16} />
+              <span className="sidebar-account-text"><strong>{user.name}</strong><small>{isAdmin ? 'Quản trị viên' : 'Tài khoản bạn đọc'}</small></span>
+              <Icon className="sidebar-account-arrow" name="arrow" size={15} />
             </button>
           ) : (
-            <button className="sidebar-account" disabled={sessionLoading} onClick={() => { setDrawer(false); setAuth(true) }}>
-              <span className="small-avatar"><Icon name="user" size={17} /></span>
-              <span><strong>Đăng nhập / Đăng ký</strong></span>
-              <Icon name="arrow" size={16} />
+            <button className="sidebar-account sidebar-account--guest" title="Đăng nhập / Đăng ký" disabled={sessionLoading} onClick={() => { setDrawer(false); setAuth(true) }}>
+              <span className="small-avatar"><Icon name="user" size={16} /></span>
+              <span className="sidebar-account-text"><strong>Đăng nhập / Đăng ký</strong></span>
+              <Icon className="sidebar-account-arrow" name="arrow" size={15} />
             </button>
           )}
         </div>

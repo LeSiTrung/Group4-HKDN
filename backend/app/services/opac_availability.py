@@ -52,7 +52,24 @@ def _counts(raw, identifier):
     return available, total
 
 
-def _fetch(source_url):
+def is_opac_detail_url(source_url) -> bool:
+    return bool(isinstance(source_url, str) and len(source_url) <= 4096 and _SOURCE.fullmatch(source_url))
+
+
+def get_cached_availability(source_url) -> dict | None:
+    """Return a non-expired cached availability snapshot without performing network I/O."""
+    if not is_opac_detail_url(source_url):
+        return None
+    with _lock:
+        now = time.monotonic()
+        for url, (expires, _) in list(_cache.items()):
+            if expires <= now:
+                del _cache[url]
+        entry = _cache.get(source_url)
+        return dict(entry[1]) if entry is not None else None
+
+
+def _fetch(source_url, *, max_pacing_wait: float = 20):
     permitted_calls = 0
 
     def single_hop(url):
@@ -62,10 +79,16 @@ def _fetch(source_url):
         return permitted_calls == 1 and url == source_url
 
     with network._client() as client:
-        return network._fetch(client, source_url, {'opacthuvien.ut.edu.vn'}, permitted=single_hop)
+        return network._fetch(
+            client,
+            source_url,
+            {'opacthuvien.ut.edu.vn'},
+            permitted=single_hop,
+            max_pacing_wait=max_pacing_wait,
+        )
 
 
-def get_availability(source_url):
+def get_availability(source_url, *, max_pacing_wait: float = 20, cache_ttl: float = 60):
     """Return unknown on source failure; a missing count never means zero copies."""
     identifier = _SOURCE.fullmatch(source_url) if isinstance(source_url, str) and len(source_url) <= 4096 else None
     if not identifier:
@@ -87,16 +110,23 @@ def get_availability(source_url):
                 _inflight[source_url] = own_event
 
         if wait_event is not None:
-            wait_event.wait(timeout=60)
+            wait_event.wait(timeout=max(1.0, min(60.0, float(max_pacing_wait) + 5.0)))
             continue
 
         try:
             counts = None
+            pacing_skipped = False
             try:
-                final_url, status, raw, content_type = _fetch(source_url)
+                final_url, status, raw, content_type = (
+                    _fetch(source_url)
+                    if max_pacing_wait == 20
+                    else _fetch(source_url, max_pacing_wait=max_pacing_wait)
+                )
                 if final_url == source_url and status == 200 and content_type.split(';', 1)[0].strip().lower() in {'text/html', 'application/xhtml+xml'}:
                     counts = _counts(raw, identifier[1])
             except network.IntegrationError as exc:
+                if exc.status_code == 503 and max_pacing_wait < 5:
+                    pacing_skipped = True
                 logger.warning('opac_availability_fetch_failed', extra={'error_type': type(exc).__name__})
             result = {
                 'status': ('available' if counts[0] > 0 else 'unavailable') if counts else 'unknown',
@@ -105,11 +135,12 @@ def get_availability(source_url):
                 'checked_at': datetime.now(UTC).isoformat(),
                 'source_url': source_url,
             }
-            with _lock:
-                _cache[source_url] = (time.monotonic() + 60, result)
-                _cache.move_to_end(source_url)
-                while len(_cache) > 128:
-                    _cache.popitem(last=False)
+            if not pacing_skipped:
+                with _lock:
+                    _cache[source_url] = (time.monotonic() + max(1.0, float(cache_ttl)), result)
+                    _cache.move_to_end(source_url)
+                    while len(_cache) > 128:
+                        _cache.popitem(last=False)
             return dict(result)
         finally:
             with _lock:

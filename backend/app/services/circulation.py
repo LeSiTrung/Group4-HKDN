@@ -1,10 +1,19 @@
 """Integrated physical-book circulation service backed by the curated catalog."""
 
+import logging
 from datetime import date, timedelta
 
 from fastapi import HTTPException
 
+from .integrations import IntegrationError
 from .knowledge import today
+from .opac_availability import (
+    get_availability,
+    get_cached_availability,
+    is_opac_detail_url,
+)
+
+logger = logging.getLogger('app.services.circulation')
 
 ACTIVE_STATUSES = ('reserved', 'checked_out')
 ALL_STATUSES = ('reserved', 'checked_out', 'returned', 'cancelled')
@@ -13,6 +22,160 @@ ALL_STATUSES = ('reserved', 'checked_out', 'returned', 'cancelled')
 def _cfg(settings, name: str, default: int) -> int:
     value = getattr(settings, name, default)
     return int(value) if isinstance(value, int) and value > 0 else default
+
+
+def _opac_sync_enabled(settings) -> bool:
+    return bool(getattr(settings, 'circulation_opac_sync', False))
+
+
+def _opac_ttl(settings) -> int:
+    return _cfg(settings, 'circulation_opac_ttl', 180)
+
+
+def _valid_opac_snapshot(snapshot) -> dict | None:
+    if (
+        isinstance(snapshot, dict)
+        and snapshot.get('status') in ('available', 'unavailable')
+        and isinstance(snapshot.get('available'), int)
+        and not isinstance(snapshot.get('available'), bool)
+        and isinstance(snapshot.get('total'), int)
+        and not isinstance(snapshot.get('total'), bool)
+        and 0 <= snapshot['available'] <= snapshot['total']
+    ):
+        return snapshot
+    return None
+
+
+def locally_managed_book_ids(db, book_ids: list[int]) -> set[int]:
+    """Return book IDs whose stock is owned by this website's database (borrowed or admin-configured)."""
+    ids = [book_id for book_id in dict.fromkeys(book_ids) if isinstance(book_id, int)]
+    if not ids:
+        return set()
+    placeholders = ','.join('?' for _ in ids)
+    managed = {
+        row['book_id']
+        for row in db.execute(
+            f'SELECT book_id FROM catalog_stock WHERE book_id IN ({placeholders})',
+            tuple(ids),
+        )
+    }
+    managed.update(
+        row['book_id']
+        for row in db.execute(
+            f'SELECT DISTINCT book_id FROM catalog_loans WHERE book_id IN ({placeholders})',
+            tuple(ids),
+        )
+    )
+    return managed
+
+
+def is_book_locally_managed(db, book_id: int) -> bool:
+    return book_id in locally_managed_book_ids(db, [book_id])
+
+
+def sync_book_opac_snapshot(
+    book: dict | None,
+    settings,
+    *,
+    live: bool = True,
+    max_pacing_wait: float = 1.5,
+    skip_book_ids: set[int] | None = None,
+) -> dict | None:
+    """Resolve verified OPAC availability for one print book (outside any SQLite write lock)."""
+    if not isinstance(book, dict) or book.get('kind', 'books') == 'digital':
+        return None
+    book_id = book.get('id')
+    if skip_book_ids and isinstance(book_id, int) and book_id in skip_book_ids:
+        return None
+    embedded = _valid_opac_snapshot(book.get('availability_snapshot'))
+    if embedded is not None:
+        return embedded
+    if not _opac_sync_enabled(settings):
+        return None
+    url = book.get('url') or book.get('source_url') or ''
+    if not is_opac_detail_url(url):
+        return None
+    cached = get_cached_availability(url)
+    if cached is not None:
+        return _valid_opac_snapshot(cached)
+    if not live:
+        return None
+    try:
+        snapshot = get_availability(url, max_pacing_wait=max_pacing_wait, cache_ttl=_opac_ttl(settings))
+    except IntegrationError as exc:
+        logger.debug('circulation_opac_sync_skipped', extra={'error_type': type(exc).__name__})
+        return None
+    return _valid_opac_snapshot(snapshot)
+
+
+def sync_books_opac_snapshots(
+    books: list[dict],
+    settings,
+    *,
+    live: bool = True,
+    max_live: int = 1,
+    max_pacing_wait: float = 1.5,
+    skip_book_ids: set[int] | None = None,
+) -> dict[int, dict]:
+    """Resolve OPAC availability snapshots for a batch of books with bounded live reads."""
+    snapshots: dict[int, dict] = {}
+    if not books:
+        return snapshots
+    live_used = 0
+    sync_enabled = _opac_sync_enabled(settings)
+    live_enabled = live and sync_enabled and max_live > 0
+    ttl = _opac_ttl(settings)
+    for book in books:
+        if not isinstance(book, dict) or book.get('kind', 'books') == 'digital':
+            continue
+        book_id = book.get('id')
+        if not isinstance(book_id, int):
+            continue
+        if skip_book_ids and book_id in skip_book_ids:
+            continue
+        embedded = _valid_opac_snapshot(book.get('availability_snapshot'))
+        if embedded is not None:
+            snapshots[book_id] = embedded
+            continue
+        if not sync_enabled:
+            continue
+        url = book.get('url') or book.get('source_url') or ''
+        if not is_opac_detail_url(url):
+            continue
+        cached = get_cached_availability(url)
+        if cached is not None:
+            valid = _valid_opac_snapshot(cached)
+            if valid is not None:
+                snapshots[book_id] = valid
+            continue
+        if live_enabled and live_used < max_live:
+            live_used += 1
+            try:
+                wait = max_pacing_wait if live_used == 1 else 0
+                fetched = get_availability(url, max_pacing_wait=wait, cache_ttl=ttl)
+            except IntegrationError as exc:
+                logger.debug('circulation_opac_sync_skipped', extra={'error_type': type(exc).__name__})
+                continue
+            valid = _valid_opac_snapshot(fetched)
+            if valid is not None:
+                snapshots[book_id] = valid
+    return snapshots
+
+
+def _resolve_stock(local_total: int, active: int, opac_snapshot: dict | None) -> tuple[int, int, str, int | None, int | None, str | None]:
+    valid = _valid_opac_snapshot(opac_snapshot)
+    if valid is not None:
+        opac_available = valid['available']
+        opac_total = valid['total']
+        return (
+            opac_total,
+            max(0, opac_available - active),
+            'opac',
+            opac_available,
+            opac_total,
+            valid.get('checked_at'),
+        )
+    return local_total, max(0, local_total - active), 'local', None, None, None
 
 
 def _default_copies(settings) -> int:
@@ -131,7 +294,15 @@ def _user_active_loans_map(db, book_ids: list[int], user_id: int | None, current
     return result
 
 
-def build_book_circulation(db, book: dict, settings, user_id: int | None = None) -> dict:
+def build_book_circulation(
+    db,
+    book: dict,
+    settings,
+    user_id: int | None = None,
+    *,
+    opac_snapshot: dict | None = None,
+    use_opac: bool = True,
+) -> dict:
     book_id = book['id']
     kind = book.get('kind', 'books')
     url = book.get('url') or book.get('source_url') or ''
@@ -144,23 +315,48 @@ def build_book_circulation(db, book: dict, settings, user_id: int | None = None)
             'active_loans': 0,
             'available': 0,
             'user_loan': None,
+            'stock_source': 'local',
+            'opac_available': None,
+            'opac_total': None,
+            'opac_checked_at': None,
         }
     current_day = today()
-    total_copies = _stock_map(db, [book_id], _default_copies(settings))[book_id]
+    local_total = _stock_map(db, [book_id], _default_copies(settings))[book_id]
     active = _active_counts(db, [book_id]).get(book_id, 0)
     user_loan = _user_active_loans_map(db, [book_id], user_id, current_day).get(book_id)
+    managed = is_book_locally_managed(db, book_id)
+    if not use_opac or managed:
+        snap = None
+    elif opac_snapshot is not None:
+        snap = opac_snapshot
+    else:
+        snap = sync_book_opac_snapshot(book, settings, live=False)
+    total_copies, available, stock_source, opac_available, opac_total, opac_checked_at = _resolve_stock(
+        local_total, active, snap
+    )
     return {
         'borrowable': True,
         'kind': 'books',
         'read_online_url': None,
         'total_copies': total_copies,
         'active_loans': active,
-        'available': max(0, total_copies - active),
+        'available': available,
         'user_loan': user_loan,
+        'stock_source': stock_source,
+        'opac_available': opac_available,
+        'opac_total': opac_total,
+        'opac_checked_at': opac_checked_at,
     }
 
 
-def attach_circulation(db, books: list[dict], settings, user_id: int | None = None) -> list[dict]:
+def attach_circulation(
+    db,
+    books: list[dict],
+    settings,
+    user_id: int | None = None,
+    *,
+    opac_snapshots: dict[int, dict] | None = None,
+) -> list[dict]:
     """Attach batch-fetched circulation availability to a list of catalog book dicts."""
     if not books:
         return books
@@ -169,6 +365,12 @@ def attach_circulation(db, books: list[dict], settings, user_id: int | None = No
     stocks = _stock_map(db, print_ids, _default_copies(settings))
     counts = _active_counts(db, print_ids)
     own = _user_active_loans_map(db, print_ids, user_id, current_day)
+    managed_ids = locally_managed_book_ids(db, print_ids)
+    snapshots = (
+        opac_snapshots
+        if opac_snapshots is not None
+        else sync_books_opac_snapshots(books, settings, live=False, skip_book_ids=managed_ids)
+    )
     enriched = []
     for book in books:
         item = dict(book)
@@ -183,18 +385,30 @@ def attach_circulation(db, books: list[dict], settings, user_id: int | None = No
                 'active_loans': 0,
                 'available': 0,
                 'user_loan': None,
+                'stock_source': 'local',
+                'opac_available': None,
+                'opac_total': None,
+                'opac_checked_at': None,
             }
         elif isinstance(book_id, int):
-            total_copies = stocks.get(book_id, _default_copies(settings))
+            local_total = stocks.get(book_id, _default_copies(settings))
             active = counts.get(book_id, 0)
+            snap = None if book_id in managed_ids else snapshots.get(book_id)
+            total_copies, available, stock_source, opac_available, opac_total, opac_checked_at = _resolve_stock(
+                local_total, active, snap
+            )
             item['circulation'] = {
                 'borrowable': True,
                 'kind': 'books',
                 'read_online_url': None,
                 'total_copies': total_copies,
                 'active_loans': active,
-                'available': max(0, total_copies - active),
+                'available': available,
                 'user_loan': own.get(book_id),
+                'stock_source': stock_source,
+                'opac_available': opac_available,
+                'opac_total': opac_total,
+                'opac_checked_at': opac_checked_at,
             }
         enriched.append(item)
     return enriched
@@ -285,7 +499,14 @@ def _fetch_book(db, book_id: int) -> dict | None:
     return dict(row) if row else None
 
 
-def reserve_book(db, user_id: int, book_id: int, settings) -> tuple[dict, dict, dict]:
+def reserve_book(
+    db,
+    user_id: int,
+    book_id: int,
+    settings,
+    *,
+    opac_snapshot: dict | None = None,
+) -> tuple[dict, dict, dict]:
     """Reserve a published physical book inside an active BEGIN IMMEDIATE transaction."""
     book = _fetch_book(db, book_id)
     if not book or not book['published']:
@@ -323,10 +544,31 @@ def reserve_book(db, user_id: int, book_id: int, settings) -> tuple[dict, dict, 
             409,
             f'Bạn đã đạt hạn mức tối đa {max_loans} tài liệu đang đăng ký/mượn cùng lúc. Hãy trả bớt sách trước khi đăng ký thêm.',
         )
-    total_copies = _stock_map(db, [book_id], _default_copies(settings))[book_id]
+    managed = is_book_locally_managed(db, book_id)
+    local_total = _stock_map(db, [book_id], _default_copies(settings))[book_id]
     active_copies = _active_counts(db, [book_id]).get(book_id, 0)
-    if total_copies - active_copies <= 0:
-        raise HTTPException(409, 'Tài liệu này hiện đã hết bản giấy rỗi để đăng ký mượn.')
+    if managed:
+        snap = None
+    elif opac_snapshot is not None:
+        snap = _valid_opac_snapshot(opac_snapshot)
+    else:
+        snap = sync_book_opac_snapshot(book, settings, live=False)
+    _, available, stock_source, *_ = _resolve_stock(local_total, active_copies, snap)
+    if available <= 0:
+        raise HTTPException(
+            409,
+            'Tài liệu này hiện đã hết bản giấy rỗi trên OPAC để đăng ký mượn.'
+            if stock_source == 'opac'
+            else 'Tài liệu này hiện đã hết bản giấy rỗi để đăng ký mượn.',
+        )
+
+    # First borrow hands off copy management from OPAC to this website's own catalog_stock table.
+    if not managed:
+        seeded_total = snap['available'] if snap is not None else local_total
+        db.execute(
+            'INSERT OR IGNORE INTO catalog_stock(book_id, total_copies) VALUES (?, ?)',
+            (book_id, seeded_total),
+        )
 
     loan_id = db.execute(
         "INSERT INTO catalog_loans(book_id, user_id, status) VALUES (?, ?, 'reserved')",
@@ -343,7 +585,7 @@ def reserve_book(db, user_id: int, book_id: int, settings) -> tuple[dict, dict, 
     ).fetchone()
     return (
         format_loan(row),
-        build_book_circulation(db, book, settings, user_id),
+        build_book_circulation(db, book, settings, user_id, use_opac=False),
         user_summary(db, user_id, settings),
     )
 
@@ -532,5 +774,5 @@ def update_book_stock(db, admin_id: int, book_id: int, total_copies: int, settin
     return {
         'book_id': book_id,
         'title': book['title'],
-        **build_book_circulation(db, book, settings),
+        **build_book_circulation(db, book, settings, use_opac=False),
     }

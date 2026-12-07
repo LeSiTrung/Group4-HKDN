@@ -8,9 +8,11 @@ from pydantic import BaseModel, Field
 from ..services.catalog import public_book
 from ..services.circulation import (
     build_book_circulation,
+    is_book_locally_managed,
     list_admin_loans,
     list_user_loans,
     reserve_book,
+    sync_book_opac_snapshot,
     transition_loan,
     update_book_stock,
 )
@@ -60,10 +62,26 @@ def book_status(book_id: PositiveId, request: Request, user: OptionalUser):
         book = public_book(lambda: _BorrowedContext(db), book_id)
         if not book:
             raise HTTPException(404, 'Không tìm thấy tài liệu đã công bố.')
+        managed = is_book_locally_managed(db, book_id)
+    opac_snapshot = (
+        None
+        if managed
+        else sync_book_opac_snapshot(book, request.app.state.settings, live=True, max_pacing_wait=1.5)
+    )
+    with request.app.state.db() as db:
+        db.execute('BEGIN')
+        if user:
+            ensure_current_account(db, user)
         return {
             'book_id': book_id,
             'title': book['title'],
-            **build_book_circulation(db, book, request.app.state.settings, user['id'] if user else None),
+            **build_book_circulation(
+                db,
+                book,
+                request.app.state.settings,
+                user['id'] if user else None,
+                opac_snapshot=opac_snapshot,
+            ),
         }
 
 
@@ -81,9 +99,25 @@ class _BorrowedContext:
 @router.post('/circulation/books/{book_id}/reserve', status_code=201)
 def reserve(book_id: PositiveId, request: Request, user: CurrentUser):
     with request.app.state.db() as db:
+        db.execute('BEGIN')
+        ensure_current_account(db, user)
+        preview_book = public_book(lambda: _BorrowedContext(db), book_id)
+        managed = is_book_locally_managed(db, book_id) if preview_book else True
+    opac_snapshot = (
+        sync_book_opac_snapshot(preview_book, request.app.state.settings, live=True, max_pacing_wait=1.5)
+        if preview_book and not managed
+        else None
+    )
+    with request.app.state.db() as db:
         db.execute('BEGIN IMMEDIATE')
         ensure_current_account(db, user)
-        loan, circulation, summary = reserve_book(db, user['id'], book_id, request.app.state.settings)
+        loan, circulation, summary = reserve_book(
+            db,
+            user['id'],
+            book_id,
+            request.app.state.settings,
+            opac_snapshot=opac_snapshot,
+        )
         return {'loan': loan, 'circulation': circulation, 'summary': summary}
 
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
-import { cleanBookDescription, displayDate, ErrorNotice, ExternalLink, Icon, Modal, Notice } from './UI.jsx'
+import { cleanBookDescription, displayDate, ErrorNotice, ExternalLink, formatCirculationBadge, Icon, Modal, Notice } from './UI.jsx'
 import { CITATION_STYLES, formatCitation } from '../utils/citations.js'
 import { BOOKMARKS_EVENT, BOOKMARKS_STORAGE_KEY, isBookmarked, toggleBookmark } from '../utils/bookmarks.js'
 import { copyText } from '../utils/clipboard.js'
@@ -28,6 +28,8 @@ export default function BookDetails({
   const copyTimer = useRef(null)
   const tabRefs = useRef([])
   const mounted = useRef(true)
+  const onCirculationChangedRef = useRef(onCirculationChanged)
+  onCirculationChangedRef.current = onCirculationChanged
 
   useEffect(() => {
     mounted.current = true
@@ -47,7 +49,12 @@ export default function BookDetails({
       .then(data => {
         if (!ignore) {
           setBook(data)
-          if (data.circulation) setCirculation(data.circulation)
+          if (data.circulation) {
+            setCirculation(data.circulation)
+            if (data.circulation.stock_source === 'opac') {
+              onCirculationChangedRef.current?.(id, { circulation: data.circulation })
+            }
+          }
         }
       })
       .catch(err => { if (!ignore && !err.aborted) setError(err.message) })
@@ -151,6 +158,9 @@ export default function BookDetails({
 
   const isDigital = book?.kind === 'digital'
   const activeCirc = circulation || book?.circulation || null
+  const circBadge = circulationEnabled && !isDigital && activeCirc
+    ? formatCirculationBadge(activeCirc, { showZeroTotal: true })
+    : null
   const userLoan = activeCirc?.user_loan || null
 
   return (
@@ -162,11 +172,9 @@ export default function BookDetails({
           <div className="inline-actions">
             <span className="badge">{isDigital ? 'Tài liệu trực tuyến' : 'Tài liệu giấy'}</span>
             {book.year && <span className="badge">{book.year}</span>}
-            {circulationEnabled && !isDigital && activeCirc && (
-              <span className={`badge ${activeCirc.available > 0 ? 'success' : 'warning'}`}>
-                {activeCirc.available > 0
-                  ? `Còn ${activeCirc.available}/${activeCirc.total_copies} bản`
-                  : `Hết bản (0/${activeCirc.total_copies})`}
+            {circBadge && (
+              <span className={`badge ${activeCirc.available > 0 ? 'success' : 'warning'}`} title={circBadge.title}>
+                {circBadge.label}
               </span>
             )}
           </div>
@@ -191,9 +199,13 @@ export default function BookDetails({
                       <strong>Mượn tài liệu giấy</strong>
                       <p className="subtle">
                         {activeCirc
-                          ? (activeCirc.available > 0
-                            ? `Hiện còn ${activeCirc.available}/${activeCirc.total_copies} bản giấy sẵn sàng phục vụ.`
-                            : `Hiện đã hết bản giấy rỗi (0/${activeCirc.total_copies} bản).`)
+                          ? (circBadge?.isOpac
+                            ? (activeCirc.available > 0
+                              ? `OPAC thư viện UTH hiện còn ${activeCirc.available}/${activeCirc.total_copies} bản giấy sẵn sàng phục vụ${circBadge.checked ? ` (đồng bộ lúc ${circBadge.checked})` : ''}.`
+                              : `OPAC thư viện UTH hiện đã hết bản giấy rỗi (0/${activeCirc.total_copies} bản${circBadge.checked ? `, đồng bộ lúc ${circBadge.checked}` : ''}).`)
+                            : (activeCirc.available > 0
+                              ? `Hiện còn ${activeCirc.available}/${activeCirc.total_copies} bản giấy sẵn sàng phục vụ.`
+                              : `Hiện đã hết bản giấy rỗi (0/${activeCirc.total_copies} bản).`))
                           : `Đối chiếu ngày ${displayDate(book.checked_at)}.`}
                       </p>
                       {userLoan && (

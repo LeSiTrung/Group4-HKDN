@@ -57,7 +57,7 @@ const ChatInput = forwardRef(function ChatInput({ onSend, onStop, busy, canStop 
       <textarea
         ref={textareaRef}
         id="chat-question"
-        rows={2}
+        rows={1}
         value={value}
         onChange={event => setValue(event.target.value)}
         placeholder="Hỏi trợ lý về tài liệu, dịch vụ thư viện… (nhấn / để nhập nhanh)"
@@ -69,7 +69,7 @@ const ChatInput = forwardRef(function ChatInput({ onSend, onStop, busy, canStop 
         }}
       />
       <div className="composer-bottom">
-        <span className="composer-hint">Enter để gửi · Shift + Enter để xuống dòng</span>
+        <span className="composer-hint"><kbd>Enter</kbd> để gửi · <kbd>Shift + Enter</kbd> để xuống dòng</span>
         <div className="inline-actions">
           {busy && canStop && onStop && (
             <button type="button" className="secondary stop-button" onClick={onStop}>

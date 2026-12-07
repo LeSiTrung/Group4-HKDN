@@ -43,6 +43,8 @@ class Settings:
     circulation_max_active_loans: int = 5
     circulation_loan_days: int = 14
     circulation_renew_days: int = 7
+    circulation_opac_sync: bool = False
+    circulation_opac_ttl: int = 180
     llm_keep_alive: str = '30m'
     llm_num_ctx: int = 3072
     llm_num_thread: int = 0
@@ -70,6 +72,13 @@ class Settings:
         keep_alive = os.getenv('LLM_KEEP_ALIVE', '30m').strip() or '30m'
         raw_tts_dir = os.getenv('TTS_MODEL_DIR', '').strip()
         tts_model_dir = Path(raw_tts_dir).resolve() if raw_tts_dir else None
+        raw_opac_sync = os.getenv('ENABLE_CIRCULATION_OPAC_SYNC', '').strip().lower()
+        if raw_opac_sync in {'1', 'true', 'yes', 'on'}:
+            opac_sync = True
+        elif raw_opac_sync in {'0', 'false', 'no', 'off'}:
+            opac_sync = False
+        else:
+            opac_sync = not testing
         return cls(
             directory.resolve(),
             testing,
@@ -81,6 +90,8 @@ class Settings:
             _clamped_int('CIRCULATION_MAX_ACTIVE_LOANS', 5, 1, 20),
             _clamped_int('CIRCULATION_LOAN_DAYS', 14, 1, 90),
             _clamped_int('CIRCULATION_RENEW_DAYS', 7, 1, 60),
+            opac_sync,
+            _clamped_int('CIRCULATION_OPAC_TTL', 180, 30, 1800),
             keep_alive,
             _clamped_int('LLM_NUM_CTX', 3072, 1024, 16384),
             _clamped_int('LLM_NUM_THREAD', 0, 0, 64),

@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import { api, quoteBookTitle } from '../services/chatApi.js'
-import { cleanBookDescription, displayDate, displayTime, ErrorNotice, ExternalLink, Icon, Status } from './UI.jsx'
+import { cleanBookDescription, displayDate, displayTime, ErrorNotice, ExternalLink, formatCirculationBadge, Icon, Status } from './UI.jsx'
 import GuideImage from './GuideImage.jsx'
 import { SafeMarkdown } from '../utils/safeMarkdown.jsx'
 import { BOOKMARKS_EVENT, BOOKMARKS_STORAGE_KEY, isBookmarked, toggleBookmark } from '../utils/bookmarks.js'
@@ -87,6 +87,8 @@ function CirculationActionCard({ action, user, onLogin }) {
         loan: payload.loan,
         available: payload.circulation?.available ?? current.available,
         total_copies: payload.circulation?.total_copies ?? current.total_copies,
+        stock_source: payload.circulation?.stock_source ?? current.stock_source,
+        opac_checked_at: payload.circulation?.opac_checked_at ?? current.opac_checked_at,
       }))
       setNotice('Đã đăng ký mượn tài liệu thành công.')
     } catch (err) {
@@ -150,12 +152,15 @@ function CirculationActionCard({ action, user, onLogin }) {
   }
 
   if (effectiveType === 'login_required') {
+    const badge = typeof state.available === 'number' && typeof state.total_copies === 'number'
+      ? formatCirculationBadge(state, { showZeroTotal: true })
+      : null
     return (
       <div className="chat-circulation-card">
         <div className="chat-circulation-head">
           {state.title && <strong>{state.title}</strong>}
-          {typeof state.available === 'number' && typeof state.total_copies === 'number' && (
-            <span className="badge success">Còn {state.available}/{state.total_copies} bản</span>
+          {badge && (
+            <span className={`badge ${state.available > 0 ? 'success' : 'warning'}`} title={badge.title}>{badge.label}</span>
           )}
         </div>
         <div className="inline-actions">
@@ -169,23 +174,27 @@ function CirculationActionCard({ action, user, onLogin }) {
   }
 
   if (effectiveType === 'unavailable') {
+    const badge = formatCirculationBadge({ ...state, available: 0 }, { showZeroTotal: true })
     return (
       <div className="chat-circulation-card">
         <div className="chat-circulation-head">
           <strong>{state.title}</strong>
-          <span className="badge warning">Hết bản (0/{state.total_copies ?? 0})</span>
+          <span className="badge warning" title={badge.title}>{badge.label}</span>
         </div>
       </div>
     )
   }
 
   if (effectiveType === 'reserve') {
+    const badge = typeof state.available === 'number' && typeof state.total_copies === 'number'
+      ? formatCirculationBadge(state, { showZeroTotal: true })
+      : null
     return (
       <div className="chat-circulation-card">
         <div className="chat-circulation-head">
           <strong>{state.title}</strong>
-          {typeof state.available === 'number' && typeof state.total_copies === 'number' && (
-            <span className="badge success">Còn {state.available}/{state.total_copies} bản</span>
+          {badge && (
+            <span className={`badge ${state.available > 0 ? 'success' : 'warning'}`} title={badge.title}>{badge.label}</span>
           )}
         </div>
         <div className="inline-actions">
@@ -429,7 +438,7 @@ const ChatMessage = memo(function ChatMessage({
         {assistant && item.mode === 'demo_reservation' && <p className="guide-note"><a href="#demo-library">Mở Thư viện mẫu</a></p>}
         {assistant && item.mode === 'faq' && item.status === 'answered' && [...new Set((item.sources || []).map(source => source.url))].map(url => <GuideImage key={url} sourceUrl={url} />)}
         {item.books?.length > 0 && (
-          <div className="chat-books">
+          <div className={`chat-books ${item.books.length === 1 ? 'chat-books--single' : ''}`}>
             {!circulationEnabled && (
               <p className="chat-books-note">
                 {checkedAvailability
@@ -442,75 +451,93 @@ const ChatMessage = memo(function ChatMessage({
               const saved = book.id ? isBookmarked(book.id) : false
               const isDigital = book.kind === 'digital'
               const circ = book.circulation
+              const circBadge = circulationEnabled && !isDigital && circ ? formatCirculationBadge(circ) : null
               const displayDesc = isSummaryReply ? '' : cleanBookDescription(book.description)
               const showSummaryChip = Boolean(onFollowUp && book.has_summary !== false && !isSummaryReply)
               const showAvailChip = Boolean(onFollowUp && !isDigital)
               const showBorrowChip = Boolean(circulationEnabled && onFollowUp && book.id && !isDigital && item.circulation_action?.book_id !== book.id)
               const showReadOnline = Boolean(circulationEnabled && isDigital && (book.url || book.source_url) && item.circulation_action?.book_id !== book.id)
-              const hasBookActions = Boolean(book.id || showSummaryChip || showAvailChip || showBorrowChip || showReadOnline)
+              const hasPrimaryActions = Boolean(book.id || showBorrowChip || showReadOnline)
+              const hasFollowupChips = Boolean(showSummaryChip || showAvailChip)
               return (
                 <article className="chat-book-card" key={book.id || index}>
                   <div className="chat-book-head">
-                    <div className="inline-actions">
-                      <Icon name="book" size={17} />
-                      <ExternalLink href={book.url || book.source_url}><strong>{book.title}</strong></ExternalLink>
+                    <div className="chat-book-title-wrap">
+                      <span className="chat-book-icon" aria-hidden="true"><Icon name="book" size={16} /></span>
+                      <ExternalLink className="chat-book-title" href={book.url || book.source_url}><strong>{book.title}</strong></ExternalLink>
                     </div>
-                    <div className="inline-actions">
-                      {book.kind && <span className="badge">{isDigital ? 'Tài liệu trực tuyến' : 'Sách in'}</span>}
-                      {circulationEnabled && !isDigital && circ && (
-                        <span className={`badge ${circ.available > 0 ? 'success' : 'warning'}`}>
-                          {circ.available > 0 ? `Còn ${circ.available}/${circ.total_copies} bản` : 'Hết bản'}
-                        </span>
-                      )}
-                    </div>
+                    {(book.kind || circBadge) && (
+                      <div className="chat-book-badges">
+                        {book.kind && <span className="badge">{isDigital ? 'Tài liệu trực tuyến' : 'Sách in'}</span>}
+                        {circBadge && (
+                          <span className={`badge ${circ.available > 0 ? 'success' : 'warning'}`} title={circBadge.title}>
+                            {circBadge.label}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
-                  <p>{book.author || 'Chưa có tác giả'}{book.year ? ` · ${book.year}` : ''}</p>
+                  <p className="chat-book-meta">{book.author || 'Chưa có tác giả'}{book.year ? ` · ${book.year}` : ''}</p>
                   {availability && <p className="chat-book-availability"><span className={`badge ${availability.tone}`}>{availability.text}</span></p>}
                   {book.recommendation_reason && <p className="catalog-description"><strong>Vì sao gợi ý:</strong> {book.recommendation_reason}</p>}
                   {displayDesc && <p className="catalog-description">{displayDesc}</p>}
-                  {book.checked_at && <small className="block">Đối chiếu: {displayDate(book.checked_at)}</small>}
-                  {hasBookActions && (
-                    <div className="inline-actions chat-book-actions">
-                      {showReadOnline && (
-                        <ExternalLink className="primary compact-action" href={book.url || book.source_url}>
-                          Đọc trực tuyến <Icon name="link" size={14} />
-                        </ExternalLink>
+                  {(book.checked_at || (circBadge?.isOpac && circBadge.checked)) && (
+                    <small className="chat-book-checked block">
+                      {book.checked_at ? `Đối chiếu: ${displayDate(book.checked_at)}` : ''}
+                      {book.checked_at && circBadge?.isOpac && circBadge.checked ? ' · ' : ''}
+                      {circBadge?.isOpac && circBadge.checked ? `Đồng bộ OPAC lúc ${circBadge.checked}` : ''}
+                    </small>
+                  )}
+                  {(hasPrimaryActions || hasFollowupChips) && (
+                    <div className="chat-book-footer">
+                      {hasPrimaryActions && (
+                        <div className="inline-actions chat-book-actions">
+                          {showReadOnline && (
+                            <ExternalLink className="primary compact-action" href={book.url || book.source_url}>
+                              Đọc trực tuyến <Icon name="link" size={14} />
+                            </ExternalLink>
+                          )}
+                          {showBorrowChip && (
+                            <button
+                              type="button"
+                              className="primary compact-action"
+                              disabled={busy || (circ && circ.available <= 0)}
+                              onClick={() => onFollowUp(`Mượn giúp tôi tài liệu ${quoteBookTitle(book.title)}`, book.id)}
+                            >
+                              Đăng ký mượn
+                            </button>
+                          )}
+                          {book.id && onOpenBook && (
+                            <button type="button" className="text-button chat-book-link" onClick={() => onOpenBook(book.id)}>
+                              Xem chi tiết <Icon name="arrow" size={14} />
+                            </button>
+                          )}
+                          {book.id && (
+                            <button
+                              type="button"
+                              className="text-button chat-book-link"
+                              aria-pressed={saved}
+                              onClick={() => toggleBookmark(book)}
+                            >
+                              <Icon name="bookmark" size={14} filled={saved} />
+                              {saved ? 'Đã lưu' : 'Lưu sách'}
+                            </button>
+                          )}
+                        </div>
                       )}
-                      {showBorrowChip && (
-                        <button
-                          type="button"
-                          className="primary compact-action"
-                          disabled={busy || (circ && circ.available <= 0)}
-                          onClick={() => onFollowUp(`Mượn giúp tôi tài liệu ${quoteBookTitle(book.title)}`, book.id)}
-                        >
-                          Đăng ký mượn
-                        </button>
-                      )}
-                      {book.id && onOpenBook && (
-                        <button type="button" className="text-button" onClick={() => onOpenBook(book.id)}>
-                          Xem chi tiết <Icon name="arrow" size={14} />
-                        </button>
-                      )}
-                      {book.id && (
-                        <button
-                          type="button"
-                          className="text-button"
-                          aria-pressed={saved}
-                          onClick={() => toggleBookmark(book)}
-                        >
-                          <Icon name="bookmark" size={14} filled={saved} />
-                          {saved ? 'Đã lưu' : 'Lưu sách'}
-                        </button>
-                      )}
-                      {showSummaryChip && (
-                        <button type="button" className="chip-button" disabled={busy} onClick={() => onFollowUp(`Tóm tắt nội dung tài liệu ${quoteBookTitle(book.title)}`, book.id)}>
-                          Tóm tắt nội dung
-                        </button>
-                      )}
-                      {showAvailChip && (
-                        <button type="button" className="chip-button" disabled={busy} onClick={() => onFollowUp(`Kiểm tra tình trạng mượn của ${quoteBookTitle(book.title)}`, book.id)}>
-                          Kiểm tra tình trạng mượn
-                        </button>
+                      {hasFollowupChips && (
+                        <div className="inline-actions chat-book-followups">
+                          {showSummaryChip && (
+                            <button type="button" className="chip-button" disabled={busy} onClick={() => onFollowUp(`Tóm tắt nội dung tài liệu ${quoteBookTitle(book.title)}`, book.id)}>
+                              <Icon name="sparkle" size={13} />Tóm tắt nội dung
+                            </button>
+                          )}
+                          {showAvailChip && (
+                            <button type="button" className="chip-button" disabled={busy} onClick={() => onFollowUp(`Kiểm tra tình trạng mượn của ${quoteBookTitle(book.title)}`, book.id)}>
+                              <Icon name="clock" size={13} />Kiểm tra tình trạng mượn
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
                   )}
@@ -524,10 +551,10 @@ const ChatMessage = memo(function ChatMessage({
         )}
         {assistant && (
           <div className="message-actions">
-            <button className="text-button" type="button" onClick={() => onSpeak(item)}>
-              <Icon name={isSpeaking ? 'stop' : 'volume'} size={16} /> {isSpeaking ? 'Dừng đọc' : 'Đọc câu trả lời'}
+            <button className={`text-button ${isSpeaking ? 'is-active' : ''}`} type="button" onClick={() => onSpeak(item)}>
+              <Icon name={isSpeaking ? 'stop' : 'volume'} size={15} /> {isSpeaking ? 'Dừng đọc' : 'Đọc câu trả lời'}
             </button>
-            <button className="text-button" type="button" onClick={copyContent}>
+            <button className={`text-button ${copied ? 'is-active' : ''}`} type="button" onClick={copyContent}>
               <Icon name={copied ? 'check' : 'copy'} size={15} /> {copied ? 'Đã sao chép' : 'Sao chép'}
             </button>
             {onRetry && (
@@ -536,15 +563,15 @@ const ChatMessage = memo(function ChatMessage({
               </button>
             )}
             {user && item.id && (
-              <>
+              <span className="message-feedback-group">
                 <button type="button" className="icon-button" title="Câu trả lời hữu ích" aria-label="Câu trả lời hữu ích" aria-pressed={feedback.rating === 1} disabled={ratingBusy} onClick={() => rate(1)}>
-                  <Icon name="thumb" size={16} />
+                  <Icon name="thumb" size={15} />
                 </button>
                 <button type="button" className="icon-button" title="Câu trả lời chưa hữu ích" aria-label="Câu trả lời chưa hữu ích" aria-pressed={feedback.rating === -1} aria-expanded={draft !== null} disabled={ratingBusy} onClick={chooseNegativeRating}>
-                  <Icon name="thumb" size={16} style={{ transform: 'rotate(180deg)' }} />
+                  <Icon name="thumb" size={15} style={{ transform: 'rotate(180deg)' }} />
                 </button>
                 {feedback.rating && <small role="status">Đã gửi đánh giá</small>}
-              </>
+              </span>
             )}
           </div>
         )}
