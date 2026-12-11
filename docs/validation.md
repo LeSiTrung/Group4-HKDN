@@ -1,8 +1,8 @@
 # Kiểm thử dự án
 
-Chạy bộ kiểm thử như trong [hướng dẫn cài đặt](getting-started.md#phát-triển-và-kiểm-thử). Quy trình Verify chạy kiểm thử máy chủ ứng dụng, kiểm tra phục hồi, đánh giá hội thoại ngoại tuyến và dựng bản chạy frontend. Các bài kiểm thử ngoại tuyến dùng SQLite tạm và không yêu cầu dịch vụ AI.
+Chạy bộ kiểm thử như trong [hướng dẫn cài đặt](getting-started.md#phát-triển-và-kiểm-thử). Quy trình CI [Verify](../.github/workflows/verify.yml) tự động kiểm tra quy ước commit và tệp cục bộ theo dõi (`scripts/check_contributions.py`), `ruff`, toàn bộ `pytest` backend, tự kiểm tra khôi phục (`scripts/restore.py --self-test`), đánh giá hội thoại ngoại tuyến (`scripts/evaluate.py`), hợp lệ hóa 4 biến thể Docker Compose và kiểm thử/dựng giao diện frontend (`vitest` + `vite build`). Để chấm bảng điểm định lượng độ bám nguồn trên 59 hoặc 84 ca (có xuất Markdown/LaTeX), dùng `scripts/evaluate_rag_quality.py` theo [hướng dẫn đánh giá hiệu năng và chất lượng](performance-quality-validation.md). Các bài kiểm thử ngoại tuyến dùng SQLite tạm và không yêu cầu dịch vụ AI.
 
-[Ma trận 14 ca kiểm thử](test-cases.md) mô tả bước thực hiện, kết quả mong đợi và kiểm thử tự động tương ứng cho từng luồng chính.
+[Ma trận 15 ca kiểm thử](test-cases.md) mô tả bước thực hiện, kết quả mong đợi và kiểm thử tự động tương ứng cho từng luồng chính (bao gồm mượn trả sách giấy tích hợp và vòng xử lý khoảng trống tri thức).
 
 Ảnh kiểm thử, JUnit XML và kết quả từng lượt chạy tháng 11/2026 nằm trong [bản lưu xác minh](https://github.com/LeSiTrung/Group4-HKDN/tree/d5020a4af2cb5f44df82c3bf579dc3135358eea8/docs/validation). Đối chiếu đường dẫn và mã băm trong các báo cáo tổng hợp với bản lưu này. Xem [ghi chép kỹ thuật và báo cáo cũ](https://github.com/LeSiTrung/Group4-HKDN/tree/c70df9f13f28d3745452233402659aaa5206fd75/docs) để đối chiếu các mốc khảo sát trước đây. Lưu kết quả kiểm thử cục bộ mới vào `tmp/`.
 

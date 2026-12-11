@@ -1,8 +1,10 @@
 # FAQ thư viện
+
 `library.json` là bộ dữ liệu khởi đầu. `public-library-2026-10-31.json` bổ sung 10 mục `KnowledgeInput` có URL và ngày đối chiếu. `reviewed_public` đánh dấu nguồn công khai đã được đọc. `needs_confirmation` đánh dấu nội dung cần thư viện xác nhận trước khi áp dụng. Chỉ điền người xác nhận và ngày hiệu lực khi có bằng chứng.
 
 Nhập rõ ràng bằng `python -m app.cli import-knowledge ../data/faq/public-library-2026-10-31.json` từ backend. Lệnh không ghi đè câu hỏi/nguồn đã có hoặc tự công bố lại nội dung quản trị đã rút. Kho cũ không tự thay đổi khi chuyển sang phiên bản khác hoặc khởi động lại.
 Không đưa dữ liệu cá nhân hoặc tài liệu chưa được phép sử dụng vào repository.
+
 ## Nội dung bổ sung đã rà soát ngày 01/11/2026
 
 `public-library-2026-11-01.json` bổ sung bốn mục được rà soát thủ công. Các mục gồm hỗ trợ xuất bản, hướng dẫn sử dụng thư viện, thông báo đồng phục có ghi ngày và lịch phục vụ được diễn đạt khác trong hướng dẫn 33 trang tại thư mục `2024/11` của LIC. Ở mốc này, lịch và quy định đồng phục mang trạng thái `needs_confirmation`. Các nguồn giờ phục vụ được hiển thị cùng nhau cho đến khi có lịch xác nhận theo ngày và cơ sở. Trang có URL `photo-scan` được diễn giải theo nội dung hướng dẫn sử dụng thư viện trên trang.

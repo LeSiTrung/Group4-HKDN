@@ -27,6 +27,7 @@ Thumbs.db
 /output/
 /docs/superpowers/
 /docs/bao-cao-hkdn/
+/docs/thesis/
 /docs/*.docx
 /docs/validation/*.jpg
 /docs/validation/*-junit.xml

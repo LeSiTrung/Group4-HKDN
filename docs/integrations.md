@@ -42,7 +42,7 @@ Mã 403, hết thời gian chờ, trang xác minh hoặc cấu trúc HTML không
 
 Ngày 28/10/2026, yêu cầu ẩn danh trực tiếp đến trang chủ OPAC gặp 403 với trang xác minh Cloudflare. Để nghiệm thu, dùng đường truy cập được cho phép và thử lại kết quả có dữ liệu, kết quả rỗng, ký tự đặc biệt và từng bộ lọc.
 
-Với sách in, số bản rỗi từ OPAC có thời điểm ghi nhận. Phân biệt số 0 với lỗi nguồn hoặc trang không hợp lệ. Hệ thống thư viện xác nhận quyền mượn và kết quả đặt mượn.
+Với sách in, số bản rỗi từ OPAC có thời điểm ghi nhận. Phân biệt số 0 với lỗi nguồn hoặc trang không hợp lệ. Trong luồng mượn trả tích hợp (`ENABLE_CIRCULATION_OPAC_SYNC`), ứng dụng chỉ dùng bản chụp này để hiển thị/khởi tạo tồn kho trước lần mượn hoặc chỉnh kho đầu tiên tại ứng dụng ([ADR-0003](decisions/0003-integrated-circulation-with-lazy-opac-sync.md)). Khi kết nối lưu thông thật, hệ thống thư viện xác nhận quyền mượn và kết quả đặt mượn.
 
 ## Cầu nối được thư viện chấp thuận
 

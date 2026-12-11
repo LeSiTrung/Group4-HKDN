@@ -86,20 +86,23 @@ Pop-Location
 ./.venv/Scripts/python.exe -m app.cli create-admin --email admin@example.org --name "Quản trị viên"
 ```
 
-**Thư viện mẫu.** Dùng một `DATA_DIR` riêng, đặt `ENABLE_DEMO_RESERVATIONS=true` rồi khởi động lại. Mở mục **Thư viện mẫu** sau khi đăng nhập để thử đăng ký, nhận, gia hạn và trả sách.
+**Mượn trả tài liệu tích hợp.** Luồng mượn trả tài liệu giấy được bật mặc định (`ENABLE_CIRCULATION=true`). Sau khi đăng nhập, bạn đọc có thể đăng ký, nhận, gia hạn, hủy hoặc trả sách giấy từ `#catalog`, `#loans` hoặc nhờ chatbot mượn giúp trong `#chat`; tài liệu số hiển thị nút **Đọc trực tuyến**. Quản trị viên theo dõi khoản quá hạn, xác nhận nhận/trả và chỉnh số bản kho tại `#admin/circulation`, đồng thời xem độ trễ và xử lý câu hỏi chưa trả lời được tại `#admin/status` và `#admin/gaps`. Nếu cần thử riêng chế độ cũ tách biệt khỏi danh mục, đặt `ENABLE_DEMO_RESERVATIONS=true` trong một `DATA_DIR` riêng.
 
 ## Phát triển và kiểm thử
 
 API chính chạy cổng 8000. Để có chế độ tự tải lại cho React, chạy `npm run dev` từ `frontend` và mở [Vite](http://localhost:5173). Vite chuyển yêu cầu API đến backend.
 
 ```powershell
+backend/.venv/Scripts/python.exe -m ruff check backend tests scripts
 backend/.venv/Scripts/python.exe -m pytest -q
 backend/.venv/Scripts/python.exe scripts/restore.py --self-test
 backend/.venv/Scripts/python.exe scripts/evaluate.py --output tmp/evaluation-offline.json
+backend/.venv/Scripts/python.exe scripts/evaluate_rag_quality.py --profile public-faqs --output tmp/rag-scorecard.json
+backend/.venv/Scripts/python.exe scripts/check_contributions.py
 Push-Location frontend
 npm.cmd test
 npm.cmd run build
 Pop-Location
 ```
 
-`backend/.env`, SQLite, chỉ mục Qdrant, mô hình và sao lưu thuộc máy chạy. Giữ các tệp này ngoài Git. Xem [quy ước commit](../CONTRIBUTING.md) và [kết quả kiểm thử](validation.md).
+`backend/.env`, SQLite, chỉ mục Qdrant, mô hình và sao lưu thuộc máy chạy. Giữ các tệp này ngoài Git. Xem [quy ước commit](../CONTRIBUTING.md), [kiến trúc hệ thống](architecture.md) và [kết quả kiểm thử](validation.md).

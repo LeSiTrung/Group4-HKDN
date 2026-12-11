@@ -17,6 +17,20 @@ Mọi yêu cầu đến từ một IP và ứng dụng vẫn giới hạn tần 
 
 Danh mục lưu tối đa bốn bản chiếu siêu dữ liệu công khai trong bộ nhớ đệm. Khóa bộ nhớ đệm dựa trên phiên bản cơ sở dữ liệu, được tăng bằng trigger khi ghi sách hoặc MARC. Sau khi ghi thành công, các thao tác sửa, xóa, rút công bố và cập nhật MARC làm mất hiệu lực bản chiếu. Dữ liệu người dùng, phiên và lịch sử nằm ngoài bộ nhớ đệm này. Dữ liệu SQLite hiện có được bảo toàn. Bản chụp cục bộ dùng để hoàn tác nằm ngoài Git. Quy trình sao lưu khi triển khai được mô tả trong [hướng dẫn vận hành](operations.md).
 
+## Bảng điểm định lượng chất lượng RAG và độ bám nguồn
+
+`scripts/evaluate_rag_quality.py` chấm tự động trên các bộ ca phát triển đã đóng băng (chế độ ngoại tuyến mặc định dùng `TestClient` cô lập, hoặc qua `--base-url http://127.0.0.1:8000` với `none`/`ollama` để tránh phát sinh phí):
+
+```powershell
+# Bộ khởi đầu (59 ca: questions.json + library-conversation.json)
+backend/.venv/Scripts/python.exe scripts/evaluate_rag_quality.py --profile starter --output tmp/rag-scorecard-starter.json --markdown tmp/rag-scorecard-starter.md
+
+# Bộ đầy đủ FAQ công khai (84 ca: tự nạp 3 gói public-library-*.json trong DB tạm) + xuất bảng LaTeX
+backend/.venv/Scripts/python.exe scripts/evaluate_rag_quality.py --profile public-faqs --output tmp/rag-scorecard-public.json --markdown tmp/rag-scorecard-public.md --latex-table tmp/rag-scorecard-public.tex
+```
+
+Các chỉ số được tính trong báo cáo gồm: tỷ lệ đạt tổng thể (`overall`), độ chính xác trích dẫn nguồn (`citation_accuracy`), tỷ lệ URL nguồn HTTPS hợp lệ (`https_source_validity`), tính nhất quán dữ kiện (`fact_consistency`), độ an toàn khi từ chối/yêu cầu xác nhận (`abstention_safety` cho `not_found`/`needs_confirmation`/`clarify`), kiểm tra không bịa sách (`catalog_recall` và `no_books`), cùng phân vị độ trễ `p50`/`p95`. Đây là bảng điểm hồi quy phát triển, không thay thế tập kiểm tra giữ riêng hoặc nghiệm thu của cán bộ thư viện. Xem kiểm thử tập lệnh tại [test_rag_quality_eval.py](../tests/test_rag_quality_eval.py).
+
 ## Đánh giá trên bộ câu hỏi cố định có nguồn
 
 Một tác nhân độc lập soạn `tests/evaluation/independent-library-2026-11-07.json` mà chưa xem mã chatbot hoặc câu trả lời. Bộ câu hỏi chỉ chứa bằng chứng công khai đã công bố và được chọn để đánh giá. [Kết quả lần đầu](https://github.com/LeSiTrung/Group4-HKDN/blob/c70df9f13f28d3745452233402659aaa5206fd75/docs/validation/2026-11-07-independent-results.json) · [Nhận xét độc lập](https://github.com/LeSiTrung/Group4-HKDN/blob/c70df9f13f28d3745452233402659aaa5206fd75/docs/validation/2026-11-07-independent-review.json)
