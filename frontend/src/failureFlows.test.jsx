@@ -615,10 +615,12 @@ describe('account action lifecycle', () => {
   })
 
   it('retains existing service diagnostics for the administrator account', () => {
-    render(<Account user={{ ...reader, role: 'admin' }} health={{ version: 'operator-build', knowledge_count: 7, capabilities: { vectors: { ready: true } } }} onLogout={() => {}} onDeleted={() => {}} />)
+    render(<Account user={{ ...reader, role: 'admin' }} health={{ version: 'operator-build', knowledge_count: 7, capabilities: { vectors: { ready: true }, circulation: true, speech_configured: true } }} onLogout={() => {}} onDeleted={() => {}} />)
     expect(screen.getByRole('heading', { name: 'Trạng thái dịch vụ' })).toBeTruthy()
     expect(screen.getByText(/Phiên bản operator-build/)).toBeTruthy()
     expect(screen.getByText('Tìm kiếm ngữ nghĩa')).toBeTruthy()
+    expect(screen.getByText('Mượn trả sách giấy').nextElementSibling.textContent).toBe('Sẵn sàng')
+    expect(screen.getByText('Giọng đọc tiếng Việt (Piper TTS)').nextElementSibling.textContent).toBe('Sẵn sàng')
   })
 
   it.each(['login', 'register'])('ignores a successful %s after its authentication dialog unmounts', async action => {

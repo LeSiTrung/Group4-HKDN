@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 
-import evaluate_rag_quality as eval_q  # noqa: E402
+import evaluate_rag_quality as eval_q
 
 
 def test_score_results_computes_citation_grounding_abstention_and_percentiles():

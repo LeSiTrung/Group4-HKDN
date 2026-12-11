@@ -206,9 +206,8 @@ def resolve_knowledge_gap(
         if not target:
             raise HTTPException(404, 'Không tìm thấy khoảng trống tri thức cần xử lý.')
         knowledge_id = body.knowledge_id
-        if knowledge_id is not None:
-            if not db.execute('SELECT id FROM knowledge WHERE id=?', (knowledge_id,)).fetchone():
-                raise HTTPException(404, 'Không tìm thấy mục tri thức liên kết.')
+        if knowledge_id is not None and not db.execute('SELECT id FROM knowledge WHERE id=?', (knowledge_id,)).fetchone():
+            raise HTTPException(404, 'Không tìm thấy mục tri thức liên kết.')
         note = body.note.strip()
         db.execute(
             """INSERT INTO gap_resolutions(message_id,resolution,knowledge_id,note,resolved_by)

@@ -90,6 +90,8 @@ export default function Account({ user, onLogout, onDeleted, health }) {
   const capabilities = health?.capabilities
   const services = [
     ['Tài khoản và lịch sử', capabilities?.accounts && capabilities?.history, 'Sẵn sàng'],
+    ['Mượn trả sách giấy', capabilities?.circulation, 'Sẵn sàng'],
+    ['Giọng đọc tiếng Việt (Piper TTS)', capabilities?.speech_configured, 'Sẵn sàng'],
     ['Tìm kiếm ngữ nghĩa', capabilities?.vectors?.ready, capabilities?.vectors?.ready ? 'Sẵn sàng' : capabilities?.vectors?.configured ? 'Chưa nạp mô hình' : 'Chưa cấu hình'],
     ['Sinh câu trả lời bằng AI', Boolean(capabilities?.llm_provider && capabilities.llm_provider !== 'none'), 'Sẵn sàng'],
     ['Kết nối khoản mượn', capabilities?.library_loans_configured, 'Sẵn sàng'],

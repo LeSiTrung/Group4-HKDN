@@ -5,7 +5,6 @@ import re
 import subprocess
 import sys
 
-
 SUBJECT = re.compile(
     r"(?:feat|fix|docs|test|perf|refactor|build|ci|chore|style|revert)"
     r"\([a-z0-9][a-z0-9./_-]*(?:,[a-z0-9][a-z0-9./_-]*)*\)!?: \S(?:.*\S)?"

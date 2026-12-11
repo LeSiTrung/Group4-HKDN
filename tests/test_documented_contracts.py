@@ -2,9 +2,8 @@
 
 import re
 
-from fastapi.testclient import TestClient
-
 from app.main import create_app
+from fastapi.testclient import TestClient
 
 
 def test_admin_operations_require_an_admin(tmp_path, monkeypatch):

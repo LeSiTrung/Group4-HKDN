@@ -91,8 +91,8 @@ def _percentile(sorted_values: list[float], pct: float) -> float:
     if len(sorted_values) == 1:
         return round(sorted_values[0], 2)
     rank = (pct / 100.0) * (len(sorted_values) - 1)
-    lo = int(math.floor(rank))
-    hi = int(math.ceil(rank))
+    lo = math.floor(rank)
+    hi = math.ceil(rank)
     if lo == hi:
         return round(sorted_values[lo], 2)
     interpolated = sorted_values[lo] + (sorted_values[hi] - sorted_values[lo]) * (rank - lo)

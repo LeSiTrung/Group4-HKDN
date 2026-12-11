@@ -206,6 +206,8 @@ def delete_account(body: DeleteAccount, request: Request, response: Response, us
         ensure_current_account(db, user)
         if db.execute("SELECT 1 FROM renewals WHERE user_id=? AND state IN ('pending','uncertain')", (user['id'],)).fetchone():
             raise HTTPException(409, 'Có giao dịch gia hạn cần đối soát. Vui lòng xử lý với thư viện trước khi xóa tài khoản; bạn vẫn có thể xóa lịch sử chat.')
+        if db.execute("SELECT 1 FROM catalog_loans WHERE user_id=? AND status='checked_out'", (user['id'],)).fetchone():
+            raise HTTPException(409, 'Bạn đang có tài liệu giấy chưa trả. Vui lòng trả sách tại thư viện trước khi xóa tài khoản; bạn vẫn có thể xóa lịch sử chat.')
         if not db.execute("DELETE FROM users WHERE id=? AND role!='admin'", (user['id'],)).rowcount:
             raise HTTPException(409, 'Tài khoản đã thay đổi. Không thể xóa tài khoản này.')
     clear_session_cookie(response, secure=request.app.state.settings.secure_cookies)

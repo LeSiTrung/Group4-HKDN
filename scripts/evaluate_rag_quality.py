@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'backend'))
 sys.path.insert(0, str(ROOT / 'scripts'))
 
-from evaluate import failures  # noqa: E402
+from evaluate import failures
 
 DEFAULT_SUITES = (
     ROOT / 'tests/evaluation/questions.json',
@@ -49,8 +49,8 @@ def percentile(values: list[float], pct: float) -> float:
     if len(ordered) == 1:
         return round(ordered[0], 2)
     rank = (pct / 100.0) * (len(ordered) - 1)
-    lo = int(math.floor(rank))
-    hi = int(math.ceil(rank))
+    lo = math.floor(rank)
+    hi = math.ceil(rank)
     if lo == hi:
         return round(ordered[lo], 2)
     return round(ordered[lo] + (ordered[hi] - ordered[lo]) * (rank - lo), 2)

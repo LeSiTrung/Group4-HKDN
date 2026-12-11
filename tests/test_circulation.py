@@ -339,3 +339,36 @@ def test_chatbot_borrow_assist_flows_and_safety(circ_env):
         other_loans = other.post('/api/chat', json={'message': 'Tôi đang mượn những sách nào?'}).json()
         assert other_loans['mode'] == 'circulation'
         assert other_loans['circulation_action']['loans'] == []
+
+
+def test_account_deletion_blocked_while_checked_out_and_allowed_after_return(circ_env):
+    app, client, books = circ_env
+    book_id = books['print']['id']
+
+    # Reader 1 only reserves (has not physically picked up the book) -> deletion allowed and frees stock
+    _register(client, 'reserved-only@example.test', 'Bạn đọc Đặt trước')
+    res1 = client.post(f'/api/circulation/books/{book_id}/reserve')
+    assert res1.status_code == 201
+    assert client.get(f'/api/circulation/books/{book_id}').json()['available'] == 2
+    deleted1 = client.request('DELETE', '/api/auth/me', json={'password': PASSWORD})
+    assert deleted1.status_code == 200
+    assert client.get(f'/api/circulation/books/{book_id}').json()['available'] == 3
+
+    # Reader 2 checks out the physical book -> deletion must be rejected (409) until returned
+    with TestClient(app, headers=HEADERS) as holder:
+        _register(holder, 'checked-out@example.test', 'Bạn đọc Đang giữ sách')
+        loan_id = holder.post(f'/api/circulation/books/{book_id}/reserve').json()['loan']['id']
+        assert holder.post(f'/api/circulation/loans/{loan_id}/checkout').status_code == 200
+
+        blocked = holder.request('DELETE', '/api/auth/me', json={'password': PASSWORD})
+        assert blocked.status_code == 409
+        assert 'chưa trả' in blocked.json()['detail'].lower()
+        assert holder.get('/api/auth/me').status_code == 200
+        assert holder.get('/api/circulation/loans').json()['total'] == 1
+
+        # After returning the physical book, account deletion succeeds cleanly
+        assert holder.post(f'/api/circulation/loans/{loan_id}/return').status_code == 200
+        deleted2 = holder.request('DELETE', '/api/auth/me', json={'password': PASSWORD})
+        assert deleted2.status_code == 200
+        assert holder.get('/api/auth/me').status_code == 401
+        assert client.get(f'/api/circulation/books/{book_id}').json()['available'] == 3
