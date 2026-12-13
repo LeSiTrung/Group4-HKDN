@@ -1,14 +1,25 @@
 import { useEffect, useState } from 'react'
+import { api } from '../services/chatApi.js'
+import { localTodayIso } from '../utils/download.js'
 import { displayDate, Empty, ErrorNotice, ExternalLink, Field, Icon, Modal, Notice } from './UI.jsx'
 import IndexingReview from './IndexingReview.jsx'
+import ImportModal from './ImportModal.jsx'
 
 export default function BookAdmin({ rows, busy = false, error = '', modalError, clearModalError, query = { q: '', page: 1, published: 'all', kind: 'all' }, onQuery, onMutate }) {
   const [editing, setEditing] = useState(null)
   const [indexing, setIndexing] = useState(null)
   const [removing, setRemoving] = useState(null)
   const [importing, setImporting] = useState(false)
+  const [importingFiles, setImportingFiles] = useState(false)
   const [importError, setImportError] = useState('')
   const [importResult, setImportResult] = useState(null)
+  const [bulkMode, setBulkMode] = useState(false)
+  const [selectedIds, setSelectedIds] = useState([])
+  const [bulkDeleting, setBulkDeleting] = useState(false)
+  const [stockEdit, setStockEdit] = useState(null)
+  const [stockValue, setStockValue] = useState('3')
+  const [stockBusy, setStockBusy] = useState(false)
+  const [stockError, setStockError] = useState('')
   const [search, setSearch] = useState(query.q || '')
   const [localStatusFilter, setLocalStatusFilter] = useState('all')
   const [localKindFilter, setLocalKindFilter] = useState('all')
@@ -27,15 +38,21 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
     if (kindFilter !== 'all' && book.kind !== kindFilter) return false
     return true
   })
+  const visibleIds = books.map(book => book.id)
+  const activeSelected = selectedIds.filter(id => visibleIds.includes(id))
+  const allSelected = visibleIds.length > 0 && activeSelected.length === visibleIds.length
+
   const pages = rows ? Math.max(1, Math.ceil(rows.total / (rows.page_size || 20))) : 1
   const currentPage = rows?.page || query.page
 
   function setPublishedFilter(val) {
+    setSelectedIds([])
     if (onQuery) onQuery({ ...query, published: val, page: 1 })
     else setLocalStatusFilter(val)
   }
 
   function setKindFilterValue(val) {
+    setSelectedIds([])
     if (onQuery) onQuery({ ...query, kind: val, page: 1 })
     else setLocalKindFilter(val)
   }
@@ -44,6 +61,15 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
   function openIndexing(book) { clearModalError?.(); setIndexing(book) }
   function openRemove(book) { clearModalError?.(); setRemoving(book) }
   function openImport() { clearModalError?.(); setImportError(''); setImporting(true) }
+  function openFileImport() { clearModalError?.(); setImportingFiles(true) }
+
+  function toggleSelect(id) {
+    setSelectedIds(current => (current.includes(id) ? current.filter(item => item !== id) : [...current, id]))
+  }
+
+  function toggleSelectAll() {
+    setSelectedIds(allSelected ? [] : visibleIds)
+  }
 
   async function save(event) {
     event.preventDefault()
@@ -88,6 +114,48 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
     }
   }
 
+  async function runBulkAction(ids, action, { inModal = false } = {}) {
+    if (!ids.length) return false
+    const labels = {
+      publish: `Đã xuất bản ${ids.length} biểu ghi tài liệu.`,
+      unpublish: `Đã chuyển ${ids.length} biểu ghi sang bản nháp.`,
+      delete: `Đã xóa ${ids.length} biểu ghi tài liệu.`,
+    }
+    const result = await onMutate('books/bulk', {
+      body: { ids, action },
+      message: labels[action],
+      inModal,
+    })
+    if (result) {
+      setSelectedIds(current => current.filter(id => !ids.includes(id)))
+    }
+    return result
+  }
+
+  async function saveStock(event) {
+    event.preventDefault()
+    if (!stockEdit) return
+    const parsed = Number.parseInt(stockValue, 10)
+    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 999) {
+      setStockError('Số bản phải nằm trong khoảng từ 0 đến 999.')
+      return
+    }
+    setStockBusy(true)
+    setStockError('')
+    try {
+      await api(`/admin/circulation/books/${stockEdit.id}/stock`, {
+        method: 'PUT',
+        body: { total_copies: parsed },
+      })
+      setStockEdit(null)
+      onQuery?.({ ...query })
+    } catch (err) {
+      setStockError(err.message)
+    } finally {
+      setStockBusy(false)
+    }
+  }
+
   return (
     <>
       {indexing && (
@@ -101,16 +169,27 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
           onClose={() => { clearModalError?.(); setIndexing(null) }}
         />
       )}
+      {importingFiles && (
+        <ImportModal
+          target="books"
+          busy={busy}
+          error={dialogError}
+          onClearError={clearModalError}
+          onMutate={onMutate}
+          onClose={() => setImportingFiles(false)}
+          onImported={res => setImportResult((res.imported || 0) + (res.updated || 0))}
+        />
+      )}
       <Notice>Danh mục lưu bản ghi đã đối chiếu và nguồn gốc. Không nhập số lượng hay tình trạng lưu thông phỏng đoán. Bản ghi mới mặc định chưa xuất bản.</Notice>
       <div className="catalog-admin-toolbar">
-        <form className="admin-search-form" onSubmit={event => { event.preventDefault(); onQuery?.({ ...query, q: search, page: 1 }) }}>
+        <form className="admin-search-form" onSubmit={event => { event.preventDefault(); setSelectedIds([]); onQuery?.({ ...query, q: search, page: 1 }) }}>
           <div className="input-with-icon">
             <Icon name="search" />
             <input aria-label="Tìm trong danh mục quản trị" value={search} maxLength={500} onChange={event => setSearch(event.target.value)} placeholder="Tìm nhan đề, tác giả, chủ đề…" />
           </div>
           <div className="inline-actions admin-search-actions">
             {(search || query.q) && (
-              <button type="button" className="secondary" disabled={busy} onClick={() => { setSearch(''); onQuery?.({ ...query, q: '', page: 1 }) }}>
+              <button type="button" className="secondary" disabled={busy} onClick={() => { setSearch(''); setSelectedIds([]); onQuery?.({ ...query, q: '', page: 1 }) }}>
                 Xóa tìm
               </button>
             )}
@@ -118,8 +197,20 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
           </div>
         </form>
         <div className="inline-actions">
-          <button className="secondary" disabled={busy} onClick={openImport}><Icon name="download" size={16} />Nhập JSON</button>
-          <button className="primary" disabled={busy} onClick={() => openEdit({})}><Icon name="plus" size={16} />Thêm tài liệu</button>
+          {books.length > 0 && (
+            <button
+              type="button"
+              className="secondary"
+              aria-pressed={bulkMode}
+              disabled={busy}
+              onClick={() => { setBulkMode(cur => !cur); setSelectedIds([]) }}
+            >
+              {bulkMode ? 'Xong chọn nhiều' : 'Chọn nhiều'}
+            </button>
+          )}
+          <button type="button" className="secondary" disabled={busy} onClick={openFileImport}><Icon name="upload" size={16} />Nhập từ tệp</button>
+          <button type="button" className="secondary" disabled={busy} onClick={openImport}><Icon name="download" size={16} />Nhập JSON</button>
+          <button type="button" className="primary" disabled={busy} onClick={() => openEdit({})}><Icon name="plus" size={16} />Thêm tài liệu</button>
         </div>
       </div>
       <div className="inline-actions admin-pills" role="group" aria-label="Lọc danh mục">
@@ -143,6 +234,27 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
           </button>
         ))}
       </div>
+      {bulkMode && books.length > 0 && (
+        <div className="panel bulk-toolbar">
+          <label className="checkbox-field">
+            <input type="checkbox" checked={allSelected} disabled={busy} onChange={toggleSelectAll} />
+            <span>{activeSelected.length ? `Đã chọn ${activeSelected.length} biểu ghi` : 'Chọn tất cả trên trang này'}</span>
+          </label>
+          {activeSelected.length > 0 && (
+            <div className="inline-actions">
+              <button type="button" className="secondary compact-action" disabled={busy} onClick={() => runBulkAction(activeSelected, 'publish')}>
+                <Icon name="check" size={14} />Xuất bản ({activeSelected.length})
+              </button>
+              <button type="button" className="secondary compact-action" disabled={busy} onClick={() => runBulkAction(activeSelected, 'unpublish')}>
+                Chuyển bản nháp
+              </button>
+              <button type="button" className="danger-outline compact-action" disabled={busy} onClick={() => { clearModalError?.(); setBulkDeleting(true) }}>
+                <Icon name="trash" size={14} />Xóa đã chọn
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       {importResult !== null && <p className="subtle" role="status">Đã nhập {importResult} biểu ghi.</p>}
       {rows && (
         <div className={`knowledge-list ${busy ? 'is-refreshing' : ''}`}>
@@ -150,8 +262,21 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
             <article className="panel knowledge-card" key={book.id}>
               <div>
                 <div className="inline-actions">
+                  {bulkMode && (
+                    <input
+                      type="checkbox"
+                      className="card-select-check"
+                      aria-label={`Chọn tài liệu ${book.title}`}
+                      checked={activeSelected.includes(book.id)}
+                      disabled={busy}
+                      onChange={() => toggleSelect(book.id)}
+                    />
+                  )}
                   <span className="badge">{book.kind === 'digital' ? 'Tài liệu số' : 'Sách / loại khác'}</span>
-                  <span className={`badge ${book.published ? '' : 'warning'}`}>{book.published ? 'Đã xuất bản' : 'Bản nháp'}</span>
+                  <span className={`badge ${book.published ? 'success' : 'warning'}`}>{book.published ? 'Đã xuất bản' : 'Bản nháp'}</span>
+                  {book.kind === 'books' && book.stock_total_copies !== undefined && (
+                    <span className="badge info">Kho: {book.stock_total_copies} bản</span>
+                  )}
                 </div>
                 <h3>{book.title}</h3>
                 <p>{book.author || 'Chưa có tác giả'}{book.year ? ` · ${book.year}` : ''}</p>
@@ -160,7 +285,29 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
                 <small className="block subtle">Đối chiếu: {displayDate(book.checked_at)}</small>
               </div>
               <div className="inline-actions">
-                <button className="secondary" aria-label={`Gợi ý biên mục ${book.title}`} onClick={() => openIndexing(book)} disabled={busy}>Gợi ý biên mục</button>
+                <button
+                  type="button"
+                  className="secondary compact-action"
+                  disabled={busy}
+                  onClick={() => runBulkAction([book.id], book.published ? 'unpublish' : 'publish')}
+                >
+                  {book.published ? 'Gỡ xuất bản' : 'Xuất bản'}
+                </button>
+                {book.kind === 'books' && (
+                  <button
+                    type="button"
+                    className="secondary compact-action"
+                    disabled={busy}
+                    onClick={() => {
+                      setStockError('')
+                      setStockValue(String(book.stock_total_copies ?? 3))
+                      setStockEdit(book)
+                    }}
+                  >
+                    Tồn kho
+                  </button>
+                )}
+                <button className="secondary compact-action" aria-label={`Gợi ý biên mục ${book.title}`} onClick={() => openIndexing(book)} disabled={busy}>Gợi ý biên mục</button>
                 <button className="icon-button" aria-label={`Sửa tài liệu ${book.title}`} onClick={() => openEdit(book)} disabled={busy}><Icon name="edit" size={18} /></button>
                 <button className="icon-button destructive-text" aria-label={`Xóa tài liệu ${book.title}`} onClick={() => openRemove(book)} disabled={busy}><Icon name="trash" size={18} /></button>
               </div>
@@ -170,9 +317,9 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
       )}
       {rows && (
         <nav className="inline-actions pagination" aria-label="Phân trang danh mục quản trị">
-          <button className="secondary" disabled={busy || !onQuery || currentPage <= 1} onClick={() => onQuery?.({ ...query, page: currentPage - 1 })}>Trang trước</button>
+          <button className="secondary" disabled={busy || !onQuery || currentPage <= 1} onClick={() => { setSelectedIds([]); onQuery?.({ ...query, page: currentPage - 1 }) }}>Trang trước</button>
           <span aria-live="polite">Trang {currentPage} / {pages}</span>
-          <button className="secondary" disabled={busy || !onQuery || currentPage >= pages} onClick={() => onQuery?.({ ...query, page: currentPage + 1 })}>Trang sau</button>
+          <button className="secondary" disabled={busy || !onQuery || currentPage >= pages} onClick={() => { setSelectedIds([]); onQuery?.({ ...query, page: currentPage + 1 }) }}>Trang sau</button>
           <small className="subtle">{rows.total} biểu ghi</small>
         </nav>
       )}
@@ -188,7 +335,7 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
             </div>
             <Field label="Mô tả từ nguồn"><textarea name="description" rows={4} defaultValue={editing.description || ''} maxLength={8000} /></Field>
             <Field label="URL biểu ghi / nguồn"><input name="source_url" type="url" pattern="https://.*" defaultValue={editing.source_url || editing.url || ''} required maxLength={1000} /></Field>
-            <Field label="Ngày đối chiếu"><input name="checked_at" type="date" defaultValue={editing.checked_at?.slice(0, 10) || ''} required /></Field>
+            <Field label="Ngày đối chiếu"><input name="checked_at" type="date" defaultValue={editing.checked_at?.slice(0, 10) || (editing.id ? '' : localTodayIso())} required /></Field>
             <label className="checkbox-field"><input name="published" type="checkbox" defaultChecked={Boolean(editing.published)} /><span>Xuất bản biểu ghi đã đối chiếu để bạn đọc tra cứu</span></label>
             <ErrorNotice>{dialogError}</ErrorNotice>
             <div className="form-actions">
@@ -224,6 +371,50 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
               {busy ? 'Đang xóa…' : 'Xóa biểu ghi'}
             </button>
           </div>
+        </Modal>
+      )}
+      {bulkDeleting && (
+        <Modal title={`Xóa ${activeSelected.length} biểu ghi đã chọn?`} onClose={() => { if (!busy) { clearModalError?.(); setBulkDeleting(false) } }}>
+          <p>Các biểu ghi này sẽ bị xóa vĩnh viễn khỏi danh mục và ngừng hiển thị trong kết quả tra cứu.</p>
+          <ErrorNotice>{dialogError}</ErrorNotice>
+          <div className="form-actions">
+            <button type="button" className="secondary" disabled={busy} onClick={() => { clearModalError?.(); setBulkDeleting(false) }}>Giữ lại</button>
+            <button
+              type="button"
+              className="danger"
+              disabled={busy}
+              onClick={async () => {
+                if (await runBulkAction(activeSelected, 'delete', { inModal: true })) {
+                  clearModalError?.()
+                  setBulkDeleting(false)
+                }
+              }}
+            >
+              {busy ? 'Đang xóa…' : `Xóa ${activeSelected.length} biểu ghi`}
+            </button>
+          </div>
+        </Modal>
+      )}
+      {stockEdit && (
+        <Modal title="Cập nhật số bản tài liệu giấy" onClose={() => { if (!stockBusy) setStockEdit(null) }}>
+          <form className="stack" onSubmit={saveStock}>
+            <p><strong>{stockEdit.title}</strong></p>
+            <Field label="Tổng số bản giấy trong kho" hint="Nhập từ 0 đến 999 bản. Sau khi lưu, số bản sẽ do hệ thống cục bộ quản lý.">
+              <input
+                type="number"
+                min={0}
+                max={999}
+                value={stockValue}
+                onChange={event => setStockValue(event.target.value)}
+                required
+              />
+            </Field>
+            <ErrorNotice>{stockError}</ErrorNotice>
+            <div className="form-actions">
+              <button type="button" className="secondary" disabled={stockBusy} onClick={() => setStockEdit(null)}>Hủy</button>
+              <button type="submit" className="primary" disabled={stockBusy}>{stockBusy ? 'Đang lưu…' : 'Lưu số bản'}</button>
+            </div>
+          </form>
         </Modal>
       )}
     </>

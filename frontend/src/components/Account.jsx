@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
+import { downloadBlob } from '../utils/download.js'
 import { ErrorNotice, Field, Icon, Modal, Notice } from './UI.jsx'
 export { AuthModal } from './AuthModal.jsx'
 
@@ -50,12 +51,10 @@ export default function Account({ user, onLogout, onDeleted, health }) {
     try {
       const data = await api('/export')
       if (version !== accountVersion.current) return
-      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' }))
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = `thu-vien-lich-su-${new Date().toISOString().slice(0, 10)}.json`
-      anchor.click()
-      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      downloadBlob(
+        new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' }),
+        `thu-vien-lich-su-${new Date().toISOString().slice(0, 10)}.json`,
+      )
       setNotice('Đã xuất dữ liệu của bạn. Giữ tệp này ở nơi riêng tư.')
     } catch (err) {
       if (version === accountVersion.current) setError(err.message)
@@ -100,13 +99,16 @@ export default function Account({ user, onLogout, onDeleted, health }) {
   ]
 
   const isAdmin = user.role === 'admin'
+  const isLibrarian = user.role === 'librarian'
+  const isStaff = isAdmin || isLibrarian
+  const roleLabel = isAdmin ? 'Quản trị viên' : isLibrarian ? 'Thủ thư' : 'Bạn đọc'
 
   return (
     <div className="content-page" key={user.id}>
       <div className="page-heading">
-        <span className="eyebrow">{isAdmin ? 'TÀI KHOẢN QUẢN TRỊ' : 'KHÔNG GIAN CÁ NHÂN'}</span>
-        <h1>{isAdmin ? 'Tài khoản quản trị viên' : 'Tài khoản của bạn'}</h1>
-        <p>{isAdmin ? 'Quản lý bảo mật tài khoản quản trị và theo dõi trạng thái dịch vụ.' : 'Quản lý bảo mật và dữ liệu đã lưu trên hệ thống.'}</p>
+        <span className="eyebrow">{isAdmin ? 'TÀI KHOẢN QUẢN TRỊ' : isLibrarian ? 'TÀI KHOẢN THỦ THƯ' : 'KHÔNG GIAN CÁ NHÂN'}</span>
+        <h1>{isAdmin ? 'Tài khoản quản trị viên' : isLibrarian ? 'Tài khoản thủ thư' : 'Tài khoản của bạn'}</h1>
+        <p>{isAdmin ? 'Quản lý bảo mật tài khoản quản trị và theo dõi trạng thái dịch vụ.' : isLibrarian ? 'Quản lý bảo mật tài khoản nghiệp vụ thư viện (biên mục, tri thức, mượn trả và lịch phục vụ).' : 'Quản lý bảo mật và dữ liệu đã lưu trên hệ thống.'}</p>
       </div>
       <ErrorNotice>{error}</ErrorNotice>
       {notice && <div className="notice success-notice" role="status"><Icon name="check" /><span>{notice}</span></div>}
@@ -117,10 +119,10 @@ export default function Account({ user, onLogout, onDeleted, health }) {
             <div>
               <h2>{user.name}</h2>
               <p>{user.email}</p>
-              <span className="badge">{isAdmin ? 'Quản trị viên' : 'Bạn đọc'}</span>
+              <span className={`badge ${isStaff ? 'info' : ''}`}>{roleLabel}</span>
             </div>
           </div>
-          {!isAdmin && (
+          {!isStaff && (
             <>
               <div className="divider" />
               <h3>Dữ liệu của bạn</h3>
@@ -141,13 +143,25 @@ export default function Account({ user, onLogout, onDeleted, health }) {
           </form>
         </section>
       </div>
-      {!isAdmin && (
+      {!isStaff && (
         <section className="panel danger-zone">
           <div>
             <h2>Xóa tài khoản</h2>
             <p>Xóa vĩnh viễn tài khoản và lịch sử của bạn. Hãy xuất dữ liệu cần giữ trước khi xóa.</p>
           </div>
           <button className="danger-outline" disabled={busy} onClick={() => { setDeleteError(''); setDeleting(true) }}>Xóa tài khoản của tôi</button>
+        </section>
+      )}
+      {isLibrarian && (
+        <section className="panel stack">
+          <h2>Phạm vi phân quyền Thủ thư</h2>
+          <p className="subtle">Tài khoản Thủ thư phụ trách nghiệp vụ hằng ngày và được tách biệt khỏi cấu hình hệ thống.</p>
+          <div className="capability-list">
+            <div><strong>Kho tri thức & Khoảng trống</strong><span>Tạo, sửa, nhập tệp DOCX/PDF/Excel, duyệt và xử lý câu hỏi tồn đọng</span></div>
+            <div><strong>Danh mục & Biên mục MARC</strong><span>Quản lý đầu sách, nhập hàng loạt, duyệt gợi ý biên mục và chỉnh tồn kho</span></div>
+            <div><strong>Mượn trả, Gia hạn & Lịch phục vụ</strong><span>Xác nhận mượn/trả, đối soát gia hạn, cập nhật giờ phục vụ 3 cơ sở</span></div>
+            <div><strong>Quản trị hệ thống & Tài khoản</strong><span>Chỉ Quản trị viên (Admin) được phân quyền tài khoản, sao lưu và cấu hình AI</span></div>
+          </div>
         </section>
       )}
       {isAdmin && (

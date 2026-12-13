@@ -1,0 +1,890 @@
+import { useEffect, useRef, useState } from 'react'
+import { api, downloadApiFile } from '../services/chatApi.js'
+import { downloadBlob, localTodayIso } from '../utils/download.js'
+import { displayDate, displayTime, Empty, ErrorNotice, ExternalLink, Field, Icon, Notice } from './UI.jsx'
+
+const MODE_LABELS = {
+  faq: 'Kho tri thức (FAQ)',
+  catalog: 'Tra cứu danh mục',
+  rag: 'AI có nguồn (RAG)',
+  catalog_ai: 'AI gợi ý tài liệu',
+  circulation: 'Mượn trả tài liệu',
+  fallback: 'Tra cứu dự phòng',
+  demo_reservation: 'Thư viện mẫu',
+}
+
+const STATUS_LABELS = {
+  answered: 'Đã trả lời',
+  clarify: 'Cần làm rõ',
+  needs_confirmation: 'Cần xác nhận',
+  not_found: 'Chưa đủ thông tin',
+}
+
+const AUDIT_ACTION_LABELS = {
+  'knowledge.create': 'Tạo tri thức',
+  'knowledge.update': 'Cập nhật tri thức',
+  'knowledge.delete': 'Xóa tri thức',
+  'knowledge.import': 'Nhập hàng loạt tri thức',
+  'knowledge.bulk.publish': 'Xuất bản hàng loạt tri thức',
+  'knowledge.bulk.unpublish': 'Gỡ xuất bản hàng loạt tri thức',
+  'knowledge.bulk.delete': 'Xóa hàng loạt tri thức',
+  'book.create': 'Tạo biểu ghi tài liệu',
+  'book.update': 'Cập nhật tài liệu',
+  'book.delete': 'Xóa tài liệu',
+  'book.import': 'Nhập danh mục tài liệu',
+  'book.bulk.publish': 'Xuất bản hàng loạt tài liệu',
+  'book.bulk.unpublish': 'Gỡ xuất bản hàng loạt tài liệu',
+  'book.bulk.delete': 'Xóa hàng loạt tài liệu',
+  'book.indexing.approve': 'Duyệt gợi ý biên mục',
+  'schedule.create': 'Thêm lịch phục vụ',
+  'schedule.bulk.create': 'Thêm nhanh nhiều lịch phục vụ',
+  'schedule.update': 'Sửa lịch phục vụ',
+  'schedule.delete': 'Xóa lịch phục vụ',
+  'crawl.start': 'Tạo tác vụ thu thập',
+  'user.create': 'Tạo tài khoản mới',
+  'user.active': 'Đổi trạng thái tài khoản',
+  'user.role': 'Thay đổi vai trò phân quyền',
+  'renewal.reconcile': 'Đối soát gia hạn',
+  'gap.resolved': 'Đã xử lý khoảng trống tri thức',
+  'gap.dismissed': 'Bỏ qua khoảng trống tri thức',
+  'gap.reopen': 'Mở lại khoảng trống tri thức',
+  'system.backup': 'Tải bản sao lưu CSDL',
+  'sync.dspace.apply': 'Áp dụng đối soát DSpace',
+  'sync.dspace.collect': 'Thu thập cập nhật DSpace',
+  'sync.opac.apply': 'Nhập gói danh mục OPAC',
+  'sync.opac.cache_clear': 'Xóa bộ đệm tồn kho OPAC',
+  'book.opac_import': 'Nhập danh mục OPAC (CLI)',
+  'book.dspace_reconcile': 'Đối soát DSpace (CLI)',
+}
+
+const NAMESPACE_LABELS = {
+  knowledge: 'Kho tri thức',
+  books: 'Danh mục sách',
+}
+
+function formatUptime(seconds) {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < 0) return '—'
+  const hrs = Math.floor(seconds / 3600)
+  const mins = Math.floor((seconds % 3600) / 60)
+  if (hrs > 0) return `${hrs}g ${mins}p`
+  if (mins > 0) return `${mins} phút`
+  return `${Math.round(seconds)} giây`
+}
+
+function formatModelLabel(modelName) {
+  if (!modelName) return 'Chưa xác định'
+  const raw = String(modelName).trim()
+  if (raw.startsWith('local/')) {
+    const slug = raw.slice('local/'.length)
+    const match = slug.match(/^uth-minilm-(.+)$/i)
+    if (match) {
+      const suffix = match[1]
+      return `UTH MiniLM (${suffix.length > 12 ? suffix.slice(0, 8) : suffix})`
+    }
+    return slug.length > 36 ? `${slug.slice(0, 33)}…` : slug
+  }
+  const tail = raw.includes('/') ? raw.split('/').pop() : raw
+  return tail.length > 40 ? `${tail.slice(0, 37)}…` : tail
+}
+
+function resolveQuantization(vectors) {
+  if (!vectors) return null
+  const q = String(vectors.quantization || '').toLowerCase()
+  if (q === 'int8') return { label: 'INT8 ONNX', tone: 'success' }
+  if (q === 'fp32') return { label: 'FP32 ONNX', tone: 'info' }
+  if (q === 'base') return { label: 'Base', tone: '' }
+  if (vectors.model_file && String(vectors.model_file).toLowerCase().includes('quantized')) {
+    return { label: 'INT8 ONNX', tone: 'success' }
+  }
+  if (vectors.local_export || String(vectors.model || '').startsWith('local/')) {
+    return { label: 'FP32 ONNX', tone: 'info' }
+  }
+  if (vectors.model) return { label: 'Base', tone: '' }
+  return null
+}
+
+function AIDiagnostics({ busy }) {
+  const [pending, setPending] = useState('')
+  const [error, setError] = useState('')
+  const [model, setModel] = useState(null)
+  const [showModelRaw, setShowModelRaw] = useState(false)
+  const [query, setQuery] = useState('')
+  const [retrieval, setRetrieval] = useState(null)
+  const mounted = useRef(true)
+  const reqId = useRef(0)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      reqId.current++
+    }
+  }, [])
+
+  async function checkModel() {
+    const id = ++reqId.current
+    setPending('model'); setError(''); setModel(null); setShowModelRaw(false)
+    try {
+      const data = await api('/admin/ai/check', { method: 'POST' })
+      if (mounted.current && reqId.current === id) setModel(data)
+    } catch (err) {
+      if (mounted.current && reqId.current === id) setError(err.message)
+    } finally {
+      if (mounted.current && reqId.current === id) setPending('')
+    }
+  }
+
+  async function preview(event) {
+    event.preventDefault()
+    const id = ++reqId.current
+    setPending('retrieval'); setError(''); setRetrieval(null)
+    try {
+      const data = await api('/admin/retrieval', { method: 'POST', body: { query: query.trim() } })
+      if (mounted.current && reqId.current === id) setRetrieval(data)
+    } catch (err) {
+      if (mounted.current && reqId.current === id) setError(err.message)
+    } finally {
+      if (mounted.current && reqId.current === id) setPending('')
+    }
+  }
+
+  const modelStatusMessage = model
+    ? (model.ready
+      ? 'Mô hình đã có trên máy chủ'
+      : !model.configured
+        ? 'Chưa cấu hình mô hình.'
+        : !model.reachable
+          ? 'Chưa kết nối được máy chủ mô hình.'
+          : !model.model_available
+            ? 'Chưa tìm thấy mô hình đã cấu hình trên máy chủ.'
+            : 'Mô hình chưa sẵn sàng.')
+    : ''
+
+  return (
+    <>
+      <div className="panel stack">
+        <h3>Mô hình AI cục bộ</h3>
+        <p className="subtle">Kiểm tra kết nối và danh sách mô hình; chưa xác minh khả năng sinh câu trả lời.</p>
+        <div className="ai-check-row">
+          <button type="button" className="secondary fit" disabled={busy || Boolean(pending)} onClick={checkModel}>
+            {pending === 'model' ? 'Đang kiểm tra…' : 'Kiểm tra mô hình'}
+          </button>
+          {model && (
+            <div className={`ai-check-result ${model.ready ? 'is-ready' : 'is-error'}`} role="status">
+              <div className="inline-actions ai-check-head">
+                <span className={`badge ${model.ready ? 'success' : 'warning'}`}>
+                  {model.ready ? 'Sẵn sàng' : 'Chưa sẵn sàng'}
+                </span>
+                <strong className="ai-check-model">{model.provider} · {model.model}</strong>
+              </div>
+              <p className="ai-check-message">{modelStatusMessage}</p>
+              {model.error && <p className="destructive-text ai-check-error">{model.error}</p>}
+              <details className="inline-json-disclosure" onToggle={event => setShowModelRaw(event.currentTarget.open)}>
+                <summary>Chi tiết kiểm tra (JSON)</summary>
+                {showModelRaw && <pre className="status-json">{JSON.stringify(model, null, 2)}</pre>}
+              </details>
+            </div>
+          )}
+        </div>
+      </div>
+      <form className="panel stack" onSubmit={preview}>
+        <h3>Kiểm tra nguồn truy xuất</h3>
+        <p className="subtle">Xem các trích đoạn được chọn từ kho tri thức đã duyệt trước khi tạo câu trả lời.</p>
+        <Field label="Câu hỏi kiểm tra truy xuất">
+          <input value={query} onChange={event => { setQuery(event.target.value); setRetrieval(null); setError('') }} required maxLength={1000} disabled={Boolean(pending)} />
+        </Field>
+        <button className="primary fit" disabled={busy || Boolean(pending) || !query.trim()}>
+          {pending === 'retrieval' ? 'Đang truy xuất…' : 'Kiểm tra truy xuất'}
+        </button>
+        {retrieval && (
+          <div className="stack retrieval-results" aria-live="polite">
+            <p className="subtle">Phương thức: {retrieval.method}</p>
+            {retrieval.degraded && <Notice>Truy xuất đang dùng chế độ dự phòng.</Notice>}
+            {retrieval.sources.length ? retrieval.sources.map(source => (
+              <article className="retrieval-card" key={source.id}>
+                <h4>{source.question}</h4>
+                <small className="block subtle">Đối chiếu: {displayDate(source.checked_at)} · Điểm truy xuất: {source.score}</small>
+                {(source.excerpts || []).map((excerpt, index) => <p key={index}>{excerpt}</p>)}
+                <ExternalLink className="text-button" href={source.source_url}>Nguồn: {source.question}</ExternalLink>
+              </article>
+            )) : <Empty title="Không có nguồn phù hợp">Thử diễn đạt khác hoặc kiểm tra nội dung đã xuất bản.</Empty>}
+          </div>
+        )}
+      </form>
+      <ErrorNotice>{error}</ErrorNotice>
+    </>
+  )
+}
+
+function BreakdownBars({ title, entries, labels }) {
+  const list = Object.entries(entries || {}).filter(([, count]) => Number(count) > 0)
+  const total = list.reduce((sum, [, count]) => sum + Number(count), 0)
+  if (!total) return null
+  return (
+    <div className="breakdown-block">
+      <span className="eyebrow">{title}</span>
+      <div className="breakdown-list">
+        {list.map(([key, count]) => {
+          const pct = Math.max(2, Math.round((Number(count) / total) * 100))
+          return (
+            <div className="breakdown-row" key={key}>
+              <div className="breakdown-head">
+                <span>{labels[key] || key}</span>
+                <strong>{Number(count).toLocaleString('vi-VN')} ({Math.round((Number(count) / total) * 100)}%)</strong>
+              </div>
+              <div className="breakdown-track" aria-hidden="true">
+                <div className="breakdown-fill" style={{ width: `${pct}%` }} />
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function DailyTrendChart({ trend }) {
+  if (!Array.isArray(trend) || !trend.length) return null
+  const maxTotal = Math.max(1, ...trend.map(item => Number(item.total || 0)))
+  const sumTotal = trend.reduce((sum, item) => sum + Number(item.total || 0), 0)
+  return (
+    <div className="breakdown-block">
+      <div className="inline-actions space-between">
+        <span className="eyebrow">XU HƯỚNG 7 NGÀY GẦN NHẤT</span>
+        <small className="subtle">{sumTotal.toLocaleString('vi-VN')} lượt</small>
+      </div>
+      <div className="trend-chart" role="list" aria-label="Xu hướng câu hỏi 7 ngày gần nhất">
+        {trend.map(item => {
+          const total = Number(item.total || 0)
+          const resolved = Number(item.resolved || 0)
+          const unresolved = Number(item.unresolved || 0)
+          const totalPct = total > 0 ? Math.max(10, Math.round((total / maxTotal) * 100)) : 0
+          const resolvedPct = total > 0 ? Math.round((resolved / total) * 100) : 0
+          const unresolvedPct = total > 0 ? Math.max(0, 100 - resolvedPct) : 0
+          const shortDate = typeof item.date === 'string' && item.date.length >= 10
+            ? `${item.date.slice(8, 10)}/${item.date.slice(5, 7)}`
+            : item.date
+          return (
+            <div
+              className="trend-col"
+              role="listitem"
+              key={item.date}
+              title={`${shortDate}: ${total} lượt (${resolved} đã giải quyết, ${unresolved} cần rà soát)`}
+            >
+              <span className="trend-count">{total > 0 ? total : ''}</span>
+              <div className="trend-track" aria-hidden="true">
+                {total > 0 && (
+                  <div className="trend-bar-stack" style={{ height: `${totalPct}%` }}>
+                    {unresolved > 0 && <div className="trend-bar-unresolved" style={{ height: `${unresolvedPct}%` }} />}
+                    {resolved > 0 && <div className="trend-bar-resolved" style={{ height: `${resolvedPct}%` }} />}
+                  </div>
+                )}
+              </div>
+              <span className="trend-label">{shortDate}</span>
+            </div>
+          )
+        })}
+      </div>
+      <div className="trend-legend">
+        <span><i className="legend-dot legend-resolved" aria-hidden="true" />Đã giải quyết</span>
+        <span><i className="legend-dot legend-unresolved" aria-hidden="true" />Cần bổ sung / dự phòng</span>
+      </div>
+    </div>
+  )
+}
+
+function downloadStatusSnapshot(rows) {
+  if (!rows) return
+  const stamp = new Date().toISOString().slice(0, 10)
+  downloadBlob(
+    new Blob([JSON.stringify(rows, null, 2)], { type: 'application/json;charset=utf-8' }),
+    `uth-library-status-${stamp}.json`,
+  )
+}
+
+function downloadTrendCsv(rows) {
+  const trend = rows?.overview?.chatbot?.daily_trend
+  if (!Array.isArray(trend) || !trend.length) return
+  const stamp = new Date().toISOString().slice(0, 10)
+  const header = 'date,total,resolved,unresolved'
+  const body = trend.map(item => `${item.date},${Number(item.total || 0)},${Number(item.resolved || 0)},${Number(item.unresolved || 0)}`).join('\n')
+  downloadBlob(
+    new Blob([`\uFEFF${header}\n${body}\n`], { type: 'text/csv;charset=utf-8' }),
+    `uth-library-trend-${stamp}.csv`,
+  )
+}
+
+export default function AdminOverview({ rows, busy, onReindex, onNavigateTab }) {
+  const [backupBusy, setBackupBusy] = useState(false)
+  const [backupError, setBackupError] = useState('')
+  const [backupNotice, setBackupNotice] = useState('')
+  const counts = rows?.counts
+  const vectors = rows?.vectors
+  const llm = rows?.llm
+  const runtime = rows?.runtime
+  const overview = rows?.overview
+  const audit = Array.isArray(rows?.audit) ? rows.audit : []
+
+  const positive = overview?.chatbot?.feedback_positive ?? 0
+  const negative = overview?.chatbot?.feedback_negative ?? 0
+  const ratedTotal = positive + negative
+  const satisfactionPct = ratedTotal > 0 ? Math.round((positive / ratedTotal) * 100) : null
+
+  const kpis = [
+    counts?.books !== undefined && {
+      label: 'Sách trong danh mục',
+      value: counts.books,
+      sub: overview?.catalog
+        ? `${Number(overview.catalog.print_books ?? 0).toLocaleString('vi-VN')} sách in · ${Number(overview.catalog.digital_books ?? 0).toLocaleString('vi-VN')} tài liệu số`
+        : '',
+      target: 'books',
+    },
+    counts?.knowledge !== undefined && {
+      label: 'Kho tri thức',
+      value: counts.knowledge,
+      sub: overview?.knowledge
+        ? `${overview.knowledge.published}/${overview.knowledge.total} đã xuất bản`
+        : '',
+      target: 'knowledge',
+    },
+    rows?.drafts !== undefined && {
+      label: 'Bản nháp chờ duyệt',
+      value: rows.drafts,
+      warn: rows.drafts > 0,
+      sub: rows.drafts > 0 ? 'Cần kiểm duyệt trước khi công bố' : 'Không còn bản nháp tồn đọng',
+      target: 'knowledge',
+    },
+    counts?.users !== undefined && {
+      label: 'Tài khoản bạn đọc',
+      value: counts.users,
+      sub: overview?.operations
+        ? `${overview.operations.users_active} hoạt động · ${overview.operations.active_sessions} phiên`
+        : '',
+      target: 'users',
+    },
+    counts?.conversations !== undefined && {
+      label: 'Cuộc trò chuyện',
+      value: counts.conversations,
+      sub: overview?.chatbot
+        ? `${Number(overview.chatbot.assistant_messages ?? 0).toLocaleString('vi-VN')} lượt trả lời`
+        : '',
+      target: 'feedback',
+    },
+    counts?.feedback !== undefined && {
+      label: 'Phản hồi bạn đọc',
+      value: counts.feedback,
+      sub: satisfactionPct !== null ? `Hài lòng ${satisfactionPct}% (${positive}/${ratedTotal})` : 'Chưa có đánh giá',
+      target: 'feedback',
+    },
+  ].filter(Boolean)
+
+  const quantization = resolveQuantization(vectors)
+  const namespaceEntries = Object.entries(vectors?.namespaces || {})
+  const totalPoints = namespaceEntries.reduce((sum, [, ns]) => sum + Number(ns?.chunks ?? ns?.points ?? 0), 0)
+  const hasNamespaceStats = namespaceEntries.length > 0
+
+  const warmupLabel = llm?.warmup?.enabled
+    ? (llm.warmup.status === 'warmed'
+      ? `Đã làm ấm${llm.warmup.elapsed_ms ? ` (${(llm.warmup.elapsed_ms / 1000).toFixed(1)}s)` : ''}`
+      : llm.warmup.status === 'warming' ? 'Đang làm ấm…' : 'Làm ấm thất bại')
+    : ''
+  const circulation = rows?.circulation
+  const channels = rows?.channels || {}
+  const activeChannels = [
+    channels.messenger && 'Messenger',
+    channels.zalo && (channels.zalo_auto_refresh ? 'Zalo OA (tự làm mới token)' : 'Zalo OA'),
+  ].filter(Boolean)
+  const partialMissing = [
+    ...(Array.isArray(channels.messenger_missing) && channels.messenger_missing.length > 0 && channels.messenger_missing.length < 5
+      ? channels.messenger_missing
+      : []),
+    ...(Array.isArray(channels.zalo_missing) && channels.zalo_missing.length > 0 && channels.zalo_missing.length < 4
+      ? channels.zalo_missing
+      : []),
+  ]
+  const channelEvents = channels.events
+  const channelIssues = Number(channelEvents?.failed || 0) + Number(channelEvents?.uncertain || 0)
+  const channelEventSummary = channelEvents && Number(channelEvents.total || 0) > 0
+    ? ` · ${Number(channelEvents.sent || 0).toLocaleString('vi-VN')} đã gửi${channelIssues > 0 ? ` · ${channelIssues} lỗi/đối soát` : ''}`
+    : ''
+  const showDemoTile = rows?.demo_reservations === true
+    || (rows?.demo_reservations !== undefined && !circulation?.enabled)
+
+  const healthItems = [
+    {
+      label: 'Mô hình AI (LLM)',
+      tone: llm?.degraded ? 'warning' : llm?.configured ? 'success' : '',
+      status: llm?.degraded ? 'Đang dự phòng' : llm?.configured ? 'Hoạt động' : 'Đang tắt',
+      detail: llm?.degraded
+        ? `Đang dự phòng (${llm.degraded_reason || 'ngắt mạch'})`
+        : llm?.configured
+          ? `${llm.provider || 'ollama'} · ${llm.model || 'mặc định'}${warmupLabel ? ` · ${warmupLabel}` : ''}`
+          : 'Chưa cấu hình (chỉ dùng FAQ / tra cứu)',
+    },
+    rows?.speech !== undefined && {
+      label: 'Giọng đọc tiếng Việt (Piper TTS)',
+      tone: rows.speech?.configured ? 'success' : '',
+      status: rows.speech?.configured ? 'Hoạt động' : 'Trình duyệt',
+      detail: rows.speech?.configured ? 'Sẵn sàng trên máy chủ' : 'Chưa cấu hình (dùng giọng trình duyệt)',
+    },
+    rows?.ocr !== undefined && {
+      label: 'OCR tài liệu scan (PDF)',
+      tone: rows.ocr?.configured ? (rows.ocr.vietnamese_ready ? 'success' : 'warning') : '',
+      status: rows.ocr?.configured ? (rows.ocr.vietnamese_ready ? 'Hoạt động' : 'Thiếu tiếng Việt') : 'Chưa bật',
+      detail: rows.ocr?.detail || (rows.ocr?.configured ? `Động cơ: ${rows.ocr.engine}` : 'Chưa cài Tesseract trên máy chủ'),
+    },
+    circulation !== undefined && {
+      label: 'Mượn trả tài liệu giấy',
+      tone: circulation.enabled ? 'success' : '',
+      status: circulation.enabled ? 'Hoạt động' : 'Đang tắt',
+      detail: circulation.enabled
+        ? `${circulation.opac_sync ? 'Đồng bộ OPAC' : 'Kho cục bộ'} · ${Number(circulation.checked_out || 0)} đang mượn · ${Number(circulation.reserved || 0)} chờ nhận${Number(circulation.overdue || 0) > 0 ? ` · ${Number(circulation.overdue)} quá hạn` : ''}`
+        : 'Đang tắt (ENABLE_CIRCULATION=false)',
+    },
+    showDemoTile && {
+      label: 'Thư viện mẫu',
+      tone: rows.demo_reservations ? 'info' : '',
+      status: rows.demo_reservations ? 'Đang bật' : 'Đang tắt',
+      detail: rows.demo_reservations
+        ? 'Đang bật (cô lập danh mục thật)'
+        : 'Chế độ mô phỏng cũ đang tắt',
+    },
+    {
+      label: 'Cầu nối lưu thông LIC',
+      tone: rows?.library?.configured ? 'success' : '',
+      status: rows?.library?.configured ? 'Hoạt động' : 'Chờ API trường',
+      detail: rows?.library?.configured
+        ? 'Đã kết nối API lưu thông trường'
+        : circulation?.enabled
+          ? 'Chưa kết nối API trường · Đang dùng mượn trả tích hợp'
+          : 'Chờ cấp API từ LIC',
+    },
+    {
+      label: 'Kênh Messenger / Zalo',
+      tone: partialMissing.length > 0
+        ? 'warning'
+        : activeChannels.length > 0
+          ? (channelIssues > 0 ? 'warning' : 'success')
+          : '',
+      status: partialMissing.length > 0
+        ? 'Thiếu cấu hình'
+        : activeChannels.length > 0
+          ? (channelIssues > 0 ? 'Cần kiểm tra' : 'Hoạt động')
+          : 'Chưa cấu hình',
+      detail: partialMissing.length > 0
+        ? `Thiếu biến: ${partialMissing.slice(0, 3).join(', ')}${partialMissing.length > 3 ? ` (+${partialMissing.length - 3})` : ''}`
+        : activeChannels.length > 0
+          ? `${activeChannels.join(', ')}${channelEventSummary}`
+          : 'Chờ cấu hình OA / Page (.env)',
+    },
+  ].filter(Boolean)
+
+  const openGapCount = overview?.chatbot?.open_gaps ?? overview?.chatbot?.unresolved_messages ?? 0
+  const expiring = overview?.expiring
+  const expiringTotal = (expiring?.expired_total ?? 0) + (expiring?.expiring_total ?? 0)
+
+  async function handleDatabaseBackup() {
+    setBackupBusy(true)
+    setBackupError('')
+    setBackupNotice('')
+    try {
+      const filename = await downloadApiFile(
+        '/admin/backup',
+        `uth-library-backup-${localTodayIso()}.sqlite3`,
+        { method: 'POST' },
+      )
+      setBackupNotice(`Đã tải bản sao lưu nhất quán (${filename}). Phiên đăng nhập hiện hành đã được loại bỏ khỏi tệp sao lưu.`)
+    } catch (err) {
+      setBackupError(err.message)
+    } finally {
+      setBackupBusy(false)
+    }
+  }
+
+  return (
+    <>
+      {llm?.degraded && (
+        <Notice>
+          Mô hình AI đang tạm chuyển sang chế độ dự phòng có nguồn ({llm.degraded_reason || 'ngắt mạch bảo vệ'}). Câu hỏi vẫn được trả lời từ kho tri thức đã duyệt.
+        </Notice>
+      )}
+      {expiringTotal > 0 && (
+        <section className="panel expiring-banner" aria-label="Cảnh báo hiệu lực tri thức và lịch phục vụ">
+          <div className="expiring-banner-copy">
+            <strong>Cảnh báo hiệu lực dữ liệu thư viện</strong>
+            <p className="subtle">
+              {[
+                expiring?.knowledge_expired > 0 && `${expiring.knowledge_expired} mục tri thức đã hết hiệu lực`,
+                expiring?.knowledge_expiring > 0 && `${expiring.knowledge_expiring} mục tri thức sắp hết hạn (≤14 ngày)`,
+                expiring?.schedules_expired > 0 && `${expiring.schedules_expired} lịch phục vụ đã hết hạn`,
+                expiring?.schedules_expiring > 0 && `${expiring.schedules_expiring} lịch phục vụ sắp hết hạn`,
+              ].filter(Boolean).join(' · ')}.
+            </p>
+          </div>
+          {onNavigateTab && (
+            <div className="inline-actions">
+              {(expiring?.knowledge_expired > 0 || expiring?.knowledge_expiring > 0) && (
+                <button type="button" className="secondary compact-action" onClick={() => onNavigateTab('knowledge')}>
+                  Rà soát Kho tri thức
+                </button>
+              )}
+              {(expiring?.schedules_expired > 0 || expiring?.schedules_expiring > 0) && (
+                <button type="button" className="secondary compact-action" onClick={() => onNavigateTab('schedules')}>
+                  Cập nhật Lịch phục vụ
+                </button>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+      {kpis.length > 0 && (
+        <section className="kpi-grid" aria-label="Tổng quan hệ thống thư viện">
+          {kpis.map(kpi => {
+            const interactive = Boolean(onNavigateTab && kpi.target)
+            if (interactive) {
+              return (
+                <button
+                  type="button"
+                  className={`panel kpi-card kpi-interactive ${kpi.warn ? 'kpi-warn' : ''}`}
+                  key={kpi.label}
+                  onClick={() => onNavigateTab(kpi.target)}
+                >
+                  <span className="kpi-label">{kpi.label}</span>
+                  <strong className="kpi-value">{Number(kpi.value).toLocaleString('vi-VN')}</strong>
+                  {kpi.sub && <small className="kpi-sub">{kpi.sub}</small>}
+                </button>
+              )
+            }
+            return (
+              <article className={`panel kpi-card ${kpi.warn ? 'kpi-warn' : ''}`} key={kpi.label}>
+                <span className="kpi-label">{kpi.label}</span>
+                <strong className="kpi-value">{Number(kpi.value).toLocaleString('vi-VN')}</strong>
+                {kpi.sub && <small className="kpi-sub">{kpi.sub}</small>}
+              </article>
+            )
+          })}
+        </section>
+      )}
+      {overview && (
+        <section className="showcase-grid" aria-label="Phân tích hoạt động và chất lượng dữ liệu dự án">
+          <article className="panel showcase-card">
+            <div className="inline-actions space-between showcase-head">
+              <h3>Hoạt động & Chất lượng Chatbot</h3>
+              <span className={`badge ${satisfactionPct === null ? '' : satisfactionPct >= 80 ? 'success' : 'warning'}`}>
+                {satisfactionPct === null ? 'Chưa có đánh giá' : `Hài lòng ${satisfactionPct}%`}
+              </span>
+            </div>
+            <dl className="metric-pairs">
+              <div>
+                <dt>Lượt trả lời (24 giờ)</dt>
+                <dd>{Number(overview.chatbot?.messages_24h ?? 0).toLocaleString('vi-VN')}</dd>
+              </div>
+              <div>
+                <dt>Lượt trả lời (7 ngày)</dt>
+                <dd>{Number(overview.chatbot?.messages_7d ?? 0).toLocaleString('vi-VN')}</dd>
+              </div>
+              <div>
+                <dt>Tổng lượt trợ lý</dt>
+                <dd>{Number(overview.chatbot?.assistant_messages ?? 0).toLocaleString('vi-VN')}</dd>
+              </div>
+              <div>
+                <dt>Đánh giá (Hữu ích / Chưa)</dt>
+                <dd>{positive} / {negative}</dd>
+              </div>
+              {overview.chatbot?.resolution_rate_pct !== undefined && overview.chatbot?.resolution_rate_pct !== null && (
+                <div>
+                  <dt>Tỷ lệ tự giải quyết</dt>
+                  <dd>{Number(overview.chatbot.resolution_rate_pct).toFixed(1)}%</dd>
+                </div>
+              )}
+              {overview.chatbot?.unresolved_messages !== undefined && (
+                <div>
+                  <dt>Khoảng trống chưa xử lý</dt>
+                  <dd className={openGapCount > 0 ? 'destructive-text' : ''}>
+                    {Number(openGapCount).toLocaleString('vi-VN')}
+                  </dd>
+                </div>
+              )}
+            </dl>
+            <DailyTrendChart trend={overview.chatbot?.daily_trend} />
+            <BreakdownBars title="PHÂN BỐ THEO CHẾ ĐỘ XỬ LÝ" entries={overview.chatbot?.by_mode} labels={MODE_LABELS} />
+            <BreakdownBars title="PHÂN BỐ THEO TRẠNG THÁI TRẢ LỜI" entries={overview.chatbot?.by_status} labels={STATUS_LABELS} />
+            {onNavigateTab && openGapCount > 0 && (
+              <div className="inline-actions quick-jump-row">
+                <button type="button" className="secondary" onClick={() => onNavigateTab('gaps')}>
+                  Rà soát khoảng trống tri thức
+                </button>
+              </div>
+            )}
+            {(overview.chatbot?.assistant_messages ?? 0) === 0 && (
+              <p className="subtle">Chưa có lượt hỏi đáp lưu trong tài khoản. Dữ liệu thống kê sẽ tự cập nhật khi có hội thoại.</p>
+            )}
+          </article>
+          <article className="panel showcase-card">
+            <div className="inline-actions space-between showcase-head">
+              <h3>Chất lượng dữ liệu & Vận hành</h3>
+              {overview.catalog?.latest_checked_at && (
+                <span className="badge info">Đối chiếu: {displayDate(overview.catalog.latest_checked_at)}</span>
+              )}
+            </div>
+            <dl className="metric-pairs">
+              <div>
+                <dt>Danh mục đã công bố</dt>
+                <dd>{Number(overview.catalog?.published ?? 0).toLocaleString('vi-VN')} / {Number(overview.catalog?.total ?? 0).toLocaleString('vi-VN')}</dd>
+              </div>
+              <div>
+                <dt>Bản ghi làm giàu MARC</dt>
+                <dd>{Number(overview.catalog?.marc_enriched ?? 0).toLocaleString('vi-VN')}</dd>
+              </div>
+              <div>
+                <dt>Tri thức đã duyệt / xác minh</dt>
+                <dd>{(overview.knowledge?.verified ?? 0) + (overview.knowledge?.reviewed_public ?? 0)} / {overview.knowledge?.total ?? 0}</dd>
+              </div>
+              <div>
+                <dt>Tri thức cần xác nhận</dt>
+                <dd>{overview.knowledge?.needs_confirmation ?? 0}</dd>
+              </div>
+              <div>
+                <dt>Tác vụ thu thập</dt>
+                <dd className={(overview.operations?.jobs_failed ?? 0) > 0 ? 'destructive-text' : ''}>
+                  {overview.operations?.jobs_total ?? 0} tổng{overview.operations?.jobs_running ? ` · ${overview.operations.jobs_running} đang chạy` : ''}{overview.operations?.jobs_failed ? ` · ${overview.operations.jobs_failed} lỗi` : ''}
+                </dd>
+              </div>
+              <div>
+                <dt>Lịch phục vụ / Gia hạn chờ</dt>
+                <dd>{overview.operations?.schedules_count ?? 0} lịch · {overview.operations?.renewals_pending ?? 0} chờ</dd>
+              </div>
+              {overview.operations?.circulation_checked_out !== undefined && (
+                <div>
+                  <dt>Mượn trả tích hợp</dt>
+                  <dd className={(overview.operations?.circulation_overdue ?? 0) > 0 ? 'destructive-text' : ''}>
+                    {overview.operations?.circulation_checked_out ?? 0} đang mượn · {overview.operations?.circulation_reserved ?? 0} chờ nhận{(overview.operations?.circulation_overdue ?? 0) > 0 ? ` · ${overview.operations.circulation_overdue} quá hạn` : ''}
+                  </dd>
+                </div>
+              )}
+            </dl>
+            {onNavigateTab && (
+              <div className="inline-actions quick-jump-row">
+                <button type="button" className="secondary" onClick={() => onNavigateTab('books')}>Mở Danh mục</button>
+                <button type="button" className="secondary" onClick={() => onNavigateTab('knowledge')}>Mở Kho tri thức</button>
+                <button type="button" className="secondary" onClick={() => onNavigateTab('circulation')}>Mở Mượn trả</button>
+                <button type="button" className="secondary" onClick={() => onNavigateTab('jobs')}>Mở Thu thập</button>
+                <button type="button" className="secondary" onClick={() => onNavigateTab('sync')}>Đồng bộ OPAC / DSpace</button>
+              </div>
+            )}
+          </article>
+        </section>
+      )}
+      {(vectors || runtime) && (
+        <section className="showcase-grid" aria-label="Trạng thái mô hình embedding và chỉ mục tìm kiếm">
+          {vectors && (
+            <article className="panel showcase-card">
+              <div className="inline-actions space-between showcase-head">
+                <h3>Embedding & Tìm kiếm ngữ nghĩa</h3>
+                <span className={`badge ${vectors.ready ? 'success' : 'warning'}`}>
+                  {vectors.ready ? 'Sẵn sàng' : vectors.configured ? 'Đang chuẩn bị' : 'Chưa bật'}
+                </span>
+              </div>
+              <div className="model-identity">
+                <span className="eyebrow">MÔ HÌNH NHÚNG ĐANG HOẠT ĐỘNG</span>
+                <strong className="model-label" title={vectors.model || ''}>
+                  {formatModelLabel(vectors.model)}
+                </strong>
+                <div className="inline-actions model-pills">
+                  {quantization && (
+                    <span className={`badge ${quantization.tone}`}>{quantization.label}</span>
+                  )}
+                  {vectors.compact_book_chunks !== undefined && (
+                    <span
+                      className={`badge ${vectors.compact_book_chunks ? 'info' : ''}`}
+                      title="Chế độ phân đoạn gọn cho danh mục sách (COMPACT_BOOK_CHUNKS)"
+                    >
+                      {vectors.compact_book_chunks ? 'Phân đoạn gọn: Bật' : 'Phân đoạn gọn: Tắt'}
+                    </span>
+                  )}
+                  {vectors.model_file && <code className="model-file-pill">{vectors.model_file}</code>}
+                </div>
+              </div>
+              <dl className="metric-pairs">
+                <div>
+                  <dt>Tổng điểm vector</dt>
+                  <dd>{hasNamespaceStats ? totalPoints.toLocaleString('vi-VN') : '—'}</dd>
+                </div>
+                <div>
+                  <dt>Cấu hình vector</dt>
+                  <dd>{vectors.configured ? 'Đang bật' : 'Đang tắt'}</dd>
+                </div>
+              </dl>
+              {hasNamespaceStats && (
+                <div className="namespace-list">
+                  {namespaceEntries.map(([name, info]) => (
+                    <div className="namespace-row" key={name}>
+                      <div>
+                        <strong>{NAMESPACE_LABELS[name] || name}</strong>
+                        <small className="block subtle">
+                          {Number(info?.sources ?? 0).toLocaleString('vi-VN')} nguồn · {Number(info?.chunks ?? info?.points ?? 0).toLocaleString('vi-VN')} điểm vector
+                        </small>
+                      </div>
+                      <span className={`badge ${info?.ready ? 'success' : 'warning'}`}>
+                        {info?.ready ? 'Sẵn sàng' : 'Đang nạp'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {vectors.error && <p className="destructive-text model-error-note">Lỗi chỉ mục: {vectors.error}</p>}
+            </article>
+          )}
+          {runtime && (
+            <article className="panel showcase-card">
+              <div className="inline-actions space-between showcase-head">
+                <h3>Tìm kiếm FTS5 & Cơ sở dữ liệu</h3>
+                <div className="inline-actions">
+                  <span className="badge info">SQLite FTS5</span>
+                  {runtime.fts5_available !== undefined && (
+                    <span className={`badge ${runtime.fts5_available ? 'success' : 'warning'}`}>
+                      {runtime.fts5_available ? 'Đã kích hoạt' : 'Tắt'}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <dl className="metric-pairs">
+                <div>
+                  <dt>Sách lập chỉ mục FTS5</dt>
+                  <dd>{runtime.books_fts_rows !== undefined ? Number(runtime.books_fts_rows).toLocaleString('vi-VN') : '—'}</dd>
+                </div>
+                <div>
+                  <dt>Phiên bản lược đồ DB</dt>
+                  <dd>{runtime.schema_version !== undefined ? `v${runtime.schema_version}` : '—'}</dd>
+                </div>
+                <div>
+                  <dt>Thời gian chạy</dt>
+                  <dd>{formatUptime(runtime.uptime_seconds)}</dd>
+                </div>
+                <div>
+                  <dt>Lượt yêu cầu</dt>
+                  <dd>{runtime.requests_total !== undefined ? Number(runtime.requests_total).toLocaleString('vi-VN') : '—'}</dd>
+                </div>
+                <div>
+                  <dt>Độ trễ trung bình</dt>
+                  <dd>{runtime.avg_latency_ms !== undefined ? `${Number(runtime.avg_latency_ms).toFixed(1)} ms` : '—'}</dd>
+                </div>
+                {runtime.p50_latency_ms !== undefined && (
+                  <div>
+                    <dt>Độ trễ p50 / p95</dt>
+                    <dd>{`${Number(runtime.p50_latency_ms).toFixed(1)} / ${Number(runtime.p95_latency_ms ?? 0).toFixed(1)} ms`}</dd>
+                  </div>
+                )}
+                {runtime.max_latency_ms !== undefined && (
+                  <div>
+                    <dt>Độ trễ tối đa (mẫu)</dt>
+                    <dd>{`${Number(runtime.max_latency_ms).toFixed(1)} ms`}</dd>
+                  </div>
+                )}
+                <div>
+                  <dt>Lỗi 5xx</dt>
+                  <dd className={runtime.errors_5xx > 0 ? 'destructive-text' : ''}>
+                    {runtime.errors_5xx !== undefined ? Number(runtime.errors_5xx).toLocaleString('vi-VN') : '—'}
+                  </dd>
+                </div>
+              </dl>
+            </article>
+          )}
+        </section>
+      )}
+      <section className="panel stack">
+        <h3>Tình trạng dịch vụ & tích hợp</h3>
+        <div className="health-grid health-grid-3">
+          {healthItems.map(item => (
+            <div className="health-tile" key={item.label}>
+              <div className="health-tile-head">
+                <strong>{item.label}</strong>
+                <span className={`badge ${item.tone}`}>{item.status}</span>
+              </div>
+              <small className="subtle">{item.detail}</small>
+            </div>
+          ))}
+        </div>
+      </section>
+      <AIDiagnostics busy={busy} />
+      <div className="showcase-grid">
+        <div className="panel stack">
+          <h3>Chỉ mục tìm kiếm</h3>
+          <p className="subtle">Cập nhật chỉ mục sau khi kiểm duyệt nguồn. Mục chưa xuất bản hoặc hết hiệu lực không được dùng để trả lời.</p>
+          <div className="inline-actions">
+            <button className="primary" disabled={busy} onClick={() => onReindex('knowledge')}>
+              <Icon name="refresh" size={18} />{busy ? 'Đang cập nhật…' : 'Cập nhật chỉ mục'}
+            </button>
+            <button type="button" className="secondary" disabled={busy} onClick={() => onReindex('books')}>
+              <Icon name="book" size={16} />Cập nhật chỉ mục sách
+            </button>
+          </div>
+        </div>
+        <div className="panel stack backup-panel">
+          <h3>Sao lưu cơ sở dữ liệu (SQLite)</h3>
+          <p className="subtle">Tạo bản chụp nhất quán trực tuyến (loại bỏ phiên đăng nhập để bảo mật) và lưu về máy quản trị viên.</p>
+          <div className="inline-actions">
+            <button type="button" className="secondary" disabled={busy || backupBusy} onClick={handleDatabaseBackup}>
+              <Icon name="download" size={16} />{backupBusy ? 'Đang tạo bản sao lưu…' : 'Tải bản sao lưu (.sqlite3)'}
+            </button>
+          </div>
+          <ErrorNotice>{backupError}</ErrorNotice>
+          {backupNotice && <small className="subtle" role="status">{backupNotice}</small>}
+        </div>
+      </div>
+      {audit.length > 0 && (
+        <section className="panel table-wrap">
+          <div className="inline-actions space-between showcase-head">
+            <h3>Nhật ký kiểm duyệt gần đây</h3>
+            {onNavigateTab && (
+              <button type="button" className="secondary compact-action" onClick={() => onNavigateTab('audit')}>
+                Xem toàn bộ nhật ký
+              </button>
+            )}
+          </div>
+          <table>
+            <caption className="sr-only">Nhật ký thao tác quản trị</caption>
+            <thead>
+              <tr>
+                <th scope="col">Thời gian</th>
+                <th scope="col">Quản trị viên</th>
+                <th scope="col">Thao tác</th>
+                <th scope="col">Đối tượng</th>
+              </tr>
+            </thead>
+            <tbody>
+              {audit.map((entry, index) => (
+                <tr key={entry.id ?? index}>
+                  <td>{entry.created_at ? `${displayDate(entry.created_at)} ${displayTime(entry.created_at)}`.trim() : '—'}</td>
+                  <td>{entry.actor_name ? `${entry.actor_name} (#${entry.actor_id})` : `#${entry.actor_id ?? '—'}`}</td>
+                  <td>
+                    {AUDIT_ACTION_LABELS[entry.action] && <span className="block">{AUDIT_ACTION_LABELS[entry.action]}</span>}
+                    <code>{entry.action}</code>
+                  </td>
+                  <td className="break-all">{entry.target}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+      <details className="panel json-disclosure">
+        <summary>Xem dữ liệu kỹ thuật (JSON)</summary>
+        <div className="inline-actions space-between">
+          <p className="subtle">Khả năng và trạng thái được trả về trực tiếp từ máy chủ.</p>
+          <div className="inline-actions">
+            {Array.isArray(overview?.chatbot?.daily_trend) && overview.chatbot.daily_trend.length > 0 && (
+              <button type="button" className="secondary" onClick={() => downloadTrendCsv(rows)}>
+                <Icon name="download" size={15} />Xuất xu hướng (CSV)
+              </button>
+            )}
+            <button type="button" className="secondary" onClick={() => downloadStatusSnapshot(rows)}>
+              <Icon name="download" size={15} />Xuất báo cáo hệ thống (JSON)
+            </button>
+          </div>
+        </div>
+        <pre className="status-json">{JSON.stringify(rows, null, 2)}</pre>
+      </details>
+    </>
+  )
+}

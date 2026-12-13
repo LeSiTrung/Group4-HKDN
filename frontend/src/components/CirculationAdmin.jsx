@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
+import { downloadBlob } from '../utils/download.js'
 import { displayDate, Empty, ErrorNotice, Field, Icon, Modal } from './UI.jsx'
 
 const STATUS_FILTERS = [
@@ -116,29 +117,65 @@ export default function CirculationAdmin() {
   const total = data?.total || 0
   const pages = Math.max(1, Math.ceil(total / (data?.page_size || 20)))
 
+  function exportLoansCsv() {
+    if (!items.length) return
+    const escape = value => `"${String(value ?? '').replace(/"/g, '""')}"`
+    const header = ['MaPhieu', 'TrangThai', 'QuaHan', 'TenSach', 'BanDoc', 'Email', 'HanTra', 'NgayTra'].join(',')
+    const lines = items.map(loan => [
+      loan.id,
+      loan.status,
+      loan.overdue ? `Quá hạn ${loan.days_overdue} ngày` : '',
+      loan.book?.title || `Tài liệu #${loan.book_id}`,
+      loan.reader?.name || `#${loan.user_id}`,
+      loan.reader?.email || '',
+      loan.due_date || '',
+      loan.returned_at || '',
+    ].map(escape).join(','))
+    downloadBlob(
+      new Blob([`\uFEFF${header}\n${lines.join('\n')}\n`], { type: 'text/csv;charset=utf-8' }),
+      `uth-muon-tra-${new Date().toISOString().slice(0, 10)}.csv`,
+    )
+  }
+
   return (
     <div className="stack">
-      <div className="kpi-grid">
-        <article className="panel kpi-card">
+      <div className="kpi-grid circulation-kpi-grid">
+        <button
+          type="button"
+          className={`panel kpi-card kpi-interactive ${statusFilter === 'reserved' ? 'is-selected-kpi' : ''}`}
+          onClick={() => { setStatusFilter(statusFilter === 'reserved' ? 'all' : 'reserved'); setPage(1) }}
+        >
           <span className="kpi-label">Đang đăng ký</span>
           <strong className="kpi-value">{summary.reserved}</strong>
           <small className="subtle">Chờ bạn đọc nhận sách</small>
-        </article>
-        <article className="panel kpi-card">
+        </button>
+        <button
+          type="button"
+          className={`panel kpi-card kpi-interactive ${statusFilter === 'checked_out' ? 'is-selected-kpi' : ''}`}
+          onClick={() => { setStatusFilter(statusFilter === 'checked_out' ? 'all' : 'checked_out'); setPage(1) }}
+        >
           <span className="kpi-label">Đang mượn</span>
           <strong className="kpi-value">{summary.checked_out}</strong>
           <small className="subtle">Đang lưu hành</small>
-        </article>
-        <article className="panel kpi-card">
+        </button>
+        <button
+          type="button"
+          className={`panel kpi-card kpi-interactive ${summary.overdue > 0 ? 'kpi-warn' : ''} ${statusFilter === 'overdue' ? 'is-selected-kpi' : ''}`}
+          onClick={() => { setStatusFilter(statusFilter === 'overdue' ? 'all' : 'overdue'); setPage(1) }}
+        >
           <span className="kpi-label">Quá hạn</span>
           <strong className={`kpi-value ${summary.overdue > 0 ? 'destructive-text' : ''}`}>{summary.overdue}</strong>
           <small className="subtle">Cần nhắc trả sách</small>
-        </article>
-        <article className="panel kpi-card">
+        </button>
+        <button
+          type="button"
+          className={`panel kpi-card kpi-interactive ${statusFilter === 'returned' ? 'is-selected-kpi' : ''}`}
+          onClick={() => { setStatusFilter(statusFilter === 'returned' ? 'all' : 'returned'); setPage(1) }}
+        >
           <span className="kpi-label">Đã trả</span>
           <strong className="kpi-value">{summary.returned}</strong>
           <small className="subtle">Hoàn tất lưu thông</small>
-        </article>
+        </button>
       </div>
 
       <form
@@ -169,6 +206,11 @@ export default function CirculationAdmin() {
         <button type="button" className="secondary" disabled={busy} onClick={() => setRefreshTick(v => v + 1)}>
           <Icon name="refresh" size={15} /> Làm mới
         </button>
+        {items.length > 0 && (
+          <button type="button" className="secondary" disabled={busy} onClick={exportLoansCsv}>
+            <Icon name="download" size={15} /> Xuất CSV
+          </button>
+        )}
       </form>
 
       <div className="inline-actions" role="group" aria-label="Lọc trạng thái mượn trả">

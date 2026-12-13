@@ -4,7 +4,16 @@ import { Empty, ErrorNotice, Field, Modal, Notice, Status } from './UI.jsx'
 export default function RenewalAdmin({ rows, busy = false, error = '', modalError, clearModalError, onMutate }) {
   const [selected, setSelected] = useState(null)
   const [state, setState] = useState('')
+  const [filter, setFilter] = useState('all')
   const dialogError = modalError !== undefined ? modalError : error
+  const allRows = Array.isArray(rows) ? rows : []
+  const pendingCount = allRows.filter(row => ['pending', 'uncertain'].includes(row.state)).length
+  const completedCount = allRows.length - pendingCount
+  const filteredRows = allRows.filter(row => {
+    if (filter === 'pending') return ['pending', 'uncertain'].includes(row.state)
+    if (filter === 'completed') return !['pending', 'uncertain'].includes(row.state)
+    return true
+  })
 
   function openReconcile(row) {
     clearModalError?.()
@@ -37,13 +46,32 @@ export default function RenewalAdmin({ rows, busy = false, error = '', modalErro
   return (
     <>
       <Notice>Chỉ đối soát sau khi kiểm tra kết quả thực tế với hệ thống hoặc đầu mối thư viện. Ghi nhận tại đây không gửi lại giao dịch gia hạn. Yêu cầu chưa rõ kết quả cần được xử lý trước khi bạn đọc xóa tài khoản.</Notice>
-      {rows && (rows.length ? (
+      {rows && allRows.length > 0 && (
+        <div className="inline-actions admin-pills" role="group" aria-label="Lọc trạng thái gia hạn">
+          {[
+            ['all', `Tất cả (${allRows.length})`],
+            ['pending', `Chờ đối soát (${pendingCount})`],
+            ['completed', `Đã kết thúc (${completedCount})`],
+          ].map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              className={`pill-button ${filter === key ? 'active' : ''}`}
+              aria-pressed={filter === key}
+              onClick={() => setFilter(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {rows && (filteredRows.length ? (
         <div className="panel table-wrap">
           <table>
             <caption className="sr-only">Yêu cầu gia hạn và trạng thái đối soát</caption>
             <thead><tr><th scope="col">Yêu cầu</th><th scope="col">Bạn đọc / khoản mượn</th><th scope="col">Kết quả</th><th scope="col">Thao tác</th></tr></thead>
             <tbody>
-              {rows.map(row => (
+              {filteredRows.map(row => (
                 <tr key={row.idempotency_key}>
                   <td><code className="renewal-key">{row.idempotency_key}</code></td>
                   <td><strong>Bạn đọc #{row.user_id}</strong><small className="block">Khoản mượn: {row.loan_id}</small></td>

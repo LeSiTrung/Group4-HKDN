@@ -17,10 +17,12 @@ const adminGroups = [
   {
     label: 'GIÁM SÁT DỰ ÁN',
     items: [
-      { id: 'status', title: 'Tổng quan & Hệ thống', icon: 'monitor' },
+      { id: 'status', title: 'Tổng quan & Hệ thống', icon: 'monitor', adminOnly: true },
       { id: 'feedback', title: 'Phản hồi chatbot', icon: 'thumb' },
       { id: 'gaps', title: 'Khoảng trống tri thức', icon: 'info' },
-      { id: 'jobs', title: 'Thu thập dữ liệu', icon: 'globe' },
+      { id: 'jobs', title: 'Thu thập dữ liệu', icon: 'globe', adminOnly: true },
+      { id: 'sync', title: 'Đồng bộ OPAC / DSpace', icon: 'refresh', adminOnly: true },
+      { id: 'audit', title: 'Nhật ký kiểm duyệt', icon: 'shield', adminOnly: true },
     ],
   },
   {
@@ -35,13 +37,21 @@ const adminGroups = [
     label: 'VẬN HÀNH & TÀI KHOẢN',
     items: [
       { id: 'circulation', title: 'Quản lý mượn trả', icon: 'book' },
-      { id: 'users', title: 'Tài khoản người dùng', icon: 'user' },
+      { id: 'users', title: 'Tài khoản người dùng', icon: 'user', adminOnly: true },
       { id: 'renewals', title: 'Yêu cầu gia hạn', icon: 'refresh' },
     ],
   },
 ]
 const adminNavItems = adminGroups.flatMap(group => group.items)
 const adminTabIds = new Set(adminNavItems.map(item => item.id))
+const adminOnlyTabIds = new Set(adminNavItems.filter(item => item.adminOnly).map(item => item.id))
+const isStaffRole = role => role === 'admin' || role === 'librarian'
+const defaultPortalTabForRole = role => (role === 'admin' ? 'status' : 'knowledge')
+const resolvePortalTabForRole = (tab, role) => {
+  const safe = adminTabIds.has(tab) ? tab : defaultPortalTabForRole(role)
+  if (role !== 'admin' && adminOnlyTabIds.has(safe)) return defaultPortalTabForRole(role)
+  return safe
+}
 const route = () => {
   const raw = location.hash.slice(1).split('?')[0]
   if (raw === 'admin' || raw.startsWith('admin/')) return 'admin'
@@ -105,6 +115,7 @@ export default function App() {
   const [pendingPrompt, setPendingPrompt] = useState(null)
   const [deleting, setDeleting] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [adminBadges, setAdminBadges] = useState({})
   const [themePref, setThemePref] = useState(getStoredTheme)
   const [isMobile, setIsMobile] = useState(() => Boolean(window.matchMedia?.('(max-width: 700px)')?.matches))
   const sidebar = useRef(null)
@@ -177,24 +188,31 @@ export default function App() {
   }, [connected, sessionLoading, checkHealth])
 
   const isAdmin = user?.role === 'admin'
+  const isLibrarian = user?.role === 'librarian'
+  const isStaff = isStaffRole(user?.role)
 
   useEffect(() => {
-    if (!isAdmin) return
+    if (!isStaff) return
     void Admin.preload()
     void Account.preload()
+    const allowedTab = resolvePortalTabForRole(adminSectionFromHash(), user.role)
     if (view !== 'admin' && view !== 'account') {
-      const nextTab = adminSectionFromHash()
-      const targetHash = nextTab === 'status' ? 'admin' : `admin/${nextTab}`
+      const targetHash = allowedTab === 'status' ? 'admin' : `admin/${allowedTab}`
       if (location.hash.slice(1).split('?')[0] !== targetHash) {
         try { history.replaceState(null, '', `#${targetHash}`) } catch { location.hash = targetHash }
       }
       setView('admin')
-      setAdminTab(nextTab)
+      setAdminTab(allowedTab)
+    } else if (view === 'admin' && !isAdmin && adminOnlyTabIds.has(adminTab)) {
+      const fallback = defaultPortalTabForRole(user.role)
+      const targetHash = `admin/${fallback}`
+      try { history.replaceState(null, '', `#${targetHash}`) } catch { location.hash = targetHash }
+      setAdminTab(fallback)
     }
-  }, [isAdmin, view])
+  }, [isStaff, isAdmin, user?.role, view, adminTab])
 
   useEffect(() => {
-    if (!user || user.role === 'admin') { setHistory([]); setHistorySearch(''); setHistoryError(''); setHistoryLoading(false); return }
+    if (!user || isStaffRole(user.role)) { setHistory([]); setHistorySearch(''); setHistoryError(''); setHistoryLoading(false); return }
     void Account.preload()
     let ignore = false
     setHistoryLoading(true)
@@ -229,13 +247,13 @@ export default function App() {
   }
 
   const navigateAdmin = useCallback((nextTab = 'status') => {
-    const safeTab = adminTabIds.has(nextTab) ? nextTab : 'status'
+    const safeTab = resolvePortalTabForRole(nextTab, user?.role || 'admin')
     const targetHash = safeTab === 'status' ? 'admin' : `admin/${safeTab}`
     if (location.hash.slice(1).split('?')[0] !== targetHash) location.hash = targetHash
     setAdminTab(safeTab)
     setView('admin')
     setDrawer(false)
-  }, [])
+  }, [user?.role])
 
   function openChat(id = null) {
     if (id === null) clearGuestSession()
@@ -264,8 +282,9 @@ export default function App() {
     setHistorySearch('')
     setHistoryError('')
     setHistoryLoading(false)
-    if (nextUser?.role === 'admin') {
-      const nextTab = adminSectionFromHash()
+    setAdminBadges({})
+    if (isStaffRole(nextUser?.role)) {
+      const nextTab = resolvePortalTabForRole(adminSectionFromHash(), nextUser.role)
       const targetHash = nextTab === 'status' ? 'admin' : `admin/${nextTab}`
       if (location.hash.slice(1).split('?')[0] !== targetHash) {
         try { history.replaceState(null, '', `#${targetHash}`) } catch { location.hash = targetHash }
@@ -328,15 +347,28 @@ export default function App() {
   const demoEnabled = health?.capabilities?.demo_reservations
   const circulationEnabled = Boolean(health?.capabilities?.circulation)
   const links = demoEnabled ? [...navigation, demoLink] : navigation
-  const activeAdminTitle = adminNavItems.find(item => item.id === adminTab)?.title || 'Tổng quan & Hệ thống'
-  const title = isAdmin
-    ? (view === 'account' ? 'Tài khoản quản trị' : activeAdminTitle)
+  const visibleAdminGroups = useMemo(() => (
+    adminGroups
+      .map(group => ({
+        ...group,
+        items: group.items.filter(item => isAdmin || !item.adminOnly),
+      }))
+      .filter(group => group.items.length > 0)
+  ), [isAdmin])
+  const effectiveAdminTab = isStaff ? resolvePortalTabForRole(adminTab, user.role) : adminTab
+  const activeAdminTitle = adminNavItems.find(item => item.id === effectiveAdminTab)?.title || (isAdmin ? 'Tổng quan & Hệ thống' : 'Kho tri thức')
+  const title = isStaff
+    ? (view === 'account' ? (isAdmin ? 'Tài khoản quản trị' : 'Tài khoản thủ thư') : activeAdminTitle)
     : ([...navigation, demoLink].find(item => item.id === view)?.title || (view === 'admin' ? 'Quản trị dự án' : 'Tài khoản'))
   const themeInfo = THEME_META[themePref] || THEME_META.system
 
   useEffect(() => {
-    document.title = isAdmin ? `Quản trị Thư viện UTH · ${title}` : `Thư viện UTH · ${title}`
-  }, [isAdmin, title])
+    document.title = isAdmin
+      ? `Quản trị Thư viện UTH · ${title}`
+      : isLibrarian
+        ? `Thủ thư UTH · ${title}`
+        : `Thư viện UTH · ${title}`
+  }, [isAdmin, isLibrarian, title])
 
   const filteredHistory = useMemo(() => {
     const needle = historySearch.trim().toLocaleLowerCase('vi')
@@ -363,27 +395,28 @@ export default function App() {
   }, [user])
 
   return (
-    <div className={`app-shell ${isAdmin ? 'is-admin-shell' : ''}`}>
+    <div className={`app-shell ${isStaff ? 'is-admin-shell' : ''}`}>
       <a href="#main-content" className="skip-link" onClick={event => { event.preventDefault(); document.getElementById('main-content')?.focus() }}>Chuyển đến nội dung</a>
       {drawer && <button className="sidebar-backdrop" aria-label="Đóng điều hướng" onClick={() => setDrawer(false)} />}
-      <aside ref={sidebar} id="app-navigation" className={`sidebar ${drawer ? 'is-open' : ''}`} inert={isMobile && !drawer} role={isMobile && drawer ? 'dialog' : undefined} aria-modal={isMobile && drawer ? 'true' : undefined} aria-label={isAdmin ? 'Điều hướng quản trị dự án' : 'Điều hướng thư viện'}>
+      <aside ref={sidebar} id="app-navigation" className={`sidebar ${drawer ? 'is-open' : ''}`} inert={isMobile && !drawer} role={isMobile && drawer ? 'dialog' : undefined} aria-modal={isMobile && drawer ? 'true' : undefined} aria-label={isStaff ? 'Điều hướng quản trị dự án' : 'Điều hướng thư viện'}>
         <button className="icon-button sidebar-close" aria-label="Đóng điều hướng" onClick={() => setDrawer(false)}><Icon name="close" /></button>
-        {isAdmin ? (
+        {isStaff ? (
           <>
-            <a className="brand" href="#admin" onClick={event => { event.preventDefault(); navigateAdmin('status') }} aria-label="Cổng quản trị Thư viện UTH">
+            <a className="brand" href={isAdmin ? '#admin' : '#admin/knowledge'} onClick={event => { event.preventDefault(); navigateAdmin(defaultPortalTabForRole(user.role)) }} aria-label={isAdmin ? 'Cổng quản trị Thư viện UTH' : 'Không gian thủ thư Thư viện UTH'}>
               <img src={uthLogo} width="364" height="69" alt="" />
               <span className="brand-stack">
                 <span>Thư viện UTH</span>
-                <small className="brand-role">Cổng quản trị dự án</small>
+                <small className="brand-role">{isAdmin ? 'Cổng quản trị dự án' : 'Không gian nghiệp vụ thủ thư'}</small>
               </span>
             </a>
             <nav className="admin-sidebar-nav" aria-label="Điều hướng quản trị">
-              {adminGroups.map(group => (
+              {visibleAdminGroups.map(group => (
                 <div className="admin-nav-group" key={group.label}>
                   <span className="nav-label">{group.label}</span>
                   {group.items.map(item => {
-                    const current = view === 'admin' && adminTab === item.id
+                    const current = view === 'admin' && effectiveAdminTab === item.id
                     const href = item.id === 'status' ? '#admin' : `#admin/${item.id}`
+                    const badgeCount = Number(adminBadges[item.id] || 0)
                     return (
                       <a
                         key={item.id}
@@ -394,7 +427,13 @@ export default function App() {
                         className="nav-link"
                         aria-current={current ? 'page' : undefined}
                       >
-                        <Icon name={item.icon} size={18} /><span>{item.title}</span>
+                        <Icon name={item.icon} size={18} />
+                        <span className="nav-link-label">{item.title}</span>
+                        {badgeCount > 0 && (
+                          <span className="nav-badge" aria-hidden="true">
+                            {badgeCount > 99 ? '99+' : badgeCount}
+                          </span>
+                        )}
                       </a>
                     )
                   })}
@@ -484,7 +523,7 @@ export default function App() {
               onClick={() => navigate('account')}
             >
               <span className="small-avatar">{(user.name || user.email || '?').trim().slice(0, 1).toUpperCase() || '?'}</span>
-              <span className="sidebar-account-text"><strong>{user.name}</strong><small>{isAdmin ? 'Quản trị viên' : 'Tài khoản bạn đọc'}</small></span>
+              <span className="sidebar-account-text"><strong>{user.name}</strong><small>{isAdmin ? 'Quản trị viên' : isLibrarian ? 'Thủ thư' : 'Tài khoản bạn đọc'}</small></span>
               <Icon className="sidebar-account-arrow" name="arrow" size={15} />
             </button>
           ) : (
@@ -500,10 +539,10 @@ export default function App() {
         <header className="topbar">
           <div className="inline-actions">
             <button ref={menuButton} className="icon-button mobile-menu" aria-label="Mở điều hướng" aria-expanded={drawer} aria-controls="app-navigation" onClick={() => setDrawer(!drawer)}><Icon name="menu" /></button>
-            <strong className="topbar-title">{isAdmin ? `Quản trị dự án · ${title}` : title}</strong>
+            <strong className="topbar-title">{isAdmin ? `Quản trị dự án · ${title}` : isLibrarian ? `Thủ thư · ${title}` : title}</strong>
           </div>
           <div className="inline-actions topbar-tools">
-            {isAdmin && (
+            {isStaff && (
               <button
                 type="button"
                 className="secondary topbar-logout"
@@ -526,13 +565,13 @@ export default function App() {
             </div>
           </div>
         </header>
-        <main id="main-content" tabIndex={-1} className={`main-content ${!isAdmin && view === 'chat' ? 'chat-page' : ''}`}>
+        <main id="main-content" tabIndex={-1} className={`main-content ${!isStaff && view === 'chat' ? 'chat-page' : ''}`}>
           <div className="global-error">
             <ErrorNotice>{error}</ErrorNotice>
             {error && <button className="text-button" onClick={() => setError('')}>Đóng thông báo</button>}
           </div>
           {sessionLoading && ['chat', 'loans', 'account', 'admin'].includes(view) && <div className="loading-state" role="status">Đang kiểm tra phiên…</div>}
-          {!isAdmin && (
+          {!isStaff && (
             <div hidden={view !== 'chat'} className="chat-host">
               {!sessionLoading && (
                 <ChatWindow
@@ -550,13 +589,13 @@ export default function App() {
             </div>
           )}
           <Suspense fallback={<div className="loading-state" role="status">Đang tải trang…</div>}>
-            {!isAdmin && view === 'catalog' && <Catalog persistHash user={user} circulationEnabled={circulationEnabled} onLogin={() => setAuth(true)} onAskAssistant={handleAskAssistantFromBook} />}
-            {!isAdmin && view === 'loans' && !sessionLoading && <Loans key={user?.id || 'guest'} user={user} circulationEnabled={circulationEnabled} configured={Boolean(health?.capabilities?.library_loans_configured)} renewalConfigured={Boolean(health?.capabilities?.library_configured)} demoEnabled={demoEnabled} onLogin={() => setAuth(true)} />}
-            {!isAdmin && view === demoLink.id && <DemoLibrary key={user?.id || 'guest'} enabled={health ? Boolean(demoEnabled) : undefined} user={user} sessionLoading={sessionLoading} onLogin={() => setAuth(true)} />}
+            {!isStaff && view === 'catalog' && <Catalog persistHash user={user} circulationEnabled={circulationEnabled} onLogin={() => setAuth(true)} onAskAssistant={handleAskAssistantFromBook} />}
+            {!isStaff && view === 'loans' && !sessionLoading && <Loans key={user?.id || 'guest'} user={user} circulationEnabled={circulationEnabled} configured={Boolean(health?.capabilities?.library_loans_configured)} renewalConfigured={Boolean(health?.capabilities?.library_configured)} demoEnabled={demoEnabled} onLogin={() => setAuth(true)} />}
+            {!isStaff && view === demoLink.id && <DemoLibrary key={user?.id || 'guest'} enabled={health ? Boolean(demoEnabled) : undefined} user={user} sessionLoading={sessionLoading} onLogin={() => setAuth(true)} />}
             {view === 'account' && user && <Account user={user} health={health} onLogout={() => logout().catch(() => {})} onDeleted={() => { resetSession(); navigate('chat') }} />}
-            {view === 'admin' && isAdmin && <Admin user={user} activeTab={adminTab} onTabChange={navigateAdmin} />}
+            {view === 'admin' && isStaff && <Admin user={user} activeTab={effectiveAdminTab} onTabChange={navigateAdmin} onStatusSummary={setAdminBadges} />}
           </Suspense>
-          {(!sessionLoading && ['account', 'admin'].includes(view) && (!user || (view === 'admin' && !isAdmin))) && (
+          {(!sessionLoading && ['account', 'admin'].includes(view) && (!user || (view === 'admin' && !isStaff))) && (
             <div className="content-page">
               <Empty icon="shield" title={user ? 'Chỉ dành cho quản trị viên' : 'Vui lòng đăng nhập'}>
                 {user ? 'Tài khoản của bạn không có quyền truy cập trang này.' : 'Đăng nhập để mở không gian của bạn.'}
@@ -567,7 +606,7 @@ export default function App() {
         </main>
       </div>
       {auth && <AuthModal onClose={() => setAuth(false)} onSuccess={resetSession} />}
-      {!isAdmin && deleting && (
+      {!isStaff && deleting && (
         <Modal title="Xóa cuộc trò chuyện?" onClose={() => { if (!busy) { setDeleting(null); setDeleteError('') } }}>
           <p><strong>{deleting.title}</strong></p>
           <p>Cuộc trò chuyện này sẽ bị xóa vĩnh viễn khỏi lịch sử tài khoản.</p>

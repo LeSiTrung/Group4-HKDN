@@ -1,5 +1,5 @@
 const THEME_KEY = 'uth_library_theme_v1'
-export const THEME_OPTIONS = ['system', 'light', 'dark']
+const THEME_OPTIONS = ['system', 'light', 'dark']
 
 export function getStoredTheme() {
   try {
@@ -10,7 +10,7 @@ export function getStoredTheme() {
   }
 }
 
-export function resolveTheme(preference) {
+function resolveTheme(preference) {
   if (preference === 'dark' || preference === 'light') return preference
   try {
     return window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ? 'dark' : 'light'

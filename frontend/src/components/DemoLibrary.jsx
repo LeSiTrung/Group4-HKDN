@@ -94,7 +94,15 @@ export default function DemoLibrary({ enabled, user, sessionLoading, onLogin }) 
       {enabled === undefined ? (
         <div className="loading-state" role="status">Đang kiểm tra tính năng…</div>
       ) : !enabled ? (
-        <div className="panel"><Empty icon="book" title="Thư viện mẫu hiện chưa được bật">Tính năng mô phỏng mượn sách đang tắt trên máy chủ này.</Empty></div>
+        <div className="panel">
+          <Empty icon="book" title="Thư viện mẫu hiện chưa được bật">
+            Chế độ mô phỏng cũ đang tắt vì hệ thống đã bật mượn trả trực tiếp trên toàn danh mục tài liệu giấy.
+          </Empty>
+          <div className="inline-actions center-actions">
+            <a className="primary" href="#loans">Mở Sách đang mượn</a>
+            <a className="secondary" href="#catalog">Tra cứu tài liệu</a>
+          </div>
+        </div>
       ) : sessionLoading ? (
         <div className="loading-state" role="status">Đang kiểm tra phiên…</div>
       ) : !user ? (

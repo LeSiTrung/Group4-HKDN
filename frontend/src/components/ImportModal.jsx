@@ -1,0 +1,716 @@
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { api, downloadApiFile } from '../services/chatApi.js'
+import { localTodayIso } from '../utils/download.js'
+import { Empty, ErrorNotice, Field, Icon, Modal, Notice } from './UI.jsx'
+
+const MAX_FILES = 10
+const MAX_TOTAL_BYTES = 10 * 1024 * 1024
+const ACCEPT_ATTR = '.docx,.pdf,.xlsx,.csv,.json'
+
+function formatBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 1024) return `${bytes || 0} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
+function isValidHttpsUrl(value) {
+  try {
+    const parsed = new URL(String(value || '').trim())
+    return parsed.protocol === 'https:' && Boolean(parsed.hostname) && !parsed.username && !parsed.password && (!parsed.port || parsed.port === '443')
+  } catch {
+    return false
+  }
+}
+
+function validatePreviewData(target, data) {
+  const errors = []
+  if (!isValidHttpsUrl(data.source_url)) {
+    errors.push('source_url: Nguồn phải là URL HTTPS hợp lệ (không chứa thông tin đăng nhập).')
+  }
+  if (!data.checked_at) {
+    errors.push('checked_at: Cần ngày đối chiếu.')
+  }
+  if (target === 'knowledge') {
+    if (!String(data.title || '').trim()) errors.push('title: Tiêu đề không được để trống.')
+    if (!String(data.question || '').trim()) errors.push('question: Câu hỏi không được để trống.')
+    if (!String(data.answer || '').trim()) errors.push('answer: Nội dung trả lời không được để trống.')
+    if (!String(data.source_title || '').trim()) errors.push('source_title: Tên nguồn không được để trống.')
+    if (data.status === 'verified' && !String(data.verified_by || '').trim()) {
+      errors.push('verified_by: Cần ghi người xác minh nghiệp vụ khi chọn Đã xác minh.')
+    }
+    if (data.status === 'verified' && ['hours', 'fees', 'policy'].includes(data.category) && (!data.valid_from || !data.valid_until)) {
+      errors.push('valid_from/valid_until: Quy định đã xác minh cần khoảng ngày hiệu lực.')
+    }
+  } else {
+    if (!String(data.title || '').trim()) errors.push('title: Nhan đề không được để trống.')
+    if (data.year && !/^\d{4}$/.test(String(data.year).trim())) {
+      errors.push('year: Năm xuất bản phải gồm 4 chữ số hoặc để trống.')
+    }
+  }
+  return errors
+}
+
+export default function ImportModal({
+  target = 'knowledge',
+  busy = false,
+  error = '',
+  onClearError,
+  onMutate,
+  onClose,
+  onImported,
+}) {
+  const isKnowledge = target === 'knowledge'
+  const inputId = useId()
+  const fileInputRef = useRef(null)
+  const [files, setFiles] = useState([])
+  const [dragging, setDragging] = useState(false)
+  const [parsing, setParsing] = useState(false)
+  const [downloadingTemplate, setDownloadingTemplate] = useState(false)
+  const [localError, setLocalError] = useState('')
+  const [preview, setPreview] = useState(null)
+  const [reviewItems, setReviewItems] = useState([])
+  const [expandedId, setExpandedId] = useState(null)
+  const [filterMode, setFilterMode] = useState('all')
+  const [skipDuplicates, setSkipDuplicates] = useState(true)
+  const [duplicateMode, setDuplicateMode] = useState('skip')
+  const [enableOcr, setEnableOcr] = useState(true)
+  const [ocrInfo, setOcrInfo] = useState(null)
+
+  useEffect(() => {
+    let ignore = false
+    const controller = new AbortController()
+    api('/admin/ocr/status', { signal: controller.signal })
+      .then(data => {
+        if (!ignore && data && typeof data === 'object' && !Array.isArray(data) && 'configured' in data) {
+          setOcrInfo(data)
+        }
+      })
+      .catch(() => {})
+    return () => { ignore = true; controller.abort() }
+  }, [])
+
+  const [defaults, setDefaults] = useState(() => ({
+    source_url: '',
+    source_title: '',
+    category: 'general',
+    checked_at: localTodayIso(),
+    status: 'needs_confirmation',
+    published: false,
+    verified_by: '',
+    kind: 'books',
+  }))
+
+  const activeBusy = busy || parsing
+  const displayError = localError || error
+
+  function addSelectedFiles(fileList) {
+    const incoming = Array.from(fileList || [])
+    if (!incoming.length) return
+    setLocalError('')
+    onClearError?.()
+    setFiles(current => {
+      const merged = [...current]
+      for (const file of incoming) {
+        if (merged.some(existing => existing.name === file.name && existing.size === file.size)) continue
+        merged.push(file)
+      }
+      if (merged.length > MAX_FILES) {
+        setLocalError(`Mỗi lần chỉ tải lên tối đa ${MAX_FILES} tệp.`)
+        return merged.slice(0, MAX_FILES)
+      }
+      return merged
+    })
+  }
+
+  function removeFile(index) {
+    setFiles(current => current.filter((_, idx) => idx !== index))
+    setLocalError('')
+  }
+
+  async function handleDownloadTemplate() {
+    setDownloadingTemplate(true)
+    setLocalError('')
+    try {
+      await downloadApiFile(
+        isKnowledge ? '/admin/knowledge/template' : '/admin/books/template',
+        isKnowledge ? 'mau-kho-tri-thuc.xlsx' : 'mau-danh-muc-tai-lieu.xlsx',
+      )
+    } catch (err) {
+      setLocalError(err.message)
+    } finally {
+      setDownloadingTemplate(false)
+    }
+  }
+
+  async function handleParse(event) {
+    event.preventDefault()
+    setLocalError('')
+    onClearError?.()
+    if (!files.length) {
+      setLocalError('Vui lòng chọn ít nhất một tệp (.docx, .pdf, .xlsx, .csv hoặc .json).')
+      return
+    }
+    const totalBytes = files.reduce((sum, file) => sum + (file.size || 0), 0)
+    if (totalBytes > MAX_TOTAL_BYTES) {
+      setLocalError('Tổng dung lượng các tệp vượt quá 10 MiB. Hãy chia thành các lần tải nhỏ hơn.')
+      return
+    }
+    if (defaults.source_url.trim() && !isValidHttpsUrl(defaults.source_url)) {
+      setLocalError('URL nguồn mặc định phải bắt đầu bằng https:// và không chứa thông tin đăng nhập.')
+      return
+    }
+
+    const formData = new FormData()
+    for (const file of files) {
+      formData.append('files', file, file.name)
+    }
+    formData.append('source_url', defaults.source_url.trim())
+    formData.append('checked_at', defaults.checked_at)
+    formData.append('published', String(Boolean(defaults.published)))
+    formData.append('enable_ocr', String(Boolean(enableOcr)))
+    if (isKnowledge) {
+      formData.append('source_title', defaults.source_title.trim())
+      formData.append('category', defaults.category.trim() || 'general')
+      formData.append('status', defaults.status)
+      formData.append('verified_by', defaults.verified_by.trim())
+    } else {
+      formData.append('kind', defaults.kind)
+    }
+
+    setParsing(true)
+    try {
+      const data = await api(
+        isKnowledge ? '/admin/knowledge/import/parse' : '/admin/books/import/parse',
+        { method: 'POST', body: formData },
+      )
+      setPreview(data)
+      const items = (data.items || []).map(item => ({
+        ...item,
+        selected: Boolean(item.valid) && !item.duplicate,
+      }))
+      setReviewItems(items)
+      setFilterMode('all')
+      const firstInvalid = items.find(item => !item.valid)
+      setExpandedId(firstInvalid ? firstInvalid.index : null)
+    } catch (err) {
+      setLocalError(err.message)
+    } finally {
+      setParsing(false)
+    }
+  }
+
+  function updateItemField(index, field, value) {
+    setReviewItems(current => current.map(item => {
+      if (item.index !== index) return item
+      const nextData = { ...item.data, [field]: value }
+      const nextErrors = validatePreviewData(target, nextData)
+      const nextValid = nextErrors.length === 0
+      return {
+        ...item,
+        data: nextData,
+        errors: nextErrors,
+        valid: nextValid,
+        selected: nextValid ? item.selected || !item.valid : false,
+      }
+    }))
+  }
+
+  function toggleItemSelected(index) {
+    setReviewItems(current => current.map(item => (
+      item.index === index ? { ...item, selected: !item.selected } : item
+    )))
+  }
+
+  function selectAllValid() {
+    setReviewItems(current => current.map(item => ({
+      ...item,
+      selected: Boolean(item.valid) && (isKnowledge ? (!skipDuplicates || !item.duplicate) : (duplicateMode !== 'skip' || !item.duplicate)),
+    })))
+  }
+
+  function clearSelection() {
+    setReviewItems(current => current.map(item => ({ ...item, selected: false })))
+  }
+
+  const stats = useMemo(() => {
+    const total = reviewItems.length
+    const valid = reviewItems.filter(item => item.valid).length
+    const invalid = total - valid
+    const duplicates = reviewItems.filter(item => item.duplicate).length
+    const selectedValid = reviewItems.filter(item => item.selected && item.valid).length
+    return { total, valid, invalid, duplicates, selectedValid }
+  }, [reviewItems])
+
+  const filteredItems = useMemo(() => {
+    if (filterMode === 'valid') return reviewItems.filter(item => item.valid)
+    if (filterMode === 'invalid') return reviewItems.filter(item => !item.valid)
+    if (filterMode === 'duplicate') return reviewItems.filter(item => item.duplicate)
+    return reviewItems
+  }, [reviewItems, filterMode])
+
+  async function handleCommit() {
+    setLocalError('')
+    onClearError?.()
+    const chosen = reviewItems.filter(item => item.selected && item.valid).map(item => item.data)
+    if (!chosen.length) {
+      setLocalError('Chưa có mục hợp lệ nào được chọn để lưu.')
+      return
+    }
+    if (!isKnowledge) {
+      const urlSet = new Set(chosen.map(item => item.source_url))
+      if (urlSet.size !== chosen.length) {
+        setLocalError('Có các biểu ghi trùng URL nguồn trong danh sách đã chọn. Hãy chỉnh sửa hoặc bỏ chọn mục trùng.')
+        return
+      }
+    }
+
+    const result = isKnowledge
+      ? await onMutate('knowledge/import', {
+        body: { items: chosen, skip_duplicates: skipDuplicates },
+        message: 'Đã nhập hàng loạt mục tri thức từ tệp tải lên.',
+        inModal: true,
+      })
+      : await onMutate('books/import/batch', {
+        body: { items: chosen, duplicate_mode: duplicateMode },
+        message: 'Đã nhập hàng loạt biểu ghi tài liệu từ tệp tải lên.',
+        inModal: true,
+      })
+
+    if (result) {
+      onClearError?.()
+      onImported?.(result)
+      onClose()
+    }
+  }
+
+  const totalBytes = files.reduce((sum, file) => sum + (file.size || 0), 0)
+
+  return (
+    <Modal
+      title={isKnowledge ? 'Nhập tri thức từ tệp (DOCX / PDF / Excel)' : 'Nhập danh mục tài liệu từ tệp (Excel / DOCX / PDF)'}
+      className="import-modal"
+      onClose={() => { if (!activeBusy) { onClearError?.(); onClose() } }}
+    >
+      {!preview ? (
+        <form className="stack" onSubmit={handleParse}>
+          <div className="import-head-banner">
+            <div className="import-head-copy">
+              <strong>Tải nhiều tệp cùng lúc để trích xuất và kiểm duyệt trước khi lưu</strong>
+              <p className="subtle">
+                {isKnowledge
+                  ? 'Hỗ trợ tệp Word (.docx), PDF (.pdf), Excel (.xlsx), CSV (.csv) và JSON (.json). Word/PDF tự nhận diện Hỏi–Đáp, bảng hoặc các mục tiêu đề.'
+                  : 'Hỗ trợ Excel (.xlsx), CSV (.csv), Word (.docx), PDF (.pdf) và JSON (.json). Khuyên dùng tệp mẫu Excel cho danh mục nhiều đầu sách.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="secondary fit"
+              disabled={activeBusy || downloadingTemplate}
+              onClick={handleDownloadTemplate}
+            >
+              <Icon name="download" size={16} />
+              {downloadingTemplate ? 'Đang tải mẫu…' : 'Tải tệp mẫu Excel (.xlsx)'}
+            </button>
+          </div>
+
+          <div
+            className={`upload-dropzone ${dragging ? 'is-dragging' : ''}`}
+            onDragOver={event => { event.preventDefault(); setDragging(true) }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={event => {
+              event.preventDefault()
+              setDragging(false)
+              addSelectedFiles(event.dataTransfer?.files)
+            }}
+          >
+            <input
+              ref={fileInputRef}
+              id={inputId}
+              type="file"
+              multiple
+              accept={ACCEPT_ATTR}
+              className="sr-only"
+              aria-label="Chọn tệp tài liệu tải lên"
+              disabled={activeBusy}
+              onChange={event => {
+                addSelectedFiles(event.target.files)
+                event.target.value = ''
+              }}
+            />
+            <div className="upload-dropzone-icon"><Icon name="upload" size={26} /></div>
+            <p className="upload-dropzone-title">Kéo thả tệp vào đây hoặc nhấn để chọn từ máy tính</p>
+            <p className="subtle">Tối đa {MAX_FILES} tệp · Tổng dung lượng ≤ 10 MiB · Định dạng: DOCX, PDF, XLSX, CSV, JSON</p>
+            <button
+              type="button"
+              className="secondary fit"
+              disabled={activeBusy}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Icon name="file" size={16} />Chọn tệp tải lên
+            </button>
+          </div>
+
+          {files.length > 0 && (
+            <div className="upload-file-list" aria-label="Danh sách tệp đã chọn">
+              <div className="inline-actions space-between">
+                <small className="subtle">Đã chọn {files.length} tệp ({formatBytes(totalBytes)})</small>
+                <button type="button" className="text-button" disabled={activeBusy} onClick={() => setFiles([])}>Xóa tất cả tệp</button>
+              </div>
+              {files.map((file, idx) => (
+                <div className="upload-file-chip" key={`${file.name}-${file.size}-${idx}`}>
+                  <div className="inline-actions">
+                    <Icon name="file" size={15} />
+                    <span className="upload-file-name">{file.name}</span>
+                    <small className="subtle">({formatBytes(file.size)})</small>
+                  </div>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label={`Bỏ tệp ${file.name}`}
+                    disabled={activeBusy}
+                    onClick={() => removeFile(idx)}
+                  >
+                    <Icon name="close" size={16} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <fieldset className="import-defaults-box">
+            <legend>Thông tin nguồn mặc định (áp dụng khi tệp Word/PDF hoặc ô Excel để trống)</legend>
+            <div className="form-grid">
+              <Field
+                label="URL nguồn mặc định (HTTPS)"
+                hint={isKnowledge ? 'Ví dụ: https://lic.ut.edu.vn/noi-quy-thu-vien/' : 'Ví dụ: https://opacthuvien.ut.edu.vn/opac/'}
+              >
+                <input
+                  type="url"
+                  placeholder="https://lic.ut.edu.vn/…"
+                  value={defaults.source_url}
+                  onChange={event => setDefaults(d => ({ ...d, source_url: event.target.value }))}
+                  maxLength={1000}
+                />
+              </Field>
+              <Field label="Ngày đối chiếu mặc định">
+                <input
+                  type="date"
+                  value={defaults.checked_at}
+                  onChange={event => setDefaults(d => ({ ...d, checked_at: event.target.value }))}
+                  required
+                />
+              </Field>
+              {isKnowledge ? (
+                <>
+                  <Field label="Tên nguồn mặc định" hint="Để trống sẽ tự lấy theo tên tệp.">
+                    <input
+                      value={defaults.source_title}
+                      placeholder="VD: Quy định thư viện UTH 2026"
+                      onChange={event => setDefaults(d => ({ ...d, source_title: event.target.value }))}
+                      maxLength={200}
+                    />
+                  </Field>
+                  <Field label="Danh mục mặc định">
+                    <input
+                      value={defaults.category}
+                      onChange={event => setDefaults(d => ({ ...d, category: event.target.value }))}
+                      maxLength={50}
+                    />
+                  </Field>
+                  <Field label="Trạng thái kiểm duyệt mặc định">
+                    <select value={defaults.status} onChange={event => setDefaults(d => ({ ...d, status: event.target.value }))}>
+                      <option value="needs_confirmation">Cần xác nhận</option>
+                      <option value="reviewed_public">Đã duyệt nguồn công khai</option>
+                      <option value="verified">Đã xác minh</option>
+                    </select>
+                  </Field>
+                  <Field label="Người / đơn vị xác minh (nếu có)">
+                    <input
+                      value={defaults.verified_by}
+                      onChange={event => setDefaults(d => ({ ...d, verified_by: event.target.value }))}
+                      maxLength={100}
+                    />
+                  </Field>
+                </>
+              ) : (
+                <Field label="Loại tài liệu mặc định">
+                  <select value={defaults.kind} onChange={event => setDefaults(d => ({ ...d, kind: event.target.value }))}>
+                    <option value="books">Sách in / loại khác</option>
+                    <option value="digital">Tài liệu số</option>
+                  </select>
+                </Field>
+              )}
+            </div>
+            <label className="checkbox-field">
+              <input
+                type="checkbox"
+                checked={defaults.published}
+                onChange={event => setDefaults(d => ({ ...d, published: event.target.checked }))}
+              />
+              <span>Xuất bản ngay các mục nhập từ tệp (khuyên tắt để lưu bản nháp và rà soát trước)</span>
+            </label>
+            <div className="ocr-option-row">
+              <label className="checkbox-field">
+                <input
+                  type="checkbox"
+                  checked={enableOcr}
+                  onChange={event => setEnableOcr(event.target.checked)}
+                />
+                <span>Tự động chạy OCR cho trang PDF ảnh quét (scan)</span>
+              </label>
+              {ocrInfo && (
+                <span
+                  className={`badge ${ocrInfo.configured ? (ocrInfo.vietnamese_ready ? 'success' : 'info') : 'warning'}`}
+                  title={ocrInfo.detail || ''}
+                >
+                  {ocrInfo.configured
+                    ? (ocrInfo.engine === 'tesseract'
+                      ? `Tesseract (${ocrInfo.active_lang || 'vie+eng'})`
+                      : 'RapidOCR')
+                    : 'Chưa cài OCR trên máy chủ'}
+                </span>
+              )}
+            </div>
+            {ocrInfo && (!ocrInfo.configured || !ocrInfo.vietnamese_ready) && ocrInfo.detail && (
+              <small className="subtle">{ocrInfo.detail}</small>
+            )}
+          </fieldset>
+
+          <ErrorNotice>{displayError}</ErrorNotice>
+          <div className="form-actions">
+            <button type="button" className="secondary" disabled={activeBusy} onClick={() => { onClearError?.(); onClose() }}>Hủy</button>
+            <button type="submit" className="primary" disabled={activeBusy || !files.length}>
+              <Icon name="upload" size={16} />
+              {parsing ? 'Đang trích xuất tệp…' : 'Phân tích & Xem trước'}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="stack">
+          <div className="import-file-summary">
+            {(preview.files || []).map((file, idx) => (
+              <div className="import-file-summary-item" key={`${file.filename}-${idx}`}>
+                <span className="badge info">{String(file.format || '').toUpperCase()}</span>
+                <strong>{file.filename}</strong>
+                <span className="subtle">{file.extracted} mục trích xuất</span>
+                {Number(file.ocr_pages || 0) > 0 && (
+                  <span className="badge success">OCR: {file.ocr_pages} trang</span>
+                )}
+                {Number(file.needs_ocr_pages || 0) > 0 && !Number(file.ocr_pages || 0) && (
+                  <span className="badge warning">Cần OCR: {file.needs_ocr_pages} trang</span>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {preview.warnings?.length > 0 && (
+            <Notice>{preview.warnings.join(' · ')}</Notice>
+          )}
+
+          <div className="inline-actions space-between import-review-toolbar">
+            <div className="inline-actions" role="group" aria-label="Lọc mục xem trước">
+              {[
+                ['all', `Tất cả (${stats.total})`],
+                ['valid', `Hợp lệ (${stats.valid})`],
+                ['invalid', `Cần sửa (${stats.invalid})`],
+                ['duplicate', `Trùng nguồn (${stats.duplicates})`],
+              ].map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`pill-button ${filterMode === key ? 'active' : ''}`}
+                  aria-pressed={filterMode === key}
+                  onClick={() => setFilterMode(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="inline-actions">
+              <button type="button" className="text-button" onClick={selectAllValid}>Chọn mục hợp lệ</button>
+              <button type="button" className="text-button" onClick={clearSelection}>Bỏ chọn</button>
+            </div>
+          </div>
+
+          {isKnowledge ? (
+            <label className="checkbox-field">
+              <input type="checkbox" checked={skipDuplicates} onChange={event => setSkipDuplicates(event.target.checked)} />
+              <span>Tự động bỏ qua mục trùng (cùng câu hỏi và URL nguồn đã có trong kho tri thức)</span>
+            </label>
+          ) : (
+            <Field label="Xử lý biểu ghi trùng URL nguồn">
+              <select value={duplicateMode} onChange={event => setDuplicateMode(event.target.value)}>
+                <option value="skip">Bỏ qua biểu ghi đã tồn tại</option>
+                <option value="update">Cập nhật đè biểu ghi đã tồn tại</option>
+              </select>
+            </Field>
+          )}
+
+          <div className="import-preview-list" aria-label="Danh sách mục xem trước trước khi nhập">
+            {filteredItems.length ? filteredItems.map(item => {
+              const isExpanded = expandedId === item.index
+              return (
+                <article
+                  className={`import-preview-card ${!item.valid ? 'is-invalid' : item.duplicate ? 'is-duplicate' : ''}`}
+                  key={item.index}
+                >
+                  <div className="import-preview-head">
+                    <label className="checkbox-field import-preview-check">
+                      <input
+                        type="checkbox"
+                        checked={item.selected}
+                        disabled={!item.valid || activeBusy}
+                        onChange={() => toggleItemSelected(item.index)}
+                      />
+                      <span className="import-preview-title">
+                        <strong>{item.data.title || item.data.question || `Mục #${item.index}`}</strong>
+                        <small className="block subtle">{item.source_file} · {item.origin}</small>
+                      </span>
+                    </label>
+                    <div className="inline-actions">
+                      <span className={`badge ${item.valid ? 'success' : 'warning'}`}>
+                        {item.valid ? 'Hợp lệ' : 'Cần sửa'}
+                      </span>
+                      {item.duplicate && <span className="badge warning">Đã tồn tại</span>}
+                      <button
+                        type="button"
+                        className="secondary compact-action"
+                        onClick={() => setExpandedId(isExpanded ? null : item.index)}
+                      >
+                        {isExpanded ? 'Thu gọn' : 'Chỉnh sửa'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {!isExpanded && (
+                    <div className="import-preview-snippet">
+                      {isKnowledge ? (
+                        <>
+                          <p className="subtle"><strong>Câu hỏi:</strong> {item.data.question || '—'}</p>
+                          <p className="subtle clamp-2">{item.data.answer || '—'}</p>
+                        </>
+                      ) : (
+                        <p className="subtle">
+                          {[item.data.author, item.data.year, item.data.kind === 'digital' ? 'Tài liệu số' : 'Sách in'].filter(Boolean).join(' · ')}
+                          {item.data.subjects ? ` · ${item.data.subjects}` : ''}
+                        </p>
+                      )}
+                      {item.data.source_url && <small className="subtle break-all">Nguồn: {item.data.source_url}</small>}
+                    </div>
+                  )}
+
+                  {item.errors?.length > 0 && (
+                    <ul className="import-error-list" role="alert">
+                      {item.errors.map((msg, idx) => <li key={idx}>{msg}</li>)}
+                    </ul>
+                  )}
+
+                  {isExpanded && (
+                    <div className="import-edit-grid stack">
+                      {isKnowledge ? (
+                        <>
+                          <div className="form-grid">
+                            <Field label="Tiêu đề">
+                              <input value={item.data.title || ''} maxLength={200} onChange={e => updateItemField(item.index, 'title', e.target.value)} />
+                            </Field>
+                            <Field label="Danh mục">
+                              <input value={item.data.category || ''} maxLength={50} onChange={e => updateItemField(item.index, 'category', e.target.value)} />
+                            </Field>
+                          </div>
+                          <Field label="Câu hỏi">
+                            <input value={item.data.question || ''} maxLength={500} onChange={e => updateItemField(item.index, 'question', e.target.value)} />
+                          </Field>
+                          <Field label="Nội dung trả lời">
+                            <textarea rows={4} value={item.data.answer || ''} maxLength={12000} onChange={e => updateItemField(item.index, 'answer', e.target.value)} />
+                          </Field>
+                          <div className="form-grid">
+                            <Field label="Tên nguồn">
+                              <input value={item.data.source_title || ''} maxLength={200} onChange={e => updateItemField(item.index, 'source_title', e.target.value)} />
+                            </Field>
+                            <Field label="URL nguồn (HTTPS)">
+                              <input type="url" value={item.data.source_url || ''} maxLength={1000} onChange={e => updateItemField(item.index, 'source_url', e.target.value)} />
+                            </Field>
+                            <Field label="Ngày đối chiếu">
+                              <input type="date" value={item.data.checked_at || ''} onChange={e => updateItemField(item.index, 'checked_at', e.target.value)} />
+                            </Field>
+                            <Field label="Trạng thái">
+                              <select value={item.data.status || 'needs_confirmation'} onChange={e => updateItemField(item.index, 'status', e.target.value)}>
+                                <option value="needs_confirmation">Cần xác nhận</option>
+                                <option value="reviewed_public">Đã duyệt nguồn công khai</option>
+                                <option value="verified">Đã xác minh</option>
+                              </select>
+                            </Field>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <Field label="Nhan đề">
+                            <input value={item.data.title || ''} maxLength={500} onChange={e => updateItemField(item.index, 'title', e.target.value)} />
+                          </Field>
+                          <div className="form-grid">
+                            <Field label="Tác giả">
+                              <input value={item.data.author || ''} maxLength={300} onChange={e => updateItemField(item.index, 'author', e.target.value)} />
+                            </Field>
+                            <Field label="Năm xuất bản">
+                              <input value={item.data.year || ''} maxLength={4} onChange={e => updateItemField(item.index, 'year', e.target.value)} />
+                            </Field>
+                            <Field label="Loại tài liệu">
+                              <select value={item.data.kind || 'books'} onChange={e => updateItemField(item.index, 'kind', e.target.value)}>
+                                <option value="books">Sách in / loại khác</option>
+                                <option value="digital">Tài liệu số</option>
+                              </select>
+                            </Field>
+                            <Field label="Chủ đề">
+                              <input value={item.data.subjects || ''} maxLength={1000} onChange={e => updateItemField(item.index, 'subjects', e.target.value)} />
+                            </Field>
+                          </div>
+                          <Field label="Mô tả">
+                            <textarea rows={3} value={item.data.description || ''} maxLength={8000} onChange={e => updateItemField(item.index, 'description', e.target.value)} />
+                          </Field>
+                          <div className="form-grid">
+                            <Field label="URL nguồn (HTTPS)">
+                              <input type="url" value={item.data.source_url || ''} maxLength={1000} onChange={e => updateItemField(item.index, 'source_url', e.target.value)} />
+                            </Field>
+                            <Field label="Ngày đối chiếu">
+                              <input type="date" value={item.data.checked_at || ''} onChange={e => updateItemField(item.index, 'checked_at', e.target.value)} />
+                            </Field>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </article>
+              )
+            }) : (
+              <Empty title="Không có mục nào khớp bộ lọc">Thay đổi bộ lọc hoặc quay lại chọn tệp khác.</Empty>
+            )}
+          </div>
+
+          <ErrorNotice>{displayError}</ErrorNotice>
+          <div className="form-actions space-between">
+            <button
+              type="button"
+              className="secondary"
+              disabled={activeBusy}
+              onClick={() => { setPreview(null); setReviewItems([]); setLocalError(''); onClearError?.() }}
+            >
+              Quay lại chọn tệp
+            </button>
+            <div className="inline-actions">
+              <button type="button" className="secondary" disabled={activeBusy} onClick={() => { onClearError?.(); onClose() }}>Hủy</button>
+              <button
+                type="button"
+                className="primary"
+                disabled={activeBusy || stats.selectedValid === 0}
+                onClick={handleCommit}
+              >
+                <Icon name="check" size={16} />
+                {busy ? 'Đang lưu…' : `Xác nhận nhập (${stats.selectedValid} mục)`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </Modal>
+  )
+}

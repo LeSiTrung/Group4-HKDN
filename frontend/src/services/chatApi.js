@@ -1,3 +1,5 @@
+import { downloadBlob } from '../utils/download.js'
+
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
 let sessionVersion = 0
 let sessionMarker = null
@@ -56,16 +58,28 @@ export async function api(path, { body, responseType, ...options } = {}) {
   const publicResource = path === '/health' || path === '/speech' || path.startsWith('/catalog')
   const credentials = options.credentials ?? (publicResource ? 'omit' : 'include')
   const bindSession = credentials !== 'omit' && !loadsIdentity
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData
   const req = createRequestSignal(options.signal, 90000)
   try {
     const response = await fetch(`${API_BASE_URL}${path === '/health' ? '' : '/api'}${path}`, {
       ...options,
       credentials,
       signal: req.signal,
-      headers: { 'X-Requested-With': 'LibraryAssistant', ...(bindSession && sessionMarker ? { 'X-Library-Session': sessionMarker } : {}), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(options.headers || {}) },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      headers: {
+        'X-Requested-With': 'LibraryAssistant',
+        ...(bindSession && sessionMarker ? { 'X-Library-Session': sessionMarker } : {}),
+        ...(body === undefined || isFormData ? {} : { 'Content-Type': 'application/json' }),
+        ...(options.headers || {}),
+      },
+      ...(body === undefined ? {} : { body: isFormData ? body : JSON.stringify(body) }),
     })
     if (response.ok && responseType === 'audio') return await response.blob()
+    if (response.ok && responseType === 'blob') {
+      return {
+        blob: await response.blob(),
+        disposition: response.headers?.get?.('content-disposition') || '',
+      }
+    }
     const data = response.status === 204 ? null : await response.json().catch(error => { if (error.name === 'AbortError') throw error; return null })
     if (!response.ok) {
       if (response.status === 401 && version === sessionVersion && bindSession) window.dispatchEvent(new Event('library-session-expired'))
@@ -89,6 +103,14 @@ export async function api(path, { body, responseType, ...options } = {}) {
     if (error instanceof TypeError) throw new Error('Không thể kết nối máy chủ. Câu hỏi của bạn vẫn được giữ lại.')
     throw error
   } finally { req.cleanup() }
+}
+
+export async function downloadApiFile(path, fallbackFilename, options = {}) {
+  const { blob, disposition } = await api(path, { ...options, responseType: 'blob' })
+  const match = /filename="?([^";]+)"?/i.exec(disposition || '')
+  const filename = match?.[1] || fallbackFilename
+  downloadBlob(blob, filename)
+  return filename
 }
 
 export function safeUrl(value) {

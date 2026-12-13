@@ -170,4 +170,37 @@ describe('Admin Analytics & Knowledge Gaps Queue', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mở lại' }))
     await waitFor(() => expect(fetch.mock.calls.some(([url, opts]) => url === '/api/admin/gaps/91/resolve' && opts?.method === 'DELETE')).toBe(true))
   })
+
+  it('shows integrated circulation as active, hides disabled legacy demo tile, and flags partial channel config', async () => {
+    const modernStatus = {
+      ...statusPayload,
+      llm: { provider: 'ollama', model: 'qwen3:1.7b', configured: true, degraded: false, degraded_reason: null, warmup: { enabled: false, status: 'disabled' } },
+      circulation: { enabled: true, opac_sync: true, reserved: 2, checked_out: 3, overdue: 0 },
+      demo_reservations: false,
+      library: { configured: false },
+      channels: {
+        messenger: false,
+        zalo: false,
+        messenger_missing: ['MESSENGER_APP_SECRET', 'MESSENGER_VERIFY_TOKEN'],
+        zalo_missing: ['ZALO_APP_ID', 'ZALO_OA_SECRET_KEY', 'ZALO_OA_ID', 'ZALO_ACCESS_TOKEN'],
+        zalo_auto_refresh: false,
+        events: { total: 0, sent: 0, failed: 0, uncertain: 0, processing: 0 },
+      },
+    }
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async url => {
+      if (url.includes('/admin/status')) return jsonResponse(modernStatus)
+      return jsonResponse([])
+    }))
+
+    render(<Admin user={{ id: 1, role: 'admin' }} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Hệ thống' }))
+    expect(await screen.findByText('Mượn trả tài liệu giấy')).toBeTruthy()
+    expect(screen.getByText(/Đồng bộ OPAC · 3 đang mượn · 2 chờ nhận/)).toBeTruthy()
+    expect(screen.queryByText('Thư viện mẫu')).toBeNull()
+    expect(screen.getByText('Cầu nối lưu thông LIC')).toBeTruthy()
+    expect(screen.getByText('Chờ API trường')).toBeTruthy()
+    expect(screen.getByText(/Đang dùng mượn trả tích hợp/)).toBeTruthy()
+    expect(screen.getByText('Thiếu cấu hình')).toBeTruthy()
+    expect(screen.getByText(/Thiếu biến: MESSENGER_APP_SECRET/)).toBeTruthy()
+  })
 })
