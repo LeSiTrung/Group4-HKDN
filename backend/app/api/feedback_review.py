@@ -5,9 +5,9 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from pydantic import BaseModel, Field
 
-from .auth import AdminUser, admin_database, require_admin
+from .auth import StaffUser, require_staff, staff_database
 
-router = APIRouter(prefix='/admin', tags=['administration'], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix='/admin', tags=['administration'], dependencies=[Depends(require_staff)])
 
 _GAP_PREDICATE = (
     "m.role='assistant' AND "
@@ -30,7 +30,7 @@ class GapResolutionInput(BaseModel):
 @router.get('/feedback')
 def review_feedback(
     request: Request,
-    user: AdminUser,
+    user: StaffUser,
     rating: Literal['-1', '1'] | None = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=50)] = 20,
@@ -44,7 +44,7 @@ def review_feedback(
     )
     filtered = joined + (' AND f.rating=?' if rating else '')
     params = (int(rating),) if rating else ()
-    with admin_database(request, user) as db:
+    with staff_database(request, user) as db:
         summary = dict(
             db.execute(
                 'SELECT count(CASE WHEN f.rating=1 THEN 1 END) AS positive, '
@@ -71,7 +71,7 @@ def review_feedback(
 @router.get('/gaps')
 def review_knowledge_gaps(
     request: Request,
-    user: AdminUser,
+    user: StaffUser,
     kind: Literal['all', 'not_found', 'needs_confirmation', 'clarify', 'fallback'] = 'all',
     state: Literal['open', 'resolved', 'all'] = 'open',
     q: Annotated[str, Query(max_length=200)] = '',
@@ -104,7 +104,7 @@ def review_knowledge_gaps(
         params.extend([like_term, like_term])
     filtered = base + ((' AND ' + ' AND '.join(clauses)) if clauses else '')
 
-    with admin_database(request, user) as db:
+    with staff_database(request, user) as db:
         summary_row = db.execute(
             'SELECT count(*) AS total, '
             'coalesce(sum(g.message_id IS NULL),0) AS open, '
@@ -195,10 +195,10 @@ def resolve_knowledge_gap(
     message_id: Annotated[int, Path(gt=0, le=9223372036854775807)],
     body: GapResolutionInput,
     request: Request,
-    user: AdminUser,
+    user: StaffUser,
 ):
     """Mark an unanswered/fallback turn as resolved (optionally linked to a FAQ ID) or dismissed."""
-    with admin_database(request, user, write=True) as db:
+    with staff_database(request, user, write=True) as db:
         target = db.execute(
             f'SELECT m.id FROM messages m INNER JOIN conversations c ON c.id=m.conversation_id WHERE m.id=? AND {_GAP_PREDICATE}',
             (message_id,),
@@ -235,10 +235,10 @@ def resolve_knowledge_gap(
 def reopen_knowledge_gap(
     message_id: Annotated[int, Path(gt=0, le=9223372036854775807)],
     request: Request,
-    user: AdminUser,
+    user: StaffUser,
 ):
     """Reopen a previously resolved or dismissed knowledge gap."""
-    with admin_database(request, user, write=True) as db:
+    with staff_database(request, user, write=True) as db:
         removed = db.execute('DELETE FROM gap_resolutions WHERE message_id=?', (message_id,)).rowcount
         if not removed:
             raise HTTPException(404, 'Khoảng trống tri thức này chưa được đánh dấu xử lý.')

@@ -13,7 +13,7 @@ from time import monotonic
 
 import httpx
 
-from ..config import auto_llm_num_thread
+from ..config import auto_llm_num_thread, clamped_int
 from .rag_service import normalize
 
 logger = logging.getLogger(__name__)
@@ -53,17 +53,6 @@ def _timeout_seconds() -> float:
 def _warmup_timeout_seconds() -> float:
     configured = _float_env('LLM_WARMUP_TIMEOUT', 180.0, 30.0, 600.0)
     return max(_timeout_seconds(), configured)
-
-
-def _int_env(name: str, default: int, minimum: int, maximum: int) -> int:
-    raw = os.getenv(name, '').strip()
-    if not raw:
-        return default
-    try:
-        value = int(raw)
-    except ValueError:
-        return default
-    return max(minimum, min(maximum, value))
 
 
 def _float_env(name: str, default: float, minimum: float, maximum: float) -> float:
@@ -123,10 +112,6 @@ def _cooldown_reason(provider: str, endpoint: str, model: str = '') -> str | Non
             _UNREACHABLE_UNTIL.pop(key, None)
             return None
         return reason
-
-
-def _is_unreachable_cooldown(provider: str, endpoint: str, model: str = '') -> bool:
-    return _cooldown_reason(provider, endpoint, model) is not None
 
 
 def _mark_unreachable(provider: str, endpoint: str, model: str = '', reason: str = 'model_unreachable') -> None:
@@ -351,21 +336,21 @@ def _recent_history(history):
 def _resolve_ollama_options(opts):
     keep_alive = os.getenv('LLM_KEEP_ALIVE', '').strip() or opts.get('keep_alive') or '30m'
     if os.getenv('LLM_NUM_CTX', '').strip():
-        num_ctx = _int_env('LLM_NUM_CTX', 3072, 1024, 16384)
+        num_ctx = clamped_int('LLM_NUM_CTX', 3072, 1024, 16384)
     elif opts.get('num_ctx') is not None:
         num_ctx = max(1024, min(16384, int(opts['num_ctx'])))
     else:
         num_ctx = 8192
 
     if os.getenv('LLM_NUM_PREDICT', '').strip():
-        num_predict = _int_env('LLM_NUM_PREDICT', 800, 32, 2048)
+        num_predict = clamped_int('LLM_NUM_PREDICT', 800, 32, 2048)
     elif opts.get('num_predict') is not None:
         num_predict = max(32, min(2048, int(opts['num_predict'])))
     else:
         num_predict = 800
 
     if os.getenv('LLM_NUM_THREAD', '').strip():
-        num_thread = auto_llm_num_thread(_int_env('LLM_NUM_THREAD', 0, 0, 64))
+        num_thread = auto_llm_num_thread(clamped_int('LLM_NUM_THREAD', 0, 0, 64))
     elif opts.get('num_thread') is not None:
         num_thread = auto_llm_num_thread(int(opts['num_thread']))
     else:
@@ -387,7 +372,7 @@ def _resolve_ollama_options(opts):
 
 def _cache_ttl_seconds(opts) -> int:
     if os.getenv('LLM_CACHE_TTL', '').strip():
-        return _int_env('LLM_CACHE_TTL', 120, 0, 3600)
+        return clamped_int('LLM_CACHE_TTL', 120, 0, 3600)
     if opts.get('cache_ttl') is not None:
         return max(0, min(3600, int(opts['cache_ttl'])))
     return 120

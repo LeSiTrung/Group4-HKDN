@@ -69,6 +69,24 @@ def get_cached_availability(source_url) -> dict | None:
         return dict(entry[1]) if entry is not None else None
 
 
+def cache_stats() -> dict[str, int]:
+    """Return active OPAC availability cache size without network I/O."""
+    with _lock:
+        now = time.monotonic()
+        for url, (expires, _) in list(_cache.items()):
+            if expires <= now:
+                del _cache[url]
+        return {'entries': len(_cache), 'inflight': len(_inflight)}
+
+
+def clear_cache() -> int:
+    """Purge cached OPAC copy snapshots so subsequent lookups refresh live."""
+    with _lock:
+        removed = len(_cache)
+        _cache.clear()
+        return removed
+
+
 def _fetch(source_url, *, max_pacing_wait: float = 20):
     permitted_calls = 0
 

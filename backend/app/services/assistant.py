@@ -608,7 +608,7 @@ def _has_campus_history(history):
     return False
 
 
-def answer_campus_info(state, question, q, intent_q, history, *, get_published_rows=None):
+def answer_campus_info(state, intent_q, history, *, get_published_rows=None):
     if _CAMPUS_SERVICE_EXCLUSIONS.search(intent_q):
         return None
     load_published = get_published_rows or (lambda: published_rows(state.db))
@@ -1736,7 +1736,7 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
             return result(hours_answer['answer']+'\n\n'+notice,'needs_confirmation',
                           hours_answer['sources']+([source(room)] if room else []))
         return hours_answer
-    campus_answer = answer_campus_info(state, question, q, intent_q, history, get_published_rows=turn_published_rows)
+    campus_answer = answer_campus_info(state, intent_q, history, get_published_rows=turn_published_rows)
     if campus_answer is not None:
         return campus_answer
     if outside_definition(question) or _OUTSIDE_TASK.search(q):

@@ -2,7 +2,18 @@ import re
 import sqlite3
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Path, Query, Request
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Path,
+    Query,
+    Request,
+    UploadFile,
+)
+from fastapi.responses import Response
 from pydantic import BaseModel, Field, model_validator
 
 from ..services.catalog import (
@@ -19,9 +30,14 @@ from ..services.circulation import (
     is_book_locally_managed,
     sync_book_opac_snapshot,
 )
+from ..services.document_import import (
+    DocumentImportError,
+    build_books_template_xlsx,
+    parse_uploaded_files,
+)
 from ..services.rag_service import row_fingerprint
 from .admin import audit
-from .auth import AdminUser, admin_database
+from .auth import StaffUser, require_staff, staff_database
 
 router=APIRouter(tags=['curated catalog'])
 _ADMIN_FTS_SAFE = re.compile(r'^[\w\s+#.-]+$')
@@ -46,15 +62,15 @@ class IndexingApproval(BaseModel):
 
 
 @router.get('/admin/books/{row_id}/indexing')
-def preview_indexing(row_id:Annotated[int,Path(gt=0,le=9223372036854775807)],request:Request,user:AdminUser):
-    with admin_database(request,user) as db:
+def preview_indexing(row_id:Annotated[int,Path(gt=0,le=9223372036854775807)],request:Request,user:StaffUser):
+    with staff_database(request,user) as db:
         return indexing_preview(indexing_row(db,row_id))
 
 
 @router.post('/admin/books/{row_id}/indexing')
 def approve_indexing(row_id:Annotated[int,Path(gt=0,le=9223372036854775807)],body:IndexingApproval,
-                     request:Request,user:AdminUser):
-    with admin_database(request,user,write=True) as db:
+                     request:Request,user:StaffUser):
+    with staff_database(request,user,write=True) as db:
         row=indexing_row(db,row_id)
         preview=indexing_preview(row)
         if body.revision!=preview['revision']:
@@ -95,7 +111,7 @@ def _admin_fts_expr(query):
 @router.get('/admin/books')
 def list_books(
     request: Request,
-    user: AdminUser,
+    user: StaffUser,
     q: Annotated[str, Query(max_length=500)] = '',
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=50)] = 20,
@@ -103,7 +119,7 @@ def list_books(
     published: Literal['all', 'published', 'draft'] = 'all',
 ):
     q = q.strip()
-    with admin_database(request,user) as db:
+    with staff_database(request,user) as db:
         clauses = []
         params = []
         if kind != 'all':
@@ -129,14 +145,38 @@ def list_books(
         rows=db.execute(
             f'SELECT b.* {from_clause}{where} ORDER BY b.id DESC LIMIT ? OFFSET ?',
             (*params,page_size,(page-1)*page_size),
-        )
-        return {'items':[{**item(r),'revision':row_fingerprint(dict(r))} for r in rows],'total':total,'page':page,'page_size':page_size}
+        ).fetchall()
+        stock_map = {}
+        if rows:
+            ids = [r['id'] for r in rows]
+            placeholders = ','.join('?' for _ in ids)
+            stock_map = {
+                s['book_id']: int(s['total_copies'])
+                for s in db.execute(f'SELECT book_id, total_copies FROM catalog_stock WHERE book_id IN ({placeholders})', tuple(ids))
+            }
+        return {
+            'items': [
+                {
+                    **item(r),
+                    'revision': row_fingerprint(dict(r)),
+                    **(
+                        {'stock_total_copies': stock_map[r['id']]}
+                        if r['id'] in stock_map
+                        else {}
+                    ),
+                }
+                for r in rows
+            ],
+            'total': total,
+            'page': page,
+            'page_size': page_size,
+        }
 
 
 @router.post('/admin/books',status_code=201)
-def create_book(body:BookInput,request:Request,user:AdminUser):
+def create_book(body:BookInput,request:Request,user:StaffUser):
     try:
-        with admin_database(request,user,write=True) as db:
+        with staff_database(request,user,write=True) as db:
             row=save_book(db,body)
             audit(db,user['id'],'book.create',row['id'])
     except sqlite3.IntegrityError:
@@ -150,9 +190,9 @@ class BookEdit(BookInput):
 
 
 @router.put('/admin/books/{row_id}')
-def update_book(row_id:Annotated[int,Path(gt=0,le=9223372036854775807)],body:BookEdit,request:Request,user:AdminUser):
+def update_book(row_id:Annotated[int,Path(gt=0,le=9223372036854775807)],body:BookEdit,request:Request,user:StaffUser):
     try:
-        with admin_database(request,user,write=True) as db:
+        with staff_database(request,user,write=True) as db:
             current=db.execute('SELECT * FROM books WHERE id=?',(row_id,)).fetchone()
             if not current:
                 raise HTTPException(404,'Không tìm thấy biểu ghi.')
@@ -167,8 +207,8 @@ def update_book(row_id:Annotated[int,Path(gt=0,le=9223372036854775807)],body:Boo
 
 
 @router.delete('/admin/books/{row_id}')
-def delete_book(row_id:Annotated[int,Path(gt=0,le=9223372036854775807)],request:Request,user:AdminUser):
-    with admin_database(request,user,write=True) as db:
+def delete_book(row_id:Annotated[int,Path(gt=0,le=9223372036854775807)],request:Request,user:StaffUser):
+    with staff_database(request,user,write=True) as db:
         if not db.execute('DELETE FROM books WHERE id=?',(row_id,)).rowcount:
             raise HTTPException(404,'Không tìm thấy biểu ghi.')
         audit(db,user['id'],'book.delete',row_id)
@@ -187,14 +227,119 @@ class ImportBooks(BaseModel):
 
 
 @router.post('/admin/books/import',status_code=201)
-def import_books(body:ImportBooks,request:Request,user:AdminUser):
-    with admin_database(request,user,write=True) as db:
+def import_books(body:ImportBooks,request:Request,user:StaffUser):
+    with staff_database(request,user,write=True) as db:
         for book in body.items:
             existing=db.execute('SELECT id FROM books WHERE source_url=?',(book.source_url,)).fetchone()
             row=save_book(db,book,existing['id'] if existing else None)
             audit(db,user['id'],'book.import',row['id'])
     request.app.state.vectors.invalidate_books()
     return {'imported':len(body.items)}
+
+
+@router.get('/admin/books/template', dependencies=[Depends(require_staff)])
+def download_books_template(request: Request, user: StaffUser):
+    with staff_database(request, user):
+        pass
+    content = build_books_template_xlsx()
+    return Response(
+        content=content,
+        media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Content-Disposition': 'attachment; filename="mau-danh-muc-tai-lieu.xlsx"'},
+    )
+
+
+@router.post('/admin/books/import/parse', dependencies=[Depends(require_staff)])
+async def parse_book_files(
+    request: Request,
+    user: StaffUser,
+    files: Annotated[list[UploadFile], File()],
+    source_url: Annotated[str, Form()] = '',
+    kind: Annotated[str, Form()] = 'books',
+    checked_at: Annotated[str, Form()] = '',
+    published: Annotated[str, Form()] = 'false',
+    enable_ocr: Annotated[str, Form()] = 'true',
+):
+    with staff_database(request, user) as db:
+        existing_urls = {row['source_url'] for row in db.execute('SELECT source_url FROM books')}
+    uploads: list[tuple[str, bytes]] = []
+    for upload in files:
+        uploads.append((upload.filename or 'upload', await upload.read()))
+    try:
+        return parse_uploaded_files(
+            uploads,
+            target='books',
+            defaults={
+                'source_url': source_url,
+                'kind': kind,
+                'checked_at': checked_at,
+                'published': published,
+                'enable_ocr': enable_ocr,
+            },
+            existing_book_urls=existing_urls,
+        )
+    except DocumentImportError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+class ImportBooksBatch(ImportBooks):
+    duplicate_mode: Literal['skip', 'update'] = 'skip'
+
+
+@router.post('/admin/books/import/batch', status_code=201, dependencies=[Depends(require_staff)])
+def import_books_batch(body: ImportBooksBatch, request: Request, user: StaffUser):
+    imported = 0
+    updated = 0
+    skipped = 0
+    with staff_database(request, user, write=True) as db:
+        for book in body.items:
+            existing = db.execute('SELECT id FROM books WHERE source_url=?', (book.source_url,)).fetchone()
+            if existing:
+                if body.duplicate_mode == 'skip':
+                    skipped += 1
+                    continue
+                save_book(db, book, existing['id'])
+                updated += 1
+            else:
+                save_book(db, book, None)
+                imported += 1
+        if imported or updated:
+            audit(db, user['id'], 'book.import', f'thêm {imported}, cập nhật {updated}, bỏ qua {skipped}')
+    if imported or updated:
+        request.app.state.vectors.invalidate_books()
+    return {'imported': imported, 'updated': updated, 'skipped': skipped}
+
+
+class BulkBooksAction(BaseModel):
+    ids: list[Annotated[int, Field(strict=True, gt=0, le=9223372036854775807)]] = Field(min_length=1, max_length=200)
+    action: Literal['publish', 'unpublish', 'delete']
+
+
+@router.post('/admin/books/bulk', dependencies=[Depends(require_staff)])
+def bulk_books_action(body: BulkBooksAction, request: Request, user: StaffUser):
+    unique_ids = list(dict.fromkeys(body.ids))
+    placeholders = ','.join('?' for _ in unique_ids)
+    with staff_database(request, user, write=True) as db:
+        if body.action == 'publish':
+            affected = db.execute(
+                f'UPDATE books SET published=1 WHERE id IN ({placeholders})',
+                tuple(unique_ids),
+            ).rowcount
+        elif body.action == 'unpublish':
+            affected = db.execute(
+                f'UPDATE books SET published=0 WHERE id IN ({placeholders})',
+                tuple(unique_ids),
+            ).rowcount
+        else:
+            affected = db.execute(
+                f'DELETE FROM books WHERE id IN ({placeholders})',
+                tuple(unique_ids),
+            ).rowcount
+        if affected:
+            audit(db, user['id'], f'book.bulk.{body.action}', f'{affected} biểu ghi')
+    if affected:
+        request.app.state.vectors.invalidate_books()
+    return {'ok': True, 'affected': int(affected)}
 
 
 @router.get('/catalog/{row_id}')

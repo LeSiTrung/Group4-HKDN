@@ -5,11 +5,11 @@ import importlib.metadata
 import json
 import math
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import time
+from pathlib import Path
 
 # 50 diverse Vietnamese, unaccented, English, bilingual, MARC, FAQ and boundary queries.
 DIVERSE_QUANT_QUERIES=(
@@ -224,8 +224,8 @@ def write_json(path,value):
 def write_reference(args):
     import numpy as np
     import torch
-    from sentence_transformers import SentenceTransformer
     from prepare_data import load_frozen_dataset
+    from sentence_transformers import SentenceTransformer
     metrics=check_candidate(args.run,args.dataset)
     versions=packages(('torch','sentence-transformers','transformers'))
     if any(versions[name]!=metrics['packages'][name] for name in versions):
@@ -252,7 +252,7 @@ def write_reference(args):
 def verify_fastembed(args):
     import numpy as np
     from fastembed import TextEmbedding
-    from fastembed.common.model_description import ModelSource,PoolingType
+    from fastembed.common.model_description import ModelSource, PoolingType
     reference=json.loads((args.fastembed_output/'reference.json').read_text(encoding='utf-8'))
     expected=np.load(args.fastembed_output/'reference.npz',allow_pickle=False)
     TextEmbedding.add_custom_model(model='local/uth-minilm-export',pooling=PoolingType.MEAN,
@@ -270,7 +270,7 @@ def verify_fastembed_quantized(args):
     """Benchmark and verify FP32 vs INT8 FastEmbed parity on 50 diverse Vietnamese+English queries."""
     import numpy as np
     from fastembed import TextEmbedding
-    from fastembed.common.model_description import ModelSource,PoolingType
+    from fastembed.common.model_description import ModelSource, PoolingType
 
     fp32_dir=args.run/'onnx'/'model'
     int8_dir=args.quantized_fastembed_output/'model'

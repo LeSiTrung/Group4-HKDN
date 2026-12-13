@@ -15,7 +15,6 @@ from .opac_availability import (
 
 logger = logging.getLogger('app.services.circulation')
 
-ACTIVE_STATUSES = ('reserved', 'checked_out')
 ALL_STATUSES = ('reserved', 'checked_out', 'returned', 'cancelled')
 
 

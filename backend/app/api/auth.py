@@ -94,6 +94,19 @@ def require_user(user: OptionalUser):
 CurrentUser = Annotated[dict, Depends(require_user)]
 
 
+VALID_ROLES = frozenset({'reader', 'librarian', 'admin'})
+STAFF_ROLES = frozenset({'admin', 'librarian'})
+
+
+def require_staff(user: CurrentUser):
+    if user['role'] not in STAFF_ROLES:
+        raise HTTPException(403, 'Chỉ quản trị viên hoặc thủ thư được thực hiện thao tác này.')
+    return user
+
+
+StaffUser = Annotated[dict, Depends(require_staff)]
+
+
 def require_admin(user: CurrentUser):
     if user['role'] != 'admin':
         raise HTTPException(403, 'Chỉ quản trị viên được thực hiện thao tác này.')
@@ -114,12 +127,25 @@ def ensure_current_account(db, user):
 
 
 @contextmanager
-def admin_database(request, user, *, write=False):
+def staff_database(request, user, *, write=False, roles=('admin', 'librarian')):
+    allowed = tuple(roles)
+    placeholders = ','.join('?' for _ in allowed)
     with request.app.state.db() as db:
         db.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
         ensure_current_account(db, user)
-        if not db.execute("SELECT 1 FROM users WHERE id=? AND role='admin'", (user['id'],)).fetchone():
-            raise HTTPException(403, 'Chỉ quản trị viên được thực hiện thao tác này.')
+        if not db.execute(f'SELECT 1 FROM users WHERE id=? AND role IN ({placeholders})', (user['id'], *allowed)).fetchone():
+            message = (
+                'Chỉ quản trị viên được thực hiện thao tác này.'
+                if allowed == ('admin',)
+                else 'Chỉ quản trị viên hoặc thủ thư được thực hiện thao tác này.'
+            )
+            raise HTTPException(403, message)
+        yield db
+
+
+@contextmanager
+def admin_database(request, user, *, write=False):
+    with staff_database(request, user, write=write, roles=('admin',)) as db:
         yield db
 
 
@@ -200,15 +226,15 @@ class DeleteAccount(BaseModel):
 def delete_account(body: DeleteAccount, request: Request, response: Response, user: CurrentUser):
     if not password_hash.verify(body.password, user['password_hash']):
         raise HTTPException(400, 'Mật khẩu không đúng.')
-    if user['role'] == 'admin':
-        raise HTTPException(409, 'Không thể tự xóa tài khoản quản trị qua giao diện.')
+    if user['role'] in STAFF_ROLES:
+        raise HTTPException(409, 'Không thể tự xóa tài khoản cán bộ hoặc quản trị qua giao diện.')
     with request.app.state.db() as db:
         ensure_current_account(db, user)
         if db.execute("SELECT 1 FROM renewals WHERE user_id=? AND state IN ('pending','uncertain')", (user['id'],)).fetchone():
             raise HTTPException(409, 'Có giao dịch gia hạn cần đối soát. Vui lòng xử lý với thư viện trước khi xóa tài khoản; bạn vẫn có thể xóa lịch sử chat.')
         if db.execute("SELECT 1 FROM catalog_loans WHERE user_id=? AND status='checked_out'", (user['id'],)).fetchone():
             raise HTTPException(409, 'Bạn đang có tài liệu giấy chưa trả. Vui lòng trả sách tại thư viện trước khi xóa tài khoản; bạn vẫn có thể xóa lịch sử chat.')
-        if not db.execute("DELETE FROM users WHERE id=? AND role!='admin'", (user['id'],)).rowcount:
+        if not db.execute("DELETE FROM users WHERE id=? AND role='reader'", (user['id'],)).rowcount:
             raise HTTPException(409, 'Tài khoản đã thay đổi. Không thể xóa tài khoản này.')
     clear_session_cookie(response, secure=request.app.state.settings.secure_cookies)
     return {'ok': True}

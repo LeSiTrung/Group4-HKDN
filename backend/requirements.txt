@@ -8,3 +8,7 @@ pwdlib[argon2]==0.4.2
 qdrant-client==1.20.0
 fastembed==0.9.1
 tzdata==2026.6
+python-multipart==0.0.34
+pypdf==7.3.1
+openpyxl==3.1.5
+pypdfium2==5.15.2

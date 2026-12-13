@@ -17,11 +17,11 @@ from ..services.circulation import (
     update_book_stock,
 )
 from .auth import (
-    AdminUser,
     CurrentUser,
     OptionalUser,
-    admin_database,
+    StaffUser,
     ensure_current_account,
+    staff_database,
 )
 
 router = APIRouter(tags=['circulation'])
@@ -145,13 +145,13 @@ def circulate(
 @router.get('/admin/circulation/loans')
 def admin_loans(
     request: Request,
-    user: AdminUser,
+    user: StaffUser,
     q: Annotated[str, Query(max_length=200)] = '',
     status: Literal['all', 'active', 'reserved', 'checked_out', 'overdue', 'returned', 'cancelled'] = 'all',
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=50)] = 20,
 ):
-    with admin_database(request, user) as db:
+    with staff_database(request, user) as db:
         return list_admin_loans(
             db,
             request.app.state.settings,
@@ -167,9 +167,9 @@ def admin_circulate(
     loan_id: PositiveId,
     action: Literal['checkout', 'renew', 'return', 'cancel'],
     request: Request,
-    user: AdminUser,
+    user: StaffUser,
 ):
-    with admin_database(request, user, write=True) as db:
+    with staff_database(request, user, write=True) as db:
         loan, circulation, summary = transition_loan(
             db,
             user['id'],
@@ -186,7 +186,7 @@ def admin_update_stock(
     book_id: PositiveId,
     body: StockUpdate,
     request: Request,
-    user: AdminUser,
+    user: StaffUser,
 ):
-    with admin_database(request, user, write=True) as db:
+    with staff_database(request, user, write=True) as db:
         return update_book_stock(db, user['id'], book_id, body.total_copies, request.app.state.settings)

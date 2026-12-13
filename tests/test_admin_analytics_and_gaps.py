@@ -225,3 +225,41 @@ def test_knowledge_gap_resolve_dismiss_reopen_lifecycle_and_admin_status_fields(
 def test_knowledge_gaps_validates_query_bounds(client, params):
     promote_admin(client)
     assert client.get('/api/admin/gaps', params=params).status_code == 422
+
+
+def test_admin_status_reports_circulation_and_exact_channel_readiness(client, monkeypatch):
+    monkeypatch.setenv('MESSENGER_PAGE_ACCESS_TOKEN', 'only-token-partial')
+    for key in ('MESSENGER_APP_SECRET', 'MESSENGER_VERIFY_TOKEN', 'MESSENGER_PAGE_ID', 'MESSENGER_GRAPH_VERSION'):
+        monkeypatch.delenv(key, raising=False)
+    for key in ('ZALO_APP_ID', 'ZALO_OA_SECRET_KEY', 'ZALO_OA_ID', 'ZALO_ACCESS_TOKEN', 'ZALO_APP_SECRET_KEY', 'ZALO_REFRESH_TOKEN'):
+        monkeypatch.delenv(key, raising=False)
+
+    with client.app.state.db() as db:
+        db.execute(
+            "INSERT INTO channel_events(event_key, channel, status, created_at) VALUES "
+            "('k1', 'messenger', 'sent', 1700000000), ('k2', 'zalo', 'failed', 1700000001)"
+        )
+
+    health = client.get('/health').json()
+    assert health['capabilities']['circulation'] is True
+    assert health['capabilities']['messenger_configured'] is False
+    assert health['capabilities']['zalo_configured'] is False
+
+    promote_admin(client)
+    st = client.get('/api/admin/status').json()
+    assert st['circulation']['enabled'] is True
+    assert isinstance(st['circulation']['opac_sync'], bool)
+    assert st['circulation']['reserved'] == 0
+    assert st['circulation']['checked_out'] == 0
+    assert st['circulation']['overdue'] == 0
+
+    ch = st['channels']
+    assert ch['messenger'] is False
+    assert 'MESSENGER_APP_SECRET' in ch['messenger_missing']
+    assert 'MESSENGER_PAGE_ACCESS_TOKEN' not in ch['messenger_missing']
+    assert ch['zalo'] is False
+    assert ch['events']['total'] == 2
+    assert ch['events']['sent'] == 1
+    assert ch['events']['failed'] == 1
+    assert ch['events']['by_channel']['messenger']['sent'] == 1
+    assert ch['events']['by_channel']['zalo']['failed'] == 1

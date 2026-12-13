@@ -493,3 +493,221 @@ def test_channel_dedup_survives_concurrent_delivery(webhook):
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert list(pool.map(post, range(2))) == [200, 200]
     assert len(answers) == 1 and len(sends) == 1
+
+
+def test_channel_reply_formats_book_results_with_metadata_and_links():
+    books = [
+        {
+            'id': 10,
+            'title': 'Nhập môn Python cho kỹ sư',
+            'author': 'Nguyễn Văn A',
+            'year': '2025',
+            'kind': 'books',
+            'url': 'https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=10',
+        },
+        {
+            'id': 11,
+            'title': 'Giáo trình Logistics số',
+            'author': 'Trần Thị B',
+            'year': '2024',
+            'kind': 'digital',
+            'url': 'https://lic.ut.edu.vn/handle/123456/11',
+        },
+    ]
+    text = channels._channel_reply(
+        'Mình tìm được 2 tài liệu phù hợp.',
+        [{'title': b['title'], 'url': b['url']} for b in books],
+        books,
+    )
+    assert len(text) <= 2000
+    assert '1. Nhập môn Python cho kỹ sư — Nguyễn Văn A (2025) [Sách in]' in text
+    assert 'https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=10' in text
+    assert '2. Giáo trình Logistics số — Trần Thị B (2024) [Tài liệu số]' in text
+    assert 'https://lic.ut.edu.vn/handle/123456/11' in text
+
+
+def test_channel_multi_turn_session_memory_and_reset(webhook):
+    client, _, sends = webhook
+    received_histories = []
+
+    def stateful_answer(text, history=None):
+        received_histories.append((text, list(history or [])))
+        if 'Python' in text:
+            return {
+                'answer': 'Mình tìm được 1 tài liệu phù hợp.',
+                'books': [{
+                    'id': 42,
+                    'title': 'Python cơ bản',
+                    'author': 'Lê C',
+                    'year': '2025',
+                    'kind': 'books',
+                    'url': 'https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=42',
+                }],
+                'context_query': 'Tìm sách Python',
+            }
+        return {'answer': 'Xuất bản năm 2025.'}
+
+    client.app.state.answer = stateful_answer
+
+    def send_messenger(mid, text):
+        raw = json.dumps({
+            'object': 'page',
+            'entry': [{
+                'id': 'page',
+                'messaging': [{
+                    'sender': {'id': 'reader-mem'},
+                    'recipient': {'id': 'page'},
+                    'timestamp': int(time.time() * 1000),
+                    'message': {'mid': mid, 'text': text},
+                }],
+            }],
+        }).encode()
+        sig = 'sha256=' + hmac.new(b'test-secret', raw, hashlib.sha256).hexdigest()
+        return client.post('/api/webhooks/messenger', content=raw, headers={'x-hub-signature-256': sig})
+
+    assert send_messenger('m-1', 'Tìm sách Python').status_code == 200
+    assert send_messenger('m-2', 'Cuốn đó năm nào?').status_code == 200
+    assert send_messenger('m-3', '/reset').status_code == 200
+    assert send_messenger('m-4', 'Hỏi lại câu mới').status_code == 200
+
+    assert len(received_histories) == 3
+    assert received_histories[0] == ('Tìm sách Python', [])
+    assert received_histories[1][0] == 'Cuốn đó năm nào?'
+    assert len(received_histories[1][1]) == 2
+    assert received_histories[1][1][1]['book_ids'] == [42]
+    assert received_histories[2] == ('Hỏi lại câu mới', [])
+    assert 'Python cơ bản' in json.loads(sends[0].content)['message']['text']
+    assert 'làm mới' in json.loads(sends[2].content)['message']['text'].lower()
+
+
+def test_messenger_postback_and_non_text_events_get_friendly_replies(webhook):
+    client, answers, sends = webhook
+    now_ms = int(time.time() * 1000)
+    raw = json.dumps({
+        'object': 'page',
+        'entry': [{
+            'id': 'page',
+            'messaging': [
+                {
+                    'sender': {'id': 'reader-pb'},
+                    'recipient': {'id': 'page'},
+                    'timestamp': now_ms,
+                    'postback': {'mid': 'pb-1', 'payload': 'GET_STARTED', 'title': 'Bắt đầu'},
+                },
+                {
+                    'sender': {'id': 'reader-pb'},
+                    'recipient': {'id': 'page'},
+                    'timestamp': now_ms,
+                    'message': {'mid': 'img-1', 'attachments': [{'type': 'image', 'payload': {'url': 'https://example.test/a.jpg'}}]},
+                },
+            ],
+        }],
+    }).encode()
+    sig = 'sha256=' + hmac.new(b'test-secret', raw, hashlib.sha256).hexdigest()
+    assert client.post('/api/webhooks/messenger', content=raw, headers={'x-hub-signature-256': sig}).status_code == 200
+    assert not answers
+    assert len(sends) == 2
+    texts = [json.loads(req.content)['message']['text'] for req in sends]
+    assert 'Trợ lý Thư viện UTH' in texts[0]
+    assert 'chỉ hỗ trợ tin nhắn văn bản' in texts[1]
+
+    stamp = str(now_ms)
+    zalo_raw = json.dumps({
+        'app_id': 'app',
+        'event_name': 'user_send_image',
+        'timestamp': stamp,
+        'sender': {'id': 'z-reader'},
+        'recipient': {'id': 'oa'},
+        'message': {'msg_id': 'z-img-1', 'attachments': [{'type': 'image'}]},
+    }).encode()
+    zalo_sig = hashlib.sha256(b'app' + zalo_raw + stamp.encode() + b'zalo-secret').hexdigest()
+    assert client.post('/api/webhooks/zalo', content=zalo_raw, headers={'x-zevent-signature': 'mac=' + zalo_sig}).status_code == 200
+    assert len(sends) == 3
+    assert 'chỉ hỗ trợ tin nhắn văn bản' in json.loads(sends[2].content)['message']['text']
+
+
+def test_zalo_oauth_auto_refresh_recovers_expired_token_and_persists(webhook, monkeypatch):
+    client, _, _ = webhook
+    monkeypatch.setenv('ZALO_APP_SECRET_KEY', 'app-oauth-secret')
+    monkeypatch.setenv('ZALO_REFRESH_TOKEN', 'refresh-v1')
+    monkeypatch.setenv('ZALO_ACCESS_TOKEN', 'expired-access')
+
+    calls = []
+
+    def handler(request):
+        calls.append((request.url.host, request.url.path, request.headers.get('access_token')))
+        if request.url.host == 'oauth.zaloapp.com':
+            assert request.headers['secret_key'] == 'app-oauth-secret'
+            return httpx.Response(200, json={
+                'access_token': 'fresh-access-v2',
+                'refresh_token': 'refresh-v2',
+                'expires_in': 90000,
+            })
+        if request.headers.get('access_token') == 'expired-access':
+            return httpx.Response(200, json={'error': -216, 'message': 'Access token has expired'})
+        assert request.headers.get('access_token') == 'fresh-access-v2'
+        return httpx.Response(200, json={'error': 0, 'data': {'message_id': 'z-out-1'}})
+
+    monkeypatch.setattr(channels, '_client', lambda: httpx.Client(transport=httpx.MockTransport(handler)))
+
+    def post_zalo(msg_id, text):
+        stamp = str(int(time.time() * 1000))
+        raw = json.dumps({
+            'app_id': 'app',
+            'event_name': 'user_send_text',
+            'timestamp': stamp,
+            'sender': {'id': 'reader-z'},
+            'recipient': {'id': 'oa'},
+            'message': {'msg_id': msg_id, 'text': text},
+        }).encode()
+        sig = hashlib.sha256(b'app' + raw + stamp.encode() + b'zalo-secret').hexdigest()
+        return client.post('/api/webhooks/zalo', content=raw, headers={'x-zevent-signature': 'mac=' + sig})
+
+    assert post_zalo('z-refresh-1', 'Giờ mở cửa').status_code == 200
+    assert post_zalo('z-refresh-2', 'Tìm sách').status_code == 200
+    assert [c[0] for c in calls] == ['openapi.zalo.me', 'oauth.zaloapp.com', 'openapi.zalo.me', 'openapi.zalo.me']
+    assert calls[-1][2] == 'fresh-access-v2'
+
+    with client.app.state.db() as db:
+        token_row = db.execute("SELECT access_token, refresh_token FROM channel_tokens WHERE channel='zalo'").fetchone()
+        assert tuple(token_row) == ('fresh-access-v2', 'refresh-v2')
+        statuses = [row['status'] for row in db.execute('SELECT status FROM channel_events ORDER BY created_at')]
+        assert statuses == ['sent', 'sent']
+
+
+def test_provider_4xx_marks_channel_event_failed_without_retrying(webhook, monkeypatch):
+    client, _, _ = webhook
+    attempts = []
+
+    def reject(request):
+        attempts.append(request)
+        return httpx.Response(400, json={'error': {'code': 190, 'error_subcode': 463, 'message': 'Token expired'}})
+
+    monkeypatch.setattr(channels, '_client', lambda: httpx.Client(transport=httpx.MockTransport(reject)))
+    raw = messenger_body()
+    sig = 'sha256=' + hmac.new(b'test-secret', raw, hashlib.sha256).hexdigest()
+    assert client.post('/api/webhooks/messenger', content=raw, headers={'x-hub-signature-256': sig}).status_code == 200
+    assert len(attempts) == 1
+    with client.app.state.db() as db:
+        assert [row['status'] for row in db.execute('SELECT status FROM channel_events')] == ['failed']
+
+
+def test_zalo_site_verifier_route_requires_exact_configured_filename(tmp_path, monkeypatch):
+    from app.main import create_app
+
+    monkeypatch.setenv('LLM_PROVIDER', 'none')
+    monkeypatch.setenv('ENABLE_VECTORS', 'false')
+    monkeypatch.delenv('ZALO_VERIFIER_FILENAME', raising=False)
+    monkeypatch.delenv('ZALO_SITE_VERIFICATION', raising=False)
+    monkeypatch.delenv('ZALO_VERIFIER_CONTENT', raising=False)
+
+    with TestClient(create_app(tmp_path, testing=True)) as client:
+        assert client.get('/zalo_verifierABC12345.html').status_code == 404
+
+        monkeypatch.setenv('ZALO_VERIFIER_FILENAME', 'zalo_verifierABC12345.html')
+        monkeypatch.setenv('ZALO_SITE_VERIFICATION', 'token_verify_12345678')
+        ok = client.get('/zalo_verifierABC12345.html')
+        assert ok.status_code == 200
+        assert 'zalo-platform-site-verification' in ok.text
+        assert 'token_verify_12345678' in ok.text
+        assert client.get('/zalo_verifierOTHER999.html').status_code == 404

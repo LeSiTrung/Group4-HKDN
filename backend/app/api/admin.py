@@ -1,15 +1,45 @@
+import csv
+import io
 import json
 import logging
 import os
 import re
 import sqlite3
+import tempfile
+from contextlib import closing, suppress
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path as FilePath
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Request
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Path,
+    Query,
+    Request,
+    UploadFile,
+)
+from fastapi.responses import Response
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from ..services import llm_service, retrieval
+from ..services import llm_service, opac_availability, retrieval
+from ..services.catalog import book_documents, published_book_rows
+from ..services.catalog_sync import (
+    SyncOperationError,
+    get_sync_overview,
+    import_opac_pack,
+    reconcile_dspace_catalog,
+)
+from ..services.document_import import (
+    DocumentImportError,
+    build_knowledge_template_xlsx,
+    export_knowledge_xlsx,
+    parse_uploaded_files,
+)
 from ..services.integrations import IntegrationError, crawl_pages, validate_crawl_url
 from ..services.knowledge import (
     KnowledgeInput,
@@ -19,26 +49,128 @@ from ..services.knowledge import (
     today,
 )
 from ..services.llm_service import provider_name
-from .auth import AdminUser, admin_database, require_admin
+from ..services.ocr_service import ocr_status
+from .auth import (
+    AdminUser,
+    Registration,
+    StaffUser,
+    admin_database,
+    password_hash,
+    require_admin,
+    require_staff,
+    staff_database,
+)
+from .channels import channel_readiness
 from .speech import speech_configured
 
-router = APIRouter(prefix='/admin', tags=['administration'], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix='/admin', tags=['administration'], dependencies=[Depends(require_staff)])
 logger = logging.getLogger('app.api.admin')
+
+_AUDIT_CATEGORY_SQL = {
+    'knowledge': "a.action LIKE 'knowledge.%'",
+    'book': "a.action LIKE 'book.%'",
+    'schedule': "a.action LIKE 'schedule.%'",
+    'user': "a.action LIKE 'user.%'",
+    'circulation': "(a.action LIKE 'circulation.%' OR a.action LIKE 'loan.%' OR a.action LIKE 'stock.%')",
+    'gap': "a.action LIKE 'gap.%'",
+    'crawl': "a.action LIKE 'crawl.%'",
+    'renewal': "a.action LIKE 'renewal.%'",
+    'sync': "(a.action LIKE 'sync.%' OR a.action IN ('book.opac_import','book.dspace_reconcile'))",
+    'system': "a.action LIKE 'system.%'",
+}
 
 
 def audit(db, actor, action, target):
     db.execute('INSERT INTO audit(actor_id,action,target) VALUES (?,?,?)', (actor, action, str(target)))
 
 
+def _csv_safe(value):
+    text = '' if value is None else str(value)
+    if text and text[0] in ('=', '+', '-', '@', '\t', '\r'):
+        return "'" + text
+    return text
+
+
+def _collect_expiring(db, *, days: int = 14) -> dict:
+    today_str = today().isoformat()
+    cutoff_str = (today() + timedelta(days=days)).isoformat()
+    knowledge_expired = [
+        dict(row)
+        for row in db.execute(
+            'SELECT id, title, category, status, valid_until FROM knowledge '
+            'WHERE published=1 AND valid_until IS NOT NULL AND valid_until < ? '
+            'ORDER BY valid_until ASC LIMIT 50',
+            (today_str,),
+        )
+    ]
+    knowledge_expiring = [
+        dict(row)
+        for row in db.execute(
+            'SELECT id, title, category, status, valid_until FROM knowledge '
+            'WHERE published=1 AND valid_until IS NOT NULL AND valid_until >= ? AND valid_until <= ? '
+            'ORDER BY valid_until ASC LIMIT 50',
+            (today_str, cutoff_str),
+        )
+    ]
+    schedules_expired = [
+        dict(row)
+        for row in db.execute(
+            'SELECT id, branch, weekday, valid_from, valid_until, note, closed FROM schedules '
+            'WHERE valid_until < ? ORDER BY valid_until ASC LIMIT 50',
+            (today_str,),
+        )
+    ]
+    schedules_expiring = [
+        dict(row)
+        for row in db.execute(
+            'SELECT id, branch, weekday, valid_from, valid_until, note, closed FROM schedules '
+            'WHERE valid_until >= ? AND valid_until <= ? ORDER BY valid_until ASC LIMIT 50',
+            (today_str, cutoff_str),
+        )
+    ]
+    return {
+        'window_days': days,
+        'summary': {
+            'knowledge_expired': len(knowledge_expired),
+            'knowledge_expiring': len(knowledge_expiring),
+            'schedules_expired': len(schedules_expired),
+            'schedules_expiring': len(schedules_expiring),
+            'expired_total': len(knowledge_expired) + len(schedules_expired),
+            'expiring_total': len(knowledge_expiring) + len(schedules_expiring),
+        },
+        'knowledge_expired': knowledge_expired,
+        'knowledge_expiring': knowledge_expiring,
+        'schedules_expired': schedules_expired,
+        'schedules_expiring': schedules_expiring,
+    }
+
+
+@router.get('/expiring')
+def expiring_content(
+    request: Request,
+    user: StaffUser,
+    days: Annotated[int, Query(ge=1, le=90)] = 14,
+):
+    with staff_database(request, user) as db:
+        return _collect_expiring(db, days=days)
+
+
+@router.get('/ocr/status')
+def admin_ocr_status(request: Request, user: StaffUser):
+    with staff_database(request, user):
+        pass
+    return ocr_status()
+
+
 @router.get('/knowledge')
-def list_knowledge(request: Request, user: AdminUser):
-    with admin_database(request, user) as db:
+def list_knowledge(request: Request, user: StaffUser):
+    with staff_database(request, user) as db:
         return [decode_row(x) for x in db.execute('SELECT * FROM knowledge ORDER BY id DESC')]
 
 
 @router.post('/knowledge', status_code=201)
-def add_knowledge(body: KnowledgeInput, request: Request, user: AdminUser):
-    with admin_database(request, user, write=True) as db:
+def add_knowledge(body: KnowledgeInput, request: Request, user: StaffUser):
+    with staff_database(request, user, write=True) as db:
         row = insert_knowledge(db, body)
         audit(db, user['id'], 'knowledge.create', row['id'])
     request.app.state.vectors.invalidate()
@@ -46,8 +178,8 @@ def add_knowledge(body: KnowledgeInput, request: Request, user: AdminUser):
 
 
 @router.put('/knowledge/{row_id}')
-def update_knowledge(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)], body: KnowledgeInput, request: Request, user: AdminUser):
-    with admin_database(request, user, write=True) as db:
+def update_knowledge(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)], body: KnowledgeInput, request: Request, user: StaffUser):
+    with staff_database(request, user, write=True) as db:
         if not db.execute('SELECT id FROM knowledge WHERE id=?', (row_id,)).fetchone():
             raise HTTPException(404, 'Không tìm thấy nội dung.')
         row = insert_knowledge(db, body, row_id)
@@ -57,8 +189,8 @@ def update_knowledge(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)],
 
 
 @router.delete('/knowledge/{row_id}')
-def remove_knowledge(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)], request: Request, user: AdminUser):
-    with admin_database(request, user, write=True) as db:
+def remove_knowledge(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)], request: Request, user: StaffUser):
+    with staff_database(request, user, write=True) as db:
         if not db.execute('DELETE FROM knowledge WHERE id=?', (row_id,)).rowcount:
             raise HTTPException(404, 'Không tìm thấy nội dung.')
         audit(db, user['id'], 'knowledge.delete', row_id)
@@ -66,11 +198,170 @@ def remove_knowledge(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)],
     return {'ok': True}
 
 
-@router.post('/reindex')
-def reindex(request: Request, user: AdminUser):
+@router.get('/knowledge/template')
+def download_knowledge_template(request: Request, user: StaffUser):
+    with staff_database(request, user):
+        pass
+    content = build_knowledge_template_xlsx()
+    return Response(
+        content=content,
+        media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Content-Disposition': 'attachment; filename="mau-kho-tri-thuc.xlsx"'},
+    )
+
+
+@router.get('/knowledge/export')
+def export_knowledge(
+    request: Request,
+    user: StaffUser,
+    format: Literal['xlsx', 'json'] = 'xlsx',
+):
+    with staff_database(request, user) as db:
+        rows = [decode_row(x) for x in db.execute('SELECT * FROM knowledge ORDER BY id DESC')]
+    stamp = today().isoformat()
+    if format == 'json':
+        payload = json.dumps(rows, ensure_ascii=False, indent=2).encode('utf-8')
+        return Response(
+            content=payload,
+            media_type='application/json; charset=utf-8',
+            headers={'Content-Disposition': f'attachment; filename="uth-kho-tri-thuc-{stamp}.json"'},
+        )
+    content = export_knowledge_xlsx(rows)
+    return Response(
+        content=content,
+        media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Content-Disposition': f'attachment; filename="uth-kho-tri-thuc-{stamp}.xlsx"'},
+    )
+
+
+@router.post('/knowledge/import/parse')
+async def parse_knowledge_files(
+    request: Request,
+    user: StaffUser,
+    files: Annotated[list[UploadFile], File()],
+    source_url: Annotated[str, Form()] = '',
+    source_title: Annotated[str, Form()] = '',
+    category: Annotated[str, Form()] = 'general',
+    checked_at: Annotated[str, Form()] = '',
+    status: Annotated[str, Form()] = 'needs_confirmation',
+    published: Annotated[str, Form()] = 'false',
+    verified_by: Annotated[str, Form()] = '',
+    enable_ocr: Annotated[str, Form()] = 'true',
+):
+    with staff_database(request, user) as db:
+        existing_keys = {
+            (row['question'], row['source_url'])
+            for row in db.execute('SELECT question, source_url FROM knowledge')
+        }
+    uploads: list[tuple[str, bytes]] = []
+    for upload in files:
+        uploads.append((upload.filename or 'upload', await upload.read()))
+    try:
+        return parse_uploaded_files(
+            uploads,
+            target='knowledge',
+            defaults={
+                'source_url': source_url,
+                'source_title': source_title,
+                'category': category,
+                'checked_at': checked_at,
+                'status': status,
+                'published': published,
+                'verified_by': verified_by,
+                'enable_ocr': enable_ocr,
+            },
+            existing_knowledge_keys=existing_keys,
+        )
+    except DocumentImportError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+class ImportKnowledgeBatch(BaseModel):
+    items: list[KnowledgeInput] = Field(min_length=1, max_length=200)
+    skip_duplicates: bool = True
+
+
+@router.post('/knowledge/import', status_code=201)
+def import_knowledge_batch(body: ImportKnowledgeBatch, request: Request, user: StaffUser):
+    imported_ids: list[int] = []
+    skipped = 0
+    with staff_database(request, user, write=True) as db:
+        for entry in body.items:
+            if body.skip_duplicates and db.execute(
+                'SELECT 1 FROM knowledge WHERE question=? AND source_url=?',
+                (entry.question, entry.source_url),
+            ).fetchone():
+                skipped += 1
+                continue
+            row = insert_knowledge(db, entry)
+            imported_ids.append(row['id'])
+        if imported_ids:
+            audit(db, user['id'], 'knowledge.import', f'{len(imported_ids)} mục (bỏ qua {skipped})')
+    if imported_ids:
+        request.app.state.vectors.invalidate()
+    return {'imported': len(imported_ids), 'skipped': skipped, 'ids': imported_ids}
+
+
+class BulkActionInput(BaseModel):
+    ids: list[Annotated[int, Field(strict=True, gt=0, le=9223372036854775807)]] = Field(min_length=1, max_length=200)
+    action: Literal['publish', 'unpublish', 'delete']
+
+
+@router.post('/knowledge/bulk')
+def bulk_knowledge_action(body: BulkActionInput, request: Request, user: StaffUser):
+    unique_ids = list(dict.fromkeys(body.ids))
+    placeholders = ','.join('?' for _ in unique_ids)
+    with staff_database(request, user, write=True) as db:
+        if body.action == 'publish':
+            affected = db.execute(
+                f"UPDATE knowledge SET published=1, updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id IN ({placeholders})",
+                tuple(unique_ids),
+            ).rowcount
+        elif body.action == 'unpublish':
+            affected = db.execute(
+                f"UPDATE knowledge SET published=0, updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id IN ({placeholders})",
+                tuple(unique_ids),
+            ).rowcount
+        else:
+            affected = db.execute(
+                f'DELETE FROM knowledge WHERE id IN ({placeholders})',
+                tuple(unique_ids),
+            ).rowcount
+        if affected:
+            audit(db, user['id'], f'knowledge.bulk.{body.action}', f'{affected} mục')
+    if affected:
+        request.app.state.vectors.invalidate()
+    return {'ok': True, 'affected': int(affected)}
+
+
+@router.post('/reindex', dependencies=[Depends(require_admin)])
+def reindex(
+    request: Request,
+    user: AdminUser,
+    namespace: Literal['knowledge', 'books', 'all'] = Query(default='knowledge'),
+):
     with admin_database(request, user):
         pass
     try:
+        if namespace == 'books':
+            count = request.app.state.vectors.rebuild(
+                book_documents(published_book_rows(request.app.state.db)),
+                namespace='books',
+            )
+            return {'status': 'ready', 'namespace': 'books', 'count': count, **request.app.state.vectors.status()}
+        if namespace == 'all':
+            k_count = request.app.state.vectors.rebuild(published_rows(request.app.state.db), namespace='knowledge')
+            b_count = request.app.state.vectors.rebuild(
+                book_documents(published_book_rows(request.app.state.db)),
+                namespace='books',
+            )
+            return {
+                'status': 'ready',
+                'namespace': 'all',
+                'count': k_count + b_count,
+                'counts': {'knowledge': k_count, 'books': b_count},
+                **request.app.state.vectors.status(),
+            }
         count = request.app.state.vectors.rebuild(published_rows(request.app.state.db))
         return {'status': 'ready', 'count': count, **request.app.state.vectors.status()}
     except Exception as exc:  # noqa: BLE001
@@ -78,7 +369,7 @@ def reindex(request: Request, user: AdminUser):
         raise HTTPException(503, 'Chưa xây được chỉ mục embedding. Xem trạng thái quản trị và kiểm tra mô hình/kết nối.')
 
 
-@router.post('/ai/check')
+@router.post('/ai/check', dependencies=[Depends(require_admin)])
 def check_ai(request: Request, user: AdminUser):
     with admin_database(request, user):
         pass
@@ -96,7 +387,7 @@ class RetrievalInput(BaseModel):
         return value.strip()
 
 
-@router.post('/retrieval')
+@router.post('/retrieval', dependencies=[Depends(require_admin)])
 def preview_retrieval(body: RetrievalInput, request: Request, user: AdminUser):
     with admin_database(request, user):
         pass
@@ -163,7 +454,7 @@ class CrawlInput(BaseModel):
     max_pages: Annotated[int, Field(strict=True, ge=1, le=10)] = 3
 
 
-@router.post('/crawl', status_code=202)
+@router.post('/crawl', status_code=202, dependencies=[Depends(require_admin)])
 def start_crawl(body: CrawlInput, request: Request, tasks: BackgroundTasks, user: AdminUser):
     validated_url = validate_crawl_url(body.url)
     with admin_database(request, user, write=True) as db:
@@ -176,16 +467,23 @@ def start_crawl(body: CrawlInput, request: Request, tasks: BackgroundTasks, user
     return {'job_id': job_id}
 
 
-@router.get('/jobs')
+@router.get('/jobs', dependencies=[Depends(require_admin)])
 def jobs(request: Request, user: AdminUser):
     with admin_database(request, user) as db:
         return [dict(x) for x in db.execute('SELECT * FROM jobs ORDER BY id DESC LIMIT 100')]
 
 
-@router.get('/status')
+@router.get('/status', dependencies=[Depends(require_admin)])
 def status(request: Request, user: AdminUser):
     with admin_database(request, user) as db:
-        audit_rows = [dict(x) for x in db.execute('SELECT * FROM audit ORDER BY id DESC LIMIT 30')]
+        audit_rows = [
+            dict(x)
+            for x in db.execute(
+                'SELECT a.*, u.name AS actor_name '
+                'FROM audit a LEFT JOIN users u ON u.id=a.actor_id '
+                'ORDER BY a.id DESC LIMIT 30'
+            )
+        ]
         fts5_available = any('FTS5' in row[0].upper() for row in db.execute('PRAGMA compile_options'))
         books_fts_rows = 0
         if fts5_available:
@@ -297,10 +595,10 @@ def status(request: Request, user: AdminUser):
         )
 
         user_stats = db.execute(
-            "SELECT count(*), coalesce(sum(active=1),0), coalesce(sum(role='admin'),0) FROM users"
+            "SELECT count(*), coalesce(sum(active=1),0), coalesce(sum(role='admin'),0), coalesce(sum(role='librarian'),0) FROM users"
         ).fetchone()
-        users_total, users_active, admins_count = (
-            int(user_stats[0]), int(user_stats[1]), int(user_stats[2]),
+        users_total, users_active, admins_count, librarians_count = (
+            int(user_stats[0]), int(user_stats[1]), int(user_stats[2]), int(user_stats[3]),
         )
         active_sessions = int(db.execute(
             "SELECT count(*) FROM sessions WHERE expires_at > CAST(strftime('%s','now') AS INTEGER)"
@@ -314,6 +612,18 @@ def status(request: Request, user: AdminUser):
             "SELECT count(*), coalesce(sum(state IN ('pending','uncertain')),0) FROM renewals"
         ).fetchone()
         renewals_total, renewals_pending = int(renewal_stats[0]), int(renewal_stats[1])
+        today_iso = today().isoformat()
+        circ_stats = db.execute(
+            "SELECT coalesce(sum(status='reserved'),0), "
+            "coalesce(sum(status='checked_out'),0), "
+            "coalesce(sum(status='checked_out' AND due_date IS NOT NULL AND due_date < ?),0) "
+            'FROM catalog_loans',
+            (today_iso,),
+        ).fetchone()
+        circulation_reserved, circulation_checked_out, circulation_overdue = (
+            int(circ_stats[0]), int(circ_stats[1]), int(circ_stats[2]),
+        )
+        expiring_report = _collect_expiring(db, days=14)
         counts = {
             'users': users_total,
             'conversations': conversations_total,
@@ -350,9 +660,17 @@ def status(request: Request, user: AdminUser):
             'warmup': warmup_state,
         },
         'speech': {'configured': speech_configured(settings.data_dir, settings.tts_model_dir)},
+        'ocr': ocr_status(),
+        'circulation': {
+            'enabled': bool(settings.circulation),
+            'opac_sync': bool(settings.circulation_opac_sync),
+            'reserved': circulation_reserved,
+            'checked_out': circulation_checked_out,
+            'overdue': circulation_overdue,
+        },
         'demo_reservations': bool(settings.demo_reservations),
         'library': {'configured': bool(os.getenv('LIBRARY_LOANS_URL') and os.getenv('LIBRARY_RENEW_URL'))},
-        'channels': {'messenger': bool(os.getenv('MESSENGER_PAGE_ACCESS_TOKEN')), 'zalo': bool(os.getenv('ZALO_ACCESS_TOKEN'))},
+        'channels': channel_readiness(request.app.state.db),
         'audit': audit_rows,
         'runtime': {
             **runtime_stats,
@@ -398,6 +716,7 @@ def status(request: Request, user: AdminUser):
                 'users_total': counts['users'],
                 'users_active': users_active,
                 'admins_count': admins_count,
+                'librarians_count': librarians_count,
                 'active_sessions': active_sessions,
                 'jobs_total': jobs_total,
                 'jobs_running': jobs_running,
@@ -405,32 +724,330 @@ def status(request: Request, user: AdminUser):
                 'schedules_count': schedules_count,
                 'renewals_total': renewals_total,
                 'renewals_pending': renewals_pending,
+                'circulation_reserved': circulation_reserved,
+                'circulation_checked_out': circulation_checked_out,
+                'circulation_overdue': circulation_overdue,
             },
+            'expiring': expiring_report['summary'],
         },
     }
 
 
-@router.get('/users')
+def _build_audit_query(
+    *,
+    q: str = '',
+    category: str = 'all',
+    actor_id: int | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> tuple[str, list]:
+    clauses: list[str] = []
+    params: list = []
+    if category in _AUDIT_CATEGORY_SQL:
+        clauses.append(_AUDIT_CATEGORY_SQL[category])
+    if actor_id is not None:
+        clauses.append('a.actor_id=?')
+        params.append(actor_id)
+    if date_from is not None:
+        clauses.append('substr(a.created_at, 1, 10) >= ?')
+        params.append(date_from.isoformat())
+    if date_to is not None:
+        clauses.append('substr(a.created_at, 1, 10) <= ?')
+        params.append(date_to.isoformat())
+    needle = q.strip()
+    if needle:
+        escaped = needle.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+        like = f'%{escaped}%'
+        clauses.append(
+            "(a.action LIKE ? ESCAPE '\\' OR a.target LIKE ? ESCAPE '\\' "
+            "OR coalesce(u.name,'') LIKE ? ESCAPE '\\' OR coalesce(u.email,'') LIKE ? ESCAPE '\\')"
+        )
+        params.extend([like, like, like, like])
+    where = (' WHERE ' + ' AND '.join(clauses)) if clauses else ''
+    return where, params
+
+
+@router.get('/audit', dependencies=[Depends(require_admin)])
+def list_audit_logs(
+    request: Request,
+    user: AdminUser,
+    q: Annotated[str, Query(max_length=200)] = '',
+    category: Literal['all', 'knowledge', 'book', 'schedule', 'user', 'circulation', 'gap', 'crawl', 'renewal', 'sync', 'system'] = 'all',
+    actor_id: Annotated[int | None, Query(ge=1, le=9223372036854775807)] = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 25,
+):
+    where, params = _build_audit_query(q=q, category=category, actor_id=actor_id, date_from=date_from, date_to=date_to)
+    base = 'FROM audit a LEFT JOIN users u ON u.id=a.actor_id'
+    with admin_database(request, user) as db:
+        total = int(db.execute(f'SELECT count(*) {base}{where}', tuple(params)).fetchone()[0])
+        clamped_page = min(page, max(1, (total + page_size - 1) // page_size))
+        rows = [
+            dict(r)
+            for r in db.execute(
+                f'SELECT a.id, a.actor_id, u.name AS actor_name, u.role AS actor_role, a.action, a.target, a.created_at '
+                f'{base}{where} ORDER BY a.id DESC LIMIT ? OFFSET ?',
+                (*params, page_size, (clamped_page - 1) * page_size),
+            )
+        ]
+        actors = [
+            dict(r)
+            for r in db.execute(
+                'SELECT DISTINCT u.id, u.name, u.role FROM audit a '
+                'INNER JOIN users u ON u.id=a.actor_id ORDER BY u.name ASC'
+            )
+        ]
+    return {'items': rows, 'total': total, 'page': clamped_page, 'page_size': page_size, 'actors': actors}
+
+
+@router.get('/audit/export', dependencies=[Depends(require_admin)])
+def export_audit_csv(
+    request: Request,
+    user: AdminUser,
+    q: Annotated[str, Query(max_length=200)] = '',
+    category: Literal['all', 'knowledge', 'book', 'schedule', 'user', 'circulation', 'gap', 'crawl', 'renewal', 'sync', 'system'] = 'all',
+    actor_id: Annotated[int | None, Query(ge=1, le=9223372036854775807)] = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+):
+    where, params = _build_audit_query(q=q, category=category, actor_id=actor_id, date_from=date_from, date_to=date_to)
+    base = 'FROM audit a LEFT JOIN users u ON u.id=a.actor_id'
+    with admin_database(request, user) as db:
+        rows = db.execute(
+            f'SELECT a.id, a.created_at, a.actor_id, u.name AS actor_name, u.role AS actor_role, a.action, a.target '
+            f'{base}{where} ORDER BY a.id DESC LIMIT 5000',
+            tuple(params),
+        ).fetchall()
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(['ID', 'ThoiGian', 'MaCanBo', 'TenCanBo', 'VaiTro', 'ThaoTac', 'DoiTuong'])
+    for r in rows:
+        writer.writerow([
+            r['id'],
+            _csv_safe(r['created_at']),
+            r['actor_id'] or '',
+            _csv_safe(r['actor_name'] or ''),
+            _csv_safe(r['actor_role'] or ''),
+            _csv_safe(r['action']),
+            _csv_safe(r['target']),
+        ])
+    stamp = today().isoformat()
+    return Response(
+        content=('\ufeff' + buf.getvalue()).encode('utf-8'),
+        media_type='text/csv; charset=utf-8',
+        headers={'Content-Disposition': f'attachment; filename="uth-nhat-ky-kiem-duyet-{stamp}.csv"'},
+    )
+
+
+@router.post('/backup', dependencies=[Depends(require_admin)])
+def download_database_backup(request: Request, user: AdminUser):
+    """Produce a consistent online SQLite backup with active sessions stripped."""
+    stamp = today().isoformat()
+    with admin_database(request, user, write=True) as db:
+        audit(db, user['id'], 'system.backup', stamp)
+
+    with tempfile.NamedTemporaryFile(prefix='uth-backup-', suffix='.sqlite3', delete=False) as tmp_handle:
+        tmp_path = FilePath(tmp_handle.name)
+    try:
+        with request.app.state.db() as source, closing(sqlite3.connect(str(tmp_path))) as destination:
+            source.backup(destination)
+            # Switch off WAL, delete live session token hashes, and VACUUM so no token bytes remain.
+            destination.execute('PRAGMA journal_mode=DELETE')
+            destination.execute('DELETE FROM sessions')
+            destination.commit()
+            destination.execute('VACUUM')
+        payload = tmp_path.read_bytes()
+    finally:
+        for suffix in ('', '-wal', '-shm'):
+            with suppress(OSError):
+                FilePath(str(tmp_path) + suffix).unlink()
+
+    return Response(
+        content=payload,
+        media_type='application/x-sqlite3',
+        headers={'Content-Disposition': f'attachment; filename="uth-library-backup-{stamp}.sqlite3"'},
+    )
+
+
+@router.get('/sync', dependencies=[Depends(require_admin)])
+def sync_overview(request: Request, user: AdminUser):
+    with admin_database(request, user) as db:
+        return get_sync_overview(db, request.app.state.settings, getattr(request.app.state, 'sync_manager', None))
+
+
+class DSpaceReconcileInput(BaseModel):
+    apply: bool = False
+    publish_new: bool = False
+    confirm_withdrawals: bool = False
+
+
+@router.post('/sync/dspace/reconcile', dependencies=[Depends(require_admin)])
+def sync_dspace_reconcile(body: DSpaceReconcileInput, request: Request, user: AdminUser):
+    with admin_database(request, user, write=body.apply):
+        pass
+    try:
+        report = reconcile_dspace_catalog(
+            request.app.state.db,
+            request.app.state.settings,
+            apply=body.apply,
+            publish_new=body.publish_new,
+            confirm_withdrawals=body.confirm_withdrawals,
+            actor_id=user['id'],
+        )
+    except SyncOperationError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from None
+    if body.apply:
+        request.app.state.vectors.invalidate_books()
+    return report
+
+
+class DSpaceCollectInput(BaseModel):
+    refresh: Literal['lastmod', 'resume'] = 'lastmod'
+    limit: Annotated[int | None, Field(strict=True, ge=1, le=500)] = None
+
+
+@router.post('/sync/dspace/collect', status_code=202, dependencies=[Depends(require_admin)])
+def sync_dspace_collect(body: DSpaceCollectInput, request: Request, user: AdminUser):
+    with admin_database(request, user, write=True):
+        pass
+    manager = getattr(request.app.state, 'sync_manager', None)
+    if manager is None:
+        raise HTTPException(503, 'Dịch vụ đồng bộ nền chưa sẵn sàng.')
+    try:
+        return manager.start_dspace_collect(
+            request.app.state,
+            actor_id=user['id'],
+            refresh=body.refresh,
+            limit=body.limit,
+        )
+    except SyncOperationError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from None
+
+
+class OpacPackImportInput(BaseModel):
+    pack: str = Field(min_length=1, max_length=80)
+    apply: bool = False
+    publish: bool = False
+
+
+@router.post('/sync/opac/import', dependencies=[Depends(require_admin)])
+def sync_opac_import(body: OpacPackImportInput, request: Request, user: AdminUser):
+    with admin_database(request, user, write=body.apply):
+        pass
+    try:
+        report = import_opac_pack(
+            request.app.state.db,
+            request.app.state.settings,
+            pack_name=body.pack,
+            apply=body.apply,
+            publish=body.publish,
+            actor_id=user['id'],
+        )
+    except SyncOperationError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from None
+    if body.apply and report.get('imported'):
+        request.app.state.vectors.invalidate_books()
+    return report
+
+
+@router.post('/sync/opac/cache-clear', dependencies=[Depends(require_admin)])
+def sync_opac_cache_clear(request: Request, user: AdminUser):
+    with admin_database(request, user, write=True) as db:
+        cleared = opac_availability.clear_cache()
+        audit(db, user['id'], 'sync.opac.cache_clear', f'cleared={cleared}')
+    return {'ok': True, 'cleared': cleared}
+
+
+@router.get('/users', dependencies=[Depends(require_admin)])
 def users(request: Request, user: AdminUser):
     with admin_database(request, user) as db:
-        return [dict(x) for x in db.execute('SELECT id,email,name,role,active,created_at FROM users ORDER BY id')]
+        return [
+            dict(x)
+            for x in db.execute(
+                'SELECT u.id, u.email, u.name, u.role, u.active, u.created_at, '
+                "(SELECT count(*) FROM sessions s WHERE s.user_id=u.id AND s.expires_at > CAST(strftime('%s','now') AS INTEGER)) AS active_sessions, "
+                "(SELECT count(*) FROM catalog_loans l WHERE l.user_id=u.id AND l.status IN ('reserved','checked_out')) AS active_loans "
+                'FROM users u ORDER BY u.id'
+            )
+        ]
 
 
-class UserState(BaseModel):
-    active: bool
+class AdminCreateUser(Registration):
+    role: Literal['reader', 'librarian', 'admin'] = 'librarian'
 
 
-@router.patch('/users/{user_id}')
-def user_state(user_id: Annotated[int, Path(gt=0, le=9223372036854775807)], body: UserState, request: Request, user: AdminUser):
+@router.post('/users', status_code=201, dependencies=[Depends(require_admin)])
+def create_user(body: AdminCreateUser, request: Request, user: AdminUser):
+    hashed = password_hash.hash(body.password)
+    try:
+        with admin_database(request, user, write=True) as db:
+            row_id = db.execute(
+                'INSERT INTO users(email,name,password_hash,role) VALUES (?,?,?,?)',
+                (body.email, body.name, hashed, body.role),
+            ).lastrowid
+            audit(db, user['id'], 'user.create', f'{row_id}:{body.role}')
+            created = dict(
+                db.execute(
+                    'SELECT id, email, name, role, active, created_at FROM users WHERE id=?',
+                    (row_id,),
+                ).fetchone()
+            )
+    except sqlite3.IntegrityError:
+        raise HTTPException(409, 'Email này đã được đăng ký trong hệ thống.') from None
+    return {**created, 'active_sessions': 0, 'active_loans': 0}
+
+
+class UserUpdate(BaseModel):
+    active: bool | None = None
+    role: Literal['reader', 'librarian', 'admin'] | None = None
+
+    @model_validator(mode='after')
+    def require_any_change(self):
+        if self.active is None and self.role is None:
+            raise ValueError('Cần cung cấp trạng thái hoạt động hoặc vai trò cần cập nhật.')
+        return self
+
+
+@router.patch('/users/{user_id}', dependencies=[Depends(require_admin)])
+def user_state(
+    user_id: Annotated[int, Path(gt=0, le=9223372036854775807)],
+    body: UserUpdate,
+    request: Request,
+    user: AdminUser,
+):
     if user_id == user['id']:
-        raise HTTPException(409, 'Không thể tự khóa tài khoản quản trị.')
+        raise HTTPException(409, 'Không thể tự khóa hoặc đổi vai trò tài khoản quản trị của chính mình.')
     with admin_database(request, user, write=True) as db:
-        if not db.execute('UPDATE users SET active=? WHERE id=?', (body.active, user_id)).rowcount:
+        target = db.execute('SELECT id, email, name, role, active, created_at FROM users WHERE id=?', (user_id,)).fetchone()
+        if not target:
             raise HTTPException(404, 'Không tìm thấy người dùng.')
-        if not body.active:
+        next_active = bool(target['active']) if body.active is None else bool(body.active)
+        next_role = target['role'] if body.role is None else body.role
+        losing_admin = (
+            target['role'] == 'admin'
+            and bool(target['active'])
+            and (next_role != 'admin' or not next_active)
+        )
+        if losing_admin:
+            active_admins = int(
+                db.execute("SELECT count(*) FROM users WHERE role='admin' AND active=1").fetchone()[0]
+            )
+            if active_admins <= 1:
+                raise HTTPException(409, 'Hệ thống phải giữ ít nhất một quản trị viên đang hoạt động.')
+        db.execute('UPDATE users SET active=?, role=? WHERE id=?', (int(next_active), next_role, user_id))
+        role_changed = next_role != target['role']
+        if not next_active or role_changed:
             db.execute('DELETE FROM sessions WHERE user_id=?', (user_id,))
-        audit(db, user['id'], 'user.active', user_id)
-    return {'ok': True}
+        if body.active is not None and bool(body.active) != bool(target['active']):
+            audit(db, user['id'], 'user.active', f'{user_id}:{"active" if next_active else "locked"}')
+        if role_changed:
+            audit(db, user['id'], 'user.role', f'{user_id}:{target["role"]}->{next_role}')
+        updated = dict(
+            db.execute('SELECT id, email, name, role, active, created_at FROM users WHERE id=?', (user_id,)).fetchone()
+        )
+    return {'ok': True, 'user': updated}
 
 
 class ScheduleInput(BaseModel):
@@ -462,23 +1079,83 @@ def re_time(value):
 
 
 @router.get('/schedules')
-def schedules(request: Request, user: AdminUser):
-    with admin_database(request, user) as db:
+def schedules(request: Request, user: StaffUser):
+    with staff_database(request, user) as db:
         return [dict(x) for x in db.execute('SELECT * FROM schedules ORDER BY branch,weekday,valid_from')]
 
 
 @router.post('/schedules', status_code=201)
-def add_schedule(body: ScheduleInput, request: Request, user: AdminUser):
+def add_schedule(body: ScheduleInput, request: Request, user: StaffUser):
     values = body.model_dump(mode='json')
-    with admin_database(request, user, write=True) as db:
+    with staff_database(request, user, write=True) as db:
         row_id = db.execute(f"INSERT INTO schedules({','.join(values)}) VALUES ({','.join('?' for _ in values)})", tuple(values.values())).lastrowid
         audit(db, user['id'], 'schedule.create', row_id)
         return dict(db.execute('SELECT * FROM schedules WHERE id=?', (row_id,)).fetchone())
 
 
+class ScheduleBulkInput(BaseModel):
+    branch: str = Field(pattern='^[123]$')
+    weekdays: list[Annotated[int, Field(strict=True, ge=0, le=6)]] = Field(min_length=1, max_length=7)
+    opens: str = ''
+    closes: str = ''
+    valid_from: date
+    valid_until: date
+    note: str = Field(default='', max_length=1000)
+    verified_by: str = Field(min_length=1, max_length=100)
+    source_url: str
+    source_title: str = Field(default='Lịch phục vụ thư viện', min_length=1, max_length=200)
+    checked_at: date
+    closed: bool = False
+
+    @model_validator(mode='after')
+    def validate_bulk_schedule(self):
+        KnowledgeInput.safe_url(self.source_url)
+        if self.valid_from > self.valid_until or self.checked_at > today() or not self.verified_by.strip():
+            raise ValueError('Khoảng ngày hoặc người xác nhận không hợp lệ.')
+        if not self.closed and (not re_time(self.opens) or not re_time(self.closes) or self.opens >= self.closes):
+            raise ValueError('Giờ mở/đóng không hợp lệ. Chọn nghỉ phục vụ nếu đóng cả ngày.')
+        return self
+
+
+@router.post('/schedules/bulk', status_code=201)
+def add_schedules_bulk(body: ScheduleBulkInput, request: Request, user: StaffUser):
+    unique_days = sorted(set(body.weekdays))
+    base = body.model_dump(mode='json', exclude={'weekdays'})
+    created = []
+    with staff_database(request, user, write=True) as db:
+        for day in unique_days:
+            values = {**base, 'weekday': day}
+            row_id = db.execute(
+                f"INSERT INTO schedules({','.join(values)}) VALUES ({','.join('?' for _ in values)})",
+                tuple(values.values()),
+            ).lastrowid
+            created.append(dict(db.execute('SELECT * FROM schedules WHERE id=?', (row_id,)).fetchone()))
+        audit(db, user['id'], 'schedule.bulk.create', f'branch={body.branch}:days={len(created)}')
+    return {'created': len(created), 'items': created}
+
+
+@router.put('/schedules/{row_id}')
+def update_schedule(
+    row_id: Annotated[int, Path(gt=0, le=9223372036854775807)],
+    body: ScheduleInput,
+    request: Request,
+    user: StaffUser,
+):
+    values = body.model_dump(mode='json')
+    with staff_database(request, user, write=True) as db:
+        if not db.execute('SELECT id FROM schedules WHERE id=?', (row_id,)).fetchone():
+            raise HTTPException(404, 'Không tìm thấy lịch.')
+        db.execute(
+            f"UPDATE schedules SET {','.join(k + '=?' for k in values)} WHERE id=?",
+            (*values.values(), row_id),
+        )
+        audit(db, user['id'], 'schedule.update', row_id)
+        return dict(db.execute('SELECT * FROM schedules WHERE id=?', (row_id,)).fetchone())
+
+
 @router.delete('/schedules/{row_id}')
-def delete_schedule(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)], request: Request, user: AdminUser):
-    with admin_database(request, user, write=True) as db:
+def delete_schedule(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)], request: Request, user: StaffUser):
+    with staff_database(request, user, write=True) as db:
         if not db.execute('DELETE FROM schedules WHERE id=?', (row_id,)).rowcount:
             raise HTTPException(404, 'Không tìm thấy lịch.')
         audit(db, user['id'], 'schedule.delete', row_id)
@@ -486,8 +1163,8 @@ def delete_schedule(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)], 
 
 
 @router.get('/renewals')
-def renewal_states(request: Request, user: AdminUser):
-    with admin_database(request, user) as db:
+def renewal_states(request: Request, user: StaffUser):
+    with staff_database(request, user) as db:
         rows = [dict(r) for r in db.execute('SELECT * FROM renewals ORDER BY rowid DESC LIMIT 100')]
     for row in rows:
         row['result'] = json.loads(row['result']) if row['result'] else None
@@ -512,9 +1189,9 @@ def reconcile_renewal(
     key: Annotated[str, Path(min_length=1, max_length=128, pattern=r'^[A-Za-z0-9_.:-]+$')],
     body: Reconciliation,
     request: Request,
-    user: AdminUser,
+    user: StaffUser,
 ):
-    with admin_database(request, user, write=True) as db:
+    with staff_database(request, user, write=True) as db:
         row = db.execute('SELECT * FROM renewals WHERE idempotency_key=?', (key,)).fetchone()
         if not row:
             raise HTTPException(404, 'Không tìm thấy yêu cầu gia hạn.')

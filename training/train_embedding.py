@@ -19,14 +19,24 @@ os.environ['TOKENIZERS_PARALLELISM']='false'
 
 import torch
 from datasets import Dataset
-from sentence_transformers import (SentenceTransformer, SentenceTransformerModelCardData,
-    SentenceTransformerTrainer, SentenceTransformerTrainingArguments)
-from sentence_transformers.sentence_transformer.evaluation import InformationRetrievalEvaluator
-from sentence_transformers.sentence_transformer.losses import MultipleNegativesRankingLoss
+from prepare_data import load_frozen_dataset
+from sentence_transformers import (
+    SentenceTransformer,
+    SentenceTransformerModelCardData,
+    SentenceTransformerTrainer,
+    SentenceTransformerTrainingArguments,
+)
+from sentence_transformers.sentence_transformer.evaluation import (
+    InformationRetrievalEvaluator,
+)
+from sentence_transformers.sentence_transformer.losses import (
+    MultipleNegativesRankingLoss,
+)
 from sentence_transformers.sentence_transformer.training_args import BatchSamplers
 from sentence_transformers.util import cos_sim
 from transformers import set_seed
-from prepare_data import load_frozen_dataset
+
+logger=logging.getLogger(__name__)
 
 BASE_MODEL='sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2'
 SEED=31
@@ -99,7 +109,7 @@ def main():
     model.max_seq_length=128
     dev=evaluator_for('uth-dev',dev_rows,documents,batch_size=args.eval_batch_size)
     test=evaluator_for('uth-test',test_rows,documents,batch_size=args.eval_batch_size)
-    logging.info('BASELINE dev/test evaluation; documents=%s train=%s dev=%s/%s test=%s/%s batch=%s',
+    logger.info('BASELINE dev/test evaluation; documents=%s train=%s dev=%s/%s test=%s/%s batch=%s',
         len(documents),len(splits['train']),len(dev_rows),len(splits['dev']),len(test_rows),len(splits['test']),args.batch_size)
     started=time.perf_counter()
     with torch.inference_mode(), autocast_ctx():
@@ -108,7 +118,7 @@ def main():
     torch.cuda.empty_cache()
     baseline_eval=baseline_dev[dev.primary_metric]
     metric_key=f'eval_{dev.primary_metric}'
-    logging.info('Baseline primary metric %s=%s | test=%s',dev.primary_metric,baseline_eval,baseline_test[test.primary_metric])
+    logger.info('Baseline primary metric %s=%s | test=%s',dev.primary_metric,baseline_eval,baseline_test[test.primary_metric])
     train_dataset=Dataset.from_list([{'anchor':row['query'],'positive':row['positive']} for row in splits['train']])
     eval_dataset=Dataset.from_list([{'anchor':row['query'],'positive':row['positive']} for row in dev_rows])
     steps=1 if args.smoke else (args.steps if args.steps>0 else min(300,max(1,len(train_dataset)//args.batch_size)))
@@ -157,7 +167,7 @@ def main():
     (args.output/'metrics.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     with (args.output/'logs/experiments.md').open('a',encoding='utf-8') as ledger:
         ledger.write(f'\n- {verdict}: baseline={baseline:.6f}, score={score:.6f}, delta={delta:+.6f}; synthetic grouped metadata retrieval; no production promotion.\n')
-    logging.info('VERDICT: %s | score=%.6f | baseline=%.6f | delta=%+.6f',verdict,score,baseline,delta)
+    logger.info('VERDICT: %s | score=%.6f | baseline=%.6f | delta=%+.6f',verdict,score,baseline,delta)
 
 
 if __name__=='__main__':

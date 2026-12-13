@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 load_dotenv(ROOT / '.env')
 
 
-def _clamped_int(name: str, default: int, minimum: int, maximum: int) -> int:
+def clamped_int(name: str, default: int, minimum: int, maximum: int) -> int:
     raw = os.getenv(name, '').strip()
     if not raw:
         return default
@@ -86,16 +86,16 @@ class Settings:
             tuple(x.strip().rstrip('/') for x in os.getenv('ALLOWED_ORIGINS', ','.join(cls.origins)).split(',') if x.strip()),
             os.getenv('ENABLE_DEMO_RESERVATIONS', 'false').lower() == 'true',
             os.getenv('ENABLE_CIRCULATION', 'true').lower() != 'false',
-            _clamped_int('CIRCULATION_DEFAULT_COPIES', 3, 1, 99),
-            _clamped_int('CIRCULATION_MAX_ACTIVE_LOANS', 5, 1, 20),
-            _clamped_int('CIRCULATION_LOAN_DAYS', 14, 1, 90),
-            _clamped_int('CIRCULATION_RENEW_DAYS', 7, 1, 60),
+            clamped_int('CIRCULATION_DEFAULT_COPIES', 3, 1, 99),
+            clamped_int('CIRCULATION_MAX_ACTIVE_LOANS', 5, 1, 20),
+            clamped_int('CIRCULATION_LOAN_DAYS', 14, 1, 90),
+            clamped_int('CIRCULATION_RENEW_DAYS', 7, 1, 60),
             opac_sync,
-            _clamped_int('CIRCULATION_OPAC_TTL', 180, 30, 1800),
+            clamped_int('CIRCULATION_OPAC_TTL', 180, 30, 1800),
             keep_alive,
-            _clamped_int('LLM_NUM_CTX', 3072, 1024, 16384),
-            _clamped_int('LLM_NUM_THREAD', 0, 0, 64),
-            _clamped_int('RAG_FASTEMBED_THREADS', 0, 0, 32),
-            _clamped_int('LLM_CACHE_TTL', 120, 0, 3600),
+            clamped_int('LLM_NUM_CTX', 3072, 1024, 16384),
+            clamped_int('LLM_NUM_THREAD', 0, 0, 64),
+            clamped_int('RAG_FASTEMBED_THREADS', 0, 0, 32),
+            clamped_int('LLM_CACHE_TTL', 120, 0, 3600),
             tts_model_dir,
         )

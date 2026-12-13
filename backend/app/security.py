@@ -42,6 +42,10 @@ def _cache_control_for(path: str) -> bytes:
 
 
 def _body_limit_for(path: str) -> tuple[int, str]:
+    if path in ('/api/admin/knowledge/import/parse', '/api/admin/books/import/parse'):
+        return 10_485_760, '10 MiB'
+    if path in ('/api/admin/knowledge/import', '/api/admin/books/import/batch'):
+        return 2_097_152, '2 MiB'
     if path in ('/api/chat', '/api/chat/stream'):
         return 1_048_576, '1 MiB'
     if path.startswith('/api/webhooks/') or path == '/api/admin/books/import':

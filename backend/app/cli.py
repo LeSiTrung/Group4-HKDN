@@ -184,6 +184,7 @@ def main():
     admin=sub.add_parser('create-admin')
     admin.add_argument('--email',required=True)
     admin.add_argument('--name',default='Quản trị viên')
+    admin.add_argument('--role',choices=('admin','librarian'),default='admin')
     indexing=sub.add_parser('index')
     indexing.add_argument('--namespace',choices=('knowledge','books','all'),default='knowledge')
     indexing.add_argument('--prune-legacy',action='store_true')
@@ -219,15 +220,15 @@ def main():
     store=Store(settings.data_dir/'library.sqlite3')
     seed(store.connect,ROOT.parent/'data/faq/library.json')
     if args.command=='create-admin':
-        password=getpass.getpass('New administrator password (12+ characters): ')
+        password=getpass.getpass(f'New {args.role} password (12+ characters): ')
         if password!=getpass.getpass('Confirm password: '):
             parser.error('Passwords do not match.')
         account=Registration(email=args.email,name=args.name,password=password)
         with store.connect() as db:
             if db.execute('SELECT 1 FROM users WHERE email=?',(account.email,)).fetchone():
                 parser.error('Account already exists; no role or password was changed.')
-            db.execute("INSERT INTO users(email,name,password_hash,role) VALUES (?,?,?,'admin')",(account.email,account.name,password_hash.hash(password)))
-        print('Administrator created. No library credentials were configured.')
+            db.execute('INSERT INTO users(email,name,password_hash,role) VALUES (?,?,?,?)',(account.email,account.name,password_hash.hash(password),args.role))
+        print(f'Account ({args.role}) created. No library credentials were configured.')
     elif args.command=='import-knowledge':
         imported=0
         with store.connect() as db:

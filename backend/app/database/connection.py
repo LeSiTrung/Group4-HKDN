@@ -66,6 +66,9 @@ CREATE TABLE IF NOT EXISTS renewals (
  idempotency_key TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, loan_id TEXT NOT NULL, state TEXT NOT NULL, result TEXT);
 CREATE TABLE IF NOT EXISTS channel_events (
  event_key TEXT PRIMARY KEY, channel TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS channel_tokens (
+ channel TEXT PRIMARY KEY, access_token TEXT NOT NULL, refresh_token TEXT NOT NULL DEFAULT '',
+ expires_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS demo_reservations (
  book_id INTEGER NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
  due_date TEXT, renewed INTEGER NOT NULL DEFAULT 0,

@@ -77,10 +77,10 @@ _INSTITUTIONAL_AUTHORS={
     'bo giao duc va dao tao','bo giao thong van tai','bo tai chinh',
     'bo xay dung','nha xuat ban','thu vien','chua ro',
 }
-_SUBJECT_PREFIX=re.compile(r'^(?:tv|ta|ebook|kl|lv|da|gt|bg)\s+',re.I)
+_SUBJECT_PREFIX=re.compile(r'^(?:tv|ta|ebook|kl|lv|da|gt|bg)\s+',re.IGNORECASE)
 _BOILERPLATE_LINE=re.compile(
     r'^(?:thông tin xuất bản|dạng tài liệu|chỉ số phân loại thập phân dewey|ddc|metadata được đọc trực tiếp)\s*:',
-    re.I,
+    re.IGNORECASE,
 )
 _TRAIN_PREFIXES=('Tìm sách ','Tìm tài liệu về ','Giáo trình ','Sách về ','')
 
@@ -253,13 +253,13 @@ def prepare_records(snapshots):
             if row.get('type')!='item' or row.get('inArchive') is not True or row.get('withdrawn') is not False or row.get('discoverable') is not True:
                 raise ValueError('not a public archived record')
             if not isinstance(row.get('name'),str):
-                raise ValueError('missing title')
+                raise TypeError('missing title')
             title=plain(row['name'])
             if not title or len(title)>500:
                 raise ValueError('missing or oversized title')
             metadata=row.get('metadata',{})
             if not isinstance(metadata,dict):
-                raise ValueError('invalid metadata')
+                raise TypeError('invalid metadata')
             authors=[name for name in values(metadata,'dc.contributor.author') if not re.match(r'^(gvhd|huong dan|nguoi huong dan)\b',normalize(name))]
             subjects=values(metadata,'creativework.keywords')+values(metadata,'dc.subject')
             abstracts=values(metadata,'dc.description.abstract')
@@ -271,7 +271,7 @@ def prepare_records(snapshots):
             documents[identifier]={'title':title,'text':text,'source_url':snapshot['source_url'],'authors':authors,
                 'title_key':work_title(title)}
         except (ValueError,TypeError,AttributeError) as error:
-            reason=str(error) if type(error) is ValueError and str(error) in {
+            reason=str(error) if type(error) in (ValueError,TypeError) and str(error) in {
                 'invalid source identity','snapshot integrity','not a public archived record',
                 'missing title','missing or oversized title','invalid metadata','invalid metadata values'} else 'invalid snapshot'
             rejected.append({'id':identifier if isinstance(identifier,str) else '', 'reason':reason})
@@ -337,7 +337,7 @@ def prepare_catalog_records(
         identifier=''
         try:
             if not isinstance(row,dict):
-                raise ValueError('invalid catalog row')
+                raise TypeError('invalid catalog row')
             raw_id=row.get('id')
             identifier=f'book:{raw_id}' if raw_id is not None else ''
             if raw_id is None or not str(raw_id).strip():
@@ -349,7 +349,7 @@ def prepare_catalog_records(
                 raise ValueError('invalid source url')
             raw_title=row.get('title')
             if not isinstance(raw_title,str):
-                raise ValueError('missing title')
+                raise TypeError('missing title')
             title=plain(raw_title)
             if not title or len(title)>500:
                 raise ValueError('missing or oversized title')
@@ -387,7 +387,7 @@ def prepare_catalog_records(
             identifier=''
             try:
                 if not isinstance(row,dict):
-                    raise ValueError('invalid faq row')
+                    raise TypeError('invalid faq row')
                 raw_id=row.get('id')
                 identifier=f'faq:{raw_id}' if raw_id is not None else ''
                 if raw_id is None or not row.get('published',True):
@@ -465,7 +465,7 @@ def prepare_catalog_records(
         if split_group in pinned_components:
             split='test'
         else:
-            bucket=int(hashlib.sha256(f'{seed}:{split_group}'.encode('utf-8')).hexdigest()[:8],16)%10
+            bucket=int(hashlib.sha256(f'{seed}:{split_group}'.encode()).hexdigest()[:8],16)%10
             split='test' if bucket==0 else 'dev' if bucket==1 else 'train'
         row.update(split_group=split_group,split=split)
 

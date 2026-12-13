@@ -13,6 +13,12 @@ RUN /opt/venv/bin/python -m pip install --no-cache-dir -r /tmp/requirements.txt 
     && rm -f /tmp/requirements.txt
 ARG INSTALL_TTS=true
 ARG PIPER_TTS_VERSION=1.8.0
+ARG INSTALL_OCR=true
+RUN if [ "$INSTALL_OCR" = "true" ]; then \
+        apt-get update \
+        && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-vie tesseract-ocr-eng \
+        && rm -rf /var/lib/apt/lists/*; \
+    fi
 COPY scripts/download_tts_model.py /tmp/download_tts_model.py
 RUN if [ "$INSTALL_TTS" = "true" ]; then \
         /opt/venv/bin/python -m pip install --no-cache-dir "piper-tts==${PIPER_TTS_VERSION}" \

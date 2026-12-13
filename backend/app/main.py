@@ -27,7 +27,14 @@ from app.api.admin import crawl_job
 from app.api.admin import router as admin_router
 from app.api.auth import router as auth_router
 from app.api.catalog import router as catalog_router
-from app.api.channels import close_client as close_channel_client
+from app.api.channels import (
+    close_client as close_channel_client,
+)
+from app.api.channels import (
+    messenger_configured,
+    register_verifier_route,
+    zalo_configured,
+)
 from app.api.channels import router as channels_router
 from app.api.chat import router as chat_router
 from app.api.circulation import router as circulation_router
@@ -42,6 +49,7 @@ from app.database.connection import Store
 from app.security import RequestGate, validation_error
 from app.services.assistant import answer_question
 from app.services.catalog import seed_books, semantic_catalog
+from app.services.catalog_sync import SyncManager
 from app.services.integrations import close_client as close_integration_client
 from app.services.knowledge import has_published_knowledge, published_rows, seed, today
 from app.services.llm_service import check_model, provider_name, warm_model
@@ -341,6 +349,7 @@ def create_app(data_dir=None, testing=False):
     app.add_exception_handler(Exception, unhandled_error)
     app.state.settings = settings
     app.state.metrics = metrics
+    app.state.sync_manager = SyncManager()
     app.state.ready_lock = threading.Lock()
     app.state.ready_cache = {'ts': 0.0, 'provider': None, 'model_ready': None}
 
@@ -352,7 +361,7 @@ def create_app(data_dir=None, testing=False):
         allow_credentials=True,
         allow_methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
         allow_headers=['Content-Type', 'X-Requested-With', 'X-Library-Session', 'X-Request-Id'],
-        expose_headers=['X-Library-Session', 'X-Request-Id'],
+        expose_headers=['X-Library-Session', 'X-Request-Id', 'Content-Disposition'],
     )
     app.add_middleware(ObservabilityMiddleware, metrics=metrics)
 
@@ -397,8 +406,8 @@ def create_app(data_dir=None, testing=False):
                 'llm_warmup': dict(getattr(app.state, 'llm_warmup', {'enabled': False, 'status': 'disabled'})),
                 'library_configured': bool(os.getenv('LIBRARY_RENEW_URL')),
                 'library_loans_configured': bool(os.getenv('LIBRARY_LOANS_URL')),
-                'messenger_configured': bool(os.getenv('MESSENGER_PAGE_ACCESS_TOKEN')),
-                'zalo_configured': bool(os.getenv('ZALO_ACCESS_TOKEN')),
+                'messenger_configured': messenger_configured(),
+                'zalo_configured': zalo_configured(app.state.db),
             },
         }
         return JSONResponse(payload, status_code=200 if database else 503)
@@ -435,6 +444,8 @@ def create_app(data_dir=None, testing=False):
             {'status': 'ready' if available else 'unavailable', 'checks': {'database': database, 'model': model}},
             status_code=200 if available else 503,
         )
+
+    register_verifier_route(app)
 
     dist = ROOT.parent / 'frontend' / 'dist'
     if dist.is_dir():
