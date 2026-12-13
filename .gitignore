@@ -27,8 +27,13 @@ Thumbs.db
 /output/
 /docs/superpowers/
 /docs/bao-cao-hkdn/
-/docs/thesis/
+/docs/thesis/*
+!/docs/thesis/bao-cao-hkdn/
+/docs/thesis/bao-cao-hkdn/*
+!/docs/thesis/bao-cao-hkdn/Bao-cao-HKDN-Nhom4-UTH.docx
 /docs/*.docx
+!/docs/Chatbot_UTH.docx
+!/docs/yeu-cau-xac-nhan-chatbot-uth.docx
 /docs/validation/*.jpg
 /docs/validation/*-junit.xml
 /Bao-cao-daily.docx

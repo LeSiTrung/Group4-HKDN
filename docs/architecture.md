@@ -103,7 +103,7 @@ stateDiagram-v2
 
 | Kho dữ liệu | Vai trò | Lưu ý đồng bộ & sao lưu |
 | --- | --- | --- |
-| `DATA_DIR/library.sqlite3` | **Nguồn sự thật duy nhất**: tài khoản, phiên, hội thoại, phản hồi, `gap_resolutions`, kho tri thức, lịch phục vụ, danh mục `books`/`book_marc`/`book_dspace_sync`, tồn kho & khoản mượn `catalog_stock`/`catalog_loans`, sổ chống gửi lặp `renewals`/`channel_events`, nhật ký `audit`. | Sao lưu nhất quán khi đang chạy bằng `app.cli backup`; khôi phục ngoại tuyến bằng `scripts/restore.py` (tự thu hồi phiên cũ). |
+| `DATA_DIR/library.sqlite3` | **Nguồn sự thật duy nhất**: tài khoản, phiên, hội thoại, phản hồi, `gap_resolutions`, kho tri thức, lịch phục vụ, danh mục `books`/`book_marc`/`book_dspace_sync`, tồn kho & khoản mượn `catalog_stock`/`catalog_loans`, sổ chống gửi lặp `renewals`/`channel_events`, token làm mới `channel_tokens`, nhật ký `audit`. | Sao lưu nhất quán khi đang chạy bằng `app.cli backup`; khôi phục ngoại tuyến bằng `scripts/restore.py` (tự thu hồi phiên cũ). |
 | `books_fts` + `catalog_revision` (trong SQLite) | Chỉ mục tìm kiếm toàn văn tiếng Việt không dấu/có dấu và bộ đếm phiên bản làm mất hiệu lực bộ nhớ đệm danh mục. | Tự động cập nhật qua SQLite trigger khi `books` hoặc `book_marc` thay đổi. |
 | `DATA_DIR/vectors` (hoặc dịch vụ Qdrant) | Chỉ mục ngữ nghĩa tái tạo được cho `knowledge` và `books`, đặt tên bộ sưu tập theo mã băm mô hình/cấu hình. | Không phải bản sao lưu duy nhất; lưu dấu vân tay đồng bộ trong bảng `meta` của SQLite để bỏ qua quét lại khi khởi động. |
 | `DATA_DIR/tts` & `/opt/piper-voices` | Mô hình giọng đọc Piper tiếng Việt `vi_VN-vais1000-medium` (kiểm tra SHA-256). | Ưu tiên `DATA_DIR/tts` trước `TTS_MODEL_DIR`; có bộ đệm WAV LRU 16 mục / 8 MiB trong RAM. |
