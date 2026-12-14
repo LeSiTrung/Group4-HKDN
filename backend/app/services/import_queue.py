@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 
+from ..config import clamped_int
 from .document_import import (
     MAX_FILE_BYTES,
     MAX_FILES_PER_REQUEST,
@@ -29,7 +30,8 @@ def preview_owner(user):
 
 class ImportQueue:
     def __init__(self, directory=None):
-        self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix='import-preview')
+        self.pool = ThreadPoolExecutor(max_workers=clamped_int('IMPORT_WORKERS', 2, 1, 2),
+                                       thread_name_prefix='import-preview')
         self.lock = threading.Lock()
         self.jobs = {}
         self.timer = None

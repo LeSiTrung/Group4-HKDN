@@ -61,6 +61,8 @@ def test_admin_status_reports_fts5_rows_schema_version_and_vector_metadata(tmp_p
         assert payload['counts']['books'] == expected_books
 
         runtime = payload['runtime']
+        assert runtime['resources']['cpus'] >= 1
+        assert runtime['resources']['disk_total'] >= runtime['resources']['disk_free'] > 0
         assert runtime['fts5_available'] is True
         assert runtime['books_fts_rows'] == expected_fts
         assert runtime['books_fts_rows'] >= 1

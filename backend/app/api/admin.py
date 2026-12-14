@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import sqlite3
 import tempfile
 from contextlib import closing, suppress
@@ -502,6 +503,22 @@ def jobs(request: Request, user: AdminUser):
         return [dict(x) for x in db.execute('SELECT * FROM jobs ORDER BY id DESC LIMIT 100')]
 
 
+def resource_snapshot(directory):
+    """Sample OS counters on demand without exposing filesystem paths."""
+    resources = {'cpus': os.cpu_count() or 1}
+    with suppress(OSError, AttributeError):
+        resources['load_1m'] = round(os.getloadavg()[0], 2)
+    with suppress(OSError):
+        usage = shutil.disk_usage(directory)
+        resources.update(disk_free=usage.free, disk_total=usage.total)
+    with suppress(OSError, ValueError, KeyError, IndexError):
+        memory = {line.split(':')[0]: int(line.split()[1]) * 1024
+                  for line in FilePath('/proc/meminfo').read_text().splitlines()
+                  if line.startswith(('MemAvailable:', 'MemTotal:'))}
+        resources.update(ram_available=memory['MemAvailable'], ram_total=memory['MemTotal'])
+    return resources
+
+
 @router.get('/status', dependencies=[Depends(require_admin)])
 def status(request: Request, user: AdminUser):
     with admin_database(request, user) as db:
@@ -710,6 +727,7 @@ def status(request: Request, user: AdminUser):
         'audit': audit_rows,
         'runtime': {
             **runtime_stats,
+            'resources': resource_snapshot(settings.data_dir),
             'fts5_available': fts5_available,
             'books_fts_rows': books_fts_rows,
             'schema_version': schema_version,
