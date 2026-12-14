@@ -8,7 +8,8 @@ const ROLE_META = {
 }
 
 const RBAC_MATRIX = [
-  ['Kho tri thức, nhập tệp DOCX/PDF/Excel, duyệt bản nháp', true, true, false],
+  ['Kho tri thức, nhập tệp DOCX/PDF/Excel, gửi duyệt bản nháp', true, true, false],
+  ['Phê duyệt và xuất bản tri thức', true, false, false],
   ['Danh mục tài liệu, duyệt gợi ý biên mục MARC, tồn kho', true, true, false],
   ['Quản lý mượn trả, gia hạn & lịch phục vụ 3 cơ sở', true, true, false],
   ['Rà soát phản hồi chatbot & khoảng trống tri thức', true, true, false],

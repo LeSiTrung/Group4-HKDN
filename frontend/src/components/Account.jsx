@@ -157,7 +157,7 @@ export default function Account({ user, onLogout, onDeleted, health }) {
           <h2>Phạm vi phân quyền Thủ thư</h2>
           <p className="subtle">Tài khoản Thủ thư phụ trách nghiệp vụ hằng ngày và được tách biệt khỏi cấu hình hệ thống.</p>
           <div className="capability-list">
-            <div><strong>Kho tri thức & Khoảng trống</strong><span>Tạo, sửa, nhập tệp DOCX/PDF/Excel, duyệt và xử lý câu hỏi tồn đọng</span></div>
+            <div><strong>Kho tri thức & Khoảng trống</strong><span>Soạn bản nháp, nhập DOCX/PDF/Excel, gửi quản trị viên duyệt và xử lý câu hỏi tồn đọng</span></div>
             <div><strong>Danh mục & Biên mục MARC</strong><span>Quản lý đầu sách, nhập hàng loạt, duyệt gợi ý biên mục và chỉnh tồn kho</span></div>
             <div><strong>Mượn trả, Gia hạn & Lịch phục vụ</strong><span>Xác nhận mượn/trả, đối soát gia hạn, cập nhật giờ phục vụ 3 cơ sở</span></div>
             <div><strong>Quản trị hệ thống & Tài khoản</strong><span>Chỉ Quản trị viên (Admin) được phân quyền tài khoản, sao lưu và cấu hình AI</span></div>

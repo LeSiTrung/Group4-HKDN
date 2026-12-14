@@ -4,6 +4,12 @@ import { localTodayIso } from '../utils/download.js'
 import { displayDate, displayTime, Empty, ErrorNotice, Field, Icon } from './UI.jsx'
 
 const AUDIT_ACTION_LABELS = {
+  'knowledge.submit': 'Gửi duyệt tri thức',
+  'knowledge.approve': 'Duyệt và xuất bản tri thức',
+  'knowledge.return': 'Trả lại bản nháp',
+  'knowledge.restore': 'Khôi phục phiên bản tri thức',
+  'knowledge.undo': 'Hoàn tác lô tri thức',
+  'book.undo': 'Hoàn tác lô tài liệu',
   'knowledge.create': 'Tạo tri thức',
   'knowledge.update': 'Cập nhật tri thức',
   'knowledge.delete': 'Xóa tri thức',

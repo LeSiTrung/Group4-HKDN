@@ -21,6 +21,12 @@ const STATUS_LABELS = {
 }
 
 const AUDIT_ACTION_LABELS = {
+  'knowledge.submit': 'Gửi duyệt tri thức',
+  'knowledge.approve': 'Duyệt và xuất bản tri thức',
+  'knowledge.return': 'Trả lại bản nháp',
+  'knowledge.restore': 'Khôi phục phiên bản tri thức',
+  'knowledge.undo': 'Hoàn tác lô tri thức',
+  'book.undo': 'Hoàn tác lô tài liệu',
   'knowledge.create': 'Tạo tri thức',
   'knowledge.update': 'Cập nhật tri thức',
   'knowledge.delete': 'Xóa tri thức',
@@ -327,6 +333,7 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab }) 
 
   const positive = overview?.chatbot?.feedback_positive ?? 0
   const negative = overview?.chatbot?.feedback_negative ?? 0
+  const weekly = overview?.chatbot?.weekly_quality
   const ratedTotal = positive + negative
   const satisfactionPct = ratedTotal > 0 ? Math.round((positive / ratedTotal) * 100) : null
 
@@ -606,6 +613,16 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab }) 
                 </div>
               )}
             </dl>
+            {weekly && <section className="quality-week">
+              <strong>Tỷ lệ tự giải quyết theo tuần</strong>
+              {[[weekly.current, '7 ngày gần nhất'], [weekly.previous, '7 ngày trước đó']].map(([period, label]) =>
+                <div key={label}>
+                  <span>{label} · {period.total ? period.resolved + '/' + period.total + ' lượt (' + period.rate + '%)' : 'Chưa có dữ liệu'}</span>
+                  <progress value={period.rate ?? 0} max="100" aria-label={label} />
+                </div>)}
+              <small>Chỉ tính lượt trả lời không dùng phương án dự phòng. Ngày tính theo UTC, có cả hôm nay.</small>
+              {weekly.current.total > weekly.current.resolved && onNavigateTab && <button className="text-button" onClick={() => onNavigateTab('gaps')}>Rà soát câu hỏi chưa giải quyết</button>}
+            </section>}
             <DailyTrendChart trend={overview.chatbot?.daily_trend} />
             <BreakdownBars title="PHÂN BỐ THEO CHẾ ĐỘ XỬ LÝ" entries={overview.chatbot?.by_mode} labels={MODE_LABELS} />
             <BreakdownBars title="PHÂN BỐ THEO TRẠNG THÁI TRẢ LỜI" entries={overview.chatbot?.by_status} labels={STATUS_LABELS} />

@@ -145,6 +145,11 @@ function IntegratedCirculation({ user, onLogin }) {
         </div>
       ) : (
         <>
+          {summary.due_soon?.length > 0 && <aside className="panel due-reminder" role="status">
+            <strong>Có {summary.due_soon.length} sách đến hạn trong 3 ngày tới</strong>
+            <ul>{summary.due_soon.map((book, i) => <li key={i}>{book.title} · {book.today ? 'Trả hôm nay' : displayDate(book.due_date)}</li>)}</ul>
+            <small>Trả đúng hạn hoặc chọn gia hạn nếu đủ điều kiện.</small>
+          </aside>}
           <div className="kpi-grid circulation-kpi-grid">
             <article className="panel kpi-card">
               <span className="kpi-label">Đã đăng ký</span>

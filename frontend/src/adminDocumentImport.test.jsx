@@ -93,7 +93,9 @@ describe('Admin Multi-File Document Import & Usability Enhancements', () => {
         return jsonResponse([])
       }
       if (url === '/api/admin/knowledge/import/parse' && options?.method === 'POST') {
-        return jsonResponse(parsePayload)
+        const name = options.body.get('files').name
+        return jsonResponse({ ...parsePayload, files: parsePayload.files.filter(f => f.filename === name),
+          items: parsePayload.items.filter(item => item.source_file === name) })
       }
       if (url === '/api/admin/knowledge/import' && options?.method === 'POST') {
         return jsonResponse({ imported: 2, skipped: 0, ids: [101, 102] })
@@ -119,6 +121,7 @@ describe('Admin Multi-File Document Import & Usability Enhancements', () => {
     // First invalid item auto-expands so admin can fix missing HTTPS URL directly
     expect(await within(dialog).findByText('Cần sửa (1)')).toBeTruthy()
     const parseCall = fetch.mock.calls.find(([url]) => url === '/api/admin/knowledge/import/parse')
+    expect(fetch.mock.calls.filter(([url]) => url === '/api/admin/knowledge/import/parse')).toHaveLength(2)
     expect(parseCall[1].body).toBeInstanceOf(FormData)
     expect(parseCall[1].headers['Content-Type']).toBeUndefined()
 
@@ -267,5 +270,54 @@ describe('Admin Multi-File Document Import & Usability Enhancements', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Chờ đối soát (1)' }))
     expect(screen.getByText('req-1')).toBeTruthy()
     expect(screen.queryByText('req-2')).toBeNull()
+  })
+})
+
+describe('Quy trình biên tập', () => {
+  const draft = { id: 42, title: 'Nội quy mới', question: 'Mượn sách thế nào?', answer: 'Dùng thẻ sinh viên.',
+    category: 'general', checked_at: '2026-12-01', source_url: 'https://lic.ut.edu.vn/', published: false }
+
+  it('lets a librarian submit a draft without direct publishing', async () => {
+    fetch.mockImplementation(async url => jsonResponse(url === '/api/admin/knowledge' ? [draft] : { ok: true }))
+    render(<Admin user={{ id: 8, role: 'librarian' }} />)
+    fireEvent.click(await screen.findByText('Gửi duyệt'))
+    expect(screen.queryByText('Xuất bản')).toBeNull()
+    fireEvent.click(screen.getByText('Xác nhận gửi duyệt'))
+    await screen.findByText('Đã gửi duyệt.')
+    expect(fetch.mock.calls.some(([url, init]) => url.endsWith('/42/review') && JSON.parse(init.body).action === 'submit')).toBe(true)
+  })
+
+  it('requires a reason to return a pending draft and locks direct edits', async () => {
+    fetch.mockImplementation(async url => jsonResponse(url === '/api/admin/knowledge'
+      ? [{ ...draft, review_state: 'pending', submitter: 8 }] : { ok: true }))
+    render(<Admin user={{ id: 1, role: 'admin' }} />)
+    fireEvent.click(await screen.findByText('Kiểm duyệt'))
+    expect(screen.queryByLabelText('Sửa Nội quy mới')).toBeNull()
+    expect(screen.getByText('Trả lại để sửa').disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText('Lý do trả lại'), { target: { value: 'Cần bổ sung nguồn' } })
+    fireEvent.click(screen.getByText('Trả lại để sửa'))
+    await screen.findByText('Đã trả lại bản nháp.')
+    const call = fetch.mock.calls.find(([url]) => url.endsWith('/42/review'))
+    expect(JSON.parse(call[1].body)).toEqual({ action: 'return', note: 'Cần bổ sung nguồn' })
+  })
+
+  it('confirms undo and restores a historical draft only after explicit selection', async () => {
+    fetch.mockImplementation(async url => {
+      if (url === '/api/admin/knowledge') return jsonResponse([draft])
+      if (url.includes('/imports?')) return jsonResponse([{ id: 12, actor: 'An', target: 'knowledge', count: 2 }])
+      if (url.includes('/versions?')) return jsonResponse([{ id: 14, snapshot: draft }])
+      return jsonResponse({ ok: true })
+    })
+    render(<Admin user={{ id: 1, role: 'admin' }} />)
+    fireEvent.click(await screen.findByText('Lịch sử nhập liệu'))
+    fireEvent.click(await screen.findByText('Hoàn tác lô'))
+    expect(fetch.mock.calls.some(([url]) => url.endsWith('/undo'))).toBe(false)
+    fireEvent.click(screen.getByText('Xác nhận'))
+    await screen.findByText('Đã hoàn tác lô nhập.')
+    fireEvent.click(await screen.findByText('Phiên bản'))
+    fireEvent.click(await screen.findByText('Khôi phục bản nháp'))
+    fireEvent.click(screen.getByText('Xác nhận'))
+    await screen.findByText('Đã khôi phục bản nháp.')
+    expect(fetch.mock.calls.some(([url]) => url.endsWith('/42/versions/14/restore'))).toBe(true)
   })
 })

@@ -50,7 +50,25 @@ function validatePreviewData(target, data) {
   return errors
 }
 
+function PdfOriginal({ file, origin }) {
+  const [url, setUrl] = useState('')
+  useEffect(() => {
+    if (!file || !URL.createObjectURL) return
+    const href = URL.createObjectURL(new Blob([file], { type: 'application/pdf' }))
+    setUrl(href)
+    return () => URL.revokeObjectURL(href)
+  }, [file])
+  const page = origin?.match(/Trang (\d+)/)?.[1] || 1
+  if (!url) return null
+  const src = url + '#page=' + page
+  return <aside className="original-pdf">
+    <a href={src} target="_blank" rel="noreferrer">Mở PDF gốc · Trang {page}</a>
+    <iframe title="Đối chiếu PDF gốc" src={src} />
+  </aside>
+}
+
 export default function ImportModal({
+  canPublish = true,
   target = 'knowledge',
   busy = false,
   error = '',
@@ -64,6 +82,9 @@ export default function ImportModal({
   const fileInputRef = useRef(null)
   const [files, setFiles] = useState([])
   const [dragging, setDragging] = useState(false)
+  const [progress, setProgress] = useState(0)
+  const queue = useRef(null)
+  useEffect(() => () => queue.current?.abort(), [])
   const [parsing, setParsing] = useState(false)
   const [downloadingTemplate, setDownloadingTemplate] = useState(false)
   const [localError, setLocalError] = useState('')
@@ -161,9 +182,6 @@ export default function ImportModal({
     }
 
     const formData = new FormData()
-    for (const file of files) {
-      formData.append('files', file, file.name)
-    }
     formData.append('source_url', defaults.source_url.trim())
     formData.append('checked_at', defaults.checked_at)
     formData.append('published', String(Boolean(defaults.published)))
@@ -178,11 +196,41 @@ export default function ImportModal({
     }
 
     setParsing(true)
+    setProgress(0)
+    const controller = new AbortController()
+    queue.current = controller
     try {
-      const data = await api(
-        isKnowledge ? '/admin/knowledge/import/parse' : '/admin/books/import/parse',
-        { method: 'POST', body: formData },
-      )
+      const data = { items: [], warnings: [], files: [] }
+      const seen = new Set()
+      for (const [position, file] of files.entries()) {
+        if (controller.signal.aborted) return
+        const payload = new FormData()
+        for (const [key, value] of formData.entries()) payload.append(key, value)
+        payload.append('files', file, file.name)
+        if (!isKnowledge && files.length > 1 && defaults.source_url.trim()) {
+          payload.set('source_url', defaults.source_url.trim().split('#')[0] + '#file=' + encodeURIComponent(file.name))
+        }
+        try {
+          const result = await api(isKnowledge ? '/admin/knowledge/import/parse' : '/admin/books/import/parse',
+            { method: 'POST', body: payload, signal: controller.signal, timeoutMs: 600000 })
+          if (controller.signal.aborted) return
+          data.files.push(...(result.files || []))
+          data.warnings.push(...(result.warnings || []))
+          for (const item of result.items || []) {
+            if (data.items.length >= 200) throw new Error('Vượt 200 mục. Vui lòng chia thành lô nhỏ hơn.')
+            const key = JSON.stringify([item.data.source_url, isKnowledge && item.data.question])
+            data.items.push({ ...item, index: data.items.length + 1, filePosition: position,
+              duplicate: item.duplicate || seen.has(key) })
+            seen.add(key)
+          }
+        } catch (err) {
+          if (controller.signal.aborted) return
+          if (files.length === 1 || data.items.length >= 200) throw err
+          data.warnings.push(file.name + ' · ' + err.message)
+        }
+        setProgress(position + 1)
+      }
+      if (!data.files.length && !data.items.length) throw new Error(data.warnings.join(' · '))
       setPreview(data)
       const items = (data.items || []).map(item => ({
         ...item,
@@ -251,7 +299,7 @@ export default function ImportModal({
   async function handleCommit() {
     setLocalError('')
     onClearError?.()
-    const chosen = reviewItems.filter(item => item.selected && item.valid).map(item => item.data)
+    const chosen = reviewItems.filter(item => item.selected && item.valid).map(item => canPublish ? item.data : { ...item.data, published: false })
     if (!chosen.length) {
       setLocalError('Chưa có mục hợp lệ nào được chọn để lưu.')
       return
@@ -441,14 +489,14 @@ export default function ImportModal({
                 </Field>
               )}
             </div>
-            <label className="checkbox-field">
+            {canPublish && <label className="checkbox-field">
               <input
                 type="checkbox"
                 checked={defaults.published}
                 onChange={event => setDefaults(d => ({ ...d, published: event.target.checked }))}
               />
               <span>Xuất bản ngay các mục nhập từ tệp (khuyên tắt để lưu bản nháp và rà soát trước)</span>
-            </label>
+            </label>}
             <div className="ocr-option-row">
               <label className="checkbox-field">
                 <input
@@ -467,7 +515,7 @@ export default function ImportModal({
                     ? (ocrInfo.engine === 'tesseract'
                       ? `Tesseract (${ocrInfo.active_lang || 'vie+eng'})`
                       : 'RapidOCR')
-                    : 'Chưa cài OCR trên máy chủ'}
+                    : 'OCR chưa sẵn sàng'}
                 </span>
               )}
             </div>
@@ -476,6 +524,11 @@ export default function ImportModal({
             )}
           </fieldset>
 
+          {parsing && <div className="stack" role="status">
+            <span>Đã xử lý {progress}/{files.length} tệp · {files[progress]?.name}</span>
+            <progress max={files.length} value={progress} aria-label="Tiến độ xử lý tệp" />
+            <button type="button" className="secondary" onClick={() => queue.current?.abort()}>Dừng hàng đợi</button>
+          </div>}
           <ErrorNotice>{displayError}</ErrorNotice>
           <div className="form-actions">
             <button type="button" className="secondary" disabled={activeBusy} onClick={() => { onClearError?.(); onClose() }}>Hủy</button>
@@ -496,7 +549,7 @@ export default function ImportModal({
                 {Number(file.ocr_pages || 0) > 0 && (
                   <span className="badge success">OCR: {file.ocr_pages} trang</span>
                 )}
-                {Number(file.needs_ocr_pages || 0) > 0 && !Number(file.ocr_pages || 0) && (
+                {Number(file.needs_ocr_pages || 0) > 0 && (
                   <span className="badge warning">Cần OCR: {file.needs_ocr_pages} trang</span>
                 )}
               </div>
@@ -549,6 +602,7 @@ export default function ImportModal({
           <div className="import-preview-list" aria-label="Danh sách mục xem trước trước khi nhập">
             {filteredItems.length ? filteredItems.map(item => {
               const isExpanded = expandedId === item.index
+              const pdf = files[item.filePosition]?.name.toLowerCase().endsWith('.pdf') ? files[item.filePosition] : null
               return (
                 <article
                   className={`import-preview-card ${!item.valid ? 'is-invalid' : item.duplicate ? 'is-duplicate' : ''}`}
@@ -571,7 +625,8 @@ export default function ImportModal({
                       <span className={`badge ${item.valid ? 'success' : 'warning'}`}>
                         {item.valid ? 'Hợp lệ' : 'Cần sửa'}
                       </span>
-                      {item.duplicate && <span className="badge warning">Đã tồn tại</span>}
+                      {item.duplicate && <span className="badge warning">Trùng nguồn</span>}
+                      {pdf && !isExpanded && <button type="button" className="text-button" onClick={() => setExpandedId(item.index)}>Đối chiếu PDF</button>}
                       <button
                         type="button"
                         className="secondary compact-action"
@@ -606,6 +661,8 @@ export default function ImportModal({
                   )}
 
                   {isExpanded && (
+                    <div className={pdf ? 'pdf-compare' : ''}>
+                    {pdf && <PdfOriginal file={pdf} origin={item.origin} />}
                     <div className="import-edit-grid stack">
                       {isKnowledge ? (
                         <>
@@ -677,6 +734,7 @@ export default function ImportModal({
                           </div>
                         </>
                       )}
+                    </div>
                     </div>
                   )}
                 </article>

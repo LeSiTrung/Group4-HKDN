@@ -346,6 +346,20 @@ export default function App() {
 
   const demoEnabled = health?.capabilities?.demo_reservations
   const circulationEnabled = Boolean(health?.capabilities?.circulation)
+  const [reminder, setReminder] = useState(null)
+  const readingLoans = view === 'loans'
+  useEffect(() => {
+    setReminder(null)
+    if (!user || isStaff || !circulationEnabled || readingLoans) return
+    const controller = new AbortController()
+    const load = () => api('/circulation/loans?status=checked_out&page_size=1', { signal: controller.signal })
+      .then(data => {
+        if (!controller.signal.aborted) setReminder({ owner: user.id, count: data?.summary?.due_soon?.length || 0 })
+      }).catch(() => {})
+    load()
+    window.addEventListener('focus', load)
+    return () => { controller.abort(); window.removeEventListener('focus', load) }
+  }, [user, isStaff, circulationEnabled, readingLoans])
   const links = demoEnabled ? [...navigation, demoLink] : navigation
   const visibleAdminGroups = useMemo(() => (
     adminGroups
@@ -460,6 +474,9 @@ export default function App() {
                   aria-current={view === item.id ? 'page' : undefined}
                 >
                   <Icon name={item.icon} /><span>{item.title}</span>
+                  {item.id === 'loans' && reminder?.owner === user?.id && reminder?.count > 0 && (
+                    <span className="nav-badge" title="Đến hạn trong 3 ngày tới">{reminder.count} sắp hạn</span>
+                  )}
                 </a>
               ))}
             </nav>

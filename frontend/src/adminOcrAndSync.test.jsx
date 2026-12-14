@@ -2,6 +2,7 @@
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import Loans from './components/Loans.jsx'
 import App from './App.jsx'
 import Admin from './components/Admin.jsx'
 import AdminOverview from './components/AdminOverview.jsx'
@@ -52,7 +53,7 @@ describe('PDF OCR Import UI, OPAC/DSpace SyncAdmin & Librarian Expiring Banner',
           invalid: 0,
           duplicates: 0,
           warnings: [],
-          files: [{ filename: 'scan-quy-dinh.pdf', format: 'pdf', extracted: 1, ocr_pages: 2, ocr_engine: 'tesseract', needs_ocr_pages: 0 }],
+          files: [{ filename: 'scan-quy-dinh.pdf', format: 'pdf', extracted: 1, ocr_pages: 2, ocr_engine: 'tesseract', needs_ocr_pages: 1 }],
           items: [{
             index: 1,
             source_file: 'scan-quy-dinh.pdf',
@@ -96,9 +97,20 @@ describe('PDF OCR Import UI, OPAC/DSpace SyncAdmin & Librarian Expiring Banner',
     fireEvent.click(screen.getByRole('button', { name: /Phân tích & Xem trước/i }))
 
     expect(await screen.findByText('OCR: 2 trang')).toBeTruthy()
+    expect(screen.getByText('Cần OCR: 1 trang')).toBeTruthy()
     expect(screen.getByText(/Trang 1 \(OCR\)/)).toBeTruthy()
     expect(capturedFormData instanceof FormData).toBe(true)
     expect(capturedFormData.get('enable_ocr')).toBe('true')
+    const revoke = vi.fn()
+    const OriginalUrl = URL
+    vi.stubGlobal('URL', class extends OriginalUrl {
+      static createObjectURL() { return 'blob:test' }
+      static revokeObjectURL(value) { revoke(value) }
+    })
+    fireEvent.click(screen.getByText('Chỉnh sửa'))
+    expect((await screen.findByTitle('Đối chiếu PDF gốc')).getAttribute('src')).toBe('blob:test#page=1')
+    fireEvent.click(screen.getByText('Thu gọn'))
+    expect(revoke).toHaveBeenCalledWith('blob:test')
   })
 
   it('shows OCR health tile and quick-jump to OPAC/DSpace sync in AdminOverview', () => {
@@ -120,7 +132,8 @@ describe('PDF OCR Import UI, OPAC/DSpace SyncAdmin & Librarian Expiring Banner',
             catalog: { total: 50, published: 48, marc_enriched: 20 },
             knowledge: { total: 12, verified: 10, reviewed_public: 1, needs_confirmation: 1 },
             operations: { jobs_total: 2, schedules_count: 5, renewals_pending: 0 },
-            chatbot: { assistant_messages: 10, messages_24h: 2, messages_7d: 10, open_gaps: 0 },
+            chatbot: { weekly_quality: { current: { rate: 80, resolved: 8, total: 10 },
+              previous: { rate: null, resolved: 0, total: 0 } }, assistant_messages: 10, messages_24h: 2, messages_7d: 10, open_gaps: 0 },
           },
         }}
         onNavigateTab={onNavigate}
@@ -128,6 +141,8 @@ describe('PDF OCR Import UI, OPAC/DSpace SyncAdmin & Librarian Expiring Banner',
       />,
     )
 
+    expect(screen.getByText(/8\/10 lượt/)).toBeTruthy()
+    expect(screen.getByText(/7 ngày trước đó · Chưa có dữ liệu/)).toBeTruthy()
     expect(screen.getByText('OCR tài liệu scan (PDF)')).toBeTruthy()
     expect(screen.getByText('Tesseract sẵn sàng (vie+eng)')).toBeTruthy()
 
@@ -307,4 +322,31 @@ describe('PDF OCR Import UI, OPAC/DSpace SyncAdmin & Librarian Expiring Banner',
     expect(screen.getByText('Chỉ dành cho quản trị viên')).toBeTruthy()
     expect(fetch).not.toHaveBeenCalled()
   })
+})
+
+it('shows due reminders independently of the visible loan page', async () => {
+  fetch.mockResolvedValue(jsonResponse({ items: [], total: 0, summary: { due_soon: [
+    { title: 'Giáo trình Toán', today: true, due_date: '2026-12-14' },
+  ] } }))
+  render(<Loans user={{ id: 3 }} circulationEnabled />)
+  expect(await screen.findByText(/Giáo trình Toán · Trả hôm nay/)).toBeTruthy()
+})
+
+it('stops the remaining file queue when the user cancels', async () => {
+  let started = 0
+  fetch.mockImplementation((url, options) => {
+    if (!url.endsWith('/import/parse')) return Promise.resolve(jsonResponse({}))
+    started++
+    return new Promise((resolve, reject) => options.signal.addEventListener('abort', () => reject(new Error('cancelled'))))
+  })
+  render(<ImportModal target="knowledge" onClose={vi.fn()} />)
+  fireEvent.change(screen.getByLabelText('Chọn tệp tài liệu tải lên'), {
+    target: { files: [new File(['a'], 'a.pdf'), new File(['b'], 'b.pdf')] },
+  })
+  fireEvent.click(screen.getByText('Phân tích & Xem trước'))
+  expect(await screen.findByText(/Đã xử lý 0\/2 tệp/)).toBeTruthy()
+  fireEvent.click(screen.getByText('Dừng hàng đợi'))
+  await waitFor(() => expect(screen.queryByText('Dừng hàng đợi')).toBeNull())
+  expect(started).toBe(1)
+  expect(screen.getByText('Phân tích & Xem trước').disabled).toBe(false)
 })

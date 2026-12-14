@@ -9,6 +9,7 @@ import CirculationAdmin from './CirculationAdmin.jsx'
 import RenewalAdmin from './RenewalAdmin.jsx'
 import FeedbackAdmin from './FeedbackAdmin.jsx'
 import KnowledgeGapAdmin from './KnowledgeGapAdmin.jsx'
+import Editorial from './Editorial.jsx'
 import ImportModal from './ImportModal.jsx'
 import SyncAdmin from './SyncAdmin.jsx'
 import UsersAdmin from './UsersAdmin.jsx'
@@ -95,6 +96,8 @@ function ScheduleFormFields({ initial = null, closed }) {
 }
 
 export default function Admin({ user, activeTab, onTabChange, onStatusSummary }) {
+  const [panel, setPanel] = useState(null)
+  function showPanel(kind, row) { setModalError(''); setPanel({ kind, row }) }
   const isAdmin = !user?.role || user.role === 'admin'
   const visibleTabs = useMemo(() => tabs.filter(item => isAdmin || !item.adminOnly), [isAdmin])
   const controlled = Boolean(onTabChange)
@@ -153,6 +156,7 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
   }
 
   useEffect(() => {
+    setPanel(null)
     if (!controlled) return
     setNotice('')
     setError('')
@@ -413,7 +417,7 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
     ? rows.filter(row => (
       (
         filter === 'all'
-        || (filter === 'draft' ? !row.published : filter === 'expiring' ? Boolean(knowledgeExpiryInfo(row)) : row.status === filter)
+        || row.review_state === filter || (filter === 'draft' ? !row.published : filter === 'expiring' ? Boolean(knowledgeExpiryInfo(row)) : row.status === filter)
       )
       && (categoryFilter === 'all' || row.category === categoryFilter)
       && `${row.title} ${row.question} ${row.category} ${row.answer || ''}`.toLocaleLowerCase('vi').includes(search.toLocaleLowerCase('vi'))
@@ -422,7 +426,8 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
   const expiringKnowledgeCount = Array.isArray(rows) && tab === 'knowledge'
     ? rows.filter(row => Boolean(knowledgeExpiryInfo(row))).length
     : 0
-  const visibleKnowledgeIds = knowledge.map(row => row.id)
+  const editable = row => row.review_state !== 'pending' && (isAdmin || !row.published)
+  const visibleKnowledgeIds = knowledge.filter(editable).map(row => row.id)
   const activeSelectedKnowledge = selectedKnowledgeIds.filter(id => visibleKnowledgeIds.includes(id))
   const allKnowledgeSelected = visibleKnowledgeIds.length > 0 && activeSelectedKnowledge.length === visibleKnowledgeIds.length
 
@@ -491,6 +496,15 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
             )}
           </div>
         </div>
+        {['knowledge', 'books'].includes(tab) && <div className="inline-actions editorial-tools">
+          <button className="secondary compact-action" onClick={() => showPanel('imports')}>Lịch sử nhập liệu</button>
+          {tab === 'knowledge' && <>
+            <button className="secondary compact-action" onClick={() => showPanel('similar')}>Tìm câu hỏi trùng</button>
+            <button className="secondary compact-action" onClick={() => { setSearch(''); setCategoryFilter('all'); setFilter('pending') }}>Chờ duyệt ({Array.isArray(rows) ? rows.filter(r => r.review_state === 'pending').length : 0})</button>
+          </>}
+        </div>}
+        {panel && <Editorial key={panel.kind} panel={panel} isAdmin={isAdmin} userId={user?.id} mutate={mutate} busy={busy} error={modalError}
+          onClose={() => setPanel(null)} inspect={id => showPanel('versions', rows.find(r => r.id === id))} />}
         {tab === 'books' && <BookAdmin rows={rows} busy={busy || loading} error={error} modalError={modalError} clearModalError={clearModalError} query={bookQuery} onQuery={setBookQuery} onMutate={mutate} />}
         {tab === 'renewals' && <RenewalAdmin rows={rows} busy={busy} error={error} modalError={modalError} clearModalError={clearModalError} onMutate={mutate} />}
         {tab === 'feedback' && <FeedbackAdmin rows={rows} loading={loading} query={feedbackQuery} onQuery={setFeedbackQuery} onCreateKnowledge={createKnowledgeFromFeedback} />}
@@ -533,6 +547,7 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
               <select aria-label="Lọc trạng thái tri thức" value={filter} onChange={event => setFilter(event.target.value)}>
                 <option value="all">Tất cả trạng thái</option>
                 <option value="draft">Chưa xuất bản</option>
+                <option value="pending">Chờ duyệt</option><option value="returned">Đã trả lại</option>
                 <option value="expiring">Sắp / đã hết hiệu lực{expiringKnowledgeCount > 0 ? ` (${expiringKnowledgeCount})` : ''}</option>
                 <option value="needs_confirmation">Cần xác nhận</option>
                 <option value="reviewed_public">Đã duyệt nguồn công khai</option>
@@ -548,16 +563,16 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
                     disabled={busy}
                     onChange={() => setSelectedKnowledgeIds(allKnowledgeSelected ? [] : visibleKnowledgeIds)}
                   />
-                  <span>{activeSelectedKnowledge.length ? `Đã chọn ${activeSelectedKnowledge.length} mục` : `Chọn tất cả (${knowledge.length} mục)`}</span>
+                  <span>{activeSelectedKnowledge.length ? `Đã chọn ${activeSelectedKnowledge.length} mục` : `Chọn tất cả (${visibleKnowledgeIds.length} mục)`}</span>
                 </label>
                 {activeSelectedKnowledge.length > 0 && (
                   <div className="inline-actions">
-                    <button type="button" className="secondary compact-action" disabled={busy} onClick={() => runKnowledgeBulk(activeSelectedKnowledge, 'publish')}>
+                    {isAdmin && <><button type="button" className="secondary compact-action" disabled={busy} onClick={() => runKnowledgeBulk(activeSelectedKnowledge, 'publish')}>
                       <Icon name="check" size={14} />Xuất bản ({activeSelectedKnowledge.length})
                     </button>
                     <button type="button" className="secondary compact-action" disabled={busy} onClick={() => runKnowledgeBulk(activeSelectedKnowledge, 'unpublish')}>
                       Chuyển bản nháp
-                    </button>
+                    </button></>}
                     <button type="button" className="danger-outline compact-action" disabled={busy} onClick={() => { setModalError(''); setBulkDeletingKnowledge(true) }}>
                       <Icon name="trash" size={14} />Xóa đã chọn
                     </button>
@@ -571,7 +586,7 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
                   <article className="panel knowledge-card" key={row.id}>
                     <div>
                       <div className="inline-actions">
-                        {knowledgeBulkMode && (
+                        {knowledgeBulkMode && editable(row) && (
                           <input
                             type="checkbox"
                             className="card-select-check"
@@ -590,21 +605,28 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
                       </div>
                       <h3>{row.title}</h3>
                       <p>{row.question}</p>
+                      {row.review_state === 'pending' && <span className="badge info">Chờ duyệt</span>}
+                      {row.review_state === 'returned' && <p className="destructive-text">Trả lại · {row.review_note}</p>}
                       {row.answer && <p className="subtle clamp-2">{row.answer}</p>}
                       <ExternalLink className="text-button" href={row.source_url}><Icon name="link" size={14} />{row.source_title || 'Nguồn tham khảo'}</ExternalLink>
                       <small className="block subtle">Đối chiếu: {displayDate(row.checked_at)}{row.valid_until ? ` · Hết hiệu lực: ${displayDate(row.valid_until)}` : ''}</small>
                     </div>
                     <div className="inline-actions">
-                      <button
+                      <button className="text-button" onClick={() => showPanel('versions', row)}>Phiên bản</button>
+                      {!row.published && <button className="secondary compact-action" onClick={() => showPanel('review', row)}>
+                        {row.review_state === 'pending' ? (isAdmin ? 'Kiểm duyệt' : 'Xem bản gửi') : 'Gửi duyệt'}
+                      </button>}
+                      {editable(row) && <>
+                      {isAdmin && <button
                         type="button"
                         className="secondary compact-action"
                         disabled={busy}
                         onClick={() => runKnowledgeBulk([row.id], row.published ? 'unpublish' : 'publish')}
                       >
                         {row.published ? 'Gỡ xuất bản' : 'Xuất bản'}
-                      </button>
+                      </button>}
                       <button className="icon-button" aria-label={`Sửa ${row.title}`} onClick={() => { setModalError(''); setEditing(row) }}><Icon name="edit" size={18} /></button>
-                      <button className="icon-button destructive-text" aria-label={`Thu hồi ${row.title}`} onClick={() => { setModalError(''); setRemoving({ path: `knowledge/${row.id}`, title: row.title, kind: 'knowledge' }) }}><Icon name="trash" size={18} /></button>
+                      <button className="icon-button destructive-text" aria-label={`Thu hồi ${row.title}`} onClick={() => { setModalError(''); setRemoving({ path: `knowledge/${row.id}`, title: row.title, kind: 'knowledge' }) }}><Icon name="trash" size={18} /></button></>}
                     </div>
                   </article>
                 )) : <Empty title="Không có mục phù hợp">Thêm mục tri thức, nhập từ tệp hoặc thay đổi bộ lọc để tiếp tục.</Empty>}
@@ -817,7 +839,7 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
               <Field label="Hiệu lực đến (nếu có)"><input name="valid_until" type="date" defaultValue={editing.valid_until?.slice(0, 10) || ''} /></Field>
             </div>
             <Field label="Người / đơn vị xác minh"><input name="verified_by" defaultValue={editing.verified_by || ''} maxLength={100} /></Field>
-            <label className="checkbox-field"><input name="published" type="checkbox" defaultChecked={Boolean(editing.published)} /><span>Xuất bản sau khi đã kiểm tra nội dung và nguồn</span></label>
+            {isAdmin && <label className="checkbox-field"><input name="published" type="checkbox" defaultChecked={Boolean(editing.published)} /><span>Xuất bản sau khi đã kiểm tra nội dung và nguồn</span></label>}
             <ErrorNotice>{modalError}</ErrorNotice>
             <div className="form-actions">
               <button className="secondary" type="button" disabled={busy} onClick={() => { setModalError(''); setEditing(null) }}>Hủy</button>
@@ -828,7 +850,7 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
       )}
       {importingKnowledge && (
         <ImportModal
-          target="knowledge"
+          target="knowledge" canPublish={isAdmin}
           busy={busy}
           error={modalError}
           onClearError={clearModalError}
