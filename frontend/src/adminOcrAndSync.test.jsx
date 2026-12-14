@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import Loans from './components/Loans.jsx'
 import App from './App.jsx'
 import Admin from './components/Admin.jsx'
@@ -351,9 +351,29 @@ it('stops the remaining file queue when the user cancels', async () => {
   expect(screen.getByText('Phân tích & Xem trước').disabled).toBe(false)
 })
 
+it('reconnects to the queue after a server interruption without resubmitting files', async () => {
+  vi.useFakeTimers()
+  try {
+    let reads = 0
+    fetch.mockImplementation(async url => {
+      if (!url.includes('import-jobs?')) return jsonResponse({})
+      if (++reads === 1) return jsonResponse({}, false, 503)
+      return jsonResponse([{ id: 'job', files: ['restored.pdf'], completed: 1, state: 'ready' }])
+    })
+    await act(async () => { render(<ImportModal onMutate={vi.fn()} onClose={vi.fn()} />) })
+    expect(screen.getByText(/Tạm mất kết nối/)).toBeTruthy()
+    await act(async () => { await vi.advanceTimersByTimeAsync(2500) })
+    expect(screen.queryByText(/Tạm mất kết nối/)).toBeNull()
+    expect(screen.getByText(/restored.pdf/)).toBeTruthy()
+    expect(fetch.mock.calls.some(([url]) => url.endsWith('/import/parse'))).toBe(false)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('submits a server job and resumes the preview after closing without auto-committing', async () => {
   let submitted = false
-  const job = { id: 'job1', files: ['faq.json'], state: 'ready', completed: 1 }
+  const job = { id: 'job1', files: ['faq.json'], state: 'ready', completed: 1, deadline: Date.now() / 1000 + 3600 }
   const commit = vi.fn().mockResolvedValue({ imported: 1 })
   fetch.mockImplementation(async (url, init) => {
     if (url.includes('import-jobs?')) return jsonResponse(submitted ? [job] : [])
@@ -374,6 +394,7 @@ it('submits a server job and resumes the preview after closing without auto-comm
   })
   fireEvent.click(screen.getByText('Phân tích nền'))
   await screen.findByText('Mở kết quả')
+  expect(screen.getByText(/^Hết hạn /)).toBeTruthy()
   first.unmount()
   render(<ImportModal onMutate={commit} onClose={vi.fn()} />)
   fireEvent.click(await screen.findByText('Mở kết quả'))

@@ -97,6 +97,7 @@ export default function ImportModal({
   const [enableOcr, setEnableOcr] = useState(true)
   const [ocrInfo, setOcrInfo] = useState(null)
   const [jobs, setJobs] = useState([])
+  const [queueNotice, setQueueNotice] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [backgroundId, setBackgroundId] = useState(null)
   const [sending, setSending] = useState(false)
@@ -105,14 +106,29 @@ export default function ImportModal({
     if (preview) return
     const controller = new AbortController()
     let timer
+    let retryDelay = 2500
     async function update() {
       try {
         const result = await api('/admin/import-jobs?target=' + target, { signal: controller.signal })
         if (controller.signal.aborted || !Array.isArray(result)) return
+        setQueueNotice('')
+        retryDelay = 2500
         setJobs(result)
         if (result.some(job => ['queued','running'].includes(job.state))) timer = setTimeout(update, 2500)
+        else if (result.length) {
+          const expiry = Math.min(...result.map(job => job.deadline || Infinity))
+          if (Number.isFinite(expiry)) timer = setTimeout(update, Math.max(5000, expiry * 1000 - Date.now() + 1000))
+        }
       } catch (err) {
-        if (!controller.signal.aborted && refresh) setLocalError(err.message)
+        if (controller.signal.aborted) return
+        if (err.status >= 400 && err.status < 500) {
+          setJobs([])
+          setQueueNotice(err.message)
+          return
+        }
+        setQueueNotice('Tạm mất kết nối với hàng đợi. Đang thử lại…')
+        timer = setTimeout(update, retryDelay)
+        retryDelay = Math.min(30000, retryDelay * 2)
       }
     }
     update()
@@ -146,7 +162,10 @@ export default function ImportModal({
       setFiles(originals)
       setBackgroundId(job.id)
       showPreview(data)
-    } catch (err) { setLocalError(err.message) }
+    } catch (err) {
+      if (err.status === 404) setRefresh(n => n + 1)
+      setLocalError(err.message)
+    }
     finally { setSending(false) }
   }
 
@@ -411,11 +430,14 @@ export default function ImportModal({
             <small>Với tệp lớn, chọn Phân tích nền để có thể đóng cửa sổ sau khi tải lên.</small>
             <button type="button" disabled={activeBusy} className="text-button" onClick={() => setRefresh(n => n + 1)}>Làm mới tác vụ</button>
           </div>
+          {queueNotice && <small role="status">{queueNotice}</small>}
           {jobs.length > 0 && <section className="panel stack">
             <strong>Phân tích trên máy chủ</strong>
-            <small>Có thể đóng cửa sổ và quay lại đây. Kết quả giữ trong 1 giờ hoặc đến khi máy chủ khởi động lại.</small>
+            <small>Có thể đóng cửa sổ và quay lại đây. Nếu máy chủ khởi động lại trong vòng 1 giờ từ lúc tải lên, lô bị gián đoạn sẽ được đọc lại từ đầu. Kết quả giữ trong 1 giờ sau khi xử lý xong.</small>
             {jobs.map(job => <div key={job.id} className="stack">
               <span>{job.files.join(', ')} · {({queued:'Đang chờ', running:'Đang đọc', ready:'Sẵn sàng', failed:'Lỗi'})[job.state]} ({job.completed}/{job.files.length})</span>
+              {job.temporary && <ErrorNotice>Kết quả chỉ còn trong bộ nhớ. Hãy mở và lưu trước khi máy chủ khởi động lại.</ErrorNotice>}
+              {job.deadline && <small>{job.state === 'ready' || job.state === 'failed' ? 'Hết hạn' : 'Có thể khôi phục đến'} {new Date(job.deadline * 1000).toLocaleString('vi-VN')}</small>}
               {job.error && <ErrorNotice>{job.error}</ErrorNotice>}
               <div className="inline-actions">
                 {job.state === 'ready' && <button type="button" disabled={activeBusy} className="primary" onClick={() => openJob(job)}>Mở kết quả</button>}
