@@ -83,18 +83,27 @@ def _faq_similar_token(word, token):
     return matcher.ratio() >= 0.84
 
 
+@lru_cache(maxsize=1024)
+def _faq_metadata(question, aliases, keywords):
+    """Cache only immutable search fields. Answers and publication state stay live."""
+    variants = (question, *aliases)
+    names = frozenset(_faq_normalize(x) for x in variants)
+    phrases = tuple(f' {p} ' for p in map(normalize, keywords) if len(p) >= 3)
+    terms = frozenset(_faq_tokens(' '.join((*variants, *keywords))))
+    return names, phrases, terms, tuple(word for word in terms if len(word) >= 3)
+
+
 def keyword_search(question, rows):
-    raw_q = normalize(question)
     q, qt = _faq_normalize(question), _faq_tokens(question)
+    padded = f' {q} '
     results = []
     if not qt:
         return results
     for row in rows:
-        variants = [row['question'], *row['aliases']]
-        exact = any(q == _faq_normalize(x) or raw_q == normalize(x) for x in variants)
-        phrases = [normalize(x) for x in row['keywords']]
-        phrase_hits = [x for x in phrases if len(x) >= 3 and re.search(r'(?<!\w)' + re.escape(x) + r'(?!\w)', q)]
-        rt = _faq_tokens(' '.join(variants + row['keywords']))
+        names, phrases, rt, rt_candidates = _faq_metadata(
+            row['question'], tuple(row['aliases']), tuple(row['keywords']))
+        exact = q in names
+        phrase_hits = [phrase for phrase in phrases if phrase in padded]
         common = len(qt & rt)
         coverage = common / max(len(qt), 1)
         if exact or (phrase_hits and coverage >= 0.45) or (common >= 2 and coverage >= 0.65):
@@ -103,7 +112,6 @@ def keyword_search(question, rows):
             continue
         unmatched = [word for word in qt - rt if len(word) >= 3]
         if unmatched:
-            rt_candidates = [token for token in rt if len(token) >= 3]
             fuzzy_hits = sum(1 for word in unmatched if any(_faq_similar_token(word, token) for token in rt_candidates))
             if fuzzy_hits:
                 effective_common = common + fuzzy_hits * 0.9
@@ -617,6 +625,8 @@ class VectorIndex:
                 changed = [(chunk_id, payload) for chunk_id, payload in documents.items()
                            if existing.get(chunk_id) != payload]
                 if changed:
+                    self.namespaces[namespace] = {'sources': len(rows), 'chunks': len(documents) - len(changed),
+                                                  'target_chunks': len(documents), 'ready': False}
                     self._init()
                     counts = Counter(payload['text'] for _, payload in changed)
                     shared = {}
@@ -639,6 +649,7 @@ class VectorIndex:
                             exists = True
                         self.client.upsert(collection, points=[PointStruct(id=chunk_id, vector=vector.tolist(), payload=payload)
                                            for (chunk_id, payload), vector in zip(batch, batch_vectors)], wait=True)
+                        self.namespaces[namespace]['chunks'] += len(batch)
                 obsolete = list(existing.keys() - documents.keys())
                 if obsolete:
                     self.client.delete(collection, points_selector=PointIdsList(points=obsolete), wait=True)

@@ -40,6 +40,9 @@ def test_large_rebuild_bounds_each_embedding_and_upsert_batch(tmp_path,monkeypat
         return embed(documents)
     def bounded_upsert(*args,**kwargs):
         assert len(kwargs['points'])<=64
+        progress = index.status()['namespaces']['knowledge']
+        assert not progress['ready'] and progress['chunks'] < progress['target_chunks']
+        assert progress['chunks'] == len(points(index))
         return upsert(*args,**kwargs)
     monkeypatch.setattr(index.model,'embed',bounded_embed)
     monkeypatch.setattr(index.client,'upsert',bounded_upsert)
