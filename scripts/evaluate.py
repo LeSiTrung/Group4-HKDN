@@ -32,6 +32,11 @@ def failures(case, response):
         errors.append('unexpected catalog record')
     if case.get('contains') and case['contains'] not in response.get('answer', ''):
         errors.append('expected grounded fact missing')
+    answer = response.get('answer', '').casefold()
+    if any(term.casefold() not in answer for term in case.get('required_facts', [])):
+        errors.append('required facts missing')
+    if any(term.casefold() in answer for term in case.get('forbidden_claims', [])):
+        errors.append('unsupported claim present')
     return errors
 
 

@@ -54,6 +54,11 @@ jobs:
         run: .venv/bin/python scripts/restore.py --self-test
       - name: Offline conversation evaluation
         run: .venv/bin/python scripts/evaluate.py --output tmp/evaluation-offline.json
+      - name: Vietnamese answer quality and sources
+        run: .venv/bin/python scripts/evaluate_rag_quality.py --profile public-faqs --output tmp/quality.json --markdown tmp/quality.md
+      - name: Publish quality summary
+        if: always() && hashFiles('tmp/quality.md') != ''
+        run: cat tmp/quality.md >> "$GITHUB_STEP_SUMMARY"
       - name: Validate Docker Compose configurations
         run: |
           cp -n backend/.env.example backend/.env

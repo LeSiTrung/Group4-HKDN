@@ -131,9 +131,37 @@ python scripts/download_tts_model.py --dest backend/runtime/tts
 Xem [tài liệu Piper](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/API_PYTHON.md)
 và [thẻ mô hình VAIS1000](https://huggingface.co/rhasspy/piper-voices/blob/main/vi/vi_VN/vais1000/medium/MODEL_CARD).
 
+## Trí nhớ hội thoại và hồ sơ bạn đọc
+
+Mỗi cuộc trò chuyện mới có một tóm tắt cập nhật tự động theo từng lượt. Dùng câu “Tóm tắt cuộc trò chuyện này” để xem các sách, dịch vụ, cơ sở và đề tài còn ghi nhận. Ví dụ sau khi tìm sách Python, chọn cuốn thứ hai và chuyển sang Java, có thể hỏi “Quay lại cuốn Python thứ hai, tác giả là ai?”. Nên nêu rõ chủ đề khi chuyển qua lại.
+
+- Tóm tắt giữ tối đa 8 danh sách gần nhất, mỗi danh sách tối đa 5 mã sách. Khi tra lại, hệ thống đọc các biểu ghi đang công bố. Không dùng tóm tắt để tự động đăng ký mượn hoặc gia hạn.
+- Với khách, giao diện gửi 6 tin nhắn gần nhất và tóm tắt của lượt cuối. Khách dùng API trực tiếp cần chuyển trường `summary` của phản hồi vào tin nhắn trợ lý cuối cùng trong `history`. Bộ nhớ khách chỉ thuộc phiên trình duyệt.
+- Khi đăng nhập, máy chủ dùng 20 tin nhắn mới nhất và tóm tắt riêng của hội thoại. Các cuộc trò chuyện cũ bắt đầu tích lũy tóm tắt từ khi có lượt mới. Xóa hội thoại cũng xóa tóm tắt. Câu “Hãy nhớ mã đề tài của tôi là QK4827” chỉ có hiệu lực trong cuộc trò chuyện hiện tại. “Quên đề tài” bỏ thông tin khỏi tóm tắt nhưng không xóa tin nhắn cũ.
+- Vào **Tài khoản → Trí nhớ cá nhân → Quản lý trí nhớ** để chủ động lưu ngành học, chủ đề quan tâm, đề tài và mã đề tài. Mặc định tắt. Thử hỏi “Tìm sách theo ngành của tôi” trong cuộc trò chuyện mới. Để trống một trường rồi lưu để xóa riêng trường đó. Khi tắt và xóa, bản ghi hồ sơ bị xóa. Các câu trả lời cũ có thể vẫn chứa thông tin đã cung cấp. Xóa cuộc hội thoại tương ứng nếu cần.
+- `GET /api/memory` và `PUT /api/memory` dùng tài khoản hiện tại. Gửi `{"enabled":false}` để xóa hồ sơ. Xuất dữ liệu tài khoản bao gồm hồ sơ và lịch sử hội thoại. Khi khởi động, SQLite tạo thêm hai bảng `conversation_summaries` và `reader_memory` nếu chưa tồn tại, không cần tạo lại chỉ mục sách.
+
 ## Giám sát quản trị và vòng xử lý khoảng trống tri thức
 
-Khu vực quản trị (`#admin/*`, yêu cầu tài khoản `admin`) cung cấp dữ liệu tổng hợp không chứa thông tin định danh cá nhân (zero PII):
+### Đánh giá tự động
+
+Chạy `python scripts/evaluate_rag_quality.py --profile public-faqs --output tmp/quality.json --markdown tmp/quality.md` từ thư mục gốc. Quy trình Verify trên GitHub cũng chạy lệnh này và đưa kết quả vào phần tổng kết. Bộ kiểm thử dùng cơ sở dữ liệu tạm với các FAQ công khai, tắt LLM và tìm kiếm vector. Điểm số chỉ phản ánh các ca đã định nghĩa. Một số ca dùng lại câu hỏi với tiêu chí chặt hơn.
+
+Khi thêm câu hỏi vào `tests/evaluation/vietnamese-regression.json`, khai báo `id`, `topic`, `message` và `status`. Dùng `required_facts` cho các cụm từ bắt buộc và `forbidden_claims` cho phát biểu phải tránh. Hai danh sách này được đối chiếu theo chuỗi không phân biệt chữ hoa và chữ thường. Dùng `source_url` để yêu cầu đúng địa chỉ hoặc `source` cho phần URL cần khớp. Xem `suites[].failures` trong báo cáo JSON để tra mã ca và lý do chưa đạt.
+
+### Phân tích phản hồi
+
+Trong **Phản hồi chatbot**, mở một chủ đề để xem các dấu hiệu và gợi ý kiểm tra. Tham số `insights=true` của `GET /api/admin/feedback` tổng hợp tối đa 500 lượt gần nhất bị đánh giá chưa hữu ích hoặc còn mở. Mỗi lượt chỉ được tính một lần trong tổng số, nhưng có thể xuất hiện ở nhiều cột. Lượt đã xử lý vẫn được tính nếu còn đánh giá tiêu cực. Thống kê độc lập với phân trang và bộ lọc đánh giá.
+
+Chủ đề được suy đoán theo nhóm từ khóa đầu tiên trùng với câu hỏi. Ví dụ, câu hỏi về phí gia hạn được xếp vào nhóm phí. Thiếu nguồn, cần làm rõ hoặc dùng câu trả lời dự phòng là dấu hiệu để rà soát. Cần kiểm tra nội dung thực tế trước khi kết luận sai hoặc sửa FAQ.
+
+### Đối chiếu và xử lý
+
+Quản trị viên và thủ thư có thể xem phản hồi và khoảng trống tri thức. Danh sách ẩn tài khoản bạn đọc nhưng câu hỏi và nhận xét có thể chứa thông tin cá nhân. Hãy bỏ các chi tiết này khỏi tiêu đề và câu hỏi trước khi lưu FAQ.
+
+Trong **Phản hồi chatbot** hoặc **Khoảng trống tri thức**, chọn **Đối chiếu kho tri thức** để xem tối đa ba FAQ đã duyệt, đã xuất bản và còn hiệu lực. Thao tác này dùng câu hỏi gốc, không chạy lại hội thoại hoặc tạo tin nhắn. Gợi ý cùng URL vẫn cần kiểm tra nội dung và ngày đối chiếu.
+
+Nếu chưa có nguồn phù hợp, tạo bản nháp và viết câu trả lời mới. Nhận xét và câu trả lời cũ chỉ hiển thị để tham khảo. Lưu FAQ vẫn giữ câu hỏi mở. Sau khi xuất bản, đối chiếu lại và chọn **Liên kết** ở mục phù hợp. Nếu FAQ đã thay đổi, đối chiếu lại để xem phiên bản mới. Nếu người khác đã xử lý câu hỏi, tải lại danh sách.
 
 - **Tổng quan & Hệ thống (`#admin/status`, `GET /api/admin/status`)**: theo dõi số lượng bản ghi danh mục/tri thức, tỷ lệ trả lời đạt vs dự phòng, xu hướng 7 ngày (`daily_trend`), độ trễ runtime (`avg`, `p50`, `p95`, `max` trên cửa sổ 512 yêu cầu gần nhất), trạng thái FTS5/Qdrant/Ollama/Piper TTS và cảnh báo cần chú ý (khoảng trống đang mở, tác vụ thu thập lỗi, gia hạn chờ đối soát).
 - **Khoảng trống tri thức (`#admin/gaps`, `GET /api/admin/gaps`)**: liệt kê các lượt chatbot trả `not_found`, `needs_confirmation`, `clarify` hoặc `mode=fallback` cùng nhóm 5 câu hỏi chưa giải đáp lặp lại nhiều nhất. Quản trị viên có thể lọc theo loại và trạng thái (`open`/`resolved`/`all`), tạo mục FAQ mới rồi đóng khoảng trống bằng `POST /api/admin/gaps/{message_id}/resolve` (`resolved` kèm `knowledge_id` tùy chọn hoặc `dismissed`, ghi vào bảng `gap_resolutions` và nhật ký `audit`), hoặc mở lại bằng `DELETE /api/admin/gaps/{message_id}/resolve`.

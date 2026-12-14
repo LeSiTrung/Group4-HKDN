@@ -129,3 +129,17 @@ def test_run_evaluation_with_public_faqs_passes_public_library_suite():
     assert report['combined']['overall'] == {'passed': 10, 'total': 10, 'rate_pct': 100.0}
     assert report['combined']['citation_accuracy']['rate_pct'] == 100.0
     assert report['combined']['abstention_safety']['rate_pct'] == 100.0
+
+
+def test_vietnamese_facts_and_unsupported_claims_are_scored_separately():
+    case = {'status': 'answered', 'topic': 'Tài khoản', 'required_facts': ['Liên hệ', 'OPAC'],
+            'forbidden_claims': ['đã đặt lại']}
+    good = {'status': 'answered', 'answer': 'Liên hệ thư viện qua opac'}
+    assert not eval_q.failures(case, good)
+    bad = {'status': 'answered', 'answer': 'Đã đặt lại mật khẩu OPAC'}
+    errors = eval_q.failures(case, bad)
+    result = {'elapsed_ms': 4, 'passed': False, 'errors': errors, 'response': bad}
+    metrics = eval_q.score_results([case], [result])
+    assert metrics['errors'] == {'unsupported claim present': 1, 'required facts missing': 1}
+    assert metrics['by_topic']['Tài khoản']['passed'] == 0
+    assert metrics['grounding_fact_consistency']['rate_pct'] == 0

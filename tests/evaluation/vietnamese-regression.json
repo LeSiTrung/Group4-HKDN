@@ -1,0 +1,10 @@
+[
+  {"id":"vi-password","topic":"Tài khoản","message":"Quên mật khẩu OPAC thì làm sao?","status":"answered","source":"ho-tro-nhanh","required_facts":["liên hệ","thư viện"],"forbidden_claims":["đã đặt lại mật khẩu"],"no_books":true},
+  {"id":"vi-login","topic":"Tài khoản","message":"quen mat khau opac thi lam sao","status":"answered","source":"ho-tro-nhanh","required_facts":["liên hệ","thư viện"]},
+  {"id":"vi-fees","topic":"Phí và quá hạn","message":"Phí quá hạn là bao nhiêu?","status":"needs_confirmation","source":"lic.ut.edu.vn","forbidden_claims":["đồng/ngày","đã thanh toán"],"no_books":true},
+  {"id":"vi-duration","topic":"Mượn trả","message":"Được mượn bao nhiêu ngày?","status":"needs_confirmation","forbidden_claims":["được mượn 30 ngày","được mượn 14 ngày"]},
+  {"id":"vi-account","topic":"Mượn trả","message":"Xem những sách tôi đang mượn ở đâu?","status":"answered","source":"#page=12","required_facts":["trang cá nhân"],"no_books":true},
+  {"id":"vi-search","topic":"Tra cứu","message":"Dùng AND OR NOT trong tìm kiếm nâng cao","status":"answered","source":"OSearchAdvanced","required_facts":["AND","OR","NOT"]},
+  {"id":"vi-author","topic":"Tra cứu","message":"Cách tìm theo tác giả trên OPAC?","status":"answered","source":"#page=6","required_facts":["tác giả"]},
+  {"id":"vi-hours","topic":"Giờ mở cửa","message":"Thư viện mở cửa lúc mấy giờ thứ hai?","status":"answered","source":"2024/11/","required_facts":["Cơ sở 1","Cơ sở 2","Cơ sở 3","07:30–18:30"],"no_books":true}
+]

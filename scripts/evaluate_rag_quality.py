@@ -30,6 +30,7 @@ DEFAULT_SUITES = (
 )
 PUBLIC_FAQ_SUITES = (
     *DEFAULT_SUITES,
+    ROOT / 'tests/evaluation/vietnamese-regression.json',
     ROOT / 'tests/evaluation/public-library.json',
     ROOT / 'tests/evaluation/lic-services.json',
     ROOT / 'tests/evaluation/mixed-borrowing-2026-11-03.json',
@@ -76,9 +77,15 @@ def score_results(cases: list[dict], results: list[dict]) -> dict:
     emitted_sources = valid_https_sources = 0
     modes: Counter[str] = Counter()
     statuses: Counter[str] = Counter()
+    error_counts = Counter()
+    topics = {}
 
     for case, item in zip(cases, results, strict=True):
         resp = item.get('response') or {}
+        topic = topics.setdefault(case.get('topic', 'Chưa phân nhóm'), Counter())
+        topic['total'] += 1
+        topic['passed'] += int(item['passed'])
+        error_counts.update(error.split(':', 1)[0] for error in item.get('errors', []))
         sources = resp.get('sources') or []
         modes[resp.get('mode') or 'unknown'] += 1
         statuses[resp.get('status') or 'unknown'] += 1
@@ -98,9 +105,12 @@ def score_results(cases: list[dict], results: list[dict]) -> dict:
             if src_ok:
                 citation_ok += 1
 
-        if case.get('contains'):
+        if case.get('contains') or case.get('required_facts'):
             fact_total += 1
-            if case['contains'] in resp.get('answer', ''):
+            answer = resp.get('answer', '')
+            if case.get('contains', '') in answer and all(
+                fact.casefold() in answer.casefold() for fact in case.get('required_facts', [])
+            ):
                 fact_ok += 1
 
         if case.get('status') in ABSTENTION_STATUSES:
@@ -127,6 +137,8 @@ def score_results(cases: list[dict], results: list[dict]) -> dict:
 
     return {
         'overall': ratio(passed, total),
+        'by_topic': {name: ratio(c['passed'], c['total']) for name, c in topics.items()},
+        'errors': dict(error_counts.most_common()),
         'citation_accuracy': ratio(citation_ok, citation_total),
         'https_source_validity': ratio(valid_https_sources, emitted_sources),
         'grounding_fact_consistency': ratio(fact_ok, fact_total),
@@ -185,6 +197,13 @@ def format_markdown(report: dict) -> str:
             f"| `{suite['suite']}` | {fmt(m['overall'])} | {fmt(m['citation_accuracy'])} "
             f"| {fmt(m['abstention_safety'])} | {m['latency_ms']['p50']} | {m['latency_ms']['p95']} |"
         )
+    lines.extend(['', '## Kết quả theo chủ đề', '', '| Chủ đề | Đạt |', '| --- | --- |'])
+    for topic, metric in combined.get('by_topic', {}).items():
+        lines.append(f'| {topic} | {fmt(metric)} |')
+    if combined.get('errors'):
+        lines.extend(['', '## Các lỗi cần rà soát', ''])
+        for error, count in combined['errors'].items():
+            lines.append(f'- {error} ({count})')
     return '\n'.join(lines) + '\n'
 
 
