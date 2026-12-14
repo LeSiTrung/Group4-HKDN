@@ -1255,6 +1255,95 @@ def _try_circulation_assist(state, question: str, intent_q: str, unquoted: str, 
     }
 
 
+_FAQ_BOUNDARY = re.compile(
+    r'[?？;]+\s*|\n+|(?:,\s*|\s+)(?:đồng thời|dong thoi|với lại|voi lai)\s+', re.IGNORECASE)
+_FAQ_JOIN = re.compile(
+    r'\s+v[àa]\s+(?=(?:cách|cach|quên|quen|làm sao|lam sao|làm thế nào|lam the nao|'
+    r'thư viện|thu vien|em muốn|em muon|tôi muốn|toi muon)\b)', re.IGNORECASE)
+_GUIDE_CATEGORIES = frozenset({
+    'opac', 'support', 'resources', 'reading_room', 'computers', 'orientation',
+    'publishing', 'borrowing_guide', 'general',
+})
+
+
+def _rank_guide_part(q, rows):
+    ranked = keyword_search(q, rows)
+    if ranked and ranked[0][1] >= 1:
+        return ranked
+    # Keep the service name intact while removing conversational framing.
+    compact = re.sub(r'^(?:con |(?:em |toi |minh )?muon |lam sao (?:de )?)', '', q)
+    compact = re.sub(r' (?:kieu gi|thi sao|thi vao dau)$', '', compact)
+    compact = re.sub(r'^(thu vien so(?: uth)?) truy cap o dau$', r'\1 o dau', compact)
+    if compact != q and len(compact.split()) >= 2:
+        alternative = keyword_search(compact, rows)
+        if alternative and (not ranked or alternative[0][1] > ranked[0][1]):
+            ranked = alternative
+    if re.fullmatch(r'lien he thu vien(?: uth)?(?: o dau)?', compact):
+        ranked = [pair for pair in ranked if pair[0]['category'] == 'support']
+    return ranked
+
+
+def _combined_faq(question, get_rows):
+    """Pair independent questions with reviewed passages, without invoking tools or generating claims."""
+    if len(question) > 600 or '://' in question:
+        return None
+    parts = [part.strip(' ,') for part in _FAQ_BOUNDARY.split(question) if part.strip(' ,')]
+    if len(parts) == 1:
+        parts = _FAQ_JOIN.split(parts[0])
+    if not 2 <= len(parts) <= 3:
+        return None
+    rows = get_rows()
+    # Do not split an existing compound FAQ or a single known alias.
+    whole = keyword_search(question, rows)
+    if whole and whole[0][1] >= 1:
+        return None
+    selected = []
+    missing = []
+    for position, part in enumerate(parts, 1):
+        part = expand_library_terms(part)
+        q = re.sub(r'^(?:em|toi|minh) (?:muon biet|muon hoi|can biet|xin hoi) ', '', normalize(part))
+        if len(q.split()) < 3 or _OUTSIDE_TASK.search(q) or outside_definition(part):
+            return None
+        ranked = _rank_guide_part(q, rows)
+        if not ranked:
+            if (re.fullmatch(r'thu vien(?: uth)? co .+ khong', q)
+                    and not asks_library_hours(q) and not is_book_request(part)
+                    and not re.search(r'\b(muon|tra|han|phi|phat|tai khoan|sach|tai lieu)\b', q)):
+                missing.append(position)
+                continue
+            return None
+        row, score = ranked[0]
+        if score < 0.65 or (len(ranked) > 1 and score - ranked[1][1] < 0.10):
+            return None
+        pending_rule = row['category'] in ('fees', 'policy') and row['status'] == 'needs_confirmation' and score >= 1
+        if not pending_rule and (
+            row['category'] not in _GUIDE_CATEGORIES or row['status'] not in ('reviewed_public', 'verified')
+            or re.search(r'\b(phi|phat|qua han|gia han|han tra|bao nhieu ngay|dang muon|mo cua|dong cua)\b', q)
+        ):
+            return None
+        if any(normalize(other['question']) == normalize(row['question'])
+               and other['answer'].strip() != row['answer'].strip() for other in rows):
+            return None
+        if row not in selected:
+            selected.append(row)
+    if len(selected) + len(missing) < 2 or all(row['status'] == 'needs_confirmation' for row in selected):
+        return None
+    sections = []
+    status = 'answered'
+    for number, row in enumerate(selected, 1):
+        url = row['source_url'].replace('(', '%28').replace(')', '%29')
+        answer = row['answer'].strip()
+        if row['status'] == 'needs_confirmation':
+            status = 'needs_confirmation'
+            answer = 'Thư viện chưa xác nhận quy định hiện hành cho nội dung này. Bạn hãy hỏi thủ thư trước khi áp dụng.'
+        sections.append(f"**{row['question']}**\n\n{answer}\n\n[Xem nguồn {number}]({url})")
+    for position in missing:
+        status = 'needs_confirmation'
+        sections.insert(position - 1, f'**Ý {position}**\n\nMình chưa tìm được nguồn xác nhận dịch vụ này. '
+                        'Bạn hãy liên hệ thủ thư để kiểm tra.')
+    return result('\n\n'.join(sections), status, sources=[source(row) for row in selected])
+
+
 def answer_question(state, question, history=None, *, on_stage=None, book_id=None, user=None):
     callback = on_stage if on_stage is not None else _STAGE_CALLBACK.get()
     def emit_stage(stage, label):
@@ -1338,6 +1427,10 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
                 return {**result(answer+'\n\n'+notice,'needs_confirmation',sources,mode='catalog'),'books':[book],
                         'context_query':'Tìm theo nhan đề '+book['title']}
         return result(notice,'clarify')
+    if not book_id and question == unquoted:
+        combined = _combined_faq(question, turn_published_rows)
+        if combined:
+            return combined
     if (getattr(state.settings,'demo_reservations',False)
             and re.search(r'\b(?:sach mau|thu vien mau)\b',intent_q)
             and re.search(r'\b(?:nhan sach|gia han|tra sach|han tra)\b',intent_q)):
