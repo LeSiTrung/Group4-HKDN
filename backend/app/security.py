@@ -21,6 +21,7 @@ CSP_POLICY = (
     "img-src 'self' data: blob:; "
     "media-src 'self' blob: data:; "
     "connect-src 'self'; "
+    "frame-src blob:; "
     "frame-ancestors 'none'; "
     "base-uri 'self'; "
     "form-action 'self'"

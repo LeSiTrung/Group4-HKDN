@@ -754,6 +754,7 @@ def _extract_books_from_blocks(
                 if field:
                     current[field] = f'{current[field]}\n{val}'.strip() if current.get(field) else val
                     current.setdefault('_origin', f'Trang {page}' if page else f'Mục #{len(kv_records) + 1}')
+                    current.setdefault('_page', page)
                     last_field = field
                 continue
             if last_field and current:
@@ -765,8 +766,8 @@ def _extract_books_from_blocks(
 
     # 2. Bibliography / numbered or bulleted list lines (e.g., "1. Giáo trình Python - Nguyễn Văn A (2024)")
     bib_records: list[dict[str, Any]] = []
-    all_lines = [line.strip() for _, text, _ in blocks for line in text.split('\n') if line.strip()]
-    for idx, line in enumerate(all_lines, start=1):
+    all_lines = ((line.strip(), page) for _, text, page in blocks for line in text.split('\n') if line.strip())
+    for idx, (line, page) in enumerate(all_lines, start=1):
         if len(line) > 360:
             continue
         match = _BIB_LINE_RE.match(line)
@@ -782,6 +783,7 @@ def _extract_books_from_blocks(
                     'year': year_part,
                     'source_url': url_part,
                     '_origin': f'Dòng {idx}',
+                    '_page': page,
                 })
     if len(bib_records) >= 2:
         return bib_records
@@ -797,6 +799,7 @@ def _extract_books_from_blocks(
         'subjects': (meta.get('subject') or '')[:1000],
         'description': full_text[:MAX_BOOK_DESC_CHARS],
         '_origin': 'Toàn văn tệp',
+        '_whole_document': True,
     }]
 
 
@@ -902,7 +905,7 @@ def _read_pdf_records(
             ocr_meta['needs_ocr_pages'] = len(blank_pages)
             if enable_ocr and not status_info['configured']:
                 warnings.append(
-                    f'{filename}: có {len(blank_pages)}/{page_limit} trang không có lớp văn bản (ảnh quét/scan; máy chủ chưa cài Tesseract OCR).'
+                    f'{filename}: có {len(blank_pages)}/{page_limit} trang không có lớp văn bản. {status_info["detail"]}'
                 )
             else:
                 warnings.append(
@@ -936,7 +939,7 @@ def _read_pdf_records(
 
     if ocr_recovered_pages:
         for rec in records:
-            if rec.get('_page') in ocr_recovered_pages:
+            if rec.get('_whole_document') or rec.get('_page') in ocr_recovered_pages:
                 rec['_origin'] = f"{rec.get('_origin') or 'PDF'} (OCR)"
 
     if not records and not warnings:

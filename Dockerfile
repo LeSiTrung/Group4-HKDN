@@ -16,7 +16,7 @@ ARG PIPER_TTS_VERSION=1.8.0
 ARG INSTALL_OCR=true
 RUN if [ "$INSTALL_OCR" = "true" ]; then \
         apt-get update \
-        && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-vie tesseract-ocr-eng \
+        && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-vie tesseract-ocr-eng tesseract-ocr-osd \
         && rm -rf /var/lib/apt/lists/*; \
     fi
 COPY scripts/download_tts_model.py /tmp/download_tts_model.py

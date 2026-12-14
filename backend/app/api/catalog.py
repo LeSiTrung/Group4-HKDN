@@ -35,6 +35,7 @@ from ..services.document_import import (
     build_books_template_xlsx,
     parse_uploaded_files,
 )
+from ..services.editorial import remember_batch
 from ..services.rag_service import row_fingerprint
 from .admin import audit
 from .auth import StaffUser, require_staff, staff_database
@@ -229,10 +230,13 @@ class ImportBooks(BaseModel):
 @router.post('/admin/books/import',status_code=201)
 def import_books(body:ImportBooks,request:Request,user:StaffUser):
     with staff_database(request,user,write=True) as db:
+        before = {}
         for book in body.items:
-            existing=db.execute('SELECT id FROM books WHERE source_url=?',(book.source_url,)).fetchone()
+            existing=db.execute('SELECT * FROM books WHERE source_url=?',(book.source_url,)).fetchone()
             row=save_book(db,book,existing['id'] if existing else None)
+            before.setdefault(row['id'], dict(existing) if existing else None)
             audit(db,user['id'],'book.import',row['id'])
+        remember_batch(db, 'books', user['id'], before)
     request.app.state.vectors.invalidate_books()
     return {'imported':len(body.items)}
 
@@ -250,7 +254,7 @@ def download_books_template(request: Request, user: StaffUser):
 
 
 @router.post('/admin/books/import/parse', dependencies=[Depends(require_staff)])
-async def parse_book_files(
+def parse_book_files(
     request: Request,
     user: StaffUser,
     files: Annotated[list[UploadFile], File()],
@@ -264,7 +268,7 @@ async def parse_book_files(
         existing_urls = {row['source_url'] for row in db.execute('SELECT source_url FROM books')}
     uploads: list[tuple[str, bytes]] = []
     for upload in files:
-        uploads.append((upload.filename or 'upload', await upload.read()))
+        uploads.append((upload.filename or 'upload', upload.file.read()))
     try:
         return parse_uploaded_files(
             uploads,
@@ -292,18 +296,22 @@ def import_books_batch(body: ImportBooksBatch, request: Request, user: StaffUser
     updated = 0
     skipped = 0
     with staff_database(request, user, write=True) as db:
+        before = {}
         for book in body.items:
-            existing = db.execute('SELECT id FROM books WHERE source_url=?', (book.source_url,)).fetchone()
+            existing = db.execute('SELECT * FROM books WHERE source_url=?', (book.source_url,)).fetchone()
             if existing:
                 if body.duplicate_mode == 'skip':
                     skipped += 1
                     continue
+                before.setdefault(existing['id'], dict(existing))
                 save_book(db, book, existing['id'])
                 updated += 1
             else:
-                save_book(db, book, None)
+                row = save_book(db, book, None)
+                before[row['id']] = None
                 imported += 1
         if imported or updated:
+            remember_batch(db, 'books', user['id'], before)
             audit(db, user['id'], 'book.import', f'thêm {imported}, cập nhật {updated}, bỏ qua {skipped}')
     if imported or updated:
         request.app.state.vectors.invalidate_books()

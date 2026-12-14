@@ -5,7 +5,9 @@ from __future__ import annotations
 import importlib.util
 import io
 import logging
+import math
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -18,6 +20,10 @@ DEFAULT_OCR_LANG = 'vie+eng'
 DEFAULT_OCR_MAX_PAGES = 20
 MAX_OCR_PAGES_HARD_CAP = 50
 OCR_PAGE_TIMEOUT_SECONDS = 25
+MAX_RENDER_PIXELS = 12_000_000
+# PDFium calls must be serialized across concurrent import workers.
+_pdfium_lock = threading.Lock()
+_ocr_slots = threading.BoundedSemaphore(2)
 
 _rapid_lock = threading.Lock()
 _rapid_engine = None
@@ -62,6 +68,8 @@ def _tesseract_langs(binary: str) -> tuple[str, ...]:
             [binary, '--list-langs'],
             capture_output=True,
             text=True,
+            encoding='utf-8',
+            errors='replace',
             timeout=5,
             check=False,
         )
@@ -97,7 +105,7 @@ def _resolve_tesseract_lang(requested: str, available: tuple[str, ...]) -> str:
         return 'vie'
     if 'eng' in avail_set:
         return 'eng'
-    return available[0]
+    return ''
 
 
 def ocr_status() -> dict[str, Any]:
@@ -119,23 +127,26 @@ def ocr_status() -> dict[str, Any]:
     tess_bin = _tesseract_binary() if mode in {'auto', 'tesseract'} else None
     if tess_bin:
         langs = _tesseract_langs(tess_bin)
-        viet_ready = 'vie' in langs
-        active_lang = _resolve_tesseract_lang(_env_lang(), langs)
+        active_lang = _resolve_tesseract_lang(_env_lang(), langs) if langs else ''
+        viet_ready = 'vie' in active_lang.split('+')
         detail = (
-            f'Tesseract sẵn sàng ({active_lang})'
+            'Tesseract không có ngôn ngữ phù hợp. Kiểm tra OCR_LANG và gói dữ liệu vie, eng.'
+            if not active_lang
+            else f'Tesseract sẵn sàng ({active_lang})'
             if viet_ready
-            else f'Tesseract sẵn sàng ({active_lang}); chưa có gói tiếng Việt (tesseract-ocr-vie)'
+            else f'Tesseract ({active_lang}) chưa bật tiếng Việt. Kiểm tra OCR_LANG và gói tesseract-ocr-vie.'
         )
-        return {
-            'configured': True,
-            'engine': 'tesseract',
-            'languages': list(langs),
-            'active_lang': active_lang,
-            'vietnamese_ready': viet_ready,
-            'renderer': renderer,
-            'max_pages': max_pages,
-            'detail': detail,
-        }
+        if active_lang or mode == 'tesseract' or not _has_rapidocr():
+            return {
+                'configured': bool(active_lang),
+                'engine': 'tesseract' if active_lang else 'none',
+                'languages': list(langs),
+                'active_lang': active_lang,
+                'vietnamese_ready': viet_ready,
+                'renderer': renderer,
+                'max_pages': max_pages,
+                'detail': detail,
+            }
 
     if mode in {'auto', 'rapidocr'} and _has_rapidocr():
         return {
@@ -178,11 +189,17 @@ def render_pdf_pages_png(pdf_bytes: bytes, page_numbers: list[int], *, dpi: int 
                     continue
                 page = doc[page_no - 1]
                 try:
-                    bitmap = page.render(scale=scale)
-                    pil_img = bitmap.to_pil()
-                    buf = io.BytesIO()
-                    pil_img.save(buf, format='PNG')
-                    rendered[page_no] = buf.getvalue()
+                    width, height = page.get_size()
+                    page_scale = min(scale, math.sqrt(MAX_RENDER_PIXELS / (width * height)),
+                                     6000 / max(width, height))
+                    bitmap = page.render(scale=page_scale)
+                    try:
+                        with bitmap.to_pil() as pil_img:
+                            buf = io.BytesIO()
+                            pil_img.save(buf, format='PNG')
+                            rendered[page_no] = buf.getvalue()
+                    finally:
+                        bitmap.close()
                 finally:
                     page.close()
         finally:
@@ -203,6 +220,42 @@ def render_pdf_pages_png(pdf_bytes: bytes, page_numbers: list[int], *, dpi: int 
         if getattr(largest, 'data', None):
             rendered[page_no] = largest.data
     return rendered
+
+
+def _prepare_scan(image_bytes: bytes, binary: str | None = None) -> bytes:
+    """Correct quarter turns with OSD, then maximize horizontal text line contrast."""
+    from PIL import Image, ImageOps, ImageStat
+
+    with Image.open(io.BytesIO(image_bytes)) as original:
+        gray = ImageOps.autocontrast(original.convert('L'))
+    if binary:
+        try:
+            osd = subprocess.run([binary, 'stdin', 'stdout', '--psm', '0', '-l', 'osd'],
+                                 input=image_bytes, capture_output=True, timeout=8, check=False)
+            output = osd.stdout.decode('utf8', errors='replace')
+            turn = re.search(r'Rotate: (90|180|270)\b', output)
+            confidence = re.search(r'Orientation confidence: ([0-9.]+)', output)
+            if turn and confidence and float(confidence[1]) >= 2:
+                gray = gray.rotate(-int(turn[1]), expand=True, fillcolor=255)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            pass  # Sparse pages may not provide an orientation estimate.
+    small = gray.copy()
+    small.thumbnail((800, 800))
+    # White margins keep the scoring area consistent for small rotations.
+    small = ImageOps.expand(small, border=48, fill=255)
+    def score(angle):
+        sample = small.rotate(angle, fillcolor=255)
+        profile = sample.resize((1, sample.height), resample=Image.Resampling.BOX)
+        return ImageStat.Stat(profile).var[0]
+
+    baseline = score(0)
+    best = max(range(-6, 7), key=score)
+    if best and score(best) > max(2, baseline * 1.18):
+        angle = max((best + i / 4 for i in range(-2, 3)), key=score)
+        gray = gray.rotate(angle, resample=Image.Resampling.BICUBIC, expand=True, fillcolor=255)
+    buf = io.BytesIO()
+    gray.save(buf, format='PNG', dpi=(200, 200))
+    return buf.getvalue()
 
 
 def _run_tesseract_ocr(image_bytes: bytes, binary: str, lang: str) -> str:
@@ -245,9 +298,11 @@ def ocr_image_bytes(image_bytes: bytes, *, status: dict[str, Any] | None = None)
         if not binary:
             return '', 'none'
         lang = info.get('active_lang') or _env_lang()
-        return _run_tesseract_ocr(image_bytes, binary, lang), 'tesseract'
+        prepared = _prepare_scan(image_bytes, binary if 'osd' in info.get('languages', []) else None)
+        text = _run_tesseract_ocr(prepared, binary, lang)
+        return text or _run_tesseract_ocr(image_bytes, binary, lang), 'tesseract'
     if engine == 'rapidocr':
-        return _run_rapidocr(image_bytes), 'rapidocr'
+        return _run_rapidocr(_prepare_scan(image_bytes)), 'rapidocr'
     return '', 'none'
 
 
@@ -268,45 +323,41 @@ def ocr_pdf_pages(
             'warning': None,
         }
 
-    cap = max_pages if max_pages is not None else int(info['max_pages'])
+    cap = min(MAX_OCR_PAGES_HARD_CAP, int(info['max_pages']))
+    if max_pages is not None:
+        cap = max(0, min(cap, max_pages))
     targets = sorted(set(page_numbers))
     selected = targets[:cap]
     skipped = max(0, len(targets) - len(selected))
 
-    try:
-        rendered = render_pdf_pages_png(pdf_bytes, selected)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning('pdf_ocr_render_failed', extra={'error_type': type(exc).__name__})
-        return {
-            'texts': {},
-            'engine': info['engine'],
-            'processed_pages': 0,
-            'skipped_pages': len(targets),
-            'warning': 'Không thể kết xuất trang PDF sang ảnh để chạy OCR.',
-        }
-
     texts: dict[int, str] = {}
+    failed = []
     for page_no in selected:
-        img = rendered.get(page_no)
-        if not img:
-            continue
         try:
-            text, _ = ocr_image_bytes(img, status=info)
-        except (OSError, subprocess.SubprocessError) as exc:
+            with _ocr_slots:
+                with _pdfium_lock:
+                    img = render_pdf_pages_png(pdf_bytes, [page_no]).get(page_no)
+                text = ocr_image_bytes(img, status=info)[0] if img else ''
+                del img
+            if text.strip():
+                texts[page_no] = text.strip()
+            else:
+                failed.append(page_no)
+        except Exception as exc:  # noqa: BLE001 - isolate native renderer and OCR failures per page
             logger.warning('pdf_ocr_page_failed', extra={'error_type': type(exc).__name__})
-            text = ''
-        if text.strip():
-            texts[page_no] = text.strip()
+            failed.append(page_no)
 
-    warning = None
-    if skipped > 0:
-        warning = f'OCR giới hạn tối đa {cap} trang scan/tệp; đã bỏ qua {skipped} trang scan còn lại.'
-    elif texts and not info.get('vietnamese_ready'):
-        warning = 'OCR đã chạy nhưng chưa có gói ngôn ngữ tiếng Việt (vie); vui lòng rà soát dấu câu trước khi lưu.'
+    warnings = []
+    if skipped:
+        warnings.append(f'OCR giới hạn tối đa {cap} trang scan/tệp. Đã bỏ qua {skipped} trang còn lại.')
+    if failed:
+        warnings.append('OCR không đọc được các trang ' + ', '.join(map(str, failed)) + '.')
+    if texts and not info.get('vietnamese_ready'):
+        warnings.append('OCR chưa dùng tiếng Việt. Vui lòng rà soát dấu trước khi lưu.')
     return {
         'texts': texts,
         'engine': info['engine'],
         'processed_pages': len(selected),
         'skipped_pages': skipped,
-        'warning': warning,
+        'warning': ' '.join(warnings) or None,
     }

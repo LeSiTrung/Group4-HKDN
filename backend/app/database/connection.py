@@ -52,6 +52,22 @@ CREATE TABLE IF NOT EXISTS knowledge (
  answer TEXT NOT NULL, category TEXT NOT NULL, source_url TEXT NOT NULL, source_title TEXT NOT NULL,
  checked_at TEXT NOT NULL, status TEXT NOT NULL, published INTEGER NOT NULL DEFAULT 0, valid_from TEXT, valid_until TEXT, verified_by TEXT,
  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')));
+CREATE TABLE IF NOT EXISTS knowledge_review (
+ knowledge_id INTEGER PRIMARY KEY REFERENCES knowledge(id) ON DELETE CASCADE,
+ state TEXT NOT NULL, submitter INTEGER, note TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS knowledge_versions (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, knowledge_id INTEGER REFERENCES knowledge(id) ON DELETE SET NULL,
+ actor INTEGER REFERENCES users(id) ON DELETE SET NULL, snapshot TEXT NOT NULL,
+ created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')));
+CREATE INDEX IF NOT EXISTS versions_by_record ON knowledge_versions(knowledge_id,id);
+CREATE TABLE IF NOT EXISTS import_batches (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, target TEXT NOT NULL, actor INTEGER REFERENCES users(id) ON DELETE SET NULL,
+ changes TEXT NOT NULL, count INTEGER NOT NULL, undone INTEGER NOT NULL DEFAULT 0,
+ created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')));
+CREATE TABLE IF NOT EXISTS imported_knowledge (
+ batch_id INTEGER REFERENCES import_batches(id) ON DELETE CASCADE,
+ knowledge_id INTEGER REFERENCES knowledge(id) ON DELETE SET NULL);
+CREATE INDEX IF NOT EXISTS imported_by_batch ON imported_knowledge(batch_id);
 CREATE TABLE IF NOT EXISTS schedules (
  id INTEGER PRIMARY KEY, branch TEXT NOT NULL, weekday INTEGER NOT NULL, opens TEXT NOT NULL, closes TEXT NOT NULL,
  valid_from TEXT NOT NULL, valid_until TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', verified_by TEXT NOT NULL,

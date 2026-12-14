@@ -81,6 +81,8 @@ def test_admin_status_reports_resolution_rate_daily_trend_and_latency_percentile
     assert chatbot['resolved_messages'] == 2
     assert chatbot['unresolved_messages'] == 2
     assert chatbot['fallback_messages'] == 1
+    assert chatbot['weekly_quality']['current'] == {'total': 4, 'resolved': 2, 'rate': 50.0}
+    assert chatbot['weekly_quality']['previous'] == {'total': 0, 'resolved': 0, 'rate': None}
     assert chatbot['resolution_rate_pct'] == 50.0
     assert chatbot['fallback_rate_pct'] == 25.0
 

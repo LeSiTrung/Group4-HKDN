@@ -26,7 +26,7 @@ from fastapi import (
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from ..services import llm_service, opac_availability, retrieval
+from ..services import editorial, llm_service, opac_availability, retrieval
 from ..services.catalog import book_documents, published_book_rows
 from ..services.catalog_sync import (
     SyncOperationError,
@@ -165,12 +165,14 @@ def admin_ocr_status(request: Request, user: StaffUser):
 @router.get('/knowledge')
 def list_knowledge(request: Request, user: StaffUser):
     with staff_database(request, user) as db:
-        return [decode_row(x) for x in db.execute('SELECT * FROM knowledge ORDER BY id DESC')]
+        return [decode_row(x) for x in db.execute('SELECT k.*, r.state AS review_state, r.note AS review_note, r.submitter FROM knowledge k LEFT JOIN knowledge_review r ON k.id=r.knowledge_id ORDER BY k.id DESC')]
 
 
 @router.post('/knowledge', status_code=201)
 def add_knowledge(body: KnowledgeInput, request: Request, user: StaffUser):
     with staff_database(request, user, write=True) as db:
+        if body.published and user['role'] != 'admin':
+            raise HTTPException(403, 'Hãy lưu bản nháp và gửi duyệt.')
         row = insert_knowledge(db, body)
         audit(db, user['id'], 'knowledge.create', row['id'])
     request.app.state.vectors.invalidate()
@@ -180,8 +182,11 @@ def add_knowledge(body: KnowledgeInput, request: Request, user: StaffUser):
 @router.put('/knowledge/{row_id}')
 def update_knowledge(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)], body: KnowledgeInput, request: Request, user: StaffUser):
     with staff_database(request, user, write=True) as db:
-        if not db.execute('SELECT id FROM knowledge WHERE id=?', (row_id,)).fetchone():
-            raise HTTPException(404, 'Không tìm thấy nội dung.')
+        old = editorial.require_editable(db, user, row_id)
+        if body.published and user['role'] != 'admin':
+            raise HTTPException(403, 'Hãy lưu bản nháp và gửi duyệt.')
+        editorial.snapshot(db, user['id'], old)
+        db.execute('DELETE FROM knowledge_review WHERE knowledge_id=?', (row_id,))
         row = insert_knowledge(db, body, row_id)
         audit(db, user['id'], 'knowledge.update', row_id)
     request.app.state.vectors.invalidate()
@@ -191,6 +196,7 @@ def update_knowledge(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)],
 @router.delete('/knowledge/{row_id}')
 def remove_knowledge(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)], request: Request, user: StaffUser):
     with staff_database(request, user, write=True) as db:
+        editorial.require_editable(db, user, row_id)
         if not db.execute('DELETE FROM knowledge WHERE id=?', (row_id,)).rowcount:
             raise HTTPException(404, 'Không tìm thấy nội dung.')
         audit(db, user['id'], 'knowledge.delete', row_id)
@@ -235,7 +241,7 @@ def export_knowledge(
 
 
 @router.post('/knowledge/import/parse')
-async def parse_knowledge_files(
+def parse_knowledge_files(
     request: Request,
     user: StaffUser,
     files: Annotated[list[UploadFile], File()],
@@ -255,7 +261,7 @@ async def parse_knowledge_files(
         }
     uploads: list[tuple[str, bytes]] = []
     for upload in files:
-        uploads.append((upload.filename or 'upload', await upload.read()))
+        uploads.append((upload.filename or 'upload', upload.file.read()))
     try:
         return parse_uploaded_files(
             uploads,
@@ -286,6 +292,8 @@ def import_knowledge_batch(body: ImportKnowledgeBatch, request: Request, user: S
     imported_ids: list[int] = []
     skipped = 0
     with staff_database(request, user, write=True) as db:
+        if user['role'] != 'admin' and any(entry.published for entry in body.items):
+            raise HTTPException(403, 'Thủ thư chỉ được nhập bản nháp.')
         for entry in body.items:
             if body.skip_duplicates and db.execute(
                 'SELECT 1 FROM knowledge WHERE question=? AND source_url=?',
@@ -296,6 +304,7 @@ def import_knowledge_batch(body: ImportKnowledgeBatch, request: Request, user: S
             row = insert_knowledge(db, entry)
             imported_ids.append(row['id'])
         if imported_ids:
+            editorial.remember_batch(db, 'knowledge', user['id'], dict.fromkeys(imported_ids))
             audit(db, user['id'], 'knowledge.import', f'{len(imported_ids)} mục (bỏ qua {skipped})')
     if imported_ids:
         request.app.state.vectors.invalidate()
@@ -312,6 +321,13 @@ def bulk_knowledge_action(body: BulkActionInput, request: Request, user: StaffUs
     unique_ids = list(dict.fromkeys(body.ids))
     placeholders = ','.join('?' for _ in unique_ids)
     with staff_database(request, user, write=True) as db:
+        if body.action == 'publish' and user['role'] != 'admin':
+            raise HTTPException(403, 'Chỉ quản trị viên được xuất bản.')
+        for item in db.execute(f'SELECT id FROM knowledge WHERE id IN ({placeholders})', unique_ids).fetchall():
+            old = editorial.require_editable(db, user, item['id'])
+            if body.action != 'delete':
+                editorial.snapshot(db, user['id'], old)
+                db.execute('DELETE FROM knowledge_review WHERE knowledge_id=?', (item['id'],))
         if body.action == 'publish':
             affected = db.execute(
                 f"UPDATE knowledge SET published=1, updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id IN ({placeholders})",
@@ -554,7 +570,7 @@ def status(request: Request, user: AdminUser):
                 "coalesce(sum(status IN ('not_found','needs_confirmation','clarify') OR mode='fallback'),0) AS unresolved "
                 "FROM messages WHERE role='assistant' AND substr(created_at, 1, 10) >= ? "
                 'GROUP BY day ORDER BY day ASC',
-                (trend_days[0],),
+                ((today_utc - timedelta(days=13)).isoformat(),),
             )
         }
         daily_trend = [
@@ -566,6 +582,13 @@ def status(request: Request, user: AdminUser):
             }
             for day in trend_days
         ]
+        previous = [stats for day, stats in trend_by_day.items() if day < trend_days[0]]
+        def period_stats(days):
+            total = sum(day['total'] for day in days)
+            resolved = sum(day['resolved'] for day in days)
+            return {'total': total, 'resolved': resolved, 'rate': round(100 * resolved / total, 1) if total else None}
+
+        weekly_quality = {'current': period_stats(daily_trend), 'previous': period_stats(previous)}
         by_mode = {
             row[0]: int(row[1])
             for row in db.execute(
@@ -707,6 +730,7 @@ def status(request: Request, user: AdminUser):
                 'resolution_rate_pct': resolution_rate_pct,
                 'fallback_rate_pct': fallback_rate_pct,
                 'daily_trend': daily_trend,
+                'weekly_quality': weekly_quality,
                 'by_mode': by_mode,
                 'by_status': by_status,
                 'feedback_positive': feedback_positive,
@@ -1208,3 +1232,109 @@ def reconcile_renewal(
         db.execute('UPDATE renewals SET state=?,result=? WHERE idempotency_key=?', (body.state, json.dumps(result, ensure_ascii=False), key))
         audit(db, user['id'], 'renewal.reconcile', key + ':' + body.state + ':' + body.reference.strip())
     return {'ok': True, 'result': result}
+
+
+RecordId = Annotated[int, Path(gt=0, le=9223372036854775807)]
+
+
+@router.get('/imports')
+def list_imports(request: Request, user: StaffUser, offset: int = Query(0, ge=0, le=1000000)):
+    with staff_database(request, user) as db:
+        return [dict(row) for row in db.execute(
+            'SELECT b.id,b.target,b.count,b.created_at,b.undone,u.name AS actor FROM import_batches b '
+            'LEFT JOIN users u ON u.id=b.actor WHERE ? OR b.actor=? ORDER BY b.id DESC LIMIT 20 OFFSET ?',
+            (user['role'] == 'admin', user['id'], offset))]
+
+
+@router.post('/imports/{batch_id}/undo')
+def undo_import(batch_id: RecordId, request: Request, user: StaffUser):
+    with staff_database(request, user, write=True) as db:
+        target = editorial.undo_batch(db, batch_id, user)
+        audit(db, user['id'], 'book.undo' if target == 'books' else 'knowledge.undo', batch_id)
+    vectors = request.app.state.vectors
+    if target == 'books':
+        vectors.invalidate_books()
+    else:
+        vectors.invalidate()
+    return {'ok': True}
+
+
+class ReviewAction(BaseModel):
+    action: Literal['submit', 'approve', 'return']
+    note: str = Field(default='', max_length=500)
+
+
+@router.post('/knowledge/{row_id}/review')
+def review_knowledge(row_id: RecordId, body: ReviewAction, request: Request, user: StaffUser):
+    with staff_database(request, user, write=True) as db:
+        row = db.execute('SELECT * FROM knowledge WHERE id=?', (row_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, 'Không tìm thấy tri thức.')
+        review = db.execute('SELECT * FROM knowledge_review WHERE knowledge_id=?', (row_id,)).fetchone()
+        pending = review and review['state'] == 'pending'
+        if body.action == 'submit':
+            if row['published'] or pending:
+                raise HTTPException(409, 'Chỉ gửi duyệt bản nháp chưa chờ duyệt.')
+            db.execute("INSERT OR REPLACE INTO knowledge_review(knowledge_id,state,submitter) VALUES(?,'pending',?)",
+                       (row_id, user['id']))
+        else:
+            if user['role'] != 'admin':
+                raise HTTPException(403, 'Chỉ quản trị viên được kiểm duyệt.')
+            if not pending:
+                raise HTTPException(409, 'Mục này không còn chờ duyệt.')
+            if body.action == 'return':
+                if not body.note.strip():
+                    raise HTTPException(422, 'Vui lòng ghi lý do trả lại.')
+                db.execute("UPDATE knowledge_review SET state='returned',note=? WHERE knowledge_id=?",
+                           (body.note.strip(), row_id))
+            else:
+                if review['submitter'] == user['id']:
+                    raise HTTPException(403, 'Cần quản trị viên khác duyệt mục bạn đã gửi.')
+                if row['valid_until'] and row['valid_until'] < today().isoformat():
+                    raise HTTPException(409, 'Nội dung đã hết hiệu lực. Hãy trả lại để cập nhật.')
+                editorial.snapshot(db, user['id'], row)
+                db.execute("UPDATE knowledge SET published=1,updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id=?", (row_id,))
+                db.execute('DELETE FROM knowledge_review WHERE knowledge_id=?', (row_id,))
+        audit(db, user['id'], 'knowledge.' + body.action, row_id)
+    if body.action == 'approve':
+        request.app.state.vectors.invalidate()
+    return {'ok': True}
+
+
+@router.get('/knowledge/{row_id}/versions')
+def list_versions(row_id: RecordId, request: Request, user: StaffUser, offset: int = Query(0, ge=0, le=1000000)):
+    with staff_database(request, user) as db:
+        return [{**dict(row), 'snapshot': json.loads(row['snapshot'])} for row in db.execute(
+            'SELECT v.id,v.created_at,v.snapshot,u.name AS actor FROM knowledge_versions v '
+            'LEFT JOIN users u ON u.id=v.actor WHERE knowledge_id=? ORDER BY v.id DESC LIMIT 20 OFFSET ?',
+            (row_id, offset))]
+
+
+@router.post('/knowledge/{row_id}/versions/{version_id}/restore')
+def restore_version(row_id: RecordId, version_id: RecordId, request: Request, user: StaffUser):
+    with staff_database(request, user, write=True) as db:
+        current = editorial.require_editable(db, user, row_id)
+        version = db.execute('SELECT snapshot FROM knowledge_versions WHERE knowledge_id=? AND id=?',
+                             (row_id, version_id)).fetchone()
+        if not version:
+            raise HTTPException(404, 'Không tìm thấy phiên bản.')
+        editorial.snapshot(db, user['id'], current)
+        body = KnowledgeInput.model_validate({**json.loads(version['snapshot']), 'published': False})
+        insert_knowledge(db, body, row_id)
+        db.execute('DELETE FROM knowledge_review WHERE knowledge_id=?', (row_id,))
+        audit(db, user['id'], 'knowledge.restore', f'{row_id} / #{version_id}')
+    request.app.state.vectors.invalidate()
+    return {'ok': True}
+
+
+@router.get('/knowledge/similar')
+def find_similar(request: Request, user: StaffUser):
+    with staff_database(request, user) as db:
+        rows = [dict(row) for row in db.execute('SELECT id,question,title FROM knowledge ORDER BY id DESC LIMIT 501')]
+    model = request.app.state.vectors.model
+    try:
+        pairs = editorial.similar_questions(rows[:500], model)
+    except (RuntimeError, ValueError, OSError):
+        model = None
+        pairs = editorial.similar_questions(rows[:500], None)
+    return {'pairs': pairs, 'semantic': model is not None, 'truncated': len(rows) > 500}

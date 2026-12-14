@@ -416,9 +416,10 @@ def attach_circulation(
 def user_summary(db, user_id: int, settings) -> dict:
     current_day = today()
     rows = db.execute(
-        'SELECT status, due_date FROM catalog_loans WHERE user_id=?',
+        'SELECT l.status, l.due_date, b.title FROM catalog_loans l JOIN books b ON b.id=l.book_id WHERE l.user_id=? ORDER BY l.due_date',
         (user_id,),
     ).fetchall()
+    upcoming = []
     reserved = checked_out = overdue = returned = cancelled = 0
     for row in rows:
         st = row['status']
@@ -429,6 +430,8 @@ def user_summary(db, user_id: int, settings) -> dict:
             is_overdue, _ = _overdue_info(st, row['due_date'], current_day)
             if is_overdue:
                 overdue += 1
+            elif row['due_date'] and current_day.isoformat() <= row['due_date'] <= (current_day + timedelta(days=3)).isoformat():
+                upcoming.append({'title': row['title'], 'due_date': row['due_date'], 'today': row['due_date'] == current_day.isoformat()})
         elif st == 'returned':
             returned += 1
         elif st == 'cancelled':
@@ -438,6 +441,7 @@ def user_summary(db, user_id: int, settings) -> dict:
         'checked_out': checked_out,
         'active': reserved + checked_out,
         'overdue': overdue,
+        'due_soon': upcoming,
         'returned': returned,
         'cancelled': cancelled,
         'max_active_loans': _max_active_loans(settings),

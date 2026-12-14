@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import threading
 import time
 import types
@@ -16,6 +17,7 @@ from app.services import catalog_sync, dspace_catalog, ocr_service, opac_availab
 from app.services.catalog import BookInput, save_book
 from app.services.knowledge import today
 from fastapi.testclient import TestClient
+from PIL import Image, ImageDraw, ImageFont
 from pypdf import PdfWriter
 
 PASSWORD = 'Sync-OCR-Test-Password-2026!'
@@ -173,6 +175,76 @@ def app_env(tmp_path, monkeypatch):
         yield app, admin_client, tmp_path
 
 
+def test_real_vietnamese_scan_preview(app_env, monkeypatch):
+    monkeypatch.setenv('OCR_ENGINE', 'tesseract')
+    monkeypatch.setenv('OCR_LANG', 'vie+eng')
+    if not ocr_service.ocr_status()['vietnamese_ready']:
+        if os.getenv('REQUIRE_VIE_OCR') == '1':
+            pytest.fail('Missing Tesseract vie data')
+        pytest.skip('Requires Tesseract with Vietnamese data')
+    font = ImageFont.truetype('arial.ttf' if os.name == 'nt' else 'DejaVuSans.ttf', 48)
+    page = Image.new('RGB', (1800, 480), 'white')
+    draw = ImageDraw.Draw(page)
+    draw.text((90, 80), 'Quy định mượn sách tại thư viện', font=font, fill='black')
+    draw.text((90, 180), 'Sinh viên được mượn tối đa 5 cuốn sách trong 14 ngày.', font=font, fill='black')
+    scan = io.BytesIO()
+    page.save(scan, format='PDF', resolution=200, quality=95)
+    _, client, _ = app_env
+    result = client.post(
+        '/api/admin/knowledge/import/parse',
+        files={'files': ('scan.pdf', scan.getvalue(), 'application/pdf')},
+        data={'source_url': 'https://lic.ut.edu.vn/noi-quy/', 'enable_ocr': 'true'},
+    )
+    assert result.status_code == 200, result.text
+    payload = result.json()
+    assert payload['files'][0]['ocr_pages'] == 1
+    assert payload['files'][0]['needs_ocr_pages'] == 0
+    assert '(OCR)' in payload['items'][0]['origin']
+    answer = payload['items'][0]['data']['answer']
+    assert 'mượn tối đa 5 cuốn sách' in answer and '14 ngày' in answer, answer
+    books = client.post(
+        '/api/admin/books/import/parse',
+        files={'files': ('scan.pdf', scan.getvalue(), 'application/pdf')},
+        data={'source_url': 'https://lic.ut.edu.vn/noi-quy/', 'enable_ocr': 'true'},
+    )
+    assert books.status_code == 200, books.text
+    book = books.json()['items'][0]
+    assert '(OCR)' in book['origin']
+    assert '14 ngày' in book['data']['description']
+
+
+def test_ocr_keeps_good_pages_and_reports_limits(monkeypatch):
+    monkeypatch.setattr(ocr_service, 'ocr_status', lambda: {
+        'configured': True, 'engine': 'tesseract', 'max_pages': 3, 'vietnamese_ready': False,
+    })
+    calls = []
+
+    def render(raw, pages):
+        calls.append(pages)
+        if pages == [2]:
+            raise ValueError('bad page')
+        return {pages[0]: b'image'}
+
+    monkeypatch.setattr(ocr_service, 'render_pdf_pages_png', render)
+    monkeypatch.setattr(ocr_service, 'ocr_image_bytes', lambda img, status: ('text', 'tesseract'))
+    result = ocr_service.ocr_pdf_pages(b'pdf', [1, 2, 3, 4], max_pages=500)
+    assert calls == [[1], [2], [3]]
+    assert result['texts'] == {1: 'text', 3: 'text'}
+    assert result['skipped_pages'] == 1
+    assert all(part in result['warning'] for part in ('trang 2', 'bỏ qua 1', 'tiếng Việt'))
+
+
+def test_tesseract_reports_active_language(monkeypatch):
+    monkeypatch.setenv('OCR_ENGINE', 'tesseract')
+    monkeypatch.setenv('OCR_LANG', 'eng')
+    monkeypatch.setattr(ocr_service, '_tesseract_binary', lambda: 'tesseract')
+    monkeypatch.setattr(ocr_service, '_tesseract_langs', lambda _: ('vie', 'eng'))
+    assert not ocr_service.ocr_status()['vietnamese_ready']
+    for langs in ((), ('osd',)):
+        monkeypatch.setattr(ocr_service, '_tesseract_langs', lambda _, langs=langs: langs)
+        assert not ocr_service.ocr_status()['configured']
+
+
 def test_pypdfium2_renders_blank_pdf_to_png():
     pdf_bytes = _blank_pdf_bytes(pages=2)
     rendered = ocr_service.render_pdf_pages_png(pdf_bytes, [1, 2], dpi=120)
@@ -261,7 +333,7 @@ def test_pdf_ocr_fallback_and_toggle_in_knowledge_import(app_env, monkeypatch):
     )
     assert res_unconf.status_code == 200
     assert res_unconf.json()['summary']['total'] == 0
-    assert any('chưa cài Tesseract OCR' in w for w in res_unconf.json()['warnings'])
+    assert any('Chưa cài Tesseract OCR' in w for w in res_unconf.json()['warnings'])
 
 
 def test_ocr_status_endpoint_rbac_and_admin_status_tile(app_env):
@@ -507,3 +579,123 @@ def test_librarian_denied_all_sync_endpoints_and_audit_sync_filter(app_env):
         for method, path, body in calls:
             resp = lib_client.request(method, path, json=body)
             assert resp.status_code == 403, (method, path, resp.status_code)
+
+
+def _draft(title):
+    return {'title': title, 'question': title, 'answer': 'Trả lời cho ' + title,
+            'category': 'general', 'status': 'reviewed_public', 'source_url': 'https://lic.ut.edu.vn/quy-dinh/',
+            'source_title': 'Thư viện', 'checked_at': today().isoformat(), 'published': False}
+
+
+def test_editorial_approval_roles_history_and_undo(app_env):
+    app, admin, _ = app_env
+    root = '/api/admin/knowledge'
+    with TestClient(app, headers=HEADERS) as lib:
+        assert lib.post('/api/auth/login', json={'email': 'librarian.sync@ut.edu.vn', 'password': PASSWORD}).status_code == 200
+        entry = _draft('Mượn bao nhiêu cuốn?')
+        published = dict(entry, published=True)
+        assert lib.post(root, json=published).status_code == 403
+        assert lib.post(root + '/import', json={'items': [entry, published]}).status_code == 403
+        assert not lib.get('/api/admin/imports').json()
+        key = lib.post(root + '/import', json={'items': [entry]}).json()['ids'][0]
+        batch = lib.get('/api/admin/imports').json()[0]['id']
+        url = f'{root}/{key}'
+        review = url + '/review'
+        assert lib.post(review, json={'action': 'submit'}).status_code == 200
+        assert lib.post(review, json={'action': 'approve'}).status_code == 403
+        assert admin.put(url, json=published).status_code == 409
+        assert admin.delete(url).status_code == 409
+        assert admin.post(root + '/bulk', json={'ids': [key], 'action': 'publish'}).status_code == 409
+        assert admin.post(review, json={'action': 'return'}).status_code == 422
+        assert admin.post(review, json={'action': 'return', 'note': 'Sửa nguồn'}).status_code == 200
+        assert lib.get(root).json()[0]['review_note'] == 'Sửa nguồn'
+        assert lib.put(url, json=dict(entry, answer='Đã cập nhật')).status_code == 200
+        assert lib.post(review, json={'action': 'submit'}).status_code == 200
+        assert admin.post(review, json={'action': 'approve'}).status_code == 200
+        assert admin.get(root).json()[0]['published']
+        assert lib.put(url, json=entry).status_code == 403
+        assert lib.delete(url).status_code == 403
+        assert admin.post(f'/api/admin/imports/{batch}/undo').status_code == 409
+        versions = admin.get(url + '/versions').json()
+        assert len(versions) == 2
+        restore = url + '/versions/' + str(versions[-1]['id']) + '/restore'
+        assert lib.post(restore).status_code == 403
+        assert admin.post(restore).status_code == 200
+        restored = admin.get(root).json()[0]
+        assert not restored['published'] and restored['answer'] == entry['answer']
+
+
+def test_import_undo_atomic_and_duplicates(app_env):
+    app, admin, _ = app_env
+    root = '/api/admin/knowledge'
+    entries = [_draft('Sách mượn ở đâu?'), _draft('Sách mượn ở đâu!')]
+    ids = admin.post(root + '/import', json={'items': entries}).json()['ids']
+    pairs = admin.get(root + '/similar').json()['pairs']
+    assert any({p['left']['id'], p['right']['id']} == set(ids) for p in pairs)
+    batch = admin.get('/api/admin/imports').json()[0]['id']
+    url = f'/api/admin/imports/{batch}/undo'
+    assert admin.put(f'{root}/{ids[-1]}', json=_draft('Đã sửa')).status_code == 200
+    assert admin.post(url).status_code == 409
+    assert set(ids) <= {row['id'] for row in admin.get(root).json()}
+    admin.post(root + '/import', json={'items': [_draft('Mục có thể gỡ')]})
+    batch = admin.get('/api/admin/imports').json()[0]['id']
+    assert admin.post(f'/api/admin/imports/{batch}/undo').status_code == 200
+    assert admin.post(f'/api/admin/imports/{batch}/undo').status_code == 409
+    books = '/api/admin/books/import/batch'
+    book = {'title': 'Bản cũ', 'source_url': 'https://lic.ut.edu.vn/book/1', 'checked_at': today().isoformat()}
+    assert admin.post(books, json={'items': [book]}).status_code == 201
+    changed = dict(book, title='Bản mới')
+    added = dict(book, source_url=book['source_url'] + '2')
+    assert admin.post(books, json={'duplicate_mode': 'update', 'items': [changed, added]}).status_code == 201
+    batch = admin.get('/api/admin/imports').json()[0]['id']
+    assert admin.post(f'/api/admin/imports/{batch}/undo').status_code == 200
+    with app.state.db() as db:
+        assert db.execute('SELECT title FROM books WHERE source_url=?', (book['source_url'],)).fetchone()[0] == book['title']
+        assert not db.execute('SELECT id FROM books WHERE source_url=?', (added['source_url'],)).fetchone()
+
+
+def test_due_reminders_and_quality(app_env):
+    from datetime import timedelta
+
+    from app.services.circulation import user_summary
+
+    app, admin, _ = app_env
+    with app.state.db() as db:
+        user_id = db.execute("SELECT id FROM users WHERE role='reader'").fetchone()[0]
+        for delta in [-1, 0, 3, 4]:
+            key = db.execute("INSERT INTO books(title,source_url,checked_at) VALUES(?,?,?)",
+                             (str(delta), f'https://lic.ut.edu.vn/{delta}', today().isoformat())).lastrowid
+            db.execute("INSERT INTO catalog_loans(book_id,user_id,status,due_date) VALUES(?,?,'checked_out',?)",
+                       (key, user_id, (today() + timedelta(days=delta)).isoformat()))
+        summary = user_summary(db, user_id, app.state.settings)
+        assert [item['title'] for item in summary['due_soon']] == ['0', '3']
+        assert summary['due_soon'][0]['today'] and summary['overdue'] == 1
+    stats = admin.get('/api/admin/status').json()['overview']['chatbot']['weekly_quality']
+    assert stats['current']['rate'] is None and stats['previous']['total'] == 0
+
+
+def test_semantic_duplicate_pairs():
+    from app.services.editorial import similar_questions
+
+    model = types.SimpleNamespace(embed=lambda texts: [[1, 0], [0.99, 0.01], [0, 1]])
+    rows = [{'question': q} for q in ('Giờ mở cửa', 'Khi nào thư viện làm việc?', 'Phí phạt')]
+    pairs = similar_questions(rows, model)
+    assert len(pairs) == 1 and pairs[0]['left'] == rows[0] and pairs[0]['right'] == rows[1]
+
+
+def test_undo_preserves_stock_and_review_requires_another_admin(app_env):
+    app, admin, _ = app_env
+    book = {'title': 'Tài liệu đã nhập kho', 'source_url': 'https://lic.ut.edu.vn/item/9',
+            'checked_at': today().isoformat()}
+    assert admin.post('/api/admin/books/import', json={'items': [book]}).status_code == 201
+    batch = admin.get('/api/admin/imports').json()[0]['id']
+    with app.state.db() as db:
+        key = db.execute('SELECT id FROM books WHERE source_url=?', (book['source_url'],)).fetchone()[0]
+        db.execute('INSERT INTO catalog_stock(book_id,total_copies) VALUES(?,5)', (key,))
+    assert admin.post(f'/api/admin/imports/{batch}/undo').status_code == 409
+    with app.state.db() as db:
+        assert db.execute('SELECT total_copies FROM catalog_stock WHERE book_id=?', (key,)).fetchone()[0] == 5
+    record = admin.post('/api/admin/knowledge', json=_draft('Duyệt độc lập')).json()
+    path = f"/api/admin/knowledge/{record['id']}/review"
+    assert admin.post(path, json={'action': 'submit'}).status_code == 200
+    assert admin.post(path, json={'action': 'approve'}).status_code == 403
