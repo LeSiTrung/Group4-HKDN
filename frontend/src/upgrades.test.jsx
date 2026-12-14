@@ -351,6 +351,7 @@ describe('Audited bug fixes, Dark Theme, and Admin Dashboard', () => {
       channels: { messenger: false, zalo: false },
       runtime: {
         uptime_seconds: 7320,
+        resources: { cpus: 4, load_1m: 1.7, disk_free: 1073741824, disk_total: 21474836480 },
         requests_total: 1540,
         avg_latency_ms: 42.6,
         errors_5xx: 0,
@@ -380,6 +381,9 @@ describe('Audited bug fixes, Dark Theme, and Admin Dashboard', () => {
 
     // Embedding & Vector Search showcase card
     expect(await screen.findByText('Embedding & Tìm kiếm ngữ nghĩa')).toBeTruthy()
+    expect(screen.getByText('4 vCPU')).toBeTruthy()
+    expect(screen.getByText('1 / 20 GiB')).toBeTruthy()
+    expect(screen.getByText(/Ổ dữ liệu còn dưới 20%/)).toBeTruthy()
     const modelLabel = screen.getByText('UTH MiniLM (2026-11-26)')
     expect(modelLabel.getAttribute('title')).toBe('local/uth-minilm-2026-11-26')
     expect(screen.getByText('INT8 ONNX')).toBeTruthy()

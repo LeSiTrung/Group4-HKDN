@@ -326,6 +326,8 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab }) 
   const [backupNotice, setBackupNotice] = useState('')
   const counts = rows?.counts
   const vectors = rows?.vectors
+  const resources = rows?.runtime?.resources
+  const gib = bytes => (bytes / 1073741824).toLocaleString('vi-VN', { maximumFractionDigits: 1 })
   const llm = rows?.llm
   const runtime = rows?.runtime
   const overview = rows?.overview
@@ -739,7 +741,7 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab }) 
                       <div>
                         <strong>{NAMESPACE_LABELS[name] || name}</strong>
                         <small className="block subtle">
-                          {Number(info?.sources ?? 0).toLocaleString('vi-VN')} nguồn · {Number(info?.chunks ?? info?.points ?? 0).toLocaleString('vi-VN')} điểm vector
+                          {Number(info?.sources ?? 0).toLocaleString('vi-VN')} nguồn · {Number(info?.chunks ?? info?.points ?? 0).toLocaleString('vi-VN')}{info?.target_chunks ? ' / ' + info.target_chunks.toLocaleString('vi-VN') : ''} điểm vector
                         </small>
                       </div>
                       <span className={`badge ${info?.ready ? 'success' : 'warning'}`}>
@@ -765,6 +767,16 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab }) 
                   )}
                 </div>
               </div>
+              {resources && <>
+                <h4>Tài nguyên máy chủ</h4>
+                <dl className="metric-pairs">
+                  <div><dt>CPU</dt><dd>{resources.cpus} vCPU</dd></div>
+                  {resources.load_1m != null && <div><dt>Tải trung bình 1 phút</dt><dd>{resources.load_1m}</dd></div>}
+                  {resources.ram_total > 0 && <div><dt>RAM khả dụng</dt><dd>{gib(resources.ram_available)} / {gib(resources.ram_total)} GiB</dd></div>}
+                  {resources.disk_total > 0 && <div><dt>Dung lượng trống</dt><dd>{gib(resources.disk_free)} / {gib(resources.disk_total)} GiB</dd></div>}
+                </dl>
+                {resources.disk_free < resources.disk_total * 0.2 && <p className="destructive-text">Ổ dữ liệu còn dưới 20% dung lượng trống.</p>}
+              </>}
               <dl className="metric-pairs">
                 <div>
                   <dt>Sách lập chỉ mục FTS5</dt>
