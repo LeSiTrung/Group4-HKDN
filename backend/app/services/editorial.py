@@ -1,11 +1,19 @@
 """Transactional revision and batch operations for the staff portal."""
+import hashlib
+import heapq
 import json
+from collections import defaultdict
 from difflib import SequenceMatcher
 
 from fastapi import HTTPException
 
 from .knowledge import decode_row
 from .rag_service import normalize
+
+
+def revision(row):
+    fields = {key: row[key] for key in dict(row) if key not in ('review_state', 'review_note', 'submitter')}
+    return hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()
 
 
 def require_editable(db, user, row_id):
@@ -75,21 +83,36 @@ def similar_questions(rows, model):
     """Compare questions in small blocks to bound memory. Never merge automatically."""
     texts = [normalize(row['question']) for row in rows]
     matches = []
+
+    def offer(score, i, j):
+        if len(matches) < 50:
+            heapq.heappush(matches, (score, i, j))
+        else:
+            heapq.heappushpop(matches, (score, i, j))
     if model is not None and texts:
         import numpy as np
         embeddings = np.asarray(list(model.embed([row['question'] for row in rows])))
         embeddings = embeddings / np.maximum(np.linalg.norm(embeddings, axis=1, keepdims=True), 1e-9)
-        for i in range(len(rows) - 1):
-            scores = embeddings[i+1:] @ embeddings[i]
-            for j in np.flatnonzero(scores >= 0.86):
-                matches.append((float(scores[j]), i, i + 1 + int(j)))
+        for start in range(0, len(rows), 64):
+            block = embeddings[start:start + 64] @ embeddings.T
+            for i, scores in enumerate(block, start):
+                scores[:i+1] = -1
+                candidates = np.flatnonzero(scores >= 0.86)
+                if len(candidates) > 50:
+                    candidates = candidates[np.argpartition(scores[candidates], -50)[-50:]]
+                for j in candidates:
+                    offer(float(scores[j]), i, int(j))
     else:
         terms = [set(text.split()) for text in texts]
+        postings = defaultdict(list)
         for i, left in enumerate(terms):
-            for j in range(i + 1, len(rows)):
+            candidates = {j for term in left for j in postings[term]}
+            for term in left:
+                postings[term].append(i)
+            for j in candidates:
                 if len(left & terms[j]) / max(1, len(left | terms[j])) >= 0.55:
                     score = SequenceMatcher(None, texts[i], texts[j]).ratio()
                     if score >= 0.8:
-                        matches.append((score, i, j))
+                        offer(score, j, i)
     return [{'score': round(min(1, score) * 100), 'left': rows[i], 'right': rows[j]}
             for score, i, j in sorted(matches, reverse=True)[:50]]

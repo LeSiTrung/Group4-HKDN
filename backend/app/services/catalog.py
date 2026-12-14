@@ -1036,6 +1036,13 @@ def search_guidance(question, *, allow_bare=False):
     quoted=re.split(r'["“\'‘«]',question,maxsplit=1)
     if len(quoted)>1 and re.fullmatch(_SEARCH_LEAD+_FIND_DOCUMENT,normalize(quoted[0])):
         return None
+    # A field name without a search value asks how to use the catalog.
+    if re.fullmatch(_SEARCH_LEAD + r'(?:tim|tim kiem|tra cuu)(?: sach| tai lieu)? theo (?:tac gia|nhan de|nguoi viet)'
+                    r'(?: (?:hoac|va) (?:tac gia|nhan de|nguoi viet))?(?: tren opac)?', q):
+        return 'Tìm theo tác giả hoặc nhan đề như thế nào?'
+    if re.fullmatch(_SEARCH_LEAD + r'(?:(?:cach|huong dan) )?(?:tim|tra cuu|tim kiem)(?: sach| tai lieu)? '
+                    r'(?:tren|tai|trong) (?:thu vien so|dspace)(?: uth)?', q):
+        return 'Tra cứu thư viện số UTH ở đâu?'
     if allow_bare and re.fullmatch(_SEARCH_LEAD+r'(?:tim kiem|tim|tra cuu|kiem) '+_DOCUMENT_TYPES,q):
         return 'Hướng dẫn tra cứu OPAC'
     if re.fullmatch(_SEARCH_LEAD+r'(?:muon )?(?:tim kiem|tim|tra cuu|kiem) '+_DOCUMENT_TYPES+

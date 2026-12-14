@@ -25,6 +25,7 @@ from .catalog import (
     direct_document_question,
     edited_book_year_question,
     explicit_metadata_lookups,
+    find_related_books,
     is_book_request,
     is_borrowing_procedure,
     normalize_catalog,
@@ -59,7 +60,7 @@ from .llm_service import (
 from .opac_availability import get_availability
 from .rag_service import keyword_search, normalize
 from .recommendations import is_recommendation_request, recommend_books
-from .retrieval import retrieve_knowledge
+from .retrieval import expand_library_terms, retrieve_knowledge
 
 _STAGE_CALLBACK: ContextVar = ContextVar('_assistant_stage_callback', default=None)
 _PUBLISHER_LINE = re.compile(r'(?im)^\s*Thông tin xuất bản\s*:\s*(.+?)\s*$')
@@ -1269,6 +1270,8 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         return result('Mình đã nhận đầy đủ tin nhắn, nhưng nội dung vượt khả năng đọc trong một lượt của mô hình đang dùng. Bạn hãy chia thành các phần nhỏ hơn hoặc gửi riêng câu hỏi và đoạn cần hỗ trợ. Mình không âm thầm cắt nội dung để trả lời như đã đọc hết.', 'clarify')
     original_question=question
     question=search_correction(question)
+    if not book_id and question == unquoted_text(question) and not is_book_request(question):
+        question = expand_library_terms(question)
     original_q=normalize(question)
     unquoted=unquoted_text(question)
     intent_q=normalize(unquoted)
@@ -1364,6 +1367,8 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
                                {'title':'Hướng dẫn đăng ký mượn trên OPAC','url':'https://opacthuvien.ut.edu.vn/opac/Upload/HDSD_TRACUU_OPAC.v1.1.pdf#page=7','checked_at':None}])
     for conjunction in re.finditer(r'\b(?:va|dong thoi|sau do)\b',intent_q):
         before,after=intent_q[:conjunction.start()].strip(),intent_q[conjunction.end():].strip()
+        if search_guidance(before) and re.fullmatch(r'(?:tim|tra cuu|tai) (?:ebook|(?:sach|tai lieu) (?:so|dien tu))', after):
+            continue
         if (search_guidance(before) and is_book_request(after)) or (is_book_request(before) and re.match(r'^(?:huong dan|cach|lam the nao|lam sao)\b',after) and search_guidance(after)):
             return result('Bạn muốn tìm tài liệu cụ thể và hỏi cách tra cứu. Hãy gửi riêng từng yêu cầu để mình trả đúng sách và đúng hướng dẫn.', 'clarify',suggestions=SUGGESTIONS)
     for conjunction in re.finditer(r'\s+(?:và|va|rồi|roi)\s+',question,flags=re.IGNORECASE):
@@ -1414,6 +1419,31 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
     slots=_extract_conversation_slots(history)
     ids=slots['active_book_ids']
     list_book_ids=slots['active_list_book_ids']
+    if re.fullmatch(r'(?:(?:co|tim|goi y|cho (?:em|toi|minh)) )?(?:(?:cuon|sach|quyen|tai lieu) (?:nao )?)?'
+                    r'(?:tuong tu|cung chu de|giong)(?: (?:voi )?(?:cuon|quyen|sach|tai lieu) (?:nay|do|ay|thu (?:nhat|hai|ba|tu|nam|[1-5])))?'
+                    r'(?: (?:nhung )?(?:bang )?tieng (?:viet|anh))?(?: (?:khong|nua|nhe|a))*', intent_q):
+        number = book_position(question)
+        choices = (list_book_ids or ids) if number else ids
+        key = book_id or (choices[number-1] if number and 1 <= number <= len(choices) else
+                          choices[0] if not number and len(choices) == 1 else None)
+        origin = public_book(state.db, key) if key else None
+        if not origin:
+            return result('Bạn muốn tìm sách tương tự cuốn nào? Hãy chọn một cuốn hoặc ghi thứ tự trong danh sách.', 'clarify')
+        language = re.search(r'\btieng (viet|anh)\b', intent_q)
+        related = find_related_books(state.db, origin, limit=40 if language else 5)
+        if language:
+            marker = 'tieng ' + language[1]
+            related = [b for b in related if any(tag + marker in normalize(
+                ' '.join([b.get('description') or '', (b.get('marc') or {}).get('summary') or '', b['title']]))
+                for tag in ('ngon ngu ', 'viet bang ', 'ban dich ', 'phien ban '))][:5]
+            if not related:
+                return result('Chưa có đủ thông tin về ngôn ngữ của sách tương tự. Bạn có muốn xem danh sách không lọc ngôn ngữ?',
+                              'clarify', mode='catalog', suggestions=['Tìm sách tương tự'])
+        if not related:
+            return result('Chưa có biểu ghi công khai tương tự. Bạn có thể tìm theo chủ đề hoặc tác giả.', 'not_found', mode='catalog')
+        return {**result(f"Bạn có thể tham khảo các tài liệu liên quan đến “{origin['title']}”.",
+                         sources=[{'title': b['title'], 'url': b['url'], 'checked_at': b['checked_at']} for b in related],
+                         mode='catalog'), 'books': related, 'list_book_ids': [b['id'] for b in related]}
     position=book_position(question) if not direct and not is_book_request(question) else None
     ordinal=position is not None
     relative=not direct and not is_book_request(question) and (
@@ -1885,6 +1915,15 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
             return result('Mình chưa có thông tin hiện hành đã được thư viện xác nhận cho nội dung này. Vui lòng xác nhận với thư viện trước khi áp dụng lịch, phí hoặc thời hạn; mình không tự suy ra từ tài liệu cũ.', 'needs_confirmation')
         return result('Mình chưa tìm được thông tin đủ căn cứ cho câu hỏi này. Bạn có thể hỏi rõ tên dịch vụ, cơ sở hoặc cách tra cứu cần hỗ trợ.', 'not_found',suggestions=SUGGESTIONS)
     top, score = ranked[0]
+    conflicts = [other for other, _ in ranked[1:]
+                 if normalize(other['question']) == normalize(top['question'])
+                 and ' '.join(other['answer'].split()) != ' '.join(top['answer'].split())]
+    if conflicts and conflicts[0]['category'] != top['category']:
+        return result('Bạn muốn tìm hiểu dịch vụ nào? Hãy cho biết thêm mục đích sử dụng.', 'clarify',
+                      suggestions=[top['title'], conflicts[0]['title']])
+    if conflicts:
+        return result('Các nguồn đang có câu trả lời khác nhau cho cùng câu hỏi. Vui lòng xác nhận với thủ thư.',
+                      'needs_confirmation', [source(top), source(conflicts[0])])
     if policy_query and not procedure and not (top['status']=='verified' and top.get('verified_by') and top.get('valid_from') and top.get('valid_until')):
         return result('Mình chưa có thông tin hiện hành đã được thư viện xác nhận cho nội dung này. Vui lòng xác nhận với thư viện trước khi áp dụng lịch, phí hoặc thời hạn; mình không tự suy ra từ tài liệu cũ.',
                       'needs_confirmation',[source(top)])

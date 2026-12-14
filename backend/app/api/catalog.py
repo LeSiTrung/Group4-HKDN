@@ -263,6 +263,7 @@ def parse_book_files(
     checked_at: Annotated[str, Form()] = '',
     published: Annotated[str, Form()] = 'false',
     enable_ocr: Annotated[str, Form()] = 'true',
+    background: Annotated[bool, Form()] = False,
 ):
     with staff_database(request, user) as db:
         existing_urls = {row['source_url'] for row in db.execute('SELECT source_url FROM books')}
@@ -270,7 +271,12 @@ def parse_book_files(
     for upload in files:
         uploads.append((upload.filename or 'upload', upload.file.read()))
     try:
-        return parse_uploaded_files(
+        def parse(files, **kwargs):
+            if background:
+                return request.app.state.import_queue.submit(user['id'], files, **kwargs)
+            return parse_uploaded_files(files, **kwargs)
+
+        return parse(
             uploads,
             target='books',
             defaults={

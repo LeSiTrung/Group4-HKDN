@@ -699,3 +699,127 @@ def test_undo_preserves_stock_and_review_requires_another_admin(app_env):
     path = f"/api/admin/knowledge/{record['id']}/review"
     assert admin.post(path, json={'action': 'submit'}).status_code == 200
     assert admin.post(path, json={'action': 'approve'}).status_code == 403
+
+
+def test_same_second_edits_and_whole_repository_duplicates(app_env):
+    app, client, _ = app_env
+    root = '/api/admin/knowledge'
+    entry = _draft('Nội dung phiên bản A')
+    key = client.post(root, json=entry).json()['id']
+    first = client.get(root).json()[0]
+    assert first['revision']
+    assert client.put(f'{root}/{key}', json=dict(first, answer='Phiên bản B')).status_code == 200
+    assert client.put(f'{root}/{key}', json=dict(first, answer='Mất cập nhật')).status_code == 409
+    current = client.get(root).json()[0]
+    assert current['answer'] == 'Phiên bản B' and current['revision'] != first['revision']
+    with app.state.db() as db:
+        db.executemany("INSERT INTO knowledge(title,question,answer,category,source_url,source_title,checked_at,status) "
+                       "VALUES('Mục',?,'Dữ liệu','general','https://lic.ut.edu.vn','LIC','2026-01-01','reviewed_public')",
+                       [(f'xyz{i}',) for i in range(510)])
+    new = client.post(root, json=entry).json()['id']
+    result = client.get(root + '/similar').json()
+    assert result['scanned'] > 510 and not result['truncated']
+    assert any({pair['left']['id'], pair['right']['id']} == {key, new} for pair in result['pairs'])
+
+
+@pytest.mark.parametrize('target', ['knowledge', 'books'])
+def test_background_preview_isolated_cancel_and_no_commit(app_env, target):
+    app, client, _ = app_env
+    path = '/api/admin/import-jobs'
+    before = client.get('/api/admin/imports').json()
+    res = client.post(f'/api/admin/{target}/import/parse',
+                      files={'files': ('batch.json', json.dumps([_draft('Nhập nền')]).encode(), 'application/json')},
+                      data={'background': 'true'})
+    assert res.status_code == 200, res.text
+    key = res.json()['id']
+    app.state.import_queue.jobs[key]['future'].result(timeout=10)
+    row = client.get(path, params={'target': target}).json()[0]
+    assert row['state'] == 'ready' and row['completed'] == 1, row
+    assert client.get(f'{path}/{key}').json()['items'][0]['data']['title'] == 'Nhập nền'
+    assert client.get('/api/admin/imports').json() == before
+    # Share the running lifespan so both users see the same queue.
+    lib = TestClient(app, headers=HEADERS)
+    try:
+        assert lib.post('/api/auth/login', json={'email': 'librarian.sync@ut.edu.vn', 'password': PASSWORD}).status_code == 200
+        assert lib.get(path, params={'target': target}).json() == []
+        assert lib.get(f'{path}/{key}').status_code == 404
+        assert lib.delete(f'{path}/{key}').status_code == 404
+    finally:
+        lib.close()
+    assert client.get(f'{path}/{key}').status_code == 200
+
+
+def test_partial_text_scan_recovers_body_in_background(app_env, monkeypatch):
+    from pypdf import PdfReader
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+    app, client, _ = app_env
+    monkeypatch.setenv('OCR_ENGINE', 'tesseract')
+    if not ocr_service.ocr_status()['vietnamese_ready']:
+        if os.getenv('REQUIRE_VIE_OCR') == '1':
+            pytest.fail('Missing Tesseract vie data')
+        pytest.skip('Requires Tesseract vie')
+    image = Image.new('RGB', (1800, 640), 'white')
+    font = ImageFont.truetype('arial.ttf' if os.name == 'nt' else 'DejaVuSans.ttf', 48)
+    ImageDraw.Draw(image).text((90, 200), 'Sinh viên được mượn tối đa 5 cuốn sách trong 14 ngày.', font=font, fill='black')
+    buf = io.BytesIO()
+    image.save(buf, format='PDF', resolution=200, quality=95)
+    writer = PdfWriter()
+    page = writer.add_page(PdfReader(buf).pages[0])
+    page['/Resources'][NameObject('/Font')] = DictionaryObject({NameObject('/F1'): DictionaryObject({
+        NameObject('/Type'): NameObject('/Font'), NameObject('/Subtype'): NameObject('/Type1'),
+        NameObject('/BaseFont'): NameObject('/Helvetica')})})
+    stream = DecodedStreamObject()
+    stream.set_data(page.get_contents().get_data() + b'\nBT /F1 10 Tf 100 10 Td (1) Tj ET')
+    page.replace_contents(stream)
+    mixed = io.BytesIO()
+    writer.write(mixed)
+    assert PdfReader(mixed).pages[0].extract_text().strip() == '1'
+    res = client.post('/api/admin/knowledge/import/parse', files={'files': ('partial.pdf', mixed.getvalue())},
+                      data={'background': 'true', 'source_url': 'https://lic.ut.edu.vn/rules'})
+    job_id = res.json()['id']
+    app.state.import_queue.jobs[job_id]['future'].result(timeout=45)
+    path = '/api/admin/import-jobs/' + job_id
+    result = client.get(path).json()
+    assert result['files'][0]['partial_pages'] == 1 and result['files'][0]['ocr_pages'] == 1
+    assert '14 ngày' in result['items'][0]['data']['answer']
+    assert client.get(path + '/pdf/0').content == mixed.getvalue()
+    assert client.delete(path).status_code == 200
+    assert client.get(path).status_code == 404
+
+
+def test_chat_conflicting_sources_and_related_titles(app_env):
+    app, client, _ = app_env
+    faq = dict(_draft('Thư viện hỗ trợ phần mềm Zebra như thế nào?'), published=True)
+    for n in (1, 2):
+        assert client.post('/api/admin/knowledge', json=dict(faq, answer=f'Mỗi lượt {n} giờ',
+                           source_url=f'https://lic.ut.edu.vn/zebra/{n}')).status_code == 201
+    result = app.state.answer(faq['question'])
+    assert result['status'] == 'needs_confirmation' and len(result['sources']) == 2
+    assert 'khác nhau' in result['answer']
+    with app.state.db() as db:
+        books = [save_book(db, BookInput(title=f'Quản trị logistics {n}', author='Nguyễn Lam',
+                           description='Ngôn ngữ: Tiếng Việt' if n == 1 else '',
+                           subjects='Logistics', checked_at=today(), published=n < 3,
+                           source_url=f'https://lic.ut.edu.vn/logistics/{n}')) for n in (1, 2, 3)]
+    history = [{'role': 'assistant', 'content': 'Gợi ý', 'book_ids': [book['id'] for book in books[:2]]}]
+    assert app.state.answer('Sách tương tự', history)['status'] == 'clarify'
+    result = app.state.answer('Có cuốn nào tương tự cuốn thứ hai không?', history)
+    assert [b['id'] for b in result['books']] == [books[0]['id']], result
+    focused = [{'role': 'assistant', 'content': 'Chi tiết', 'book_ids': [books[1]['id']]}]
+    filtered = app.state.answer('Có cuốn nào tương tự nhưng bằng tiếng Việt không?', focused)
+    assert [b['id'] for b in filtered['books']] == [books[0]['id']]
+    assert app.state.answer('Quên mk OPAC thì làm sao?')['sources']
+
+
+@pytest.mark.parametrize(('message', 'prefix'), [
+    ('tra cuu theo tac gia hoac nhan de', 'Tìm theo tác giả'),
+    ('cach tai ebook va tim tai lieu so', 'Tìm tài liệu số'),
+    ('tìm tài liệu trên thư viên số UTH', 'Tra cứu thư viện số'),
+])
+def test_search_instructions_use_faq_not_catalog(app_env, message, prefix):
+    app, client, _ = app_env
+    with app.state.db() as db:
+        expected = db.execute('SELECT source_url FROM knowledge WHERE question LIKE ?', (prefix + '%',)).fetchone()[0]
+    reply = client.post('/api/chat', json={'message': message}).json()
+    assert expected in [source['url'] for source in reply['sources']], reply

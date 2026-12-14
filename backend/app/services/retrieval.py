@@ -2,15 +2,71 @@
 import hashlib
 import logging
 import math
+import re
 from collections import Counter
 
-from .rag_service import chunk_text, keyword_search, sentence_aware_chunks, tokens
+from .rag_service import (
+    chunk_text,
+    keyword_search,
+    normalize,
+    sentence_aware_chunks,
+    tokens,
+)
+
+_SHORT = {'csdl': 'cơ sở dữ liệu', 'sv': 'sinh viên', 'mk': 'mật khẩu', 'tv': 'thư viện',
+          'thư viên': 'thư viện', 'thu vienn': 'thư viện', 'opca': 'OPAC', 'tra cúu': 'tra cứu'}
+
+
+def expand_library_terms(text):
+    if not re.search(r'\b(?:opac|opca|csdl|thu vien|sach|muon|phong doc|gia han|thu vienn|tv|tai lieu)\b', normalize(text)):
+        return text
+    return re.sub(r'\b(?:' + '|'.join(map(re.escape, _SHORT)) + r')\b',
+                  lambda match: _SHORT[match[0].lower()], text, flags=re.IGNORECASE)
+
+
+def _rerank(question, ranked, rows):
+    """BM25 on FAQ metadata and phrase overlap, restricted to accepted candidates."""
+    if len(ranked) < 2 or ranked[0][1] >= 1:
+        return ranked
+    query = tokens(question)
+    if len(query) < 2:
+        return ranked
+    documents = {r['id']: normalize(' '.join([r['question'], *r['aliases'], *r['keywords']])).split()
+                 for r in rows}
+    frequency = Counter(word for doc in documents.values() for word in query.intersection(doc))
+    average = sum(map(len, documents.values())) / len(documents) or 1
+    weights = {w: math.log(1 + (len(rows) - frequency[w] + 0.5) / (frequency[w] + 0.5)) for w in query}
+    words = normalize(question).split()
+    phrases = set(zip(words, words[1:], words[2:], strict=False))
+    long_phrases = set(zip(words, words[1:], words[2:], words[3:], strict=False))
+    body_only = {w for w in query if not frequency[w]}
+
+    def relevance(pair):
+        row, original = pair
+        doc = documents[row['id']]
+        counts = Counter(doc)
+        penalty = 1.2 * (0.25 + 0.75 * len(doc) / average)
+        bm25 = sum(weight * counts[w] * 2.2 / (counts[w] + penalty) for w, weight in weights.items())
+        canonical = normalize(row['question']).split()
+        overlap = len(phrases.intersection(zip(canonical, canonical[1:], canonical[2:], strict=False)))
+        precise = bool(long_phrases.intersection(zip(canonical, canonical[1:], canonical[2:], canonical[3:], strict=False)))
+        # Terms absent from all metadata can still identify a named resource in a passage.
+        body_match = len(body_only.intersection(tokens(row['answer']))) if body_only else 0
+        return (original + 0.36 * bm25 / sum(weights.values()) + 0.15 * min(4, overlap)
+                + 0.18 * precise + 0.16 * min(2, body_match))
+
+    ordered = sorted(((row, relevance((row, score))) for row, score in ranked), key=lambda p: p[1], reverse=True)
+    # Do not promote a weak match into the strong FAQ band due to BM25 units.
+    best = ordered[0][1]
+    ceiling = max(score for _, score in ranked)
+    return [(row, max(0, ceiling - (best - score))) for row, score in ordered]
 
 logger = logging.getLogger(__name__)
 _DEFAULT_CHUNK_TEXT = chunk_text
 
 
 def retrieve_knowledge(question, rows, vectors=None, *, index_rows=None):
+    question = expand_library_terms(question)
     ranked = keyword_search(question, rows)
     current = {row['id']: row for row in rows}
     query_tokens = tokens(question)
@@ -71,6 +127,8 @@ def retrieve_knowledge(question, rows, vectors=None, *, index_rows=None):
                 fused[row['id']] = fused.get(row['id'], 0) + 1 / (60 + rank)
                 scores[row['id']] = max(scores.get(row['id'], 0), score)
         ranked = [(current[row_id], scores[row_id]) for row_id in sorted(fused, key=lambda row_id: (-fused[row_id], row_id))]
+    if not strong and (not semantic_rows or len(semantic_rows) > 1):
+        ranked = _rerank(question, ranked, rows)
     evidence = []
     chunker = chunk_text if chunk_text is not _DEFAULT_CHUNK_TEXT else sentence_aware_chunks
     for row, _ in ranked[:3]:

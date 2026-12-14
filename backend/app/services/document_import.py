@@ -838,12 +838,30 @@ def _read_docx_records(
     return records, warnings
 
 
+def _likely_partial_scan(page, text):
+    """Sparse text over a large image often represents a page number or header."""
+    if len(text.split()) >= 18 or len(text) >= 140:
+        return False
+    try:
+        objects = page.get('/Resources', {}).get_object().get('/XObject')
+        if objects:
+            for ref in objects.get_object().values():
+                image = ref.get_object()
+                if (image.get('/Subtype') == '/Image' and int(image.get('/Width', 0)) >= 400
+                        and int(image.get('/Height', 0)) >= 400):
+                    return True
+    except (AttributeError, TypeError, ValueError, PdfReadError):
+        return False
+    return False
+
+
 def _read_pdf_records(
     raw: bytes,
     filename: str,
     target: str,
     *,
     enable_ocr: bool = True,
+    checkpoint=None,
 ) -> tuple[list[dict[str, Any]], list[str], dict[str, Any]]:
     if not raw.startswith(b'%PDF-'):
         raise DocumentImportError(f'{filename}: tệp không đúng định dạng PDF.')
@@ -878,17 +896,27 @@ def _read_pdf_records(
         cleaned = _clean_text(raw_text)
         if cleaned:
             page_texts[page_no] = cleaned
-        else:
+        if not cleaned or _likely_partial_scan(reader.pages[page_no - 1], cleaned):
             blank_pages.append(page_no)
 
+    partial = set(page_texts).intersection(blank_pages)
+    ocr_meta['partial_pages'] = len(partial)
+    if partial:
+        warnings.append(f'{filename}: {len(partial)} trang có ảnh lớn nhưng ít chữ. Hãy đối chiếu với PDF gốc.')
     ocr_recovered_pages: set[int] = set()
     if blank_pages:
         status_info = ocr_service.ocr_status()
         if enable_ocr and status_info['configured']:
-            ocr_result = ocr_service.ocr_pdf_pages(raw, blank_pages)
+            ocr_result = ocr_service.ocr_pdf_pages(raw, blank_pages, checkpoint=checkpoint)
             ocr_meta['ocr_engine'] = ocr_result['engine']
             for page_no, ocr_text in ocr_result['texts'].items():
                 cleaned_ocr = _clean_text(ocr_text)
+                if page_no in partial:
+                    original = page_texts[page_no]
+                    if len(cleaned_ocr.split()) <= len(original.split()):
+                        continue
+                    if not original.isdigit() and original.casefold() not in cleaned_ocr.casefold():
+                        cleaned_ocr = original + '\n' + cleaned_ocr
                 if cleaned_ocr:
                     page_texts[page_no] = cleaned_ocr
                     ocr_recovered_pages.add(page_no)
@@ -899,7 +927,7 @@ def _read_pdf_records(
             ocr_meta['needs_ocr_pages'] = unresolved
             if unresolved > 0:
                 warnings.append(
-                    f'{filename}: còn {unresolved}/{page_limit} trang không có lớp văn bản sau khi chạy OCR.'
+                    f'{filename}: còn {unresolved}/{page_limit} trang không có lớp văn bản đầy đủ sau khi chạy OCR.'
                 )
         else:
             ocr_meta['needs_ocr_pages'] = len(blank_pages)
@@ -963,6 +991,7 @@ def parse_uploaded_files(
     defaults: dict[str, Any],
     existing_knowledge_keys: set[tuple[str, str]] | None = None,
     existing_book_urls: set[str] | None = None,
+    progress=None,
 ) -> dict[str, Any]:
     """Parse 1..10 uploaded files into validated preview records without writing to DB."""
     if not files:
@@ -985,7 +1014,9 @@ def parse_uploaded_files(
     overall_warnings: list[str] = []
     raw_items: list[tuple[str, str, dict[str, Any]]] = []
 
-    for filename, raw in files:
+    for position, (filename, raw) in enumerate(files):
+        if progress:
+            progress(position)
         safe_name = Path(filename or 'upload').name
         ext = Path(safe_name).suffix.lower()
         if len(raw) > MAX_FILE_BYTES:
@@ -1010,7 +1041,10 @@ def parse_uploaded_files(
         elif ext == '.docx':
             recs, warns = _read_docx_records(raw, safe_name, target)
         else:
-            recs, warns, ocr_meta = _read_pdf_records(raw, safe_name, target, enable_ocr=enable_ocr)
+            def checkpoint(position=position):
+                progress(position)
+            recs, warns, ocr_meta = _read_pdf_records(raw, safe_name, target, enable_ocr=enable_ocr,
+                                                      checkpoint=checkpoint if progress else None)
 
         file_summaries.append({
             'filename': safe_name,

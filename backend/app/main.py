@@ -50,6 +50,7 @@ from app.security import RequestGate, validation_error
 from app.services.assistant import answer_question
 from app.services.catalog import seed_books, semantic_catalog
 from app.services.catalog_sync import SyncManager
+from app.services.import_queue import ImportQueue
 from app.services.integrations import close_client as close_integration_client
 from app.services.knowledge import has_published_knowledge, published_rows, seed, today
 from app.services.llm_service import check_model, provider_name, warm_model
@@ -243,6 +244,7 @@ def create_app(data_dir=None, testing=False):
         app.state.db = store.connect
         seed(store.connect, ROOT.parent / 'data' / 'faq' / 'library.json')
         seed_books(store.connect, ROOT.parent / 'data' / 'faq' / 'catalog.json')
+        app.state.import_queue = ImportQueue()
         app.state.vectors = VectorIndex(settings)
         app.state.answer = lambda text, history=None, book_id=None, user=None: answer_question(app.state, text, history, book_id=book_id, user=user)
         with store.connect() as db:
@@ -324,6 +326,7 @@ def create_app(data_dir=None, testing=False):
                         with suppress(asyncio.CancelledError):
                             await bg_task
             finally:
+                await asyncio.to_thread(app.state.import_queue.close)
                 await asyncio.to_thread(app.state.vectors.close)
                 close_integration_client()
                 close_channel_client()

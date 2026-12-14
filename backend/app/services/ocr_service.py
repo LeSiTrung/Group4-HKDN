@@ -311,6 +311,7 @@ def ocr_pdf_pages(
     page_numbers: list[int],
     *,
     max_pages: int | None = None,
+    checkpoint=None,
 ) -> dict[str, Any]:
     """Render and OCR selected scanned PDF pages up to a safe cap."""
     info = ocr_status()
@@ -333,6 +334,8 @@ def ocr_pdf_pages(
     texts: dict[int, str] = {}
     failed = []
     for page_no in selected:
+        if checkpoint:
+            checkpoint()
         try:
             with _ocr_slots:
                 with _pdfium_lock:

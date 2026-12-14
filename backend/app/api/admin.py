@@ -165,7 +165,7 @@ def admin_ocr_status(request: Request, user: StaffUser):
 @router.get('/knowledge')
 def list_knowledge(request: Request, user: StaffUser):
     with staff_database(request, user) as db:
-        return [decode_row(x) for x in db.execute('SELECT k.*, r.state AS review_state, r.note AS review_note, r.submitter FROM knowledge k LEFT JOIN knowledge_review r ON k.id=r.knowledge_id ORDER BY k.id DESC')]
+        return [{**decode_row(x), 'revision': editorial.revision(x)} for x in db.execute('SELECT k.*, r.state AS review_state, r.note AS review_note, r.submitter FROM knowledge k LEFT JOIN knowledge_review r ON k.id=r.knowledge_id ORDER BY k.id DESC')]
 
 
 @router.post('/knowledge', status_code=201)
@@ -179,15 +179,21 @@ def add_knowledge(body: KnowledgeInput, request: Request, user: StaffUser):
     return row
 
 
+class KnowledgeEdit(KnowledgeInput):
+    revision: str | None = Field(default=None, max_length=64)
+
+
 @router.put('/knowledge/{row_id}')
-def update_knowledge(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)], body: KnowledgeInput, request: Request, user: StaffUser):
+def update_knowledge(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)], body: KnowledgeEdit, request: Request, user: StaffUser):
     with staff_database(request, user, write=True) as db:
         old = editorial.require_editable(db, user, row_id)
+        if body.revision is not None and body.revision != editorial.revision(old):
+            raise HTTPException(409, 'Một cán bộ khác đã sửa mục này. Hãy sao chép phần đang soạn, tải lại kho và đối chiếu trước khi lưu.')
         if body.published and user['role'] != 'admin':
             raise HTTPException(403, 'Hãy lưu bản nháp và gửi duyệt.')
         editorial.snapshot(db, user['id'], old)
         db.execute('DELETE FROM knowledge_review WHERE knowledge_id=?', (row_id,))
-        row = insert_knowledge(db, body, row_id)
+        row = insert_knowledge(db, KnowledgeInput.model_validate(body.model_dump(exclude={'revision'})), row_id)
         audit(db, user['id'], 'knowledge.update', row_id)
     request.app.state.vectors.invalidate()
     return row
@@ -253,6 +259,7 @@ def parse_knowledge_files(
     published: Annotated[str, Form()] = 'false',
     verified_by: Annotated[str, Form()] = '',
     enable_ocr: Annotated[str, Form()] = 'true',
+    background: Annotated[bool, Form()] = False,
 ):
     with staff_database(request, user) as db:
         existing_keys = {
@@ -263,7 +270,12 @@ def parse_knowledge_files(
     for upload in files:
         uploads.append((upload.filename or 'upload', upload.file.read()))
     try:
-        return parse_uploaded_files(
+        def parse(files, **kwargs):
+            if background:
+                return request.app.state.import_queue.submit(user['id'], files, **kwargs)
+            return parse_uploaded_files(files, **kwargs)
+
+        return parse(
             uploads,
             target='knowledge',
             defaults={
@@ -1237,6 +1249,27 @@ def reconcile_renewal(
 RecordId = Annotated[int, Path(gt=0, le=9223372036854775807)]
 
 
+@router.get('/import-jobs')
+def preview_jobs(request: Request, user: StaffUser, target: Literal['knowledge', 'books']):
+    return request.app.state.import_queue.list_jobs(user['id'], target)
+
+
+@router.get('/import-jobs/{job_id}')
+def preview_result(job_id: str, request: Request, user: StaffUser):
+    return request.app.state.import_queue.access(user['id'], job_id)
+
+
+@router.get('/import-jobs/{job_id}/pdf/{position}')
+def original_pdf(job_id: str, position: int, request: Request, user: StaffUser):
+    raw = request.app.state.import_queue.access(user['id'], job_id, pdf=position)
+    return Response(raw, media_type='application/pdf', headers={'Cache-Control': 'no-store'})
+
+
+@router.delete('/import-jobs/{job_id}')
+def discard_preview(job_id: str, request: Request, user: StaffUser):
+    return request.app.state.import_queue.access(user['id'], job_id, remove=True)
+
+
 @router.get('/imports')
 def list_imports(request: Request, user: StaffUser, offset: int = Query(0, ge=0, le=1000000)):
     with staff_database(request, user) as db:
@@ -1330,11 +1363,11 @@ def restore_version(row_id: RecordId, version_id: RecordId, request: Request, us
 @router.get('/knowledge/similar')
 def find_similar(request: Request, user: StaffUser):
     with staff_database(request, user) as db:
-        rows = [dict(row) for row in db.execute('SELECT id,question,title FROM knowledge ORDER BY id DESC LIMIT 501')]
+        rows = [dict(row) for row in db.execute('SELECT id,question,title FROM knowledge ORDER BY id DESC')]
     model = request.app.state.vectors.model
     try:
-        pairs = editorial.similar_questions(rows[:500], model)
+        pairs = editorial.similar_questions(rows, model)
     except (RuntimeError, ValueError, OSError):
         model = None
-        pairs = editorial.similar_questions(rows[:500], None)
-    return {'pairs': pairs, 'semantic': model is not None, 'truncated': len(rows) > 500}
+        pairs = editorial.similar_questions(rows, None)
+    return {'pairs': pairs, 'semantic': model is not None, 'truncated': False, 'scanned': len(rows)}
