@@ -321,3 +321,26 @@ describe('Quy trình biên tập', () => {
     expect(fetch.mock.calls.some(([url]) => url.endsWith('/42/versions/14/restore'))).toBe(true)
   })
 })
+
+it('keeps unsaved edits when a concurrent change is returned', async () => {
+  const row = { id: 52, title: 'Mượn sách', question: 'Làm thế nào?', answer: 'Bản cũ',
+    category: 'general', status: 'reviewed_public', source_title: 'LIC', checked_at: '2026-12-01',
+    source_url: 'https://lic.ut.edu.vn/', revision: 'v1', published: false }
+  let stale = false
+  fetch.mockImplementation(async (url, init) => {
+    if (init.method === 'PUT') {
+      stale = true
+      return { ...jsonResponse({ detail: 'Đã thay đổi ở nơi khác.' }, false), status: 409 }
+    }
+    return jsonResponse([stale ? { ...row, answer: 'Nội dung mới từ đồng nghiệp', revision: 'v2' } : row])
+  })
+  render(<Admin user={{ id: 2, role: 'librarian' }} />)
+  fireEvent.click(await screen.findByLabelText('Sửa Mượn sách'))
+  const answer = screen.getByLabelText('Nội dung trả lời')
+  fireEvent.change(answer, { target: { value: 'Nội dung tôi vừa viết' } })
+  fireEvent.submit(answer.closest('form'))
+  await screen.findByText(/Bản hiện có trong kho/)
+  expect(answer.value).toBe('Nội dung tôi vừa viết')
+  expect(screen.getByText('Lưu mục tri thức').disabled).toBe(true)
+  expect(JSON.parse(fetch.mock.calls.find(([, init]) => init.method === 'PUT')[1].body).revision).toBe('v1')
+})

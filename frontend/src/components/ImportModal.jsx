@@ -96,6 +96,66 @@ export default function ImportModal({
   const [duplicateMode, setDuplicateMode] = useState('skip')
   const [enableOcr, setEnableOcr] = useState(true)
   const [ocrInfo, setOcrInfo] = useState(null)
+  const [jobs, setJobs] = useState([])
+  const [refresh, setRefresh] = useState(0)
+  const [backgroundId, setBackgroundId] = useState(null)
+  const [sending, setSending] = useState(false)
+
+  useEffect(() => {
+    if (preview) return
+    const controller = new AbortController()
+    let timer
+    async function update() {
+      try {
+        const result = await api('/admin/import-jobs?target=' + target, { signal: controller.signal })
+        if (controller.signal.aborted || !Array.isArray(result)) return
+        setJobs(result)
+        if (result.some(job => ['queued','running'].includes(job.state))) timer = setTimeout(update, 2500)
+      } catch (err) {
+        if (!controller.signal.aborted && refresh) setLocalError(err.message)
+      }
+    }
+    update()
+    return () => { controller.abort(); clearTimeout(timer) }
+  }, [target, refresh, preview])
+
+  function showPreview(data) {
+    setPreview(data)
+    const seen = new Set()
+    const items = data.items.map(item => {
+      const key = JSON.stringify([item.data.source_url, isKnowledge && item.data.question])
+      const duplicate = item.duplicate || seen.has(key)
+      seen.add(key)
+      return { ...item, duplicate, selected: Boolean(item.valid) && !duplicate }
+    })
+    setReviewItems(items)
+    setFilterMode('all')
+    setExpandedId(items.find(item => !item.valid)?.index ?? null)
+  }
+
+  async function openJob(job) {
+    setSending(true)
+    setLocalError('')
+    try {
+      const data = await api('/admin/import-jobs/' + job.id)
+      const originals = await Promise.all(job.files.map(async (name, i) => {
+        if (!name.toLowerCase().endsWith('.pdf')) return { name, size: 0 }
+        const { blob } = await api('/admin/import-jobs/' + job.id + '/pdf/' + i, { responseType: 'blob' })
+        return new File([blob], name, { type: 'application/pdf' })
+      }))
+      setFiles(originals)
+      setBackgroundId(job.id)
+      showPreview(data)
+    } catch (err) { setLocalError(err.message) }
+    finally { setSending(false) }
+  }
+
+  async function discardJob(id) {
+    try {
+      await api('/admin/import-jobs/' + id, { method: 'DELETE' })
+      setRefresh(n => n + 1)
+    } catch (err) { setLocalError(err.message) }
+  }
 
   useEffect(() => {
     let ignore = false
@@ -121,7 +181,7 @@ export default function ImportModal({
     kind: 'books',
   }))
 
-  const activeBusy = busy || parsing
+  const activeBusy = busy || parsing || sending
   const displayError = localError || error
 
   function addSelectedFiles(fileList) {
@@ -163,7 +223,7 @@ export default function ImportModal({
     }
   }
 
-  async function handleParse(event) {
+  async function handleParse(event, background = false) {
     event.preventDefault()
     setLocalError('')
     onClearError?.()
@@ -195,6 +255,19 @@ export default function ImportModal({
       formData.append('kind', defaults.kind)
     }
 
+    if (background) {
+      setSending(true)
+      try {
+        formData.append('background', 'true')
+        for (const file of files) formData.append('files', file, file.name)
+        await api('/admin/' + target + '/import/parse', { method: 'POST', body: formData })
+        setFiles([])
+        if (fileInputRef.current) fileInputRef.current.value = ''
+        setRefresh(n => n + 1)
+      } catch (err) { setLocalError(err.message) }
+      finally { setSending(false) }
+      return
+    }
     setParsing(true)
     setProgress(0)
     const controller = new AbortController()
@@ -231,15 +304,7 @@ export default function ImportModal({
         setProgress(position + 1)
       }
       if (!data.files.length && !data.items.length) throw new Error(data.warnings.join(' · '))
-      setPreview(data)
-      const items = (data.items || []).map(item => ({
-        ...item,
-        selected: Boolean(item.valid) && !item.duplicate,
-      }))
-      setReviewItems(items)
-      setFilterMode('all')
-      const firstInvalid = items.find(item => !item.valid)
-      setExpandedId(firstInvalid ? firstInvalid.index : null)
+      showPreview(data)
     } catch (err) {
       setLocalError(err.message)
     } finally {
@@ -325,6 +390,7 @@ export default function ImportModal({
       })
 
     if (result) {
+      if (backgroundId) await discardJob(backgroundId)
       onClearError?.()
       onImported?.(result)
       onClose()
@@ -341,6 +407,24 @@ export default function ImportModal({
     >
       {!preview ? (
         <form className="stack" onSubmit={handleParse}>
+          <div className="inline-actions">
+            <small>Với tệp lớn, chọn Phân tích nền để có thể đóng cửa sổ sau khi tải lên.</small>
+            <button type="button" disabled={activeBusy} className="text-button" onClick={() => setRefresh(n => n + 1)}>Làm mới tác vụ</button>
+          </div>
+          {jobs.length > 0 && <section className="panel stack">
+            <strong>Phân tích trên máy chủ</strong>
+            <small>Có thể đóng cửa sổ và quay lại đây. Kết quả giữ trong 1 giờ hoặc đến khi máy chủ khởi động lại.</small>
+            {jobs.map(job => <div key={job.id} className="stack">
+              <span>{job.files.join(', ')} · {({queued:'Đang chờ', running:'Đang đọc', ready:'Sẵn sàng', failed:'Lỗi'})[job.state]} ({job.completed}/{job.files.length})</span>
+              {job.error && <ErrorNotice>{job.error}</ErrorNotice>}
+              <div className="inline-actions">
+                {job.state === 'ready' && <button type="button" disabled={activeBusy} className="primary" onClick={() => openJob(job)}>Mở kết quả</button>}
+                <button type="button" disabled={activeBusy} className="secondary" onClick={() => discardJob(job.id)}>
+                  {['running','queued'].includes(job.state) ? 'Hủy tác vụ' : 'Xóa kết quả'}
+                </button>
+              </div>
+            </div>)}
+          </section>}
           <div className="import-head-banner">
             <div className="import-head-copy">
               <strong>Tải nhiều tệp cùng lúc để trích xuất và kiểm duyệt trước khi lưu</strong>
@@ -532,6 +616,9 @@ export default function ImportModal({
           <ErrorNotice>{displayError}</ErrorNotice>
           <div className="form-actions">
             <button type="button" className="secondary" disabled={activeBusy} onClick={() => { onClearError?.(); onClose() }}>Hủy</button>
+            <button type="button" className="secondary" disabled={activeBusy || !files.length} onClick={e => handleParse(e, true)}>
+              {sending ? 'Đang tải…' : 'Phân tích nền'}
+            </button>
             <button type="submit" className="primary" disabled={activeBusy || !files.length}>
               <Icon name="upload" size={16} />
               {parsing ? 'Đang trích xuất tệp…' : 'Phân tích & Xem trước'}
@@ -546,6 +633,7 @@ export default function ImportModal({
                 <span className="badge info">{String(file.format || '').toUpperCase()}</span>
                 <strong>{file.filename}</strong>
                 <span className="subtle">{file.extracted} mục trích xuất</span>
+                {Number(file.partial_pages || 0) > 0 && <span className="badge warning">Lớp chữ thưa: {file.partial_pages} trang</span>}
                 {Number(file.ocr_pages || 0) > 0 && (
                   <span className="badge success">OCR: {file.ocr_pages} trang</span>
                 )}
@@ -750,7 +838,10 @@ export default function ImportModal({
               type="button"
               className="secondary"
               disabled={activeBusy}
-              onClick={() => { setPreview(null); setReviewItems([]); setLocalError(''); onClearError?.() }}
+              onClick={() => {
+                if (backgroundId) { setBackgroundId(null); setFiles([]) }
+                setPreview(null); setReviewItems([]); setLocalError(''); onClearError?.()
+              }}
             >
               Quay lại chọn tệp
             </button>

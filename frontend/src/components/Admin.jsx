@@ -115,6 +115,8 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
   const [modalError, setModalError] = useState('')
   const [notice, setNotice] = useState('')
   const [editing, setEditing] = useState(null)
+  const [conflict, setConflict] = useState(null)
+  useEffect(() => { setConflict(null) }, [editing])
   const [removing, setRemoving] = useState(null)
   const [importingKnowledge, setImportingKnowledge] = useState(false)
   const [exportingKnowledge, setExportingKnowledge] = useState(false)
@@ -253,6 +255,10 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
       return data ?? true
     } catch (err) {
       if (mounted.current) {
+        if (inModal && method === 'PUT' && path.startsWith('knowledge/') && err.status === 409) {
+          setVersion(current => current + 1)
+          setConflict(path)
+        }
         if (inModal) setModalError(err.message)
         else setError(err.message)
       }
@@ -268,6 +274,7 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
     const data = Object.fromEntries(new FormData(event.currentTarget))
     data.aliases = splitList(data.aliases); data.keywords = splitList(data.keywords); data.published = data.published === 'on'
     for (const key of ['valid_from', 'valid_until', 'verified_by']) if (!data[key]) data[key] = null
+    if (editing.revision) data.revision = editing.revision
     const linkedGapId = editing._gapMessageId
     const result = await mutate(`knowledge${editing.id ? `/${editing.id}` : ''}`, {
       method: editing.id ? 'PUT' : 'POST',
@@ -839,11 +846,19 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
               <Field label="Hiệu lực đến (nếu có)"><input name="valid_until" type="date" defaultValue={editing.valid_until?.slice(0, 10) || ''} /></Field>
             </div>
             <Field label="Người / đơn vị xác minh"><input name="verified_by" defaultValue={editing.verified_by || ''} maxLength={100} /></Field>
+            {conflict && Array.isArray(rows) && rows.filter(r => r.id === editing.id).map(current => (
+              <aside className="panel stack" key={current.id}>
+                <strong>Bản hiện có trong kho · {current.title}</strong>
+                <span>{current.question}</span><p className="editorial-answer">{current.answer}</p>
+                <span>{current.source_url}</span>
+                <small>Nội dung bạn đang soạn vẫn ở trên. Sao chép phần muốn giữ trước khi đóng và mở lại bản mới.</small>
+              </aside>
+            ))}
             {isAdmin && <label className="checkbox-field"><input name="published" type="checkbox" defaultChecked={Boolean(editing.published)} /><span>Xuất bản sau khi đã kiểm tra nội dung và nguồn</span></label>}
             <ErrorNotice>{modalError}</ErrorNotice>
             <div className="form-actions">
               <button className="secondary" type="button" disabled={busy} onClick={() => { setModalError(''); setEditing(null) }}>Hủy</button>
-              <button className="primary" disabled={busy}>{busy ? 'Đang lưu…' : 'Lưu mục tri thức'}</button>
+              <button className="primary" disabled={busy || Boolean(conflict)}>{busy ? 'Đang lưu…' : 'Lưu mục tri thức'}</button>
             </div>
           </form>
         </Modal>

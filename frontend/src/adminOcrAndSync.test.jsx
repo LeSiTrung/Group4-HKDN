@@ -350,3 +350,37 @@ it('stops the remaining file queue when the user cancels', async () => {
   expect(started).toBe(1)
   expect(screen.getByText('Phân tích & Xem trước').disabled).toBe(false)
 })
+
+it('submits a server job and resumes the preview after closing without auto-committing', async () => {
+  let submitted = false
+  const job = { id: 'job1', files: ['faq.json'], state: 'ready', completed: 1 }
+  const commit = vi.fn().mockResolvedValue({ imported: 1 })
+  fetch.mockImplementation(async (url, init) => {
+    if (url.includes('import-jobs?')) return jsonResponse(submitted ? [job] : [])
+    if (url.endsWith('/import/parse')) {
+      submitted = init.body.get('background') === 'true'
+      return jsonResponse({ id: job.id })
+    }
+    if (url.endsWith('/import-jobs/job1')) {
+      if (init.method === 'DELETE') return jsonResponse({ ok: true })
+      return jsonResponse({ files: [], items: [{ index: 1, filePosition: 0, source_file: 'faq.json',
+        data: { title: 'Bản xem trước', question: 'Hỏi', answer: 'Đáp' }, valid: true }] })
+    }
+    return jsonResponse({})
+  })
+  const first = render(<ImportModal onMutate={commit} onClose={vi.fn()} />)
+  fireEvent.change(screen.getByLabelText('Chọn tệp tài liệu tải lên'), {
+    target: { files: [new File(['[]'], 'faq.json')] },
+  })
+  fireEvent.click(screen.getByText('Phân tích nền'))
+  await screen.findByText('Mở kết quả')
+  first.unmount()
+  render(<ImportModal onMutate={commit} onClose={vi.fn()} />)
+  fireEvent.click(await screen.findByText('Mở kết quả'))
+  await screen.findByText('Bản xem trước')
+  expect(commit).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByText('Xác nhận nhập (1 mục)'))
+  await waitFor(() => expect(fetch.mock.calls.some(([url, init]) =>
+    url.endsWith('/import-jobs/job1') && init.method === 'DELETE')).toBe(true))
+  expect(commit).toHaveBeenCalledTimes(1)
+})

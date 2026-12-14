@@ -49,7 +49,7 @@ export default function Editorial({ panel, onClose, mutate, busy, error, isAdmin
         </>)}
       {path && !data && !failure && <p role="status">Đang tải…</p>}
       {kind === 'similar' && data && <>
-        <p>{data.semantic ? 'So sánh bằng mô hình ngữ nghĩa' : 'Chưa có mô hình sẵn sàng. Đang so khớp từ và ký tự.'} {data.truncated && 'Chỉ xét 500 mục mới nhất.'} Hiển thị tối đa 50 cặp. Điểm tương đồng chỉ dùng để đối chiếu.</p>
+        <p>{data.semantic ? 'So sánh bằng mô hình ngữ nghĩa' : 'Chưa có mô hình sẵn sàng. Đang so khớp từ và ký tự.'} Đã so sánh {data.scanned} mục trong toàn kho. Hiển thị tối đa 50 cặp. Điểm tương đồng chỉ dùng để đối chiếu.</p>
         {!data.pairs.length && <p>Chưa phát hiện câu hỏi trùng.</p>}
         {data.pairs.map(pair => <div className="panel stack" key={pair.left.id + '-' + pair.right.id}>
           <strong>Tương đồng {pair.score}%</strong>
