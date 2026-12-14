@@ -36,6 +36,7 @@ from ..services.document_import import (
     parse_uploaded_files,
 )
 from ..services.editorial import remember_batch
+from ..services.import_queue import preview_owner
 from ..services.rag_service import row_fingerprint
 from .admin import audit
 from .auth import StaffUser, require_staff, staff_database
@@ -266,14 +267,14 @@ def parse_book_files(
     background: Annotated[bool, Form()] = False,
 ):
     with staff_database(request, user) as db:
-        existing_urls = {row['source_url'] for row in db.execute('SELECT source_url FROM books')}
+        existing_urls = None if background else {row['source_url'] for row in db.execute('SELECT source_url FROM books')}
     uploads: list[tuple[str, bytes]] = []
     for upload in files:
         uploads.append((upload.filename or 'upload', upload.file.read()))
     try:
         def parse(files, **kwargs):
             if background:
-                return request.app.state.import_queue.submit(user['id'], files, **kwargs)
+                return request.app.state.import_queue.submit(preview_owner(user), files, **kwargs)
             return parse_uploaded_files(files, **kwargs)
 
         return parse(

@@ -40,6 +40,7 @@ from ..services.document_import import (
     export_knowledge_xlsx,
     parse_uploaded_files,
 )
+from ..services.import_queue import preview_owner
 from ..services.integrations import IntegrationError, crawl_pages, validate_crawl_url
 from ..services.knowledge import (
     KnowledgeInput,
@@ -262,7 +263,7 @@ def parse_knowledge_files(
     background: Annotated[bool, Form()] = False,
 ):
     with staff_database(request, user) as db:
-        existing_keys = {
+        existing_keys = None if background else {
             (row['question'], row['source_url'])
             for row in db.execute('SELECT question, source_url FROM knowledge')
         }
@@ -272,7 +273,7 @@ def parse_knowledge_files(
     try:
         def parse(files, **kwargs):
             if background:
-                return request.app.state.import_queue.submit(user['id'], files, **kwargs)
+                return request.app.state.import_queue.submit(preview_owner(user), files, **kwargs)
             return parse_uploaded_files(files, **kwargs)
 
         return parse(
@@ -1251,23 +1252,39 @@ RecordId = Annotated[int, Path(gt=0, le=9223372036854775807)]
 
 @router.get('/import-jobs')
 def preview_jobs(request: Request, user: StaffUser, target: Literal['knowledge', 'books']):
-    return request.app.state.import_queue.list_jobs(user['id'], target)
+    return request.app.state.import_queue.list_jobs(preview_owner(user), target)
 
 
 @router.get('/import-jobs/{job_id}')
 def preview_result(job_id: str, request: Request, user: StaffUser):
-    return request.app.state.import_queue.access(user['id'], job_id)
+    preview = request.app.state.import_queue.access(preview_owner(user), job_id)
+    # Another import may have completed while this preview was waiting for review.
+    urls = {item['data']['source_url'] for item in preview['items'] if item['data']['source_url']}
+    if not urls:
+        return preview
+    placeholders = ','.join('?' for _ in urls)
+    knowledge = preview['target'] == 'knowledge'
+    query = 'SELECT question, source_url FROM knowledge' if knowledge else 'SELECT source_url FROM books'
+    with staff_database(request, user) as db:
+        existing = {tuple(row) for row in db.execute(f'{query} WHERE source_url IN ({placeholders})', tuple(urls))}
+    items = []
+    for item in preview['items']:
+        data = item['data']
+        key = (data['question'], data['source_url']) if knowledge else (data['source_url'],)
+        items.append({**item, 'duplicate': key in existing and (not knowledge or item['valid'])})
+    summary = {**preview['summary'], 'duplicates': sum(item['duplicate'] for item in items)}
+    return {**preview, 'items': items, 'summary': summary}
 
 
 @router.get('/import-jobs/{job_id}/pdf/{position}')
 def original_pdf(job_id: str, position: int, request: Request, user: StaffUser):
-    raw = request.app.state.import_queue.access(user['id'], job_id, pdf=position)
+    raw = request.app.state.import_queue.access(preview_owner(user), job_id, pdf=position)
     return Response(raw, media_type='application/pdf', headers={'Cache-Control': 'no-store'})
 
 
 @router.delete('/import-jobs/{job_id}')
 def discard_preview(job_id: str, request: Request, user: StaffUser):
-    return request.app.state.import_queue.access(user['id'], job_id, remove=True)
+    return request.app.state.import_queue.access(preview_owner(user), job_id, remove=True)
 
 
 @router.get('/imports')

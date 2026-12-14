@@ -10,6 +10,7 @@
 **/.env
 **/.env.*
 **/runtime*
+**/import-previews
 backups
 tmp
 output

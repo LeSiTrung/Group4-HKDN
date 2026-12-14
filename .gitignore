@@ -8,6 +8,7 @@ venv/
 !.env.example
 backend/runtime/
 backend/runtime*/
+import-previews/
 backups/
 .pytest_cache/
 *.log

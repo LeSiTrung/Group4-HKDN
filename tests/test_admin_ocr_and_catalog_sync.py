@@ -737,6 +737,11 @@ def test_background_preview_isolated_cancel_and_no_commit(app_env, target):
     assert row['state'] == 'ready' and row['completed'] == 1, row
     assert client.get(f'{path}/{key}').json()['items'][0]['data']['title'] == 'Nhập nền'
     assert client.get('/api/admin/imports').json() == before
+    if target == 'books':
+        with app.state.db() as db:
+            save_book(db, BookInput(title='Nhập riêng', checked_at=today(), source_url=_draft('Nhập nền')['source_url']))
+        refreshed = client.get(f'{path}/{key}').json()
+        assert refreshed['summary']['duplicates'] == 1 and refreshed['items'][0]['duplicate']
     # Share the running lifespan so both users see the same queue.
     lib = TestClient(app, headers=HEADERS)
     try:
@@ -747,6 +752,33 @@ def test_background_preview_isolated_cancel_and_no_commit(app_env, target):
     finally:
         lib.close()
     assert client.get(f'{path}/{key}').status_code == 200
+
+
+def test_preview_survives_app_restart_until_owner_discards_it(tmp_path, monkeypatch):
+    monkeypatch.setenv('COOKIE_SECURE', 'false')
+    monkeypatch.setenv('ENABLE_VECTORS', 'false')
+    account = {'email': 'preview.sync@ut.edu.vn', 'password': PASSWORD}
+    path = '/api/admin/import-jobs'
+    with TestClient(create_app(tmp_path, testing=True), headers=HEADERS) as first:
+        assert first.post('/api/auth/register', json={**account, 'name': 'Preview'}).status_code == 201
+        with first.app.state.db() as db:
+            db.execute("UPDATE users SET role='admin' WHERE email=?", (account['email'],))
+        response = first.post('/api/admin/knowledge/import/parse', data={'background': 'true'},
+                              files={'files': ('faq.json', json.dumps([_draft('Resume preview')]).encode())})
+        key = response.json()['id']
+        first.app.state.import_queue.jobs[key]['future'].result(timeout=15)
+        deadline = first.get(path, params={'target': 'knowledge'}).json()[0]['deadline']
+    with TestClient(create_app(tmp_path, testing=True), headers=HEADERS) as second:
+        assert second.post('/api/auth/login', json=account).status_code == 200
+        ready, = second.get(path, params={'target': 'knowledge'}).json()
+        assert ready['id'] == key and ready['deadline'] == deadline
+        assert second.get(f'{path}/{key}').json()['items'][0]['data']['title'] == 'Resume preview'
+        assert all(row['title'] != 'Resume preview' for row in second.get('/api/admin/knowledge').json())
+        assert second.post('/api/admin/knowledge', json=_draft('Resume preview')).status_code == 201
+        updated = second.get(f'{path}/{key}').json()
+        assert updated['items'][0]['duplicate'] and updated['summary']['duplicates'] == 1
+        assert second.delete(f'{path}/{key}').status_code == 200
+    assert not list((tmp_path / 'import-previews').iterdir())
 
 
 def test_partial_text_scan_recovers_body_in_background(app_env, monkeypatch):

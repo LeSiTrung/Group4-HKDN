@@ -244,7 +244,7 @@ def create_app(data_dir=None, testing=False):
         app.state.db = store.connect
         seed(store.connect, ROOT.parent / 'data' / 'faq' / 'library.json')
         seed_books(store.connect, ROOT.parent / 'data' / 'faq' / 'catalog.json')
-        app.state.import_queue = ImportQueue()
+        app.state.import_queue = ImportQueue(settings.data_dir / 'import-previews')
         app.state.vectors = VectorIndex(settings)
         app.state.answer = lambda text, history=None, book_id=None, user=None: answer_question(app.state, text, history, book_id=book_id, user=user)
         with store.connect() as db:
