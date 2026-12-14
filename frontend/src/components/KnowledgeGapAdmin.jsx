@@ -1,3 +1,4 @@
+import ReviewMatches from './ReviewMatches.jsx'
 import { useState } from 'react'
 import { displayDate, displayTime, Empty, ExternalLink, Field, Icon, Notice, Status } from './UI.jsx'
 
@@ -143,7 +144,7 @@ export default function KnowledgeGapAdmin({
                     {resolved && (
                       <span className={`badge ${resolved.resolution === 'resolved' ? 'success' : ''}`}>
                         {resolved.resolution === 'resolved'
-                          ? (resolved.knowledge_id ? `Đã bổ sung tri thức #${resolved.knowledge_id}` : 'Đã xử lý')
+                          ? (resolved.knowledge_id ? `Đã liên kết tri thức #${resolved.knowledge_id}` : 'Đã xử lý')
                           : 'Đã bỏ qua (ngoài phạm vi)'}
                       </span>
                     )}
@@ -192,7 +193,7 @@ export default function KnowledgeGapAdmin({
                   </div>
                 </div>
                 <div><h3>Câu hỏi của bạn đọc</h3><p className="message-content">{item.question || 'Không có câu hỏi liền trước.'}</p></div>
-                <div><h3>Câu trả lời hiện tại</h3><p className="message-content">{item.answer}</p></div>
+                <div><h3>Câu trả lời đã gửi</h3><p className="message-content">{item.answer}</p></div>
                 {resolved?.note && <div><h3>Ghi chú xử lý</h3><p className="message-content">{resolved.note}</p></div>}
                 {item.sources?.length > 0 && (
                   <div className="sources">
@@ -204,6 +205,7 @@ export default function KnowledgeGapAdmin({
                     ))}
                   </div>
                 )}
+                {item.question && <ReviewMatches item={item} busy={busy} onLink={!resolved && onResolveGap ? match => onResolveGap(item.message_id, 'resolved', match) : undefined} />}
               </article>
             )
           }) : <Empty title="Chưa ghi nhận khoảng trống tri thức">Các câu hỏi chưa có câu trả lời dứt điểm sẽ xuất hiện tại đây để thư viện bổ sung FAQ.</Empty>}

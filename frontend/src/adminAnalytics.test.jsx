@@ -105,6 +105,9 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn().mockImplementation(async (url, options) => {
     if (url.includes('/admin/status')) return jsonResponse(statusPayload)
     if (url === '/api/admin/knowledge' && options?.method === 'POST') return jsonResponse({ id: 77 })
+    if (url === '/api/admin/review/91/matches' && options.method === 'POST') return jsonResponse({
+      matches: [{ id: 77, revision: 'a'.repeat(64), question: 'Đặt phòng', answer: 'Liên hệ quầy hỗ trợ', source_title: 'Hướng dẫn mới', source_url: 'https://lic.uth.edu.vn/', checked_at: '2026-12-06' }],
+    })
     if (url.includes('/admin/gaps/91/resolve')) return jsonResponse({ ok: true, message_id: 91 })
     if (url.includes('/admin/gaps') && url.includes('state=resolved')) return jsonResponse(resolvedGapsPayload)
     if (url.includes('/admin/gaps')) return jsonResponse(gapsPayload)
@@ -139,7 +142,7 @@ describe('Admin Analytics & Knowledge Gaps Queue', () => {
     expect(fetch.mock.calls.some(([url]) => url.includes('/admin/gaps?page=1&page_size=20&kind=all'))).toBe(true)
   })
 
-  it('renders knowledge gaps safely, filters by state/kind/search, resolves/reopens, and auto-resolves on FAQ creation', async () => {
+  it('renders knowledge gaps safely, filters by state/kind/search, resolves/reopens, and requires explicit linking after FAQ creation', async () => {
     const { container } = render(<Admin user={{ id: 1, role: 'admin' }} />)
     fireEvent.click(screen.getByRole('tab', { name: 'Khoảng trống tri thức' }))
     expect(await screen.findByText('<script>alert(1)</script> Cách đặt phòng học nhóm?')).toBeTruthy()
@@ -157,16 +160,24 @@ describe('Admin Analytics & Knowledge Gaps Queue', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Bỏ qua' }))
     await waitFor(() => expect(fetch.mock.calls.some(([url, opts]) => url === '/api/admin/gaps/91/resolve' && opts?.method === 'POST' && JSON.parse(opts.body).resolution === 'dismissed')).toBe(true))
 
-    // Create FAQ from gap -> auto-resolves gap linking knowledge_id=77
+    // Saving a draft leaves the gap open until staff review the published FAQ.
     fireEvent.click(screen.getByRole('button', { name: /Tạo tri thức từ câu hỏi/ }))
     expect(await screen.findByText('Thêm mục tri thức')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Nội dung trả lời'), { target: { value: 'Đang kiểm tra' } })
     fireEvent.change(screen.getByLabelText('Ngày đối chiếu'), { target: { value: '2026-12-06' } })
     fireEvent.click(screen.getByRole('button', { name: 'Lưu mục tri thức' }))
-    await waitFor(() => expect(fetch.mock.calls.some(([url, opts]) => url === '/api/admin/gaps/91/resolve' && opts?.method === 'POST' && JSON.parse(opts.body).knowledge_id === 77)).toBe(true))
+    expect(await screen.findByText(/Câu hỏi vẫn mở/)).toBeTruthy()
+    const linked = () => fetch.mock.calls.find(([url, opts]) => url === '/api/admin/gaps/91/resolve' && opts?.method === 'POST' && JSON.parse(opts.body).knowledge_id)
+    expect(linked()).toBeUndefined()
+    fireEvent.click(await screen.findByRole('button', { name: 'Đối chiếu kho tri thức' }))
+    expect(await screen.findByText('Hướng dẫn mới')).toBeTruthy()
+    expect(linked()).toBeUndefined()
+    fireEvent.click(screen.getByRole('button', { name: 'Liên kết #77 và đánh dấu đã xử lý' }))
+    await waitFor(() => expect(JSON.parse(linked()[1].body)).toEqual({ resolution: 'resolved', knowledge_id: 77, revision: 'a'.repeat(64) }))
 
     // Switch to resolved view and reopen gap
     fireEvent.change(screen.getByLabelText('Lọc trạng thái xử lý khoảng trống'), { target: { value: 'resolved' } })
-    expect(await screen.findByText('Đã bổ sung tri thức #77')).toBeTruthy()
+    expect(await screen.findByText('Đã liên kết tri thức #77')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Mở lại' }))
     await waitFor(() => expect(fetch.mock.calls.some(([url, opts]) => url === '/api/admin/gaps/91/resolve' && opts?.method === 'DELETE')).toBe(true))
   })

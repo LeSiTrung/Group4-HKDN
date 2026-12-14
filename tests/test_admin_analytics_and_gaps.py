@@ -265,3 +265,119 @@ def test_admin_status_reports_circulation_and_exact_channel_readiness(client, mo
     assert ch['events']['failed'] == 1
     assert ch['events']['by_channel']['messenger']['sent'] == 1
     assert ch['events']['by_channel']['zalo']['failed'] == 1
+
+
+@pytest.mark.parametrize('role', ['admin', 'librarian'])
+def test_review_matches_current_sources_and_rechecks_before_link(client, role):
+    with client.app.state.db() as db:
+        kid, question = db.execute("SELECT id, question FROM knowledge WHERE category='opac' AND published=1 AND status!='needs_confirmation' LIMIT 1").fetchone()
+    _, mid = seed_turn(client, question, 'Chưa biết', status='not_found')
+    url = f'/api/admin/review/{mid}/matches'
+    resolve = f'/api/admin/gaps/{mid}/resolve'
+    assert client.post(url).status_code == 403
+    with client.app.state.db() as db:
+        db.execute('UPDATE users SET role=?', (role,))
+    matches = client.post(url).json()['matches']
+    assert 1 <= len(matches) <= 3
+    assert matches[0]['id'] == kid
+    link = {'knowledge_id': kid, 'revision': matches[0]['revision']}
+    assert client.post(resolve, json={'revision': link['revision']}).status_code == 422
+    assert client.post(resolve, json={**link, 'resolution': 'dismissed'}).status_code == 422
+    with client.app.state.db() as db:
+        assert db.execute('SELECT count(*) FROM messages').fetchone()[0] == 2
+        assert db.execute('SELECT count(*) FROM gap_resolutions').fetchone()[0] == 0
+        db.execute("UPDATE knowledge SET answer='Nội dung mới' WHERE id=?", (kid,))
+    assert client.post(resolve, json=link).status_code == 409
+    updated = client.post(url).json()['matches'][0]
+    assert updated['answer'] == 'Nội dung mới'
+    link['revision'] = updated['revision']
+    assert client.post(resolve, json=link).status_code == 200
+    assert client.post(resolve, json=link).status_code == 409
+    assert client.post(resolve, json={'resolution': 'dismissed'}).status_code == 409
+    with client.app.state.db() as db:
+        saved = db.execute('SELECT resolution, knowledge_id FROM gap_resolutions WHERE message_id=?', (mid,)).fetchone()
+        assert tuple(saved) == ('resolved', kid)
+
+
+def test_review_requires_gap_or_feedback_and_excludes_unusable_items(client):
+    _, mid = seed_turn(client, 'Tra cứu OPAC', 'Thông tin cũ')
+    _, gap = seed_turn(client, 'Tra cứu OPAC', 'Chưa biết', status='not_found')
+    promote_admin(client)
+    url = f'/api/admin/review/{mid}/matches'
+    assert client.post(url).status_code == 404
+    with client.app.state.db() as db:
+        db.execute('INSERT INTO feedback(user_id,message_id,rating) SELECT id,?,-1 FROM users', (mid,))
+        ids = [r[0] for r in db.execute('SELECT id FROM knowledge LIMIT 4')]
+        db.execute('UPDATE knowledge SET published=0')
+        db.execute("UPDATE knowledge SET published=1,valid_until='2000-01-01' WHERE id=?", (ids[1],))
+        db.execute("UPDATE knowledge SET published=1,status='needs_confirmation' WHERE id=?", (ids[2],))
+        db.execute("UPDATE knowledge SET published=1,status='reviewed_public',category='fees' WHERE id=?", (ids[3],))
+    assert client.post(url).json()['matches'] == []
+    for kid in ids:
+        assert client.post(f'/api/admin/gaps/{gap}/resolve', json={'knowledge_id': kid}).status_code == 409
+
+
+def test_review_semantic_results_are_filtered_and_can_degrade(client, monkeypatch):
+    _, mid = seed_turn(client, 'Tra cứu tài nguyên bằng cách nào vậy?', 'Chưa biết', status='not_found')
+    promote_admin(client)
+    url = f'/api/admin/review/{mid}/matches'
+    monkeypatch.setenv('ENABLE_VECTORS', 'true')
+    monkeypatch.setattr(client.app.state.settings, 'testing', False)
+    with client.app.state.db() as db:
+        excluded = db.execute("SELECT id FROM knowledge WHERE published=1 LIMIT 1").fetchone()[0]
+        db.execute("UPDATE knowledge SET status='needs_confirmation' WHERE id=?", (excluded,))
+    calls = []
+
+    def search(question, rows, *, source_ids):
+        calls.append(source_ids)
+        blocked = next(row for row in rows if row['id'] == excluded)
+        allowed = next(row for row in rows if row['id'] in source_ids)
+        return [{'row': row, 'score': 0.9, 'text': row['answer']} for row in (blocked, allowed)]
+
+    monkeypatch.setattr(client.app.state.vectors, 'search_chunks', search)
+    result = client.post(url).json()
+    assert calls and excluded not in calls[0]
+    assert result['method'] in ('semantic', 'hybrid')
+    assert result['matches'] and all(item['id'] in calls[0] for item in result['matches'])
+
+    def unavailable(*args, **kwargs):
+        raise RuntimeError('offline')
+
+    monkeypatch.setattr(client.app.state.vectors, 'search_chunks', unavailable)
+    assert client.post(url).json()['degraded'] is True
+
+
+def test_feedback_insights_count_turns_once_without_exposing_content(client):
+    _, mid = seed_turn(client, 'Quen mat khau OPAC secret@example.test', 'A', status='clarify', mode='fallback')
+    seed_turn(client, 'Gia hạn sách', 'B', status='needs_confirmation', sources=[{'url': 'https://lic.ut.edu.vn'}])
+    seed_turn(client, 'Tài khoản', 'C')
+    endpoint = '/api/admin/feedback?insights=true'
+    assert client.get(endpoint).status_code == 403
+    with client.app.state.db() as db:
+        db.execute('INSERT INTO feedback(user_id,message_id,rating) SELECT id,?,-1 FROM users', (mid,))
+        db.execute("UPDATE users SET role='librarian'")
+    data = client.get(endpoint + '&rating=1').json()
+    assert data['items'] == []
+    assert data['insights'] == [
+        {'topic': 'Tài khoản và đăng nhập', 'total': 1, 'negative': 1, 'pending': 1, 'no_source': 1,
+         'clarify': 1, 'unconfirmed': 0, 'fallback': 1},
+        {'topic': 'Gia hạn', 'total': 1, 'negative': 0, 'pending': 1, 'no_source': 0,
+         'clarify': 0, 'unconfirmed': 1, 'fallback': 0},
+    ]
+    assert client.post(f'/api/admin/gaps/{mid}/resolve', json={}).status_code == 200
+    assert client.get(endpoint).json()['insights'][0]['pending'] == 0
+
+
+def test_title_code_prefilter_still_checks_whole_title(monkeypatch):
+    from app.services import catalog
+    calls = []
+
+    def fetch(factory, expression, kind):
+        calls.append(expression)
+        return [{'id': 1, 'title': 'Other JAV0081'}, {'id': 2, 'title': 'Guide to Java JAV0081'}]
+
+    monkeypatch.setattr(catalog, '_fts_fetch', fetch)
+    monkeypatch.setattr(catalog, 'item', dict)
+    rows = catalog._fts_search_rows(None, 1, 'guide to java jav0081', set(), set(), 'all', 'title', False)
+    assert calls == ['title : ("jav0081")']
+    assert [r['id'] for r in rows] == [2]

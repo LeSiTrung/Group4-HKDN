@@ -11,6 +11,38 @@ const data = { items: [item], total: 21, page: 1, page_size: 20, summary: { posi
 beforeEach(() => vi.stubGlobal('fetch', vi.fn().mockImplementation(async url => response(url.includes('/feedback') ? data : url.includes('/admin/books') ? { items: [], total: 0, page: 1, page_size: 20 } : []))))
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
+it('retries FAQ comparison without linking and keeps reader feedback out of FAQ fields', async () => {
+  HTMLDialogElement.prototype.showModal = function () { this.open = true }
+  HTMLDialogElement.prototype.close = function () { this.open = false }
+  render(<Admin user={{ id: 1 }} />)
+  fireEvent.click(screen.getByRole('tab', { name: 'Phản hồi chatbot' }))
+  const compare = await screen.findByRole('button', { name: 'Đối chiếu kho tri thức' })
+  fetch.mockResolvedValueOnce(response({ detail: 'Không thể tra cứu' }, false))
+  fireEvent.click(compare)
+  expect(await screen.findByText('Không thể tra cứu')).toBeTruthy()
+  fetch.mockResolvedValueOnce(response({ matches: [], degraded: true }))
+  fireEvent.click(screen.getByRole('button', { name: 'Đối chiếu lại' }))
+  expect(await screen.findByText(/Chưa tìm thấy FAQ/)).toBeTruthy()
+  expect(screen.getByText(/Chỉ đối chiếu theo từ khóa/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo tri thức từ phản hồi' }))
+  const field = await screen.findByLabelText('Nội dung trả lời')
+  expect(field.value).toBe('')
+  expect(screen.getByText(/Nhận xét của bạn đọc — Please correct/)).toBeTruthy()
+  const draft = JSON.stringify(Object.fromEntries(new FormData(field.form)))
+  expect(draft).not.toContain(item.comment)
+  expect(draft).not.toContain(item.answer)
+})
+
+it('shows topic signals and a suggested check independently of the rating filter', async () => {
+  const insights = [{ topic: 'Gia hạn', total: 3, pending: 2, negative: 2, no_source: 1, clarify: 0, unconfirmed: 1, fallback: 0 }]
+  fetch.mockImplementation(async url => response(url.includes('insights=true') ? { ...data, insights } : []))
+  render(<Admin user={{ id: 1 }} />)
+  fireEvent.click(screen.getByRole('tab', { name: 'Phản hồi chatbot' }))
+  fireEvent.click(await screen.findByText('Gia hạn · 3 lượt'))
+  expect(screen.getByText(/2 chưa hữu ích · 1 thiếu nguồn/)).toBeTruthy()
+  expect(screen.getByText('Xác minh quy định và ngày hiệu lực.')).toBeTruthy()
+})
+
 it('loads feedback once, renders untrusted strings as text and blocks unsafe source URLs', async () => {
   const { container } = render(<Admin user={{ id: 1 }} />)
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))

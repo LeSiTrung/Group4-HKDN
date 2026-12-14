@@ -1,10 +1,15 @@
 import json
+import os
 import re
+from collections import Counter, defaultdict
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from pydantic import BaseModel, Field
 
+from ..services import editorial, retrieval
+from ..services.knowledge import current_records, decode_row, today
+from ..services.rag_service import normalize
 from .auth import StaffUser, require_staff, staff_database
 
 router = APIRouter(prefix='/admin', tags=['administration'], dependencies=[Depends(require_staff)])
@@ -25,6 +30,83 @@ class GapResolutionInput(BaseModel):
     resolution: Literal['resolved', 'dismissed'] = 'resolved'
     knowledge_id: Annotated[int, Field(strict=True, gt=0, le=9223372036854775807)] | None = None
     note: str = Field(default='', max_length=500)
+    revision: str | None = Field(default=None, min_length=64, max_length=64)
+
+
+def _reviewable(row):
+    now = today().isoformat()
+    return (row['published'] and row['status'] in ('verified', 'reviewed_public')
+            and (not row['valid_from'] or row['valid_from'] <= now)
+            and (not row['valid_until'] or row['valid_until'] >= now)
+            and (row['category'] not in ('fees', 'policy', 'hours') or row['status'] == 'verified'))
+
+
+@router.post('/review/{message_id}/matches')
+def review_matches(message_id: Annotated[int, Path(gt=0, le=9223372036854775807)], request: Request, user: StaffUser):
+    """Compare a saved turn to current FAQ sources without running chat or writing history."""
+    with staff_database(request, user) as db:
+        turn = db.execute(
+            f"""SELECT {_PRECEDING_USER_SQL} AS question FROM messages m
+                JOIN conversations c ON c.id=m.conversation_id
+                WHERE m.id=? AND m.role='assistant' AND (({_GAP_PREDICATE}) OR EXISTS (
+                    SELECT 1 FROM feedback f WHERE f.message_id=m.id AND f.user_id=c.user_id))""",
+            (message_id,),
+        ).fetchone()
+        if not turn or not turn['question'].strip():
+            raise HTTPException(404, 'Không tìm thấy câu hỏi cần đối chiếu.')
+        if len(turn['question']) > 1000:
+            raise HTTPException(422, 'Câu hỏi dài hơn 1.000 ký tự. Hãy tra cứu từng ý trong kho tri thức.')
+        records = current_records(db)
+    originals = {r['id']: r for r in records if _reviewable(r)}
+    index_rows = [decode_row(row) for row in records]
+    rows = [row for row in index_rows if row['id'] in originals]
+    vectors = None
+    if rows and os.getenv('ENABLE_VECTORS', 'true').lower() == 'true' and not request.app.state.settings.testing:
+        vectors = request.app.state.vectors
+    result = retrieval.retrieve_knowledge(turn['question'], rows, vectors, index_rows=index_rows)
+    return {'degraded': result['degraded'], 'method': result['method'], 'matches': [
+        {**{k: row[k] for k in ('id', 'question', 'answer', 'source_url', 'source_title', 'checked_at')},
+         'revision': editorial.revision(originals[row['id']])}
+        for row, score in result['ranked'][:3] if score > 0
+    ]}
+
+
+_TOPICS = [
+    ('Phí và quá hạn', r'phi|tien phat|qua han|tre han'),
+    ('Gia hạn', r'gia han'),
+    ('Giờ mở cửa', r'gio mo|mo cua|dong cua|may gio|lich phuc vu'),
+    ('Tài khoản và đăng nhập', r'mat khau|dang nhap|tai khoan'),
+    ('Mượn và trả sách', r'muon|tra sach|dat truoc'),
+    ('Tài liệu số', r'ebook|dien tu|tai lieu so|dspace|co so du lieu'),
+    ('Tra cứu tài liệu', r'sach|tai lieu|tac gia|opac|nhan de|isbn'),
+]
+
+
+def _review_insights(db):
+    """One count per turn, even if a gap also received a negative rating."""
+    rows = db.execute(f"""
+        SELECT {_PRECEDING_USER_SQL} AS question, m.status, m.mode,
+               m.sources, f.rating, g.message_id IS NULL AND ({_GAP_PREDICATE}) AS pending
+        FROM messages m JOIN conversations c ON c.id=m.conversation_id
+        LEFT JOIN feedback f ON f.message_id=m.id AND f.user_id=c.user_id
+        LEFT JOIN gap_resolutions g ON g.message_id=m.id
+        WHERE m.role='assistant' AND (f.rating=-1 OR (g.message_id IS NULL AND ({_GAP_PREDICATE})))
+        ORDER BY m.id DESC LIMIT 500
+    """)
+    topics = defaultdict(Counter)
+    for row in rows:
+        question = normalize(row['question'])
+        topic = next((name for name, pattern in _TOPICS if re.search(rf'\b(?:{pattern})\b', question)), 'Khác')
+        counts = topics[topic]
+        counts['total'] += 1
+        counts['negative'] += row['rating'] == -1
+        counts['pending'] += row['pending']
+        counts['no_source'] += not json.loads(row['sources'])
+        counts['clarify'] += row['status'] == 'clarify'
+        counts['unconfirmed'] += row['status'] == 'needs_confirmation'
+        counts['fallback'] += row['mode'] == 'fallback'
+    return sorted(({'topic': topic, **counts} for topic, counts in topics.items()),
+                  key=lambda x: (-x['total'], -x['negative'], x['topic']))
 
 
 @router.get('/feedback')
@@ -32,6 +114,7 @@ def review_feedback(
     request: Request,
     user: StaffUser,
     rating: Literal['-1', '1'] | None = None,
+    insights: bool = False,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=50)] = 20,
 ):
@@ -45,6 +128,7 @@ def review_feedback(
     filtered = joined + (' AND f.rating=?' if rating else '')
     params = (int(rating),) if rating else ()
     with staff_database(request, user) as db:
+        extra = {'insights': _review_insights(db)} if insights else {}
         summary = dict(
             db.execute(
                 'SELECT count(CASE WHEN f.rating=1 THEN 1 END) AS positive, '
@@ -65,7 +149,7 @@ def review_feedback(
             ).fetchall()
         )
     items = [{**dict(row), 'sources': json.loads(row['sources'])} for row in rows]
-    return {'items': items, 'total': total, 'page': page, 'page_size': page_size, 'summary': summary}
+    return {'items': items, 'total': total, 'page': page, 'page_size': page_size, 'summary': summary, **extra}
 
 
 @router.get('/gaps')
@@ -206,20 +290,25 @@ def resolve_knowledge_gap(
         if not target:
             raise HTTPException(404, 'Không tìm thấy khoảng trống tri thức cần xử lý.')
         knowledge_id = body.knowledge_id
-        if knowledge_id is not None and not db.execute('SELECT id FROM knowledge WHERE id=?', (knowledge_id,)).fetchone():
-            raise HTTPException(404, 'Không tìm thấy mục tri thức liên kết.')
+        if body.revision and knowledge_id is None:
+            raise HTTPException(422, 'Thiếu mã tri thức cần đối chiếu.')
+        if knowledge_id is not None:
+            if body.resolution == 'dismissed':
+                raise HTTPException(422, 'Không thể liên kết FAQ khi bỏ qua câu hỏi.')
+            row = db.execute('SELECT * FROM knowledge WHERE id=?', (knowledge_id,)).fetchone()
+            if not row:
+                raise HTTPException(404, 'Không tìm thấy mục tri thức liên kết.')
+            if not _reviewable(row) or (body.revision and editorial.revision(row) != body.revision):
+                raise HTTPException(409, 'Tri thức đã thay đổi hoặc chưa đủ điều kiện. Hãy đối chiếu lại trước khi xử lý.')
         note = body.note.strip()
-        db.execute(
+        inserted = db.execute(
             """INSERT INTO gap_resolutions(message_id,resolution,knowledge_id,note,resolved_by)
                VALUES (?,?,?,?,?)
-               ON CONFLICT(message_id) DO UPDATE SET
-                 resolution=excluded.resolution,
-                 knowledge_id=excluded.knowledge_id,
-                 note=excluded.note,
-                 resolved_by=excluded.resolved_by,
-                 resolved_at=strftime('%Y-%m-%dT%H:%M:%SZ','now')""",
+               ON CONFLICT(message_id) DO NOTHING""",
             (message_id, body.resolution, knowledge_id, note, user['id']),
         )
+        if not inserted.rowcount:
+            raise HTTPException(409, 'Câu hỏi đã được xử lý. Hãy tải lại danh sách.')
         audit_target = f'{message_id}:{body.resolution}' + (f':knowledge={knowledge_id}' if knowledge_id else '')
         db.execute('INSERT INTO audit(actor_id,action,target) VALUES (?,?,?)', (user['id'], f'gap.{body.resolution}', audit_target))
         saved = dict(

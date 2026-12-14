@@ -187,7 +187,7 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
     setLoading(true)
     setError('')
     const params = tab === 'feedback'
-      ? `?${new URLSearchParams({ page: feedbackQuery.page, page_size: 20, ...(feedbackQuery.rating ? { rating: feedbackQuery.rating } : {}) })}`
+      ? `?${new URLSearchParams({ page: feedbackQuery.page, page_size: 20, insights: true, ...(feedbackQuery.rating ? { rating: feedbackQuery.rating } : {}) })}`
       : tab === 'gaps'
         ? `?${new URLSearchParams({
           page: gapQuery.page,
@@ -280,22 +280,11 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
       method: editing.id ? 'PUT' : 'POST',
       body: data,
       message: linkedGapId
-        ? 'Đã lưu mục tri thức mới và tự động đánh dấu đã xử lý khoảng trống tri thức.'
+        ? 'Đã lưu tri thức. Câu hỏi vẫn mở. Sau khi xuất bản, hãy đối chiếu kho và liên kết mục phù hợp.'
         : 'Đã lưu mục tri thức. Chỉ mục đã xuất bản và còn hiệu lực mới được dùng để trả lời.',
       inModal: true,
     })
     if (result) {
-      if (linkedGapId && result?.id) {
-        try {
-          await api(`/admin/gaps/${linkedGapId}/resolve`, {
-            method: 'POST',
-            body: { resolution: 'resolved', knowledge_id: result.id },
-          })
-          if (mounted.current) setVersion(current => current + 1)
-        } catch {
-          // Knowledge item is already saved; operator can still resolve manually if needed.
-        }
-      }
       setModalError('')
       setEditing(null)
     }
@@ -390,7 +379,9 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
       ...(fromGap && item.message_id ? { _gapMessageId: item.message_id } : {}),
       title: String(item.question || '').slice(0, 120),
       question: item.question || '',
-      answer: item.comment ? `Ghi chú cần cập nhật: ${item.comment}\n\n${item.answer || ''}` : (item.answer || ''),
+      _readerComment: item.comment,
+      _previousAnswer: item.answer,
+      answer: '',
       source_url: item.sources?.[0]?.url || '',
       source_title: item.sources?.[0]?.title || '',
       status: 'needs_confirmation',
@@ -398,10 +389,10 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
     })
   }
 
-  function resolveGap(messageId, resolution) {
+  function resolveGap(messageId, resolution, match) {
     return mutate(`gaps/${messageId}/resolve`, {
       method: 'POST',
-      body: { resolution },
+      body: { resolution, ...(match ? { knowledge_id: match.id, revision: match.revision } : {}) },
       message: resolution === 'resolved'
         ? 'Đã đánh dấu khoảng trống tri thức là đã xử lý.'
         : 'Đã bỏ qua câu hỏi ngoài phạm vi khỏi hàng đợi.',
@@ -514,9 +505,9 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
           onClose={() => setPanel(null)} inspect={id => showPanel('versions', rows.find(r => r.id === id))} />}
         {tab === 'books' && <BookAdmin rows={rows} busy={busy || loading} error={error} modalError={modalError} clearModalError={clearModalError} query={bookQuery} onQuery={setBookQuery} onMutate={mutate} />}
         {tab === 'renewals' && <RenewalAdmin rows={rows} busy={busy} error={error} modalError={modalError} clearModalError={clearModalError} onMutate={mutate} />}
-        {tab === 'feedback' && <FeedbackAdmin rows={rows} loading={loading} query={feedbackQuery} onQuery={setFeedbackQuery} onCreateKnowledge={createKnowledgeFromFeedback} />}
+        {tab === 'feedback' && <FeedbackAdmin key={version} rows={rows} loading={loading} query={feedbackQuery} onQuery={setFeedbackQuery} onCreateKnowledge={createKnowledgeFromFeedback} />}
         {tab === 'gaps' && (
-          <KnowledgeGapAdmin
+          <KnowledgeGapAdmin key={version}
             rows={rows}
             loading={loading}
             busy={busy}
@@ -836,6 +827,14 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
             <Field label="Câu hỏi chính"><input name="question" defaultValue={editing.question || ''} required maxLength={500} /></Field>
             <Field label="Câu hỏi tương đương" hint="Ngăn cách bằng dấu phẩy, chấm phẩy hoặc xuống dòng."><textarea name="aliases" rows={2} defaultValue={listValue(editing.aliases)} maxLength={4000} /></Field>
             <Field label="Từ khóa"><input name="keywords" defaultValue={listValue(editing.keywords)} maxLength={2000} /></Field>
+            {('_previousAnswer' in editing) && (
+              <div className="notice review-content">
+                <strong>Chỉ để tham khảo</strong>
+                {editing._readerComment && <p className="message-content">Nhận xét của bạn đọc — {editing._readerComment}</p>}
+                {editing._previousAnswer && <p className="message-content">Câu trả lời đã gửi — {editing._previousAnswer}</p>}
+                <p>Hãy bỏ thông tin cá nhân khỏi tiêu đề và câu hỏi, rồi viết câu trả lời dựa trên nguồn đã kiểm tra.</p>
+              </div>
+            )}
             <Field label="Nội dung trả lời"><textarea name="answer" rows={6} defaultValue={editing.answer || ''} required maxLength={12000} /></Field>
             <div className="form-grid">
               <Field label="Tên nguồn"><input name="source_title" defaultValue={editing.source_title || ''} required maxLength={200} /></Field>

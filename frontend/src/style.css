@@ -554,6 +554,10 @@ input:focus, textarea:focus, select:focus { border-color: var(--primary); }
   background: var(--soft); border: 1px solid var(--soft-border); border-radius: 10px;
   font-size: 13px; line-height: 1.65; color: var(--ink); margin-bottom: 16px; overflow-wrap: anywhere;
 }
+.feedback-topic summary { cursor: pointer; padding: 8px 0; overflow-wrap: anywhere; }
+.feedback-topic p { margin: 4px 0; line-height: 1.6; }
+.notice.review-content { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: 12px; }
+.review-content > button { justify-self: start; white-space: normal; }
 .notice svg { margin-top: 2px; width: 17px; height: 17px; }
 .notice.error { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger-ink); }
 .success-notice { color: var(--success-ink); background: var(--success-bg); border-color: var(--success-border); }
