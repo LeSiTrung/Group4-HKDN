@@ -6,6 +6,7 @@ Hệ thống ưu tiên câu trả lời có căn cứ từ dữ liệu đã rà 
 
 ## Tính năng chính
 
+- **Hỏi nhiều ý trong cùng một tin nhắn**. Ví dụ “Quên mật khẩu OPAC thì làm sao? Tìm tài liệu số và tải ebook thế nào?” Trợ lý tra riêng từng ý, trình bày theo thứ tự câu hỏi và đặt liên kết nguồn dưới từng phần. Để dễ nhận diện, hãy dùng dấu hỏi giữa các ý. Tính năng ghép tối đa ba hướng dẫn khi các mục khớp rõ ràng. Nếu một ý khớp chính xác với quy định hoặc mức phí đang chờ xác nhận, trợ lý nhắc hỏi thủ thư và không trích số liệu chưa duyệt.
 - **Hỏi đáp dịch vụ thư viện có dẫn nguồn**: trả lời theo kho tri thức đã duyệt và lịch phục vụ 3 cơ sở (ưu tiên ngoại lệ theo ngày), giữ ngữ cảnh hội thoại nhiều lượt và không bịa chính sách hay giao dịch.
 - **Tra cứu danh mục đa nguồn (OPAC, MARC, DSpace)**: tìm theo từ khóa (SQLite FTS5), so khớp gần đúng và tìm ngữ nghĩa (FastEmbed + Qdrant), hiển thị tóm tắt đã làm sạch và trích dẫn URL biểu ghi nguồn.
 - **Mượn trả tài liệu giấy tích hợp**: bạn đọc đăng nhập có thể đăng ký, nhận, gia hạn, hủy hoặc trả sách giấy ngay trên giao diện `#loans`, thẻ tài liệu hoặc nhờ chatbot hỗ trợ; đồng bộ số bản rỗi từ OPAC cho tới lần mượn hoặc chỉnh kho đầu tiên tại ứng dụng. Tài liệu số luôn hiển thị nút **Đọc trực tuyến**.
@@ -41,6 +42,7 @@ Mở ứng dụng tại `http://127.0.0.1:8000`, kiểm tra sức khỏe tại `
 | Chạy Docker Compose cục bộ (`app` + `ollama`) | `SITE_DOMAIN=localhost docker compose -f compose.yaml -f compose.local.yaml --env-file backend/.env up -d --build` |
 | Chạy kiểm thử backend | `backend/.venv/Scripts/python.exe -m pytest -q` |
 | Đo xếp hạng FAQ trên 20 câu phát triển (Top 1, Recall@5, MRR) và kiểm tra nguồn qua API chat cục bộ | `backend/.venv/Scripts/python.exe scripts/evaluate_retrieval.py --chat` |
+| Kiểm tra nội dung, thứ tự và nguồn cho từng ý trong câu hỏi ghép | `backend/.venv/Scripts/python.exe -m pytest -q tests/test_multi_source_faq.py` |
 | Đo tỷ lệ lỗi ký tự OCR trên PDF tiếng Việt tự tạo | `backend/.venv/Scripts/python.exe scripts/evaluate_ocr.py` |
 | Chạy kiểm thử & dựng frontend | `Push-Location frontend; npm.cmd test; npm.cmd run build; Pop-Location` |
 | Đánh giá hội thoại ngoại tuyến (49 ca) | `backend/.venv/Scripts/python.exe scripts/evaluate.py --output tmp/evaluation-offline.json` |
@@ -60,7 +62,9 @@ Kịch bản `scripts/evaluate_ocr.py` dùng phông DejaVu Sans hoặc Arial. T�
 
 1. Mở **Kho tri thức** hoặc **Danh mục tài liệu**, chọn **Nhập từ tệp**. Mỗi lô tối đa 10 tệp, tổng cộng 10 MiB và 200 mục. Khi phân tích trực tiếp, giữ hộp thoại mở. Với **Phân tích nền**, chờ máy chủ nhận lô rồi có thể đóng trình duyệt. Đăng nhập lại bằng cùng tài khoản, vào đúng mục nhập và chọn **Mở kết quả**. Máy chủ chỉ ghi dữ liệu vào kho khi bạn xác nhận lưu.
 
-   Hàng đợi chạy trong bộ nhớ của một tiến trình backend, xử lý đồng thời hai lô, giữ tối đa 5 lô mỗi tài khoản và 24 lô tổng cộng. Kết quả và PDF gốc hết hạn sau một giờ kể từ khi xử lý xong hoặc khi tiến trình dừng. Dùng một worker cho tính năng này. Hủy tác vụ đang chạy sẽ bỏ kết quả và dừng ở lần kiểm tra tiếp theo giữa các tệp hoặc trang OCR.
+   Hàng đợi xử lý đồng thời hai lô, giữ tối đa 5 lô mỗi tài khoản và 24 lô tổng cộng. Chạy một worker backend và giữ nguyên thư mục dữ liệu qua các lần triển khai. Máy chủ lưu lô tạm trong `import-previews/` bên trong thư mục dữ liệu. Tệp tạm có chứa nội dung tài liệu, cần giới hạn quyền đọc cho tài khoản chạy ứng dụng và loại thư mục này khỏi bản sao lưu dài hạn.
+
+   Nếu backend khởi động lại trong vòng một giờ từ lúc nhận lô, hệ thống đọc lại lô bị gián đoạn từ đầu. Sau khi đọc xong, bản xem trước và PDF đối chiếu có hạn một giờ, kể cả khi khởi động lại. Lúc máy chủ dừng, các bản hết hạn được dọn ở lần khởi động tiếp theo. Hủy tác vụ sẽ xóa bản lưu và dừng xử lý ở lần kiểm tra tiếp theo giữa các tệp hoặc trang OCR. Giao diện tự kết nối lại khi máy chủ hoạt động trở lại.
 2. Chọn **Đối chiếu PDF** để xem bản gốc bên cạnh nội dung trích xuất. Nếu trình duyệt không hỗ trợ xem PDF nhúng, dùng liên kết mở tệp gốc. Tesseract dùng dữ liệu `osd` để phát hiện ảnh xoay, tự cân độ tương phản và chỉnh nghiêng nhẹ. Trang quá ít chữ có thể không xác định được hướng.
 3. Thủ thư lưu tri thức dưới dạng bản nháp và **Gửi duyệt**. Quản trị viên lọc **Chờ duyệt**, kiểm tra nguồn và chọn **Duyệt và xuất bản** hoặc **Trả lại để sửa** kèm lý do. Mục đang chờ duyệt bị khóa chỉnh sửa. Người gửi không tự duyệt được mục đã gửi. Quản trị viên vẫn có thể xuất bản trực tiếp bản nháp chưa gửi.
 4. **Phiên bản** hiển thị nội dung trước các lần sửa. Khôi phục thay thế nội dung hiện tại bằng bản nháp, tạm ngừng xuất bản cho đến khi duyệt lại. Nếu người khác đã sửa mục đang mở, giao diện giữ nội dung bạn đang soạn để đối chiếu. Sao chép phần cần giữ rồi mở lại bản mới nhất trước khi lưu. **Tìm câu hỏi trùng** đối chiếu toàn bộ kho tri thức, hiển thị 50 cặp tương đồng nhất đạt ngưỡng. Khi mô hình chưa nạp, hệ thống so khớp từ và ký tự. Cán bộ tự quyết định cách xử lý.
