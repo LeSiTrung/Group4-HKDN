@@ -1110,6 +1110,11 @@ def _try_circulation_assist(state, question: str, intent_q: str, unquoted: str, 
             }
 
     # 3. Borrow / Reserve a specific book ("Mượn giúp tôi cuốn X", "Đăng ký mượn cuốn này", ...)
+    if not book_id and not quoted and is_borrowing_procedure(question) and re.search(
+        r'\b(?:can (?:lam|mang|chuan bi)|thu tuc|lan dau|giay to|huong dan|quy trinh|lam gi|lam sao|the nao)\b',
+        intent_q,
+    ):
+        return None
     borrow_match = _BORROW_ASSIST_PREFIX.match(circ_q)
     if not borrow_match:
         return None

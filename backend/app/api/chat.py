@@ -8,8 +8,9 @@ from typing import Annotated, Literal
 import anyio
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, PrivateAttr, field_validator
 
+from ..services import dialog_memory
 from ..services.assistant import stage_callback
 from ..services.circulation import (
     attach_circulation,
@@ -26,6 +27,7 @@ MAX_HISTORY_TURNS = 20
 
 
 class HistoryTurn(BaseModel):
+    summary: dialog_memory.Summary | None = None
     role: Literal['user', 'assistant']
     content: str
     book_ids: list[BookId] = Field(default_factory=list, max_length=5)
@@ -33,6 +35,7 @@ class HistoryTurn(BaseModel):
 
 
 class ChatRequest(BaseModel):
+    _summary: dialog_memory.Summary = PrivateAttr(default_factory=dialog_memory.Summary)
     message: str = Field(min_length=1, strict=True)
     conversation_id: BookId | None = None
     book_id: BookId | None = None
@@ -47,6 +50,7 @@ class ChatRequest(BaseModel):
 
 
 class ChatResponse(BaseModel):
+    summary: dialog_memory.Summary | None = None
     answer: str
     status: str
     sources: list[dict]
@@ -62,7 +66,9 @@ class ChatResponse(BaseModel):
 def _load_context(request: Request, payload: ChatRequest, user):
     cid = payload.conversation_id
     last_message_id = None
-    history = [] if user else [turn.model_dump(exclude_defaults=True) for turn in payload.history]
+    history = [] if user else [turn.model_dump(exclude_defaults=True, exclude={'summary'}) for turn in payload.history]
+    if history and payload.history[-1].role == 'assistant' and payload.history[-1].summary:
+        payload._summary = payload.history[-1].summary
     if cid:
         if not user:
             raise HTTPException(404, 'Không tìm thấy hội thoại.')
@@ -71,6 +77,9 @@ def _load_context(request: Request, payload: ChatRequest, user):
             ensure_current_account(db, user)
             if not db.execute('SELECT id FROM conversations WHERE id=? AND user_id=?', (cid, user['id'])).fetchone():
                 raise HTTPException(404, 'Không tìm thấy hội thoại.')
+            saved = db.execute('SELECT summary FROM conversation_summaries WHERE conversation_id=?', (cid,)).fetchone()
+            if saved:
+                payload._summary = dialog_memory.Summary.model_validate_json(saved[0])
             turns = db.execute(
                 'SELECT id,role,content,context_query,books,list_book_ids FROM messages '
                 'WHERE conversation_id=? ORDER BY id DESC LIMIT ?',
@@ -129,6 +138,9 @@ def _persist_reply(request: Request, payload: ChatRequest, user, cid, last_messa
                 ),
             ).lastrowid
             db.execute("UPDATE conversations SET updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id=?", (cid,))
+            db.execute('INSERT INTO conversation_summaries(conversation_id,summary) VALUES (?,?) '
+                       'ON CONFLICT(conversation_id) DO UPDATE SET summary=excluded.summary',
+                       (cid, payload._summary.model_dump_json()))
             if cancelled is not None and cancelled.is_set():
                 raise _StreamCancelled
     return cid, mid
@@ -146,7 +158,18 @@ def _run_answer(request: Request, payload: ChatRequest, history, user=None):
         kwargs['book_id'] = payload.book_id
     if 'user' in params:
         kwargs['user'] = user
-    result = answer_fn(payload.message, history, **kwargs)
+    profile = dialog_memory.Profile()
+    if user and not payload.book_id:
+        with request.app.state.db() as db:
+            ensure_current_account(db, user)
+            profile = dialog_memory.profile_for(db, user['id'])
+    result, question = (None, payload.message) if payload.book_id else dialog_memory.resolve(
+        request.app.state, payload.message, history, payload._summary, profile)
+    if result is None:
+        result = answer_fn(question, history, **kwargs)
+    dialog_memory.update(payload._summary, question, result)
+    if not user:
+        result = {**result, 'summary': payload._summary}
     if (
         isinstance(result, dict)
         and result.get('books')

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
 import { downloadBlob } from '../utils/download.js'
+import ReaderMemory from './ReaderMemory.jsx'
 import { ErrorNotice, Field, Icon, Modal, Notice } from './UI.jsx'
 export { AuthModal } from './AuthModal.jsx'
 
@@ -143,6 +144,7 @@ export default function Account({ user, onLogout, onDeleted, health }) {
           </form>
         </section>
       </div>
+      {!isStaff && <ReaderMemory key={user.id} />}
       {!isStaff && (
         <section className="panel danger-zone">
           <div>

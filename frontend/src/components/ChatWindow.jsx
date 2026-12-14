@@ -210,6 +210,7 @@ export default function ChatWindow({
         .slice(-6)
         .map(item => ({
           role: item.role,
+          ...(item === previousMessages.at(-1) && item.summary ? { summary: item.summary } : {}),
           content: item.content.length > 2000
             ? `${item.content.slice(0, 2000 - contextExcerptMarker.length)}${contextExcerptMarker}`
             : item.content,
@@ -249,6 +250,7 @@ export default function ChatWindow({
         mode: result.mode,
         books: result.books,
         list_book_ids: result.list_book_ids,
+        summary: result.summary,
         circulation_action: result.circulation_action || null,
         created_at: new Date().toISOString(),
       }

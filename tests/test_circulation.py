@@ -372,3 +372,15 @@ def test_account_deletion_blocked_while_checked_out_and_allowed_after_return(cir
         assert deleted2.status_code == 200
         assert holder.get('/api/auth/me').status_code == 401
         assert client.get(f'/api/circulation/books/{book_id}').json()['available'] == 3
+
+
+@pytest.mark.parametrize('message', [
+    'Mượn sách lần đầu cần làm gì?',
+    'Tôi muốn mượn sách trực tuyến thì cần làm gì?',
+    'Mượn sách cần mang những giấy tờ gì?',
+])
+def test_procedure_is_not_a_request_to_reserve(circ_env, message):
+    _, client, _ = circ_env
+    reply = client.post('/api/chat', json={'message': message}).json()
+    assert reply['mode'] != 'circulation' and not reply['books'], reply
+    assert reply['circulation_action'] is None

@@ -391,6 +391,11 @@ def _fts_search_rows(db_factory, revision, normalized, words, languages, kind, f
     if field != 'all':
         col = 'title' if field == 'title' else 'author'
         tokens = normalized.split()
+        # A catalogue code is more selective than common title words. The full
+        # normalized phrase and language checks below still decide every match.
+        if field == 'title' and len(tokens) > 1:
+            codes = [t for t in tokens if re.fullmatch(r'[a-z]{2,10}[0-9]{4,}', t)]
+            tokens = codes or tokens
         match_expr = f'{col} : (' + ' AND '.join(_fts_quote(t) for t in tokens) + ')'
         rows = _fts_fetch(db_factory, match_expr, kind)
         pattern = re.compile(r'(?<![\w+#])' + re.escape(normalized) + r'(?![\w+#])')
@@ -885,6 +890,28 @@ def _search_phrase_fast(db_factory, normalized, kind, languages):
     return [_copy_book(row) for row in rows]
 
 
+def _recover_title_phrase(normalized, matches):
+    """Recover one missing letter only when the neighbouring title words agree."""
+    parts = normalized.split()
+    if not 2 <= len(parts) <= 12:
+        return None
+    candidates = set()
+    for book in matches[:20]:
+        tokens = _normalized_metadata(book['title']).split()
+        for i in range(len(tokens) - len(parts) + 1):
+            phrase = tokens[i:i+len(parts)]
+            diff = [(a, b) for a, b in zip(parts, phrase, strict=True) if a != b]
+            if not diff:
+                return None
+            if len(diff) != 1:
+                continue
+            a, b = diff[0]
+            if (4 <= len(a) <= 30 and a.isalpha() and b.isalpha() and len(b) == len(a)+1
+                    and any(b[:j]+b[j+1:] == a for j in range(len(b)))):
+                candidates.add(' '.join(phrase))
+    return next(iter(candidates)) if len(candidates) == 1 else None
+
+
 def search_books_with_status(state,query,kind='all',field='all'):
     query=repair_search_spacing(query)
     normalized=normalize_catalog(query)
@@ -907,6 +934,12 @@ def search_books_with_status(state,query,kind='all',field='all'):
                 (b['title'],b['subjects'],b.get('marc',{}).get('subjects',''),b.get('marc',{}).get('summary','')))))]
             phrase_matched = bool(precise)
             matched=precise or exact or search_local(state.db,query,kind,field)
+            if not exact and matched:
+                recovered = _recover_title_phrase(normalized, matched)
+                if recovered:
+                    phrase_hits = _search_phrase_fast(state.db, recovered, kind, languages)
+                    if phrase_hits:
+                        return phrase_hits, None
             if not matched and not languages:
                 relaxed = _english_article_relaxation(query, normalized)
                 if relaxed:

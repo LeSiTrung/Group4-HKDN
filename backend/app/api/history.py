@@ -4,6 +4,7 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Path, Request
 from pydantic import BaseModel, Field
 
+from ..services.dialog_memory import Profile, profile_for
 from .auth import CurrentUser, ensure_current_account, public_user
 
 router = APIRouter(tags=['history'])
@@ -65,6 +66,27 @@ def remove_conversation(conversation_id: Annotated[int, Path(gt=0, le=9223372036
     return {'ok': True}
 
 
+@router.get('/memory')
+def get_memory(request: Request, user: CurrentUser):
+    with request.app.state.db() as db:
+        ensure_current_account(db, user)
+        return profile_for(db, user['id'])
+
+
+@router.put('/memory')
+def save_memory(body: Profile, request: Request, user: CurrentUser):
+    with request.app.state.db() as db:
+        db.execute('BEGIN IMMEDIATE')
+        ensure_current_account(db, user)
+        if not body.enabled:
+            db.execute('DELETE FROM reader_memory WHERE user_id=?', (user['id'],))
+            return Profile()
+        db.execute('INSERT INTO reader_memory(user_id,profile) VALUES (?,?) '
+                   'ON CONFLICT(user_id) DO UPDATE SET profile=excluded.profile',
+                   (user['id'], body.model_dump_json()))
+        return body
+
+
 @router.get('/export')
 def export(request: Request, user: CurrentUser):
     with request.app.state.db() as db:
@@ -88,6 +110,7 @@ def export(request: Request, user: CurrentUser):
                     bucket.append(decoded)
         return {
             'user': public_user(user),
+            'memory': profile_for(db, user['id']),
             'conversations': [{**dict(row), 'messages': by_conversation[row['id']]} for row in rows],
         }
 

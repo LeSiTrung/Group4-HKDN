@@ -182,3 +182,14 @@ it('shows progressive waiting messages while waiting for a slow reply', async ()
     vi.useRealTimers()
   }
 })
+
+it('carries only the latest guest summary into a question', async () => {
+  const summary = { code: 'QK4827', shelves: [] }
+  fetch.mockResolvedValueOnce(response({ ...answer, answer: 'Đã ghi nhận', summary }))
+  render(<ChatWindow user={null} />)
+  send('Hãy nhớ mã đề tài của tôi là QK4827')
+  await screen.findByText('Đã ghi nhận')
+  send('Mã đề tài của tôi là gì?')
+  await screen.findByText(answer.answer)
+  expect(JSON.parse(fetch.mock.calls[1][1].body).history.at(-1).summary).toEqual(summary)
+})
