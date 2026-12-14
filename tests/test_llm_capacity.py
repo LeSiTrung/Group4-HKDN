@@ -171,7 +171,7 @@ def test_grounded_generation_has_nonblocking_two_call_limit(monkeypatch):
         return httpx.Response(200, json={'message': {'content': json.dumps({'answer':'1'})}})
     monkeypatch.setattr(llm_service, 'client', lambda: httpx.Client(transport=httpx.MockTransport(handle)))
     with ThreadPoolExecutor(max_workers=2) as executor:
-        pending = [executor.submit(llm_service.generate_answer, 'Tra cứu sách', ROWS) for _ in range(2)]
+        pending = [executor.submit(llm_service.generate_answer, f'Tra cứu sách {i}', ROWS) for i in range(2)]
         try:
             assert entered.wait(3), 'Two concurrent requests were not admitted'
             assert llm_service.generate_answer('Tra cứu tiếp', ROWS) is None
@@ -180,6 +180,35 @@ def test_grounded_generation_has_nonblocking_two_call_limit(monkeypatch):
             release.set()
         assert [future.result() for future in pending] == [RESULT, RESULT]
     assert llm_service.generate_answer('Tra cứu sau khi giải phóng', ROWS) == RESULT
+
+
+@pytest.mark.parametrize('selection', ['1', ''])
+def test_identical_prompts_share_one_generation(monkeypatch, selection):
+    monkeypatch.setenv('LLM_PROVIDER', 'ollama')
+    monkeypatch.setenv('LLM_CACHE_TTL', '60')
+    joined = threading.Event()
+    calls = []
+    original = llm_service.Future
+
+    class ObservedFuture(original):
+        def result(self, timeout=None):
+            joined.set()
+            return super().result(timeout)
+
+    def handle(request):
+        calls.append(request)
+        assert joined.wait(4)
+        return httpx.Response(200, json={'message': {'content': json.dumps({'answer': selection})}})
+
+    monkeypatch.setattr(llm_service, 'Future', ObservedFuture)
+    monkeypatch.setattr(llm_service, 'client', lambda: httpx.Client(transport=httpx.MockTransport(handle)))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        replies = list(pool.map(lambda _: llm_service.generate_answer_with_status('Tìm sách', ROWS), range(2)))
+    assert len(calls) == 1 and not llm_service._PENDING
+    assert replies[0] == replies[1]
+    assert replies[0]['result'] == (RESULT if selection else None)
+    if not selection:
+        assert 'abstained' in replies[0].values()
 
 
 @pytest.mark.parametrize('answer, ids', [('Evidence 999', [1]), ('https://fake.example', [1]), ('Evidence', [999]), ('Evidence', [True]), ('Evidence', [])])

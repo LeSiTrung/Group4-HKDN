@@ -130,6 +130,7 @@ def test_llm_warm_model_sends_1token_json_probe_and_handles_error(tmp_path, monk
     monkeypatch.setenv('OLLAMA_URL', 'http://127.0.0.1:11434')
     monkeypatch.setenv('LLM_NUM_GPU', '-1')
     monkeypatch.setenv('LLM_KEEP_ALIVE', '25m')
+    monkeypatch.setenv('LLM_NUM_CTX', '3072')
     captured = []
 
     def ok_handler(request):

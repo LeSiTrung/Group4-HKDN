@@ -40,5 +40,6 @@ def test_semantic_similarity_does_not_replace_lexical_intent_confidence(tmp_path
             assert result['status']=='clarify' and not result['sources'],result
         else:
             assert result['status']=='answered',result
-            assert result['answer']==target['answer'],result
+            assert result['answer']==target['answer'].partition('Dù URL chứa chữ photo-scan')[0].strip(),result
+            assert 'Dù URL' not in result['answer']
             assert result['sources'][0]['url']==target['source_url'],result

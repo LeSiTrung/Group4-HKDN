@@ -1283,6 +1283,63 @@ def _rank_guide_part(q, rows):
     return ranked
 
 
+def _reader_guide(row):
+    text = row['answer'].strip()
+    if row['category'] == 'orientation':
+        # The LIC training page has a misleading slug. Keep the editorial note out of replies.
+        text = text.partition('Dù URL chứa chữ photo-scan')[0].strip() or text
+    return text
+
+
+def _service_detail(q, get_rows):
+    """Answer narrow service questions only when the published guide is unambiguous."""
+    if re.search(r'\b(?:gia han|qua han|muon ve|dem ve|tra sach|mo cua|dong cua|phong doc nhom|hoc nhom|'
+                 r'tim sach|tim tai lieu|goi y sach|muon sach|muon tai lieu|lop lap trinh)\b', q):
+        return None
+    reading = 'phong doc' in q
+    booking = reading and re.search(r'\b(dat cho|giu cho|dat truoc|dang ky truoc)\b', q)
+    laptop = reading and re.search(r'\b(laptop|may tinh ca nhan|may tinh xach tay)\b', q)
+    training = (re.search(r'\b(tap huan|lop huong dan|lop dao tao|huong dan su dung|huong dan cach su dung)\b', q)
+                and re.search(r'\b(thu vien|tra cuu|co so du lieu|csdl|opac)\b', q)
+                and re.search(r'\b(tan sinh vien|sinh vien moi|nam nhat|dang ky|lich hoc|hoc phi|tap huan)\b', q))
+    if not (booking or laptop or training) or (reading and training):
+        return None
+    rows = get_rows()
+    category = 'reading_room' if reading else 'orientation'
+    guides = [r for r in rows if r['category'] == category]
+    if len(guides) != 1 or guides[0]['status'] not in ('reviewed_public', 'verified'):
+        return None
+    guide = guides[0]
+    if any(r['id'] != guide['id'] and normalize(r['question']) == normalize(guide['question']) for r in rows):
+        return None
+    text = _reader_guide(guide)
+    refs = [source(guide)]
+    if booking:
+        if re.search(r'\b(dat cho|giu cho|dat truoc|dang ky)\b', normalize(text)):
+            return None
+        text = 'Hướng dẫn phòng đọc chưa nêu có cần đặt chỗ trước hay không. Bạn hãy hỏi thủ thư trước khi đến.'
+    elif laptop:
+        if re.search(r'\b(wifi|sac pin|o cam|mang internet|in an|may tinh cua thu vien)\b', q):
+            return None
+        device = r'\b(laptop|may tinh ca nhan|may tinh xach tay)\b'
+        if not re.search(device, normalize(text)):
+            return None
+        # Drop unrelated shelf and checkout instructions, retaining card requirements and restrictions.
+        if not re.search(r'\b(sach|tai lieu|vo|dung cu|tra cuu)\b', q):
+            sentences = re.split(r'(?<=[.!?])\s+', text)
+            text = ' '.join(s for s in sentences if re.search(device, normalize(s))
+                            or not re.search(r'\b(ke sach|chi dan ke|mang tai lieu ra|doc xong|ghi muon)\b', normalize(s)))
+        return result(text, sources=refs)
+    elif not re.search(r'\b(dang ky|lich hoc|hoc phi|khi nao)\b', q):
+        return result(text, sources=refs)
+    contact = next((r for r in rows if r['category'] == 'support' and r['status'] in ('verified','reviewed_public')
+                    and normalize(r['question']).startswith('lien he thu vien')), None)
+    if contact:
+        text += '\n\n' + re.split(r'(?<=[.!?])\s+', contact['answer'].strip(), maxsplit=1)[0]
+        refs.append(source(contact))
+    return result(text, 'needs_confirmation', refs)
+
+
 def _combined_faq(question, get_rows):
     """Pair independent questions with reviewed passages, without invoking tools or generating claims."""
     if len(question) > 600 or '://' in question:
@@ -1332,7 +1389,7 @@ def _combined_faq(question, get_rows):
     status = 'answered'
     for number, row in enumerate(selected, 1):
         url = row['source_url'].replace('(', '%28').replace(')', '%29')
-        answer = row['answer'].strip()
+        answer = _reader_guide(row)
         if row['status'] == 'needs_confirmation':
             status = 'needs_confirmation'
             answer = 'Thư viện chưa xác nhận quy định hiện hành cho nội dung này. Bạn hãy hỏi thủ thư trước khi áp dụng.'
@@ -1431,6 +1488,10 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         combined = _combined_faq(question, turn_published_rows)
         if combined:
             return combined
+        if question.count('?') <= 1 and not re.search(r'[;\n]|\?\s*\S', question):
+            detail = _service_detail(intent_q, turn_published_rows)
+            if detail:
+                return detail
     if (getattr(state.settings,'demo_reservations',False)
             and re.search(r'\b(?:sach mau|thu vien mau)\b',intent_q)
             and re.search(r'\b(?:nhan sach|gia han|tra sach|han tra)\b',intent_q)):
@@ -2051,7 +2112,7 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         unconfirmed = True
     if semantic and sensitive and top['category'] not in ('hours','fees','policy','renewal','support'):
         return result('Chưa tìm được nguồn nghiệp vụ phù hợp để xác nhận. Hãy liên hệ thư viện hoặc hỏi cụ thể hơn.', 'needs_confirmation',suggestions=SUGGESTIONS)
-    answer, selected, mode = top['answer'], [top], 'faq'
+    answer, selected, mode = _reader_guide(top), [top], 'faq'
     if not unconfirmed and top['category']=='support' and 'mat khau' in q and re.search(r'\b(lien he|ben nao|ho tro|email)\b',q):
         contacts=[row for row,_ in keyword_search('Liên hệ thư viện để được hỗ trợ ở đâu?',rows)
                   if row['id']!=top['id'] and row['category']=='support' and row['status'] in ('reviewed_public','verified')][:1]
@@ -2081,6 +2142,11 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         candidates = [r for r,_ in ranked[:3] if r['status']!='needs_confirmation' and r['category'] not in ('hours','fees','policy')]
         candidate_ids={row['id'] for row in candidates}
         evidence=[excerpt for excerpt in retrieval['evidence'] if excerpt['source_id'] in candidate_ids]
+        if (top['category'] == 'orientation' and not multipart
+                and re.search(r'\b(lop|tap huan|dao tao)\b', q)
+                and not re.search(r'\b(photo|scan|sao chup)\b', q)):
+            candidates = [top]
+            evidence = [{'source_id': top['id'], 'text': _reader_guide(top)}]
         if candidates:
             emit_stage('generating', 'Đang tổng hợp câu trả lời có dẫn nguồn...')
         with llm_service.runtime_options(state.settings, num_predict=128):

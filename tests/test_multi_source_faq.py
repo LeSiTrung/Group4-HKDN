@@ -6,7 +6,20 @@ import pytest
 from app.main import create_app
 from app.services.assistant import FAQ_OPENINGS, _combined_faq
 from app.services.knowledge import KnowledgeInput, insert_knowledge, published_rows
+from app.services.rag_service import keyword_search
 from fastapi.testclient import TestClient
+
+
+def test_metadata_cache_observes_edits_and_phrase_boundaries():
+    row = {'id': 1, 'question': 'Nội dung mẫu', 'aliases': ['Tài liệu công khai'], 'keywords': ['opac'], 'answer': 'A'}
+    assert keyword_search('OPAC', [row])[0][0]['answer'] == 'A'
+    row['answer'] = 'B'
+    assert keyword_search('OPAC', [row])[0][0]['answer'] == 'B'
+    assert not keyword_search('XOPACX', [row])
+    row['keywords'][0] = 'proquest'
+    assert not keyword_search('OPAC', [row])
+    assert keyword_search('ProQuest', [row])
+    assert not keyword_search('ProQuest', [])
 
 
 @pytest.fixture(scope='module')
@@ -61,11 +74,28 @@ def test_each_section_has_its_own_evidence(library, question, expected):
         row, = [item for item in rows if item['question'].startswith(prefix)]
         assert reply['sources'][number - 1]['url'] == row['source_url']
         body = row['answer'].strip()
+        if row['category'] == 'orientation':
+            body = body.partition('Dù URL chứa chữ photo-scan')[0].strip()
+            assert 'Dù URL' not in reply['answer']
         for opening, replacement in FAQ_OPENINGS:
             if body.startswith(opening):
                 body = replacement + body[len(opening):]
                 break
         assert f"**{row['question']}**\n\n{body}\n\n[Xem nguồn {number}]({row['source_url']})" in reply['answer']
+
+
+@pytest.mark.parametrize(('question', 'status', 'fact', 'excluded'), [
+    ('Em chưa biết tra cứu, có lớp tập huấn nào cho tân sinh viên không?', 'answered', 'sinh viên đầu khóa', 'Dù URL'),
+    ('Em học năm nhất, muốn được hướng dẫn cách sử dụng CSDL thì đăng ký ở đâu?',
+     'needs_confirmation', 'lic@ut.edu.vn', 'STINET'),
+    ('Có phải đặt chỗ trước khi đến phòng đọc không?', 'needs_confirmation', 'chưa nêu', 'đã đặt'),
+    ('Có được dùng laptop trong phòng đọc không?', 'answered', 'máy tính cá nhân', 'tắt máy'),
+])
+def test_focused_service_answers(library, question, status, fact, excluded):
+    client, _ = library
+    reply = client.post('/api/chat', json={'message': question}).json()
+    assert reply['status'] == status and reply['sources'], reply
+    assert fact in reply['answer'] and excluded not in reply['answer']
 
 
 def test_unknown_service_is_not_silently_skipped(library):

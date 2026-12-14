@@ -6,6 +6,7 @@ import os
 import re
 import weakref
 from collections import OrderedDict
+from concurrent.futures import Future
 from contextlib import contextmanager
 from contextvars import ContextVar
 from threading import BoundedSemaphore, Lock
@@ -31,6 +32,7 @@ _POOLED_CLIENT: httpx.Client | None = None
 _POOLED_TIMEOUT: float | None = None
 
 _CACHE_LOCK = Lock()
+_PENDING: dict[tuple[str, int, bool], Future] = {}
 _ANSWER_CACHE: OrderedDict[str, tuple[float, weakref.ReferenceType, dict]] = OrderedDict()
 _CACHE_MAXSIZE = 128
 
@@ -429,6 +431,7 @@ def _default_generate(messages, schema):
     if provider not in ('ollama', 'openai'):
         return None
 
+    key = None
     if provider == 'openai':
         key, base = os.getenv('LLM_API_KEY'), os.getenv('LLM_BASE_URL')
         if not key or not base or not base.startswith('https://'):
@@ -448,6 +451,38 @@ def _default_generate(messages, schema):
         if cached is not None:
             return cached
 
+    # Only identical prompts (including history, evidence and model) can share work.
+    # Readers wait outside both the cache lock and the model admission semaphore.
+    if cache_key is not None:
+        flight = (cache_key, id(client), bool(opts.get('allow_empty_abstention')))
+        done = Future()
+        with _CACHE_LOCK:
+            active = _PENDING.setdefault(flight, done)
+        if active is not done:
+            try:
+                outcome = active.result(timeout=_timeout_seconds())
+            except TimeoutError:
+                return None
+            if outcome == 'abstained':
+                _LAST_OUTCOME.set(outcome)
+                return None
+            return _cache_get(cache_key)
+    try:
+        if cache_key is not None:
+            cached = _cache_get(cache_key)
+            if cached is not None:
+                return cached
+        return _request_generation(provider, endpoint, model, messages, schema, keep_alive,
+                                   ollama_options, opts, cache_key, cache_ttl, key)
+    finally:
+        if cache_key is not None:
+            with _CACHE_LOCK:
+                _PENDING.pop(flight, None)
+                done.set_result(_LAST_OUTCOME.get())
+
+
+def _request_generation(provider, endpoint, model, messages, schema, keep_alive,
+                        ollama_options, opts, cache_key, cache_ttl, key):
     cooldown_reason = _cooldown_reason(provider, endpoint, model or '')
     if cooldown_reason is not None:
         logger.info('Skipping LLM generation (%s) during %s cooldown; using FAQ fallback', provider, cooldown_reason, extra={'error_type': cooldown_reason})
