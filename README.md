@@ -40,11 +40,32 @@ Mở ứng dụng tại `http://127.0.0.1:8000`, kiểm tra sức khỏe tại `
 | Kiểm tra môi trường & chạy ứng dụng (Windows) | `./run.ps1 -Check` · `./run.ps1` |
 | Chạy Docker Compose cục bộ (`app` + `ollama`) | `SITE_DOMAIN=localhost docker compose -f compose.yaml -f compose.local.yaml --env-file backend/.env up -d --build` |
 | Chạy kiểm thử backend | `backend/.venv/Scripts/python.exe -m pytest -q` |
+| Đo tỷ lệ lỗi ký tự OCR trên PDF tiếng Việt tự tạo | `backend/.venv/Scripts/python.exe scripts/evaluate_ocr.py` |
 | Chạy kiểm thử & dựng frontend | `Push-Location frontend; npm.cmd test; npm.cmd run build; Pop-Location` |
 | Đánh giá hội thoại ngoại tuyến (49 ca) | `backend/.venv/Scripts/python.exe scripts/evaluate.py --output tmp/evaluation-offline.json` |
 | Chấm bảng điểm chất lượng RAG (84 ca FAQ công khai) | `backend/.venv/Scripts/python.exe scripts/evaluate_rag_quality.py --profile public-faqs --output tmp/rag-scorecard.json` |
 | Kiểm tra quy ước commit và tệp theo dõi | `backend/.venv/Scripts/python.exe scripts/check_contributions.py` |
 | Kiểm tra trạng thái mô hình & chỉ mục (từ `backend/`) | `./.venv/Scripts/python.exe -m app.cli model-status` |
+
+### Kiểm tra OCR khi nhập PDF
+
+Docker cài Tesseract cùng dữ liệu `vie` và `eng` theo mặc định. Nếu chạy trực tiếp, cài Tesseract và kiểm tra `tesseract --list-langs`. Trên Windows có thể đặt `TESSERACT_CMD` trong môi trường chạy ứng dụng nếu tệp thực thi nằm ngoài PATH. Khởi động lại ứng dụng sau khi bổ sung ngôn ngữ.
+
+Trong **Nhập từ tệp**, bật OCR và kiểm tra nhãn `Tesseract (vie+eng)`. Hệ thống chỉ chạy OCR trên trang không trích xuất được văn bản, mặc định tối đa 20 trang quét mỗi tệp. Đối chiếu các trang được cảnh báo, ngày tháng và số liệu trước khi xuất bản. Trang có lớp chữ một phần, chẳng hạn chỉ có số trang, có thể bị bỏ sót.
+
+Kịch bản `scripts/evaluate_ocr.py` dùng phông DejaVu Sans hoặc Arial. Tỷ lệ lỗi ký tự (CER) là số lần thêm, xóa hoặc thay ký tự chia cho số ký tự văn bản gốc sau khi chuẩn hóa khoảng trắng. Mẫu tự tạo giúp phát hiện thay đổi chất lượng giữa các lần chạy. Cần thử thêm bản quét thực tế của thư viện để đánh giá khi triển khai.
+
+### Quy trình nhập và kiểm duyệt
+
+1. Mở **Kho tri thức** hoặc **Danh mục tài liệu**, chọn **Nhập từ tệp**. Trình duyệt xử lý tuần tự tối đa 10 tệp, tổng cộng 10 MiB và 200 mục mỗi lô. Giữ hộp thoại mở trong lúc phân tích. Dừng hàng đợi sẽ hủy chờ phản hồi và bỏ các tệp chưa gửi. Máy chủ có thể vẫn hoàn tất tệp đang xử lý. Dữ liệu chỉ được ghi khi xác nhận lưu.
+2. Chọn **Đối chiếu PDF** để xem bản gốc bên cạnh nội dung trích xuất. Nếu trình duyệt không hỗ trợ xem PDF nhúng, dùng liên kết mở tệp gốc. Tesseract dùng dữ liệu `osd` để phát hiện ảnh xoay, tự cân độ tương phản và chỉnh nghiêng nhẹ. Trang quá ít chữ có thể không xác định được hướng.
+3. Thủ thư lưu tri thức dưới dạng bản nháp và **Gửi duyệt**. Quản trị viên lọc **Chờ duyệt**, kiểm tra nguồn và chọn **Duyệt và xuất bản** hoặc **Trả lại để sửa** kèm lý do. Mục đang chờ duyệt bị khóa chỉnh sửa. Người gửi không tự duyệt được mục đã gửi. Quản trị viên vẫn có thể xuất bản trực tiếp bản nháp chưa gửi.
+4. **Phiên bản** hiển thị nội dung trước các lần sửa. Khôi phục thay thế nội dung hiện tại bằng bản nháp, tạm ngừng xuất bản cho đến khi duyệt lại. **Tìm câu hỏi trùng** đối chiếu tối đa 500 mục mới nhất, hiển thị 50 cặp tương đồng nhất đạt ngưỡng. Khi mô hình chưa nạp, hệ thống so khớp từ và ký tự. Cán bộ tự quyết định cách xử lý.
+5. **Lịch sử nhập liệu** cho phép quản trị viên hoàn tác lô nhập từ giao diện. Thủ thư chỉ thấy lô của mình. Hệ thống kiểm tra cả lô trong một giao dịch và từ chối hoàn tác nếu dữ liệu đã thay đổi hoặc có liên kết như tồn kho, mượn trả, kiểm duyệt. Lịch sử và phiên bản chỉ ghi nhận thao tác từ khi cập nhật ứng dụng.
+
+Các bảng SQLite mới được tạo khi ứng dụng khởi động. Sao lưu cơ sở dữ liệu trước khi cập nhật. Để dùng OCR trên máy chủ Linux cần có `tesseract-ocr-osd`, `tesseract-ocr-vie`, `tesseract-ocr-eng` và các gói Python trong `backend/requirements.txt`. Với Docker, dựng lại ảnh ứng dụng để nhận các gói mới.
+
+Bạn đọc đăng nhập sẽ thấy số sách sắp đến hạn trong ba ngày tới trên thanh điều hướng và danh sách cụ thể tại **Sách đang mượn** khi dùng phân hệ mượn trả nội bộ. Thông báo chỉ xuất hiện trong ứng dụng. Trang **Tổng quan** so sánh tỷ lệ tự giải quyết của hai khoảng bảy ngày theo UTC, bao gồm ngày hiện tại.
 
 ## Kiến trúc tổng quan
 
