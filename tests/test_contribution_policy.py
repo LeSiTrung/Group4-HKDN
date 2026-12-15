@@ -2,14 +2,20 @@ import subprocess
 
 import pytest
 
-from scripts.check_contributions import SUBJECT, violations
+from scripts.check_contributions import subject_error, violations
 
 
 @pytest.mark.parametrize("subject", [
     "fix: add scope", "bad(api): update", "feat(,db): update", "fix(api): ",
 ])
 def test_rejects_malformed_subject(subject):
-    assert not SUBJECT.fullmatch(subject)
+    assert subject_error(subject)
+
+
+def test_subject_length_limit():
+    subject = "feat(deploy): ".ljust(72, "x")
+    assert subject_error(subject) is None
+    assert subject_error(subject + "x") == "commit subject has 73 characters, maximum is 72"
 
 
 def test_policy_on_real_index_and_commit_range(tmp_path, monkeypatch):

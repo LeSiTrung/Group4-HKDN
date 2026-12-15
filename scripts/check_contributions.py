@@ -19,6 +19,13 @@ def git(*args):
     return subprocess.check_output(["git", *args])
 
 
+def subject_error(subject):
+    if len(subject) > 72:
+        return f"commit subject has {len(subject)} characters, maximum is 72"
+    if not SUBJECT.fullmatch(subject):
+        return "expected type(scope): description"
+
+
 def violations(base=None, head="HEAD"):
     paths = git("ls-files", "-ci", "-z", "--exclude-per-directory=.gitignore",
                 *("--exclude=" + pattern for pattern in ARTIFACTS))
@@ -29,8 +36,8 @@ def violations(base=None, head="HEAD"):
         commits = git("log", "--no-merges", "--format=%h%x09%s", f"{base}..{head}").decode()
         for commit in commits.splitlines():
             sha, subject = commit.split("\t", 1)
-            if len(subject) > 72 or not SUBJECT.fullmatch(subject):
-                yield f"{sha}: expected type(scope): description, at most 72 characters"
+            if error := subject_error(subject):
+                yield f"{sha}: {error}"
             if not git("diff-tree", "--root", "--no-commit-id", "--name-only", "-r", sha):
                 yield f"{sha}: empty commit"
 
@@ -39,8 +46,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base")
     parser.add_argument("--head", default="HEAD")
+    parser.add_argument("--subject", help="Also check a proposed commit subject before committing")
     args = parser.parse_args()
     errors = list(violations(args.base, args.head))
+    if args.subject is not None and (error := subject_error(args.subject)):
+        errors.append(error)
     for error in errors:
         print(error, file=sys.stderr)
     sys.exit(bool(errors))
