@@ -100,6 +100,29 @@ def test_tasks_and_drafts(reader, monkeypatch):
     assert response.json() == {"question": "Giờ mở cửa là khi nào?", "published": False}
 
 
+def test_draft_question_schema_and_echo(monkeypatch):
+    import httpx
+    import json
+
+    source = "Bạn đọc mượn sách tại quầy."
+    question = "Bạn đọc mượn sách ở đâu?"
+    replies = iter([question, source.upper().rstrip(".") + "?"])
+
+    def respond(request):
+        payload = json.loads(request.content)
+        assert payload["format"]["required"] == ["question"]
+        assert source.casefold() in payload["messages"][-1]["content"].casefold()
+        content = json.dumps({"question": next(replies)})
+        return httpx.Response(200, json={"message": {"content": content}})
+
+    monkeypatch.setattr(llm_service, "provider_name", lambda: "ollama")
+    monkeypatch.setattr(
+        llm_service, "_http_client", lambda: httpx.Client(transport=httpx.MockTransport(respond))
+    )
+    assert llm_service.suggest_question(source) == question
+    assert llm_service.suggest_question(source.lower()) is None
+
+
 def test_more_formats():
     buf = BytesIO()
     with ZipFile(buf, "w") as f:
