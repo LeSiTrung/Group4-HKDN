@@ -87,3 +87,36 @@ it('preserves review decisions and shows the two sources to staff', () => {
   fireEvent.click(screen.getByText('Tạo việc đối chiếu'))
   expect(screen.getByLabelText('Công việc').value).toContain('#1 và #2')
 })
+
+it('preserves the OPAC query and labels local results if the upstream refuses access', async () => {
+  const fetch = vi.fn(async (url) => ({
+    ok: !url.includes('source=opac'),
+    status: url.includes('source=opac') ? 502 : 200,
+    json: async () => ({ items: [] }),
+  }))
+  vi.stubGlobal('fetch', fetch)
+  render(<Study />)
+  fireEvent.click(screen.getByText('Nghiên cứu'))
+  fireEvent.change(screen.getByPlaceholderText('Ví dụ: Machine learning'), { target: { value: 'C++' } })
+  fireEvent.click(screen.getByText('Tra trực tiếp OPAC UTH'))
+  expect((await screen.findByText('Xem kết quả tại thư viện')).href).toContain('txtSearch=C%2B%2B')
+  expect(await screen.findByText('Danh mục đã lưu · C++')).toBeTruthy()
+})
+
+it('asks for email confirmation before enabling the digest', async () => {
+  const fetch = vi.fn(async (url) => ({
+    ok: true,
+    status: 200,
+    json: async () =>
+      url.endsWith('/study-updates')
+        ? { topics: [], news: [], schedules: [], mail_ready: true }
+        : url.endsWith('/study-mail')
+          ? { enabled: false }
+          : [],
+  }))
+  vi.stubGlobal('fetch', fetch)
+  render(<Study user={{ id: 1, name: 'Mai', email: 'mai@example.test' }} />)
+  fireEvent.click(await screen.findByText(/Gửi mã xác nhận/))
+  expect(await screen.findByLabelText(/Mã 6 chữ số/)).toBeTruthy()
+  expect(screen.queryByText('Tắt bản tin email')).toBeNull()
+})

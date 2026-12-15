@@ -316,12 +316,22 @@ def create_app(data_dir=None, testing=False):
                         job_id = db.execute('INSERT INTO jobs(url) VALUES (?)', (url,)).lastrowid
                     await asyncio.to_thread(crawl_job, app.state, job_id, url, 3)
 
+        from .services import study_mail
+        async def mail_scheduler():
+            while True:
+                try:
+                    await asyncio.to_thread(study_mail.deliver, store.connect)
+                except Exception:
+                    logger.warning('study_mail_check_failed')
+                await asyncio.sleep(900)
+
+        mail_task = asyncio.create_task(mail_scheduler()) if not testing and study_mail.configured() else None
         task = asyncio.create_task(scheduler()) if not testing else None
         try:
             yield
         finally:
             try:
-                for bg_task in (task, warmup_task):
+                for bg_task in (task, warmup_task, mail_task):
                     if bg_task:
                         bg_task.cancel()
                         with suppress(asyncio.CancelledError):

@@ -1,4 +1,8 @@
-from typing import Annotated
+from typing import Annotated, Literal
+import secrets
+import time
+import smtplib
+from ..services import study_mail
 from fastapi import APIRouter, HTTPException, Path, Request
 from pydantic import BaseModel, Field
 from ..services.knowledge import today
@@ -101,11 +105,79 @@ def study_updates(request: Request, user: CurrentUser):
                 if book["circulation"]["available"] > 0
             ]
         return {
+            "mail_ready": study_mail.configured(),
+            "mail_enabled": bool(
+                db.execute(
+                    "SELECT 1 FROM study_mail WHERE user_id=? AND enabled=1",
+                    (user["id"],),
+                ).fetchone()
+            ),
             "topics": [t["topic"] for t in topics],
             "news": news,
             "schedules": schedules,
             "available": available,
         }
+
+
+class MailChoice(BaseModel):
+    action: Literal["request", "confirm", "disable"]
+    code: str = Field(default="", max_length=6)
+
+
+@router.put("/study-mail")
+def mail_choice(body: MailChoice, request: Request, user: CurrentUser):
+    uid = user["id"]
+    now = int(time.time())
+    with request.app.state.db() as db:
+        ensure_current_account(db, user)
+        if body.action == "disable":
+            db.execute(
+                "UPDATE study_mail SET enabled=0,challenge=NULL WHERE user_id=?", (uid,)
+            )
+            return {"enabled": False}
+        if not study_mail.configured():
+            raise HTTPException(503, "Chưa cấu hình email.")
+        row = db.execute("SELECT * FROM study_mail WHERE user_id=?", (uid,)).fetchone()
+        if body.action == "confirm":
+            if (
+                not row
+                or not row["challenge"]
+                or now - row["issued"] >= 600
+                or row["attempts"] >= 5
+            ):
+                raise HTTPException(422, "Hãy yêu cầu mã mới.")
+            if secrets.compare_digest(row["challenge"], study_mail.digest(body.code)):
+                db.execute(
+                    """UPDATE study_mail SET enabled=1,challenge=NULL,cursor=(SELECT coalesce(max(id),0) FROM books)
+                    WHERE user_id=?""",
+                    (uid,),
+                )
+                return {"enabled": True}
+            db.execute(
+                "UPDATE study_mail SET attempts=attempts+1 WHERE user_id=?", (uid,)
+            )
+        else:
+            if row and (row["enabled"] or now - row["issued"] < 120):
+                raise HTTPException(
+                    429, "Đã bật bản tin hoặc vừa gửi mã. Hãy chờ hai phút."
+                )
+            code = f"{secrets.randbelow(1000000):06d}"
+            db.execute(
+                """INSERT INTO study_mail(user_id,challenge,issued) VALUES(?,?,?)
+                ON CONFLICT(user_id) DO UPDATE SET challenge=excluded.challenge,issued=excluded.issued,attempts=0""",
+                (uid, study_mail.digest(code), now),
+            )
+    if body.action == "confirm":
+        raise HTTPException(422, "Mã chưa đúng.")
+    try:
+        study_mail.send(
+            user["email"],
+            "Xác nhận bản tin thư viện",
+            f"Mã xác nhận của bạn là {code}. Mã có hiệu lực 10 phút. Bỏ qua nếu bạn không yêu cầu.",
+        )
+    except (OSError, ValueError, smtplib.SMTPException):
+        raise HTTPException(503, "Không gửi được mã. Hãy thử lại sau hai phút.")
+    return {"enabled": False}
 
 
 class ShelfEntry(BaseModel):

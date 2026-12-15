@@ -8,6 +8,8 @@ export default function PrivateStudy() {
   const [query, setQuery] = useState('')
   const [result, setResult] = useState([])
   const [mode, setMode] = useState('')
+  const [ocr, setOcr] = useState(false)
+  const [progress, setProgress] = useState('')
   async function load(e) {
     const files = Array.from(e.target.files)
     e.target.value = ''
@@ -19,11 +21,14 @@ export default function PrivateStudy() {
     setDocs([])
     setQuery('')
     try {
-      setDocs(await Promise.all(files.map(readStudyFile)))
+      const results = []
+      for (const file of files) results.push(await readStudyFile(file, ocr ? setProgress : null))
+      setDocs(results)
     } catch (err) {
       setError(err.message)
     } finally {
       setBusy(false)
+      setProgress('')
     }
   }
   function show(type) {
@@ -38,14 +43,18 @@ export default function PrivateStudy() {
     <section className="panel">
       <h2>Đọc và đối chiếu tài liệu</h2>
       <p>
-        Chọn một hoặc hai tệp có lớp chữ. Nội dung chỉ ở bộ nhớ trình duyệt và được bỏ khi rời Góc học tập.
-        Kết quả là trích đoạn theo từ khóa.
+        Chọn một hoặc hai tệp. Nội dung chỉ ở bộ nhớ trình duyệt và được bỏ khi rời Góc học tập. Kết quả là
+        trích đoạn theo từ khóa.
       </p>
+      <label>
+        <input type="checkbox" checked={ocr} disabled={busy} onChange={(e) => setOcr(e.target.checked)} />
+        OCR tiếng Việt trên thiết bị · tối đa 10 trang quét mỗi PDF. Hãy kiểm tra lại số liệu.
+      </label>
       <label>
         PDF, DOCX, PPTX, TXT hoặc MD · tối đa 10 MiB mỗi tệp
         <input type="file" multiple disabled={busy} accept=".pdf,.pptx,.docx,.md,.txt" onChange={load} />
       </label>
-      {busy && <p role="status">Đang đọc trên thiết bị…</p>}
+      {busy && <p role="status">{progress || 'Đang đọc trên thiết bị…'}</p>}
       {error && <p role="alert">{error}</p>}
       {docs.length > 0 && (
         <>

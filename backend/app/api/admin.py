@@ -170,6 +170,7 @@ class TaskDecision(BaseModel):
 @router.get('/tasks')
 def staff_tasks(request: Request, user: StaffUser):
     from ..services.rag_service import normalize
+    from ..services.review_pairs import candidates
     with staff_database(request, user) as db:
         tasks = [dict(r) for r in db.execute(
             'SELECT t.*,u.name FROM staff_tasks t LEFT JOIN users u ON u.id=t.owner ORDER BY done,deadline,id DESC LIMIT 200')]
@@ -187,8 +188,29 @@ def staff_tasks(request: Request, user: StaffUser):
                 if len(conflicts) >= 50:
                     break
         pending = db.execute("SELECT count(*) FROM knowledge_review WHERE state='pending'").fetchone()[0]
-        return {'items': tasks, 'staff': staff, 'conflicts': conflicts, 'pending': pending,
+        similar = candidates(db.execute("""SELECT id,question,answer,source_url FROM knowledge
+            WHERE published=1 AND (valid_from IS NULL OR valid_from<=?) AND (valid_until IS NULL OR valid_until>=?)
+            ORDER BY id DESC LIMIT 500""", (day, day)))
+        return {'items': tasks, 'staff': staff, 'conflicts': conflicts, 'similar': similar, 'pending': pending,
                 'expiry': _collect_expiring(db)}
+
+
+@router.post('/tasks/compare/{left}/{right}')
+def compare_rules(left: int, right: int, request: Request, user: StaffUser):
+    from ..services.review_pairs import assess
+    if not (0 < left < 2**63 and 0 < right < 2**63 and left != right):
+        raise HTTPException(422, 'Chọn hai mục khác nhau.')
+    with staff_database(request, user) as db:
+        day = today().isoformat()
+        rows = [dict(row) for row in db.execute("""SELECT question,answer,valid_from,valid_until FROM knowledge
+            WHERE id IN (?,?) AND published=1 AND (valid_from IS NULL OR valid_from<=?)
+            AND (valid_until IS NULL OR valid_until>=?) ORDER BY id""", (left, right, day, day))]
+    if len(rows) != 2:
+        raise HTTPException(404, 'Một trong hai mục không còn hiệu lực.')
+    label = assess(rows)
+    if not label:
+        raise HTTPException(503, 'AI chưa thể đối chiếu. Hãy rà soát thủ công.')
+    return {'label': label}
 
 
 @router.post('/tasks')

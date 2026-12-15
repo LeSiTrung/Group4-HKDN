@@ -14,6 +14,27 @@ try {
     const click = (name) => page.getByRole('button', { name, exact: true }).click()
     await click('Đọc tệp riêng')
     const input = page.locator('.study input[type=file]')
+    const scan = await browser.newPage()
+    await scan.setContent('<canvas width="680" height="150"></canvas>')
+    await scan.evaluate(() => {
+      const ctx = document.querySelector('canvas').getContext('2d')
+      ctx.font = '36px Arial'
+      ctx.fillText('Thư viện đại học giao thông vận tải', 15, 80)
+    })
+    const scannedPdf = await scan.pdf({ width: '720px', height: '190px' })
+    await scan.close()
+    const ocr = page.getByRole('checkbox', { name: /OCR tiếng Việt/ })
+    await ocr.check()
+    await input.setInputFiles({ name: 'scan.pdf', mimeType: 'application/pdf', buffer: scannedPdf })
+    await page.getByText('scan.pdf', { exact: true }).waitFor({ timeout: 30000 })
+    await click('Tóm tắt trích đoạn')
+    await page
+      .locator('.study-grid p')
+      .filter({ hasText: /giao thông/i })
+      .first()
+      .waitFor()
+    await click('Xóa tài liệu')
+    await ocr.uncheck()
     const xml =
       '<w:document xmlns:w="urn:w"><w:p><w:t>Chuỗi cung ứng trong ngành vận tải biển.</w:t></w:p></w:document>'
     await input.setInputFiles({

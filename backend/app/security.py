@@ -164,13 +164,16 @@ class RequestGate:
             return False
 
     def _security_headers(self, path: str) -> list[tuple[bytes, bytes]]:
+        policy = CSP_POLICY
+        if path.startswith('/assets/worker.min-') and path.endswith('.js'):
+            policy = policy.replace("script-src 'self';", "script-src 'self' 'wasm-unsafe-eval';")
         headers = [
             (b'x-content-type-options', b'nosniff'),
             (b'x-frame-options', b'DENY'),
             (b'referrer-policy', b'strict-origin-when-cross-origin'),
             (b'permissions-policy', b'camera=(), geolocation=(), payment=()'),
             (b'cross-origin-opener-policy', b'same-origin'),
-            (b'content-security-policy', CSP_POLICY.encode('ascii')),
+            (b'content-security-policy', policy.encode('ascii')),
             (b'cache-control', _cache_control_for(path)),
         ]
         if self.settings.secure_cookies:

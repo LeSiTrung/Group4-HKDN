@@ -32,7 +32,7 @@ export function excerpts(pages, query, limit = 5) {
     .slice(0, limit)
 }
 
-export async function readStudyFile(file) {
+export async function readStudyFile(file, progress) {
   if (file.size > 10 * 1024 * 1024) throw Error('Mỗi tệp tối đa 10 MiB.')
   const bytes = new Uint8Array(await file.arrayBuffer())
   const pages = []
@@ -46,15 +46,30 @@ export async function readStudyFile(file) {
     const pdf = await import('pdfjs-dist')
     pdf.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
     const job = pdf.getDocument({ data: bytes, isEvalSupported: false, stopAtErrors: true })
+    let ocr,
+      scanned = 0
     try {
       const doc = await job.promise
       if (doc.numPages > 150) throw Error('Mỗi PDF tối đa 150 trang.')
       for (let i = 1; i <= doc.numPages; i++) {
         const page = await doc.getPage(i)
-        add('Trang ' + i, (await page.getTextContent()).items.map((t) => t.str).join(' '))
+        let text = (await page.getTextContent()).items.map((t) => t.str).join(' ')
+        let label = 'Trang ' + i
+        if (text.trim().length < 16 && progress) {
+          if (++scanned > 10) throw Error('Tối đa 10 trang OCR mỗi PDF. Hãy chia nhỏ tệp.')
+          progress('Đang nhận dạng chữ · trang ' + i + '/' + doc.numPages)
+          ocr ??= await (await import('./localOcr.js')).localOcr()
+          const recognized = await ocr.read(page)
+          if (recognized.trim().length > text.trim().length) {
+            text = recognized
+            label += ' (OCR)'
+          }
+        }
+        add(label, text)
         page.cleanup()
       }
     } finally {
+      await ocr?.close()
       await job.destroy()
     }
   } else if (/\.(docx|pptx)$/i.test(file.name)) {
@@ -79,6 +94,6 @@ export async function readStudyFile(file) {
     }
   } else if (/\.(txt|md)$/i.test(file.name)) add('Văn bản', new TextDecoder().decode(bytes))
   else throw Error('Hãy chọn PDF, DOCX, PPTX, TXT hoặc Markdown.')
-  if (!pages.length) throw Error('Không có lớp chữ. Hãy dùng bản có văn bản hoặc OCR trước.')
+  if (!pages.length) throw Error('Không đọc được chữ. Hãy bật OCR cho PDF quét hoặc chọn bản rõ hơn.')
   return { name: file.name, pages }
 }

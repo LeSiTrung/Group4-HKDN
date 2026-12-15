@@ -18,6 +18,8 @@ export default defineConfig(({ mode }) => ({
   build: {
     rollupOptions: {
       output: {
+        assetFileNames: asset => asset.names?.includes('vie.traineddata.gz')
+          ? 'assets/ocr-[hash]/vie.traineddata.gz' : 'assets/[name]-[hash][extname]',
         manualChunks(id) {
           if (id.includes('node_modules/react') || id.includes('node_modules/scheduler')) {
             return 'react-vendor'

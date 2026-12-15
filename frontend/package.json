@@ -10,10 +10,12 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@tesseract.js-data/vie": "^1.0.0",
     "fflate": "^0.8.2",
     "pdfjs-dist": "^5.7.284",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",

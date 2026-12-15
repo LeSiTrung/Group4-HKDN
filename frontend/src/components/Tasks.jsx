@@ -1,6 +1,32 @@
 import { useState } from 'react'
+import { api } from '../services/chatApi.js'
 import { report } from '../utils/report.js'
 import './study.css'
+
+function Compare({ a, b }) {
+  const [status, setStatus] = useState('')
+  async function compare() {
+    setStatus('Đang đối chiếu…')
+    try {
+      const { label } = await api('/admin/tasks/compare/' + a.id + '/' + b.id, { method: 'POST', body: {} })
+      setStatus(
+        { CONFLICT: 'Có thể mâu thuẫn', COMPATIBLE: 'Có thể tương thích', UNKNOWN: 'Chưa đủ dữ liệu' }[
+          label
+        ] + ' · Cần nhân viên xác minh.',
+      )
+    } catch (e) {
+      setStatus(e.message)
+    }
+  }
+  return (
+    <>
+      <button className="secondary" disabled={status === 'Đang đối chiếu…'} onClick={compare}>
+        Đối chiếu bằng AI
+      </button>
+      <p role="status">{status}</p>
+    </>
+  )
+}
 
 export default function Tasks({ data, user, busy, mutate }) {
   const [title, setTitle] = useState('')
@@ -29,9 +55,13 @@ export default function Tasks({ data, user, busy, mutate }) {
           </button>
         ))}
         <h3>{conflicts.length} cặp cùng câu hỏi, khác câu trả lời</h3>
-        {conflicts.map(([a, b]) => (
-          <details key={b.id}>
-            <summary>{a.question}</summary>
+        <p>{data.similar?.length || 0} cặp gần nghĩa gợi ý từ 500 mục mới nhất. AI chỉ hỗ trợ rà soát.</p>
+        {[...conflicts, ...(data.similar || [])].map(([a, b]) => (
+          <details key={[a.id, b.id, a.answer, b.answer].join('|')}>
+            <summary>
+              {a.question}
+              {b.question && b.question !== a.question && ' ↔ ' + b.question}
+            </summary>
             {[a, b].map((r) => (
               <div key={r.id}>
                 <strong>
@@ -40,6 +70,7 @@ export default function Tasks({ data, user, busy, mutate }) {
                 <p>{r.answer}</p>
               </div>
             ))}
+            <Compare a={a} b={b} />
             <button className="secondary" onClick={() => setTitle('Đối chiếu #' + a.id + ' và #' + b.id)}>
               Tạo việc đối chiếu
             </button>

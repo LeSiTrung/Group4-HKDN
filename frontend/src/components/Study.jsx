@@ -57,9 +57,19 @@ export default function Study({ user, circulation, login, history, resume }) {
   const [style, setStyle] = useState('apa')
   const [term, setTerm] = useState('')
   const [books, setBooks] = useState(null)
+  const [opac, setOpac] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [updates, setUpdates] = useState(null)
+  const [verifyMail, setVerifyMail] = useState(false)
+  const [code, setCode] = useState('')
+  const mail = (action) =>
+    run(async () => {
+      const { enabled } = await api('/study-mail', { method: 'PUT', body: { action, code } })
+      setVerifyMail(action === 'request')
+      setCode('')
+      setUpdates((prev) => ({ ...prev, mail_enabled: enabled }))
+    })
   const [topic, setTopic] = useState('')
   const [summary, setSummary] = useState(null)
   const [prompt, setPrompt] = useState('')
@@ -193,6 +203,47 @@ export default function Study({ user, circulation, login, history, resume }) {
           </div>
           <section className="panel">
             <h2>Thông báo</h2>
+            {updates && (
+              <div>
+                <p>Bản tin sách mới theo chủ đề · tối đa một email mỗi ngày</p>
+                {updates.mail_enabled ? (
+                  <button className="secondary" disabled={busy} onClick={() => mail('disable')}>
+                    Tắt bản tin email
+                  </button>
+                ) : updates.mail_ready ? (
+                  <>
+                    <button disabled={busy} className="secondary" onClick={() => mail('request')}>
+                      {verifyMail ? 'Gửi lại mã' : 'Gửi mã xác nhận tới ' + user.email}
+                    </button>
+                    {verifyMail && (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault()
+                          mail('confirm')
+                        }}
+                      >
+                        <label>
+                          Mã 6 chữ số · có hiệu lực 10 phút
+                          <input
+                            required
+                            inputMode="numeric"
+                            pattern="[0-9]{6}"
+                            maxLength={6}
+                            value={code}
+                            onChange={(e) => setCode(e.target.value)}
+                          />
+                        </label>
+                        <button className="primary" disabled={busy}>
+                          Xác nhận nhận bản tin
+                        </button>
+                      </form>
+                    )}
+                  </>
+                ) : (
+                  <p>Thư viện chưa bật gửi email. Bạn vẫn có thể theo dõi cập nhật tại đây.</p>
+                )}
+              </div>
+            )}
             {summary?.overdue > 0 && <p>{summary.overdue} khoản mượn quá hạn</p>}
             {summary?.due_soon?.map((b) => (
               <p key={b.title + b.due_date}>
@@ -336,6 +387,7 @@ export default function Study({ user, circulation, login, history, resume }) {
             onSubmit={(e) => {
               e.preventDefault()
               setBooks(null)
+              setOpac(null)
               setPrompt(term)
               run(async () =>
                 setBooks(
@@ -357,7 +409,59 @@ export default function Study({ user, circulation, login, history, resume }) {
             <button className="primary" disabled={busy || !term.trim()}>
               Tìm trong thư viện
             </button>
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy || !term.trim()}
+              onClick={() => {
+                const query = term.trim()
+                setOpac(null)
+                setBooks(null)
+                run(async () => {
+                  try {
+                    setOpac({ ...(await api('/catalog?source=opac&q=' + encodeURIComponent(query))), query })
+                  } catch {
+                    setOpac({
+                      query,
+                      items: [],
+                      warning:
+                        'Chưa đọc được OPAC. Mở trang của trường để tiếp tục hoặc tìm trong danh mục đã lưu bên dưới.',
+                      search_url:
+                        'https://opacthuvien.ut.edu.vn/opac/Oshow.aspx?rdSearchOption=0&txtSearch=' +
+                        encodeURIComponent(query),
+                    })
+                    setPrompt(query)
+                    setBooks(
+                      (await api('/catalog?source=local&rerank=true&q=' + encodeURIComponent(query))).items,
+                    )
+                  }
+                })
+              }}
+            >
+              Tra trực tiếp OPAC UTH
+            </button>
           </form>
+          <p>
+            Tra trực tiếp sẽ gửi từ khóa đến mục lục công khai của trường. Kiểm tra tình trạng bản sách tại
+            nguồn.
+          </p>
+          {opac && (
+            <section>
+              <h3>OPAC UTH · {opac.query}</h3>
+              {opac.warning && <p>{opac.warning}</p>}
+              {opac.items.map((item) => (
+                <p key={item.url}>
+                  <a href={item.url} target="_blank" rel="noreferrer">
+                    {item.title}
+                  </a>{' '}
+                  {item.author} {item.year}
+                </p>
+              ))}
+              <a href={opac.search_url} target="_blank" rel="noreferrer">
+                Xem kết quả tại thư viện
+              </a>
+            </section>
+          )}
           {busy && (
             <p role="status" className="study-wait">
               Đang xử lý…
@@ -365,6 +469,7 @@ export default function Study({ user, circulation, login, history, resume }) {
           )}
           {books && (
             <>
+              {opac && <h3>Danh mục đã lưu · {opac.query}</h3>}
               <a href={'#catalog?q=' + encodeURIComponent(prompt) + '&sort=year_desc'}>
                 Xem theo năm xuất bản
               </a>

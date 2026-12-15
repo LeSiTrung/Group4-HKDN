@@ -117,7 +117,9 @@ def test_draft_question_schema_and_echo(monkeypatch):
 
     monkeypatch.setattr(llm_service, "provider_name", lambda: "ollama")
     monkeypatch.setattr(
-        llm_service, "_http_client", lambda: httpx.Client(transport=httpx.MockTransport(respond))
+        llm_service,
+        "_http_client",
+        lambda: httpx.Client(transport=httpx.MockTransport(respond)),
     )
     assert llm_service.suggest_question(source) == question
     assert llm_service.suggest_question(source.lower()) is None
@@ -174,3 +176,103 @@ def test_topic_updates(reader):
         == 200
     )
     assert not c.get("/api/study-updates").json()["news"]
+
+
+def test_mail_subscription(reader, monkeypatch):
+    from app.services import study_mail
+    import re
+
+    c, _ = reader
+
+    def change(action, code=""):
+        return c.put("/api/study-mail", json={"action": action, "code": code})
+
+    monkeypatch.delenv("SMTP_HOST", raising=False)
+    assert change("request").status_code == 503
+    sent = []
+
+    class Mailbox:
+        def __init__(self, host, port, **kwargs):
+            assert host == "smtp.test" and port == 465
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def login(self, *args):
+            pass
+
+        def send_message(self, msg, to_addrs):
+            assert to_addrs == ["study@example.test"]
+            sent.append(msg.get_content())
+
+    monkeypatch.setattr(study_mail.smtplib, "SMTP_SSL", Mailbox)
+    for key in ["HOST", "USER", "PASSWORD", "FROM"]:
+        monkeypatch.setenv("SMTP_" + key, "smtp.test")
+    monkeypatch.setenv("SMTP_PORT", "465")
+    assert change("request").json() == {"enabled": False}
+    assert change("request").status_code == 429
+    code = re.search(r"\d{6}", sent[0]).group()
+    assert change("confirm", "wrong").status_code == 422
+    assert change("confirm", code).json() == {"enabled": True}
+    assert change("confirm", code).status_code == 422
+    assert (
+        c.put("/api/topics", json={"topic": "python", "follow": True}).status_code
+        == 200
+    )
+    with c.app.state.db() as db:
+        db.execute("""INSERT INTO books(title,source_url,checked_at,published)
+            VALUES('Python mới','https://example.org/new','2026-01-01',1)""")
+    for _ in range(2):
+        study_mail.deliver(c.app.state.db)
+    assert len(sent) == 2 and "Python mới" in sent[1] and "căn bản" not in sent[1]
+    assert change("disable").json() == {"enabled": False}
+    assert c.get("/api/study-updates").json()["mail_enabled"] is False
+
+
+def test_review_scope_and_identical_answers(monkeypatch):
+    from app.services.review_pairs import assess
+
+    monkeypatch.setattr(llm_service, "provider_name", lambda: "ollama")
+    monkeypatch.setattr(
+        llm_service, "_generate", lambda *args: pytest.fail("unneeded model call")
+    )
+    rule = {"question": "Sinh viên mượn sách bao lâu?", "answer": "10 ngày"}
+    assert assess([rule, dict(rule, answer="10 NGÀY")]) == "COMPATIBLE"
+    assert assess([rule, dict(rule, answer="Thời hạn là 10 ngày.")]) == "COMPATIBLE"
+    assert assess([rule, dict(rule, answer="14 ngày")]) == "CONFLICT"
+    assert assess([rule, dict(rule, answer="Giảng viên mượn 30 ngày")]) == "UNKNOWN"
+
+
+def test_semantic_review(reader, monkeypatch):
+    c, _ = reader
+    with c.app.state.db() as db:
+        ids = [
+            db.execute(
+                """INSERT INTO knowledge(title,question,answer,category,source_url,source_title,checked_at,status,published)
+            VALUES('Thử',?,?,'rules','https://example.org','test','2026-01-01','verified',1)""",
+                (q, a),
+            ).lastrowid
+            for q, a in [
+                ("Sinh viên được mượn sách bao lâu?", "10 ngày"),
+                (
+                    "Thời hạn mượn sách của SV là gì?",
+                    "Thư viện quy định hạn mượn là 14 ngày.",
+                ),
+            ]
+        ]
+    url = f"/api/admin/tasks/compare/{ids[0]}/{ids[1]}"
+    assert c.post(url).status_code == 403
+    with c.app.state.db() as db:
+        db.execute("UPDATE users SET role='admin'")
+    result = c.get("/api/admin/tasks").json()
+    assert any({a["id"], b["id"]} == set(ids) for a, b in result["similar"])
+    assert c.post(url).status_code == 503
+    monkeypatch.setattr(llm_service, "provider_name", lambda: "ollama")
+    monkeypatch.setattr(llm_service, "_generate", lambda *args: {"answer": "CONFLICT"})
+    assert c.post(url).json() == {"label": "CONFLICT"}
+    with c.app.state.db() as db:
+        db.execute("UPDATE knowledge SET published=0 WHERE id=?", (ids[0],))
+    assert c.post(url).status_code == 404
