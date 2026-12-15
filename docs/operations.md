@@ -133,6 +133,19 @@ và [thẻ mô hình VAIS1000](https://huggingface.co/rhasspy/piper-voices/blob/
 
 ## Trí nhớ hội thoại và hồ sơ bạn đọc
 
+Trong **Tài khoản → Trí nhớ cá nhân**, bạn đọc có thể lưu thêm mục tiêu học tập, tối đa 6 đề tài bổ sung, 10 dòng ghi chú và 20 sách. Mỗi dòng tối đa 120 ký tự. Thử “Xem trí nhớ cá nhân”, “Tìm sách cho đề tài số 2” hoặc “Xem sách đã ghim”. Số thứ tự đề tài tính từ 1 theo danh sách đề tài bổ sung. Nút **Ghim vào trí nhớ** cần bật hồ sơ trước. Bỏ chọn sách và lưu để gỡ ghim.
+
+Ngày hết hạn tính đến hết ngày đã chọn theo giờ Việt Nam. Hệ thống xóa hồ sơ khi truy cập lại sau hạn. Lịch sử và tóm tắt hội thoại có vòng đời riêng. Ô tìm hội thoại tìm cả tiêu đề và nội dung của tài khoản đang đăng nhập, có thể nhập không dấu.
+
+### Tìm sách và kiểm tra nguồn
+
+- Trong **Danh mục**, mở **Bộ lọc nâng cao** để kết hợp tác giả, nhà xuất bản, chuyên ngành, cơ sở, ngôn ngữ, loại tài liệu và số bản còn mượn được với khoảng năm. Bộ lọc áp dụng cho danh mục nội bộ đã đối chiếu. Nếu một trường thiếu dữ liệu, sách sẽ bị loại khi lọc theo trường đó. Số bản mặc định không được coi là bằng chứng có sách.
+- Bật xếp hạng lại khi sắp xếp theo mức độ phù hợp để chấm lại tối đa 40 kết quả đầu bằng TF-IDF. Không cần tải mô hình hoặc tạo lại chỉ mục. Trong chat, thử “Tìm 3 cuốn sách tiếng Anh về Logistics” rồi “So sánh cuốn thứ nhất và cuốn thứ ba cho người mới học”. Nếu chỉ ưu tiên một mốc năm, chatbot có thể đề xuất bản cũ hơn và giải thích lý do.
+- Mở phần nguồn dưới câu trả lời để xem liên kết, ngày đối chiếu và trích đoạn nếu có. Khi nhập tri thức, kiểm tra trang hoặc khoảng trang PDF, mục DOCX và vùng ô Excel trong tên nguồn ở bước xem trước. Với PDF, liên kết đến trang đầu dùng URL tài liệu do người nhập cung cấp. Dữ liệu cũ không tự có vị trí trích dẫn. Chỉ nhập lại và duyệt các mục cần bổ sung vị trí, tránh tạo bản trùng.
+- Kiểu trình bày được chọn cho từng câu trả lời. Bản ngắn giữ các lưu ý được nhận diện. Mở **Chi tiết** để đọc đầy đủ điều kiện áp dụng. Chế độ học thuật mở danh sách nguồn và hiển thị trích dẫn APA khi đối chiếu được biểu ghi sách.
+
+### Phạm vi ghi nhớ
+
 Mỗi cuộc trò chuyện mới có một tóm tắt cập nhật tự động theo từng lượt. Dùng câu “Tóm tắt cuộc trò chuyện này” để xem các sách, dịch vụ, cơ sở và đề tài còn ghi nhận. Ví dụ sau khi tìm sách Python, chọn cuốn thứ hai và chuyển sang Java, có thể hỏi “Quay lại cuốn Python thứ hai, tác giả là ai?”. Nên nêu rõ chủ đề khi chuyển qua lại.
 
 - Tóm tắt giữ tối đa 8 danh sách gần nhất, mỗi danh sách tối đa 5 mã sách. Khi tra lại, hệ thống đọc các biểu ghi đang công bố. Không dùng tóm tắt để tự động đăng ký mượn hoặc gia hạn.
