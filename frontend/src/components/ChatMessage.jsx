@@ -2,7 +2,7 @@ import { memo, useEffect, useRef, useState } from 'react'
 import { api, quoteBookTitle } from '../services/chatApi.js'
 import { cleanBookDescription, displayDate, displayTime, ErrorNotice, ExternalLink, formatCirculationBadge, Icon, Status } from './UI.jsx'
 import GuideImage from './GuideImage.jsx'
-import { SafeMarkdown } from '../utils/safeMarkdown.jsx'
+import AnswerPresentation, { PinBook } from './AnswerPresentation.jsx'
 import { BOOKMARKS_EVENT, BOOKMARKS_STORAGE_KEY, isBookmarked, toggleBookmark } from '../utils/bookmarks.js'
 import { copyText } from '../utils/clipboard.js'
 
@@ -429,9 +429,7 @@ const ChatMessage = memo(function ChatMessage({
           <strong>{assistant ? 'Trợ lý Thư viện' : user?.name || 'Bạn'}</strong>
           {timestamp && <time className="message-time" dateTime={item.created_at}>{timestamp}</time>}
         </div>
-        <div className="message-content">
-          {assistant ? <SafeMarkdown text={item.content} /> : item.content}
-        </div>
+        {assistant ? <AnswerPresentation item={item} /> : <div className="message-content">{item.content}</div>}
         {assistant && item.circulation_action && (
           <CirculationActionCard action={item.circulation_action} user={user} onLogin={onLogin} />
         )}
@@ -512,6 +510,7 @@ const ChatMessage = memo(function ChatMessage({
                               Xem chi tiết <Icon name="arrow" size={14} />
                             </button>
                           )}
+                          {user && book.id > 0 && <PinBook id={book.id} />}
                           {book.id && (
                             <button
                               type="button"

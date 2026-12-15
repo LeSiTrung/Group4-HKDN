@@ -3,6 +3,7 @@ import { api } from '../services/chatApi.js'
 import { ErrorNotice, Field } from './UI.jsx'
 
 const fields = [
+  ['goal', 'Mục tiêu học tập'],
   ['major', 'Ngành học'], ['interests', 'Chủ đề quan tâm'],
   ['thesis', 'Đề tài nghiên cứu'], ['code', 'Mã đề tài'],
 ]
@@ -19,7 +20,7 @@ export default function ReaderMemory() {
     setNotice('')
     try {
       const saved = await api('/memory', body ? { method: 'PUT', body } : {})
-      setData(saved)
+      setData({ ...saved, favorites: saved.favorites || data?.favorites?.filter(book => saved.favorite_ids?.includes(book.id)) || [] })
       if (body) setNotice(saved.enabled ? 'Đã lưu trí nhớ cá nhân.' : 'Đã tắt và xóa trí nhớ cá nhân.')
     } catch (err) {
       setError(err.message)
@@ -30,7 +31,11 @@ export default function ReaderMemory() {
 
   function save(event) {
     event.preventDefault()
-    const values = Object.fromEntries(new FormData(event.currentTarget))
+    const form = new FormData(event.currentTarget)
+    const values = Object.fromEntries(form)
+    values.favorite_ids = form.getAll('favorite_ids').map(Number)
+    values.expires ||= null
+    for (const key of ['projects', 'pins']) values[key] = values[key].split('\n').map(line => line.trim()).filter(Boolean)
     return request({ ...values, enabled: true })
   }
 
@@ -55,8 +60,21 @@ export default function ReaderMemory() {
                 <input name={key} disabled={busy} defaultValue={data[key] || ''} maxLength={120} autoComplete="off" />
               </Field>
             ))}
+            <Field label="Dùng trí nhớ đến hết ngày">
+              <input type="date" name="expires" disabled={busy} defaultValue={data.expires || ''} />
+            </Field>
+            {[['projects','Đề tài bổ sung',6],['pins','Ghi chú đã ghim',10]].map(([name,label,count]) =>
+              <Field key={name} label={label}>
+                <textarea name={name} disabled={busy} rows={4} defaultValue={data[name]?.join('\n') || ''}
+                  placeholder={`Mỗi dòng tối đa 120 ký tự, tối đa ${count} dòng`} />
+              </Field>)}
+            {data.favorites?.length > 0 && <fieldset className="memory-books">
+              <legend>Sách đã ghim · bỏ chọn và lưu để xóa</legend>
+              {data.favorites.map(book => <label key={book.id}><input type="checkbox" name="favorite_ids" disabled={busy} value={book.id} defaultChecked /> {book.title}</label>)}
+            </fieldset>}
           </div>
-          <p>Thử hỏi “Tìm sách theo ngành của tôi” hoặc “Mã đề tài của tôi là gì?”</p>
+          <p className="subtle">Để trống ngày nếu muốn lưu lâu dài. Sau ngày đã chọn, hồ sơ sẽ bị xóa khi được truy cập lại. Lịch sử trò chuyện vẫn được giữ.</p>
+          <p>Thử hỏi “Tìm sách theo ngành của tôi”, “Mã đề tài của tôi là gì?” hoặc “Tìm sách cho đề tài số 2”.</p>
           <div className="inline-actions">
             <button className="primary" disabled={busy}>{data.enabled ? 'Lưu thay đổi' : 'Bật và lưu trí nhớ'}</button>
             {data.enabled && <button className="secondary" type="button" disabled={busy} onClick={() => {

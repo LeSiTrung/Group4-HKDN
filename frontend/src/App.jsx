@@ -384,11 +384,27 @@ export default function App() {
         : `Thư viện UTH · ${title}`
   }, [isAdmin, isLibrarian, title])
 
+  const [matches, setMatches] = useState(null)
+  useEffect(() => {
+    const q = historySearch.trim()
+    if (!q || !user || isStaffRole(user.role)) return
+    const controller = new AbortController()
+    const timer = setTimeout(async () => {
+      try {
+        const rows = await api('/conversations?q=' + encodeURIComponent(q), { signal: controller.signal })
+        if (!controller.signal.aborted) setMatches({ user, q, historyVersion, ids: new Set(rows.map(row => row.id)) })
+      } catch {
+        if (!controller.signal.aborted) setMatches({ user, q, historyVersion, failed: true })
+      }
+    }, 250)
+    return () => { clearTimeout(timer); controller.abort() }
+  }, [user, historySearch, historyVersion])
+  const currentMatches = matches?.user === user && matches?.historyVersion === historyVersion && matches?.q === historySearch.trim() ? matches : null
   const filteredHistory = useMemo(() => {
     const needle = historySearch.trim().toLocaleLowerCase('vi')
     if (!needle) return history
-    return history.filter(item => String(item.title || '').toLocaleLowerCase('vi').includes(needle))
-  }, [history, historySearch])
+    return history.filter(item => currentMatches?.ids?.has(item.id) || String(item.title || '').toLocaleLowerCase('vi').includes(needle))
+  }, [history, historySearch, currentMatches])
 
   const historyGroups = useMemo(() => groupHistory(filteredHistory), [filteredHistory])
 
@@ -489,10 +505,13 @@ export default function App() {
                 <input
                   type="search"
                   aria-label="Tìm cuộc trò chuyện"
-                  placeholder="Tìm hội thoại…"
+                  placeholder="Tìm tiêu đề và nội dung…"
+                  maxLength={120}
                   value={historySearch}
                   onChange={event => setHistorySearch(event.target.value)}
                 />
+                {currentMatches?.failed && <small>Chỉ tìm được theo tiêu đề.</small>}
+                {historySearch.trim() && !currentMatches && <small>Đang tìm trong nội dung…</small>}
               </div>
             )}
             <div className="history-list">
@@ -505,7 +524,7 @@ export default function App() {
                   {historyError && <p className="sidebar-note" role="alert">{historyError}</p>}
                   {historyLoading && !history.length && <p className="sidebar-note">Đang tải lịch sử…</p>}
                   {!historyLoading && !history.length && <p className="sidebar-note">Các cuộc trò chuyện của bạn sẽ xuất hiện ở đây.</p>}
-                  {!historyLoading && history.length > 0 && !filteredHistory.length && <p className="sidebar-note">Không tìm thấy hội thoại khớp từ khóa.</p>}
+                  {!historyLoading && currentMatches && history.length > 0 && !filteredHistory.length && <p className="sidebar-note">Không tìm thấy hội thoại khớp từ khóa.</p>}
                   {historyGroups.map(group => (
                     <div className="history-group" key={group.label || 'all'}>
                       {group.label && <span className="history-group-label">{group.label}</span>}
