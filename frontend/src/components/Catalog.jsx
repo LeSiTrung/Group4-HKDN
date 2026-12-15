@@ -531,6 +531,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
                     {item.marc_match && <small className="subtle block">{item.marc_match === 'subjects' ? 'Khớp chủ đề OPAC' : 'Khớp mô tả nội dung OPAC'} · {displayDate(item.marc?.checked_at)}</small>}
                     {item.checked_at && <small className="subtle block">Đối chiếu: {displayDate(item.checked_at)}</small>}
                     <div className="inline-actions catalog-actions">
+                      {user && local && item.id && <a className="text-button" href={'#study?book='+item.id}>Lưu vào tủ sách</a>}
                       {circulationEnabled && local && item.id && isDigital && (
                         <ExternalLink className="primary compact-action" href={item.url || item.source_url}>
                           Đọc trực tuyến <Icon name="link" size={15} />

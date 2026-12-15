@@ -40,6 +40,7 @@ from app.api.chat import router as chat_router
 from app.api.circulation import router as circulation_router
 from app.api.demo_reservations import router as demo_reservations_router
 from app.api.feedback_review import router as feedback_review_router
+from app.api.study import router as study_router
 from app.api.history import router as history_router
 from app.api.library import router as library_router
 from app.api.speech import router as speech_router
@@ -370,6 +371,7 @@ def create_app(data_dir=None, testing=False):
 
     app.include_router(auth_router, prefix='/api')
     app.include_router(history_router, prefix='/api')
+    app.include_router(study_router, prefix='/api')
     app.include_router(chat_router, prefix='/api')
     app.include_router(speech_router, prefix='/api')
     app.include_router(admin_router, prefix='/api')

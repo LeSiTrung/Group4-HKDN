@@ -1,0 +1,64 @@
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      publish_worker:
+        description: Publish the Worker after staging passes
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: uth-release
+  cancel-in-progress: false
+jobs:
+  staging:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Require successful Verify on this revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh run list --workflow verify.yml --commit "$GITHUB_SHA" --event push --limit 1 --json conclusion --jq '.[0].conclusion')" = success
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --prefix frontend
+      - name: Build production image and run isolated acceptance tests
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_SHA"
+          docker build -t "$image" .
+          docker run -d --name uth-stage -p 127.0.0.1:18091:8000 -e LLM_PROVIDER=none -e ENABLE_VECTORS=false -e ALLOWED_ORIGINS=http://127.0.0.1:18091 "$image"
+          curl -fsS --retry 25 --retry-delay 3 --retry-all-errors --max-time 10 http://127.0.0.1:18091/ready
+          node frontend/study-smoke.mjs
+      - name: Publish tested image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_SHA"
+  worker:
+    if: inputs.publish_worker
+    needs: staging
+    environment: production
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: node --test deploy/cloudflare/worker.test.mjs
+      - run: node deploy/cloudflare/release.mjs
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

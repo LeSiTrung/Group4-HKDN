@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+subject=$(head -n 1 "$1")
+case "$subject" in
+  "Merge "*) if git rev-parse --verify -q MERGE_HEAD >/dev/null; then exit 0; fi ;;
+esac
+for interpreter in backend/.venv/Scripts/python.exe backend/.venv/bin/python python3 python; do
+  if command -v "$interpreter" >/dev/null 2>&1; then
+    exec "$interpreter" scripts/check_contributions.py --subject "$subject"
+  fi
+done
+echo 'Python is required to check the commit subject.' >&2
+exit 1

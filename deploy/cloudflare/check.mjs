@@ -21,10 +21,16 @@ async function request(path, message) {
   assert.equal(r.status, 200, 'HTTP ' + r.status)
   return r
 }
-for (const host of ['http://junndung.tech', 'https://www.junndung.tech']) {
+for (const host of ['http://junndung.tech', 'https://www.junndung.tech', 'http://www.junndung.tech']) {
   await check(host, async () => {
     const path = '/ready?check=domain'
-    const r = await fetch(host + path, { redirect: 'manual', signal: AbortSignal.timeout(10000) })
+    const opts = { redirect: 'manual', signal: AbortSignal.timeout(10000) }
+    let r = await fetch(host + path, opts)
+    if (host === 'http://www.junndung.tech' && r.headers.get('location') === 'https://www.junndung.tech'+path) {
+      assert.ok([301,308].includes(r.status))
+      await r.body?.cancel()
+      r = await fetch('https://www.junndung.tech'+path,opts)
+    }
     await r.body?.cancel()
     assert.ok([301, 308].includes(r.status), 'expected permanent redirect, received HTTP ' + r.status)
     assert.equal(r.headers.get('location'), base + path)

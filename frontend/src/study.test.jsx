@@ -1,0 +1,89 @@
+// @vitest-environment jsdom
+import React from 'react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { unzipSync, strFromU8 } from 'fflate'
+import { excerpts, readStudyFile } from './utils/studyText.js'
+import { invalidRows, workbook } from './utils/report.js'
+import { formatCitation } from './utils/citations.js'
+import { api } from './services/chatApi.js'
+import Study from './components/Study.jsx'
+import Tasks from './components/Tasks.jsx'
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+it('ranks excerpts by unaccented terms and keeps original locations', () => {
+  const pages = [
+    { text: 'Tài liệu về vận tải.', location: 'Trang 1' },
+    { text: 'Quản trị chuỗi cung ứng.', location: 'Trang 2' },
+  ]
+  expect(excerpts(pages, 'chuoi cung ung')[0].location).toBe('Trang 2')
+  expect(excerpts(pages, 'robot')).toEqual([])
+})
+
+it('rejects oversized files before loading them', async () => {
+  await expect(readStudyFile({ size: 11 * 1024 * 1024 })).rejects.toThrow('10 MiB')
+})
+
+it('exports only invalid rows and keeps spreadsheet formulas literal', () => {
+  const data = invalidRows([{ valid: true }, { valid: false, errors: ['missing'], data: { title: '=1+1' } }])
+  expect(data).toHaveLength(2)
+  const xml = strFromU8(unzipSync(workbook(data))['xl/worksheets/sheet1.xml'])
+  expect(xml).toContain('=1+1')
+  expect(xml).not.toContain('<f>')
+})
+
+it('creates one RIS record with separated authors', () => {
+  const { text } = formatCitation({ author: 'A; B', title: 'A\nbook', year: '2023' }, 'ris')
+  expect(text).toContain('TI  - A book\r\nAU  - A\r\nAU  - B')
+  expect(text).toContain('ER  - ')
+})
+
+it('does not submit a second write when Instabox rests', async () => {
+  const fetch = vi.fn(async () => ({
+    ok: false,
+    status: 503,
+    json: async () => ({ detail: 'Tạm nghỉ.', code: 'machine_cooldown', retryAfterSeconds: 42 }),
+  }))
+  vi.stubGlobal('fetch', fetch)
+  await expect(api('/chat', { method: 'POST', body: { message: 'test' } })).rejects.toThrow('42 giây')
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+it('loads and updates private collections', async () => {
+  const fetch = vi.fn(async (url) => ({
+    ok: true,
+    status: 200,
+    json: async () =>
+      url.endsWith('/study-updates')
+        ? { topics: [], news: [], schedules: [] }
+        : [{ id: 4, title: 'Python 101', collection: 'Đồ án', note: 'abc' }],
+  }))
+  vi.stubGlobal('fetch', fetch)
+  render(<Study user={{ id: 1, name: 'Mai' }} />)
+  fireEvent.click(screen.getByText('Tủ sách'))
+  expect(await screen.findByText('Python 101')).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('Ghi chú'), { target: { value: 'xyz' } })
+  fireEvent.click(screen.getByText('Lưu thay đổi'))
+  expect(fetch.mock.calls.at(-1)[1].body).toContain('xyz')
+})
+
+it('preserves review decisions and shows the two sources to staff', () => {
+  const data = {
+    items: [],
+    staff: [{ id: 1, name: 'Mai' }],
+    expiry: { summary: {}, knowledge_expired: [], knowledge_expiring: [] },
+    conflicts: [
+      [
+        { id: 1, question: 'Hạn mượn?', answer: '10 ngày' },
+        { id: 2, answer: '14 ngày' },
+      ],
+    ],
+  }
+  render(<Tasks data={data} user={{ id: 1 }} />)
+  fireEvent.click(screen.getByText('Tạo việc đối chiếu'))
+  expect(screen.getByLabelText('Công việc').value).toContain('#1 và #2')
+})

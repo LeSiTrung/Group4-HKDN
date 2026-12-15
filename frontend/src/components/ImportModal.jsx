@@ -1,11 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api, downloadApiFile } from '../services/chatApi.js'
+import { invalidRows, report } from '../utils/report.js'
 import { localTodayIso } from '../utils/download.js'
 import { Empty, ErrorNotice, Field, Icon, Modal, Notice } from './UI.jsx'
 
 const MAX_FILES = 10
 const MAX_TOTAL_BYTES = 10 * 1024 * 1024
-const ACCEPT_ATTR = '.docx,.pdf,.xlsx,.csv,.json'
+const ACCEPT_ATTR = '.docx,.pdf,.xlsx,.csv,.json,.pptx,.txt,.md'
 
 function formatBytes(bytes) {
   if (!Number.isFinite(bytes) || bytes < 1024) return `${bytes || 0} B`
@@ -80,6 +81,9 @@ export default function ImportModal({
   const isKnowledge = target === 'knowledge'
   const inputId = useId()
   const fileInputRef = useRef(null)
+  const [mapping,setMapping] = useState('')
+  const [suggesting,setSuggesting] = useState(false)
+  const [batchValue,setBatchValue] = useState('')
   const [files, setFiles] = useState([])
   const [dragging, setDragging] = useState(false)
   const [progress, setProgress] = useState(0)
@@ -200,7 +204,7 @@ export default function ImportModal({
     kind: 'books',
   }))
 
-  const activeBusy = busy || parsing || sending
+  const activeBusy = busy || parsing || sending || suggesting
   const displayError = localError || error
 
   function addSelectedFiles(fileList) {
@@ -261,6 +265,7 @@ export default function ImportModal({
     }
 
     const formData = new FormData()
+    if (mapping.trim()) formData.append('column_map',mapping.trim())
     formData.append('source_url', defaults.source_url.trim())
     formData.append('checked_at', defaults.checked_at)
     formData.append('published', String(Boolean(defaults.published)))
@@ -381,6 +386,7 @@ export default function ImportModal({
   }, [reviewItems, filterMode])
 
   async function handleCommit() {
+    if (suggesting) return
     setLocalError('')
     onClearError?.()
     const chosen = reviewItems.filter(item => item.selected && item.valid).map(item => canPublish ? item.data : { ...item.data, published: false })
@@ -452,8 +458,8 @@ export default function ImportModal({
               <strong>Tải nhiều tệp cùng lúc để trích xuất và kiểm duyệt trước khi lưu</strong>
               <p className="subtle">
                 {isKnowledge
-                  ? 'Hỗ trợ tệp Word (.docx), PDF (.pdf), Excel (.xlsx), CSV (.csv) và JSON (.json). Word/PDF tự nhận diện Hỏi–Đáp, bảng hoặc các mục tiêu đề.'
-                  : 'Hỗ trợ Excel (.xlsx), CSV (.csv), Word (.docx), PDF (.pdf) và JSON (.json). Khuyên dùng tệp mẫu Excel cho danh mục nhiều đầu sách.'}
+                  ? 'Hỗ trợ PPTX, TXT, Markdown, tệp Word (.docx), PDF (.pdf), Excel (.xlsx), CSV (.csv) và JSON (.json). Word/PDF tự nhận diện Hỏi–Đáp, bảng hoặc các mục tiêu đề.'
+                  : 'Hỗ trợ PPTX, TXT, Markdown, Excel (.xlsx), CSV (.csv), Word (.docx), PDF (.pdf) và JSON (.json). Khuyên dùng tệp mẫu Excel cho danh mục nhiều đầu sách.'}
               </p>
             </div>
             <button
@@ -467,6 +473,11 @@ export default function ImportModal({
             </button>
           </div>
 
+          <details><summary>Ánh xạ cột Excel / CSV</summary>
+            <label>Mỗi dòng ghi Tên cột=trường. Ví dụ {isKnowledge?'Nội dung=answer':'Tên tài liệu=title'}.
+            <textarea maxLength={1500} value={mapping} onChange={e=>setMapping(e.target.value)}/></label>
+            <p>{isKnowledge?'title, question, answer, source_url, source_title, category':'title, author, year, kind, source_url, subjects'}</p>
+          </details>
           <div
             className={`upload-dropzone ${dragging ? 'is-dragging' : ''}`}
             onDragOver={event => { event.preventDefault(); setDragging(true) }}
@@ -670,6 +681,12 @@ export default function ImportModal({
             <Notice>{preview.warnings.join(' · ')}</Notice>
           )}
 
+          <div className="inline-actions">
+            {stats.invalid>0 && <button type="button" className="secondary" onClick={()=>report(invalidRows(reviewItems),'muc-can-sua')}>Tải Excel các dòng lỗi</button>}
+            <label>{isKnowledge?'Danh mục chung':'Tác giả chung'}<input maxLength={isKnowledge?50:200} value={batchValue} onChange={e=>setBatchValue(e.target.value)}/></label>
+            <button type="button" className="secondary" disabled={!batchValue.trim()||!stats.selectedValid||activeBusy}
+              onClick={()=>reviewItems.filter(r=>r.selected && r.valid).forEach(r=>updateItemField(r.index,isKnowledge?'category':'author',batchValue.trim()))}>Áp dụng cho mục đã chọn</button>
+          </div>
           <div className="inline-actions space-between import-review-toolbar">
             <div className="inline-actions" role="group" aria-label="Lọc mục xem trước">
               {[
@@ -736,6 +753,15 @@ export default function ImportModal({
                         {item.valid ? 'Hợp lệ' : 'Cần sửa'}
                       </span>
                       {item.duplicate && <span className="badge warning">Trùng nguồn</span>}
+                      {isKnowledge && item.data.answer?.length>=20 && <button type="button" className="text-button" disabled={activeBusy||suggesting} onClick={async()=>{
+                        setSuggesting(true);setLocalError('')
+                        try {
+                          const {question}=await api('/admin/draft-question',{method:'POST',body:{answer:item.data.answer.slice(0,4000)}})
+                          updateItemField(item.index,'question',question)
+                          updateItemField(item.index,'published',false)
+                          setExpandedId(item.index)
+                        } catch(err){setLocalError(err.message)} finally {setSuggesting(false)}
+                      }}>AI gợi ý câu hỏi nháp</button>}
                       {pdf && !isExpanded && <button type="button" className="text-button" onClick={() => setExpandedId(item.index)}>Đối chiếu PDF</button>}
                       <button
                         type="button"

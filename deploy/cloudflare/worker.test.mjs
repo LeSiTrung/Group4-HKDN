@@ -53,3 +53,16 @@ test('preserves application errors and rewrites origin redirects', async t => {
   spy.mock.mockImplementation(async () => Response.redirect(upstream + '/catalog?q=1', 307))
   assert.equal((await worker.fetch(req)).headers.get('location'), site + '/catalog?q=1')
 })
+
+test('only machine cooldown becomes a temporary outage, no replay', async t => {
+  const spy = t.mock.method(globalThis, 'fetch', async () => Response.json(
+    {error:{code:'machine_cooldown',retryAfterSeconds:22}}, {status:409}))
+  const r = await worker.fetch(new Request(site+'/api/chat',{method:'POST'}))
+  assert.equal(spy.mock.callCount(),1)
+  assert.equal(r.status,503)
+  assert.equal(r.headers.get('Retry-After'),'22')
+  assert.equal((await r.json()).code,'machine_cooldown')
+  assert.match(await (await worker.fetch(new Request(site))).text(),/tạm nghỉ/)
+  spy.mock.mockImplementation(async () => Response.json({detail:'conflict'},{status:409}))
+  assert.equal((await worker.fetch(new Request(site+'/api/books'))).status,409)
+})

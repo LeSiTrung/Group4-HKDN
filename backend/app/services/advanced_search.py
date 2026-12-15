@@ -270,6 +270,10 @@ def _positions(q):
 def advanced_answer(state, text, history, summary):
     from .assistant import result
 
+    from .study import study_answer
+    plan = study_answer(state, text)
+    if plan:
+        return plan
     q = normalize_catalog(text)
     beginner = bool(re.search(r"\b(?:moi hoc|moi bat dau|nam nhat|nhap mon)\b", q))
     if "so sanh" in q and re.search(r"\b(?:cuon|quyen|thu|sach so)\b", q):

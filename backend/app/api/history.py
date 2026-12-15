@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from ..services.dialog_memory import Profile, profile_for
 from ..services.knowledge import today
 from ..services.rag_service import normalize
+from .study import shelf_rows
 from .auth import CurrentUser, ensure_current_account, public_user
 
 router = APIRouter(tags=['history'])
@@ -153,6 +154,8 @@ def export(request: Request, user: CurrentUser):
         return {
             'user': public_user(user),
             'memory': profile_for(db, user['id']).public_fields(),
+            'study_shelf': shelf_rows(db, user['id']),
+            'topics': [r['topic'] for r in db.execute('SELECT topic FROM followed_topics WHERE user_id=?',(user['id'],))],
             'conversations': [{**dict(row), 'messages': by_conversation[row['id']]} for row in rows],
         }
 

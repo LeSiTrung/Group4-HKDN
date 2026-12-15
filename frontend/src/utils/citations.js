@@ -3,6 +3,7 @@ import { safeUrl } from '../services/chatApi.js'
 export const CITATION_STYLES = [
   { id: 'apa', label: 'APA 7' },
   { id: 'ieee', label: 'IEEE' },
+  { id: 'ris', label: 'RIS · Zotero' },
   { id: 'bibtex', label: 'BibTeX' },
 ]
 
@@ -54,6 +55,12 @@ export function formatCitation(book, style = 'apa') {
     return { text: parts.join(' ').replace(/\s+,/g, ','), missingFields }
   }
 
+  if (style === 'ris') {
+    const clean = s => String(s || '').replace(/[\r\n]+/g, ' ').trim()
+    const lines = [book.kind === 'digital' ? 'TY  - GEN' : 'TY  - BOOK', 'TI  - ' + clean(title),
+      ...authors.map(a => 'AU  - ' + clean(a)), year && 'PY  - ' + year, url && 'UR  - ' + clean(url), 'ER  - ']
+    return { text: lines.filter(Boolean).join('\r\n'), missingFields }
+  }
   if (style === 'bibtex') {
     const entryType = book?.kind === 'digital' ? 'misc' : 'book'
     const keyBase = authors.length ? asciiSlug(authors[0].split(/\s+/).at(-1)) : asciiSlug(title)

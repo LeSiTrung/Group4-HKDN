@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, quoteBookTitle, sendMessage, streamChat } from '../services/chatApi.js'
 import ChatInput from './ChatInput.jsx'
 import ChatMessage from './ChatMessage.jsx'
@@ -44,6 +44,7 @@ function loadGuestSession() {
 export function clearGuestSession() {
   try {
     window.sessionStorage.removeItem(GUEST_CHAT_STORAGE_KEY)
+    window.sessionStorage.removeItem('uth-draft:guest:new')
   } catch {
     // Ignore storage failures.
   }
@@ -60,6 +61,10 @@ export default function ChatWindow({
   pendingPrompt = null,
   onConsumePrompt,
 }) {
+  const draftKey = user || persistGuest ? 'uth-draft:' + (user?.id || 'guest') + ':' + (conversationId || 'new') : null
+  const savedDraft = useMemo(() => {
+    try { return draftKey ? sessionStorage.getItem(draftKey) : null } catch { return null }
+  },[draftKey])
   const initialGuest = !user && !conversationId && persistGuest ? loadGuestSession() : null
   const [messages, setMessages] = useState(() => initialGuest?.messages || [])
   const [busy, setBusy] = useState(false)
@@ -137,7 +142,7 @@ export default function ChatWindow({
     stopSpeech()
     const restored = !user && !conversationId && persistGuest ? loadGuestSession() : null
     setMessages(restored?.messages || [])
-    inputRef.current?.clear()
+    inputRef.current?.setText(savedDraft || '')
     setSuggestions(restored?.suggestions || [])
     setError('')
     setBusy(false)
@@ -536,7 +541,7 @@ export default function ChatWindow({
             ))}
           </div>
         )}
-        <ChatInput
+        <ChatInput key={draftKey} draftKey={draftKey}
           ref={inputRef}
           onSend={send}
           onStop={stopGeneration}

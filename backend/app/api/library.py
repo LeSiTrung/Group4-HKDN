@@ -67,6 +67,15 @@ def catalog(
         else:
             rows, status = search_books_with_status(request.app.state, q, kind, field)
             metadata = {'semantic_status': status} if status else {}
+        if rerank and field == 'all':
+            from ..services.study import variants
+            seen = {row['id'] for row in rows}
+            for term in variants(q):
+                more, _ = search_books_with_status(request.app.state, term, kind, field)
+                for row in more[:40]:
+                    if row['id'] not in seen:
+                        rows.append(row)
+                        seen.add(row['id'])
         if sort != 'relevance' or year_from is not None or year_to is not None:
             rows = filter_and_sort_books(rows, sort=sort, year_from=year_from, year_to=year_to)
         if advanced:

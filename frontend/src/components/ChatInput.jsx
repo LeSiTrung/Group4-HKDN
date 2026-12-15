@@ -1,9 +1,16 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { Icon } from './UI.jsx'
 
-const ChatInput = forwardRef(function ChatInput({ onSend, onStop, busy, canStop = false, onVoice, listening }, ref) {
+const ChatInput = forwardRef(function ChatInput({ draftKey, onSend, onStop, busy, canStop = false, onVoice, listening }, ref) {
   const [value, setValue] = useState('')
   const textareaRef = useRef(null)
+  useEffect(() => {
+    if (!draftKey) return
+    try {
+      if (value) sessionStorage.setItem(draftKey, value)
+      else sessionStorage.removeItem(draftKey)
+    } catch { /* Optional session storage. */ }
+  }, [value,draftKey])
 
   useImperativeHandle(ref, () => ({
     setText(next) {

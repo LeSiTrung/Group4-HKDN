@@ -1,4 +1,5 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import Shortcuts from './components/Shortcuts.jsx'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, quoteBookTitle, resetApiSession } from './services/chatApi.js'
 import { AuthModal } from './components/AuthModal.jsx'
 import ChatWindow, { clearGuestSession } from './components/ChatWindow.jsx'
@@ -7,9 +8,11 @@ import { Account, Admin, Catalog, DemoLibrary, Loans } from '@views'
 import { applyTheme, getStoredTheme, setStoredTheme } from './utils/theme.js'
 import uthLogo from './assets/uth-logo.png'
 
+const Study = lazy(() => import('./components/Study.jsx'))
 const navigation = [
   { id: 'chat', title: 'Trợ lý thư viện', icon: 'chat' },
   { id: 'catalog', title: 'Tra cứu tài liệu', icon: 'search' },
+  { id: 'study', title: 'Góc học tập', icon: 'book' },
   { id: 'loans', title: 'Sách đang mượn', icon: 'book' },
 ]
 const demoLink = { id: 'demo-library', title: 'Thư viện mẫu', icon: 'book' }
@@ -28,6 +31,7 @@ const adminGroups = [
   {
     label: 'QUẢN TRỊ NỘI DUNG',
     items: [
+      { id: 'tasks', title: 'Công việc & đối chiếu', icon: 'clock' },
       { id: 'knowledge', title: 'Kho tri thức', icon: 'sparkle' },
       { id: 'books', title: 'Danh mục tài liệu', icon: 'book' },
       { id: 'schedules', title: 'Lịch phục vụ', icon: 'clock' },
@@ -55,7 +59,7 @@ const resolvePortalTabForRole = (tab, role) => {
 const route = () => {
   const raw = location.hash.slice(1).split('?')[0]
   if (raw === 'admin' || raw.startsWith('admin/')) return 'admin'
-  return ['chat', 'catalog', 'loans', 'account', demoLink.id].includes(raw) ? raw : 'chat'
+  return ['chat', 'study', 'catalog', 'loans', 'account', demoLink.id].includes(raw) ? raw : 'chat'
 }
 const adminSectionFromHash = () => {
   const raw = location.hash.slice(1).split('?')[0]
@@ -199,14 +203,14 @@ export default function App() {
     if (view !== 'admin' && view !== 'account') {
       const targetHash = allowedTab === 'status' ? 'admin' : `admin/${allowedTab}`
       if (location.hash.slice(1).split('?')[0] !== targetHash) {
-        try { history.replaceState(null, '', `#${targetHash}`) } catch { location.hash = targetHash }
+        try { window.history.replaceState(null, '', `#${targetHash}`) } catch { location.hash = targetHash }
       }
       setView('admin')
       setAdminTab(allowedTab)
     } else if (view === 'admin' && !isAdmin && adminOnlyTabIds.has(adminTab)) {
       const fallback = defaultPortalTabForRole(user.role)
       const targetHash = `admin/${fallback}`
-      try { history.replaceState(null, '', `#${targetHash}`) } catch { location.hash = targetHash }
+      try { window.history.replaceState(null, '', `#${targetHash}`) } catch { location.hash = targetHash }
       setAdminTab(fallback)
     }
   }, [isStaff, isAdmin, user?.role, view, adminTab])
@@ -264,6 +268,11 @@ export default function App() {
   }
 
   function resetSession(nextUser = null, marker = null) {
+    try {
+      for (const key of Object.keys(sessionStorage)) {
+        if (key.startsWith('uth-draft:')) sessionStorage.removeItem(key)
+      }
+    } catch { /* Optional session storage. */ }
     sessionVersion.current++
     deletingPending.current = false
     clearGuestSession()
@@ -602,6 +611,7 @@ export default function App() {
           </div>
         </header>
         <main id="main-content" tabIndex={-1} className={`main-content ${!isStaff && view === 'chat' ? 'chat-page' : ''}`}>
+          <Shortcuts staff={isStaff}/>
           <div className="global-error">
             <ErrorNotice>{error}</ErrorNotice>
             {error && <button className="text-button" onClick={() => setError('')}>Đóng thông báo</button>}
@@ -625,6 +635,7 @@ export default function App() {
             </div>
           )}
           <Suspense fallback={<div className="loading-state" role="status">Đang tải trang…</div>}>
+            {!isStaff && view === 'study' && !sessionLoading && <Study key={user?.id || 'guest'} user={user} history={history} resume={openChat} circulation={circulationEnabled} login={()=>setAuth(true)} />}
             {!isStaff && view === 'catalog' && <Catalog persistHash user={user} circulationEnabled={circulationEnabled} onLogin={() => setAuth(true)} onAskAssistant={handleAskAssistantFromBook} />}
             {!isStaff && view === 'loans' && !sessionLoading && <Loans key={user?.id || 'guest'} user={user} circulationEnabled={circulationEnabled} configured={Boolean(health?.capabilities?.library_loans_configured)} renewalConfigured={Boolean(health?.capabilities?.library_configured)} demoEnabled={demoEnabled} onLogin={() => setAuth(true)} />}
             {!isStaff && view === demoLink.id && <DemoLibrary key={user?.id || 'guest'} enabled={health ? Boolean(demoEnabled) : undefined} user={user} sessionLoading={sessionLoading} onLogin={() => setAuth(true)} />}

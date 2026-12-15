@@ -13,6 +13,13 @@ Hệ thống ưu tiên câu trả lời có căn cứ từ dữ liệu đã rà 
 - **Giọng đọc tiếng Việt ngoại tuyến**: ưu tiên giọng hệ thống của trình duyệt và dự phòng bằng Piper TTS (`vi_VN-vais1000-medium`) đóng gói sẵn trong Docker.
 - **Quản trị và giám sát không lộ PII**: bảng tổng quan p50/p95 độ trễ, xu hướng 7 ngày, hàng đợi **Khoảng trống tri thức** (`#admin/gaps`) có vòng đời xử lý (`resolved`/`dismissed`), duyệt kho tri thức, danh mục, lịch phục vụ, phản hồi và quản lý mượn trả (`#admin/circulation`).
 
+## Góc học tập và hỗ trợ thủ thư
+
+- **Góc học tập** tại `#study` có tủ sách theo tài khoản, ghi chú, chủ đề theo dõi và xuất nhiều trích dẫn. Dùng Ctrl + K hoặc Cmd + K để tra cứu nhanh. Thử hỏi “Lộ trình học Python 8 tuần” hoặc “Tìm tài liệu cho đồ án học máy”.
+- **Đọc tệp riêng** xử lý một hoặc hai tệp PDF có lớp chữ, DOCX, PPTX, TXT hoặc MD trong bộ nhớ trình duyệt. Bấm Xóa tài liệu hoặc rời Góc học tập để bỏ tệp. Tìm đoạn và tạo thẻ ôn tập dựa vào văn bản trích xuất, có thể bỏ sót bảng và hình.
+- **Công việc & đối chiếu** giúp thủ thư giao việc, ghi kết luận và xem các câu hỏi đang công bố có cùng nội dung sau chuẩn hóa nhưng khác câu trả lời. Đây là gợi ý để người phụ trách xem xét. Công việc đã đóng không tự thay đổi tri thức.
+- **Nhập từ tệp** hỗ trợ ánh xạ cột theo dạng `Nhan đề riêng=title`, sửa nhiều dòng, xuất các dòng lỗi thành XLSX để chỉnh rồi nhập lại. Với Ollama, thủ thư có thể đề xuất câu hỏi từ tối đa 4.000 ký tự đầu của câu trả lời. Mục được chuyển về nháp, giữ nguyên nội dung nguồn.
+
 ## Bắt đầu nhanh
 
 Yêu cầu: **Git**, **Python 3.11**, **Node.js 22** và **npm**. Xem chi tiết cho Linux, Docker Compose, nạp dữ liệu OPAC/DSpace và bật Ollama tại [Hướng dẫn cài đặt](docs/getting-started.md).

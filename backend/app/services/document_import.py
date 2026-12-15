@@ -34,7 +34,7 @@ MAX_ITEMS_PER_BATCH = 200
 MAX_SECTION_ANSWER_CHARS = 10_000
 MAX_BOOK_DESC_CHARS = 7_500
 
-SUPPORTED_EXTENSIONS = frozenset({'.docx', '.pdf', '.xlsx', '.csv', '.json'})
+SUPPORTED_EXTENSIONS = frozenset({'.docx', '.pdf', '.xlsx', '.csv', '.json', '.txt', '.md', '.pptx'})
 LEGACY_EXTENSIONS = {
     '.xls': 'Định dạng .xls cũ chưa được hỗ trợ; vui lòng mở bằng Excel và lưu lại dưới dạng .xlsx hoặc .csv rồi tải lên.',
     '.doc': 'Định dạng .doc cũ chưa được hỗ trợ; vui lòng lưu lại dưới dạng .docx hoặc .pdf rồi tải lên.',
@@ -1045,6 +1045,15 @@ def parse_uploaded_files(
     enable_ocr = _parse_bool(defaults.get('enable_ocr'), True)
 
     header_map = KNOWLEDGE_HEADER_MAP if target == 'knowledge' else BOOK_HEADER_MAP
+    if defaults.get('column_map'):
+        header_map = header_map.copy()
+        for line in defaults['column_map'].splitlines():
+            if not line.strip():
+                continue
+            name, _, field = line.partition('=')
+            if not _norm_header(name) or field.strip() not in header_map.values():
+                raise DocumentImportError('Ánh xạ cột không hợp lệ: ' + line[:80])
+            header_map[_norm_header(name)] = field.strip()
     file_summaries: list[dict[str, Any]] = []
     overall_warnings: list[str] = []
     raw_items: list[tuple[str, str, dict[str, Any]]] = []
@@ -1063,11 +1072,34 @@ def parse_uploaded_files(
             raise DocumentImportError(f'{safe_name}: {LEGACY_EXTENSIONS[ext]}')
         if ext not in SUPPORTED_EXTENSIONS:
             raise DocumentImportError(
-                f'{safe_name}: chưa hỗ trợ định dạng "{ext or "không rõ"}". Hỗ trợ: .docx, .pdf, .xlsx, .csv, .json.'
+                f'{safe_name}: chưa hỗ trợ định dạng "{ext or "không rõ"}". Hỗ trợ: .docx, .pdf, .xlsx, .csv, .json, .pptx, .txt, .md.'
             )
 
         ocr_meta: dict[str, Any] = {}
-        if ext == '.xlsx':
+        if ext in ('.md', '.txt', '.pptx'):
+            blocks = []
+            if ext == '.pptx':
+                _validate_zip_archive(raw, {'[Content_Types].xml', 'ppt/presentation.xml'}, safe_name)
+                with ZipFile(io.BytesIO(raw)) as archive:
+                    slides = sorted((int(m[1]), name) for name in archive.namelist()
+                                    if (m := re.fullmatch(r'ppt/slides/slide(\d+)\.xml', name)))
+                    for number, name in slides:
+                        try:
+                            slide = ET.fromstring(archive.read(name))
+                        except ET.ParseError as exc:
+                            raise DocumentImportError(f'{safe_name}: không đọc được slide {number}.') from exc
+                        lines = [el.text.strip() for el in slide.iter() if el.tag.endswith('}t') and el.text and el.text.strip()]
+                        if lines:
+                            blocks.extend([(True, f'Slide {number} · {lines[0]}', None),
+                                           (False, ' '.join(lines[1:] or lines), None)])
+            else:
+                for line in _decode_text_bytes(raw).splitlines():
+                    if line.strip():
+                        blocks.append((line.startswith('#'), line.lstrip('# ').strip(), None))
+            extract = _extract_knowledge_from_blocks if target == 'knowledge' else _extract_books_from_blocks
+            recs = extract(blocks, Path(safe_name).stem)
+            warns = [] if recs else [f'{safe_name}: không tìm thấy văn bản có thể nhập.']
+        elif ext == '.xlsx':
             recs, warns = _read_xlsx_records(raw, safe_name, header_map)
         elif ext == '.csv':
             recs, warns = _read_csv_records(raw, safe_name, header_map)
@@ -1121,7 +1153,7 @@ def parse_uploaded_files(
             locator = ''
             if ext == '.xlsx' and rec.get('_range'):
                 locator = 'Trang tính '+rec['_range']
-            elif ext == '.docx':
+            elif ext in ('.docx', '.pptx', '.md', '.txt'):
                 locator = origin if origin.startswith('Bảng ') else f'{origin} · {title}'
             elif ext == '.pdf' and isinstance(page_no, int):
                 locator = f'Trang {page_no}'

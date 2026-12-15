@@ -263,6 +263,7 @@ def parse_book_files(
     kind: Annotated[str, Form()] = 'books',
     checked_at: Annotated[str, Form()] = '',
     published: Annotated[str, Form()] = 'false',
+    column_map: Annotated[str, Form(max_length=1500)] = '',
     enable_ocr: Annotated[str, Form()] = 'true',
     background: Annotated[bool, Form()] = False,
 ):
@@ -286,6 +287,7 @@ def parse_book_files(
                 'checked_at': checked_at,
                 'published': published,
                 'enable_ocr': enable_ocr,
+                'column_map': column_map,
             },
             existing_book_urls=existing_urls,
         )

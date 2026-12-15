@@ -157,6 +157,80 @@ def expiring_content(
         return _collect_expiring(db, days=days)
 
 
+class StaffTask(BaseModel):
+    title: str = Field(min_length=1, max_length=180)
+    owner: int = Field(gt=0, le=9223372036854775807)
+    deadline: date
+
+
+class TaskDecision(BaseModel):
+    resolution: str = Field(min_length=1, max_length=500)
+
+
+@router.get('/tasks')
+def staff_tasks(request: Request, user: StaffUser):
+    from ..services.rag_service import normalize
+    with staff_database(request, user) as db:
+        tasks = [dict(r) for r in db.execute(
+            'SELECT t.*,u.name FROM staff_tasks t LEFT JOIN users u ON u.id=t.owner ORDER BY done,deadline,id DESC LIMIT 200')]
+        staff = [dict(r) for r in db.execute("SELECT id,name FROM users WHERE active=1 AND role IN ('admin','librarian')")]
+        day = today().isoformat()
+        groups = {}
+        conflicts = []
+        for row in db.execute("""SELECT id,question,answer,source_url FROM knowledge WHERE published=1
+                    AND (valid_from IS NULL OR valid_from<=?) AND (valid_until IS NULL OR valid_until>=?)
+                    ORDER BY id""", (day, day)):
+            key = normalize(row['question'])
+            first = groups.setdefault(key, row)
+            if first['answer'].strip() != row['answer'].strip():
+                conflicts.append([dict(first), dict(row)])
+                if len(conflicts) >= 50:
+                    break
+        pending = db.execute("SELECT count(*) FROM knowledge_review WHERE state='pending'").fetchone()[0]
+        return {'items': tasks, 'staff': staff, 'conflicts': conflicts, 'pending': pending,
+                'expiry': _collect_expiring(db)}
+
+
+@router.post('/tasks')
+def create_task(body: StaffTask, request: Request, user: StaffUser):
+    with staff_database(request, user, write=True) as db:
+        if not body.title.strip() or not db.execute(
+                "SELECT 1 FROM users WHERE id=? AND active=1 AND role IN ('admin','librarian')", (body.owner,)).fetchone():
+            raise HTTPException(422, 'Kiểm tra tên và người phụ trách.')
+        task_id = db.execute('INSERT INTO staff_tasks(title,owner,deadline) VALUES (?,?,?)',
+                             (body.title.strip(), body.owner, body.deadline.isoformat())).lastrowid
+        audit(db, user['id'], 'task.create', task_id)
+        return {'id': task_id}
+
+
+@router.post('/tasks/{task_id}/close')
+def close_task(task_id: Annotated[int, Path(gt=0, le=9223372036854775807)], body: TaskDecision, request: Request, user: StaffUser):
+    with staff_database(request, user, write=True) as db:
+        if not body.resolution.strip():
+            raise HTTPException(422, 'Cần ghi kết luận.')
+        changed = db.execute("""UPDATE staff_tasks SET done=1,resolution=? WHERE id=? AND done=0
+                              AND (owner=? OR ?='admin')""", (body.resolution.strip(), task_id, user['id'], user['role']))
+        if not changed.rowcount:
+            raise HTTPException(409, 'Công việc đã đóng hoặc thuộc người khác.')
+        audit(db, user['id'], 'task.close', task_id)
+        return {'ok': True}
+
+
+class DraftSource(BaseModel):
+    answer: str = Field(min_length=20, max_length=4000)
+
+
+@router.post('/draft-question')
+def draft_question(body: DraftSource, request: Request, user: StaffUser):
+    from ..services.llm_service import suggest_question
+    with staff_database(request, user):
+        pass
+    question = suggest_question(body.answer)
+    if not question:
+        raise HTTPException(503, 'Mô hình chưa tạo được câu hỏi. Hãy giữ nguyên nội dung và sửa thủ công.')
+    return {'question': question, 'published': False}
+
+
 @router.get('/ocr/status')
 def admin_ocr_status(request: Request, user: StaffUser):
     with staff_database(request, user):
@@ -260,6 +334,7 @@ def parse_knowledge_files(
     status: Annotated[str, Form()] = 'needs_confirmation',
     published: Annotated[str, Form()] = 'false',
     verified_by: Annotated[str, Form()] = '',
+    column_map: Annotated[str, Form(max_length=1500)] = '',
     enable_ocr: Annotated[str, Form()] = 'true',
     background: Annotated[bool, Form()] = False,
 ):
@@ -289,6 +364,7 @@ def parse_knowledge_files(
                 'published': published,
                 'verified_by': verified_by,
                 'enable_ocr': enable_ocr,
+                'column_map': column_map,
             },
             existing_knowledge_keys=existing_keys,
         )

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, downloadApiFile } from '../services/chatApi.js'
 import { localTodayIso } from '../utils/download.js'
 import { displayDate, Empty, ErrorNotice, ExternalLink, Field, Icon, Modal, Notice, Status } from './UI.jsx'
+import Tasks from './Tasks.jsx'
 import AdminOverview from './AdminOverview.jsx'
 import AuditAdmin from './AuditAdmin.jsx'
 import BookAdmin from './BookAdmin.jsx'
@@ -15,6 +16,7 @@ import SyncAdmin from './SyncAdmin.jsx'
 import UsersAdmin from './UsersAdmin.jsx'
 
 const tabs = [
+  { id:'tasks', label:'Công việc & đối chiếu' },
   { id: 'knowledge', label: 'Kho tri thức' },
   { id: 'books', label: 'Danh mục' },
   { id: 'jobs', label: 'Thu thập dữ liệu', adminOnly: true },
@@ -518,6 +520,7 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
             onReopenGap={reopenGap}
           />
         )}
+        {tab === 'tasks' && <Tasks data={rows} user={user} busy={busy} mutate={mutate}/>}
         {tab === 'knowledge' && (
           <>
             <Notice>Dữ liệu thu thập hoặc nhập từ tệp cần được đối chiếu trước khi xuất bản. Chính sách, phí và giờ phục vụ cần nguồn xác minh còn hiệu lực.</Notice>

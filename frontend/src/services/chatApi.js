@@ -15,6 +15,11 @@ function buildError(data, status) {
     : detail?.message || `Yêu cầu chưa thực hiện được (${status}).`)
   error.status = status
   error.code = detail?.code ?? data?.code
+  if (error.code === 'machine_cooldown' || error.code === 'origin_unavailable') {
+    const wait = Number(data.retryAfterSeconds) || 30
+    error.message += ' Có thể thử lại sau ' + wait + ' giây.'
+    window.dispatchEvent(new CustomEvent('uth-rest', { detail: wait }))
+  }
   error.search_url = data?.search_url
   return error
 }

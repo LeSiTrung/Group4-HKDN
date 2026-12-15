@@ -86,3 +86,25 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci --prefix frontend
+      - name: Build isolated test image
+        run: docker build --build-arg INSTALL_TTS=false -t uth-test:${{ github.sha }} .
+      - name: Start test library
+        run: |
+          docker run -d --name uth-test -p 127.0.0.1:18091:8000 -e LLM_PROVIDER=none -e ENABLE_VECTORS=false -e ALLOWED_ORIGINS=http://127.0.0.1:18091 uth-test:${{ github.sha }}
+          curl -fsS --retry 20 --retry-delay 3 --retry-all-errors --max-time 10 http://127.0.0.1:18091/ready
+      - name: Study workspace on mobile and desktop
+        run: node frontend/study-smoke.mjs
+      - if: always()
+        run: docker rm -f uth-test || true

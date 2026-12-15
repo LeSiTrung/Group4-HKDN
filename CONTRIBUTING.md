@@ -12,3 +12,5 @@ python scripts/check_contributions.py --base origin/main --head HEAD
 Đọc phần thay đổi đã đưa vào vùng chuẩn bị commit trước khi gửi. Bỏ mã truy cập và dữ liệu bạn đọc khỏi dữ liệu kiểm thử, nhật ký và minh chứng. Ghi rõ nguồn, điều kiện đo và phạm vi nghiệm thu khi công bố kết quả.
 
 Đẩy thay đổi lên nhánh đang làm việc. Việc đẩy ghi đè lịch sử hoặc gộp vào `main` cần có sự đồng ý của người phụ trách.
+
+Có thể bật kiểm tra tiêu đề ngay khi commit bằng `git config --local core.hooksPath .githooks` nếu kho làm việc chưa dùng bộ hook riêng. Hook ưu tiên môi trường ảo backend rồi tìm Python trong PATH. Bước Verify vẫn kiểm tra cả dải commit mới trên GitHub.
