@@ -1,10 +1,12 @@
 import json
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Path, Request
+from fastapi import APIRouter, HTTPException, Path, Query, Request
 from pydantic import BaseModel, Field
 
 from ..services.dialog_memory import Profile, profile_for
+from ..services.knowledge import today
+from ..services.rag_service import normalize
 from .auth import CurrentUser, ensure_current_account, public_user
 
 router = APIRouter(tags=['history'])
@@ -32,10 +34,17 @@ def conversation(db, user_id, row):
 
 
 @router.get('/conversations')
-def conversations(request: Request, user: CurrentUser):
+def conversations(request: Request, user: CurrentUser, q: Annotated[str, Query(max_length=120)] = ''):
     with request.app.state.db() as db:
         db.execute('BEGIN')
         ensure_current_account(db, user)
+        if q.strip():
+            db.create_function('fold_text',1,normalize,deterministic=True)
+            return [dict(row) for row in db.execute(
+                """SELECT id,title,created_at,updated_at FROM conversations c
+                WHERE c.user_id=? AND (instr(fold_text(c.title),?) OR EXISTS (
+                    SELECT 1 FROM messages m WHERE m.conversation_id=c.id AND instr(fold_text(m.content),?)))
+                ORDER BY updated_at DESC,id DESC""", (user['id'],normalize(q),normalize(q)))]
         return [
             dict(x)
             for x in db.execute(
@@ -70,7 +79,28 @@ def remove_conversation(conversation_id: Annotated[int, Path(gt=0, le=9223372036
 def get_memory(request: Request, user: CurrentUser):
     with request.app.state.db() as db:
         ensure_current_account(db, user)
-        return profile_for(db, user['id'])
+        profile = profile_for(db, user['id'])
+        return {**profile.public_fields(), 'favorites': [dict(row) for row in db.execute(
+            'SELECT id,title FROM books WHERE published=1 AND id IN (SELECT value FROM json_each(?))',
+            (json.dumps(profile.favorite_ids),))]}
+
+
+@router.post('/memory/books/{row_id}')
+def pin_book(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)], request: Request, user: CurrentUser):
+    with request.app.state.db() as db:
+        db.execute('BEGIN IMMEDIATE')
+        ensure_current_account(db,user)
+        profile = profile_for(db,user['id'])
+        if not profile.enabled:
+            raise HTTPException(409,'Hãy bật trí nhớ cá nhân trong Tài khoản trước khi ghim sách.')
+        if not db.execute('SELECT 1 FROM books WHERE id=? AND published=1',(row_id,)).fetchone():
+            raise HTTPException(404,'Không tìm thấy sách đang công bố.')
+        if row_id not in profile.favorite_ids:
+            if len(profile.favorite_ids)>=20:
+                raise HTTPException(409,'Đã ghim 20 sách. Hãy bỏ ghim một cuốn trong Tài khoản.')
+            profile.favorite_ids.append(row_id)
+            db.execute('UPDATE reader_memory SET profile=? WHERE user_id=?',(profile.model_dump_json(),user['id']))
+        return {'ok':True}
 
 
 @router.put('/memory')
@@ -81,10 +111,22 @@ def save_memory(body: Profile, request: Request, user: CurrentUser):
         if not body.enabled:
             db.execute('DELETE FROM reader_memory WHERE user_id=?', (user['id'],))
             return Profile()
+        if body.expires and body.expires < today():
+            raise HTTPException(422,'Ngày hết hạn phải từ hôm nay trở đi.')
+        if 'favorite_ids' not in body.model_fields_set:
+            body.favorite_ids = profile_for(db,user['id']).favorite_ids
+        elif body.favorite_ids:
+            body.favorite_ids = list(dict.fromkeys(body.favorite_ids))
+            count = db.execute(
+                'SELECT count(*) FROM books WHERE published=1 AND id IN (SELECT value FROM json_each(?))',
+                (json.dumps(body.favorite_ids),),
+            ).fetchone()[0]
+            if count != len(body.favorite_ids):
+                raise HTTPException(422, 'Có sách không còn công bố. Hãy tải lại danh sách trước khi lưu.')
         db.execute('INSERT INTO reader_memory(user_id,profile) VALUES (?,?) '
                    'ON CONFLICT(user_id) DO UPDATE SET profile=excluded.profile',
                    (user['id'], body.model_dump_json()))
-        return body
+        return body.public_fields()
 
 
 @router.get('/export')
@@ -110,7 +152,7 @@ def export(request: Request, user: CurrentUser):
                     bucket.append(decoded)
         return {
             'user': public_user(user),
-            'memory': profile_for(db, user['id']),
+            'memory': profile_for(db, user['id']).public_fields(),
             'conversations': [{**dict(row), 'messages': by_conversation[row['id']]} for row in rows],
         }
 

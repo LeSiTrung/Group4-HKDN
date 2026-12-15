@@ -1,10 +1,12 @@
 """Bounded conversational references. Never feed profile notes to a model or transaction."""
 
 import re
+from datetime import date
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from .advanced_search import advanced_answer
 from .assistant import (
     HOURS_DAY,
     MAX_MODEL_MESSAGE_CHARS,
@@ -21,6 +23,7 @@ from .catalog import (
     public_books_by_ids,
     search_local,
 )
+from .knowledge import today
 from .rag_service import normalize
 
 Id = Annotated[int, Field(strict=True, gt=0, le=9223372036854775807)]
@@ -36,6 +39,16 @@ class Profile(BaseModel):
     interests: Label = ""
     thesis: Label = ""
     code: Label = ""
+    goal: Label = ""
+    projects: list[Label] = Field(default_factory=list, max_length=6)
+    pins: list[Label] = Field(default_factory=list, max_length=10)
+    favorite_ids: list[Id] = Field(default_factory=list, max_length=20)
+    expires: date | None = None
+
+    def public_fields(self):
+        return self.model_dump(
+            exclude={"goal", "projects", "pins", "favorite_ids", "expires"}
+        ) | self.model_dump(exclude_defaults=True)
 
 
 class Shelf(BaseModel):
@@ -61,7 +74,13 @@ def profile_for(db, user_id):
     row = db.execute(
         "SELECT profile FROM reader_memory WHERE user_id=?", (user_id,)
     ).fetchone()
-    return Profile.model_validate_json(row[0]) if row else Profile()
+    profile = Profile.model_validate_json(row[0]) if row else Profile()
+    if profile.expires and profile.expires < today():
+        db.execute(
+            "DELETE FROM reader_memory WHERE user_id=? AND profile=?", (user_id, row[0])
+        )
+        return Profile()
+    return profile
 
 
 _RECAP = re.compile(
@@ -226,15 +245,53 @@ def resolve(state, text, history, summary, profile):
     q = normalize(text)
     if _RECAP.fullmatch(q):
         return _recap(state, summary), text
+    advanced = advanced_answer(state, text, history, summary)
+    if advanced:
+        return advanced, text
+    if re.fullmatch(
+        r"(?:nhac lai |xem |cho toi xem )?(?:muc tieu hoc tap|ghi chu da ghim|cac de tai|sach da ghim|tri nho ca nhan)(?: cua toi)?(?: la gi)?",
+        q,
+    ):
+        if not profile.enabled:
+            return result(
+                "Trí nhớ cá nhân đang tắt. Bạn có thể bật trong Tài khoản.", "clarify"
+            ), text
+        values = [
+            ("Mục tiêu", profile.goal),
+            ("Ngành", profile.major),
+            ("Quan tâm", profile.interests),
+            ("Đề tài", profile.thesis),
+            ("Mã đề tài", profile.code),
+            ("Các đề tài", " · ".join(profile.projects)),
+            ("Ghi chú", " · ".join(profile.pins)),
+        ]
+        books = public_books_by_ids(state.db, profile.favorite_ids)
+        values.append(("Sách đã ghim", " · ".join(b["title"] for b in books.values())))
+        labels = {
+            "muc tieu hoc tap": "Mục tiêu",
+            "ghi chu da ghim": "Ghi chú",
+            "cac de tai": "Các đề tài",
+            "sach da ghim": "Sách đã ghim",
+        }
+        target = next((v for k, v in labels.items() if k in q), None)
+        lines = [f"{k} — {v}" for k, v in values if v and (not target or k == target)]
+        return result("\n".join(lines) or "Chưa có thông tin đã lưu cho mục này."), text
+    project = re.fullmatch(r"(?:tim|goi y) sach cho de tai (?:thu |so )?([1-6])", q)
+    if project and int(project[1]) > len(profile.projects):
+        return result("Chưa có đề tài ở vị trí này trong hồ sơ.", "clarify"), text
     personal = _personal(text, q, summary, profile)
     if personal:
         return personal, text
-    if re.fullmatch(
-        r"(?:hay )?(?:goi y|tim) (?:sach|tai lieu) (?:theo|cho|ve|phu hop voi) (?:nganh(?: hoc)?|so thich|de tai) cua (?:toi|minh|em)",
+    if project or re.fullmatch(
+        r"(?:hay )?(?:goi y|tim) (?:sach|tai lieu) (?:theo|cho|ve|phu hop voi) (?:nganh(?: hoc)?|so thich|de tai|muc tieu hoc tap) cua (?:toi|minh|em)",
         q,
     ):
         topic = (
-            (summary.thesis or profile.thesis)
+            profile.projects[int(project[1]) - 1]
+            if project
+            else profile.goal
+            if "muc tieu" in q
+            else (summary.thesis or profile.thesis)
             if "de tai" in q
             else profile.major
             if "nganh" in q
@@ -249,7 +306,7 @@ def resolve(state, text, history, summary, profile):
                 ), text
             return {
                 **result(
-                    "Mình tìm được các tài liệu sau theo thông tin bạn đã lưu.",
+                    f"Mình đã dùng chủ đề “{topic}” bạn cung cấp để tra cứu.",
                     mode="catalog",
                 ),
                 "books": books,

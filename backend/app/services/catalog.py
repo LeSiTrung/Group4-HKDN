@@ -807,6 +807,15 @@ def search_books(state,query,kind='all',field='all'):
     return search_books_with_status(state,query,kind,field)[0]
 
 
+def warehouse_description(query):
+    q = normalize_catalog(query)
+    layout = re.search(r'\b(?:bo tri|sap xep|phan bo|quy hoach) (?:hang hoa|hang|mat bang|ke hang|vi tri hang hoa) (?:trong |o )?kho\b', q)
+    picking = re.search(r'\b(?:lay|soan|nhat|gom) hang\b', q)
+    if layout and picking:
+        return 'logistics bo tri kho lay hang'
+    return ''
+
+
 def _warehouse_topic_matches(db_factory,normalized,kind):
     q=' '+normalized+' '
     if ' kho ' not in q and ' logistics ' not in q:
@@ -1409,6 +1418,8 @@ def smart_catalog_search(state, question, kind):
             learning_goal=bool(query)
         elif field=='all' and query==normalize_catalog(question):
             query=question
+    if not guidance and field == 'all':
+        query = warehouse_description(question) or query
     rows,semantic_status=search_books_with_status(state,query,kind,field) if query else ([],None)
     if learning_goal:
         teaching=re.compile(r'\b(?:'+TEACHING+r'|cam nang|so tay|handbook)\b')

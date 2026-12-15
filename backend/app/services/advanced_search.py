@@ -1,0 +1,442 @@
+"""Metadata filters and a bounded, query-local TF-IDF reranker."""
+
+import math
+import re
+from collections import Counter
+
+from .catalog import (
+    clean_summary_text,
+    normalize_catalog,
+    public_books_by_ids,
+    search_books_with_status,
+    warehouse_description,
+)
+from .circulation import attach_circulation, locally_managed_book_ids
+from .rag_service import normalize
+
+
+def field(book, labels):
+    match = re.search(
+        r"(?im)^[ \t]*(?:" + labels + r")[ \t]*:[ \t]*([^\r\n]+)",
+        book.get("description") or "",
+    )
+    return match[1].strip() if match else ""
+
+
+def metadata(book):
+    subjects = book.get("subjects") or ""
+    lang = normalize(field(book, "Ngôn ngữ|Ngôn ngữ tài liệu|Language"))
+    if lang:
+        vi = bool(re.search(r"\b(?:tieng viet|vie|vietnamese|vi)\b", lang))
+        en = bool(re.search(r"\b(?:tieng anh|eng|english|en)\b", lang))
+    else:
+        tags = [normalize(tag) for tag in subjects.split(";")]
+        vi = any(
+            re.fullmatch(r"(?:(?:ebook|tc|kl|lv) )?tieng viet|tv .+", t) for t in tags
+        )
+        en = any(
+            re.fullmatch(r"(?:(?:ebook|tc|kl|lv) )?tieng anh|ta .+", t) for t in tags
+        )
+    campus = field(book, "Cơ sở")
+    location = (
+        "Cơ sở " + campus if campus else field(book, "Kho|Vị trí|Địa điểm|Nơi lưu trữ")
+    )
+    return {
+        "language": ("vi" if vi else "") + ("en" if en else ""),
+        "publisher": field(book, "Thông tin xuất bản|Nhà xuất bản|NXB"),
+        "shelf": field(book, "Ký hiệu xếp giá|Vị trí kệ|Kệ sách|Số xếp giá"),
+        "campus": location,
+        "subject": subjects + " " + ((book.get("marc") or {}).get("subjects") or ""),
+        "material": field(book, "Loại tài liệu|Dạng tài liệu")
+        + " "
+        + book["title"]
+        + " "
+        + subjects,
+    }
+
+
+def filter_records(state, rows, filters):
+    out = []
+    for book in rows:
+        info = metadata(book)
+        if filters.get("language") and filters["language"] not in info["language"]:
+            continue
+        if filters.get("campus") and not re.search(
+            r"\b(?:co so |cs ?)" + re.escape(str(filters["campus"])) + r"\b",
+            normalize(info["campus"]),
+        ):
+            continue
+        if any(
+            filters.get(k)
+            and f" {normalize_catalog(filters[k])} "
+            not in f" {normalize_catalog(value)} "
+            for k, value in (
+                ("author", book.get("author") or ""),
+                ("publisher", info["publisher"]),
+                ("subject", info["subject"]),
+                ("material", info["material"]),
+            )
+        ):
+            continue
+        out.append(book)
+    if filters.get("available"):
+        if not state.settings.circulation:
+            return []
+        out = [b for b in out if b.get("kind") == "books"]
+        with state.db() as db:
+            kept = []
+            for start in range(0, len(out), 200):
+                chunk = out[start : start + 200]
+                managed = locally_managed_book_ids(db, [b["id"] for b in chunk])
+                for original, b in zip(
+                    chunk, attach_circulation(db, chunk, state.settings), strict=True
+                ):
+                    stock = b["circulation"]
+                    if stock["available"] and (
+                        b["id"] in managed or stock["stock_source"] == "opac"
+                    ):
+                        kept.append(original)
+            out = kept
+    return out
+
+
+def beginner_evidence(book):
+    text = normalize(
+        book["title"] + " " + ((book.get("marc") or {}).get("audience") or "")
+    )
+    if re.search(r"\b(?:nang cao|advanced|chuyen sau)\b", text):
+        return ""
+    return (
+        "nhan đề hoặc đối tượng đọc nêu mức nhập môn"
+        if re.search(
+            r"\b(?:nhap mon|co ban|dai cuong|moi hoc|beginner|introduction|fundamentals)\b",
+            text,
+        )
+        else ""
+    )
+
+
+def rerank(query, rows, beginner=False, recent=False, major=""):
+    """Score only the first 40 results. Keep exact titles and stable ties."""
+    top = rows[:40]
+    if not top:
+        return []
+    q = normalize_catalog(query)
+    words = set(q.split())
+    docs = [
+        Counter(
+            normalize_catalog(
+                " ".join(
+                    [b["title"]] * 3
+                    + [
+                        b.get("subjects") or "",
+                        ((b.get("marc") or {}).get("summary") or "")[:900],
+                    ]
+                )
+            ).split()
+        )
+        for b in top
+    ]
+    df = Counter(t for d in docs for t in d)
+    weights = {t: 1 + math.log((1 + len(top)) / (1 + df[t])) for t in words}
+
+    def score(i):
+        b, doc = top[i], docs[i]
+        title = normalize_catalog(b["title"])
+        hits = sum(weights[t] * (1 + math.log(doc[t])) for t in words if doc[t])
+        lexical = hits / (1 + math.log(1 + sum(doc.values())))
+        preferred = int(beginner and bool(beginner_evidence(b)))
+        return (
+            title == q,
+            q in title,
+            preferred,
+            bool(major and major in normalize_catalog(b.get("subjects") or "")),
+            int(b.get("year") or 0) if recent else 0,
+            lexical + 0.6 * int(q in title) + 1 / (i + 1),
+        )
+
+    return [top[i] for i in sorted(range(len(top)), key=score, reverse=True)] + rows[
+        40:
+    ]
+
+
+def _distinct(rows, limit):
+    """Avoid repeating the same edition in brief recommendations."""
+    seen, choices = set(), []
+    for book in rows:
+        key = (
+            normalize_catalog(book["title"]),
+            normalize_catalog(book.get("author") or ""),
+            book.get("year"),
+        )
+        if key not in seen:
+            seen.add(key)
+            choices.append(book)
+            if len(choices) >= limit:
+                break
+    return choices
+
+
+def _source(b):
+    return {"title": b["title"], "url": b["source_url"], "checked_at": b["checked_at"]}
+
+
+def _describe(book):
+    info = metadata(book)
+    circ = book.get("circulation") or {}
+    copies = "chưa xác nhận"
+    if book.get("kind") == "digital":
+        copies = "tài liệu số, xem quyền truy cập tại nguồn"
+    elif book.get("_known_stock") or circ.get("stock_source") == "opac":
+        copies = f"{circ['available']} bản theo " + (
+            "OPAC" if circ.get("stock_source") == "opac" else "kho địa phương"
+        )
+    marc = book.get("marc") or {}
+    summary = (
+        clean_summary_text(marc.get("summary") or "") or book.get("subjects") or ""
+    )
+    fields = [
+        ("Tác giả", book.get("author")),
+        ("Năm xuất bản", book.get("year")),
+        ("Nội dung / chủ đề", summary[:300]),
+        ("Đối tượng", marc.get("audience")),
+        ("Kệ", info["shelf"]),
+        ("Tình trạng", copies),
+    ]
+    return "\n".join(f"• {key} — {value or 'chưa xác nhận'}" for key, value in fields)
+
+
+def _present(state, books, intro, ids, *, beginner=False):
+    from .assistant import result
+
+    current = public_books_by_ids(state.db, [b["id"] for b in books])
+    if any(
+        b["id"] not in current
+        or any(b.get(k) != v for k, v in current[b["id"]].items())
+        for b in books
+    ):
+        return result(
+            "Biểu ghi vừa thay đổi. Hãy tra cứu lại trước khi đối chiếu.",
+            "needs_confirmation",
+        )
+    books = [current[b["id"]] for b in books]
+    known = set()
+    if state.settings.circulation:
+        with state.db() as db:
+            known = locally_managed_book_ids(db, [b["id"] for b in books])
+            books = attach_circulation(db, books, state.settings)
+    lines = [intro]
+    for b in books:
+        lines.append(
+            f"{ids.index(b['id']) + 1}. {b['title']}\n"
+            + _describe({**b, "_known_stock": b["id"] in known})
+        )
+    if beginner:
+        matches = [b["title"] for b in books if beginner_evidence(b)]
+        lines.append(
+            "Ưu tiên cho người mới học theo nhan đề hoặc đối tượng đọc — "
+            + "; ".join(matches)
+            if matches
+            else "Chưa có đủ căn cứ để chọn cuốn phù hợp hơn cho người mới học."
+        )
+    return {
+        **result(
+            "\n\n".join(lines), sources=[_source(b) for b in books], mode="catalog"
+        ),
+        "books": books,
+        "list_book_ids": ids[:5],
+    }
+
+
+def _positions(q):
+    names = {
+        "nhat": 1,
+        "dau": 1,
+        "mot": 1,
+        "hai": 2,
+        "ba": 3,
+        "tu": 4,
+        "bon": 4,
+        "nam": 5,
+    }
+    values = re.findall(
+        r"\b(?:thu |so |cuon |quyen |va |voi )(\d+|nhat|dau|mot|hai|ba|tu|bon|nam)\b", q
+    )
+    return list(
+        dict.fromkeys(int(v) if v.isdigit() else names[v] for v in values if len(v) < 5)
+    )
+
+
+def advanced_answer(state, text, history, summary):
+    from .assistant import result
+
+    q = normalize_catalog(text)
+    beginner = bool(re.search(r"\b(?:moi hoc|moi bat dau|nam nhat|nhap mon)\b", q))
+    if "so sanh" in q and re.search(r"\b(?:cuon|quyen|thu|sach so)\b", q):
+        positions = _positions(q)
+        pool = (
+            summary.shelves[0].ids
+            if summary.shelves and summary.active == "books"
+            else []
+        )
+        if not pool and not summary.shelves:
+            last = next((t for t in reversed(history) if t["role"] == "assistant"), {})
+            pool = last.get("list_book_ids") or last.get("book_ids") or []
+        if len(positions) < 2 or any(i < 1 or i > len(pool) for i in positions):
+            return result(
+                "Hãy chọn ít nhất hai số thứ tự khác nhau trong danh sách hiện tại để so sánh.",
+                "clarify",
+            )
+        books = public_books_by_ids(state.db, pool)
+        if any(pool[i - 1] not in books for i in positions):
+            return result(
+                "Có tài liệu không còn được công bố. Hãy tìm lại danh sách.", "clarify"
+            )
+        return _present(
+            state,
+            [books[pool[i - 1]] for i in positions],
+            "Đối chiếu theo biểu ghi thư viện",
+            pool,
+            beginner=beginner,
+        )
+    warehouse = warehouse_description(q)
+    match = re.search(
+        r"\b(?:tim|goi y|de xuat|can) (?:giup (?:toi|minh|em) )?(?:(\d{1,2}) )?(?:cuon |quyen )?(sach|tai lieu|giao trinh|luan van|khoa luan|ebook)\b(.*)",
+        q,
+    )
+    if not warehouse and (
+        not match
+        or not re.search(
+            r"\b(?:tieng (?:viet|anh)|tu (?:nam )?\d{4}|den nam \d{4}|con co the muon|chi lay sach con|uu tien sach moi|nha xuat ban|tai co so [123]|chuyen nganh|cua tac gia)\b",
+            match[3],
+        )
+    ):
+        return None
+    major_match = re.search(
+        r"\bnganh (.+?) (?=(?:toi |em |minh )?(?:muon |can )?(?:tim|goi y|de xuat)\b)",
+        q,
+    )
+    major = major_match[1] if major_match else ""
+    rest = match[3].strip() if match else q
+    # A language by itself is also a catalog subject, e.g. "Gợi ý sách Tiếng Việt".
+    if rest in ("tieng viet", "tieng anh"):
+        return None
+    if rest.startswith("cua tac gia ") and not re.search(
+        r"\b(?:\d{4}|tieng viet|tieng anh|tai co so|nha xuat ban|chuyen nganh|uu tien|con co the muon)\b",
+        rest,
+    ):
+        return None
+    material = match[2] if match else ""
+    # The ebook route can also explain access and unknown language metadata.
+    if (
+        material == "ebook"
+        and not warehouse
+        and not match[1]
+        and not re.search(
+            r"\b(?:\d{4}|tai co so|nha xuat ban|cua tac gia|chuyen nganh|uu tien)\b",
+            rest,
+        )
+    ):
+        return None
+    if re.search(r"\b(?:ngoai tru|khong lay|loai tru|tru sach)\b", rest):
+        return result(
+            "Bạn muốn giữ lại những loại tài liệu nào để mình lọc chính xác?", "clarify"
+        )
+    limit = min(5, int(match[1] or 5)) if match else 5
+    if not limit:
+        return result("Bạn muốn xem bao nhiêu cuốn (từ 1 đến 5)?", "clarify")
+
+    def value(pattern):
+        m = re.search(pattern, rest)
+        return m[1] if m else ""
+
+    language = value(r"tieng (viet|anh)\b")
+    low = value(r"\btu (?:nam )?(\d{4})\b")
+    high = value(r"\bden (?:nam )?(\d{4})\b")
+    if low and high and low > high:
+        return result(
+            "Năm bắt đầu đang lớn hơn năm kết thúc. Bạn muốn tìm trong khoảng nào?",
+            "clarify",
+        )
+    cuts = r"\b(?:uu tien|xuat ban|tu (?:nam )?\d{4}|den (?:nam )?\d{4}|tieng viet|tieng anh|cho biet|tac gia|nha xuat ban|tai co so|con co the muon|chi lay sach con|chuyen nganh|vi tri ke|hien con|danh cho|cho nguoi|sach giay|sach dien tu)\b"
+
+    def segment(s):
+        return (
+            re.split(cuts, s, 1)[0]
+            .strip()
+            .removesuffix(" cua")
+            .removesuffix(" va")
+            .strip()
+        )
+
+    topic = segment(
+        rest.split("ve ", 1)[-1]
+        if re.search(r"\bve ", rest)
+        else re.sub(r"^tieng (viet|anh) *", "", rest)
+    )
+    filters = {
+        "language": {"viet": "vi", "anh": "en"}.get(language),
+        "campus": value(r"tai co so ([123])"),
+        "material": material
+        if material in ("giao trinh", "luan van", "khoa luan")
+        else "",
+        "available": bool(re.search(r"\b(?:con co the muon|chi lay sach con)\b", rest)),
+    }
+    for label, key in [
+        ("nha xuat ban", "publisher"),
+        ("chuyen nganh", "subject"),
+        ("tac gia", "author"),
+    ]:
+        if label + " " in rest and (key != "author" or "cua tac gia " in rest):
+            filters[key] = segment(rest.split(label + " ", 1)[1])
+    if topic == "cua" and filters.get("author"):
+        topic = ""
+    topic = warehouse or topic or filters.get("subject") or filters.get("author")
+    if not topic:
+        return result(
+            "Bạn muốn tìm sách về chủ đề nào để mình lọc theo các điều kiện trên?",
+            "clarify",
+        )
+    kind = (
+        "digital"
+        if material == "ebook" or re.search(r"\b(?:sach|tai lieu) dien tu\b", q)
+        else "books"
+        if "giay" in rest
+        else "all"
+    )
+    rows, _ = search_books_with_status(state, topic, kind)
+    candidates = filter_records(state, rows, filters)
+    rows = [
+        b
+        for b in candidates
+        if (not low or b.get("year", "") >= low)
+        and (not high or b.get("year") and b["year"] <= high)
+    ]
+    rows = _distinct(rerank(topic, rows, beginner, "uu tien" in rest, major), limit)
+    if (
+        not rows
+        and low
+        and re.search(
+            r"\buu tien (?:sach )?(?:moi )?(?:xuat ban )?tu (?:nam )?\d{4}", rest
+        )
+    ):
+        alternatives = [b for b in candidates if b.get("year") and b["year"] < low]
+        if alternatives:
+            older = _distinct(rerank(topic, alternatives, beginner, True, major), limit)
+            return _present(
+                state,
+                older,
+                f"Chưa thấy tài liệu đủ điều kiện từ năm {low}. Nếu bạn chấp nhận ấn bản cũ hơn, các tài liệu sau đáp ứng những bộ lọc còn lại.",
+                [b["id"] for b in older],
+                beginner=beginner,
+            )
+    if not rows:
+        return result(
+            "Chưa thấy biểu ghi đủ dữ liệu đáp ứng tất cả điều kiện. Bạn có thể bỏ bớt bộ lọc hoặc mở rộng khoảng năm.",
+            "not_found",
+            mode="catalog",
+        )
+    intro = f"Hiển thị {len(rows)} tài liệu đáp ứng các điều kiện đã nêu. Chỉ tính các trường có dữ liệu đối chiếu."
+    if warehouse:
+        intro = "Các biểu ghi sau đề cập cả bố trí kho (warehouse layout) và soạn hàng (order picking)."
+    return _present(state, rows, intro, [b["id"] for b in rows], beginner=beginner)

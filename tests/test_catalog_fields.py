@@ -74,6 +74,11 @@ def test_chat_author_requests_search_only_author_metadata(client,question):
     assert len(result['sources'])==2
 
 
+def test_advanced_author_does_not_match_a_longer_name(client):
+    data = client.get('/api/catalog',params={'q':'python','author':'Nguyễn Văn An'}).json()
+    assert {row['title'] for row in data['items']} == {'Python cơ bản','Học Python'}
+
+
 def test_author_filter_survives_persisted_context_without_old_user_turn(client):
     question='Tìm tài liệu của tác giả Nguyễn Văn Anh'
     history=[{'role':'assistant','content':'Previous response','context_query':question}]

@@ -443,6 +443,9 @@ def _extract_tabular_rows(
         if not any(cell is not None and str(cell).strip() for cell in row):
             continue
         record: dict[str, Any] = {'_origin': f'{origin_prefix} · dòng {row_num}'}
+        left, right = min(col_map)+1, max(col_map)+1
+        record['_range'] = (f'{origin_prefix} · {openpyxl.utils.get_column_letter(left)}{row_num}:'
+                            f'{openpyxl.utils.get_column_letter(right)}{row_num}')
         for col_idx, field in col_map.items():
             if col_idx < len(row):
                 record[field] = row[col_idx]
@@ -855,6 +858,36 @@ def _likely_partial_scan(page, text):
     return False
 
 
+def _locate_pdf_answers(records, blocks):
+    """Anchor ordered answer chunks to PDF text, preserving section origins on misses."""
+    from bisect import bisect_right
+
+    starts, pages, parts = [], [], []
+    offset = 0
+    for _, text, page in blocks:
+        part = ' '.join(text.split())
+        if not part:
+            continue
+        starts.append(offset)
+        pages.append(page)
+        parts.append(part)
+        offset += len(part) + 1
+    document = ' '.join(parts)
+    cursor = 0
+    for rec in records:
+        chunk = ' '.join(rec['answer'].split())
+        if not chunk:
+            continue
+        start = document.find(chunk, cursor)
+        if start < 0:
+            continue
+        cursor = start + len(chunk)
+        first = pages[bisect_right(starts, start) - 1]
+        last = pages[bisect_right(starts, cursor - 1) - 1]
+        rec['_page'], rec['_page_end'] = first, last
+        rec['_origin'] = f'Trang {first}' + (f'–{last}' if last != first else '')
+
+
 def _read_pdf_records(
     raw: bytes,
     filename: str,
@@ -962,12 +995,14 @@ def _read_pdf_records(
     stem = Path(filename).stem.replace('_', ' ').replace('-', ' ').strip() or 'Tài liệu PDF'
     if target == 'knowledge':
         records = _extract_knowledge_from_blocks(blocks, stem)
+        _locate_pdf_answers(records, blocks)
     else:
         records = _extract_books_from_blocks(blocks, stem, pdf_meta=pdf_meta)
 
     if ocr_recovered_pages:
         for rec in records:
-            if rec.get('_whole_document') or rec.get('_page') in ocr_recovered_pages:
+            first = rec.get('_page') or 0
+            if rec.get('_whole_document') or any(first <= p <= rec.get('_page_end', first) for p in ocr_recovered_pages):
                 rec['_origin'] = f"{rec.get('_origin') or 'PDF'} (OCR)"
 
     if not records and not warnings:
@@ -1083,6 +1118,18 @@ def parse_uploaded_files(
             if not rec.get('source_url') and source_url and ext == '.pdf' and isinstance(page_no, int):
                 source_url = _append_url_fragment(source_url, f'page={page_no}')
             source_title = _clean_text(rec.get('source_title') or default_source_title or stem)[:200]
+            locator = ''
+            if ext == '.xlsx' and rec.get('_range'):
+                locator = 'Trang tính '+rec['_range']
+            elif ext == '.docx':
+                locator = origin if origin.startswith('Bảng ') else f'{origin} · {title}'
+            elif ext == '.pdf' and isinstance(page_no, int):
+                locator = f'Trang {page_no}'
+                if rec.get('_page_end', page_no) > page_no:
+                    locator += f"–{rec['_page_end']}"
+            if locator:
+                suffix = ' · '+locator[:120]
+                source_title = source_title[:200-len(suffix)]+suffix
             category = _clean_text(rec.get('category') or default_category)[:50] or 'general'
             checked_at = _parse_date_str(rec.get('checked_at'), default_date) or default_date
             status = _parse_status(rec.get('status'), default_status)

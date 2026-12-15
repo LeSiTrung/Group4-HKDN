@@ -236,6 +236,9 @@ def test_knowledge_multi_file_upload_docx_pdf_csv(admin_client):
     pdf_item = next(item for item in data['items'] if item['source_file'] == 'noiquy.pdf')
     assert pdf_item['data']['source_url'] == 'https://lic.ut.edu.vn/upload/noi-quy-2026.pdf#page=1'
     assert pdf_item['data']['published'] is False
+    assert pdf_item['data']['source_title'].endswith(' · Trang 1')
+    first_doc = next(item for item in data['items'] if item['source_file'] == 'faq.docx')
+    assert 'gia hạn thẻ bạn đọc' in first_doc['data']['source_title']
 
 
 def test_books_template_roundtrip_docx_pdf_xlsx_and_duplicate_modes(admin_client):

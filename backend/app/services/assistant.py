@@ -58,7 +58,7 @@ from .llm_service import (
     provider_name,
 )
 from .opac_availability import get_availability
-from .rag_service import keyword_search, normalize
+from .rag_service import keyword_search, normalize, tokens
 from .recommendations import is_recommendation_request, recommend_books
 from .retrieval import expand_library_terms, retrieve_knowledge
 
@@ -209,15 +209,51 @@ def _attach_opac_link(answer, references, mode, status):
     return f'{answer}\n\nTruy cập trực tiếp: [{label}]({url})'
 
 
+def _grounded_answer(answer, selected, question=''):
+    """Check complete excerpts and numeric tokens against each cited record."""
+    texts = {sentence for row in selected for sentence in llm_service._sentences(row['answer'])}
+    parts = [' '.join(p.split()) for p in answer.split('\n\n') if p.strip()]
+    # Exact sentence membership preserves figures, units, negations and conditions together.
+    if not parts or not all(part in texts for part in parts):
+        return False
+    # A literal quote from an unrelated FAQ can still mislead the reader.
+    terms = tokens(question) - {'em','giup','nhe','voi','xin','o','gi','sao','hay','vay','xem','tim','biet'}
+    if not terms:
+        return True
+    for row in selected:
+        sentences = llm_service._sentences(row['answer'])
+        context = [part for part in parts if part in sentences]
+        if not context:
+            return False
+        context.extend([row.get('question') or '', row.get('title') or ''])
+        context.extend(row.get('aliases') or [])
+        context.extend(row.get('keywords') or [])
+        if not terms.intersection(tokens(' '.join(context))):
+            return False
+    return True
+
+
 def source(row):
-    return {'title':row['source_title'], 'url':row['source_url'], 'checked_at':row['checked_at']}
+    row = dict(row)
+    ref = {'title':row['source_title'], 'url':row['source_url'], 'checked_at':row['checked_at']}
+    if row.get('published') and row.get('status') in ('verified','reviewed_public') and row.get('answer'):
+        ref['review'] = row['status']
+        ref['excerpt'] = row['answer'][:420]+('…' if len(row['answer'])>420 else '')
+        if row.get('valid_until'):
+            ref['valid_until'] = row['valid_until']
+    return ref
 
 
 def result(answer,status='answered',sources=None,suggestions=None,mode='faq'):
     references=[]
     for citation in sources or []:
-        if citation not in references:
-            references.append(citation)
+        existing = next((ref for ref in references if all(
+            ref.get(key) == citation.get(key) for key in ('title','url','checked_at','review','valid_until')
+        )), None)
+        if existing is None:
+            references.append(dict(citation))
+        elif citation.get('excerpt') and citation['excerpt'] not in existing.get('excerpt',''):
+            existing['excerpt'] = (existing.get('excerpt','') + '\n' + citation['excerpt']).strip()[:1000]
     if references and mode in ('faq','rag','fallback'):
         paragraphs = answer.split('\n\n')
         for index, paragraph in enumerate(paragraphs):
@@ -1932,6 +1968,23 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         return library_redirect(question, out_of_scope=True)
     emit_stage('retrieving', 'Đang tra cứu danh mục và tài liệu thư viện...')
     index_rows = turn_published_rows()
+    if (re.search(r'\bmuon (?:duoc )?\d+ (?:cuon|quyen|sach|tai lieu)\b', intent_q)
+            and re.search(r'\b\d+ (?:ngay|tuan|thang)\b', intent_q)):
+        policies = [r for r in index_rows if r['category'] == 'policy' and r['status'] == 'verified'
+                    and 'muon' in normalize(r['answer'])]
+        return result(
+            'Mình chưa thể xác nhận đồng thời số cuốn và thời hạn bạn nêu. '
+            'Hãy hỏi quầy mượn–trả về hạn mức của thẻ. Với sách đã mượn, xem hạn trả từng cuốn trong Trang cá nhân trên OPAC.',
+            'needs_confirmation', [source(r) for r in policies[:2]])
+    if (re.search(r'\b(?:bai bao|tap chi) (?:khoa hoc|hoc thuat|nghien cuu)\b', intent_q)
+            and re.search(r'\b(?:nguon nao|o dau|co so du lieu nao|trang nao)\b', intent_q)):
+        guides = [r for r in index_rows if r['category'] == 'resources'
+                  and r['status'] in ('verified','reviewed_public')
+                  and re.search(r'\b(?:doaj|proquest)\b', normalize(r['answer']))
+                  and re.search(r'\b(?:tap chi|bai bao)\b', normalize(r['answer']))]
+        if guides:
+            guide = min(guides, key=lambda r: ('doaj' not in normalize(r['answer']), len(r['answer'])))
+            return result(guide['answer'], sources=[source(guide)])
     if re.search(r'\b(?:doab|doaj)\b',intent_q) and re.search(r'\b(?:dang lai|chia se|dung lai|tai su dung|giay phep|ban quyen)\b',intent_q):
         guide=next((row for row in index_rows if row['category']=='resources'
                     and {'doab','doaj'}<={normalize(word) for word in row['keywords']}
@@ -2159,6 +2212,9 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         if generated:
             answer, mode = generated['answer'], 'rag'
             selected = [r for r in candidates if r['id'] in generated['source_ids']]
+            if not _grounded_answer(answer, selected, question):
+                return result('Chưa đối chiếu được đầy đủ nội dung với nguồn đã duyệt. Bạn hãy xác nhận với thư viện.',
+                              'needs_confirmation')
         elif (generate_answer is llm_service.generate_answer
               and llm_service.last_generation_outcome() == 'abstained'
               and not (lexical_ranked and lexical_ranked[0][1] >= 0.70)):
@@ -2213,4 +2269,10 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         sections=(opac_guide,chat_guide) if 'opac' in intent_q.split() and 'chatbot' not in intent_q.split() else (chat_guide,opac_guide)
         answer='\n\n'.join(sections)
         suggestions=list(digital_examples)
-    return result(answer, 'needs_confirmation' if unconfirmed else 'answered',[source(r) for r in selected],suggestions=suggestions,mode=mode)
+    references = [source(r) for r in selected]
+    if mode == 'rag':
+        for citation, row in zip(references,selected,strict=True):
+            excerpts = [p.strip() for p in answer.split('\n\n') if p.strip() and p.strip() in row['answer']]
+            if excerpts:
+                citation['excerpt'] = '\n'.join(excerpts)[:600]
+    return result(answer, 'needs_confirmation' if unconfirmed else 'answered',references,suggestions=suggestions,mode=mode)

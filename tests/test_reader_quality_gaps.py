@@ -32,6 +32,21 @@ def ask(client,message,history=None):
     return response.json()
 
 
+def test_article_discovery_and_unconfirmed_combined_limits(client):
+    with client.app.state.db() as db:
+        insert_knowledge(db, KnowledgeInput(
+            title='Tạp chí truy cập mở', question='Tra cứu tạp chí ở đâu?',
+            answer='DOAJ giới thiệu tạp chí khoa học truy cập mở.', category='resources',
+            source_title='Thư viện', source_url='https://lic.ut.edu.vn/test-doaj/',
+            checked_at=today(), status='reviewed_public', published=True))
+    article = ask(client, 'Em muốn tìm bài báo khoa học thì nên dùng nguồn nào?')
+    assert article['status'] == 'answered' and article['sources']
+    assert 'DOAJ' in article['answer']
+    loan = ask(client, 'Có thể mượn 100 cuốn trong vòng 365 ngày không?')
+    assert loan['status'] == 'needs_confirmation'
+    assert '100' not in loan['answer'] and '365' not in loan['answer']
+
+
 @pytest.mark.parametrize('question',[
     'Giáo trình lập trình Python do Trần Đăng Hưng chủ biên xuất bản năm nào?',
     'Cuon Giao trinh lap trinh Python do Tran Dang Hung chu bien in nam may?',

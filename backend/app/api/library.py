@@ -38,7 +38,22 @@ def catalog(
     sort: Literal['relevance', 'year_desc', 'year_asc', 'title_asc'] = 'relevance',
     year_from: Annotated[int | None, Query(ge=1000, le=9999)] = None,
     year_to: Annotated[int | None, Query(ge=1000, le=9999)] = None,
+    language: Literal['vi','en',''] = '',
+    campus: Literal['1','2','3',''] = '',
+    material: Literal['giao trinh','luan van','khoa luan',''] = '',
+    author: Annotated[str, Query(max_length=100)] = '',
+    publisher: Annotated[str, Query(max_length=100)] = '',
+    subject: Annotated[str, Query(max_length=100)] = '',
+    available: bool = False,
+    rerank: bool = False,
 ):
+    from ..services.advanced_search import filter_records
+    from ..services.advanced_search import rerank as rank_results
+    filters = {'language': language, 'campus': campus, 'material': material, 'author': author,
+                   'publisher': publisher, 'subject': subject, 'available': available}
+    advanced = any(filters.values()) or rerank
+    if advanced and source == 'opac':
+        raise HTTPException(422, 'Bộ lọc nâng cao chỉ áp dụng cho danh mục đã đối chiếu.')
     q = q.strip()
     if not q:
         raise HTTPException(422, 'Vui lòng nhập từ khóa.')
@@ -54,6 +69,12 @@ def catalog(
             metadata = {'semantic_status': status} if status else {}
         if sort != 'relevance' or year_from is not None or year_to is not None:
             rows = filter_and_sort_books(rows, sort=sort, year_from=year_from, year_to=year_to)
+        if advanced:
+            if any(filters.values()):
+                rows = filter_records(request.app.state, rows, filters)
+            if rerank and sort == 'relevance':
+                rows = rank_results(metadata.get('interpretation', {}).get('query') or q, rows)
+            metadata['filters_applied'] = True
         if rows or source == 'local' or field != 'all' or metadata or page > 1 or year_from is not None or year_to is not None or '<' in q or '>' in q:
             page = min(page, max(1, (len(rows) + page_size - 1) // page_size))
             start = (page - 1) * page_size
