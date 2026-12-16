@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import App from './App.jsx'
+import App from '../src/App.jsx'
 
 const reply = value => ({ ok: true, status: 200, json: async () => value })
 const book = { id: 2, title: 'Cơ sở dữ liệu thực hành', available: 1, reserved: false }

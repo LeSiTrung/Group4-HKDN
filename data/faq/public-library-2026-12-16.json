@@ -1,0 +1,221 @@
+[
+  {
+    "title": "Thẻ sử dụng thư viện",
+    "question": "Vào thư viện UTH cần thẻ gì?",
+    "aliases": [
+      "Em dùng thẻ sinh viên vào thư viện được không",
+      "Giảng viên vào thư viện dùng thẻ gì",
+      "Vào thư viện cần mang gì",
+      "Ai được sử dụng thư viện UTH"
+    ],
+    "keywords": [
+      "thẻ sinh viên",
+      "thẻ học viên",
+      "thẻ cán bộ",
+      "thẻ giảng viên"
+    ],
+    "answer": "Sinh viên và học viên UTH xuất trình thẻ sinh viên hoặc thẻ học viên của mình. Cán bộ và giảng viên trường dùng thẻ tương ứng. Nếu quên thẻ, bạn nên hỏi thủ thư trước khi vào.",
+    "category": "library_rules",
+    "source_url": "https://lic.ut.edu.vn/noi-quy-thu-vien/",
+    "source_title": "LIC UTH — Nội quy thư viện, Điều 1–2",
+    "checked_at": "2026-12-16",
+    "status": "reviewed_public",
+    "published": true
+  },
+  {
+    "title": "Dùng thẻ của bạn khác",
+    "question": "Có được dùng thẻ của bạn để mượn sách không?",
+    "aliases": [
+      "Mượn sách bằng thẻ người khác được không",
+      "Cho bạn mượn thẻ thư viện được không",
+      "Em mượn thẻ sinh viên của bạn để mượn sách được không"
+    ],
+    "keywords": [
+      "thẻ người khác",
+      "mượn thẻ",
+      "thẻ của bạn"
+    ],
+    "answer": "Không. Khi mượn hoặc trả sách, bạn cần xuất trình thẻ của chính mình. Nếu quên hoặc mất thẻ, hãy hỏi thủ thư cách xử lý trước khi làm thủ tục.",
+    "category": "library_rules",
+    "source_url": "https://lic.ut.edu.vn/quy-dinh-muon-tra-tai-lieu/",
+    "source_title": "LIC UTH — Quy định mượn – trả",
+    "checked_at": "2026-12-16",
+    "status": "reviewed_public",
+    "published": true
+  },
+  {
+    "title": "Vật dụng trong phòng đọc",
+    "question": "Có được mang laptop vào phòng đọc không?",
+    "aliases": [
+      "Mang máy tính cá nhân vào thư viện được không",
+      "Mang laptop vào phòng đọc được không",
+      "Có được mang đồ ăn vào phòng đọc không",
+      "Em mang sách riêng vào phòng đọc được không",
+      "Được mang gì vào phòng đọc"
+    ],
+    "keywords": [
+      "mang laptop",
+      "máy tính cá nhân",
+      "sách riêng",
+      "đồ ăn"
+    ],
+    "answer": "Bạn có thể mang laptop, sách, vở và dụng cụ học tập vào phòng đọc. Đồ ăn không nằm trong danh sách vật dụng được phép mang vào. Hãy xuất trình thẻ khi vào phòng.",
+    "category": "library_rules",
+    "source_url": "https://lic.ut.edu.vn/noi-quy-thu-vien/",
+    "source_title": "LIC UTH — Nội quy thư viện, Điều 4",
+    "checked_at": "2026-12-16",
+    "status": "reviewed_public",
+    "published": true
+  },
+  {
+    "title": "Kết thúc buổi đọc tại chỗ",
+    "question": "Đọc sách tại chỗ xong để sách ở đâu?",
+    "aliases": [
+      "Đọc xong có tự xếp sách lên kệ không",
+      "Đọc xong trả sách ở đâu",
+      "Đọc xong có được mang sách ra khỏi phòng đọc không"
+    ],
+    "keywords": [
+      "đọc xong",
+      "xếp sách",
+      "trả sách tại chỗ"
+    ],
+    "answer": "Sau khi đọc, bạn xếp ghế gọn và trả sách tại vị trí thư viện quy định. Nếu chưa rõ chỗ trả, hãy hỏi thủ thư. Bạn cần làm thủ tục mượn trước khi mang sách ra ngoài.",
+    "category": "library_rules",
+    "source_url": "https://lic.ut.edu.vn/noi-quy-thu-vien/",
+    "source_title": "LIC UTH — Nội quy thư viện, Điều 4–5",
+    "checked_at": "2026-12-16",
+    "status": "reviewed_public",
+    "published": true
+  },
+  {
+    "title": "Kiểm tra sách tại quầy",
+    "question": "Phát hiện sách bị rách trước khi mượn thì làm gì?",
+    "aliases": [
+      "Sách đã hỏng trước khi nhận ở quầy",
+      "Sách bị mất trang trước khi mượn",
+      "Kiểm tra sách trước khi mượn thế nào"
+    ],
+    "keywords": [
+      "trước khi mượn",
+      "mất trang",
+      "sách bị rách"
+    ],
+    "answer": "Hãy kiểm tra sách ngay tại quầy trước khi nhận. Nếu thấy rách, thiếu trang hoặc có vết viết, hãy chỉ cho thủ thư kiểm tra trước khi ghi mượn.",
+    "category": "library_rules",
+    "source_url": "https://lic.ut.edu.vn/noi-quy-thu-vien/",
+    "source_title": "LIC UTH — Nội quy thư viện, Điều 5",
+    "checked_at": "2026-12-16",
+    "status": "reviewed_public",
+    "published": true
+  },
+  {
+    "title": "Mất hoặc làm hỏng sách đang mượn",
+    "question": "Làm mất sách thư viện thì phải làm sao?",
+    "aliases": [
+      "Em làm mất sách đã mượn",
+      "Sách mượn bị ướt phải làm sao",
+      "Em làm rách sách thư viện",
+      "Làm hỏng sách mượn phải bồi thường thế nào"
+    ],
+    "keywords": [
+      "làm mất sách",
+      "làm rách sách",
+      "sách mượn bị ướt",
+      "bồi thường sách"
+    ],
+    "answer": "Hãy báo thủ thư tên sách và tình trạng mất hoặc hư hỏng. LIC có quy định bồi thường. Trước khi mua sách thay thế hay nộp tiền, hãy nhờ thủ thư xác nhận đúng ấn bản và chi phí áp dụng cho trường hợp của bạn.",
+    "category": "library_rules",
+    "source_url": "https://lic.ut.edu.vn/quy-dinh-muon-tra-tai-lieu/",
+    "source_title": "LIC UTH — Quy định mượn – trả, mục 4.2",
+    "checked_at": "2026-12-16",
+    "status": "needs_confirmation",
+    "published": true
+  },
+  {
+    "title": "Sự cố máy tính thư viện",
+    "question": "Máy tính thư viện bị hỏng thì báo ai?",
+    "aliases": [
+      "Chuột máy tính thư viện bị hỏng",
+      "Có được tự sửa máy tính thư viện không",
+      "Bàn phím phòng máy bị hỏng"
+    ],
+    "keywords": [
+      "máy tính bị hỏng",
+      "tự sửa máy tính",
+      "bàn phím phòng máy"
+    ],
+    "answer": "Báo ngay cho thủ thư và cho biết vị trí máy gặp sự cố. Bạn không nên tự sửa, đổi chỗ hoặc tháo thiết bị khi chưa được phép.",
+    "category": "library_rules",
+    "source_url": "https://lic.ut.edu.vn/noi-quy-thu-vien/",
+    "source_title": "LIC UTH — Nội quy thư viện, Điều 6",
+    "checked_at": "2026-12-16",
+    "status": "reviewed_public",
+    "published": true
+  },
+  {
+    "title": "Đăng ký tài khoản DSpace",
+    "question": "Đăng ký tài khoản thư viện số UTH thế nào?",
+    "aliases": [
+      "Tạo tài khoản DSpace",
+      "Dùng email nào để đăng ký thư viện số",
+      "Đăng ký DSpace bằng email trường được không",
+      "Cách tạo tài khoản thư viện số"
+    ],
+    "keywords": [
+      "đăng ký thư viện số",
+      "tài khoản DSpace",
+      "email trường"
+    ],
+    "answer": "Vào https://thuvienso.ut.edu.vn/home, chọn đăng ký người dùng mới và nhập email trường có đuôi @ut.edu.vn theo hướng dẫn LIC. Kiểm tra hộp thư vừa đăng ký rồi làm theo hướng dẫn đặt mật khẩu. Đừng gửi mật khẩu qua chat.",
+    "category": "digital_library",
+    "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2024/04/2024-Huong-dan-su-dung-Thu-vien-so-DSPACE.pdf#page=1",
+    "source_title": "LIC UTH — DSpace, trang 1–2",
+    "checked_at": "2026-12-16",
+    "status": "reviewed_public",
+    "published": true
+  },
+  {
+    "title": "Xem toàn văn trên DSpace",
+    "question": "Vì sao thư viện số chỉ hiện thông tin mà không đọc được toàn văn?",
+    "aliases": [
+      "Cách xem toàn văn trên DSpace",
+      "Không đọc được toàn văn trên thư viện số",
+      "DSpace yêu cầu đăng nhập khi mở tài liệu",
+      "Thư viện số bắt đăng nhập"
+    ],
+    "keywords": [
+      "xem toàn văn",
+      "đọc toàn văn",
+      "DSpace yêu cầu đăng nhập"
+    ],
+    "answer": "Hãy đăng nhập tại https://thuvienso.ut.edu.vn/home bằng email đã đăng ký với thư viện số, rồi mở lại tài liệu. Nếu vẫn bị hạn chế, gửi đường dẫn tài liệu cho thủ thư để kiểm tra quyền đọc. Quyền xem không đồng nghĩa với quyền tải tệp.",
+    "category": "digital_library",
+    "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2024/04/2024-Huong-dan-su-dung-Thu-vien-so-DSPACE.pdf#page=7",
+    "source_title": "LIC UTH — DSpace, trang 7",
+    "checked_at": "2026-12-16",
+    "status": "reviewed_public",
+    "published": true
+  },
+  {
+    "title": "Tìm tài liệu trong bộ sưu tập DSpace",
+    "question": "Tìm tài liệu theo bộ sưu tập trên DSpace thế nào?",
+    "aliases": [
+      "Xem bộ sưu tập thư viện số ở đâu",
+      "Tìm theo đơn vị trên thư viện số",
+      "Duyệt bộ sưu tập DSpace"
+    ],
+    "keywords": [
+      "bộ sưu tập",
+      "theo đơn vị",
+      "duyệt DSpace"
+    ],
+    "answer": "Trên https://thuvienso.ut.edu.vn/home, vào mục “Đơn vị & Bộ sưu tập”, chọn đơn vị rồi mở bộ sưu tập cần xem. Nếu chưa biết đơn vị, hãy thử nhập từ khóa vào ô tìm kiếm.",
+    "category": "digital_library",
+    "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2024/04/2024-Huong-dan-su-dung-Thu-vien-so-DSPACE.pdf#page=3",
+    "source_title": "LIC UTH — DSpace, trang 3",
+    "checked_at": "2026-12-16",
+    "status": "reviewed_public",
+    "published": true
+  }
+]

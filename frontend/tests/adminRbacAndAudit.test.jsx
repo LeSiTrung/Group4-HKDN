@@ -2,11 +2,11 @@
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import App from './App.jsx'
-import Admin from './components/Admin.jsx'
-import AdminOverview from './components/AdminOverview.jsx'
-import AuditAdmin from './components/AuditAdmin.jsx'
-import UsersAdmin from './components/UsersAdmin.jsx'
+import App from '../src/App.jsx'
+import Admin from '../src/components/Admin.jsx'
+import AdminOverview from '../src/components/AdminOverview.jsx'
+import AuditAdmin from '../src/components/AuditAdmin.jsx'
+import UsersAdmin from '../src/components/UsersAdmin.jsx'
 
 const jsonResponse = (value, ok = true) => ({
   ok,

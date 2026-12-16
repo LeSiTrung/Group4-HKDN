@@ -2,10 +2,10 @@
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import Loans from './components/Loans.jsx'
-import Catalog from './components/Catalog.jsx'
-import ChatMessage from './components/ChatMessage.jsx'
-import CirculationAdmin from './components/CirculationAdmin.jsx'
+import Loans from '../src/components/Loans.jsx'
+import Catalog from '../src/components/Catalog.jsx'
+import ChatMessage from '../src/components/ChatMessage.jsx'
+import CirculationAdmin from '../src/components/CirculationAdmin.jsx'
 
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn())

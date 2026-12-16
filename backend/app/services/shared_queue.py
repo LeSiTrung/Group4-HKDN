@@ -2,7 +2,6 @@
 
 import base64
 import json
-from time import time
 from uuid import uuid4
 
 from fastapi import HTTPException

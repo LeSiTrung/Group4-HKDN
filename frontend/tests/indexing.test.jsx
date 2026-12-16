@@ -2,7 +2,7 @@
 import React from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import BookAdmin from './components/BookAdmin.jsx'
+import BookAdmin from '../src/components/BookAdmin.jsx'
 
 const response = (data, status = 200) => ({ ok: status < 400, status, json: async () => data })
 const book = { id: 7, title: 'Nhập môn Python', published: false, source_url: 'https://lic.ut.edu.vn/book/7' }

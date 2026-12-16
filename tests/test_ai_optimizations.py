@@ -358,6 +358,23 @@ def test_extended_conversation_memory_survives_beyond_six_messages(tmp_path, mon
         assert [b['title'] for b in later['books']] == ['Python thực hành 2']
 
 
+def test_recheck_selected_faq_observes_edits_expiry_and_removal(tmp_path):
+    from app.services.knowledge import published_rows
+
+    with TestClient(create_app(tmp_path, testing=True)) as client:
+        factory = client.app.state.db
+        rows = published_rows(factory)
+        first, second, third = [row['id'] for row in rows[:3]]
+        assert published_rows(factory, ids=[]) == []
+        assert published_rows(factory, ids=[second, first, first]) == rows[:2]
+        with factory() as db:
+            db.execute("UPDATE knowledge SET answer='New answer' WHERE id=?", (first,))
+            db.execute("UPDATE knowledge SET published=0 WHERE id=?", (second,))
+            db.execute("UPDATE knowledge SET valid_until='2000-01-01' WHERE id=?", (third,))
+        current = published_rows(factory, ids=[first, second, third])
+        assert [(row['id'], row['answer']) for row in current] == [(first, 'New answer')]
+
+
 def test_single_turn_deduplicates_published_rows_reads(tmp_path, monkeypatch):
     monkeypatch.setenv('LLM_PROVIDER', 'none')
     monkeypatch.setenv('ENABLE_VECTORS', 'false')

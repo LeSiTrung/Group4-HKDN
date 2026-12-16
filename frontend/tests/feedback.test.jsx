@@ -2,8 +2,8 @@
 import React from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import Admin from './components/Admin.jsx'
-import ChatMessage from './components/ChatMessage.jsx'
+import Admin from '../src/components/Admin.jsx'
+import ChatMessage from '../src/components/ChatMessage.jsx'
 
 const response = (value, ok = true) => ({ ok, status: ok ? 200 : 503, json: async () => value })
 const item = { message_id: 7, question: '<script>question</script>', answer: '<img src=x onerror=alert(1)>', comment: 'Please correct', rating: -1, status: 'answered', mode: 'faq', sources: [{ title: 'Unsafe source', url: 'javascript:alert(1)' }, { title: 'Library source', url: 'https://lic.uth.edu.vn/' }] }

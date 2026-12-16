@@ -257,14 +257,19 @@ def test_malformed_registration_bodies_are_client_errors_and_create_no_user(read
 
 
 def test_validation_errors_preserve_field_location_without_reflecting_credentials(reader):
-    response = reader.post('/api/auth/login', json={'email': 'owner@example.test', 'password': 'secret-123'})
+    credentials = {'email': 'owner@example.test', 'password': 'secret-123'}
+    login = reader.post('/api/auth/login', json=credentials)
+    assert login.status_code == 401
+    assert credentials['password'] not in login.text
+
+    response = reader.post('/api/auth/register', json={**credentials, 'name': 'Reader'})
     assert response.status_code == 422
     error = response.json()['detail'][0]
     assert error['loc'] == ['body', 'password']
     assert error['type'] == 'string_too_short'
     assert error['msg']
     assert set(error) == {'loc', 'type', 'msg'}
-    assert 'secret-123' not in response.text
+    assert credentials['password'] not in response.text
 
 
 def test_vietnamese_and_valid_emoji_round_trip_through_account_feedback_and_export(reader):

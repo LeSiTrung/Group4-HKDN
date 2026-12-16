@@ -2,8 +2,8 @@
 import React from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import ChatMessage from './components/ChatMessage.jsx'
-import ChatWindow from './components/ChatWindow.jsx'
+import ChatMessage from '../src/components/ChatMessage.jsx'
+import ChatWindow from '../src/components/ChatWindow.jsx'
 
 const pdf = 'https://opacthuvien.ut.edu.vn/opac/Upload/HDSD_TRACUU_OPAC.v1.1.pdf'
 const message = (page = 3, changes = {}) => ({ role: 'assistant', content: 'Mở OPAC và nhập từ khóa để tìm sách.',

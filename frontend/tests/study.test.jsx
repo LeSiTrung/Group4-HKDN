@@ -3,12 +3,12 @@ import React from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { unzipSync, strFromU8 } from 'fflate'
-import { excerpts, readStudyFile } from './utils/studyText.js'
-import { invalidRows, workbook } from './utils/report.js'
-import { formatCitation } from './utils/citations.js'
-import { api } from './services/chatApi.js'
-import Study from './components/Study.jsx'
-import Tasks from './components/Tasks.jsx'
+import { excerpts, readStudyFile } from '../src/utils/studyText.js'
+import { invalidRows, workbook } from '../src/utils/report.js'
+import { formatCitation } from '../src/utils/citations.js'
+import { api } from '../src/services/chatApi.js'
+import Study from '../src/components/Study.jsx'
+import Tasks from '../src/components/Tasks.jsx'
 
 afterEach(() => {
   cleanup()

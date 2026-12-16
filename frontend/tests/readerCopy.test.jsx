@@ -2,8 +2,8 @@
 import React from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import Catalog from './components/Catalog.jsx'
-import ChatMessage from './components/ChatMessage.jsx'
+import Catalog from '../src/components/Catalog.jsx'
+import ChatMessage from '../src/components/ChatMessage.jsx'
 
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn())

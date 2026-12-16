@@ -2,9 +2,9 @@
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import Admin from './components/Admin.jsx'
-import BookAdmin from './components/BookAdmin.jsx'
-import RenewalAdmin from './components/RenewalAdmin.jsx'
+import Admin from '../src/components/Admin.jsx'
+import BookAdmin from '../src/components/BookAdmin.jsx'
+import RenewalAdmin from '../src/components/RenewalAdmin.jsx'
 
 const jsonResponse = (value, ok = true) => ({
   ok,

@@ -1,8 +1,8 @@
-import AccountView from './Account.jsx'
-import AdminView from './Admin.jsx'
-import CatalogView from './Catalog.jsx'
-import LoansView from './Loans.jsx'
-import DemoLibraryView from './DemoLibrary.jsx'
+import AccountView from '../src/components/Account.jsx'
+import AdminView from '../src/components/Admin.jsx'
+import CatalogView from '../src/components/Catalog.jsx'
+import LoansView from '../src/components/Loans.jsx'
+import DemoLibraryView from '../src/components/DemoLibrary.jsx'
 
 function withPreload(Component) {
   Component.preload = () => Promise.resolve()

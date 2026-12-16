@@ -2,8 +2,8 @@
 import React from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import Admin from './components/Admin.jsx'
-import Loans from './components/Loans.jsx'
+import Admin from '../src/components/Admin.jsx'
+import Loans from '../src/components/Loans.jsx'
 
 const response = (value, status = 200) => ({ ok: status < 400, status, json: async () => value })
 const loan = { loan_id: 'loan-a', title: 'Khoản mượn của mã cũ', due_date: '2026-11-30' }

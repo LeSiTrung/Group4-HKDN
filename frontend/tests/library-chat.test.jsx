@@ -2,7 +2,7 @@
 import React from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import ChatWindow from './components/ChatWindow.jsx'
+import ChatWindow from '../src/components/ChatWindow.jsx'
 
 const response = value => ({ ok: true, status: 200, json: async () => value })
 const answer = { answer: 'Bạn có thể tra cứu tài liệu trên mục lục thư viện.', status: 'answered', mode: 'faq', sources: [], books: [], suggestions: [], conversation_id: null }

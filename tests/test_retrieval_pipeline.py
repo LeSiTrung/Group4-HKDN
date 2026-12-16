@@ -13,6 +13,22 @@ def document(row_id=1, **changes):
                 source_title='LIC', checked_at='2026-10-28', **changes)
 
 
+def test_cached_lexical_features_follow_current_content_and_scope():
+    from app.services.retrieval import retrieve_knowledge
+
+    row = document()
+    row['answer'] = 'Tài khoản zebra cobalt.'
+    query = 'zebra cobalt'
+    assert retrieve_knowledge(query, [row])['ranked'][0][0] is row
+    row['answer'] = 'Nội dung thay thế.'
+    assert not retrieve_knowledge(query, [row])['ranked']
+    row['aliases'].append(query)
+    assert retrieve_knowledge(query, [row])['evidence'][0]['text'] == row['answer']
+    row['aliases'].clear()
+    assert not retrieve_knowledge(query, [row])['ranked']
+    assert not retrieve_knowledge(query, [])['ranked']
+
+
 def test_lexical_tail_retrieval_selects_complete_original_excerpts():
     from app.services.retrieval import retrieve_knowledge
     row=document()

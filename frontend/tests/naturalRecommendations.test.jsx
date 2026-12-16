@@ -2,7 +2,7 @@
 import React from 'react'
 import { afterEach, expect, it } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
-import ChatMessage from './components/ChatMessage.jsx'
+import ChatMessage from '../src/components/ChatMessage.jsx'
 
 afterEach(cleanup)
 

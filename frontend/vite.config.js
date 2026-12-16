@@ -3,7 +3,7 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
 const viewsPath = mode => fileURLToPath(new URL(
-  mode === 'test' ? './src/components/eagerViews.js' : './src/components/lazyViews.js',
+  mode === 'test' ? './tests/eagerViews.js' : './src/components/lazyViews.js',
   import.meta.url,
 ))
 

@@ -1296,14 +1296,31 @@ def _try_circulation_assist(state, question: str, intent_q: str, unquoted: str, 
     }
 
 
+_FAQ_CONNECTOR = (r'đồng thời|dong thoi|với lại|voi lai|ngoài ra|ngoai ra|'
+                  r'bên cạnh đó|ben canh do|thêm nữa|them nua')
 _FAQ_BOUNDARY = re.compile(
-    r'[?？;]+\s*|\n+|(?:,\s*|\s+)(?:đồng thời|dong thoi|với lại|voi lai)\s+', re.IGNORECASE)
+    rf'[?？;；]+\s*|\n+|(?:,\s*|\s+)(?:{_FAQ_CONNECTOR})[,:]?\s+', re.I)
 _FAQ_JOIN = re.compile(
     r'\s+v[àa]\s+(?=(?:cách|cach|quên|quen|làm sao|lam sao|làm thế nào|lam the nao|'
     r'thư viện|thu vien|em muốn|em muon|tôi muốn|toi muon)\b)', re.IGNORECASE)
+_FAQ_LIST_PREFIX = re.compile(
+    r'^\s*(?:[-•*]\s+|\(?[1-3][.)]\s*|(?:ý|y|câu|cau)\s*[1-3]\s*[:.)-]\s*)', re.I)
+_FAQ_CONTINUATION = re.compile(rf'^(?:{_FAQ_CONNECTOR}|và|va)[,:]?\s+', re.I)
+
+
+def _guide_parts(question):
+    parts = []
+    for raw in _FAQ_BOUNDARY.split(question):
+        part = _FAQ_LIST_PREFIX.sub('', raw.strip(' ,\t\r'))
+        part = _FAQ_CONTINUATION.sub('', part).strip()
+        if part:
+            parts.extend(_FAQ_JOIN.split(part))
+    return parts
+
+
 _GUIDE_CATEGORIES = frozenset({
     'opac', 'support', 'resources', 'reading_room', 'computers', 'orientation',
-    'publishing', 'borrowing_guide', 'general',
+    'publishing', 'borrowing_guide', 'general', 'library_rules', 'digital_library',
 })
 
 
@@ -1330,6 +1347,41 @@ def _reader_guide(row):
         # The LIC training page has a misleading slug. Keep the editorial note out of replies.
         text = text.partition('Dù URL chứa chữ photo-scan')[0].strip() or text
     return text
+
+
+def _direct_guide(query, ranked):
+    """Use the complete reviewed guide when only conversational words are extra."""
+    if len(ranked) != 1:
+        return False
+    row, score = ranked[0]
+    if not 0.8 <= score < 0.85 or row['category'] not in _GUIDE_CATEGORIES:
+        return False
+    if row['status'] not in ('verified', 'reviewed_public') or len(row['answer']) > 1200:
+        return False
+    words = normalize(query)
+    phrases = {normalize(keyword) for keyword in row['keywords']}
+    if sum(' ' in phrase and f' {phrase} ' in f' {words} ' for phrase in phrases) < 2:
+        return False
+    content = re.sub(r'\b(?:to chuc|cho em hoi|cho minh hoi|xin hoi)\b', ' ', words)
+    metadata = ' '.join([row['question'], *row['aliases'], *row['keywords']])
+    return tokens(content) <= tokens(metadata)
+
+
+def _reader_faq(q, get_rows):
+    """Resolve explicit service questions before words like 'mượn' trigger a catalog search."""
+    if not re.search(r'\b(?:the|phong doc|doc xong|truoc khi|lam mat|rach|uot|hong|boi thuong|'
+                     r'dspace|thu vien so|toan van|may tinh|laptop)\b', q):
+        return None
+    query = re.sub(r'^(?:(?:cho )?(?:em|minh|toi) (?:xin )?hoi |xin hoi )', '', q)
+    query = re.sub(r' (?:a|nhe)$', '', query)
+    variants = {query, re.sub(r'^(?:em|minh|toi) ', '', query)}
+    matches = [row for row in get_rows()
+               if any(normalize(text) in variants for text in (row['question'], *row['aliases']))]
+    if len(matches) != 1 or matches[0]['category'] not in ('library_rules', 'digital_library'):
+        return None
+    row = matches[0]
+    status = 'needs_confirmation' if row['status'] == 'needs_confirmation' else 'answered'
+    return result(row['answer'], status, sources=[source(row)])
 
 
 def _service_detail(q, get_rows):
@@ -1385,9 +1437,7 @@ def _combined_faq(question, get_rows):
     """Pair independent questions with reviewed passages, without invoking tools or generating claims."""
     if len(question) > 600 or '://' in question:
         return None
-    parts = [part.strip(' ,') for part in _FAQ_BOUNDARY.split(question) if part.strip(' ,')]
-    if len(parts) == 1:
-        parts = _FAQ_JOIN.split(parts[0])
+    parts = _guide_parts(question)
     if not 2 <= len(parts) <= 3:
         return None
     rows = get_rows()
@@ -1530,7 +1580,7 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         if combined:
             return combined
         if question.count('?') <= 1 and not re.search(r'[;\n]|\?\s*\S', question):
-            detail = _service_detail(intent_q, turn_published_rows)
+            detail = _reader_faq(intent_q, turn_published_rows) or _service_detail(intent_q, turn_published_rows)
             if detail:
                 return detail
     if (getattr(state.settings,'demo_reservations',False)
@@ -2087,7 +2137,11 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
             return result('\n\n'.join(row['answer'] for row in uncertain),'needs_confirmation',[source(row) for row in uncertain])
     sensitive = bool(guidance) or procedure or computer_service or policy_query or bool(re.search(r'\b(gia han|mat khau)\b',q))
     vectors=state.vectors if os.getenv('ENABLE_VECTORS','true').lower()=='true' and not state.settings.testing and not sensitive else None
-    if (procedure or computer_service) and len(rows)==1:
+    direct_guide = (not sensitive and not history and len(_guide_parts(question)) == 1
+                    and _direct_guide(retrieval_question, lexical_ranked))
+    if direct_guide:
+        retrieval = {'ranked': lexical_ranked, 'method': 'keyword'}
+    elif (procedure or computer_service) and len(rows)==1:
         # A reviewed service category is stronger than shared words about books/accounts.
         retrieval={'ranked':[(rows[0],1)],'method':'keyword'}
     else:
@@ -2214,7 +2268,7 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
             confirmation = f'Với yêu cầu mượn{location}, hãy kiểm tra tài liệu thuộc kho nào trên OPAC và hỏi thủ thư tại quầy về điều kiện mượn về.'
         answer += '\n\n' + confirmation + ' Mình chưa có căn cứ để xác nhận điều kiện áp dụng cho cuốn bạn định mượn.'
         unconfirmed = True
-    elif len(selected)==1 and not unconfirmed and not sensitive and not state.settings.testing and (semantic or score<0.85):
+    elif len(selected)==1 and not unconfirmed and not sensitive and not direct_guide and not state.settings.testing and (semantic or score<0.85):
         candidates = [r for r,_ in ranked[:3] if r['status']!='needs_confirmation' and r['category'] not in ('hours','fees','policy')]
         candidate_ids={row['id'] for row in candidates}
         evidence=[excerpt for excerpt in retrieval['evidence'] if excerpt['source_id'] in candidate_ids]
@@ -2256,7 +2310,9 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         if confirmations:
             answer += '\n\n' + '\n'.join(confirmations)
             unconfirmed = True
-    current = {r['id']:r for r in published_rows(state.db)}
+    # Recheck the actual sources after generation, including edits and expiry.
+    selected_ids = [row['id'] for row in selected]
+    current = {r['id']: r for r in published_rows(state.db, ids=selected_ids)}
     if any(current.get(r['id'])!=r for r in selected):
         return result('Nguồn vừa thay đổi hoặc không còn hiệu lực trong khi xử lý. Vui lòng hỏi lại để dùng dữ liệu mới nhất.', 'needs_confirmation',suggestions=SUGGESTIONS)
     suggestions = None

@@ -726,7 +726,6 @@ html:has(dialog[open]), html:has(.sidebar.is-open) { overflow: hidden; }
   font-size: 13px; color: var(--muted);
 }
 .auth-switch .text-button { min-height: 44px; padding: 4px 6px; font-weight: 600; }
-.fine-print { color: var(--muted); font-size: 12px !important; text-align: center; margin-bottom: 0; line-height: 1.65; }
 
 /* Account & Loans & Demo Library */
 .account-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
@@ -1326,7 +1325,7 @@ table code { background: var(--code-bg); color: var(--ink); border: 1px solid va
 }
 
 .catalog-advanced, .memory-books { grid-column: 1 / -1; }
-.catalog-advanced, .answer-evidence, .memory-books {
+.catalog-advanced, .memory-books {
   background: var(--surface-alt);
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -1334,15 +1333,10 @@ table code { background: var(--code-bg); color: var(--ink); border: 1px solid va
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.catalog-advanced summary, .answer-evidence summary { cursor: pointer; font-weight: 600; color: var(--primary); }
+.catalog-advanced summary { cursor: pointer; font-weight: 600; color: var(--primary); }
 .catalog-advanced > label, .memory-books label { display: flex; align-items: center; gap: .5rem; margin-top: .6rem; }
 .catalog-advanced .form-grid { margin-top: .85rem; }
 .catalog-advanced input[type=checkbox], .memory-books input { width: auto; flex: none; }
-.answer-options { margin: .55rem 0; }
-.answer-options select { width: auto; max-width: 100%; font-size: .82rem; padding: .35rem .65rem; min-height: 2rem; }
-.answer-evidence { font-size: .88rem; white-space: normal; }
-.answer-evidence ol { padding-left: 1.25rem; }
-.answer-evidence blockquote { margin: .35rem 0 .7rem; border-left: 3px solid var(--input-border); padding-left: .65rem; color: var(--muted); white-space: pre-line; }
 
 .demo-banner {
   margin-block: 6px; padding: 6px 12px; border-radius: 8px;

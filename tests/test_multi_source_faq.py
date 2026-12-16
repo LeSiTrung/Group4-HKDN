@@ -4,10 +4,37 @@ from pathlib import Path
 
 import pytest
 from app.main import create_app
-from app.services.assistant import FAQ_OPENINGS, _combined_faq
+from app.services.assistant import FAQ_OPENINGS, _combined_faq, _direct_guide
 from app.services.knowledge import KnowledgeInput, insert_knowledge, published_rows
 from app.services.rag_service import keyword_search
 from fastapi.testclient import TestClient
+
+
+@pytest.mark.parametrize(('question', 'prefix'), [
+    ('How do I reset my OPAC password?', 'Quên mật khẩu'),
+    ('OPAC forgot password', 'Quên mật khẩu'),
+    ('forgot my OPAC password', 'Quên mật khẩu'),
+    ('Em quên pass OPAC', 'Quên mật khẩu'),
+    ('OPAC search no results', 'OPAC không có kết quả'),
+    ('No results found on OPAC', 'OPAC không có kết quả'),
+])
+def test_opac_help_uses_the_reviewed_guide(library, question, prefix):
+    client, rows = library
+    guide, = [row for row in rows if row['question'].startswith(prefix)]
+    reply = client.post('/api/chat', json={'message': question}).json()
+    assert reply['status'] == 'answered'
+    assert reply['sources'][0]['url'] == guide['source_url']
+    assert guide['answer'][:32] in reply['answer']
+
+
+@pytest.mark.parametrize('text', [
+    'Reset password for email',
+    'Tìm sách “OPAC password recovery”',
+    'OPAC search no results? How do I renew a loan?',
+])
+def test_opac_help_does_not_replace_other_intents(text):
+    from app.services.retrieval import expand_library_terms
+    assert expand_library_terms(text) == text
 
 
 def test_metadata_cache_observes_edits_and_phrase_boundaries():
@@ -34,6 +61,14 @@ def library(tmp_path_factory):
 
 
 @pytest.mark.parametrize(('question', 'expected'), [
+    ('1. Quên mật khẩu OPAC thì làm sao?\n2. Tìm tài liệu số và tải ebook thế nào?',
+     ('Quên mật khẩu', 'Tìm tài liệu số')),
+    ('Hướng dẫn tra cứu OPAC, ngoài ra em muốn biết cách tải ebook',
+     ('Hướng dẫn tra cứu OPAC', 'Tìm tài liệu số')),
+    ('Câu 1: OPAC forgot password； Câu 2: OPAC search no results',
+     ('Quên mật khẩu', 'OPAC không có kết quả')),
+    ('Hướng dẫn tra cứu OPAC? Quên mật khẩu OPAC thì làm sao và cách tải ebook',
+     ('Hướng dẫn tra cứu OPAC', 'Quên mật khẩu', 'Tìm tài liệu số')),
     ('Vào phòng đọc cần mang gì? Liên hệ thư viện ở đâu?',
      ('Cần làm gì khi', 'Liên hệ thư viện để')),
     ('Cho em hỏi cách tìm theo tác giả? Làm sao tải ebook?',
@@ -130,6 +165,26 @@ def test_no_unrelated_or_repeated_sections(library, question):
     assert _combined_faq(question, lambda: rows) is None
 
 
+def test_unique_reviewed_guide_avoids_model_without_dropping_conditions(library, monkeypatch):
+    client, rows = library
+    query = 'Thư viện tổ chức lớp hướng dẫn khai thác cơ sở dữ liệu thế nào?'
+    ranked = keyword_search(query, rows)
+    assert _direct_guide(query, ranked)
+    row, score = ranked[0]
+    assert not _direct_guide(query + ' ở đâu vào tháng 9?', ranked)
+    assert not _direct_guide(query, ranked * 2)
+    assert not _direct_guide(query, [({**row, 'status': 'needs_confirmation'}, score)])
+    assert not _direct_guide(query, [({**row, 'category': 'fees'}, score)])
+    monkeypatch.setattr(client.app.state.settings, 'testing', False)
+    monkeypatch.setenv('ENABLE_VECTORS', 'true')
+    monkeypatch.setattr('app.services.assistant.retrieve_knowledge', lambda *a, **kw: pytest.fail('extra retrieval'))
+    monkeypatch.setattr('app.services.assistant.generate_answer', lambda *a, **kw: pytest.fail('extra generation'))
+    reply = client.post('/api/chat', json={'message': query}).json()
+    assert reply['status'] == 'answered' and reply['mode'] == 'faq'
+    assert reply['sources'][0]['url'] == row['source_url']
+    assert 'Nguồn không ghi lịch học' in reply['answer']
+
+
 def test_no_combination_for_conflicting_faq(library):
     _, rows = library
     other = next(row for row in rows if row['question'].startswith('Quên mật khẩu'))
@@ -150,3 +205,30 @@ def test_related_guides_in_chat_api(library, question, status, evidence):
     assert reply['status'] == status, reply
     assert all(part in reply['answer'] for part in evidence), reply
     assert reply['sources']
+
+
+def test_lic_reader_questions_and_aliases(library):
+    client, _ = library
+    pack = Path(__file__).resolve().parents[1] / 'data/faq/public-library-2026-12-16.json'
+    failures = []
+    for item in json.loads(pack.read_text(encoding='utf8')):
+        expected = 'needs_confirmation' if item['status'] == 'needs_confirmation' else 'answered'
+        for message in [item['question'], *item['aliases']]:
+            reply = client.post('/api/chat', json={'message': message}).json()
+            if (reply.get('status') != expected or item['answer'] not in reply.get('answer', '')
+                    or item['source_url'] not in [s['url'] for s in reply.get('sources', [])]):
+                failures.append((message, reply.get('status'), reply.get('answer', '')[:35]))
+    assert not failures, '\n'.join(map(str, failures))
+
+
+@pytest.mark.parametrize(('message', 'evidence'), [
+    ('Cho em hỏi muon sach bang the nguoi khac duoc khong a?', 'chính mình'),
+    ('Em mang laptop vào phòng đọc được không?', 'laptop'),
+    ('Tạo tài khoản DSpace; Cách xem toàn văn trên DSpace?', '@ut.edu.vn'),
+])
+def test_reader_questions_in_conversation(library, message, evidence):
+    client, _ = library
+    reply = client.post('/api/chat', json={'message': message}).json()
+    assert reply['status'] == 'answered' and evidence in reply['answer'], reply
+    if ';' in message:
+        assert len(reply['sources']) == 2

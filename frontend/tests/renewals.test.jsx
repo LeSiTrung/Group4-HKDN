@@ -2,7 +2,7 @@
 import React from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import RenewalAdmin from './components/RenewalAdmin.jsx'
+import RenewalAdmin from '../src/components/RenewalAdmin.jsx'
 
 beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () { this.open = true }

@@ -2,9 +2,10 @@
 import React from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import AnswerPresentation, { PinBook } from './components/AnswerPresentation.jsx'
-import ReaderMemory from './components/ReaderMemory.jsx'
-import Catalog from './components/Catalog.jsx'
+import ChatMessage from '../src/components/ChatMessage.jsx'
+import PinBook from '../src/components/PinBook.jsx'
+import ReaderMemory from '../src/components/ReaderMemory.jsx'
+import Catalog from '../src/components/Catalog.jsx'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
@@ -27,23 +28,24 @@ it('sends combined catalog filters and clears them together', async () => {
   expect(query.value).toBe('')
 })
 
-it('explains terms and preserves warnings when a reference expires', () => {
-  const source = { title: 'Trang 3', url: 'https://lic.ut.edu.vn/a.pdf#page=3', excerpt: 'Trích dẫn', review: 'verified', checked_at: '2025-01-01' }
-  const item = { content: 'Xem OPAC.\n\nChi tiết bổ sung.\n\nLưu ý hạn mượn.', sources: [source] }
-  const { rerender } = render(<AnswerPresentation item={item} />)
-  const select = screen.getByRole('combobox')
-  fireEvent.change(select, { target: { value: 'beginner' } })
-  screen.getByText(/OPAC là mục lục/)
-  fireEvent.change(select, { target: { value: 'academic' } })
-  expect(screen.getByText('Trích dẫn').closest('details').open).toBe(true)
-  expect(screen.getByText('Trang 3').href).toBe(source.url)
-  fireEvent.change(select, { target: { value: 'short' } })
-  expect(screen.queryByText(/Chi tiết bổ sung/)).toBeNull()
-  screen.getByText(/Lưu ý hạn/)
-  rerender(<AnswerPresentation item={{ ...item, sources: [{ ...source, valid_until: '2025-02-01' }] }} />)
-  screen.getByText(/Cần thư viện xác nhận/)
-  screen.getByText(/Chi tiết bổ sung/)
-  screen.getByText(/Lưu ý hạn/)
+it('shows the full answer and actions without presentation or reference controls', () => {
+  const item = {
+    role: 'assistant',
+    status: 'answered',
+    content: 'Xem OPAC.\n\n**Chi tiết bổ sung.**\n\nLưu ý hạn mượn.',
+    sources: [{ title: 'Trang 3', url: 'https://lic.ut.edu.vn/a.pdf#page=3' }],
+  }
+  const { container, rerender } = render(<ChatMessage item={item} onRetry={vi.fn()} />)
+  expect(screen.queryByRole('combobox')).toBeNull()
+  expect(container.querySelector('details')).toBeNull()
+  expect(screen.queryByText(/Thông tin tham khảo/)).toBeNull()
+  expect(screen.getByText('Chi tiết bổ sung.').tagName).toBe('STRONG')
+  screen.getByText('Lưu ý hạn mượn.')
+  for (const name of ['Đọc câu trả lời', 'Sao chép', 'Thử lại']) {
+    screen.getByRole('button', { name })
+  }
+  rerender(<ChatMessage item={{ ...item, status: 'needs_confirmation' }} />)
+  screen.getByText('Cần xác nhận')
 })
 
 it('pins a book and removes it while editing projects', async () => {

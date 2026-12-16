@@ -238,6 +238,37 @@ def _marc_topic_query(title,subjects,summary,hash_byte):
     return ''
 
 
+def _group_documents(documents, max_author_groups=None):
+    """Keep related titles and authors in the same train/dev/test split."""
+    groups = {}
+    author_groups = {}
+    for identifier, row in sorted(documents.items()):
+        group = hashlib.sha256(row.pop('title_key').encode('utf-8')).hexdigest()[:16]
+        groups.setdefault(group, []).append(identifier)
+        row['group_id'] = group
+        for author in row['authors']:
+            key = normalize(author)
+            if key or max_author_groups is None:
+                author_groups.setdefault(key, set()).add(group)
+
+    parents = {group: group for group in groups}
+
+    def component(group):
+        while parents[group] != group:
+            parents[group] = parents[parents[group]]
+            group = parents[group]
+        return group
+
+    for linked in author_groups.values():
+        # Very prolific authors would otherwise merge unrelated catalog topics.
+        if max_author_groups is not None and len(linked) > max_author_groups:
+            continue
+        root = min(map(component, linked))
+        for group in linked:
+            parents[component(group)] = root
+    return groups, {group: component(group) for group in groups}
+
+
 def prepare_records(snapshots):
     documents={}; rejected=[]
     for snapshot in snapshots:
@@ -275,29 +306,9 @@ def prepare_records(snapshots):
                 'invalid source identity','snapshot integrity','not a public archived record',
                 'missing title','missing or oversized title','invalid metadata','invalid metadata values'} else 'invalid snapshot'
             rejected.append({'id':identifier if isinstance(identifier,str) else '', 'reason':reason})
-    # Conservative title-family grouping prevents duplicated editions/parts crossing splits.
-    groups={}
-    for identifier,row in sorted(documents.items()):
-        group=hashlib.sha256(row['title_key'].encode()).hexdigest()[:16]
-        groups.setdefault(group,[]).append(identifier)
-        row['group_id']=group
-        del row['title_key']
-    parents={group:group for group in groups}
-    def component(group):
-        while parents[group]!=group:
-            parents[group]=parents[parents[group]]
-            group=parents[group]
-        return group
-    owners={}
-    for identifier,row in sorted(documents.items()):
-        for author in row['authors']:
-            author=normalize(author)
-            if author in owners:
-                left,right=component(row['group_id']),component(owners[author])
-                parents[max(left,right)]=min(left,right)
-            owners[author]=row['group_id']
+    groups, components = _group_documents(documents)
     for row in documents.values():
-        split_group=component(row['group_id'])
+        split_group=components[row['group_id']]
         bucket=int(hashlib.sha256(f'{SEED}:{split_group}'.encode()).hexdigest()[:8],16)%10
         row.update(split_group=split_group,split='test' if bucket==0 else 'dev' if bucket==1 else 'train')
     pairs=[]
@@ -421,47 +432,16 @@ def prepare_catalog_records(
             except (ValueError,TypeError,AttributeError) as error:
                 rejected.append({'id':identifier,'reason':str(error)})
 
-    groups={}
-    for identifier,row in sorted(documents.items()):
-        group=hashlib.sha256(row['title_key'].encode('utf-8')).hexdigest()[:16]
-        groups.setdefault(group,[]).append(identifier)
-        row['group_id']=group
-        del row['title_key']
-
-    # Count distinct title groups per normalized author to avoid collapsing mega-components.
-    author_groups={}
-    for identifier,row in sorted(documents.items()):
-        for author in row['authors']:
-            key=normalize(author)
-            if key:
-                author_groups.setdefault(key,set()).add(row['group_id'])
-
-    parents={group:group for group in groups}
-    def component(group):
-        while parents[group]!=group:
-            parents[group]=parents[parents[group]]
-            group=parents[group]
-        return group
-
-    owners={}
-    for identifier,row in sorted(documents.items()):
-        for author in row['authors']:
-            key=normalize(author)
-            if not key or len(author_groups.get(key,()))>max_author_group_degree:
-                continue
-            if key in owners:
-                left,right=component(row['group_id']),component(owners[key])
-                parents[max(left,right)]=min(left,right)
-            owners[key]=row['group_id']
+    groups, components = _group_documents(documents, max_author_group_degree)
 
     # Pin any component touching a frozen holdout test/dev URL to 'test' for zero leakage.
     pinned_components=set()
     for row in documents.values():
         if row['source_url'] in pinned_urls:
-            pinned_components.add(component(row['group_id']))
+            pinned_components.add(components[row['group_id']])
 
     for row in documents.values():
-        split_group=component(row['group_id'])
+        split_group=components[row['group_id']]
         if split_group in pinned_components:
             split='test'
         else:

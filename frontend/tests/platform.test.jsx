@@ -2,12 +2,12 @@
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { api, safeUrl } from './services/chatApi.js'
-import ChatWindow from './components/ChatWindow.jsx'
-import Loans from './components/Loans.jsx'
-import Admin from './components/Admin.jsx'
-import Catalog from './components/Catalog.jsx'
-import { AuthModal } from './components/Account.jsx'
+import { api, safeUrl } from '../src/services/chatApi.js'
+import ChatWindow from '../src/components/ChatWindow.jsx'
+import Loans from '../src/components/Loans.jsx'
+import Admin from '../src/components/Admin.jsx'
+import Catalog from '../src/components/Catalog.jsx'
+import { AuthModal } from '../src/components/Account.jsx'
 
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn()); Element.prototype.scrollIntoView = vi.fn()

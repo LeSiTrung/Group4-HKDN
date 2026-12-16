@@ -2,7 +2,7 @@
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import Admin from './components/Admin.jsx'
+import Admin from '../src/components/Admin.jsx'
 
 const jsonResponse = (value, ok = true) => ({ ok, status: ok ? 200 : 503, json: async () => value })
 

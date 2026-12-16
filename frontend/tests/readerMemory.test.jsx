@@ -2,7 +2,7 @@
 import React from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import ReaderMemory from './components/ReaderMemory.jsx'
+import ReaderMemory from '../src/components/ReaderMemory.jsx'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 

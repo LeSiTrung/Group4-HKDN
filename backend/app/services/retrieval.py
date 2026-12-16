@@ -4,6 +4,7 @@ import logging
 import math
 import re
 from collections import Counter
+from functools import lru_cache
 
 from .rag_service import (
     chunk_text,
@@ -15,13 +16,45 @@ from .rag_service import (
 
 _SHORT = {'csdl': 'cơ sở dữ liệu', 'sv': 'sinh viên', 'mk': 'mật khẩu', 'tv': 'thư viện',
           'thư viên': 'thư viện', 'thu vienn': 'thư viện', 'opca': 'OPAC', 'tra cúu': 'tra cứu'}
+_SHORT_PATTERN = re.compile(r'\b(?:' + '|'.join(map(re.escape, _SHORT)) + r')\b', re.IGNORECASE)
+
+# Match complete support requests only. A title or a second intent must survive.
+_OPAC_PASSWORD = re.compile(
+    r'(?:(?:how (?:do|can) i|how to|please|i|em|toi|minh) )?'
+    r'(?:opac (?:forgot|reset|recover|quen) (?:my )?(?:password|pass|mk)|'
+    r'(?:forgot|reset|recover|quen) (?:my )?(?:opac (?:password|pass|mk)|(?:password|pass|mk) (?:on |for )?opac)|'
+    r'opac password (?:reset|recovery))'
+)
+_OPAC_EMPTY = re.compile(
+    r'(?:opac (?:search )?(?:returns? |shows? )?(?:no|zero|0) results?|'
+    r'no results? (?:found )?(?:on |in |from )?opac)'
+)
 
 
 def expand_library_terms(text):
-    if not re.search(r'\b(?:opac|opca|csdl|thu vien|sach|muon|phong doc|gia han|thu vienn|tv|tai lieu)\b', normalize(text)):
+    normalized = normalize(text)
+    if _OPAC_PASSWORD.fullmatch(normalized):
+        return 'Quên mật khẩu OPAC thì làm sao?'
+    if _OPAC_EMPTY.fullmatch(normalized):
+        return 'OPAC không có kết quả thì làm sao?'
+    if not re.search(r'\b(?:opac|opca|csdl|thu vien|sach|muon|phong doc|gia han|thu vienn|tv|tai lieu)\b', normalized):
         return text
-    return re.sub(r'\b(?:' + '|'.join(map(re.escape, _SHORT)) + r')\b',
-                  lambda match: _SHORT[match[0].lower()], text, flags=re.IGNORECASE)
+    return _SHORT_PATTERN.sub(lambda match: _SHORT[match[0].lower()], text)
+
+
+@lru_cache(maxsize=1024)
+def _metadata_words(question, aliases, keywords):
+    return tuple(normalize(' '.join((question, *aliases, *keywords))).split())
+
+
+def _words(row):
+    return _metadata_words(row['question'], tuple(row['aliases']), tuple(row['keywords']))
+
+
+@lru_cache(maxsize=256)
+def _answer_terms(text):
+    # Cache only lexical features by exact text, never a row, status or ranking.
+    return frozenset(tokens(text))
 
 
 def _rerank(question, ranked, rows):
@@ -31,8 +64,7 @@ def _rerank(question, ranked, rows):
     query = tokens(question)
     if len(query) < 2:
         return ranked
-    documents = {r['id']: normalize(' '.join([r['question'], *r['aliases'], *r['keywords']])).split()
-                 for r in rows}
+    documents = {r['id']: _words(r) for r in rows}
     frequency = Counter(word for doc in documents.values() for word in query.intersection(doc))
     average = sum(map(len, documents.values())) / len(documents) or 1
     weights = {w: math.log(1 + (len(rows) - frequency[w] + 0.5) / (frequency[w] + 0.5)) for w in query}
@@ -51,7 +83,7 @@ def _rerank(question, ranked, rows):
         overlap = len(phrases.intersection(zip(canonical, canonical[1:], canonical[2:], strict=False)))
         precise = bool(long_phrases.intersection(zip(canonical, canonical[1:], canonical[2:], canonical[3:], strict=False)))
         # Terms absent from all metadata can still identify a named resource in a passage.
-        body_match = len(body_only.intersection(tokens(row['answer']))) if body_only else 0
+        body_match = len(body_only.intersection(_answer_terms(row['answer']))) if body_only else 0
         return (original + 0.36 * bm25 / sum(weights.values()) + 0.15 * min(4, overlap)
                 + 0.18 * precise + 0.16 * min(2, body_match))
 
@@ -74,8 +106,8 @@ def retrieve_knowledge(question, rows, vectors=None, *, index_rows=None):
     strong = bool(ranked and ranked[0][1] >= 0.85)
     # Supplement missing intent without making incidental body text compete with a complete FAQ match.
     if not strong:
-        metadata = {row['id']: tokens(' '.join([row['question'], *row['aliases'], *row['keywords']])) for row in rows}
-        answers = {row['id']: tokens(row['answer']) for row in rows}
+        metadata = {row['id']: query_tokens.intersection(_words(row)) for row in rows}
+        answers = {row['id']: query_tokens.intersection(_answer_terms(row['answer'])) for row in rows}
         content = {row_id: terms | answers[row_id] for row_id, terms in metadata.items()}
         frequency = Counter(token for terms in content.values() for token in terms)
         missing = query_tokens - content[ranked[0][0]['id']] if ranked else query_tokens

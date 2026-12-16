@@ -100,7 +100,8 @@ class _StreamCancelled(Exception):
     """Internal sentinel used to abort and roll back persistence after client SSE disconnect."""
 
 
-def _persist_reply(request: Request, payload: ChatRequest, user, cid, last_message_id, result, *, cancelled=None):
+def _persist_reply(request: Request, payload: ChatRequest, user, cid, last_message_id, result, *,
+                   cancelled=None, preview=None):
     mid = None
     if user:
         with request.app.state.db() as db:
@@ -141,6 +142,12 @@ def _persist_reply(request: Request, payload: ChatRequest, user, cid, last_messa
             db.execute('INSERT INTO conversation_summaries(conversation_id,summary) VALUES (?,?) '
                        'ON CONFLICT(conversation_id) DO UPDATE SET summary=excluded.summary',
                        (cid, payload._summary.model_dump_json()))
+            # The model selects sentence IDs, not displayable tokens. Preview only
+            # checked public guidance after authorization and before remote commit.
+            if (preview and result['mode'] in ('faq', 'rag') and result['status'] == 'answered'
+                    and result['sources'] and not result.get('books') and not result.get('circulation_action')
+                    and all(ref.get('review') in ('verified', 'reviewed_public') for ref in result['sources'])):
+                preview(result['answer'])
             if cancelled is not None and cancelled.is_set():
                 raise _StreamCancelled
     return cid, mid
@@ -249,6 +256,7 @@ async def chat_stream(payload: ChatRequest, request: Request, user: OptionalUser
                     return
                 saved_cid, mid = _persist_reply(
                     request, payload, user, cid, last_message_id, result, cancelled=cancelled,
+                    preview=lambda text: emit('delta', {'text': text}),
                 )
                 if cancelled.is_set():
                     return

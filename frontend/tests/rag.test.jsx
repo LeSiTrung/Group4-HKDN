@@ -2,10 +2,10 @@
 import React from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import Admin from './components/Admin.jsx'
-import { api } from './services/chatApi.js'
+import Admin from '../src/components/Admin.jsx'
+import { api } from '../src/services/chatApi.js'
 
-vi.mock('./services/chatApi.js', async importOriginal => ({ ...await importOriginal(), api: vi.fn() }))
+vi.mock('../src/services/chatApi.js', async importOriginal => ({ ...await importOriginal(), api: vi.fn() }))
 const model = { provider: 'ollama', model: 'local-model', configured: true, ready: true, reachable: true, model_available: true, error: null, check: 'model_catalog' }
 const source = { id: 1, question: 'Quy định mượn sách', source_url: 'https://lic.uth.edu.vn/', checked_at: '2026-10-30', score: 0.75, excerpts: ['<img src=x onerror=alert(1)>'] }
 beforeEach(() => api.mockImplementation(async path => path === '/admin/status' ? { llm: { configured: true } } : []))

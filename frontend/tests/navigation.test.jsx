@@ -2,7 +2,7 @@
 import React from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import App from './App.jsx'
+import App from '../src/App.jsx'
 
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async url => ({ ok: true, status: 200, json: async () => url.endsWith('/auth/me') ? { user: null } : {} })))

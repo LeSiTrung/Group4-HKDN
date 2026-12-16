@@ -12,11 +12,12 @@ import sqlite3
 import threading
 import time
 from collections import OrderedDict
-from contextlib import contextmanager
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse
+
+from ..services.http_client import ClientPool
 
 router = APIRouter(tags=['channels'])
 logger = logging.getLogger('app.api.channels')
@@ -80,43 +81,21 @@ _CHANNEL_SESSIONS_MAX = 512
 _CHANNEL_SESSION_TTL = 1800.0
 _CHANNEL_HISTORY_MAX_TURNS = 6
 
-_client_lock = threading.Lock()
-_shared_client: httpx.Client | None = None
+_pool = ClientPool()
+_client = _pool.borrow
 _zalo_token_lock = threading.Lock()
 _session_lock = threading.Lock()
 _channel_sessions: OrderedDict[tuple[int, str], tuple[float, list[dict]]] = OrderedDict()
 
 
-def _get_shared_client() -> httpx.Client:
-    global _shared_client
-    with _client_lock:
-        if _shared_client is None or _shared_client.is_closed:
-            _shared_client = httpx.Client(
-                timeout=httpx.Timeout(10, connect=5),
-                follow_redirects=False,
-                trust_env=False,
-                limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
-            )
-        return _shared_client
-
-
 def close_client() -> None:
-    global _shared_client
-    with _client_lock:
-        if _shared_client is not None and not _shared_client.is_closed:
-            _shared_client.close()
-        _shared_client = None
+    _pool.close()
     clear_sessions()
 
 
 def clear_sessions() -> None:
     with _session_lock:
         _channel_sessions.clear()
-
-
-@contextmanager
-def _client():
-    yield _get_shared_client()
 
 
 def _env(name: str) -> str:

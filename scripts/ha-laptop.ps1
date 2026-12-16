@@ -30,7 +30,8 @@ if ($Managed) {
     $env:LLM_MODEL = 'qwen3:1.7b'
     $env:LLM_NUM_THREAD = '3'
     $env:LLM_NUM_CTX = '3072'
-    $env:LLM_KEEP_ALIVE = '5m'
+    $env:LLM_KEEP_ALIVE = '15m'
+    $env:LLM_WARMUP = 'true'
     $ollama = Join-Path $env:LOCALAPPDATA 'Programs/Ollama/ollama.exe'
     if (Test-Path -LiteralPath $ollama) {
         for ($attempt = 0; $attempt -lt 15; $attempt++) {

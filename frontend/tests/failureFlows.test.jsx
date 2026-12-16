@@ -2,13 +2,13 @@
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import App from './App.jsx'
-import Account, { AuthModal } from './components/Account.jsx'
-import BookDetails from './components/BookDetails.jsx'
-import Catalog from './components/Catalog.jsx'
-import ChatWindow from './components/ChatWindow.jsx'
-import { displayDate } from './components/UI.jsx'
-import { api, resetApiSession } from './services/chatApi.js'
+import App from '../src/App.jsx'
+import Account, { AuthModal } from '../src/components/Account.jsx'
+import BookDetails from '../src/components/BookDetails.jsx'
+import Catalog from '../src/components/Catalog.jsx'
+import ChatWindow from '../src/components/ChatWindow.jsx'
+import { displayDate } from '../src/components/UI.jsx'
+import { api, resetApiSession } from '../src/services/chatApi.js'
 
 const response = (value, status = 200) => ({ ok: status < 400, status, json: async () => value })
 const answer = (text, id = null) => ({ answer: text, conversation_id: id, message_id: null, status: 'answered', sources: [], suggestions: [], mode: 'faq', books: [] })

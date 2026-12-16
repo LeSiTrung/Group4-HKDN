@@ -2,7 +2,7 @@
 import React from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import Admin from './components/Admin.jsx'
+import Admin from '../src/components/Admin.jsx'
 
 const response = value => ({ ok: true, status: 200, json: async () => value })
 const books = Array.from({ length: 45 }, (_, index) => ({ id: index + 1, title: `Tài liệu ${index + 1}`, author: 'Tác giả', subjects: 'Chủ đề', kind: 'digital', source_url: 'https://thuvienso.ut.edu.vn/', checked_at: '2026-10-31', published: index !== 0 }))

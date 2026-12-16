@@ -2,12 +2,12 @@
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import Loans from './components/Loans.jsx'
-import App from './App.jsx'
-import Admin from './components/Admin.jsx'
-import AdminOverview from './components/AdminOverview.jsx'
-import ImportModal from './components/ImportModal.jsx'
-import SyncAdmin from './components/SyncAdmin.jsx'
+import Loans from '../src/components/Loans.jsx'
+import App from '../src/App.jsx'
+import Admin from '../src/components/Admin.jsx'
+import AdminOverview from '../src/components/AdminOverview.jsx'
+import ImportModal from '../src/components/ImportModal.jsx'
+import SyncAdmin from '../src/components/SyncAdmin.jsx'
 
 const jsonResponse = (value, ok = true, status = ok ? 200 : 400) => ({
   ok,

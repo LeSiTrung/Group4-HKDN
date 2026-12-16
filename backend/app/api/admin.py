@@ -1260,9 +1260,11 @@ def user_state(
     return {'ok': True, 'user': updated}
 
 
-class ScheduleInput(BaseModel):
+Weekday = Annotated[int, Field(strict=True, ge=0, le=6)]
+
+
+class ScheduleFields(BaseModel):
     branch: str = Field(pattern='^[123]$')
-    weekday: Annotated[int, Field(strict=True, ge=0, le=6)]
     opens: str = ''
     closes: str = ''
     valid_from: date
@@ -1284,6 +1286,14 @@ class ScheduleInput(BaseModel):
         return self
 
 
+class ScheduleInput(ScheduleFields):
+    weekday: Weekday
+
+
+class ScheduleBulkInput(ScheduleFields):
+    weekdays: list[Weekday] = Field(min_length=1, max_length=7)
+
+
 def re_time(value):
     return bool(re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d', value))
 
@@ -1294,52 +1304,31 @@ def schedules(request: Request, user: StaffUser):
         return [dict(x) for x in db.execute('SELECT * FROM schedules ORDER BY branch,weekday,valid_from')]
 
 
+def _insert_schedule(db, values):
+    columns = ','.join(values)
+    placeholders = ','.join('?' for _ in values)
+    row_id = db.execute(
+        f'INSERT INTO schedules({columns}) VALUES ({placeholders})',
+        tuple(values.values()),
+    ).lastrowid
+    return dict(db.execute('SELECT * FROM schedules WHERE id=?', (row_id,)).fetchone())
+
+
 @router.post('/schedules', status_code=201)
 def add_schedule(body: ScheduleInput, request: Request, user: StaffUser):
     values = body.model_dump(mode='json')
     with staff_database(request, user, write=True) as db:
-        row_id = db.execute(f"INSERT INTO schedules({','.join(values)}) VALUES ({','.join('?' for _ in values)})", tuple(values.values())).lastrowid
-        audit(db, user['id'], 'schedule.create', row_id)
-        return dict(db.execute('SELECT * FROM schedules WHERE id=?', (row_id,)).fetchone())
-
-
-class ScheduleBulkInput(BaseModel):
-    branch: str = Field(pattern='^[123]$')
-    weekdays: list[Annotated[int, Field(strict=True, ge=0, le=6)]] = Field(min_length=1, max_length=7)
-    opens: str = ''
-    closes: str = ''
-    valid_from: date
-    valid_until: date
-    note: str = Field(default='', max_length=1000)
-    verified_by: str = Field(min_length=1, max_length=100)
-    source_url: str
-    source_title: str = Field(default='Lịch phục vụ thư viện', min_length=1, max_length=200)
-    checked_at: date
-    closed: bool = False
-
-    @model_validator(mode='after')
-    def validate_bulk_schedule(self):
-        KnowledgeInput.safe_url(self.source_url)
-        if self.valid_from > self.valid_until or self.checked_at > today() or not self.verified_by.strip():
-            raise ValueError('Khoảng ngày hoặc người xác nhận không hợp lệ.')
-        if not self.closed and (not re_time(self.opens) or not re_time(self.closes) or self.opens >= self.closes):
-            raise ValueError('Giờ mở/đóng không hợp lệ. Chọn nghỉ phục vụ nếu đóng cả ngày.')
-        return self
+        created = _insert_schedule(db, values)
+        audit(db, user['id'], 'schedule.create', created['id'])
+        return created
 
 
 @router.post('/schedules/bulk', status_code=201)
 def add_schedules_bulk(body: ScheduleBulkInput, request: Request, user: StaffUser):
     unique_days = sorted(set(body.weekdays))
     base = body.model_dump(mode='json', exclude={'weekdays'})
-    created = []
     with staff_database(request, user, write=True) as db:
-        for day in unique_days:
-            values = {**base, 'weekday': day}
-            row_id = db.execute(
-                f"INSERT INTO schedules({','.join(values)}) VALUES ({','.join('?' for _ in values)})",
-                tuple(values.values()),
-            ).lastrowid
-            created.append(dict(db.execute('SELECT * FROM schedules WHERE id=?', (row_id,)).fetchone()))
+        created = [_insert_schedule(db, {**base, 'weekday': day}) for day in unique_days]
         audit(db, user['id'], 'schedule.bulk.create', f'branch={body.branch}:days={len(created)}')
     return {'created': len(created), 'items': created}
 

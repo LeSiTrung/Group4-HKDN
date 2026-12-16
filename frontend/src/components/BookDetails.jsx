@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
 import { cleanBookDescription, displayDate, ErrorNotice, ExternalLink, formatCirculationBadge, Icon, Modal, Notice } from './UI.jsx'
 import { CITATION_STYLES, formatCitation } from '../utils/citations.js'
-import { BOOKMARKS_EVENT, BOOKMARKS_STORAGE_KEY, isBookmarked, toggleBookmark } from '../utils/bookmarks.js'
+import { subscribeBookmarks, isBookmarked, toggleBookmark } from '../utils/bookmarks.js'
 import { copyText } from '../utils/clipboard.js'
 
 export default function BookDetails({
@@ -71,18 +71,7 @@ export default function BookDetails({
     return () => { ignore = true; controller.abort() }
   }, [id, circulationEnabled, user])
 
-  useEffect(() => {
-    const sync = () => setSaved(isBookmarked(id))
-    const onStorage = event => {
-      if (event.key === BOOKMARKS_STORAGE_KEY || event.key === null) sync()
-    }
-    window.addEventListener(BOOKMARKS_EVENT, sync)
-    window.addEventListener('storage', onStorage)
-    return () => {
-      window.removeEventListener(BOOKMARKS_EVENT, sync)
-      window.removeEventListener('storage', onStorage)
-    }
-  }, [id])
+  useEffect(() => subscribeBookmarks(() => setSaved(isBookmarked(id))), [id])
 
   const citation = book ? formatCitation(book, citeStyle) : null
 

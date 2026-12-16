@@ -7,9 +7,7 @@ import os
 import re
 import socket
 import sqlite3
-import threading
 import time
-from contextlib import contextmanager
 from datetime import date
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
@@ -18,6 +16,7 @@ import httpx
 from bs4 import BeautifulSoup
 from fastapi import HTTPException
 
+from .http_client import ClientPool
 from .opac_pacing import wait_for_turn
 
 USER_AGENT = 'UTHLibraryBot/1.0'
@@ -25,8 +24,8 @@ MAX_BYTES = 1_048_576
 OPAC = 'https://opacthuvien.ut.edu.vn/opac/'
 logger = logging.getLogger('app.services.integrations')
 
-_client_lock = threading.Lock()
-_shared_client: httpx.Client | None = None
+_pool = ClientPool()
+_client = _pool.borrow
 
 
 class IntegrationError(HTTPException):
@@ -36,30 +35,8 @@ class IntegrationError(HTTPException):
         self.retryable = retryable
 
 
-def _get_shared_client() -> httpx.Client:
-    global _shared_client
-    with _client_lock:
-        if _shared_client is None or _shared_client.is_closed:
-            _shared_client = httpx.Client(
-                timeout=httpx.Timeout(10, connect=5),
-                follow_redirects=False,
-                trust_env=False,
-                limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
-            )
-        return _shared_client
-
-
 def close_client() -> None:
-    global _shared_client
-    with _client_lock:
-        if _shared_client is not None and not _shared_client.is_closed:
-            _shared_client.close()
-        _shared_client = None
-
-
-@contextmanager
-def _client():
-    yield _get_shared_client()
+    _pool.close()
 
 
 def _url(url, allowed):

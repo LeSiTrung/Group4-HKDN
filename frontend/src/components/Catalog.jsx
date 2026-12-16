@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
 import { cleanBookDescription, displayDate, Empty, ErrorNotice, ExternalLink, Field, formatCirculationBadge, Icon, Modal, Notice } from './UI.jsx'
 import BookDetails from './BookDetails.jsx'
-import { BOOKMARKS_EVENT, BOOKMARKS_STORAGE_KEY, clearBookmarks, getBookmarks, removeBookmark, toggleBookmark } from '../utils/bookmarks.js'
+import { subscribeBookmarks, clearBookmarks, getBookmarks, removeBookmark, toggleBookmark } from '../utils/bookmarks.js'
 import { formatCitation } from '../utils/citations.js'
 import { copyText } from '../utils/clipboard.js'
 
@@ -105,18 +105,12 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
 
   useEffect(() => {
     mounted.current = true
-    const sync = () => setBookmarks(getBookmarks())
-    const onStorage = event => {
-      if (event.key === BOOKMARKS_STORAGE_KEY || event.key === null) sync()
-    }
-    window.addEventListener(BOOKMARKS_EVENT, sync)
-    window.addEventListener('storage', onStorage)
+    const unsubscribe = subscribeBookmarks(() => setBookmarks(getBookmarks()))
     return () => {
       mounted.current = false
       abortRef.current?.abort()
       clearTimeout(copyTimer.current)
-      window.removeEventListener(BOOKMARKS_EVENT, sync)
-      window.removeEventListener('storage', onStorage)
+      unsubscribe()
     }
   }, [])
 
@@ -402,52 +396,52 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
           <Icon name="filters" size={18} />{filtersOpen ? 'Ẩn bộ lọc' : 'Bộ lọc'}{filterCount > 0 && ' (' + filterCount + ')'}
         </button>
         <div id="catalog-filters" className={filtersOpen ? 'is-expanded' : ''} onInvalid={() => setFiltersOpen(true)}>
-        <Field label="Tìm theo">
-          <select value={field} onChange={event => { setField(event.target.value); if (event.target.value !== 'all') setSource('local') }}>
-            {Object.entries(fieldLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-        </Field>
-        <Field label="Loại tài liệu">
-          <select value={kind} onChange={event => setKind(event.target.value)}>
-            <option value="all">Tất cả tài liệu</option>
-            <option value="books">Sách và tài liệu khác</option>
-            <option value="digital">Tài liệu số</option>
-          </select>
-        </Field>
-        <Field label="Nguồn tra cứu">
-          <select value={source} onChange={event => setSource(event.target.value)} disabled={field === 'smart'}>
-            <option value="auto">Tự động</option>
-            <option value="local">Danh mục đã đối chiếu</option>
-            <option value="opac" disabled={field !== 'all'}>OPAC trực tuyến</option>
-          </select>
-        </Field>
-        <Field label="Sắp xếp">
-          <select value={sort} onChange={event => setSort(event.target.value)} disabled={source === 'opac'}>
-            {Object.entries(sortLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-        </Field>
-        <Field label="Từ năm">
-          <input value={yearFrom} onChange={event => setYearFrom(event.target.value)} placeholder="VD: 2018" maxLength={4} inputMode="numeric" pattern="[0-9]{4}" disabled={source === 'opac'} />
-        </Field>
-        <Field label="Đến năm">
-          <input value={yearTo} onChange={event => setYearTo(event.target.value)} placeholder="VD: 2026" maxLength={4} inputMode="numeric" pattern="[0-9]{4}" disabled={source === 'opac'} />
-        </Field>
-        {source !== 'opac' && <details className="catalog-advanced">
-          <summary>Bộ lọc nâng cao ({Object.keys(advancedValues(filters)).length})</summary>
-          <div className="form-grid">
-            {[['author','Tên tác giả'],['publisher','Nhà xuất bản'],['subject','Chuyên ngành']].map(([key,label]) =>
-              <Field key={key} label={label}><input maxLength={100} value={filters[key] || ''} onChange={changeFilter(key)} /></Field>)}
-            {[['campus','Cơ sở',{'1':'Cơ sở 1','2':'Cơ sở 2','3':'Cơ sở 3'}],['language','Ngôn ngữ',{vi:'Tiếng Việt',en:'Tiếng Anh'}],
-              ['material','Nhóm tài liệu',{'giao trinh':'Giáo trình','luan van':'Luận văn','khoa luan':'Khóa luận'}]].map(([key,label,values]) =>
-              <Field key={key} label={label}><select value={filters[key] || ''} onChange={changeFilter(key)}>
-                <option value="">Tất cả</option>
-                {Object.entries(values).map(([v,name]) => <option key={v} value={v}>{name}</option>)}
-              </select></Field>)}
-          </div>
-          <label><input type="checkbox" checked={filters.available === 'true'} onChange={changeFilter('available')} /> Chỉ sách có số bản còn mượn được đã đối chiếu</label>
-          <label><input type="checkbox" disabled={sort !== 'relevance'} checked={sort === 'relevance' && filters.rerank === 'true'} onChange={changeFilter('rerank')} /> Xếp hạng lại 40 kết quả đầu khi sắp xếp theo mức độ phù hợp</label>
-          <p className="subtle">Áp dụng cho danh mục đã đối chiếu. Tài liệu thiếu thông tin ở trường đang lọc sẽ được loại khỏi kết quả.</p>
-        </details>}
+          <Field label="Tìm theo">
+            <select value={field} onChange={event => { setField(event.target.value); if (event.target.value !== 'all') setSource('local') }}>
+              {Object.entries(fieldLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </Field>
+          <Field label="Loại tài liệu">
+            <select value={kind} onChange={event => setKind(event.target.value)}>
+              <option value="all">Tất cả tài liệu</option>
+              <option value="books">Sách và tài liệu khác</option>
+              <option value="digital">Tài liệu số</option>
+            </select>
+          </Field>
+          <Field label="Nguồn tra cứu">
+            <select value={source} onChange={event => setSource(event.target.value)} disabled={field === 'smart'}>
+              <option value="auto">Tự động</option>
+              <option value="local">Danh mục đã đối chiếu</option>
+              <option value="opac" disabled={field !== 'all'}>OPAC trực tuyến</option>
+            </select>
+          </Field>
+          <Field label="Sắp xếp">
+            <select value={sort} onChange={event => setSort(event.target.value)} disabled={source === 'opac'}>
+              {Object.entries(sortLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </Field>
+          <Field label="Từ năm">
+            <input value={yearFrom} onChange={event => setYearFrom(event.target.value)} placeholder="VD: 2018" maxLength={4} inputMode="numeric" pattern="[0-9]{4}" disabled={source === 'opac'} />
+          </Field>
+          <Field label="Đến năm">
+            <input value={yearTo} onChange={event => setYearTo(event.target.value)} placeholder="VD: 2026" maxLength={4} inputMode="numeric" pattern="[0-9]{4}" disabled={source === 'opac'} />
+          </Field>
+          {source !== 'opac' && <details className="catalog-advanced">
+            <summary>Bộ lọc nâng cao ({Object.keys(advancedValues(filters)).length})</summary>
+            <div className="form-grid">
+              {[['author','Tên tác giả'],['publisher','Nhà xuất bản'],['subject','Chuyên ngành']].map(([key,label]) =>
+                <Field key={key} label={label}><input maxLength={100} value={filters[key] || ''} onChange={changeFilter(key)} /></Field>)}
+              {[['campus','Cơ sở',{'1':'Cơ sở 1','2':'Cơ sở 2','3':'Cơ sở 3'}],['language','Ngôn ngữ',{vi:'Tiếng Việt',en:'Tiếng Anh'}],
+                ['material','Nhóm tài liệu',{'giao trinh':'Giáo trình','luan van':'Luận văn','khoa luan':'Khóa luận'}]].map(([key,label,values]) =>
+                <Field key={key} label={label}><select value={filters[key] || ''} onChange={changeFilter(key)}>
+                  <option value="">Tất cả</option>
+                  {Object.entries(values).map(([v,name]) => <option key={v} value={v}>{name}</option>)}
+                </select></Field>)}
+            </div>
+            <label><input type="checkbox" checked={filters.available === 'true'} onChange={changeFilter('available')} /> Chỉ sách có số bản còn mượn được đã đối chiếu</label>
+            <label><input type="checkbox" disabled={sort !== 'relevance'} checked={sort === 'relevance' && filters.rerank === 'true'} onChange={changeFilter('rerank')} /> Xếp hạng lại 40 kết quả đầu khi sắp xếp theo mức độ phù hợp</label>
+            <p className="subtle">Áp dụng cho danh mục đã đối chiếu. Tài liệu thiếu thông tin ở trường đang lọc sẽ được loại khỏi kết quả.</p>
+          </details>}
         </div>
         <div className="catalog-submit-group">
           <button className="primary" disabled={busy || !query.trim()}>

@@ -11,6 +11,7 @@ import threading
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic
 from uuid import uuid4
 
 import psycopg
@@ -144,6 +145,14 @@ def initialize(dsn, source):
         return str(cluster), counts
 
 
+def _check_connection(pg):
+    # A checkout ping is a separate network round trip. Each use still queries
+    # PostgreSQL for the current revision, and no failed write is ever retried.
+    if monotonic() >= getattr(pg, '_uth_next_ping', 0):
+        ConnectionPool.check_connection(pg)
+        pg._uth_next_ping = monotonic() + 5
+
+
 class SharedStore:
     def __init__(self, directory, dsn, node):
         if node not in ("laptop", "instabox"):
@@ -175,7 +184,7 @@ class SharedStore:
                 "autocommit": True,
                 "prepare_threshold": None,
             },
-            check=ConnectionPool.check_connection,
+            check=_check_connection,
         )
         try:
             with self.connect() as db:

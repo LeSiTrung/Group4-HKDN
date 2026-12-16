@@ -515,7 +515,7 @@ export default function ChatWindow({
             {busy && (
               <div className="typing" role="status">
                 <span /><span /><span />
-                <span className="typing-label">{streamStatus || waitingLabels[waitStage]}</span>
+                <span className="typing-label">{streamText ? 'Đang lưu hội thoại…' : streamStatus || waitingLabels[waitStage]}</span>
               </div>
             )}
             <div ref={end} />

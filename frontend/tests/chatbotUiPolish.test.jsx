@@ -4,11 +4,11 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import App from './App.jsx'
-import ChatMessage from './components/ChatMessage.jsx'
-import ChatInput from './components/ChatInput.jsx'
-import BookDetails from './components/BookDetails.jsx'
-import { AuthModal } from './components/AuthModal.jsx'
+import App from '../src/App.jsx'
+import ChatMessage from '../src/components/ChatMessage.jsx'
+import ChatInput from '../src/components/ChatInput.jsx'
+import BookDetails from '../src/components/BookDetails.jsx'
+import { AuthModal } from '../src/components/AuthModal.jsx'
 
 const stylesheet = readFileSync(resolve(process.cwd(), 'src/style.css'), 'utf8')
 

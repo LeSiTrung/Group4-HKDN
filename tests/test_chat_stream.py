@@ -46,6 +46,7 @@ def test_stream_guest_matches_chat_contract_and_sse_headers(client):
 
     events = parse_sse(response.text)
     assert events[0][0] == 'status'
+    assert not any(name == 'delta' for name, _ in events)
     assert events[0][1]['stage'] == 'retrieving'
     assert events[-1][0] == 'done'
     assert events[-1][1] == regular
@@ -101,6 +102,8 @@ def test_stream_signed_in_persists_conversation_and_validates_ownership(client):
     assert cid and done['message_id']
 
     second = client.post('/api/chat/stream', json={'message': 'Hướng dẫn tra cứu OPAC', 'conversation_id': cid})
+    events = parse_sse(second.text)
+    assert [data['text'] for name, data in events if name == 'delta'] == [events[-1][1]['answer']]
     assert second.status_code == 200
     done2 = parse_sse(second.text)[-1][1]
     assert done2['conversation_id'] == cid and done2['message_id'] > done['message_id']
@@ -152,6 +155,7 @@ def test_stream_emits_error_on_concurrent_history_change(client):
     assert 'tab khác' in events[-1][1]['detail']
     assert events[-1][1]['status'] == 409
     assert events[-1][1]['code'] == 'chat_history_changed'
+    assert not any(name == 'delta' for name, _ in events)
 
 
 def test_stream_emits_401_status_when_session_revoked_mid_stream(client):
@@ -170,3 +174,4 @@ def test_stream_emits_401_status_when_session_revoked_mid_stream(client):
     events = parse_sse(response.text)
     assert events[-1][0] == 'error'
     assert events[-1][1]['status'] == 401
+    assert not any(name == 'delta' for name, _ in events)

@@ -1,5 +1,18 @@
 export const BOOKMARKS_STORAGE_KEY = 'uth_library_bookmarks_v1'
-export const BOOKMARKS_EVENT = 'uth-bookmarks-changed'
+const BOOKMARKS_EVENT = 'uth-bookmarks-changed'
+
+// Same-tab updates use a custom event. Other tabs notify us through storage.
+export function subscribeBookmarks(sync) {
+  const onStorage = event => {
+    if (event.key === BOOKMARKS_STORAGE_KEY || event.key === null) sync()
+  }
+  window.addEventListener(BOOKMARKS_EVENT, sync)
+  window.addEventListener('storage', onStorage)
+  return () => {
+    window.removeEventListener(BOOKMARKS_EVENT, sync)
+    window.removeEventListener('storage', onStorage)
+  }
+}
 
 export function getBookmarks() {
   try {
@@ -24,15 +37,15 @@ function saveBookmarks(items) {
   return bounded
 }
 
-export function isBookmarked(id) {
+export function isBookmarked(id, items = getBookmarks()) {
   if (!id) return false
-  return getBookmarks().some(item => String(item.id) === String(id))
+  return items.some(item => String(item.id) === String(id))
 }
 
 export function toggleBookmark(book) {
   if (!book?.id) return { saved: false, items: getBookmarks() }
   const current = getBookmarks()
-  const exists = current.some(item => String(item.id) === String(book.id))
+  const exists = isBookmarked(book.id, current)
   if (exists) {
     const items = saveBookmarks(current.filter(item => String(item.id) !== String(book.id)))
     return { saved: false, items }

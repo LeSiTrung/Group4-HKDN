@@ -74,7 +74,7 @@ export async function api(path, { body, responseType, timeoutMs = 90000, ...opti
         'X-Requested-With': 'LibraryAssistant',
         ...(bindSession && sessionMarker ? { 'X-Library-Session': sessionMarker } : {}),
         ...(body === undefined || isFormData ? {} : { 'Content-Type': 'application/json' }),
-        ...(options.headers || {}),
+        ...options.headers,
       },
       ...(body === undefined ? {} : { body: isFormData ? body : JSON.stringify(body) }),
     })

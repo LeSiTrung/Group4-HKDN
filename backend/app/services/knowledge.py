@@ -92,14 +92,22 @@ def has_published_knowledge(db_factory):
         return db.execute(f'SELECT 1 {_PUBLISHED_NOW} LIMIT 1', (now,now)).fetchone() is not None
 
 
-def current_records(db):
+def current_records(db, *, ids=None):
     now = today().isoformat()
-    return db.execute(f'SELECT * {_PUBLISHED_NOW} ORDER BY id', (now,now)).fetchall()
+    query = f'SELECT * {_PUBLISHED_NOW}'
+    params = [now, now]
+    if ids is not None:
+        selected = tuple(dict.fromkeys(ids))
+        if not selected:
+            return []
+        query += ' AND id IN (' + ','.join('?' for _ in selected) + ')'
+        params.extend(selected)
+    return db.execute(query + ' ORDER BY id', tuple(params)).fetchall()
 
 
-def published_rows(db_factory):
+def published_rows(db_factory, *, ids=None):
     with db_factory() as db:
-        rows = current_records(db)
+        rows = current_records(db, ids=ids)
     return [decode_row(x) for x in rows]
 
 

@@ -10,7 +10,7 @@ import sqlite3
 import threading
 import unicodedata
 from bisect import bisect_left, bisect_right
-from collections import Counter
+from collections import Counter, OrderedDict
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
@@ -30,6 +30,7 @@ STOP = {
     'muon', 'can', 'lam', 'cach', 'huong', 'dan',
 }
 _FAQ_FILLERS = {'em', 'nha', 'nhe', 'giup', 'voi', 'oi', 'ad'}
+_FUZZY_RATIO = 0.84
 _FAQ_EDGE_FILLER = re.compile(r'^(?:da|cho hoi)\s+|\s+a$')
 NONSPACING_MARKS = dict.fromkeys(code for code in range(0x110000) if unicodedata.category(chr(code)) == 'Mn')
 NON_SEARCH_CHARACTER = re.compile(r'[^a-z0-9 ]')
@@ -66,21 +67,16 @@ def _faq_tokens(text):
 
 @lru_cache(maxsize=8192)
 def _faq_similar_token(word, token):
-    if len(word) < 3 or len(token) < 3:
-        return False
+    """Compare a pair that passed the length filter in _fuzzy_match."""
     if len(word) == len(token):
         diffs = [i for i, (left, right) in enumerate(zip(word, token)) if left != right]
         if (len(diffs) == 2 and diffs[1] == diffs[0] + 1
                 and word[diffs[0]:diffs[1] + 1] == token[diffs[0]:diffs[1] + 1][::-1]):
             return True
-    if len(word) < 4 or len(token) < 4:
-        return False
-    if 2 * min(len(word), len(token)) / (len(word) + len(token)) < 0.82:
-        return False
     matcher = SequenceMatcher(None, word, token)
-    if matcher.quick_ratio() < 0.84:
+    if matcher.quick_ratio() < _FUZZY_RATIO:
         return False
-    return matcher.ratio() >= 0.84
+    return matcher.ratio() >= _FUZZY_RATIO
 
 
 @lru_cache(maxsize=1024)
@@ -90,7 +86,37 @@ def _faq_metadata(question, aliases, keywords):
     names = frozenset(_faq_normalize(x) for x in variants)
     phrases = tuple(f' {p} ' for p in map(normalize, keywords) if len(p) >= 3)
     terms = frozenset(_faq_tokens(' '.join((*variants, *keywords))))
-    return names, phrases, terms, tuple(word for word in terms if len(word) >= 3)
+    by_length = {}
+    for word in terms:
+        if len(word) >= 4:
+            by_length.setdefault(len(word), []).append(word)
+    return names, phrases, terms, tuple((size, tuple(words)) for size, words in by_length.items())
+
+
+def _short_swaps(word):
+    # With at most six characters, even one substitution scores below 0.84.
+    # Adjacent transpositions are explicitly allowed by _faq_similar_token.
+    return frozenset(
+        word[:i] + word[i:i + 2][::-1] + word[i + 2:]
+        for i in range(len(word) - 1) if word[i] != word[i + 1]
+    )
+
+
+def _fuzzy_match(word, terms, by_length, swaps):
+    size = len(word)
+    if size <= 6 and not terms.isdisjoint(swaps[word]):
+        return True
+    if size < 4:
+        return False
+    for length, candidates in by_length:
+        if size == length and size <= 6:
+            continue
+        # Upper bound on SequenceMatcher.ratio(), even if every letter matches.
+        if 2 * min(size, length) / (size + length) < _FUZZY_RATIO:
+            continue
+        if any(_faq_similar_token(word, token) for token in candidates):
+            return True
+    return False
 
 
 def keyword_search(question, rows):
@@ -99,26 +125,32 @@ def keyword_search(question, rows):
     results = []
     if not qt:
         return results
+    swaps = {word: _short_swaps(word) for word in qt if 3 <= len(word) <= 6}
     for row in rows:
         names, phrases, rt, rt_candidates = _faq_metadata(
             row['question'], tuple(row['aliases']), tuple(row['keywords']))
         exact = q in names
         phrase_hits = [phrase for phrase in phrases if phrase in padded]
         common = len(qt & rt)
-        coverage = common / max(len(qt), 1)
+        coverage = common / len(qt)
         if exact or (phrase_hits and coverage >= 0.45) or (common >= 2 and coverage >= 0.65):
             score = 10 if exact else min(0.99, coverage * 0.7 + min(len(phrase_hits), 2) * 0.15)
             results.append((row, score))
             continue
+        # Skip fuzzy work when even matching every eligible word cannot qualify.
         unmatched = [word for word in qt - rt if len(word) >= 3]
-        if unmatched:
-            fuzzy_hits = sum(1 for word in unmatched if any(_faq_similar_token(word, token) for token in rt_candidates))
-            if fuzzy_hits:
-                effective_common = common + fuzzy_hits * 0.9
-                effective_coverage = effective_common / max(len(qt), 1)
-                if (phrase_hits and effective_coverage >= 0.50) or (common + fuzzy_hits >= 2 and effective_coverage >= 0.65):
-                    score = min(0.82, effective_coverage * 0.65 + min(len(phrase_hits), 2) * 0.12)
-                    results.append((row, score))
+        if not unmatched or (not phrase_hits and common + len(unmatched) < 2):
+            continue
+        threshold = 0.50 if phrase_hits else 0.65
+        if (common + len(unmatched) * 0.9) / len(qt) < threshold:
+            continue
+        fuzzy_hits = sum(_fuzzy_match(word, rt, rt_candidates, swaps) for word in unmatched)
+        if not fuzzy_hits or (not phrase_hits and common + fuzzy_hits < 2):
+            continue
+        effective_coverage = (common + fuzzy_hits * 0.9) / len(qt)
+        if effective_coverage >= threshold:
+            score = min(0.82, effective_coverage * 0.65 + min(len(phrase_hits), 2) * 0.12)
+            results.append((row, score))
     return sorted(results, key=lambda x: (-x[1], x[0]['id']))
 
 
@@ -249,6 +281,9 @@ class VectorIndex:
         self.reader_state = threading.Condition()
         self.active_readers = 0
         self.client = self.model = None
+        self._query_vectors = OrderedDict()
+        self._vector_lock = threading.Lock()
+        self._vector_model = None
         self.fingerprint = None
         self.fingerprints = {}
         self.namespaces = {}
@@ -671,6 +706,28 @@ class VectorIndex:
                 self._clear_persisted_sync(namespace)
                 raise
 
+    def _query_vector(self, question):
+        # Cache embeddings, never retrieved rows. Filters and source validity are
+        # reevaluated even on a hit. Keep raw questions out of cache keys.
+        key = hashlib.sha256(question.encode('utf-8')).digest()
+        model = self.model
+        with self._vector_lock:
+            if self._vector_model is not model:
+                self._query_vectors.clear()
+                self._vector_model = model
+            hit = self._query_vectors.get(key)
+            if hit and hit[0] > monotonic():
+                self._query_vectors.move_to_end(key)
+                return list(hit[1])
+        vector = next(model.query_embed(question)).tolist()
+        with self._vector_lock:
+            if model is self._vector_model:
+                self._query_vectors[key] = (monotonic() + 120, tuple(vector))
+                self._query_vectors.move_to_end(key)
+                if len(self._query_vectors) > 128:
+                    self._query_vectors.popitem(last=False)
+        return vector
+
     def search_chunks(self, question, rows, namespace='knowledge', source_ids=None, *, ready_only=False):
         if len(question.encode('utf-8')) > 384:
             raise ValueError('Embedding query exceeds 384 UTF-8 bytes')
@@ -698,7 +755,7 @@ class VectorIndex:
                         raise IndexBusy('Vector index is still preparing')
                 else:
                     self._init()
-                vector = next(self.model.query_embed(question)).tolist()
+                vector = self._query_vector(question)
                 allowed_ids = None
                 if source_ids is None:
                     query_filter = None
@@ -778,6 +835,8 @@ class VectorIndex:
             self.closing.set()
         self.book_pool.shutdown(wait=True, cancel_futures=True)
         with self._write_access():
+            self._query_vectors.clear()
+            self._vector_model = None
             if self.client:
                 self.client.close()
                 self.client = None

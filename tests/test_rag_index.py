@@ -247,6 +247,33 @@ def test_incremental_restart_and_single_source_edit(tmp_path):
         restarted.close()
 
 
+def test_query_cache_reuses_only_vectors_and_respects_scope(tmp_path, monkeypatch):
+    index = index_at(tmp_path)
+    calls = []
+    embed = index.model.query_embed
+    monkeypatch.setattr(index.model, 'query_embed', lambda text: calls.append(text) or embed(text))
+    clock = [1.]
+    monkeypatch.setattr(rag, 'monotonic', lambda: clock[0])
+    try:
+        rows = [row(1), row(2)]
+        for allowed in (1, 2):
+            matches = index.search_chunks('question', rows, source_ids={allowed})
+            assert {match['row']['id'] for match in matches} == {allowed}
+        assert calls == ['question']
+        clock[0] += 121
+        index.search_chunks('question', rows)
+        assert len(calls) == 2
+        for i in range(140):
+            index._query_vector(str(i))
+        assert len(index._query_vectors) == 128
+        index.model = Embedding()
+        index._query_vector('139')
+        assert len(index._query_vectors) == 1
+    finally:
+        index.close()
+    assert not index._query_vectors
+
+
 def test_search_tail_returns_original_rows_and_dedupes(tmp_path):
     index = index_at(tmp_path)
     source = row(answer='background ' * 200 + 'TAILMARKER ' * 20)

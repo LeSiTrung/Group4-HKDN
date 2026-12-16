@@ -36,9 +36,7 @@ PUBLIC_FAQ_SUITES = (
     ROOT / 'tests/evaluation/mixed-borrowing-2026-11-03.json',
 )
 PUBLIC_FAQ_PACKS = (
-    ROOT / 'data/faq/public-library-2026-10-31.json',
-    ROOT / 'data/faq/public-library-2026-11-01.json',
-    ROOT / 'data/faq/public-library-2026-11-12.json',
+    *sorted((ROOT / 'data/faq').glob('public-library-*.json')),
 )
 ABSTENTION_STATUSES = frozenset({'not_found', 'needs_confirmation', 'clarify'})
 
@@ -205,17 +203,6 @@ def format_markdown(report: dict) -> str:
         for error, count in combined['errors'].items():
             lines.append(f'- {error} ({count})')
     return '\n'.join(lines) + '\n'
-
-
-def _latex_escape(value: str) -> str:
-    return (
-        str(value)
-        .replace('\\', r'\textbackslash{}')
-        .replace('_', r'\_')
-        .replace('%', r'\%')
-        .replace('&', r'\&')
-        .replace('#', r'\#')
-    )
 
 
 def format_latex_table(report: dict) -> str:
