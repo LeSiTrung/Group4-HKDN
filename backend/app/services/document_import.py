@@ -25,6 +25,13 @@ from . import ocr_service
 from .catalog import BookInput
 from .knowledge import KnowledgeInput, today
 
+
+def knowledge_key(question, url):
+    # Keep accents and page fragments. They can distinguish unrelated sources.
+    text = unicodedata.normalize("NFC", " ".join(question.split())).lower()
+    return text, url
+
+
 MAX_FILES_PER_REQUEST = 10
 MAX_FILE_BYTES = 10 * 1024 * 1024
 MAX_ZIP_ENTRIES = 500
@@ -1134,7 +1141,8 @@ def parse_uploaded_files(
 
     preview_items: list[dict[str, Any]] = []
     seen_book_urls: set[str] = set()
-    existing_k = existing_knowledge_keys or set()
+    existing_k = {knowledge_key(*pair) for pair in existing_knowledge_keys or ()}
+    seen_k = set()
     existing_b = existing_book_urls or set()
 
     for idx, (safe_name, ext, rec) in enumerate(raw_items, start=1):
@@ -1195,7 +1203,10 @@ def parse_uploaded_files(
             except ValidationError as exc:
                 errors = _format_validation_errors(exc)
 
-            duplicate = (payload['question'], payload['source_url']) in existing_k if not errors else False
+            key = knowledge_key(payload['question'], payload['source_url'])
+            duplicate = not errors and (key in existing_k or key in seen_k)
+            if not errors:
+                seen_k.add(key)
             preview_items.append({
                 'index': idx,
                 'source_file': safe_name,
@@ -1203,6 +1214,7 @@ def parse_uploaded_files(
                 'valid': not errors,
                 'errors': errors,
                 'duplicate': duplicate,
+                'already_saved': not errors and key in existing_k,
                 'data': payload,
             })
         else:

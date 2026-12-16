@@ -5,6 +5,21 @@ import { localTodayIso } from '../utils/download.js'
 import { Empty, ErrorNotice, Field, Icon, Modal, Notice } from './UI.jsx'
 
 const MAX_FILES = 10
+function importKey(data, knowledge) {
+  return JSON.stringify([data.source_url, knowledge && (data.question || '').normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase()])
+}
+
+function classifyRows(items, knowledge) {
+  const first = new Map()
+  return items.map(item => {
+    const key = importKey(item.data, knowledge)
+    const previous = first.get(key)
+    if (item.valid && !previous) first.set(key, item)
+    const duplicate = Boolean(item.valid && (item.knownKey === key || previous))
+    const conflict = Boolean(duplicate && previous && knowledge && previous.data.answer !== item.data.answer)
+    return { ...item, duplicate, conflict, earlier: previous?.index }
+  })
+}
 const MAX_TOTAL_BYTES = 10 * 1024 * 1024
 const ACCEPT_ATTR = '.docx,.pdf,.xlsx,.csv,.json,.pptx,.txt,.md'
 
@@ -141,13 +156,10 @@ export default function ImportModal({
 
   function showPreview(data) {
     setPreview(data)
-    const seen = new Set()
-    const items = data.items.map(item => {
-      const key = JSON.stringify([item.data.source_url, isKnowledge && item.data.question])
-      const duplicate = item.duplicate || seen.has(key)
-      seen.add(key)
-      return { ...item, duplicate, selected: Boolean(item.valid) && !duplicate }
-    })
+    const items = classifyRows(data.items.map(item => ({
+      ...item, knownKey: (item.already_saved ?? item.duplicate) ? importKey(item.data, isKnowledge) : null,
+      originalURL: item.data.source_url,
+    })), isKnowledge).map(item => ({ ...item, selected: Boolean(item.valid) && !item.duplicate }))
     setReviewItems(items)
     setFilterMode('all')
     setExpandedId(items.find(item => !item.valid)?.index ?? null)
@@ -298,7 +310,6 @@ export default function ImportModal({
     queue.current = controller
     try {
       const data = { items: [], warnings: [], files: [] }
-      const seen = new Set()
       for (const [position, file] of files.entries()) {
         if (controller.signal.aborted) return
         const payload = new FormData()
@@ -315,10 +326,7 @@ export default function ImportModal({
           data.warnings.push(...(result.warnings || []))
           for (const item of result.items || []) {
             if (data.items.length >= 200) throw new Error('Vượt 200 mục. Vui lòng chia thành lô nhỏ hơn.')
-            const key = JSON.stringify([item.data.source_url, isKnowledge && item.data.question])
-            data.items.push({ ...item, index: data.items.length + 1, filePosition: position,
-              duplicate: item.duplicate || seen.has(key) })
-            seen.add(key)
+            data.items.push({ ...item, index: data.items.length + 1, filePosition: position })
           }
         } catch (err) {
           if (controller.signal.aborted) return
@@ -337,8 +345,8 @@ export default function ImportModal({
   }
 
   function updateItemField(index, field, value) {
-    setReviewItems(current => current.map(item => {
-      if (item.index !== index) return item
+    setReviewItems(current => classifyRows(current.map(item => {
+      if (index === 'selected' ? !item.selected || !item.valid : item.index !== index) return item
       const nextData = { ...item.data, [field]: value }
       const nextErrors = validatePreviewData(target, nextData)
       const nextValid = nextErrors.length === 0
@@ -349,7 +357,7 @@ export default function ImportModal({
         valid: nextValid,
         selected: nextValid ? item.selected || !item.valid : false,
       }
-    }))
+    }), isKnowledge))
   }
 
   function toggleItemSelected(index) {
@@ -394,6 +402,10 @@ export default function ImportModal({
       setLocalError('Chưa có mục hợp lệ nào được chọn để lưu.')
       return
     }
+    if (isKnowledge && new Set(chosen.map(item => importKey(item, true))).size !== chosen.length) {
+      setLocalError('Có nhiều phiên bản cùng câu hỏi và URL. Hãy chọn một bản cho mỗi câu hỏi trước khi lưu.')
+      return
+    }
     if (!isKnowledge) {
       const urlSet = new Set(chosen.map(item => item.source_url))
       if (urlSet.size !== chosen.length) {
@@ -405,12 +417,18 @@ export default function ImportModal({
     const result = isKnowledge
       ? await onMutate('knowledge/import', {
         body: { items: chosen, skip_duplicates: skipDuplicates },
-        message: 'Đã nhập hàng loạt mục tri thức từ tệp tải lên.',
+        message: ({ imported, skipped }) => `Đã thêm ${imported} mục tri thức, bỏ qua ${skipped} mục trùng.`,
         inModal: true,
       })
       : await onMutate('books/import/batch', {
-        body: { items: chosen, duplicate_mode: duplicateMode },
-        message: 'Đã nhập hàng loạt biểu ghi tài liệu từ tệp tải lên.',
+        body: {
+          items: chosen, duplicate_mode: duplicateMode,
+          ...(duplicateMode === 'update' && {
+            expected_versions: Object.fromEntries(reviewItems.filter(item => item.selected && item.valid)
+              .map(item => [item.data.source_url, item.originalURL === item.data.source_url ? item.revision ?? null : null])),
+          }),
+        },
+        message: ({ imported, updated, skipped }) => `Đã thêm ${imported} tài liệu, cập nhật ${updated}, bỏ qua ${skipped}.`,
         inModal: true,
       })
 
@@ -685,7 +703,7 @@ export default function ImportModal({
             {stats.invalid>0 && <button type="button" className="secondary" onClick={()=>report(invalidRows(reviewItems),'muc-can-sua')}>Tải Excel các dòng lỗi</button>}
             <label>{isKnowledge?'Danh mục chung':'Tác giả chung'}<input maxLength={isKnowledge?50:200} value={batchValue} onChange={e=>setBatchValue(e.target.value)}/></label>
             <button type="button" className="secondary" disabled={!batchValue.trim()||!stats.selectedValid||activeBusy}
-              onClick={()=>reviewItems.filter(r=>r.selected && r.valid).forEach(r=>updateItemField(r.index,isKnowledge?'category':'author',batchValue.trim()))}>Áp dụng cho mục đã chọn</button>
+              onClick={() => updateItemField('selected', isKnowledge ? 'category' : 'author', batchValue.trim())}>Áp dụng cho mục đã chọn</button>
           </div>
           <div className="inline-actions space-between import-review-toolbar">
             <div className="inline-actions" role="group" aria-label="Lọc mục xem trước">
@@ -753,6 +771,7 @@ export default function ImportModal({
                         {item.valid ? 'Hợp lệ' : 'Cần sửa'}
                       </span>
                       {item.duplicate && <span className="badge warning">Trùng nguồn</span>}
+                      {item.conflict && <span className="import-conflict" role="status">Khác câu trả lời ở dòng {item.earlier}. Hãy chọn bản cần giữ.</span>}
                       {isKnowledge && item.data.answer?.length>=20 && <button type="button" className="text-button" disabled={activeBusy||suggesting} onClick={async()=>{
                         setSuggesting(true);setLocalError('')
                         try {

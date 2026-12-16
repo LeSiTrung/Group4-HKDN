@@ -135,3 +135,18 @@ def test_no_combination_for_conflicting_faq(library):
     other = next(row for row in rows if row['question'].startswith('Quên mật khẩu'))
     conflict = {**other, 'id': 10000, 'answer': 'Hướng dẫn khác'}
     assert _combined_faq('Hướng dẫn tra cứu OPAC? Quên mật khẩu OPAC thì làm sao?', lambda: [*rows, conflict]) is None
+
+
+@pytest.mark.parametrize(('question', 'status', 'evidence'), [
+    ('OPAC không tìm thấy tài liệu, cần đổi cách tìm thế nào?', 'answered', ['từ khóa ngắn', 'Nhan đề']),
+    ('Em quên mật khẩu OPAC, có thể liên hệ ai để hỗ trợ?', 'answered', ['mật khẩu', 'lic@ut.edu.vn']),
+    ('Vì sao không truy cập được ProQuest ngoài trường, em muốn xem hướng dẫn sử dụng?',
+     'needs_confirmation', ['mạng nội bộ', 'Giant']),
+])
+def test_related_guides_in_chat_api(library, question, status, evidence):
+    client, _ = library
+    response = client.post('/api/chat', json={'message': question})
+    reply = response.json()
+    assert reply['status'] == status, reply
+    assert all(part in reply['answer'] for part in evidence), reply
+    assert reply['sources']

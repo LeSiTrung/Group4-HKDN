@@ -83,7 +83,12 @@ it('preserves review decisions and shows the two sources to staff', () => {
       ],
     ],
   }
-  render(<Tasks data={data} user={{ id: 1 }} />)
+  const mutate = vi.fn()
+  render(<Tasks data={data} user={{ id: 1 }} mutate={mutate} />)
+  fireEvent.click(screen.getByText('Nhận việc xác minh FAQ'))
+  const { message } = mutate.mock.calls[0][1]
+  expect(message({ created: 0 })).toContain('Không có FAQ mới')
+  expect(message({ created: 12 })).toContain('12 việc')
   fireEvent.click(screen.getByText('Tạo việc đối chiếu'))
   expect(screen.getByLabelText('Công việc').value).toContain('#1 và #2')
 })
@@ -119,4 +124,29 @@ it('asks for email confirmation before enabling the digest', async () => {
   fireEvent.click(await screen.findByText(/Gửi mã xác nhận/))
   expect(await screen.findByLabelText(/Mã 6 chữ số/)).toBeTruthy()
   expect(screen.queryByText('Tắt bản tin email')).toBeNull()
+})
+
+it('explains major recommendations and supports high contrast', async () => {
+  const fetch = vi.fn(async (url) => ({
+    ok: true,
+    status: 200,
+    json: async () =>
+      url.endsWith('/study-updates')
+        ? { topics: [], news: [], schedules: [], fields: ['Hàng hải'] }
+        : url.includes('/study-recommendations?')
+          ? [{ id: 42, title: 'Hàng hải cơ bản', reason: 'hàng hải', topic: true }]
+          : url.endsWith('/shelf/42') ? [{ id: 42, title: 'Hàng hải cơ bản', collection: 'Đọc' }] : [],
+  }))
+  vi.stubGlobal('fetch', fetch)
+  render(<Study user={{ id: 1, name: 'Mai' }} />)
+  const toggle = screen.getByRole('button', { name: 'Tương phản cao' })
+  fireEvent.click(toggle)
+  expect(toggle.getAttribute('aria-pressed')).toBe('true')
+  fireEvent.change(await screen.findByLabelText('Ngành học'), { target: { value: 'Hàng hải' } })
+  fireEvent.click(screen.getByText('Gợi ý tài liệu'))
+  expect(await screen.findByText('Hàng hải cơ bản')).toBeTruthy()
+  expect(screen.getByText(/Có chủ đề đang theo dõi/)).toBeTruthy()
+  fireEvent.click(screen.getByText('Thêm vào tủ'))
+  expect(await screen.findByText('Chưa có thêm tài liệu phù hợp.')).toBeTruthy()
+  expect(screen.queryByText(/Có chủ đề đang theo dõi/)).toBeNull()
 })

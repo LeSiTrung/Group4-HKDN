@@ -61,6 +61,9 @@ export default function Study({ user, circulation, login, history, resume }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [updates, setUpdates] = useState(null)
+  const [field, setField] = useState('')
+  const [suggested, setSuggested] = useState(null)
+  const [contrast, setContrast] = useState(false)
   const [verifyMail, setVerifyMail] = useState(false)
   const [code, setCode] = useState('')
   const mail = (action) =>
@@ -106,6 +109,7 @@ export default function Study({ user, circulation, login, history, resume }) {
   const follow = (topic, follow) =>
     run(async () => {
       await api('/topics', { method: 'PUT', body: { topic, follow } })
+      setSuggested(null)
       setTopic('')
       setUpdates(await api('/study-updates'))
     })
@@ -113,6 +117,7 @@ export default function Study({ user, circulation, login, history, resume }) {
     run(async () => {
       const data = await api('/shelf/' + id, { method: body ? 'PUT' : 'DELETE', body })
       setShelf(data)
+      setSuggested((prev) => prev && prev.filter((item) => !data.some((saved) => saved.id === item.id)))
       if (!data.some((b) => b.collection === filter)) setFilter('')
     })
   const add = (book) => (!user ? login() : save(book.id, { collection: groups[0], note: '' }))
@@ -134,6 +139,12 @@ export default function Study({ user, circulation, login, history, resume }) {
       <article className="study-row" key={b.id}>
         <div>
           <strong>{b.title}</strong>
+          {b.reason && (
+            <p>
+              Khớp ngành · {b.reason}
+              {b.topic && ' · Có chủ đề đang theo dõi'}
+            </p>
+          )}
           <p>{[b.author, b.year].filter(Boolean).join(' · ')}</p>
         </div>
         {entries.some((x) => x.id === b.id) ? (
@@ -147,13 +158,13 @@ export default function Study({ user, circulation, login, history, resume }) {
     ))
   }
   return (
-    <div className="content-page study" style={{ fontSize: font }}>
+    <div className={'content-page study' + (contrast ? ' study-contrast' : '')} style={{ fontSize: font }}>
       <div className="page-heading">
         <span className="eyebrow">KHÔNG GIAN HỌC TẬP</span>
         <h1>{user ? 'Chào ' + user.name : 'Góc học tập'}</h1>
         <p>Tìm nguồn, lưu tài liệu theo chủ đề và ôn tập ngay trên thiết bị.</p>
       </div>
-      <div className="inline-actions">
+      <div className="inline-actions study-sections">
         {sections.map((s, i) => (
           <button
             key={s}
@@ -167,8 +178,15 @@ export default function Study({ user, circulation, login, history, resume }) {
             {s}
           </button>
         ))}
-        <button className="text-button" onClick={() => setFont(font === 16 ? 19 : 16)}>
+        <button
+          className="text-button"
+          aria-pressed={font === 19}
+          onClick={() => setFont(font === 16 ? 19 : 16)}
+        >
           {font === 16 ? 'Chữ lớn' : 'Chữ chuẩn'}
+        </button>
+        <button className="text-button" aria-pressed={contrast} onClick={() => setContrast(!contrast)}>
+          Tương phản cao
         </button>
       </div>
       {error && <p role="alert">{error}</p>}
@@ -201,6 +219,51 @@ export default function Study({ user, circulation, login, history, resume }) {
               </button>
             ))}
           </div>
+          {user && updates?.fields?.length > 0 && (
+            <section className="panel">
+              <h2>Gợi ý theo ngành</h2>
+              <p>
+                Ưu tiên chủ đề đang theo dõi và bỏ qua sách đã lưu. Ngành chỉ được chọn cho lần tra cứu này.
+              </p>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  setSuggested(null)
+                  run(async () =>
+                    setSuggested(await api('/study-recommendations?field=' + encodeURIComponent(field))),
+                  )
+                }}
+              >
+                <label>
+                  Ngành học
+                  <select
+                    required
+                    disabled={busy}
+                    value={field}
+                    onChange={(e) => {
+                      setField(e.target.value)
+                      setSuggested(null)
+                    }}
+                  >
+                    <option value="">Chọn ngành</option>
+                    {updates.fields.map((name) => (
+                      <option key={name}>{name}</option>
+                    ))}
+                  </select>
+                </label>
+                <button className="secondary" disabled={!field || busy}>
+                  Gợi ý tài liệu
+                </button>
+              </form>
+              <div role="status">
+                {suggested &&
+                  (suggested.length
+                    ? suggested.length + ' gợi ý cho ' + field
+                    : 'Chưa có thêm tài liệu phù hợp.')}
+              </div>
+              {suggested && list(suggested)}
+            </section>
+          )}
           <section className="panel">
             <h2>Thông báo</h2>
             {updates && (

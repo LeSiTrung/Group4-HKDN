@@ -276,3 +276,70 @@ def test_semantic_review(reader, monkeypatch):
     with c.app.state.db() as db:
         db.execute("UPDATE knowledge SET published=0 WHERE id=?", (ids[0],))
     assert c.post(url).status_code == 404
+
+
+def test_personalized_and_review_queue(reader):
+    c, bid = reader
+    path = "/api/study-recommendations"
+    field = {"field": "Công nghệ thông tin"}
+    assert c.get(path, params={"field": "unknown"}).status_code == 422
+    c.put("/api/topics", json={"topic": "Python", "follow": True})
+    with c.app.state.db() as db:
+        db.execute(
+            "INSERT INTO books(title,source_url,checked_at) VALUES('Python riêng','https://example.org/private','2026-01-01')"
+        )
+    matches = c.get(path, params=field).json()
+    assert [m["id"] for m in matches] == [bid] and matches[0]["topic"]
+    assert c.put(f"/api/shelf/{bid}", json={"collection": "Đọc"}).status_code == 200
+    assert c.get(path, params=field).json() == []
+    url = "/api/admin/tasks/renew-review"
+    assert c.post(url).status_code == 403
+    with c.app.state.db() as db:
+        db.execute("UPDATE users SET role='admin'")
+        db.execute("UPDATE knowledge SET valid_until='2020-01-01' WHERE published=1")
+    assert c.post(url).json()["created"] > 0
+    assert c.post(url).json()["created"] == 0
+    assert c.get("/api/admin/status").json()["overview"]["reader_demand"] == []
+
+
+def test_indexed_recommendations_keep_word_boundaries_and_current_state(reader):
+    c, bid = reader
+    path = "/api/study-recommendations"
+    field = {"field": "Kỹ thuật ô tô"}
+    with c.app.state.db() as db:
+        for i, (title, subjects) in enumerate(
+            [
+                ("Động_cơ diesel", ""),
+                ("Tài liệu", "Động cơ"),
+                ("Chuyển động", "Cơ bản"),
+                ("Động cơm", ""),
+            ]
+        ):
+            db.execute(
+                "INSERT INTO books(title,subjects,source_url,checked_at,published) VALUES(?,?,?,'2026-01-01',1)",
+                (title, subjects, f"https://example.org/auto/{i}"),
+            )
+    assert [r["title"] for r in c.get(path, params=field).json()] == [
+        "Động_cơ diesel",
+        "Tài liệu",
+    ]
+    with c.app.state.db() as db:
+        db.execute("UPDATE books SET published=0 WHERE title='Động_cơ diesel'")
+        db.execute("UPDATE books SET subjects='' WHERE title='Tài liệu'")
+        db.execute("UPDATE books SET title='Động cơ mới' WHERE id=?", (bid,))
+    assert [r["id"] for r in c.get(path, params=field).json()] == [bid]
+
+
+def test_topic_follow_idempotent_at_limit(reader):
+    c, _ = reader
+
+    def follow(name):
+        return c.put("/api/topics", json={"topic": name, "follow": True}).status_code
+
+    assert follow("---") == 422
+    assert follow("Hàng hải") == 200
+    for i in range(9):
+        assert follow(f"Python {i}") == 200
+    assert follow("HANG HAI") == 200
+    assert follow("Khác") == 422
+    assert len(c.get("/api/study-updates").json()["topics"]) == 10

@@ -344,3 +344,24 @@ it('keeps unsaved edits when a concurrent change is returned', async () => {
   expect(screen.getByText('Lưu mục tri thức').disabled).toBe(true)
   expect(JSON.parse(fetch.mock.calls.find(([, init]) => init.method === 'PUT')[1].body).revision).toBe('v1')
 })
+
+it('warns about conflicting answers across files despite case and spacing', async () => {
+  fetch.mockImplementation(async (url, opts) => {
+    if (url !== '/api/admin/knowledge/import/parse') return jsonResponse([])
+    const name = opts.body.get('files').name
+    const question = name === 'one.csv' ? 'Tìm ở đâu?' : 'TÌM  ở đâu?'
+    return jsonResponse({ target: 'knowledge', files: [], items: [{
+      source_file: name, origin: '1', valid: true, errors: [], duplicate: false,
+      data: { title: 'Tìm', question, answer: name, source_url: 'https://example.org/faq',
+        aliases: [], keywords: [], category: 'opac', checked_at: '2026-12-12', status: 'reviewed_public' },
+    }] })
+  })
+  render(<Admin user={{ id: 1, role: 'admin' }} />)
+  await screen.findByText('Không có mục phù hợp')
+  fireEvent.click(screen.getByRole('button', { name: 'Nhập từ tệp' }))
+  fireEvent.change(screen.getByLabelText('Chọn tệp tài liệu tải lên'), {
+    target: { files: ['one.csv', 'two.csv'].map(name => new File(['data'], name, { type: 'text/csv' })) },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Phân tích & Xem trước' }))
+  expect(await screen.findByText(/Khác câu trả lời ở dòng 1/)).toBeTruthy()
+})

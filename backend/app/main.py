@@ -173,6 +173,9 @@ class ObservabilityMiddleware:
         if scope['type'] != 'http':
             return await self.app(scope, receive, send)
         headers = Headers(scope=scope)
+        expected = headers.get('x-uth-cluster')
+        if expected and expected != getattr(scope['app'].state.store, 'cluster', None):
+            return await JSONResponse({'detail': 'Wrong cluster'}, status_code=503)(scope, receive, send)
         incoming = headers.get('x-request-id', '').strip()
         request_id = incoming if _VALID_REQUEST_ID.fullmatch(incoming) else uuid.uuid4().hex[:16]
         scope.setdefault('state', {})['request_id'] = request_id
@@ -200,9 +203,15 @@ class ObservabilityMiddleware:
             self.metrics.record(status_code, latency_ms, count_5xx=unexpected_5xx)
             if path.startswith('/api/') or path in ('/health', '/ready') or status_code >= 500:
                 log_level = logging.ERROR if unexpected_5xx else logging.WARNING if status_code >= 400 else logging.INFO
+                event = 'http_request'
+                if method == 'POST' and path in ('/api/auth/login', '/api/auth/register'):
+                    event = {
+                        401: 'auth_invalid_credentials', 403: 'auth_request_rejected',
+                        409: 'auth_conflict', 422: 'auth_validation_failed', 429: 'auth_rate_limited',
+                    }.get(status_code, event)
                 logger.log(
                     log_level,
-                    'http_request',
+                    event,
                     extra={
                         'request_id': request_id,
                         'method': method,
@@ -225,7 +234,13 @@ def _published_knowledge_count(db_factory) -> int:
         ).fetchone()[0]
 
 
-def create_app(data_dir=None, testing=False):
+def create_app(data_dir=None, testing=False, *, shared_url=None, node=None):
+    shared_url = shared_url if testing else os.getenv('UTH_DATABASE_URL')
+    node = node if testing else os.getenv('UTH_NODE')
+    if os.getenv('UTH_DEFENSE_DEMO') == '1':
+        shared_url = node = None
+    if node and not shared_url:
+        raise ValueError('UTH_NODE requires UTH_DATABASE_URL')
     configure_logging()
     settings = Settings.load(data_dir, testing)
     metrics = RuntimeMetrics()
@@ -240,16 +255,28 @@ def create_app(data_dir=None, testing=False):
                 raise ValueError('CRAWL_INTERVAL_HOURS must be a finite number.') from error
             if not math.isfinite(interval * 3600):
                 raise ValueError('CRAWL_INTERVAL_HOURS must be a finite number of hours.')
-        store = Store(settings.data_dir / 'library.sqlite3')
+        if shared_url:
+            from .database.shared import SharedStore
+            from .services.shared_queue import SharedQueue
+            if not testing and (not settings.secure_cookies or 'https://junndung.tech' not in settings.origins):
+                raise ValueError('Shared mode requires secure cookies and the main site origin')
+            store = SharedStore(settings.data_dir, shared_url, node)
+            app.state.import_queue = SharedQueue(store)
+        else:
+            store = Store(settings.data_dir / 'library.sqlite3')
+            seed(store.connect, ROOT.parent / 'data' / 'faq' / 'library.json')
+            seed_books(store.connect, ROOT.parent / 'data' / 'faq' / 'catalog.json')
+            app.state.import_queue = ImportQueue(settings.data_dir / 'import-previews')
         app.state.store = store
         app.state.db = store.connect
-        seed(store.connect, ROOT.parent / 'data' / 'faq' / 'library.json')
-        seed_books(store.connect, ROOT.parent / 'data' / 'faq' / 'catalog.json')
-        app.state.import_queue = ImportQueue(settings.data_dir / 'import-previews')
         app.state.vectors = VectorIndex(settings)
+        if shared_url:
+            store.vectors = app.state.vectors
+            store.vectors.shared = True
         app.state.answer = lambda text, history=None, book_id=None, user=None: answer_question(app.state, text, history, book_id=book_id, user=user)
-        with store.connect() as db:
-            db.execute("UPDATE jobs SET status='failed',error='Tiến trình đã dừng trước khi hoàn tất; cần chạy lại tác vụ.' WHERE status IN ('queued','running')")
+        if not shared_url:
+            with store.connect() as db:
+                db.execute("UPDATE jobs SET status='failed',error='Tiến trình đã dừng trước khi hoàn tất; cần chạy lại tác vụ.' WHERE status IN ('queued','running')")
         if not testing and os.getenv('ENABLE_VECTORS', 'true').lower() == 'true':
             app.state.vectors.prepare_knowledge(lambda: published_rows(store.connect))
             app.state.vectors.prepare_books(lambda: semantic_catalog(store.connect)[1])
@@ -325,13 +352,24 @@ def create_app(data_dir=None, testing=False):
                     logger.warning('study_mail_check_failed')
                 await asyncio.sleep(900)
 
-        mail_task = asyncio.create_task(mail_scheduler()) if not testing and study_mail.configured() else None
-        task = asyncio.create_task(scheduler()) if not testing else None
+        async def heartbeat():
+            while True:
+                try:
+                    await asyncio.to_thread(store.heartbeat)
+                    await asyncio.to_thread(app.state.import_queue.recover)
+                except Exception as exc:
+                    logger.warning('heartbeat_failed %s', type(exc).__name__)
+                await asyncio.sleep(10)
+
+        monitor = asyncio.create_task(heartbeat()) if shared_url else None
+        scheduled = not testing and (not shared_url or node == 'instabox')
+        mail_task = asyncio.create_task(mail_scheduler()) if scheduled and study_mail.configured() else None
+        task = asyncio.create_task(scheduler()) if scheduled else None
         try:
             yield
         finally:
             try:
-                for bg_task in (task, warmup_task, mail_task):
+                for bg_task in (task, warmup_task, mail_task, monitor):
                     if bg_task:
                         bg_task.cancel()
                         with suppress(asyncio.CancelledError):
@@ -339,6 +377,8 @@ def create_app(data_dir=None, testing=False):
             finally:
                 await asyncio.to_thread(app.state.import_queue.close)
                 await asyncio.to_thread(app.state.vectors.close)
+                if shared_url:
+                    store.close()
                 close_integration_client()
                 close_channel_client()
                 close_llm_client()
@@ -359,6 +399,17 @@ def create_app(data_dir=None, testing=False):
             status_code=500,
             headers={'X-Request-Id': request_id, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'},
         )
+
+    if shared_url:
+        from .database.shared import Conflict, Unavailable
+
+        @app.exception_handler(Conflict)
+        async def conflict(request, exc):
+            return JSONResponse({'detail': 'Dữ liệu đã thay đổi. Tải lại trước khi lưu.'}, status_code=409)
+
+        @app.exception_handler(Unavailable)
+        async def unavailable(request, exc):
+            return JSONResponse({'detail': 'Kho dữ liệu tạm thời mất kết nối.'}, status_code=503)
 
     app.add_exception_handler(Exception, unhandled_error)
     app.state.settings = settings
@@ -409,6 +460,7 @@ def create_app(data_dir=None, testing=False):
             'database': database,
             'knowledge_count': knowledge_count,
             'capabilities': {
+                **({'defense_demo': True} if os.getenv('UTH_DEFENSE_DEMO') == '1' else {}),
                 'accounts': True,
                 'history': True,
                 'admin': True,
@@ -456,7 +508,8 @@ def create_app(data_dir=None, testing=False):
                         cache['model_ready'] = model
         available = database and model
         return JSONResponse(
-            {'status': 'ready' if available else 'unavailable', 'checks': {'database': database, 'model': model}},
+            {**({'cluster': app.state.store.cluster, 'node': node} if shared_url else {}),
+             'status': 'ready' if available else 'unavailable', 'checks': {'database': database, 'model': model}},
             status_code=200 if available else 503,
         )
 

@@ -16,6 +16,22 @@ PASSWORD = 'Synthetic-test-password-123'
 HEADERS = {'X-Requested-With': 'LibraryAssistant', 'Origin': 'http://app.example'}
 
 
+def test_auth_origin_and_private_failure_log(tmp_path, monkeypatch, caplog):
+    monkeypatch.setenv('ALLOWED_ORIGINS', 'https://junndung.tech,https://uth.junndung.tech')
+    body = {'email': 'privacy-check@example.test', 'password': 'short123'}
+    with TestClient(create_app(tmp_path, testing=True), headers=HEADERS) as client:
+        for host in ('junndung.tech', 'uth.junndung.tech'):
+            headers = {'Origin': f'https://{host}'}
+            result = client.post('/api/auth/login', json=body, headers=headers)
+            assert result.status_code == 401
+            assert result.json()['detail'] == 'Email hoặc mật khẩu không đúng.'
+            assert client.post('/api/auth/register', json=dict(body, name='Reader'), headers=headers).status_code == 422
+        assert client.post('/api/auth/login', json=body).status_code == 403
+    assert 'auth_invalid_credentials' in caplog.text
+    assert 'auth_request_rejected' in caplog.text
+    assert all(value not in caplog.text for value in body.values())
+
+
 @pytest.fixture
 def account_client(tmp_path, monkeypatch):
     monkeypatch.setenv('COOKIE_SECURE', 'false')

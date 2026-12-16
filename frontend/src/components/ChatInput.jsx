@@ -67,8 +67,10 @@ const ChatInput = forwardRef(function ChatInput({ draftKey, onSend, onStop, busy
         rows={1}
         value={value}
         onChange={event => setValue(event.target.value)}
-        placeholder="Hỏi trợ lý về tài liệu, dịch vụ thư viện… (nhấn / để nhập nhanh)"
+        placeholder={window.matchMedia?.('(max-width: 700px)')?.matches ? 'Hỏi trợ lý thư viện…' : 'Hỏi trợ lý về tài liệu, dịch vụ thư viện… (nhấn / để nhập nhanh)'}
+        enterKeyHint={window.matchMedia?.('(pointer: coarse)')?.matches ? 'enter' : 'send'}
         onKeyDown={event => {
+          if (window.matchMedia?.('(pointer: coarse)')?.matches) return
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
             event.preventDefault()
             submitText()
@@ -79,7 +81,7 @@ const ChatInput = forwardRef(function ChatInput({ draftKey, onSend, onStop, busy
         <span className="composer-hint"><kbd>Enter</kbd> để gửi · <kbd>Shift + Enter</kbd> để xuống dòng</span>
         <div className="inline-actions">
           {busy && canStop && onStop && (
-            <button type="button" className="secondary stop-button" onClick={onStop}>
+            <button type="button" className="secondary stop-button" aria-label="Dừng trả lời" onClick={onStop}>
               <Icon name="stop" size={15} />
               <span>Dừng trả lời</span>
             </button>

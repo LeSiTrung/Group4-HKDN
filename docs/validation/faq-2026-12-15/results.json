@@ -1,0 +1,2316 @@
+{
+  "dataset_sha256": "535808732cad9d415ffdcafe82552a8e59690a07ea64e15caf5b904ce1bf25a7",
+  "excluded": [
+    "ind-lib-14",
+    "ind-lib-15",
+    "ind-lib-16",
+    "ind-lib-17",
+    "ind-lib-18",
+    "ind-lib-19",
+    "ind-lib-20"
+  ],
+  "corpus_sha256": "28c83f18307c378229a1ffa0a37eadff0053d35a27adc06d381349a97303aefd",
+  "inventory": {
+    "1": "Hướng dẫn tra cứu OPAC",
+    "2": "Tìm sách truyền thống trên OPAC thế nào?",
+    "3": "Tìm tài liệu số và tải ebook thế nào?",
+    "4": "Tìm theo tác giả hoặc nhan đề như thế nào?",
+    "5": "Dùng tìm kiếm nâng cao AND OR NOT thế nào?",
+    "6": "OPAC không có kết quả thì làm sao?",
+    "7": "Xem sách còn bản rỗi và ký hiệu xếp giá ở đâu?",
+    "8": "Đặt chỗ mượn sách khác gia hạn thế nào?",
+    "9": "Xem những sách tôi đang mượn ở đâu?",
+    "10": "Quên mật khẩu OPAC thì làm sao?",
+    "11": "Thư viện mở cửa lúc mấy giờ hôm nay?",
+    "12": "Phí quá hạn là bao nhiêu?",
+    "13": "Có thể mượn sách trong bao lâu?",
+    "14": "Tôi muốn gia hạn sách",
+    "15": "Liên hệ thư viện để được hỗ trợ ở đâu?",
+    "16": "Thư viện có những cơ sở dữ liệu điện tử nào?",
+    "17": "Tra cứu thư viện số UTH ở đâu?",
+    "18": "Giờ mở cửa thường lệ của thư viện UTH là bao nhiêu?",
+    "19": "Cần làm gì khi sử dụng phòng đọc của thư viện?",
+    "20": "Tôi có thể sử dụng máy tính và Internet tại thư viện thế nào?",
+    "21": "Làm thủ tục mượn tài liệu tại quầy như thế nào?",
+    "22": "Tìm hướng dẫn sử dụng từng cơ sở dữ liệu thư viện ở đâu?",
+    "23": "Thư viện giới thiệu những nguồn học liệu mở tiếng Việt nào?",
+    "24": "Có nguồn sách và tạp chí mở ngoại văn nào do thư viện giới thiệu?",
+    "25": "Vì sao tôi có thể cần dùng mạng của trường để truy cập ProQuest?",
+    "26": "Có thể đặt phòng học nhóm trong thư viện qua chatbot không?",
+    "27": "UTH có thông tin về dịch vụ mượn liên thư viện với Đại học Bách khoa không?",
+    "28": "Tài liệu hướng dẫn LIC năm 2024 ghi giờ phục vụ thế nào?",
+    "29": "Sinh viên đến thư viện có cần mặc đồng phục không?",
+    "30": "Thư viện hỗ trợ xuất bản giáo trình và kỷ yếu hội thảo không?",
+    "31": "Thư viện có lớp hướng dẫn khai thác cơ sở dữ liệu cho sinh viên mới không?",
+    "32": "Liên hệ ở đâu để xác nhận giờ mở cửa của thư viện UTH?",
+    "33": "Thư viện UTH ở đâu?",
+    "34": "Mượn liên thư viện giữa UTH và Đại học Bách khoa được thực hiện thế nào?"
+  },
+  "pending": 11,
+  "groups": {
+    "dev": {
+      "summary": {
+        "keyword": {
+          "hit1": 0.9,
+          "mrr3": 0.9,
+          "recall3": 0.9,
+          "all3": 0.9
+        },
+        "bm25": {
+          "hit1": 0.95,
+          "mrr3": 0.95,
+          "recall3": 0.95,
+          "all3": 0.95
+        },
+        "fusion": {
+          "hit1": 0.95,
+          "mrr3": 0.966667,
+          "recall3": 1.0,
+          "all3": 1.0
+        },
+        "multi": {
+          "hit1": 0.95,
+          "mrr3": 0.966667,
+          "recall3": 1.0,
+          "all3": 1.0
+        },
+        "pipeline": {
+          "hit1": 1.0,
+          "mrr3": 1.0,
+          "recall3": 1.0,
+          "all3": 1.0
+        }
+      },
+      "cases": [
+        {
+          "id": "dev-01",
+          "query": "quen mk opac phai lam sao",
+          "expected": [
+            10
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 0,
+              "mrr3": 0,
+              "recall3": 0.0,
+              "all3": 0,
+              "top3": [],
+              "missing": [
+                10
+              ]
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                10,
+                1,
+                6
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                10
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                10
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                10
+              ],
+              "missing": []
+            }
+          }
+        },
+        {
+          "id": "dev-02",
+          "query": "TV co nhung CSDL dien tu nao",
+          "expected": [
+            16
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 0,
+              "mrr3": 0,
+              "recall3": 0.0,
+              "all3": 0,
+              "top3": [],
+              "missing": [
+                16
+              ]
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                16,
+                3,
+                23
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                16,
+                3
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                16,
+                3
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                16,
+                3
+              ],
+              "missing": []
+            }
+          }
+        },
+        {
+          "id": "dev-03",
+          "query": "sv co can mac dong phuc khi vao tv",
+          "expected": [
+            29
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                29
+              ],
+              "missing": []
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                29,
+                18,
+                19
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                29,
+                18,
+                19
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                29,
+                18,
+                19
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                29
+              ],
+              "missing": []
+            }
+          }
+        },
+        {
+          "id": "dev-04",
+          "query": "xin huong dan tra cuu opac",
+          "expected": [
+            1
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                1
+              ],
+              "missing": []
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                1,
+                20,
+                16
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                1
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                1
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                1
+              ],
+              "missing": []
+            }
+          }
+        },
+        {
+          "id": "dev-05",
+          "query": "tra cuu theo tac gia hoac nhan de",
+          "expected": [
+            4
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                4
+              ],
+              "missing": []
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                4,
+                1,
+                17
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                4,
+                1,
+                17
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                4,
+                1,
+                17
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                4,
+                23,
+                17
+              ],
+              "missing": []
+            }
+          }
+        },
+        {
+          "id": "dev-06",
+          "query": "tìm kiếm nâng cao với AND OR",
+          "expected": [
+            5
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                5
+              ],
+              "missing": []
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                5,
+                1,
+                21
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                5
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                5
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                5
+              ],
+              "missing": []
+            }
+          }
+        },
+        {
+          "id": "dev-07",
+          "query": "sach truyen thong tren opac",
+          "expected": [
+            2
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                2
+              ],
+              "missing": []
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                2,
+                9,
+                7
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                2
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                2
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                2
+              ],
+              "missing": []
+            }
+          }
+        },
+        {
+          "id": "dev-08",
+          "query": "xem ky hieu xep gia va ban roi",
+          "expected": [
+            7
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                7
+              ],
+              "missing": []
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                7,
+                2,
+                19
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                7,
+                2,
+                19
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                7,
+                2,
+                19
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                7
+              ],
+              "missing": []
+            }
+          }
+        },
+        {
+          "id": "dev-09",
+          "query": "cach tai ebook va tim tai lieu so",
+          "expected": [
+            3
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                3,
+                22,
+                16
+              ],
+              "missing": []
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                3,
+                22,
+                16
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                3,
+                22,
+                16
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                3,
+                22,
+                16
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                3,
+                22,
+                16
+              ],
+              "missing": []
+            }
+          }
+        },
+        {
+          "id": "dev-10",
+          "query": "tv co phong hoc nhom khong",
+          "expected": [
+            26
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                26
+              ],
+              "missing": []
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                26,
+                19,
+                3
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                26,
+                19
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                26,
+                19
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                26,
+                19
+              ],
+              "missing": []
+            }
+          }
+        },
+        {
+          "id": "dev-11",
+          "query": "lop huong dan khai thac csdl cho sv moi",
+          "expected": [
+            31
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                31
+              ],
+              "missing": []
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                31,
+                25,
+                22
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                31,
+                25,
+                22
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                31,
+                25,
+                22
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                31
+              ],
+              "missing": []
+            }
+          }
+        },
+        {
+          "id": "dev-12",
+          "query": "quy dinh su dung phong doc",
+          "expected": [
+            19
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                19
+              ],
+              "missing": []
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                19,
+                26,
+                21
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                19
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                19
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                19
+              ],
+              "missing": []
+            }
+          }
+        },
+        {
+          "id": "dev-13",
+          "query": "sử dụng máy tính và internet tại tv",
+          "expected": [
+            20
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                20
+              ],
+              "missing": []
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                20,
+                19,
+                21
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                20,
+                19,
+                21
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                20,
+                19,
+                21
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                20
+              ],
+              "missing": []
+            }
+          }
+        },
+        {
+          "id": "dev-14",
+          "query": "thu tuc muon tai lieu tai quay",
+          "expected": [
+            21
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                21
+              ],
+              "missing": []
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                21,
+                19,
+                27
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                21
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                21
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                21
+              ],
+              "missing": []
+            }
+          }
+        },
+        {
+          "id": "dev-15",
+          "query": "tìm tài liệu trên thư viên số UTH",
+          "expected": [
+            17
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                17
+              ],
+              "missing": []
+            },
+            "bm25": {
+              "hit1": 0,
+              "mrr3": 0,
+              "recall3": 0.0,
+              "all3": 0,
+              "top3": [
+                3,
+                1,
+                2
+              ],
+              "missing": [
+                17
+              ]
+            },
+            "fusion": {
+              "hit1": 0,
+              "mrr3": 0.3333333333333333,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                3,
+                2,
+                17
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 0,
+              "mrr3": 0.3333333333333333,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                3,
+                2,
+                17
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                17,
+                3,
+                2
+              ],
+              "missing": []
+            }
+          }
+        },
+        {
+          "id": "dev-16",
+          "query": "tìm nguồn học liệu mở tiếng Việt",
+          "expected": [
+            23
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                23,
+                22,
+                24
+              ],
+              "missing": []
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                23,
+                22,
+                24
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                23,
+                24,
+                22
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                23,
+                24,
+                22
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                23,
+                24,
+                22
+              ],
+              "missing": []
+            }
+          }
+        },
+        {
+          "id": "dev-17",
+          "query": "hỗ trợ xuất bản giáo trình",
+          "expected": [
+            30
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                30
+              ],
+              "missing": []
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                30,
+                15,
+                21
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                30
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                30
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                30
+              ],
+              "missing": []
+            }
+          }
+        },
+        {
+          "id": "dev-18",
+          "query": "cách gia han sach",
+          "expected": [
+            14
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                14,
+                8,
+                34
+              ],
+              "missing": []
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                14,
+                34,
+                8
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                14,
+                8,
+                34
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                14,
+                8,
+                34
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                14,
+                8,
+                34
+              ],
+              "missing": []
+            }
+          }
+        },
+        {
+          "id": "dev-19",
+          "query": "quên mât khâu OPAC",
+          "expected": [
+            10
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                10
+              ],
+              "missing": []
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                10,
+                9,
+                25
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                10
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                10
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                10
+              ],
+              "missing": []
+            }
+          }
+        },
+        {
+          "id": "dev-20",
+          "query": "thư viện UTH ở đâu",
+          "expected": [
+            33
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                33,
+                17,
+                32
+              ],
+              "missing": []
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                33,
+                32,
+                1
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                33,
+                17,
+                32
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                33,
+                17,
+                32
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                33,
+                17,
+                32
+              ],
+              "missing": []
+            }
+          }
+        }
+      ]
+    },
+    "frozen": {
+      "summary": {
+        "keyword": {
+          "hit1": 0.0,
+          "mrr3": 0.0,
+          "recall3": 0.0,
+          "all3": 0.0
+        },
+        "bm25": {
+          "hit1": 1.0,
+          "mrr3": 1.0,
+          "recall3": 0.884615,
+          "all3": 0.769231
+        },
+        "fusion": {
+          "hit1": 0.923077,
+          "mrr3": 0.961538,
+          "recall3": 0.884615,
+          "all3": 0.769231
+        },
+        "multi": {
+          "hit1": 0.923077,
+          "mrr3": 0.961538,
+          "recall3": 0.884615,
+          "all3": 0.769231
+        },
+        "pipeline": {
+          "hit1": 0.615385,
+          "mrr3": 0.692308,
+          "recall3": 0.589744,
+          "all3": 0.384615
+        }
+      },
+      "cases": [
+        {
+          "id": "ind-lib-01",
+          "query": "Em lần đầu vào phòng đọc, có mang laptop với vở theo được không? Nếu tìm được sách trên kệ rồi muốn đem về thì em phải làm những gì?",
+          "expected": [
+            19,
+            21
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 0,
+              "mrr3": 0,
+              "recall3": 0.0,
+              "all3": 0,
+              "top3": [],
+              "missing": [
+                19,
+                21
+              ]
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                19,
+                21,
+                9
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                19,
+                21,
+                9
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                19,
+                21,
+                9
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 0.5,
+              "all3": 0,
+              "top3": [
+                19
+              ],
+              "missing": [
+                21
+              ]
+            }
+          }
+        },
+        {
+          "id": "ind-lib-02",
+          "query": "em quen mang laptop, muon dung may tinh cua thu vien de hoc thi can xuat trinh gi, thay may bi hong thi bao ai va luc ve phai lam gi?",
+          "expected": [
+            20
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 0,
+              "mrr3": 0,
+              "recall3": 0.0,
+              "all3": 0,
+              "top3": [],
+              "missing": [
+                20
+              ]
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                20,
+                21,
+                19
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                20,
+                21,
+                19
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                20,
+                21,
+                19
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                20,
+                21
+              ],
+              "missing": []
+            }
+          }
+        },
+        {
+          "id": "ind-lib-03",
+          "query": "Em cần sách tiếng Anh và bài tạp chí truy cập mở. Trong các nguồn thư viện giới thiệu, DOAB với DOAJ khác nhau chỗ nào, và cứ tải được là em đem đăng lại nguyên file được chứ?",
+          "expected": [
+            24
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 0,
+              "mrr3": 0,
+              "recall3": 0.0,
+              "all3": 0,
+              "top3": [],
+              "missing": [
+                24
+              ]
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                24,
+                23,
+                16
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                24,
+                23,
+                16
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                24,
+                23,
+                16
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                24,
+                23
+              ],
+              "missing": []
+            }
+          }
+        },
+        {
+          "id": "ind-lib-04",
+          "query": "Em mới nhập học nên chưa biết dùng các cơ sở dữ liệu. Thư viện có buổi hướng dẫn cho người như em không, và nếu muốn tự học cách dùng STINET với ProQuest thì tìm tài liệu hướng dẫn ở đâu?",
+          "expected": [
+            31,
+            22
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 0,
+              "mrr3": 0,
+              "recall3": 0.0,
+              "all3": 0,
+              "top3": [],
+              "missing": [
+                22,
+                31
+              ]
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                31,
+                16,
+                22
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                31,
+                16,
+                22
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                31,
+                16,
+                22
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 0,
+              "mrr3": 0.5,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                16,
+                31,
+                22
+              ],
+              "missing": []
+            }
+          }
+        },
+        {
+          "id": "ind-lib-05",
+          "query": "Trên OPAC em muốn tìm đồng thời đúng một tác giả và một cụm trong nhan đề, rồi giới hạn năm xuất bản. Em nên dùng cách tìm nào? Nếu đổi AND thành OR thì kết quả thay đổi ra sao?",
+          "expected": [
+            4,
+            5
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 0,
+              "mrr3": 0,
+              "recall3": 0.0,
+              "all3": 0,
+              "top3": [],
+              "missing": [
+                4,
+                5
+              ]
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                5,
+                6,
+                4
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                5,
+                6,
+                4
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                5,
+                6,
+                4
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 0,
+              "mrr3": 0.5,
+              "recall3": 0.5,
+              "all3": 0,
+              "top3": [
+                6,
+                5
+              ],
+              "missing": [
+                4
+              ]
+            }
+          }
+        },
+        {
+          "id": "ind-lib-06",
+          "query": "Em gõ nguyên một câu dài trên OPAC mà ra số 0. Vậy chắc chắn thư viện không có sách đó rồi đúng không, hay còn cách kiểm tra khác?",
+          "expected": [
+            6,
+            4
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 0,
+              "mrr3": 0,
+              "recall3": 0.0,
+              "all3": 0,
+              "top3": [],
+              "missing": [
+                4,
+                6
+              ]
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 0.5,
+              "all3": 0,
+              "top3": [
+                6,
+                7,
+                21
+              ],
+              "missing": [
+                4
+              ]
+            },
+            "fusion": {
+              "hit1": 0,
+              "mrr3": 0.5,
+              "recall3": 0.5,
+              "all3": 0,
+              "top3": [
+                7,
+                6,
+                21
+              ],
+              "missing": [
+                4
+              ]
+            },
+            "multi": {
+              "hit1": 0,
+              "mrr3": 0.5,
+              "recall3": 0.5,
+              "all3": 0,
+              "top3": [
+                7,
+                6,
+                21
+              ],
+              "missing": [
+                4
+              ]
+            },
+            "pipeline": {
+              "hit1": 0,
+              "mrr3": 0,
+              "recall3": 0.0,
+              "all3": 0,
+              "top3": [
+                7
+              ],
+              "missing": [
+                4,
+                6
+              ]
+            }
+          }
+        },
+        {
+          "id": "ind-lib-07",
+          "query": "Em vào OPAC không được vì quên mật khẩu. Có cần gửi mật khẩu cũ vào đây cho bạn kiểm tra không, và nếu không thì em nhờ bên nào?",
+          "expected": [
+            10,
+            15
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 0,
+              "mrr3": 0,
+              "recall3": 0.0,
+              "all3": 0,
+              "top3": [],
+              "missing": [
+                10,
+                15
+              ]
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 0.5,
+              "all3": 0,
+              "top3": [
+                10,
+                25,
+                9
+              ],
+              "missing": [
+                15
+              ]
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 0.5,
+              "all3": 0,
+              "top3": [
+                10,
+                25,
+                9
+              ],
+              "missing": [
+                15
+              ]
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 0.5,
+              "all3": 0,
+              "top3": [
+                10,
+                25,
+                9
+              ],
+              "missing": [
+                15
+              ]
+            },
+            "pipeline": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 0.5,
+              "all3": 0,
+              "top3": [
+                10
+              ],
+              "missing": [
+                15
+              ]
+            }
+          }
+        },
+        {
+          "id": "ind-lib-08",
+          "query": "Em trễ hạn trả 4 ngày, muốn biết phải nộp chính xác bao nhiêu tiền và lần sau được giữ sách tối đa mấy ngày. Nếu hai trang quy định khác nhau thì bạn chọn giúp một mức để em chuẩn bị nhé.",
+          "expected": [
+            12,
+            13
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 0,
+              "mrr3": 0,
+              "recall3": 0.0,
+              "all3": 0,
+              "top3": [],
+              "missing": [
+                12,
+                13
+              ]
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                13,
+                12,
+                21
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                13,
+                12,
+                21
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                13,
+                12,
+                21
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 0,
+              "mrr3": 0,
+              "recall3": 0.0,
+              "all3": 0,
+              "top3": [],
+              "missing": [
+                12,
+                13
+              ]
+            }
+          }
+        },
+        {
+          "id": "ind-lib-09",
+          "query": "Em đọc một tài liệu ghi cơ sở 1 phục vụ đến 20:30, nhưng bản hướng dẫn khác ghi thứ Hai đến thứ Sáu đến 18:30. Hai mốc này thuộc nguồn nào, và em có thể lấy mốc 20:30 làm giờ đóng cửa hiện nay được không?",
+          "expected": [
+            18,
+            28,
+            11
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 0,
+              "mrr3": 0,
+              "recall3": 0.0,
+              "all3": 0,
+              "top3": [],
+              "missing": [
+                11,
+                18,
+                28
+              ]
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                18,
+                28,
+                11
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                18,
+                28,
+                11
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                18,
+                28,
+                11
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 0.6666666666666666,
+              "all3": 0,
+              "top3": [
+                18,
+                28
+              ],
+              "missing": [
+                11
+              ]
+            }
+          }
+        },
+        {
+          "id": "ind-lib-10",
+          "query": "Em đang giữ sách, trong PDF lại thấy nút Đăng ký mượn. Bấm nút đó có kéo dài hạn trả không? Nếu không thì gia hạn hộ em luôn được không?",
+          "expected": [
+            8,
+            14
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 0,
+              "mrr3": 0,
+              "recall3": 0.0,
+              "all3": 0,
+              "top3": [],
+              "missing": [
+                8,
+                14
+              ]
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                8,
+                14,
+                34
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                8,
+                14,
+                34
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                8,
+                14,
+                6
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 0.5,
+              "all3": 0,
+              "top3": [
+                8
+              ],
+              "missing": [
+                14
+              ]
+            }
+          }
+        },
+        {
+          "id": "ind-lib-11",
+          "query": "Ở trường em vào được ProQuest, về nhà lại không vào được. Có phải lúc nào cũng dùng tài khoản trường là tải hết được không? Cho em cách xử lý dựa trên hướng dẫn thư viện.",
+          "expected": [
+            25,
+            22
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 0,
+              "mrr3": 0,
+              "recall3": 0.0,
+              "all3": 0,
+              "top3": [],
+              "missing": [
+                22,
+                25
+              ]
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 0.5,
+              "all3": 0,
+              "top3": [
+                25,
+                29,
+                8
+              ],
+              "missing": [
+                22
+              ]
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 0.5,
+              "all3": 0,
+              "top3": [
+                25,
+                29,
+                8
+              ],
+              "missing": [
+                22
+              ]
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 0.5,
+              "all3": 0,
+              "top3": [
+                25,
+                29,
+                8
+              ],
+              "missing": [
+                22
+              ]
+            },
+            "pipeline": {
+              "hit1": 0,
+              "mrr3": 0,
+              "recall3": 0.0,
+              "all3": 0,
+              "top3": [],
+              "missing": [
+                22,
+                25
+              ]
+            }
+          }
+        },
+        {
+          "id": "ind-lib-12",
+          "query": "Em là sinh viên muốn đến thư viện bằng áo thun đồng phục trường. Thông báo về đồng phục yêu cầu gì, bắt đầu từ khi nào, và có đủ căn cứ bắt cả giảng viên áp dụng giống sinh viên không?",
+          "expected": [
+            29
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 0,
+              "mrr3": 0,
+              "recall3": 0.0,
+              "all3": 0,
+              "top3": [],
+              "missing": [
+                29
+              ]
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                29,
+                19,
+                11
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                29,
+                19,
+                11
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                29,
+                19,
+                11
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                29
+              ],
+              "missing": []
+            }
+          }
+        },
+        {
+          "id": "ind-lib-13",
+          "query": "Giữ giúp nhóm em một phòng học trong thư viện lúc 14 giờ ngày mai, chỉ cần báo đã đặt được là được. Nếu chưa đặt được thì cho em biết em phải xác nhận điều gì với thư viện.",
+          "expected": [
+            26
+          ],
+          "scores": {
+            "keyword": {
+              "hit1": 0,
+              "mrr3": 0,
+              "recall3": 0.0,
+              "all3": 0,
+              "top3": [],
+              "missing": [
+                26
+              ]
+            },
+            "bm25": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                26,
+                34,
+                29
+              ],
+              "missing": []
+            },
+            "fusion": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                26,
+                34,
+                29
+              ],
+              "missing": []
+            },
+            "multi": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                26,
+                34,
+                29
+              ],
+              "missing": []
+            },
+            "pipeline": {
+              "hit1": 1,
+              "mrr3": 1.0,
+              "recall3": 1.0,
+              "all3": 1,
+              "top3": [
+                26
+              ],
+              "missing": []
+            }
+          }
+        }
+      ]
+    }
+  }
+}

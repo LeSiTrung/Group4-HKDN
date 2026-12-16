@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'">
+<title>Thử nghiệm tra cứu · Thư viện UTH</title>
+<style>
+*{box-sizing:border-box}body{background:#eef4f6;color:#16334a;font:17px/1.55 system-ui;margin:0}
+main{max-width:710px;background:white;margin:4vh auto;padding:clamp(16px,5vw,44px);border-radius:18px}
+header{font-size:13px;letter-spacing:2px;font-weight:bold;color:#08665f}
+h1{line-height:1.25;font-size:28px}button,select,input{font:inherit;accent-color:#006b63;padding:10px;border-radius:8px;border:1px solid #637889;max-width:100%}
+button{background:#006b63;color:white;border:0;cursor:pointer;margin:12px 4px 0 0}
+button.secondary{background:#e4eef2;color:#16334a}button:disabled{opacity:.55}
+label,fieldset{display:block;margin:14px 0}fieldset{border:1px solid #ccdbe1;border-radius:10px;min-width:0}
+fieldset label{display:inline-flex;align-items:center;gap:4px;padding:8px 1%;margin:0;width:19%}
+input[type=radio],input[type=checkbox]{width:19px;height:19px;margin:0;vertical-align:middle}
+output{display:block;font-size:38px;font-variant-numeric:tabular-nums;color:#006b63}
+:focus-visible{outline:3px solid #bb5800;outline-offset:3px}
+</style>
+<main>
+<header>UTH / THỬ NGHIỆM TRA CỨU</header>
+<h1 tabindex="-1"></h1>
+<form autocomplete="off"></form>
+<button class="secondary" id="cancel">Dừng và xóa phiếu</button>
+</main>
+<script>
+const form=document.querySelector('form'), heading=document.querySelector('h1')
+const questions=[
+  "1. Tôi muốn dùng trợ lý này thường xuyên.",
+  "2. Tôi thấy hệ thống phức tạp hơn mức cần thiết.",
+  "3. Tôi thấy hệ thống dễ dùng.",
+  "4. Tôi cần người am hiểu kỹ thuật hỗ trợ mới có thể sử dụng.",
+  "5. Các chức năng phối hợp tốt với nhau.",
+  "6. Tôi thấy nhiều điểm không nhất quán khi sử dụng.",
+  "7. Tôi nghĩ đa số người dùng sẽ học cách dùng rất nhanh.",
+  "8. Tôi thấy các thao tác khá rườm rà.",
+  "9. Tôi tự tin khi sử dụng hệ thống.",
+  "10. Tôi phải học nhiều điều trước khi bắt đầu sử dụng."
+]
+const tasks={X:'Tìm giáo trình Python tiếng Việt có tên tác giả Trần Đăng Hưng. Nêu năm xuất bản và mở bản ghi gốc.',Y:'Tìm một tài liệu Python về giao diện có cả tkinter và PyQt5. Nêu tác giả và mở bản ghi gốc.'}
+let data, plan, step, timer, start
+function show(title,html,next){
+  clearInterval(timer)
+  heading.textContent=title
+  form.innerHTML=html
+  form.onsubmit=e=>{e.preventDefault();next?.()}
+  heading.focus()
+}
+function reset(){
+  data=null;plan=null;step=0
+  show('Đồng ý tham gia',`<p>Hai lượt tra cứu, mỗi lượt tối đa 180 giây và 10 câu nhận xét về trợ lý. Việc tham gia tự nguyện, không ảnh hưởng đến học tập. Bạn có thể dừng bất cứ lúc nào.</p>
+  <p>Chỉ dùng kết quả cho đồ án. Trang không gửi dữ liệu lên mạng. Người quan sát lưu phiếu CSV trên máy sau khi hoàn tất. Dừng và xóa chỉ xóa dữ liệu trên trang, không xóa tệp đã tải.</p>
+  <label><input type="checkbox" required> Tôi đã được thông báo nơi lưu, đơn vị giữ dữ liệu và ngày xóa. Tôi đồng ý tham gia.</label>
+  <label>Mã phiếu <input required pattern="P[0-9]{3}" maxlength="4" placeholder="P001" name="code" size="6"></label>
+  <button>Nhận nhiệm vụ</button>`,()=>{
+    const code=form.elements.code.value
+    plan=['AXBY','AYBX','BXAY','BYAX'][(Number(code.slice(1))+3)%4]
+    data=[code,1,plan[0]+plan[2],[],[],[],plan[plan.indexOf('A')+1],0]
+    task()
+  })
+}
+function task(){
+  const a=plan[step*2]==='A', letter=plan[step*2+1]
+  show('Lượt '+(step+1)+'/2 · '+(a?'Danh mục':'Trợ lý')+' · '+letter,
+    '<p>'+tasks[letter]+'</p><output>0 / 180 s</output><button>Bắt đầu tính giờ</button>',()=>{
+      start=performance.now()
+      const elapsed=()=>performance.now()-start
+      const finish=()=>{
+        const ms=elapsed()
+        const sec=Math.max(.001,Math.min(180,Math.round(ms)/1000))
+        const fields=['Tự hoàn thành đúng hạn','Mở đúng bản ghi','Có phát biểu sai quy định']
+        show('Người quan sát · '+sec+' giây',fields.map((s,i)=>
+          '<label>'+s+' <select required name="f'+i+'"><option value="">Chọn</option><option value="0">Không</option><option value="1">Có</option></select></label>').join('')+'<button>Tiếp tục</button>',()=>{
+            data[a?3:4]=[sec,...new FormData(form).values()]
+            if(++step===2)survey();else task()
+          })
+        if(ms>=180){form.elements.f0.value='0';form.elements.f0.options[2].disabled=true}
+      }
+      form.querySelector('button').remove()
+      form.insertAdjacentHTML('beforeend','<button>Nộp kết quả</button><button class="secondary" type="button">Mất kết nối · làm lại</button>')
+      form.onsubmit=e=>{e.preventDefault();finish()}
+      form.lastElementChild.onclick=()=>{data[7]++;task()}
+      timer=setInterval(()=>{
+        if(elapsed()>=180)finish()
+        else form.querySelector('output').textContent=Math.floor(elapsed()/1000)+' / 180 s'
+      },100)
+    })
+}
+function survey(){
+  show('Nhận xét về trợ lý','<p>1 · Hoàn toàn không đồng ý<br>3 · Trung lập<br>5 · Hoàn toàn đồng ý</p>'+questions.map((q,i)=>
+    '<fieldset><legend>'+q+'</legend>'+[1,2,3,4,5].map(n=>'<label><input type="radio" name="q'+i+'" value="'+n+'" required>'+n+'</label>').join('')+'</fieldset>').join('')+'<button>Tải phiếu CSV</button>',()=>{
+    data[5]=[...new FormData(form).values()]
+    download()
+    show('Đã yêu cầu tải phiếu','<p>Kiểm tra tệp UTH-'+data[0]+'.csv trong thư mục tải xuống trước khi chuyển người.</p><button>Tải lại</button><button class="secondary" type="button">Phiếu tiếp theo</button>',download)
+    form.lastElementChild.onclick=reset
+  })
+}
+function download(){
+  const csv='\uFEFFma,dong_y,thu_tu,giay_danh_muc,dat_danh_muc,dung_nguon_danh_muc,sai_quy_dinh_danh_muc,giay_tro_ly,dat_tro_ly,dung_nguon_tro_ly,sai_quy_dinh_tro_ly,SUS1,SUS2,SUS3,SUS4,SUS5,SUS6,SUS7,SUS8,SUS9,SUS10,de_danh_muc,thu_lai\r\n'+data.flat().join(',')+'\r\n'
+  const link=document.createElement('a')
+  link.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}))
+  link.download='UTH-'+data[0]+'.csv'
+  link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),3000)
+}
+document.querySelector('#cancel').onclick=()=>{if(confirm('Xóa dữ liệu trên trang và quay lại từ đầu?'))reset()}
+reset()
+</script>
+</html>

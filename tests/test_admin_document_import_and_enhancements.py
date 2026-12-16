@@ -392,3 +392,76 @@ def test_bulk_actions_schedule_edit_bulk_and_enriched_status(admin_client):
     assert st['audit'][0]['actor_name'] == 'Thủ thư Quản trị'
     assert 'circulation_overdue' in st['overview']['operations']
     assert 'circulation_reserved' in st['overview']['operations']
+
+
+def test_normalized_faq_keys_and_distinct_pages(admin_client):
+    item = dict(title='Thông tin', question='Tìm sách ở đâu?', answer='Tại quầy thư viện.',
+                source_url='https://example.org/book#page=2', category='opac', source_title='LIC',
+                checked_at=today().isoformat(), status='reviewed_public', published=False)
+    path = '/api/admin/knowledge/import'
+    variant = dict(item, question='TÌM   SÁCH ở đâu?')
+    res = admin_client.post(path, json={'items':[item, variant, dict(item, source_url='https://example.org/book#page=3')]})
+    assert res.status_code == 201 and res.json()['imported'] == 2
+    assert admin_client.post(path, json={'items':[variant]}).json()['skipped'] == 1
+
+
+def test_book_undo_preserves_reader_notes(admin_client):
+    book = dict(title='Bản kiểm tra', source_url='https://example.org/undo-note',
+                checked_at=today().isoformat(), published=True)
+    path = '/api/admin/books/import/batch'
+    assert admin_client.post(path, json={'items':[book, book], 'duplicate_mode':'update'}).status_code == 422
+    assert admin_client.post(path, json={'items':[book]}).status_code == 201
+    with admin_client.app.state.db() as db:
+        batch = db.execute('SELECT max(id) FROM import_batches').fetchone()[0]
+        db.execute("INSERT INTO study_shelf SELECT users.id,books.id,'Đọc','Ghi chú' FROM users,books WHERE books.source_url=?", (book['source_url'],))
+    assert admin_client.post(f'/api/admin/imports/{batch}/undo').status_code == 409
+    with admin_client.app.state.db() as db:
+        assert db.execute('SELECT note FROM study_shelf').fetchone()[0] == 'Ghi chú'
+
+
+def test_book_import_rejects_stale_preview_atomically(admin_client):
+    path = '/api/admin/books/import'
+    template = admin_client.get('/api/admin/books/template').content
+
+    def preview():
+        response = admin_client.post(path + '/parse', files={'files': ('books.xlsx', template)},
+                                     data={'checked_at': today().isoformat()})
+        assert response.status_code == 200, response.text
+        return response.json()['items'][0]
+
+    first = preview()
+    assert first['revision'] is None
+    original = first['data']
+    assert admin_client.post(path + '/batch', json={'items': [original]}).status_code == 201
+    stale = preview()
+    assert stale['duplicate'] and len(stale['revision']) == 64
+    url = original['source_url']
+    update = {'items': [dict(original, title='Bản cập nhật')], 'duplicate_mode':'update',
+              'expected_versions': {url: stale['revision']}}
+    assert admin_client.post(path + '/batch', json=update).status_code == 201
+    extra = 'https://example.org/rollback'
+    update['items'].insert(0, dict(original, source_url=extra))
+    update['expected_versions'][extra] = None
+    assert admin_client.post(path + '/batch', json=update).status_code == 409
+    with admin_client.app.state.db() as db:
+        assert not db.execute('SELECT id FROM books WHERE source_url=?', (extra,)).fetchone()
+        assert db.execute('SELECT title FROM books WHERE source_url=?', (url,)).fetchone()[0] == 'Bản cập nhật'
+
+
+def test_preview_distinguishes_file_duplicates_from_saved_faq(admin_client):
+    path = '/api/admin/knowledge/import'
+    row = dict(title='Thử nghiệm', question='Tìm mục nào?', answer='Tại quầy.',
+               source_url='https://example.org/check-preview', category='opac',
+               source_title='LIC', checked_at=today().isoformat(), status='reviewed_public')
+    import json
+    content = json.dumps([row, dict(row, question='TÌM    MỤC NÀO?', answer='Tại sảnh.')]).encode()
+
+    def preview():
+        response = admin_client.post(path + '/parse', files={'files': ('list.json', content)},
+                                     data={'checked_at': today().isoformat()})
+        assert response.status_code == 200, response.text
+        return [(i['duplicate'], i['already_saved']) for i in response.json()['items']]
+
+    assert preview() == [(False, False), (True, False)]
+    assert admin_client.post(path, json={'items': [row]}).status_code == 201
+    assert preview() == [(True, True), (True, True)]

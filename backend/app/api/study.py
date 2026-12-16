@@ -1,5 +1,6 @@
 from typing import Annotated, Literal
 import secrets
+from heapq import nlargest
 import time
 import smtplib
 from ..services import study_mail
@@ -10,6 +11,69 @@ from .auth import CurrentUser, ensure_current_account
 
 router = APIRouter(tags=["study"])
 
+FIELDS = {
+    "Công nghệ thông tin": ["lập trình", "python", "cơ sở dữ liệu", "mạng máy tính"],
+    "Logistics": ["logistics", "chuỗi cung ứng", "kho vận"],
+    "Kinh tế vận tải": ["kinh tế vận tải", "quản trị", "vận tải đa phương thức"],
+    "Kỹ thuật ô tô": ["ô tô", "động cơ", "cơ khí"],
+    "Xây dựng": ["xây dựng", "bê tông", "cầu đường"],
+    "Hàng hải": ["hàng hải", "vận tải biển", "tàu thủy"],
+}
+
+
+@router.get("/study-recommendations")
+def recommendations(request: Request, user: CurrentUser, field: str):
+    from ..services.catalog import normalize_catalog
+
+    if field not in FIELDS:
+        raise HTTPException(422, "Hãy chọn ngành trong danh sách.")
+    with request.app.state.db() as db:
+        db.execute("BEGIN")
+        ensure_current_account(db, user)
+        interests = [
+            r[0]
+            for r in db.execute(
+                "SELECT topic FROM followed_topics WHERE user_id=?", (user["id"],)
+            )
+        ]
+        terms = [(normalize_catalog(t), t) for t in FIELDS[field]]
+        interests = set(map(normalize_catalog, interests)) - {""}
+        # Only server-defined phrases enter MATCH. FTS treats underscores as
+        # token characters, while normalize_catalog treats them as spaces.
+        match = (
+            "{title subjects} : (" + " OR ".join(f'"{word}"' for word, _ in terms) + ")"
+        )
+        ranked = []
+        for row in db.execute(
+            """SELECT id,title,author,year,kind,subjects FROM books b
+            WHERE b.id IN (
+                SELECT rowid FROM books_fts WHERE books_fts MATCH ?
+                UNION ALL SELECT id FROM books WHERE instr(title,'_') OR instr(subjects,'_')
+            ) AND published=1 AND NOT EXISTS (
+                SELECT 1 FROM study_shelf s WHERE s.user_id=? AND s.book_id=b.id
+            )""",
+            (match, user["id"]),
+        ):
+            title = " " + normalize_catalog(row["title"]) + " "
+            content = title + " " + normalize_catalog(row["subjects"]) + " "
+            matches = [label for word, label in terms if " " + word + " " in content]
+            if matches:
+                topic = any(" " + term + " " in content for term in interests)
+                score = (
+                    4 * topic
+                    + 2 * any(" " + word + " " in title for word, _ in terms)
+                    + len(matches)
+                )
+                ranked.append(
+                    (
+                        score,
+                        row["year"],
+                        row["id"],
+                        {**dict(row), "reason": matches[0], "topic": topic},
+                    )
+                )
+        return [r[-1] for r in nlargest(6, ranked)]
+
 
 class TopicChoice(BaseModel):
     topic: str = Field(min_length=2, max_length=80)
@@ -18,6 +82,8 @@ class TopicChoice(BaseModel):
 
 @router.put("/topics")
 def follow_topic(body: TopicChoice, request: Request, user: CurrentUser):
+    from ..services.catalog import normalize_catalog
+
     title = " ".join(body.topic.split())
     if len(title) < 2:
         raise HTTPException(422, "Hãy nhập chủ đề dài ít nhất hai ký tự.")
@@ -26,6 +92,16 @@ def follow_topic(body: TopicChoice, request: Request, user: CurrentUser):
         ensure_current_account(db, user)
         uid = user["id"]
         if body.follow:
+            normalized = normalize_catalog(title)
+            if not normalized:
+                raise HTTPException(422, "Chủ đề cần có từ khóa tìm kiếm.")
+            if any(
+                normalize_catalog(r[0]) == normalized
+                for r in db.execute(
+                    "SELECT topic FROM followed_topics WHERE user_id=?", (uid,)
+                )
+            ):
+                return {"ok": True}
             if (
                 db.execute(
                     "SELECT count(*) FROM followed_topics WHERE user_id=?", (uid,)
@@ -106,6 +182,7 @@ def study_updates(request: Request, user: CurrentUser):
             ]
         return {
             "mail_ready": study_mail.configured(),
+            "fields": list(FIELDS),
             "mail_enabled": bool(
                 db.execute(
                     "SELECT 1 FROM study_mail WHERE user_id=? AND enabled=1",

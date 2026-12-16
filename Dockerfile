@@ -30,6 +30,7 @@ RUN useradd --uid 10001 --create-home app && mkdir -p /var/lib/library && chown 
 WORKDIR /app/backend
 COPY --chown=app:app backend/app ./app
 COPY --chown=app:app data/faq /app/data/faq
+COPY --chown=app:app scripts/ha.py /app/scripts/ha.py
 COPY --chown=app:app scripts/restore.py /app/scripts/restore.py
 COPY --chown=app:app scripts/collect_opac.py /app/scripts/collect_opac.py
 COPY --from=frontend --chown=app:app /build/dist /app/frontend/dist

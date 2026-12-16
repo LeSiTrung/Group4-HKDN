@@ -17,7 +17,7 @@ DUMMY_HASH = password_hash.hash('not-an-account-password')
 
 class Login(BaseModel):
     email: str = Field(min_length=3, max_length=254)
-    password: str = Field(min_length=12, max_length=128)
+    password: str = Field(min_length=1, max_length=128)
 
     @field_validator('email')
     @classmethod
@@ -29,6 +29,7 @@ class Login(BaseModel):
 
 
 class Registration(Login):
+    password: str = Field(min_length=12, max_length=128)
     name: str = Field(min_length=1, max_length=100)
 
     @field_validator('name')

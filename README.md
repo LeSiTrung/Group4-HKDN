@@ -4,6 +4,10 @@
 
 Hệ thống ưu tiên câu trả lời có căn cứ từ dữ liệu đã rà soát, tách biệt tài liệu giấy (cho phép đăng ký, nhận, gia hạn, trả) với tài liệu số (dẫn trực tiếp đến trang đọc trực tuyến), và tự dự phòng an toàn khi Ollama hoặc Qdrant chưa sẵn sàng.
 
+**Dành cho buổi bảo vệ** · [Phương pháp, giới hạn và kịch bản trình diễn](docs/thesis/thu-nghiem-truy-xuat.md) · [Kết quả so sánh FAQ](docs/validation/faq-2026-12-15/summary.md)
+
+**Chạy trên laptop Windows** · Mở [demo-uth.cmd](demo-uth.cmd) rồi vào http://127.0.0.1:18091. Xem [hướng dẫn chọn máy chủ, cấu hình Tunnel và chuyển lại Instabox](deploy/cloudflare/README.md#dùng-laptop-khi-bảo-vệ). Hai bản demo dùng dữ liệu riêng.
+
 ## Tính năng chính
 
 - **Hỏi nhiều ý trong cùng một tin nhắn**. Ví dụ “Quên mật khẩu OPAC thì làm sao? Tìm tài liệu số và tải ebook thế nào?” Trợ lý tra riêng từng ý, trình bày theo thứ tự câu hỏi và đặt liên kết nguồn dưới từng phần. Để dễ nhận diện, hãy dùng dấu hỏi giữa các ý. Tính năng ghép tối đa ba hướng dẫn khi các mục khớp rõ ràng. Nếu một ý khớp chính xác với quy định hoặc mức phí đang chờ xác nhận, trợ lý nhắc hỏi thủ thư và không trích số liệu chưa duyệt.

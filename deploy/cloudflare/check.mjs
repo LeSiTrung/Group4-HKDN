@@ -1,8 +1,17 @@
 // Live smoke checks. Two guest questions, no account or saved conversations.
 import assert from 'node:assert/strict'
 
-const base = 'https://junndung.tech'
-const headers = { Origin: base, 'X-Requested-With': 'LibraryAssistant', 'Content-Type': 'application/json' }
+const modes = {
+  '--local': 'http://127.0.0.1:18091',
+  '--local-tunnel': 'http://127.0.0.1:18092',
+  '--laptop': 'https://uth.junndung.tech',
+  '--instabox': 'https://8000-agqx3pnnxfdekjgj4vvdactl74.instabox.tech',
+}
+const mode = process.argv[2]
+assert.ok(!mode || Object.hasOwn(modes, mode), 'Unknown check target')
+const base = modes[mode] || 'https://junndung.tech'
+const expected = process.env.UTH_CHECK_ORIGIN || mode
+const headers = { Origin: expected !== '--auto' && ['--local', '--laptop'].includes(mode) ? base : 'https://junndung.tech', 'X-Requested-With': 'LibraryAssistant', 'Content-Type': 'application/json' }
 let failed = 0
 async function check(label, run) {
   try {
@@ -21,7 +30,7 @@ async function request(path, message) {
   assert.equal(r.status, 200, 'HTTP ' + r.status)
   return r
 }
-for (const host of ['http://junndung.tech', 'https://www.junndung.tech', 'http://www.junndung.tech']) {
+for (const host of mode ? [] : ['http://junndung.tech', 'https://www.junndung.tech', 'http://www.junndung.tech']) {
   await check(host, async () => {
     const path = '/ready?check=domain'
     const opts = { redirect: 'manual', signal: AbortSignal.timeout(10000) }
@@ -41,9 +50,22 @@ await check('frontend', async () => {
   assert.match(html, /\/assets\/[^"]+\.js/)
 })
 await check('database + model readiness', async () => {
-  const result = await (await request('/ready')).json()
+  const response = await request('/ready')
+  const result = await response.json()
+  if (expected === '--auto') {
+    assert.ok(process.env.UTH_CLUSTER)
+    assert.equal(result.cluster, process.env.UTH_CLUSTER)
+    assert.ok(['laptop', 'instabox'].includes(result.node))
+    assert.equal(result.node, mode ? mode.slice(2) : response.headers.get('X-UTH-Origin'))
+  }
   assert.equal(result.status, 'ready')
   assert.ok(result.checks.database && result.checks.model)
+})
+if (expected) await check('origin identity', async () => {
+  const response = await request('/health')
+  const data = await response.json()
+  assert.equal(Boolean(data.capabilities.defense_demo), !['--instabox', '--auto'].includes(expected))
+  if (!mode && expected === '--laptop') assert.equal(response.headers.get('X-UTH-Origin'), 'laptop')
 })
 await check('catalog filters', async () => {
   const data = await (await request('/api/catalog?q=logistics&language=en&rerank=true')).json()

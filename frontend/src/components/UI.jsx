@@ -2,6 +2,10 @@ import { cloneElement, useEffect, useId, useRef } from 'react'
 import { safeUrl } from '../services/chatApi.js'
 
 const paths = {
+  loans: 'M4 4h12a2 2 0 0 1 2 2v4 M4 4v15h6 M4 15h6 M8 4v7l2-2 2 2V4 M22 17a5 5 0 1 1-10 0 5 5 0 1 1 10 0 M17 14v3l2 1',
+  filters: 'M3 7h4m4 0h10M3 17h10m4 0h4 M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M17 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+  mail: 'M3 5h18v14H3z M3 6l9 7 9-7',
+  lock: 'M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3',
   book: 'M4 4h6a3 3 0 0 1 3 3v14a4 4 0 0 0-4-3H4z M20 4h-4a3 3 0 0 0-3 3v14a4 4 0 0 1 4-3h3z',
   chat: 'M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l-2 2v-9.5A8.5 8.5 0 0 1 10.5 4h2a8.5 8.5 0 0 1 8.5 7.5z M7 10h10 M7 14h6',
   search: 'M21 21l-5-5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0z',
@@ -74,7 +78,18 @@ export function Modal({ title, onClose, className = '', children }) {
     const node = ref.current
     const trigger = document.activeElement
     if (!node.open) node.showModal()
+    const viewport = window.visualViewport
+    function fitDialog() {
+      if (!viewport || viewport.scale !== 1 || !viewport.height) return
+      node.style.setProperty('--dialog-height', viewport.height + 'px')
+      node.style.setProperty('--dialog-top', viewport.offsetTop + 'px')
+    }
+    fitDialog()
+    viewport?.addEventListener('resize', fitDialog)
+    viewport?.addEventListener('scroll', fitDialog)
     return () => {
+      viewport?.removeEventListener('resize', fitDialog)
+      viewport?.removeEventListener('scroll', fitDialog)
       if (node.open) node.close()
       if (trigger && trigger.isConnected && typeof trigger.focus === 'function') trigger.focus()
     }
@@ -89,7 +104,11 @@ export function Modal({ title, onClose, className = '', children }) {
       onClick={event => {
         const startedInside = pointerDownInside.current
         pointerDownInside.current = false
-        if (!startedInside && event.target === ref.current) onClose()
+        if (!startedInside && event.target === ref.current) {
+          const rect = ref.current.getBoundingClientRect()
+          if (!event.detail || event.clientX < rect.left || event.clientX > rect.right ||
+              event.clientY < rect.top || event.clientY > rect.bottom) onClose()
+        }
       }}
     >
       <div className="modal-head">

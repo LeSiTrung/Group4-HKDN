@@ -174,3 +174,15 @@ it('shows OPAC-synced copy counts and timestamps in ChatMessage and BookDetails'
   expect(screen.getByText(/OPAC thư viện UTH hiện còn 2\/5 bản giấy sẵn sàng phục vụ/)).toBeTruthy()
   expect(onCirculationChanged).toHaveBeenCalledWith(42, { circulation: syncedBook.circulation })
 })
+
+it('keeps mobile Enter for line breaks and sends only on the send button', () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true }))
+  const send = vi.fn()
+  render(<ChatInput onSend={send} busy={false} />)
+  const input = screen.getByLabelText('Câu hỏi của bạn')
+  fireEvent.change(input, { target: { value: 'Sách Python' } })
+  expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(true)
+  expect(send).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi câu hỏi' }))
+  expect(send).toHaveBeenCalledWith('Sách Python')
+})

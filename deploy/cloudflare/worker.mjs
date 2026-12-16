@@ -1,6 +1,6 @@
 // Cloudflare Worker for the UTH library. The apex is a Custom Domain. A zone rule redirects www.
 const site = 'junndung.tech'
-const upstream = '8000-agqx3pnnxfdekjgj4vvdactl74.instabox.tech'
+const instabox = '8000-agqx3pnnxfdekjgj4vvdactl74.instabox.tech'
 
 function unavailable(path, seconds = 30, resting = false) {
   const message = resting ? 'Máy chủ thư viện đang tạm nghỉ.' : 'Máy chủ thư viện đang khởi động hoặc tạm thời gián đoạn. Vui lòng thử lại sau ít phút.'
@@ -25,8 +25,51 @@ function unavailable(path, seconds = 30, resting = false) {
   })
 }
 
+const hosts = { laptop: 'uth.junndung.tech', instabox }
+let cooldown = { cluster: '', until: 0 }
+
+async function healthy(node, cluster) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 3500)
+  try {
+    const response = await fetch(new Request('https://' + hosts[node] + '/ready', {
+      headers: { 'X-UTH-Cluster': cluster }, signal: controller.signal,
+    }), { redirect: 'manual', cache: 'no-store' })
+    if (!response.ok) {
+      await response.body?.cancel()
+      return false
+    }
+    const data = await response.json()
+    return data.status === 'ready' && data.checks?.database === true &&
+      data.cluster === cluster && data.node === node
+  } catch {
+    return false
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function automatic(request, url, cluster) {
+  if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(cluster)) return unavailable(url.pathname)
+  const resting = cooldown.cluster === cluster && cooldown.until > Date.now()
+  const order = resting ? ['instabox', 'laptop'] : ['laptop', 'instabox']
+  for (const node of order) {
+    if (await healthy(node, cluster)) {
+      const response = await proxy(request, new URL(url), false, hosts[node], cluster)
+      if (response.status < 500 || !['GET', 'HEAD'].includes(request.method)) {
+        if (node === 'laptop' && response.status >= 500) cooldown = { cluster, until: Date.now() + 30000 }
+        response.headers.set('X-UTH-Origin', node)
+        return response
+      }
+      await response.body?.cancel()
+    }
+    if (node === 'laptop') cooldown = { cluster, until: Date.now() + 30000 }
+  }
+  return unavailable(url.pathname)
+}
+
 export default {
-  async fetch(request) {
+  async fetch(request, env = {}) {
     const url = new URL(request.url)
     if (url.protocol !== 'https:' || url.host !== site) {
       url.protocol = 'https:'
@@ -35,9 +78,37 @@ export default {
       return Response.redirect(url.href, 308)
     }
 
+    if (env.UTH_ORIGIN === 'preflight' && request.method === 'GET' && url.pathname === '/ready' &&
+        request.headers.get('X-UTH-Preflight') === env.UTH_CLUSTER) {
+      const [laptop, instabox] = await Promise.all([
+        healthy('laptop', env.UTH_CLUSTER), healthy('instabox', env.UTH_CLUSTER),
+      ])
+      return Response.json({ laptop, instabox }, { headers: { 'Cache-Control': 'no-store' } })
+    }
+    if (env.UTH_ORIGIN === 'auto') return automatic(request, url, env.UTH_CLUSTER)
+    const demo = env.UTH_ORIGIN === 'laptop'
+    const upstream = demo ? 'uth.junndung.tech' : instabox
+    return proxy(request, url, demo, upstream)
+  },
+}
+
+async function proxy(request, url, demo, upstream, cluster) {
     url.hostname = upstream
     const outbound = new Request(url.href, request)
     outbound.headers.delete('Host')
+    outbound.headers.delete('X-UTH-Cluster')
+    if (cluster) outbound.headers.set('X-UTH-Cluster', cluster)
+    if (demo) {
+      const session = outbound.headers.get('cookie')?.match(/(?:^|;\s*)uth_demo_session=([^;]+)/)
+      outbound.headers.delete('cookie')
+      outbound.headers.delete('authorization')
+      if (session) outbound.headers.set('cookie', 'library_session=' + session[1])
+      else outbound.headers.delete('X-Library-Session')
+    } else if (outbound.headers.has('cookie')) {
+      const cookies = outbound.headers.get('cookie').split(/;\s*/).filter(c => !c.startsWith('uth_demo_session='))
+      if (cookies.length) outbound.headers.set('cookie', cookies.join('; '))
+      else outbound.headers.delete('cookie')
+    }
     let response
     try {
       response = await fetch(outbound, { redirect: 'manual', cache: 'no-store' })
@@ -60,6 +131,15 @@ export default {
 
     // Pass through the original stream, including chat events and downloads.
     const result = new Response(response.body, response)
+    if (demo) {
+      const cookie = result.headers.get('set-cookie')
+      result.headers.delete('set-cookie')
+      if (cookie?.startsWith('library_session=')) {
+        result.headers.set('set-cookie', cookie.replace(/^library_session=/, 'uth_demo_session='))
+      }
+      result.headers.set('X-UTH-Origin', 'laptop')
+      result.headers.set('Cache-Control', 'private, no-store')
+    }
     if (api || url.pathname === '/health' || url.pathname === '/ready' || result.headers.has('set-cookie')) {
       result.headers.set('Cache-Control', 'private, no-store')
     }
@@ -74,5 +154,4 @@ export default {
       }
     }
     return result
-  }
 }

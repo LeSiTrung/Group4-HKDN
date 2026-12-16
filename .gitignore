@@ -29,6 +29,11 @@ Thumbs.db
 /docs/superpowers/
 /docs/bao-cao-hkdn/
 /docs/thesis/*
+!/docs/thesis/thu-nghiem-truy-xuat.md
+!/docs/thesis/thu-nghiem-ban-doc.md
+!/docs/thesis/phieu-thu-nghiem.csv
+!/docs/thesis/khao-sat.html
+UTH-P???.csv
 !/docs/thesis/bao-cao-hkdn/
 /docs/thesis/bao-cao-hkdn/*
 !/docs/thesis/bao-cao-hkdn/Bao-cao-HKDN-Nhom4-UTH.docx

@@ -44,6 +44,23 @@ it.each([
   expect(screen.queryByText('Mô hình đã có trên máy chủ')).toBeNull()
 })
 
+it('compares sources by id and clears the comparison when unchecked', async () => {
+  await openStatus()
+  const toggle = screen.getByRole('checkbox', { name: /BM25/ })
+  fireEvent.click(toggle)
+  api.mockResolvedValueOnce({
+    method: 'keyword', sources: [source], baseline: [source, { ...source, id: 999 }],
+    combined: { ids: [source.id, 999], coverage: [{ part: 'mượn sách', id: null, ambiguous: true }] },
+  })
+  await preview()
+  expect(await screen.findByText('Hệ thống chọn ở vị trí 1')).toBeTruthy()
+  expect(screen.getByText('Ngoài nhóm nguồn được chọn')).toBeTruthy()
+  expect(screen.getByText(/Nhiều nguồn khớp ngang nhau/)).toBeTruthy()
+  expect(api).toHaveBeenCalledWith('/admin/retrieval', { method: 'POST', body: { query: 'mượn sách', compare: true } })
+  fireEvent.click(toggle)
+  expect(screen.queryByText('Ba kết quả đầu của BM25')).toBeNull()
+})
+
 it('renders selected evidence as plain text, safe source links and retrieval metadata', async () => {
   await openStatus()
   api.mockResolvedValueOnce({ method: 'hybrid', degraded: false, sources: [source, { ...source, id: 2, source_url: 'javascript:alert(1)', question: 'Unsafe source' }] })

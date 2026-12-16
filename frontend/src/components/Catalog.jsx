@@ -78,6 +78,9 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
   const [yearFrom, setYearFrom] = useState(() => initialHash?.year_from || '')
   const [yearTo, setYearTo] = useState(() => initialHash?.year_to || '')
   const [filters, setFilters] = useState(() => advancedValues(initialHash))
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const filterCount = [kind !== 'all', field !== 'all', source !== 'auto'].filter(Boolean).length +
+    (source === 'opac' ? 0 : [yearFrom, yearTo, sort !== 'relevance'].filter(Boolean).length + Object.keys(advancedValues(filters)).length)
   const changeFilter = key => event => setFilters(current => ({ ...current, [key]: event.target.type === 'checkbox' ? (event.target.checked ? 'true' : '') : event.target.value }))
   const [submitted, setSubmitted] = useState(null)
   const [result, setResult] = useState(null)
@@ -263,8 +266,10 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
     const toVal = yearTo.trim()
     if (source !== 'opac' && /^\d{4}$/.test(fromVal) && /^\d{4}$/.test(toVal) && Number(fromVal) > Number(toVal)) {
       setError('Năm bắt đầu không thể lớn hơn năm kết thúc.')
+      setFiltersOpen(true)
       return
     }
+    setFiltersOpen(false)
     void search(currentParams())
   }
 
@@ -389,9 +394,14 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
         <Field label="Từ khóa tìm kiếm">
           <div className="input-with-icon">
             <Icon name="search" />
-            <input value={query} onChange={event => setQuery(event.target.value)} placeholder="Tên sách, tác giả hoặc chủ đề…" required maxLength={200} />
+            <input value={query} enterKeyHint="search" onChange={event => setQuery(event.target.value)} placeholder="Tên sách, tác giả hoặc chủ đề…" required maxLength={200} />
           </div>
         </Field>
+        <button className="catalog-filter-toggle secondary" type="button" aria-expanded={filtersOpen}
+          aria-controls="catalog-filters" onClick={() => setFiltersOpen(open => !open)}>
+          <Icon name="filters" size={18} />{filtersOpen ? 'Ẩn bộ lọc' : 'Bộ lọc'}{filterCount > 0 && ' (' + filterCount + ')'}
+        </button>
+        <div id="catalog-filters" className={filtersOpen ? 'is-expanded' : ''} onInvalid={() => setFiltersOpen(true)}>
         <Field label="Tìm theo">
           <select value={field} onChange={event => { setField(event.target.value); if (event.target.value !== 'all') setSource('local') }}>
             {Object.entries(fieldLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -438,6 +448,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
           <label><input type="checkbox" disabled={sort !== 'relevance'} checked={sort === 'relevance' && filters.rerank === 'true'} onChange={changeFilter('rerank')} /> Xếp hạng lại 40 kết quả đầu khi sắp xếp theo mức độ phù hợp</label>
           <p className="subtle">Áp dụng cho danh mục đã đối chiếu. Tài liệu thiếu thông tin ở trường đang lọc sẽ được loại khỏi kết quả.</p>
         </details>}
+        </div>
         <div className="catalog-submit-group">
           <button className="primary" disabled={busy || !query.trim()}>
             <Icon name="search" size={18} />{busy ? 'Đang tìm…' : 'Tra cứu'}

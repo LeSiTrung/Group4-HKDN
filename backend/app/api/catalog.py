@@ -35,7 +35,7 @@ from ..services.document_import import (
     build_books_template_xlsx,
     parse_uploaded_files,
 )
-from ..services.editorial import remember_batch
+from ..services.editorial import book_preview, remember_batch
 from ..services.import_queue import preview_owner
 from ..services.rag_service import row_fingerprint
 from .admin import audit
@@ -267,8 +267,8 @@ def parse_book_files(
     enable_ocr: Annotated[str, Form()] = 'true',
     background: Annotated[bool, Form()] = False,
 ):
-    with staff_database(request, user) as db:
-        existing_urls = None if background else {row['source_url'] for row in db.execute('SELECT source_url FROM books')}
+    with staff_database(request, user):
+        pass
     uploads: list[tuple[str, bytes]] = []
     for upload in files:
         uploads.append((upload.filename or 'upload', upload.file.read()))
@@ -276,7 +276,9 @@ def parse_book_files(
         def parse(files, **kwargs):
             if background:
                 return request.app.state.import_queue.submit(preview_owner(user), files, **kwargs)
-            return parse_uploaded_files(files, **kwargs)
+            preview = parse_uploaded_files(files, **kwargs)
+            with staff_database(request, user) as db:
+                return book_preview(db, preview)
 
         return parse(
             uploads,
@@ -289,7 +291,7 @@ def parse_book_files(
                 'enable_ocr': enable_ocr,
                 'column_map': column_map,
             },
-            existing_book_urls=existing_urls,
+            existing_book_urls=None,
         )
     except DocumentImportError as exc:
         raise HTTPException(422, str(exc)) from None
@@ -297,10 +299,13 @@ def parse_book_files(
 
 class ImportBooksBatch(ImportBooks):
     duplicate_mode: Literal['skip', 'update'] = 'skip'
+    expected_versions: dict[str, str | None] | None = Field(default=None, max_length=200)
 
 
 @router.post('/admin/books/import/batch', status_code=201, dependencies=[Depends(require_staff)])
 def import_books_batch(body: ImportBooksBatch, request: Request, user: StaffUser):
+    if body.duplicate_mode == 'update' and len({b.source_url for b in body.items}) != len(body.items):
+        raise HTTPException(422, 'Lô cập nhật có nhiều phiên bản cùng URL. Hãy chọn một bản trước khi lưu.')
     imported = 0
     updated = 0
     skipped = 0
@@ -308,6 +313,10 @@ def import_books_batch(body: ImportBooksBatch, request: Request, user: StaffUser
         before = {}
         for book in body.items:
             existing = db.execute('SELECT * FROM books WHERE source_url=?', (book.source_url,)).fetchone()
+            if body.duplicate_mode == 'update' and body.expected_versions is not None:
+                current = row_fingerprint(dict(existing)) if existing else None
+                if book.source_url not in body.expected_versions or body.expected_versions[book.source_url] != current:
+                    raise HTTPException(409, 'Danh mục đã thay đổi sau khi xem trước. Hãy phân tích lại tệp trước khi cập nhật.')
             if existing:
                 if body.duplicate_mode == 'skip':
                     skipped += 1

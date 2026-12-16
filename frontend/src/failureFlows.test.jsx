@@ -629,6 +629,7 @@ describe('account action lifecycle', () => {
     const { unmount } = render(<AuthModal onSuccess={onSuccess} onClose={() => {}} />)
     if (action === 'register') {
       fireEvent.click(screen.getByRole('button', { name: 'Đăng ký', exact: true }))
+      fireEvent.change(screen.getByLabelText('Xác nhận mật khẩu'), { target: { value: 'test-only-password' } })
       fireEvent.change(screen.getByLabelText('Họ và tên'), { target: { value: 'Bạn đọc A' } })
     }
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'reader-a@example.test' } })

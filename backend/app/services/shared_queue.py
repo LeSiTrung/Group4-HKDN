@@ -1,0 +1,143 @@
+"""Owner-scoped shared preview queue. A lost parser lease can be reclaimed."""
+
+import base64
+import json
+from time import time
+from uuid import uuid4
+
+from fastapi import HTTPException
+
+from .import_queue import ImportQueue
+
+
+class SharedQueue(ImportQueue):
+    def __init__(self, store):
+        super().__init__()
+        self.store = store
+        self.worker = uuid4().hex
+
+    def _save(self, job, files, defaults=None):
+        record = {
+            k: job[k]
+            for k in (
+                "id",
+                "owner",
+                "target",
+                "state",
+                "files",
+                "completed",
+                "deadline",
+                "preview",
+                "error",
+            )
+            if k in job
+        }
+        record["defaults"] = defaults
+        record["data"] = {i: base64.b64encode(raw).decode() for i, raw in files.items()}
+        blob = json.dumps(record, ensure_ascii=False).encode()
+        with self.store.transaction() as pg:
+            if job["state"] == "queued":
+                pg.execute("SELECT pg_advisory_xact_lock(417206)")
+                total, own = pg.execute(
+                    "SELECT count(*),count(*) FILTER(WHERE owner=%s) FROM uth_sync.previews WHERE deadline>extract(epoch FROM now())",
+                    (job["owner"],),
+                ).fetchone()
+                if total >= 24 or own >= 5:
+                    raise HTTPException(429, "Hàng đợi xem trước đã đầy.")
+                pg.execute(
+                    "INSERT INTO uth_sync.previews VALUES(%s,%s,%s,%s,%s,%s,now()+interval '90 seconds')",
+                    (
+                        job["id"],
+                        job["owner"],
+                        job["target"],
+                        job["deadline"],
+                        blob,
+                        self.worker,
+                    ),
+                )
+            else:
+                pg.execute(
+                    "UPDATE uth_sync.previews SET record=%s,deadline=%s,lease=NULL WHERE id=%s AND worker=%s",
+                    (blob, job["deadline"], job["id"], self.worker),
+                )
+
+    def recover(self):
+        with self.lock:
+            with self.store.transaction() as pg:
+                pending = [
+                    k
+                    for k, j in self.jobs.items()
+                    if j.get("future") and not j["future"].done()
+                ]
+                pg.execute(
+                    "UPDATE uth_sync.previews SET lease=now()+interval '90 seconds' WHERE worker=%s AND lease IS NOT NULL AND id=ANY(%s)",
+                    (self.worker, pending),
+                )
+                jobs = pg.execute(
+                    """UPDATE uth_sync.previews SET worker=%s,lease=now()+interval '90 seconds'
+                    WHERE lease<now() AND deadline>extract(epoch FROM now()) RETURNING record""",
+                    (self.worker,),
+                ).fetchall()
+            for (blob,) in jobs:
+                job = json.loads(blob)
+                raw = job.pop("data")
+                files = [
+                    (name, base64.b64decode(raw[str(i)]))
+                    for i, name in enumerate(job["files"])
+                ]
+                job["pdfs"] = {
+                    i: data
+                    for i, (name, data) in enumerate(files)
+                    if name.lower().endswith(".pdf")
+                }
+                self.jobs[job["id"]] = job
+                job["future"] = self.pool.submit(
+                    self._run,
+                    job,
+                    files,
+                    {"target": job["target"], "defaults": job.pop("defaults")},
+                )
+            if jobs:
+                self._schedule()
+
+    def list_jobs(self, owner, target):
+        with self.store.transaction() as pg:
+            rows = pg.execute(
+                "SELECT record FROM uth_sync.previews WHERE owner=%s AND target=%s AND deadline>extract(epoch FROM now()) ORDER BY deadline DESC",
+                (owner, target),
+            )
+            return [
+                {
+                    k: v
+                    for k, v in json.loads(blob).items()
+                    if k in ("id", "files", "state", "completed", "error", "deadline")
+                }
+                for (blob,) in rows
+            ]
+
+    def access(self, owner, key, *, remove=False, pdf=None):
+        with self.store.transaction() as pg:
+            condition = (
+                " WHERE owner=%s AND id=%s AND deadline>extract(epoch FROM now())"
+            )
+            sql = (
+                "DELETE FROM uth_sync.previews" + condition + " RETURNING id"
+                if remove
+                else "SELECT record FROM uth_sync.previews" + condition
+            )
+            row = pg.execute(sql, (owner, key)).fetchone()
+        if not row:
+            raise HTTPException(404, "Tác vụ không tồn tại hoặc đã hết hạn.")
+        if remove:
+            with self.lock:
+                if key in self.jobs:
+                    self._remove(key)
+            return {"ok": True}
+        job = json.loads(row[0])
+        if job["state"] != "ready":
+            raise HTTPException(409, "Chưa có kết quả xem trước.")
+        if pdf is not None:
+            if str(pdf) not in job["data"]:
+                raise HTTPException(404, "Không có tệp PDF này.")
+            return base64.b64decode(job["data"][str(pdf)])
+        return job["preview"]

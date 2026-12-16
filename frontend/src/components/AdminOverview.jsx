@@ -115,6 +115,7 @@ function AIDiagnostics({ busy }) {
   const [model, setModel] = useState(null)
   const [showModelRaw, setShowModelRaw] = useState(false)
   const [query, setQuery] = useState('')
+  const [compare, setCompare] = useState(false)
   const [retrieval, setRetrieval] = useState(null)
   const mounted = useRef(true)
   const reqId = useRef(0)
@@ -145,7 +146,9 @@ function AIDiagnostics({ busy }) {
     const id = ++reqId.current
     setPending('retrieval'); setError(''); setRetrieval(null)
     try {
-      const data = await api('/admin/retrieval', { method: 'POST', body: { query: query.trim() } })
+      const body = { query: query.trim() }
+      if (compare) body.compare = true
+      const data = await api('/admin/retrieval', { method: 'POST', body })
       if (mounted.current && reqId.current === id) setRetrieval(data)
     } catch (err) {
       if (mounted.current && reqId.current === id) setError(err.message)
@@ -199,6 +202,11 @@ function AIDiagnostics({ busy }) {
         <Field label="Câu hỏi kiểm tra truy xuất">
           <input value={query} onChange={event => { setQuery(event.target.value); setRetrieval(null); setError('') }} required maxLength={1000} disabled={Boolean(pending)} />
         </Field>
+        <label className="inline-actions">
+          <input type="checkbox" checked={compare} disabled={Boolean(pending)}
+            onChange={e => { setCompare(e.target.checked); setRetrieval(null) }} />
+          So sánh với BM25 toàn văn
+        </label>
         <button className="primary fit" disabled={busy || Boolean(pending) || !query.trim()}>
           {pending === 'retrieval' ? 'Đang truy xuất…' : 'Kiểm tra truy xuất'}
         </button>
@@ -206,6 +214,32 @@ function AIDiagnostics({ busy }) {
           <div className="stack retrieval-results" aria-live="polite">
             <p className="subtle">Phương thức: {retrieval.method}</p>
             {retrieval.degraded && <Notice>Truy xuất đang dùng chế độ dự phòng.</Notice>}
+            {retrieval.baseline && (
+              <section className="retrieval-card">
+                <h4>Ba kết quả đầu của BM25</h4>
+                <p className="subtle">Tìm trong câu hỏi, tên gọi khác, từ khóa và câu trả lời. Danh sách này chỉ dùng để đối chiếu.</p>
+                {!retrieval.baseline.length && <p>Không có từ trùng khớp.</p>}
+                <ol>{retrieval.baseline.map(item => {
+                  const rank = retrieval.sources.findIndex(source => source.id === item.id)
+                  return <li key={item.id}>
+                    <strong>{item.question}</strong>
+                    <p>{rank < 0 ? 'Ngoài nhóm nguồn được chọn' : 'Hệ thống chọn ở vị trí ' + (rank + 1)}</p>
+                    <ExternalLink href={item.source_url}>Xem nguồn #{item.id}</ExternalLink>
+                  </li>
+                })}</ol>
+                <h4>Nguồn hệ thống chọn bên dưới</h4>
+                {retrieval.combined && <>
+                  <p>Thứ hạng kết hợp · {retrieval.combined.ids.map(id=>'#'+id).join(' → ') || 'Không có nguồn'}</p>
+                  <ol>{retrieval.combined.coverage.map((part, i) => (
+                    <li key={i}>{part.part} — {part.ambiguous
+                      ? 'Nhiều nguồn khớp ngang nhau. Cần đối chiếu trước khi trả lời.'
+                      : part.question ? 'Khớp từ khóa với #' + part.id + ' · ' + part.question
+                        : 'Chưa đủ từ khóa đối chiếu'}</li>
+                  ))}</ol>
+                  {retrieval.combined.overflow && <p>Chỉ phân tích bốn ý đầu. Hãy chia nhỏ câu hỏi.</p>}
+                </>}
+              </section>
+            )}
             {retrieval.sources.length ? retrieval.sources.map(source => (
               <article className="retrieval-card" key={source.id}>
                 <h4>{source.question}</h4>
@@ -432,6 +466,12 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab }) 
     || (rows?.demo_reservations !== undefined && !circulation?.enabled)
 
   const healthItems = [
+    ...(rows?.ha?.nodes || []).map(node => ({
+      label: (node.name === 'laptop' ? 'Laptop' : 'Instabox') + (node.name === rows.ha.node ? ' · Đang phục vụ' : ''),
+      tone: node.online && node.revision === rows.ha.revision ? 'success' : 'warning',
+      status: node.online ? 'Đã kết nối' : 'Chưa có tín hiệu',
+      detail: node.age == null ? 'Chưa ghi nhận kết nối' : `Lần cuối cách đây ${node.age} giây · Phiên bản dữ liệu ${node.revision}/${rows.ha.revision}`,
+    })),
     {
       label: 'Mô hình AI (LLM)',
       tone: llm?.degraded ? 'warning' : llm?.configured ? 'success' : '',
@@ -638,6 +678,13 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab }) 
               {weekly.current.total > weekly.current.resolved && onNavigateTab && <button className="text-button" onClick={() => onNavigateTab('gaps')}>Rà soát câu hỏi chưa giải quyết</button>}
             </section>}
             <DailyTrendChart trend={overview.chatbot?.daily_trend} />
+            {overview.reader_demand && <section>
+              <h3>Tài liệu nhiều bạn đọc đang lưu</h3>
+              <p className="subtle">Tối đa 8 nhan đề công khai có ít nhất 3 người lưu. Số liệu phản ánh tủ sách hiện tại.</p>
+              {overview.reader_demand.length ? <ol>{overview.reader_demand.map((row,i)=>
+                <li key={i}>{row.title} · <strong>{row.readers} bạn đọc</strong> <meter min="0" max={overview.reader_demand[0].readers} value={row.readers} aria-label={row.title}/></li>
+              )}</ol> : <p>Chưa đủ lượt lưu để tổng hợp.</p>}
+            </section>}
             <BreakdownBars title="PHÂN BỐ THEO CHẾ ĐỘ XỬ LÝ" entries={overview.chatbot?.by_mode} labels={MODE_LABELS} />
             <BreakdownBars title="PHÂN BỐ THEO TRẠNG THÁI TRẢ LỜI" entries={overview.chatbot?.by_status} labels={STATUS_LABELS} />
             {onNavigateTab && openGapCount > 0 && (

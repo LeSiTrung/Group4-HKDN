@@ -173,6 +173,8 @@ def reconcile_dspace_catalog(
 ) -> dict[str, Any]:
     """Run read-only dry-run or guarded atomic DSpace reconciliation from DATA_DIR/uth-dspace."""
     dspace_dir = (Path(settings.data_dir).resolve() / 'uth-dspace').resolve()
+    if hasattr(getattr(db_factory, '__self__', None), 'cluster'):
+        raise SyncOperationError(409, 'Đối soát DSpace cần chạy trên bản sao bảo trì.')
     db_path = (Path(settings.data_dir).resolve() / 'library.sqlite3').resolve()
     if not (dspace_dir / 'records').is_dir():
         raise SyncOperationError(
@@ -333,6 +335,8 @@ class SyncManager:
         refresh: str = 'lastmod',
         limit: int | None = None,
     ) -> dict[str, Any]:
+        if hasattr(getattr(app_state, 'store', None), 'cluster'):
+            raise SyncOperationError(409, 'Thu thập DSpace cần chạy trên bản sao bảo trì.')
         with self._lock:
             if self._state['running']:
                 raise SyncOperationError(409, 'Đang có tác vụ đồng bộ DSpace/OPAC chạy nền. Vui lòng đợi hoàn tất.')

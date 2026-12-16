@@ -1,0 +1,61 @@
+param([switch]$Managed)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$serviceDir = Join-Path $env:LOCALAPPDATA 'uth-library-ha'
+if (-not $Managed -and -not $env:UTH_DATABASE_URL) { throw 'Missing UTH_DATABASE_URL' }
+if (-not (Test-Path -LiteralPath "$root/frontend/dist/index.html")) { throw 'Build frontend first' }
+$env:PYTHON_DOTENV_DISABLED = '1'
+$env:UTH_NODE = 'laptop'
+$env:UTH_DEFENSE_DEMO = '0'
+$env:DATA_DIR = Join-Path $root 'backend/runtime-ha-laptop'
+if ($Managed) {
+    $env:UTH_DATABASE_URL = ''
+    $env:DATA_DIR = Join-Path $serviceDir 'projection'
+    $env:TTS_MODEL_DIR = Join-Path $root 'backend/runtime/tts'
+    $ocr = Join-Path $root 'tmp/ocr-local/tess'
+    if (Test-Path -LiteralPath "$ocr/tesseract.exe") {
+        $env:TESSERACT_CMD = "$ocr/tesseract.exe"
+        $env:TESSDATA_PREFIX = "$ocr/tessdata"
+    }
+    $model = Join-Path $root 'training/runtime/uth-minilm-2026-11-26/onnx-int8-parity.json'
+    if (Test-Path -LiteralPath $model) {
+        $env:ENABLE_VECTORS = 'true'
+        $env:EMBEDDING_EXPORT = $model
+        $env:COMPACT_BOOK_CHUNKS = 'true'
+        $env:RAG_FASTEMBED_THREADS = '2'
+        $env:QDRANT_URL = ''
+    }
+    $env:LLM_PROVIDER = 'none'
+    $env:OLLAMA_URL = 'http://127.0.0.1:11434'
+    $env:LLM_MODEL = 'qwen3:1.7b'
+    $env:LLM_NUM_THREAD = '3'
+    $env:LLM_NUM_CTX = '3072'
+    $env:LLM_KEEP_ALIVE = '5m'
+    $ollama = Join-Path $env:LOCALAPPDATA 'Programs/Ollama/ollama.exe'
+    if (Test-Path -LiteralPath $ollama) {
+        for ($attempt = 0; $attempt -lt 15; $attempt++) {
+            try {
+                $models = Invoke-RestMethod "$env:OLLAMA_URL/api/tags" -TimeoutSec 2
+                if ($models.models.name -contains $env:LLM_MODEL) { $env:LLM_PROVIDER = 'ollama' }
+                break
+            } catch {
+                if ($attempt -eq 0) {
+                    $env:OLLAMA_HOST = '127.0.0.1:11434'
+                    Start-Process -FilePath $ollama -ArgumentList 'serve' -WindowStyle Hidden
+                }
+                Start-Sleep -Seconds 1
+            }
+        }
+    }
+    $encrypted = [IO.File]::ReadAllText((Join-Path $serviceDir 'runtime.dpapi'))
+    $secret = ConvertTo-SecureString $encrypted
+    $password = [Net.NetworkCredential]::new('', $secret).Password
+    $env:UTH_DATABASE_URL = 'postgresql://uth_runtime.guoqtesgczhxncptxwuk:' + [uri]::EscapeDataString($password) + '@aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres?sslmode=verify-full'
+}
+$env:ALLOWED_ORIGINS = 'https://junndung.tech,https://uth.junndung.tech'
+$env:COOKIE_SECURE = 'true'
+if (-not $env:LLM_PROVIDER) { $env:LLM_PROVIDER = 'none' }
+if (-not $env:ENABLE_VECTORS) { $env:ENABLE_VECTORS = 'false' }
+Set-Location -LiteralPath $root
+& "$root/backend/.venv/Scripts/python.exe" -m uvicorn app.main:app --app-dir "$root/backend" --host 127.0.0.1 --port 18092 --workers 1 --no-proxy-headers --no-access-log
+exit $LASTEXITCODE

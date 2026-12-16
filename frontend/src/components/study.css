@@ -108,3 +108,17 @@
     display: block;
   }
 }
+
+.study :focus-visible { outline: 3px solid #125dc5; outline-offset: 3px; }
+.study.study-contrast, .study.study-contrast :is(.panel, article, input, select, textarea, button, summary, .study-entry) {
+  color: #111 !important;
+  background: #fff !important;
+  border-color: #111 !important;
+}
+.study.study-contrast :is(p, small, span, label, strong, h1, h2, h3) {color:#111 !important}
+.study.study-contrast button[aria-pressed=true] {color:white !important;background:#102947 !important}
+.study.study-contrast a {color:#003ea3 !important;text-decoration:underline}
+.study.study-contrast :focus-visible {outline: 4px solid #a63600}
+@media (prefers-reduced-motion: reduce) {
+  .study *, .retrieval-results * {animation:none !important;transition:none !important;scroll-behavior:auto !important}
+}

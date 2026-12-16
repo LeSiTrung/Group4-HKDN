@@ -13,3 +13,5 @@ pypdf==7.3.1
 openpyxl==3.1.5
 pypdfium2==5.15.2
 Pillow==13.0.0
+psycopg[binary,pool]==3.3.10
+psycopg-pool==3.3.4

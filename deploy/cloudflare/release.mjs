@@ -1,4 +1,4 @@
-// Publish only a new script version. Leave DNS, routes and environment untouched.
+// Publish a new script version with an explicit origin selection. Leave DNS and routes untouched.
 import { readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -30,14 +30,39 @@ async function current() {
   assert.equal(versions[0].percentage, 100)
   return versions[0].version_id
 }
-function check() {
-  execFileSync(process.execPath, ['deploy/cloudflare/check.mjs'], { stdio: 'inherit', timeout: 180000 })
+function check(...args) {
+  execFileSync(process.execPath, ['deploy/cloudflare/check.mjs', ...args], {
+    stdio: 'inherit', timeout: 180000, env: { ...process.env, UTH_CHECK_ORIGIN: target || '' },
+  })
 }
+const target = process.argv[2]
+assert.ok(!target || ['--laptop', '--instabox', '--auto'].includes(target), 'Unknown origin')
 const previous = await current()
 const settings = await cf('/settings')
-assert.equal(settings.bindings?.length || 0, 0, 'Review existing bindings before updating')
+const bindings = settings.bindings || []
+assert.ok(bindings.every(b => b.type === 'plain_text' && ['UTH_ORIGIN', 'UTH_CLUSTER'].includes(b.name)),
+  'Review existing bindings before updating')
+assert.ok(target || !bindings.length, 'Choose --auto, --laptop or --instabox explicitly.')
 console.log('Previous version', previous)
-check()
+// A failed old origin must not prevent recovery through a healthy new one.
+if (target === '--auto') {
+  assert.match(process.env.UTH_CLUSTER || '', /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/)
+  check('--laptop')
+  check('--instabox')
+} else if (target === '--instabox' && bindings.some(b => b.name === 'UTH_ORIGIN' && b.text === 'auto')) {
+  const expected = bindings.find(b => b.name === 'UTH_CLUSTER')?.text
+  assert.ok(expected, 'Missing current cluster')
+  const response = await fetch('https://8000-agqx3pnnxfdekjgj4vvdactl74.instabox.tech/ready', {
+    redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000),
+  })
+  assert.ok(response.ok)
+  const data = await response.json()
+  assert.equal(data.cluster, expected, 'Standby no longer shares the active database')
+  assert.equal(data.node, 'instabox')
+  check(target)
+} else if (target) check(target)
+else check()
+async function upload(origin) {
 const form = new FormData()
 form.set(
   'metadata',
@@ -45,7 +70,10 @@ form.set(
     main_module: 'worker.mjs',
     compatibility_date: settings.compatibility_date,
     compatibility_flags: settings.compatibility_flags,
-    bindings: [],
+    bindings: target === '--auto' ? [
+      { type: 'plain_text', name: 'UTH_ORIGIN', text: origin },
+      { type: 'plain_text', name: 'UTH_CLUSTER', text: process.env.UTH_CLUSTER },
+    ] : target === '--laptop' ? [{ type: 'plain_text', name: 'UTH_ORIGIN', text: 'laptop' }] : [],
     annotations: { 'workers/message': 'UTH ' + (process.env.GITHUB_SHA || 'local release') },
   }),
 )
@@ -54,7 +82,10 @@ form.set(
   new Blob([readFileSync(new URL('worker.mjs', import.meta.url))], { type: 'application/javascript+module' }),
   'worker.mjs',
 )
-const version = (await cf('/versions', form)).id
+return (await cf('/versions', form)).id
+}
+const version = await upload('auto')
+const stage = target === '--auto' && !bindings.length ? await upload('preflight') : null
 async function deploy(id) {
   await cf('/deployments', { strategy: 'percentage', versions: [{ version_id: id, percentage: 100 }] })
   await delay(5000)
@@ -62,11 +93,30 @@ async function deploy(id) {
 }
 assert.equal(await current(), previous, 'Deployment changed during preflight')
 try {
+  if (stage) {
+    await deploy(stage)
+    let verified = false
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const response = await fetch('https://junndung.tech/ready?probe=' + crypto.randomUUID(), {
+        headers: { 'X-UTH-Preflight': process.env.UTH_CLUSTER },
+        redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000),
+      })
+      const result = await response.json()
+      console.log('Edge probes', result.laptop, result.instabox)
+      if (result.laptop && result.instabox) {
+        verified = true
+        break
+      }
+      await delay(2500)
+    }
+    assert.ok(verified, 'Edge cannot reach both nodes')
+    assert.equal(await current(), stage)
+  }
   await deploy(version)
   check()
   console.log('Active version', version)
 } catch (err) {
-  if ((await current()) === version) {
+  if ([version, stage].includes(await current())) {
     await deploy(previous)
     console.error('Restored', previous)
   }

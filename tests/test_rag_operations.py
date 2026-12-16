@@ -77,6 +77,19 @@ def test_preview_empty_has_no_model_or_vector_side_effects(client, monkeypatch):
     assert result == {'method': 'none', 'degraded': False, 'sources': []}
 
 
+def test_full_text_comparison_is_opt_in_and_reviewed_only(client):
+    source = add_source(client, answer='Bạn có thể tra cứu biểu ghi bằng ISBN.')
+    add_source(client, published=False, answer='ISBN bản nháp')
+    add_source(client, status='needs_confirmation', answer='ISBN cần xác nhận')
+    add_source(client, valid_until=str(today() - timedelta(days=1)), answer='ISBN hết hạn')
+    url = '/api/admin/retrieval'
+    original = client.post(url, json={'query': 'ISBN'}).json()
+    result = client.post(url, json={'query': 'ISBN', 'compare': True}).json()
+    assert result.pop('baseline') == [{k: source[k] for k in ('id','question','source_url')}]
+    assert result.pop('combined')['coverage'][0]['id'] is None
+    assert result == original
+
+
 def test_preview_only_lists_sources_selected_for_context(client):
     rows = [add_source(client, answer=f'Nguồn thử nghiệm OPAC số {number}.') for number in range(4)]
     response = client.post('/api/admin/retrieval', json={'query': 'Tra cứu mục lục OPAC'})

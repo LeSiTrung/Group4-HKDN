@@ -105,6 +105,7 @@ export async function api(path, { body, responseType, timeoutMs = 90000, ...opti
       }
       throw new Error('Máy chủ chưa phản hồi kịp. Hãy kiểm tra trạng thái trước khi gửi lại thao tác.')
     }
+    if (error instanceof TypeError && loadsIdentity) throw new Error('Không thể kết nối máy chủ. Vui lòng kiểm tra kết nối mạng rồi thử lại.')
     if (error instanceof TypeError) throw new Error('Không thể kết nối máy chủ. Câu hỏi của bạn vẫn được giữ lại.')
     throw error
   } finally { req.cleanup() }

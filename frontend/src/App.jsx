@@ -10,10 +10,10 @@ import uthLogo from './assets/uth-logo.png'
 
 const Study = lazy(() => import('./components/Study.jsx'))
 const navigation = [
-  { id: 'chat', title: 'Trợ lý thư viện', icon: 'chat' },
-  { id: 'catalog', title: 'Tra cứu tài liệu', icon: 'search' },
-  { id: 'study', title: 'Góc học tập', icon: 'book' },
-  { id: 'loans', title: 'Sách đang mượn', icon: 'book' },
+  { id: 'chat', title: 'Trợ lý thư viện', short: 'Trợ lý', icon: 'chat' },
+  { id: 'catalog', title: 'Tra cứu tài liệu', short: 'Tra cứu', icon: 'search' },
+  { id: 'study', title: 'Góc học tập', short: 'Học tập', icon: 'book' },
+  { id: 'loans', title: 'Sách đang mượn', short: 'Mượn trả', icon: 'loans' },
 ]
 const demoLink = { id: 'demo-library', title: 'Thư viện mẫu', icon: 'book' }
 const adminGroups = [
@@ -243,6 +243,29 @@ export default function App() {
     window.addEventListener('keydown', escape)
     return () => { window.removeEventListener('keydown', escape); menuButton.current?.focus() }
   }, [drawer])
+
+  useEffect(() => {
+    const viewport = window.visualViewport
+    if (!isMobile || !viewport) return
+    const root = document.documentElement
+    function fitKeyboard() {
+      const covered = viewport.scale === 1 && window.innerHeight - viewport.height > 120
+      root.classList.toggle('keyboard-open', covered)
+      if (covered) root.style.setProperty('--keyboard-height-available', viewport.height + 'px')
+      else root.style.removeProperty('--keyboard-height-available')
+    }
+    fitKeyboard()
+    viewport.addEventListener('resize', fitKeyboard)
+    return () => {
+      viewport.removeEventListener('resize', fitKeyboard)
+      root.classList.remove('keyboard-open')
+      root.style.removeProperty('--keyboard-height-available')
+    }
+  }, [isMobile])
+
+  useEffect(() => {
+    if (isMobile && document.scrollingElement) document.scrollingElement.scrollTop = 0
+  }, [isMobile, view, adminTab])
 
   function navigate(next) {
     if (location.hash.slice(1).split('?')[0] !== next) location.hash = next
@@ -587,6 +610,9 @@ export default function App() {
             <strong className="topbar-title">{isAdmin ? `Quản trị dự án · ${title}` : isLibrarian ? `Thủ thư · ${title}` : title}</strong>
           </div>
           <div className="inline-actions topbar-tools">
+            {!user && !sessionLoading && <button type="button" className="mobile-auth" aria-label="Mở đăng nhập" onClick={() => setAuth(true)}>
+              <Icon name="user" size={16} />Đăng nhập
+            </button>}
             {isStaff && (
               <button
                 type="button"
@@ -610,9 +636,18 @@ export default function App() {
             </div>
           </div>
         </header>
+        {isMobile && isStaff && view === 'admin' &&
+          <div className="mobile-admin-jump">
+            <select aria-label="Chuyển mục quản trị" value={effectiveAdminTab} onChange={event => navigateAdmin(event.target.value)}>
+              {visibleAdminGroups.map(group => <optgroup key={group.label} label={group.label}>
+                {group.items.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+              </optgroup>)}
+            </select>
+          </div>}
         <main id="main-content" tabIndex={-1} className={`main-content ${!isStaff && view === 'chat' ? 'chat-page' : ''}`}>
           <Shortcuts staff={isStaff}/>
           <div className="global-error">
+            {health?.capabilities?.defense_demo && <div className="demo-banner" role="status">Bản trình diễn trên laptop · Dữ liệu riêng. Chỉ dùng tài khoản thử.</div>}
             <ErrorNotice>{error}</ErrorNotice>
             {error && <button className="text-button" onClick={() => setError('')}>Đóng thông báo</button>}
           </div>
@@ -651,6 +686,13 @@ export default function App() {
             </div>
           )}
         </main>
+        {isMobile && !isStaff && <nav className="mobile-nav" aria-label="Truy cập nhanh">
+          {navigation.map(item => <a key={item.id} href={`#${item.id}`}
+            aria-current={view === item.id ? 'page' : undefined}
+            onClick={event => { event.preventDefault(); navigate(item.id) }}>
+            <Icon name={item.icon} size={21} />{item.short}
+          </a>)}
+        </nav>}
       </div>
       {auth && <AuthModal onClose={() => setAuth(false)} onSuccess={resetSession} />}
       {!isStaff && deleting && (

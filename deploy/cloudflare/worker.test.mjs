@@ -66,3 +66,124 @@ test('only machine cooldown becomes a temporary outage, no replay', async t => {
   spy.mock.mockImplementation(async () => Response.json({detail:'conflict'},{status:409}))
   assert.equal((await worker.fetch(new Request(site+'/api/books'))).status,409)
 })
+
+test('laptop isolates credentials and redirects and never replays failed writes', async t => {
+  const env = { UTH_ORIGIN: 'laptop' }
+  const spy = t.mock.method(globalThis, 'fetch', async req => {
+    assert.equal(req.url, 'https://uth.junndung.tech/api/login')
+    assert.equal(req.headers.get('cookie'), 'library_session=test')
+    assert.equal(req.headers.has('authorization'), false)
+    return new Response(null, { status: 303, headers: {
+      location: 'https://uth.junndung.tech/ok',
+      'set-cookie': 'library_session=sample; Secure; HttpOnly; Path=/',
+    } })
+  })
+  const response = await worker.fetch(new Request(site + '/api/login', {
+    method: 'POST', headers: { cookie: 'library_session=production; uth_demo_session=test', authorization: 'sample' },
+  }), env)
+  assert.equal(response.headers.get('location'), site + '/ok')
+  assert.equal(response.headers.get('set-cookie'), 'uth_demo_session=sample; Secure; HttpOnly; Path=/')
+  spy.mock.mockImplementation(async () => { throw Error('offline') })
+  assert.equal((await worker.fetch(new Request(site + '/api/save', { method: 'POST' }), env)).status, 503)
+  assert.equal(spy.mock.callCount(), 2)
+})
+
+test('Instabox does not receive the laptop session on return', async t => {
+  const spy = t.mock.method(globalThis, 'fetch', async req => {
+    assert.equal(req.url, upstream + '/health')
+    assert.equal(req.headers.get('cookie'), 'library_session=original')
+    return Response.json({ ok: true })
+  })
+  await worker.fetch(new Request(site + '/health', { headers: {
+    cookie: 'uth_demo_session=separate; library_session=original',
+  } }))
+  assert.equal(spy.mock.callCount(), 1)
+})
+
+const auto = { UTH_ORIGIN: 'auto', UTH_CLUSTER: '4d5c8b73-e354-41c4-8041-0f4aeef53df1' }
+test('preflight checks both nodes while normal traffic stays on Instabox', async t => {
+  const env = { ...auto, UTH_ORIGIN: 'preflight' }
+  t.mock.method(globalThis, 'fetch', async (req, options) => {
+    assert.equal(options.redirect, 'manual')
+    if (req.url.endsWith('/ready')) return readiness(req.url.startsWith(upstream) ? 'instabox' : 'laptop')
+    assert.equal(req.url, upstream + '/')
+    return new Response('normal traffic')
+  })
+  const probe = await worker.fetch(new Request(site + '/ready', {
+    headers: { 'X-UTH-Preflight': env.UTH_CLUSTER },
+  }), env)
+  assert.deepEqual(await probe.json(), { laptop: true, instabox: true })
+  assert.equal(await (await worker.fetch(new Request(site), env)).text(), 'normal traffic')
+})
+function readiness(node, cluster = auto.UTH_CLUSTER) {
+  return Response.json({ node, cluster, status: 'ready', checks: { database: true } })
+}
+
+test('automatic routing preserves production sessions and strips forged selection', async t => {
+  t.mock.method(globalThis, 'fetch', async req => {
+    assert.equal(req.headers.get('X-UTH-Cluster'), auto.UTH_CLUSTER)
+    assert.equal(new URL(req.url).hostname, 'uth.junndung.tech')
+    if (req.url.endsWith('/ready')) {
+      assert.equal(req.headers.get('cookie'), null)
+      assert.equal(req.headers.get('authorization'), null)
+      return readiness('laptop')
+    }
+    assert.equal(req.headers.get('cookie'), 'library_session=prod')
+    return new Response('ok')
+  })
+  const response = await worker.fetch(new Request(site + '/api/auth/me', {
+    headers: { cookie: 'library_session=prod; uth_demo_session=demo', 'X-UTH-Cluster': 'other' },
+  }), auto)
+  assert.equal(response.headers.get('X-UTH-Origin'), 'laptop')
+})
+
+test('a lost POST response is never replayed and subsequent reads use standby until recovery', async t => {
+  let now = 1000
+  t.mock.method(Date, 'now', () => now)
+  let writes = 0
+  t.mock.method(globalThis, 'fetch', async req => {
+    if (req.url.endsWith('/ready')) return readiness(req.url.startsWith(upstream) ? 'instabox' : 'laptop')
+    if (req.method === 'POST') {
+      writes++
+      throw Error('lost reply')
+    }
+    return new Response('ok')
+  })
+  const result = await worker.fetch(new Request(site + '/api/chat', { method: 'POST', body: 'hello' }), auto)
+  assert.equal(result.status, 503)
+  assert.equal(writes, 1)
+  assert.equal((await worker.fetch(new Request(site), auto)).headers.get('X-UTH-Origin'), 'instabox')
+  now += 31000
+  assert.equal((await worker.fetch(new Request(site), auto)).headers.get('X-UTH-Origin'), 'laptop')
+})
+
+test('unhealthy laptop is skipped before POST, wrong database and demo fail closed', async t => {
+  let writes = 0
+  let online = true
+  t.mock.method(globalThis, 'fetch', async req => {
+    if (req.url.endsWith('/ready')) {
+      if (!req.url.startsWith(upstream)) return Response.json({ status: 'ready' })
+      return readiness('instabox', online ? auto.UTH_CLUSTER : 'different')
+    }
+    assert.ok(req.url.startsWith(upstream))
+    writes++
+    return new Response('ok')
+  })
+  const post = () => worker.fetch(new Request(site + '/api/chat', { method: 'POST', body: 'hello' }), auto)
+  assert.equal((await post()).headers.get('X-UTH-Origin'), 'instabox')
+  online = false
+  assert.equal((await post()).status, 503)
+  assert.equal(writes, 1)
+})
+
+test('GET fails over on origin failure after readiness check', async t => {
+  const cluster = '22222222-e354-41c4-8041-0f4aeef53df1'
+  t.mock.method(globalThis, 'fetch', async req => {
+    const backup = req.url.startsWith(upstream)
+    if (req.url.endsWith('/ready')) return readiness(backup ? 'instabox' : 'laptop', cluster)
+    return new Response('result', { status: backup ? 200 : 502 })
+  })
+  const response = await worker.fetch(new Request(site + '/api/catalog'), { ...auto, UTH_CLUSTER: cluster })
+  assert.equal(response.headers.get('X-UTH-Origin'), 'instabox')
+  assert.equal(await response.text(), 'result')
+})

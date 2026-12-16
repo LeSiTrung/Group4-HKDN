@@ -285,6 +285,8 @@ class VectorIndex:
         return knowledge_chunks(row)
 
     def _meta_db_path(self):
+        if getattr(self, 'shared', False):
+            return None
         data_dir = getattr(self.settings, 'data_dir', None)
         if not data_dir:
             return None

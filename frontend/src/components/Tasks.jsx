@@ -37,6 +37,25 @@ export default function Tasks({ data, user, busy, mutate }) {
       <section className="panel">
         <h2>Cần xử lý</h2>
         <p>
+          Tạo tối đa 25 việc cho chính bạn từ các mục hết hạn, sắp hết hạn trong 14 ngày hoặc cần xác nhận. Bỏ
+          qua việc tự động còn mở.
+        </p>
+        <button
+          className="secondary"
+          disabled={busy}
+          onClick={() =>
+            mutate('tasks/renew-review', {
+              body: {},
+              message: ({ created }) =>
+                created
+                  ? `Đã giao cho bạn ${created} việc xác minh FAQ.`
+                  : 'Không có FAQ mới cần giao. Các việc đang mở được giữ nguyên.',
+            })
+          }
+        >
+          Nhận việc xác minh FAQ
+        </button>
+        <p>
           {pending} mục chờ duyệt · {expiry.summary.expiring_total} sắp hết hạn ·{' '}
           {expiry.summary.expired_total} hết hạn
         </p>

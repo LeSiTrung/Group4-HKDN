@@ -150,6 +150,8 @@ CREATE VIRTUAL TABLE IF NOT EXISTS books_fts_vocab USING fts5vocab(books_fts, ro
 CREATE INDEX IF NOT EXISTS ix_messages_conversation ON messages(conversation_id,id);
 CREATE INDEX IF NOT EXISTS ix_conversations_user ON conversations(user_id,updated_at);
 CREATE INDEX IF NOT EXISTS idx_books_pub_kind_id ON books(published,kind,id DESC);
+CREATE INDEX IF NOT EXISTS idx_books_underscore ON books(id)
+ WHERE instr(title,'_') OR instr(subjects,'_');
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
 CREATE INDEX IF NOT EXISTS idx_renewals_user_loan_state ON renewals(user_id,loan_id,state);

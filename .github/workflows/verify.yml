@@ -16,6 +16,16 @@ jobs:
   backend:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: test_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -49,6 +59,7 @@ jobs:
       - name: Backend regression tests
         env:
           REQUIRE_VIE_OCR: '1'
+          UTH_TEST_PG: postgresql://postgres:test_only@127.0.0.1:5432/postgres
         run: .venv/bin/python -m pytest -q
       - name: Restore self-test
         run: .venv/bin/python scripts/restore.py --self-test
@@ -59,10 +70,15 @@ jobs:
       - name: Publish quality summary
         if: always() && hashFiles('tmp/quality.md') != ''
         run: cat tmp/quality.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Compare FAQ retrieval on development and frozen queries
+        run: |
+          .venv/bin/python scripts/compare_faq.py
+          cat tmp/faq-comparison/summary.md >> "$GITHUB_STEP_SUMMARY"
       - name: Validate Docker Compose configurations
         run: |
           cp -n backend/.env.example backend/.env
           SITE_DOMAIN=library.example.test docker compose --env-file backend/.env config -q
+          SITE_DOMAIN=junndung.tech UTH_DATABASE_URL=postgresql://placeholder docker compose --env-file backend/.env -f compose.yaml -f compose.ha.yaml config -q
           SITE_DOMAIN=library.example.test docker compose --env-file backend/.env --profile qdrant config -q
           SITE_DOMAIN=library.example.test docker compose -f compose.yaml -f compose.gpu.yaml --env-file backend/.env config -q
           SITE_DOMAIN=library.example.test docker compose -f compose.yaml -f compose.local.yaml --env-file backend/.env config -q
@@ -106,5 +122,7 @@ jobs:
           curl -fsS --retry 20 --retry-delay 3 --retry-all-errors --max-time 10 http://127.0.0.1:18091/ready
       - name: Study workspace on mobile and desktop
         run: node frontend/study-smoke.mjs
+      - name: Login and registration on narrow and desktop screens
+        run: node frontend/auth-smoke.mjs
       - if: always()
         run: docker rm -f uth-test || true

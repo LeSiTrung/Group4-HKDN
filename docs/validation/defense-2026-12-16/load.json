@@ -1,0 +1,647 @@
+{
+  "recorded_at": "2026-12-16T07:33:21.720994+00:00",
+  "profile": "retrieval",
+  "limits": "Small samples; not a production capacity guarantee. LLM warm-up is reported separately; inspect modes/fallbacks.",
+  "phases": [
+    {
+      "concurrency": 1,
+      "elapsed_seconds": 0.402,
+      "requests": 20,
+      "successful": 20,
+      "failed": 0,
+      "p50_ms": 19.27,
+      "p95_ms": 24.47,
+      "max_ms": 27.45,
+      "requests_per_second": 49.743,
+      "http_statuses": {
+        "200": 20
+      },
+      "modes": {
+        "faq": 7,
+        "catalog": 6
+      },
+      "results": [
+        {
+          "case": "guide",
+          "http_status": 200,
+          "mode": "faq",
+          "ok": true,
+          "elapsed_ms": 20.55
+        },
+        {
+          "case": "catalog",
+          "http_status": 200,
+          "mode": null,
+          "ok": true,
+          "elapsed_ms": 16.09
+        },
+        {
+          "case": "metadata",
+          "http_status": 200,
+          "mode": "catalog",
+          "ok": true,
+          "elapsed_ms": 18.42
+        },
+        {
+          "case": "guide",
+          "http_status": 200,
+          "mode": "faq",
+          "ok": true,
+          "elapsed_ms": 17.92
+        },
+        {
+          "case": "catalog",
+          "http_status": 200,
+          "mode": null,
+          "ok": true,
+          "elapsed_ms": 14.77
+        },
+        {
+          "case": "metadata",
+          "http_status": 200,
+          "mode": "catalog",
+          "ok": true,
+          "elapsed_ms": 23.92
+        },
+        {
+          "case": "guide",
+          "http_status": 200,
+          "mode": "faq",
+          "ok": true,
+          "elapsed_ms": 27.45
+        },
+        {
+          "case": "catalog",
+          "http_status": 200,
+          "mode": null,
+          "ok": true,
+          "elapsed_ms": 16.76
+        },
+        {
+          "case": "metadata",
+          "http_status": 200,
+          "mode": "catalog",
+          "ok": true,
+          "elapsed_ms": 21.93
+        },
+        {
+          "case": "guide",
+          "http_status": 200,
+          "mode": "faq",
+          "ok": true,
+          "elapsed_ms": 22.3
+        },
+        {
+          "case": "catalog",
+          "http_status": 200,
+          "mode": null,
+          "ok": true,
+          "elapsed_ms": 17.49
+        },
+        {
+          "case": "metadata",
+          "http_status": 200,
+          "mode": "catalog",
+          "ok": true,
+          "elapsed_ms": 23.8
+        },
+        {
+          "case": "guide",
+          "http_status": 200,
+          "mode": "faq",
+          "ok": true,
+          "elapsed_ms": 19.87
+        },
+        {
+          "case": "catalog",
+          "http_status": 200,
+          "mode": null,
+          "ok": true,
+          "elapsed_ms": 14.96
+        },
+        {
+          "case": "metadata",
+          "http_status": 200,
+          "mode": "catalog",
+          "ok": true,
+          "elapsed_ms": 18.37
+        },
+        {
+          "case": "guide",
+          "http_status": 200,
+          "mode": "faq",
+          "ok": true,
+          "elapsed_ms": 18.68
+        },
+        {
+          "case": "catalog",
+          "http_status": 200,
+          "mode": null,
+          "ok": true,
+          "elapsed_ms": 17.7
+        },
+        {
+          "case": "metadata",
+          "http_status": 200,
+          "mode": "catalog",
+          "ok": true,
+          "elapsed_ms": 23.49
+        },
+        {
+          "case": "guide",
+          "http_status": 200,
+          "mode": "faq",
+          "ok": true,
+          "elapsed_ms": 24.31
+        },
+        {
+          "case": "catalog",
+          "http_status": 200,
+          "mode": null,
+          "ok": true,
+          "elapsed_ms": 19.98
+        }
+      ]
+    },
+    {
+      "concurrency": 5,
+      "elapsed_seconds": 0.281,
+      "requests": 20,
+      "successful": 20,
+      "failed": 0,
+      "p50_ms": 58.73,
+      "p95_ms": 99.83,
+      "max_ms": 109.18,
+      "requests_per_second": 71.211,
+      "http_statuses": {
+        "200": 20
+      },
+      "modes": {
+        "faq": 7,
+        "catalog": 6
+      },
+      "results": [
+        {
+          "case": "guide",
+          "http_status": 200,
+          "mode": "faq",
+          "ok": true,
+          "elapsed_ms": 47.81
+        },
+        {
+          "case": "catalog",
+          "http_status": 200,
+          "mode": null,
+          "ok": true,
+          "elapsed_ms": 56.83
+        },
+        {
+          "case": "metadata",
+          "http_status": 200,
+          "mode": "catalog",
+          "ok": true,
+          "elapsed_ms": 109.18
+        },
+        {
+          "case": "guide",
+          "http_status": 200,
+          "mode": "faq",
+          "ok": true,
+          "elapsed_ms": 99.34
+        },
+        {
+          "case": "catalog",
+          "http_status": 200,
+          "mode": null,
+          "ok": true,
+          "elapsed_ms": 67.98
+        },
+        {
+          "case": "metadata",
+          "http_status": 200,
+          "mode": "catalog",
+          "ok": true,
+          "elapsed_ms": 85.97
+        },
+        {
+          "case": "guide",
+          "http_status": 200,
+          "mode": "faq",
+          "ok": true,
+          "elapsed_ms": 89.41
+        },
+        {
+          "case": "catalog",
+          "http_status": 200,
+          "mode": null,
+          "ok": true,
+          "elapsed_ms": 92.8
+        },
+        {
+          "case": "metadata",
+          "http_status": 200,
+          "mode": "catalog",
+          "ok": true,
+          "elapsed_ms": 75.21
+        },
+        {
+          "case": "guide",
+          "http_status": 200,
+          "mode": "faq",
+          "ok": true,
+          "elapsed_ms": 77.87
+        },
+        {
+          "case": "catalog",
+          "http_status": 200,
+          "mode": null,
+          "ok": true,
+          "elapsed_ms": 43.13
+        },
+        {
+          "case": "metadata",
+          "http_status": 200,
+          "mode": "catalog",
+          "ok": true,
+          "elapsed_ms": 53.38
+        },
+        {
+          "case": "guide",
+          "http_status": 200,
+          "mode": "faq",
+          "ok": true,
+          "elapsed_ms": 68.03
+        },
+        {
+          "case": "catalog",
+          "http_status": 200,
+          "mode": null,
+          "ok": true,
+          "elapsed_ms": 59.31
+        },
+        {
+          "case": "metadata",
+          "http_status": 200,
+          "mode": "catalog",
+          "ok": true,
+          "elapsed_ms": 58.16
+        },
+        {
+          "case": "guide",
+          "http_status": 200,
+          "mode": "faq",
+          "ok": true,
+          "elapsed_ms": 41.88
+        },
+        {
+          "case": "catalog",
+          "http_status": 200,
+          "mode": null,
+          "ok": true,
+          "elapsed_ms": 26.29
+        },
+        {
+          "case": "metadata",
+          "http_status": 200,
+          "mode": "catalog",
+          "ok": true,
+          "elapsed_ms": 49.94
+        },
+        {
+          "case": "guide",
+          "http_status": 200,
+          "mode": "faq",
+          "ok": true,
+          "elapsed_ms": 41.29
+        },
+        {
+          "case": "catalog",
+          "http_status": 200,
+          "mode": null,
+          "ok": true,
+          "elapsed_ms": 38.63
+        }
+      ]
+    },
+    {
+      "concurrency": 10,
+      "elapsed_seconds": 0.213,
+      "requests": 20,
+      "successful": 20,
+      "failed": 0,
+      "p50_ms": 85.11,
+      "p95_ms": 135.28,
+      "max_ms": 152.65,
+      "requests_per_second": 94.099,
+      "http_statuses": {
+        "200": 20
+      },
+      "modes": {
+        "faq": 7,
+        "catalog": 6
+      },
+      "results": [
+        {
+          "case": "guide",
+          "http_status": 200,
+          "mode": "faq",
+          "ok": true,
+          "elapsed_ms": 108.21
+        },
+        {
+          "case": "catalog",
+          "http_status": 200,
+          "mode": null,
+          "ok": true,
+          "elapsed_ms": 67.82
+        },
+        {
+          "case": "metadata",
+          "http_status": 200,
+          "mode": "catalog",
+          "ok": true,
+          "elapsed_ms": 118.47
+        },
+        {
+          "case": "guide",
+          "http_status": 200,
+          "mode": "faq",
+          "ok": true,
+          "elapsed_ms": 102.76
+        },
+        {
+          "case": "catalog",
+          "http_status": 200,
+          "mode": null,
+          "ok": true,
+          "elapsed_ms": 85.67
+        },
+        {
+          "case": "metadata",
+          "http_status": 200,
+          "mode": "catalog",
+          "ok": true,
+          "elapsed_ms": 124.43
+        },
+        {
+          "case": "guide",
+          "http_status": 200,
+          "mode": "faq",
+          "ok": true,
+          "elapsed_ms": 152.65
+        },
+        {
+          "case": "catalog",
+          "http_status": 200,
+          "mode": null,
+          "ok": true,
+          "elapsed_ms": 73.17
+        },
+        {
+          "case": "metadata",
+          "http_status": 200,
+          "mode": "catalog",
+          "ok": true,
+          "elapsed_ms": 128.14
+        },
+        {
+          "case": "guide",
+          "http_status": 200,
+          "mode": "faq",
+          "ok": true,
+          "elapsed_ms": 134.37
+        },
+        {
+          "case": "catalog",
+          "http_status": 200,
+          "mode": null,
+          "ok": true,
+          "elapsed_ms": 58.36
+        },
+        {
+          "case": "metadata",
+          "http_status": 200,
+          "mode": "catalog",
+          "ok": true,
+          "elapsed_ms": 84.54
+        },
+        {
+          "case": "guide",
+          "http_status": 200,
+          "mode": "faq",
+          "ok": true,
+          "elapsed_ms": 117.08
+        },
+        {
+          "case": "catalog",
+          "http_status": 200,
+          "mode": null,
+          "ok": true,
+          "elapsed_ms": 57.11
+        },
+        {
+          "case": "metadata",
+          "http_status": 200,
+          "mode": "catalog",
+          "ok": true,
+          "elapsed_ms": 70.45
+        },
+        {
+          "case": "guide",
+          "http_status": 200,
+          "mode": "faq",
+          "ok": true,
+          "elapsed_ms": 88.01
+        },
+        {
+          "case": "catalog",
+          "http_status": 200,
+          "mode": null,
+          "ok": true,
+          "elapsed_ms": 49.15
+        },
+        {
+          "case": "metadata",
+          "http_status": 200,
+          "mode": "catalog",
+          "ok": true,
+          "elapsed_ms": 52.7
+        },
+        {
+          "case": "guide",
+          "http_status": 200,
+          "mode": "faq",
+          "ok": true,
+          "elapsed_ms": 68.13
+        },
+        {
+          "case": "catalog",
+          "http_status": 200,
+          "mode": null,
+          "ok": true,
+          "elapsed_ms": 37.9
+        }
+      ]
+    },
+    {
+      "concurrency": 20,
+      "elapsed_seconds": 0.178,
+      "requests": 20,
+      "successful": 20,
+      "failed": 0,
+      "p50_ms": 117.36,
+      "p95_ms": 161.71,
+      "max_ms": 164.05,
+      "requests_per_second": 112.145,
+      "http_statuses": {
+        "200": 20
+      },
+      "modes": {
+        "faq": 7,
+        "catalog": 6
+      },
+      "results": [
+        {
+          "case": "guide",
+          "http_status": 200,
+          "mode": "faq",
+          "ok": true,
+          "elapsed_ms": 135.75
+        },
+        {
+          "case": "catalog",
+          "http_status": 200,
+          "mode": null,
+          "ok": true,
+          "elapsed_ms": 81.19
+        },
+        {
+          "case": "metadata",
+          "http_status": 200,
+          "mode": "catalog",
+          "ok": true,
+          "elapsed_ms": 105.14
+        },
+        {
+          "case": "guide",
+          "http_status": 200,
+          "mode": "faq",
+          "ok": true,
+          "elapsed_ms": 164.05
+        },
+        {
+          "case": "catalog",
+          "http_status": 200,
+          "mode": null,
+          "ok": true,
+          "elapsed_ms": 71.67
+        },
+        {
+          "case": "metadata",
+          "http_status": 200,
+          "mode": "catalog",
+          "ok": true,
+          "elapsed_ms": 104.01
+        },
+        {
+          "case": "guide",
+          "http_status": 200,
+          "mode": "faq",
+          "ok": true,
+          "elapsed_ms": 152.87
+        },
+        {
+          "case": "catalog",
+          "http_status": 200,
+          "mode": null,
+          "ok": true,
+          "elapsed_ms": 83.31
+        },
+        {
+          "case": "metadata",
+          "http_status": 200,
+          "mode": "catalog",
+          "ok": true,
+          "elapsed_ms": 110.63
+        },
+        {
+          "case": "guide",
+          "http_status": 200,
+          "mode": "faq",
+          "ok": true,
+          "elapsed_ms": 152.86
+        },
+        {
+          "case": "catalog",
+          "http_status": 200,
+          "mode": null,
+          "ok": true,
+          "elapsed_ms": 70.57
+        },
+        {
+          "case": "metadata",
+          "http_status": 200,
+          "mode": "catalog",
+          "ok": true,
+          "elapsed_ms": 124.09
+        },
+        {
+          "case": "guide",
+          "http_status": 200,
+          "mode": "faq",
+          "ok": true,
+          "elapsed_ms": 161.59
+        },
+        {
+          "case": "catalog",
+          "http_status": 200,
+          "mode": null,
+          "ok": true,
+          "elapsed_ms": 98.06
+        },
+        {
+          "case": "metadata",
+          "http_status": 200,
+          "mode": "catalog",
+          "ok": true,
+          "elapsed_ms": 125.22
+        },
+        {
+          "case": "guide",
+          "http_status": 200,
+          "mode": "faq",
+          "ok": true,
+          "elapsed_ms": 158.05
+        },
+        {
+          "case": "catalog",
+          "http_status": 200,
+          "mode": null,
+          "ok": true,
+          "elapsed_ms": 109.2
+        },
+        {
+          "case": "metadata",
+          "http_status": 200,
+          "mode": "catalog",
+          "ok": true,
+          "elapsed_ms": 132.39
+        },
+        {
+          "case": "guide",
+          "http_status": 200,
+          "mode": "faq",
+          "ok": true,
+          "elapsed_ms": 153.64
+        },
+        {
+          "case": "catalog",
+          "http_status": 200,
+          "mode": null,
+          "ok": true,
+          "elapsed_ms": 110.04
+        }
+      ]
+    }
+  ]
+}

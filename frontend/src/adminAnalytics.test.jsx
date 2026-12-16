@@ -7,6 +7,10 @@ import Admin from './components/Admin.jsx'
 const jsonResponse = (value, ok = true) => ({ ok, status: ok ? 200 : 503, json: async () => value })
 
 const statusPayload = {
+  ha: { node: 'laptop', revision: 20, nodes: [
+    { name: 'laptop', online: true, revision: 20, age: 2 },
+    { name: 'instabox', online: false, revision: 18, age: 60 },
+  ] },
   counts: { books: 27969, knowledge: 34, users: 12, conversations: 45, messages: 90, feedback: 10 },
   drafts: 2,
   vectors: { configured: true, ready: true, model: 'local/uth-minilm-2026-11-26', quantization: 'int8', compact_book_chunks: true, namespaces: { knowledge: { sources: 34, chunks: 160, ready: true } } },
@@ -129,6 +133,9 @@ describe('Admin Analytics & Knowledge Gaps Queue', () => {
     expect(screen.getByText(/Mô hình AI đang tạm chuyển sang chế độ dự phòng.*ReadTimeout/)).toBeTruthy()
     expect(screen.getByText('Đang dự phòng (ReadTimeout)')).toBeTruthy()
     expect(screen.getByText('Giọng đọc tiếng Việt (Piper TTS)')).toBeTruthy()
+    expect(screen.getByText('Laptop · Đang phục vụ')).toBeTruthy()
+    expect(screen.getByText('Instabox')).toBeTruthy()
+    expect(screen.getByText(/Phiên bản dữ liệu 18\/20/)).toBeTruthy()
     expect(screen.getByText('Sẵn sàng trên máy chủ')).toBeTruthy()
     expect(screen.getByText('Thư viện mẫu')).toBeTruthy()
     expect(screen.getByText('11.2 / 38.4 ms')).toBeTruthy()

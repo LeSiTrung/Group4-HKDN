@@ -2097,6 +2097,13 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
             retrieval=retrieve_knowledge(retrieval_question,rows,vectors,index_rows=index_rows)
     ranked=retrieval['ranked']
     semantic=retrieval['method'] in ('hybrid','semantic')
+    extra_sources = None
+    if not sensitive and (question.count('?') >= 2 or ';' in question):
+        from .multi_source import joint_answer
+        extra_sources = joint_answer(question, rows, ranked)
+        if not ranked and extra_sources and len(extra_sources)>1:
+            return result('\n\n'.join(row['answer'] for row in extra_sources),
+                          sources=[source(row) for row in extra_sources])
     if not ranked and not sensitive and not guidance and not procedure:
         resource_match=_NAMED_LIBRARY_RESOURCE.search(intent_q)
         if resource_match:
@@ -2165,18 +2172,29 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         if companion is not None:
             combined=[top,companion]
             return result('\n\n'.join(row['answer'] for row in combined),sources=[source(row) for row in combined])
+    if extra_sources is not None and not any(r['status']=='needs_confirmation' for r,_ in ranked[:3]):
+        if len(extra_sources)>1:
+            return result('\n\n'.join(row['answer'] for row in extra_sources),
+                          sources=[source(row) for row in extra_sources])
+        if not extra_sources:
+            return result('Mình chưa có đủ nguồn cho từng ý. Bạn hãy hỏi riêng từng câu để mình kiểm tra kỹ hơn.',
+                          'clarify', suggestions=[r['question'] for r,_ in ranked[:3]])
     unconfirmed = top['status']=='needs_confirmation'
     if top['category'] in ('hours','fees','policy') and top['status']!='verified':
         unconfirmed = True
     if semantic and sensitive and top['category'] not in ('hours','fees','policy','renewal','support'):
         return result('Chưa tìm được nguồn nghiệp vụ phù hợp để xác nhận. Hãy liên hệ thư viện hoặc hỏi cụ thể hơn.', 'needs_confirmation',suggestions=SUGGESTIONS)
     answer, selected, mode = _reader_guide(top), [top], 'faq'
-    if not unconfirmed and top['category']=='support' and 'mat khau' in q and re.search(r'\b(lien he|ben nao|ho tro|email)\b',q):
-        contacts=[row for row,_ in keyword_search('Liên hệ thư viện để được hỗ trợ ở đâu?',rows)
-                  if row['id']!=top['id'] and row['category']=='support' and row['status'] in ('reviewed_public','verified')][:1]
-        for row in contacts:
-            answer+='\n\n'+row['answer']
-            selected.append(row)
+    if (not unconfirmed and top['category'] in ('opac', 'support')) or (
+        top['category']=='resources' and _NAMED_LIBRARY_RESOURCE.search(intent_q)
+    ):
+        from .multi_source import related_guide
+        # Routing can narrow rows to one FAQ. Search only the current published
+        # snapshot for its companion, preserving the primary source's status.
+        guide = related_guide(question, index_rows, [top])
+        if guide:
+            answer += '\n\n' + guide['answer']
+            selected.append(guide)
     branches = set(re.findall(r'\b(?:co so|cs)\s*(\d+)\b', intent_q))
     duration = re.search(r'\b(?:trong|khoang) (\d{1,2}) ngay\b', intent_q)
     if procedure and top['category']=='borrowing_guide' and not unconfirmed and (branches or duration):
@@ -2196,7 +2214,7 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
             confirmation = f'Với yêu cầu mượn{location}, hãy kiểm tra tài liệu thuộc kho nào trên OPAC và hỏi thủ thư tại quầy về điều kiện mượn về.'
         answer += '\n\n' + confirmation + ' Mình chưa có căn cứ để xác nhận điều kiện áp dụng cho cuốn bạn định mượn.'
         unconfirmed = True
-    elif not unconfirmed and not sensitive and not state.settings.testing and (semantic or score<0.85):
+    elif len(selected)==1 and not unconfirmed and not sensitive and not state.settings.testing and (semantic or score<0.85):
         candidates = [r for r,_ in ranked[:3] if r['status']!='needs_confirmation' and r['category'] not in ('hours','fees','policy')]
         candidate_ids={row['id'] for row in candidates}
         evidence=[excerpt for excerpt in retrieval['evidence'] if excerpt['source_id'] in candidate_ids]

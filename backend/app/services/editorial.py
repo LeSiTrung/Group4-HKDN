@@ -8,7 +8,23 @@ from difflib import SequenceMatcher
 from fastapi import HTTPException
 
 from .knowledge import decode_row
-from .rag_service import normalize
+from .rag_service import normalize, row_fingerprint
+
+
+def book_preview(db, preview):
+    """Bind an import preview to current book versions, including absent URLs."""
+    urls = tuple({item['data']['source_url'] for item in preview['items'] if item['data']['source_url']})
+    marks = ','.join('?' for _ in urls)
+    versions = {
+        row['source_url']: row_fingerprint(dict(row))
+        for row in db.execute(f'SELECT * FROM books WHERE source_url IN ({marks})', urls)
+    } if urls else {}
+    items = []
+    for item in preview['items']:
+        url = item['data']['source_url']
+        items.append({**item, 'duplicate': url in versions, 'revision': versions.get(url)})
+    summary = {**preview['summary'], 'duplicates': sum(i['duplicate'] for i in items)}
+    return {**preview, 'items': items, 'summary': summary}
 
 
 def revision(row):
@@ -67,7 +83,7 @@ def undo_batch(db, batch_id, user):
                    for table in ('gap_resolutions', 'knowledge_review', 'knowledge_versions')):
                 raise HTTPException(409, f'Tri thức #{key} đã được sử dụng hoặc kiểm duyệt.')
         elif any(db.execute(f'SELECT 1 FROM {table} WHERE book_id=?', (key,)).fetchone()
-                 for table in ('catalog_loans', 'demo_reservations', 'catalog_stock', 'book_marc', 'book_dspace_sync')):
+                 for table in ('catalog_loans', 'demo_reservations', 'catalog_stock', 'book_marc', 'book_dspace_sync', 'study_shelf')):
             raise HTTPException(409, f'Sách #{key} có dữ liệu liên quan. Không hoàn tác lô này.')
         if old is None:
             db.execute(f'DELETE FROM {target} WHERE id=?', (key,))

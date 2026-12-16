@@ -252,7 +252,7 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
     try {
       const data = await api(`/admin/${path}`, { method, body })
       if (!mounted.current) return false
-      setNotice(message)
+      setNotice(typeof message === 'function' ? message(data) : message)
       setVersion(current => current + 1)
       return data ?? true
     } catch (err) {

@@ -36,6 +36,7 @@ from ..services.catalog_sync import (
     reconcile_dspace_catalog,
 )
 from ..services.document_import import (
+    knowledge_key,
     DocumentImportError,
     build_knowledge_template_xlsx,
     export_knowledge_xlsx,
@@ -211,6 +212,34 @@ def compare_rules(left: int, right: int, request: Request, user: StaffUser):
     if not label:
         raise HTTPException(503, 'AI chưa thể đối chiếu. Hãy rà soát thủ công.')
     return {'label': label}
+
+
+@router.post('/tasks/renew-review')
+def queue_review(request: Request, user: StaffUser):
+    day = today()
+    with staff_database(request, user, write=True) as db:
+        # Read open assignments once under the same write lock as the inserts.
+        assigned = {
+            title.partition(' · ')[0]
+            for (title,) in db.execute(
+                "SELECT title FROM staff_tasks WHERE done=0 AND title LIKE 'Xác minh FAQ #% · %'"
+            )
+        }
+        ids = []
+        for row in db.execute("""SELECT id,title,valid_until FROM knowledge
+            WHERE published=1 AND (valid_until<=? OR status='needs_confirmation')
+            ORDER BY valid_until IS NULL,valid_until,id""", ((day+timedelta(days=14)).isoformat(),)):
+            prefix = f"Xác minh FAQ #{row['id']}"
+            if prefix in assigned:
+                continue
+            deadline = max(day.isoformat(), min(row['valid_until'] or '9999-12-31', (day+timedelta(days=7)).isoformat()))
+            tid = db.execute("INSERT INTO staff_tasks(title,owner,deadline) VALUES (?,?,?)",
+                             ((prefix+' · '+row['title'])[:180],user['id'],deadline)).lastrowid
+            audit(db,user['id'],'task.create',tid)
+            ids.append(tid)
+            if len(ids)==25:
+                break
+        return {'created':len(ids)}
 
 
 @router.post('/tasks')
@@ -406,13 +435,17 @@ def import_knowledge_batch(body: ImportKnowledgeBatch, request: Request, user: S
     with staff_database(request, user, write=True) as db:
         if user['role'] != 'admin' and any(entry.published for entry in body.items):
             raise HTTPException(403, 'Thủ thư chỉ được nhập bản nháp.')
+        urls = tuple({entry.source_url for entry in body.items})
+        placeholders = ','.join('?' for _ in urls)
+        known = {knowledge_key(*row) for row in db.execute(
+            f'SELECT question,source_url FROM knowledge WHERE source_url IN ({placeholders})', urls
+        )} if body.skip_duplicates else set()
         for entry in body.items:
-            if body.skip_duplicates and db.execute(
-                'SELECT 1 FROM knowledge WHERE question=? AND source_url=?',
-                (entry.question, entry.source_url),
-            ).fetchone():
+            key = knowledge_key(entry.question, entry.source_url)
+            if body.skip_duplicates and key in known:
                 skipped += 1
                 continue
+            known.add(key)
             row = insert_knowledge(db, entry)
             imported_ids.append(row['id'])
         if imported_ids:
@@ -506,6 +539,7 @@ def check_ai(request: Request, user: AdminUser):
 
 class RetrievalInput(BaseModel):
     query: str = Field(min_length=1, max_length=1000)
+    compare: bool = False
 
     @field_validator('query')
     @classmethod
@@ -527,7 +561,22 @@ def preview_retrieval(body: RetrievalInput, request: Request, user: AdminUser):
     for item in result['evidence']:
         if item['source_id'] in excerpts:
             excerpts[item['source_id']].append(item['text'])
+    comparison = {}
+    if body.compare:
+        from ..services.faq_bm25 import bm25
+        from ..services.multi_source import combine
+        by_id = {r['id']: r for r in rows}
+        search = bm25(rows)
+        comparison['combined'] = combine(body.query, rows, result['ranked'], search=search)
+        for part in comparison['combined']['coverage']:
+            if part['id'] is not None:
+                part['question'] = by_id[part['id']]['question']
+        comparison['baseline'] = [
+            {key: by_id[i][key] for key in ('id', 'question', 'source_url')}
+            for i in search(body.query)[:3]
+        ]
     return {
+        **comparison,
         'method': result['method'],
         'degraded': result['degraded'],
         'sources': [
@@ -775,6 +824,11 @@ def status(request: Request, user: AdminUser):
             int(circ_stats[0]), int(circ_stats[1]), int(circ_stats[2]),
         )
         expiring_report = _collect_expiring(db, days=14)
+        demand = [dict(row) for row in db.execute("""
+            SELECT b.title, count(DISTINCT s.user_id) AS readers FROM study_shelf s
+            JOIN books b ON b.id=s.book_id WHERE b.published=1
+            GROUP BY b.id HAVING count(DISTINCT s.user_id)>=3
+            ORDER BY readers DESC,b.id LIMIT 8""")]
         counts = {
             'users': users_total,
             'conversations': conversations_total,
@@ -823,6 +877,7 @@ def status(request: Request, user: AdminUser):
         'library': {'configured': bool(os.getenv('LIBRARY_LOANS_URL') and os.getenv('LIBRARY_RENEW_URL'))},
         'channels': channel_readiness(request.app.state.db),
         'audit': audit_rows,
+        **({'ha': request.app.state.store.status()} if hasattr(request.app.state.store, 'cluster') else {}),
         'runtime': {
             **runtime_stats,
             'resources': resource_snapshot(settings.data_dir),
@@ -831,6 +886,7 @@ def status(request: Request, user: AdminUser):
             'schema_version': schema_version,
         },
         'overview': {
+            'reader_demand': demand,
             'catalog': {
                 'total': counts['books'],
                 'published': books_published,
@@ -1006,6 +1062,7 @@ def download_database_backup(request: Request, user: AdminUser):
     try:
         with request.app.state.db() as source, closing(sqlite3.connect(str(tmp_path))) as destination:
             source.backup(destination)
+            destination.execute("DROP TABLE IF EXISTS _ha_cursor")
             # Switch off WAL, delete live session token hashes, and VACUUM so no token bytes remain.
             destination.execute('PRAGMA journal_mode=DELETE')
             destination.execute('DELETE FROM sessions')
@@ -1374,20 +1431,26 @@ def preview_jobs(request: Request, user: StaffUser, target: Literal['knowledge',
 @router.get('/import-jobs/{job_id}')
 def preview_result(job_id: str, request: Request, user: StaffUser):
     preview = request.app.state.import_queue.access(preview_owner(user), job_id)
+    if preview['target'] == 'books':
+        with staff_database(request, user) as db:
+            return editorial.book_preview(db, preview)
     # Another import may have completed while this preview was waiting for review.
     urls = {item['data']['source_url'] for item in preview['items'] if item['data']['source_url']}
     if not urls:
         return preview
     placeholders = ','.join('?' for _ in urls)
-    knowledge = preview['target'] == 'knowledge'
-    query = 'SELECT question, source_url FROM knowledge' if knowledge else 'SELECT source_url FROM books'
+    query = 'SELECT question, source_url FROM knowledge'
     with staff_database(request, user) as db:
-        existing = {tuple(row) for row in db.execute(f'{query} WHERE source_url IN ({placeholders})', tuple(urls))}
+        existing = {knowledge_key(*row) for row in db.execute(f'{query} WHERE source_url IN ({placeholders})', tuple(urls))}
     items = []
+    seen = set()
     for item in preview['items']:
         data = item['data']
-        key = (data['question'], data['source_url']) if knowledge else (data['source_url'],)
-        items.append({**item, 'duplicate': key in existing and (not knowledge or item['valid'])})
+        key = knowledge_key(data['question'], data['source_url'])
+        items.append({**item, 'duplicate': (key in existing or key in seen) and item['valid'],
+                      'already_saved': key in existing and item['valid']})
+        if item['valid']:
+            seen.add(key)
     summary = {**preview['summary'], 'duplicates': sum(item['duplicate'] for item in items)}
     return {**preview, 'items': items, 'summary': summary}
 

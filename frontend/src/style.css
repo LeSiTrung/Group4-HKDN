@@ -680,7 +680,14 @@ input:focus, textarea:focus, select:focus { border-color: var(--primary); }
   overflow: hidden;
 }
 .modal.auth-modal { width: min(448px, calc(100vw - 32px)); }
-.modal[open] { display: flex; flex-direction: column; animation: modalEnter .18s cubic-bezier(.16, 1, .3, 1); }
+/* Let the content size the native dialog, including in iOS embedded browsers. */
+.modal[open] {
+  display: block; height: auto; overflow: auto; overscroll-behavior: contain;
+  animation: modalEnter .18s cubic-bezier(.16, 1, .3, 1);
+  max-height: calc(100vh - 40px);
+  max-height: calc(var(--dialog-height, 100dvh) - 40px);
+}
+html:has(dialog[open]), html:has(.sidebar.is-open) { overflow: hidden; }
 .modal::backdrop { background: var(--backdrop); backdrop-filter: blur(4px); }
 .modal-head {
   position: sticky; top: 0; z-index: 2;
@@ -691,22 +698,34 @@ input:focus, textarea:focus, select:focus { border-color: var(--primary); }
 }
 .modal-head h2 { font-family: var(--serif); font-size: 22px; line-height: 1.35; margin: 0; }
 .modal-head .icon-button { margin: -6px -8px -6px 0; }
-.modal-body { overflow-y: auto; padding: 18px 24px 24px; flex: 1; min-height: 0; }
+.modal-body { padding: 18px 24px 24px; overflow-wrap: anywhere; }
 .modal-body > p { font-size: 13px; }
-.auth-subtitle { margin-bottom: 18px; }
-.password-input-wrap { position: relative; display: flex; align-items: center; }
-.password-input-wrap input { padding-right: 46px; }
-.password-toggle {
-  position: absolute; right: 4px; width: 38px; height: 38px; border-radius: 8px;
-}
-.auth-submit { margin-top: 4px; box-shadow: var(--shadow-cta); }
+.mobile-auth { display: none; }
+.auth-modal .modal-head { border: 0; padding-bottom: 4px; }
+.auth-modal .modal-body { padding-top: 6px; padding-bottom: 14px; overscroll-behavior: contain; }
+.auth-modal .modal-head .icon-button, .auth-modal .password-toggle { width: 44px; height: 44px; }
+.auth-modal .auth-subtitle { margin-bottom: 18px; line-height: 1.55; text-wrap: pretty; }
+.auth-modal .field { font-size: 14px; font-weight: 600; }
+.auth-input { position: relative; display: flex; align-items: center; }
+.auth-input > svg { position: absolute; left: 14px; color: var(--muted); pointer-events: none; }
+.auth-input input { padding-left: 42px; min-height: 48px; font-size: 16px; font-weight: 400; scroll-margin: 12px; }
+.auth-input input[name="password"], .auth-input input[name="confirm"] { padding-right: 48px; }
+.auth-input input:focus { outline: 0; box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 22%, transparent); }
+.auth-input:focus-within > svg { color: var(--primary); }
+.auth-input input[aria-invalid="true"] { border-color: var(--danger); }
+.auth-modal small[role="alert"] { color: var(--danger-ink); font-size: 13px; }
+.auth-modal .notice { margin: 0; line-height: 1.5; padding: 11px 12px; }
+.auth-modal .notice:focus { outline: 2px solid var(--danger-outline-border); outline-offset: 2px; }
+.auth-modal .notice span, .auth-modal .notice a { display: block; margin-top: 4px; color: inherit; }
+.auth-modal .password-toggle { position: absolute; right: 2px; border-radius: 8px; }
+.auth-modal .auth-submit { margin-top: 2px; min-height: 48px; font-size: 15px; }
 
 .auth-switch {
   display: flex; justify-content: center; gap: 6px; align-items: center;
-  margin: 18px 0 10px; padding-top: 14px; border-top: 1px solid var(--line);
+  margin: 18px 0 0; padding-top: 8px; border-top: 1px solid var(--line); flex-wrap: wrap;
   font-size: 13px; color: var(--muted);
 }
-.auth-switch .text-button { min-height: 36px; padding: 4px 6px; font-weight: 600; }
+.auth-switch .text-button { min-height: 44px; padding: 4px 6px; font-weight: 600; }
 .fine-print { color: var(--muted); font-size: 12px !important; text-align: center; margin-bottom: 0; line-height: 1.65; }
 
 /* Account & Loans & Demo Library */
@@ -907,6 +926,14 @@ table code { background: var(--code-bg); color: var(--ink); border: 1px solid va
   .sidebar-backdrop { display: block; position: fixed; inset: 0; background: var(--backdrop); border: 0; border-radius: 0; z-index: 25; }
   .main-shell { margin-left: 0; }
   .mobile-menu { display: inline-flex; }
+  .mobile-auth { display: inline-flex; align-items: center; gap: 5px; padding: 0 8px; min-height: 44px; border: 0; background: transparent; color: var(--primary); font-size: 13px; font-weight: 600; }
+  .mobile-auth ~ .connection.online { display: none; }
+  .mobile-auth ~ .connection:not(.online) { font-size: 0; gap: 0; padding: 5px; }
+  .topbar .inline-actions:first-child { min-width: 0; }
+  .modal.auth-modal { width: min(448px, calc(100vw - 20px)); max-width: none; max-height: calc(100dvh - 24px); }
+  .auth-modal .stack { gap: 13px; }
+  .auth-modal .auth-switch { margin-top: 14px; padding-top: 4px; }
+  .auth-modal .modal-body { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
   .topbar { padding: 0 12px 0 4px; gap: 6px; }
   .topbar > .inline-actions { gap: 2px; }
   .topbar-title { font-size: 14px; }
@@ -1316,3 +1343,20 @@ table code { background: var(--code-bg); color: var(--ink); border: 1px solid va
 .answer-evidence { font-size: .88rem; white-space: normal; }
 .answer-evidence ol { padding-left: 1.25rem; }
 .answer-evidence blockquote { margin: .35rem 0 .7rem; border-left: 3px solid var(--input-border); padding-left: .65rem; color: var(--muted); white-space: pre-line; }
+
+.demo-banner {
+  margin-block: 6px; padding: 6px 12px; border-radius: 8px;
+  background: var(--warning-bg); color: var(--warning-ink, var(--ink)); font-size: 13px;
+}
+.import-conflict { font-weight: 600; overflow-wrap: anywhere; }
+.import-preview-snippet, .import-file-summary-item { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .modal.import-modal { width: calc(100vw - 16px); max-height: 96dvh; padding: 12px; }
+  .import-preview-list { grid-template-columns: minmax(0, 1fr); padding: 0; }
+  .import-preview-head .inline-actions { flex-wrap: wrap; width: 100%; }
+  .import-review-toolbar button, .import-preview-head button { min-height: 44px; }
+  .import-modal input:not([type="checkbox"]), .import-modal select, .import-modal textarea {
+    min-width: 0; max-width: 100%; font-size: 16px;
+  }
+  .composer textarea { max-height: min(180px, 28dvh); }
+}
