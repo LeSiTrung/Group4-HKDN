@@ -30,7 +30,7 @@ Kiểm thử tự động dùng cơ sở dữ liệu tạm và tài khoản/giao
 
 ## Các nhóm kiểm thử mới bổ sung (tháng 12/2026)
 
-- **Mượn trả tích hợp và đồng bộ bản rỗi OPAC**: `test_circulation.py`, `test_circulation_opac_sync.py` và `frontend/tests/circulation.test.jsx`, `frontend/tests/chatbotUiPolish.test.jsx` kiểm trọn vòng đời sách giấy (`reserved` → `checked_out` → `renew`/`return` hoặc `cancel`), chặn tự xóa tài khoản (`409`) khi còn sách giấy `checked_out` chưa trả, từ chối mượn tài liệu số kèm liên kết đọc trực tuyến, chatbot mượn giúp, đồng bộ bản rỗi OPAC trước lần mượn/chỉnh kho đầu tiên và quản trị tại `#admin/circulation`.
+- **Mượn trả trên website**. Kiểm tra số bản, đăng ký đồng thời, hủy và trường hợp cấu hình OPAC cũ bằng `test_circulation.py`, `test_circulation_opac_sync.py` và `frontend/tests/circulation.test.jsx`.
 - **Giám sát quản trị và vòng xử lý khoảng trống tri thức**: `test_admin_analytics_and_gaps.py` và `frontend/tests/adminAnalytics.test.jsx` kiểm thống kê tổng quan không lộ PII (`p50`/`p95`, xu hướng 7 ngày, tỷ lệ giải đáp/dự phòng), lọc và đánh dấu `resolved`/`dismissed`/`reopen` trên bảng `gap_resolutions` kèm nhật ký `audit`.
 - **Phạm vi 3 cơ sở và làm sạch tóm tắt**: `test_campus_hours_scope.py` kiểm lịch phục vụ từng cơ sở và từ chối suy đoán cơ sở ngoài UTH; `test_qa_bugfixes.py` và `frontend/tests/readerCopy.test.jsx` kiểm việc loại bỏ câu ghi chú bản chụp nội bộ và chuẩn hóa phần tóm tắt sách.
 - **Đánh giá định lượng RAG và hợp đồng CI**: `test_rag_quality_eval.py` kiểm `scripts/evaluate_rag_quality.py` (cả preset `public-faqs` 84 ca và xuất bảng LaTeX); `test_documented_contracts.py` duyệt toàn bộ OpenAPI `/api/admin/*` để xác nhận khách (401) và bạn đọc (403) bị từ chối; `test_contribution_policy.py` kiểm `scripts/check_contributions.py`.
@@ -76,7 +76,7 @@ Bộ 20 câu độc lập được đóng băng bởi tác nhân riêng trước
 
 `test_search_guidance.py` kiểm tra câu thật trên màn hình mở đầu và các cách hỏi cùng ý, lịch sử, nhan đề chứa từ hướng dẫn/ngoặc kép, hỏi nhiều ý và rút công bố nguồn. Bộ trực tiếp riêng `evaluation/search-guidance-2026-11-03.json` kiểm cả bốn nút gợi ý với FAQ/danh mục hiện hành. Cần kiểm nội dung, nguồn và không trả sách sai, không chỉ HTTP 200. Xem [bộ ca tra cứu qua API](evaluation/search-guidance-2026-11-03.json).
 
-Công cụ đánh giá ngoại tuyến không truy cập OPAC để lấy tình trạng sách; các ca đó phải giữ `needs_confirmation`. Chỉ chế độ trực tiếp mới dùng quan sát thực tế. Không thay đổi kỳ vọng của bộ câu hỏi đã đóng băng.
+Cả API và đánh giá ngoại tuyến chỉ dùng dữ liệu website. Thiếu tồn kho được xác nhận phải trả `needs_confirmation` khi hỏi số bản.
 
 ### Bộ kiểm thử biên (03/11/2026)
 

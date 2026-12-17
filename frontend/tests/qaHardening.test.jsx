@@ -304,8 +304,8 @@ describe('SSE stream reliability, auth expiry, and chat UX flows', () => {
 })
 
 describe('Catalog filters, OPAC params, hash navigation, and BookDetails keyboard tabs', () => {
-  it('omits local sort and year filters when searching OPAC and validates inverted year ranges', async () => {
-    fetch.mockResolvedValueOnce(jsonResponse({ source: 'opac', total: 1, items: [{ title: 'Kết quả OPAC', url: 'https://opacthuvien.ut.edu.vn/opac/' }] }))
+  it('keeps filters local and validates inverted year ranges', async () => {
+    fetch.mockResolvedValueOnce(jsonResponse({ source: 'local', total: 1, items: [{ title: 'Kết quả OPAC', url: 'https://opacthuvien.ut.edu.vn/opac/' }] }))
     render(<Catalog persistHash />)
 
     fireEvent.change(screen.getByLabelText('Từ khóa tìm kiếm'), { target: { value: 'Python' } })
@@ -316,17 +316,16 @@ describe('Catalog filters, OPAC params, hash navigation, and BookDetails keyboar
     expect(await screen.findByText('Năm bắt đầu không thể lớn hơn năm kết thúc.')).toBeTruthy()
     expect(fetch).not.toHaveBeenCalled()
 
-    fireEvent.change(screen.getByLabelText('Nguồn tra cứu'), { target: { value: 'opac' } })
+    fireEvent.change(screen.getByLabelText('Đến năm'), { target: { value: '2026' } })
     fireEvent.click(screen.getByRole('button', { name: 'Tra cứu', exact: true }))
     await screen.findByText('Kết quả OPAC')
 
     const calledUrl = fetch.mock.calls[0][0]
-    expect(calledUrl).toContain('source=opac')
-    expect(calledUrl).not.toContain('sort=')
-    expect(calledUrl).not.toContain('year_from=')
-    expect(calledUrl).not.toContain('year_to=')
-    expect(location.hash).not.toContain('sort=')
-    expect(location.hash).not.toContain('year_from=')
+    expect(calledUrl).toContain('source=local')
+    expect(calledUrl).toContain('sort=year_desc')
+    expect(calledUrl).toContain('year_from=2025')
+    expect(calledUrl).toContain('year_to=2026')
+    expect(location.hash).toContain('sort=year_desc')
   })
 
   it('syncs catalog results on browser hashchange and supports arrow keys on BookDetails citation tabs', async () => {

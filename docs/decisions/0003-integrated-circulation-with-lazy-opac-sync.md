@@ -2,7 +2,7 @@
 
 ## Trạng thái
 
-Đã chấp nhận
+Phần đồng bộ trực tiếp đã được thay thế bằng [quản lý kho trên website](../architecture.md). Phần còn lại ghi nhận quyết định ban đầu.
 
 ## Ngày
 

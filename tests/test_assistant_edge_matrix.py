@@ -24,7 +24,7 @@ def state(tmp_path,monkeypatch):
                 status='reviewed_public',published=True,checked_at=today()))
         save_book(db,BookInput(title='Python cơ bản',description='Synthetic fixture; not real inventory.',published=True,
             source_url='https://lic.ut.edu.vn/synthetic-edge-python/',checked_at=today()))
-    monkeypatch.setattr(assistant,'get_availability',lambda *args:pytest.fail('Procedure should not fetch live availability'))
+    monkeypatch.setattr('app.services.opac_availability.get_availability',lambda *args:pytest.fail('Procedure should not fetch live availability'))
     return SimpleNamespace(db=store.connect,settings=SimpleNamespace(testing=True))
 
 

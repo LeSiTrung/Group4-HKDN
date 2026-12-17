@@ -43,8 +43,7 @@ def test_structured_miss_never_becomes_unrelated_semantic_result(client,monkeypa
 
 
 def test_api_enforces_fields_and_does_not_silently_fallback_to_opac(client,monkeypatch):
-    from app.api import library
-    monkeypatch.setattr(library,'search_catalog',lambda *a,**k:pytest.fail('No upstream field contract'))
+    monkeypatch.setattr('app.services.integrations.search_catalog',lambda *a,**k:pytest.fail('No upstream field contract'))
     result=client.get('/api/catalog',params={'q':'Nguyễn Văn An','field':'author'}).json()
     assert result['source']=='local' and result['total']==2
     assert client.get('/api/catalog',params={'q':'Missing','field':'author'}).json()['total']==0

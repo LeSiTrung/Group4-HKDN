@@ -30,6 +30,8 @@ class KnowledgeInput(BaseModel):
     @field_validator('source_url')
     @classmethod
     def safe_url(cls, v):
+        if not isinstance(v, str) or any(ord(c) < 33 or ord(c) == 127 or c in '\\<>' for c in v):
+            raise ValueError('Nguồn phải là URL HTTPS không chứa khoảng trắng hoặc ký tự điều khiển.')
         p = urlparse(v)
         if p.scheme != 'https' or not p.hostname or p.username or p.password or p.port not in (None,443):
             raise ValueError('Nguồn phải là URL HTTPS không chứa thông tin đăng nhập.')

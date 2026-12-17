@@ -113,7 +113,7 @@ it('polishes single-book summary cards by hiding duplicate descriptions, redunda
 
 it.each(['available', 'unavailable', 'unknown'])('describes %s availability truthfully in reader language', status => {
   render(<ChatMessage item={{ role: 'assistant', content: 'Kết quả tìm tài liệu.', books: [{ title: 'Python cơ bản', url: 'https://lic.ut.edu.vn/book/1', availability_snapshot: { status } }] }} onSpeak={() => {}} />)
-  expect(screen.getByText(status === 'unknown' ? /chưa xác nhận tình trạng còn sách hiện tại/ : /chưa phải xác nhận đặt mượn/)).toBeTruthy()
+  expect(screen.getByText(/chưa xác nhận tình trạng còn sách hiện tại/)).toBeTruthy()
   expect(screen.queryByText(/biểu ghi|metadata|Trạng thái rỗi/i)).toBeNull()
   expect(fetch).not.toHaveBeenCalled()
 })

@@ -126,6 +126,36 @@ afterEach(() => {
 })
 
 describe('Admin Analytics & Knowledge Gaps Queue', () => {
+  it('distinguishes an unavailable Qdrant server from an index still warming up', async () => {
+    const vectors = { ...statusPayload.vectors, storage: 'server', ready: false, error: 'ConnectError',
+      namespaces: { books: { ready: false, chunks: 0, sources: 0 } } }
+    vi.stubGlobal('fetch', vi.fn(async url => jsonResponse(url.includes('/admin/status') ? { ...statusPayload, vectors } : [])))
+    render(<Admin user={{ id: 1, role: 'admin' }} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Hệ thống' }))
+    expect(await screen.findByText('Qdrant Server')).toBeTruthy()
+    expect(screen.getByText('Lỗi chỉ mục')).toBeTruthy()
+    expect(screen.getByText(/Kiểm tra kết nối Qdrant/)).toBeTruthy()
+    expect(screen.queryByText('Đang nạp')).toBeNull()
+  })
+
+  it('shows host utilization and actionable FAQ review findings', async () => {
+    const rows = {
+      ...statusPayload,
+      runtime: { ...statusPayload.runtime, resources: { cpus: 4, cpu_percent: 25 } },
+      overview: { ...statusPayload.overview, knowledge: { ...statusPayload.overview.knowledge,
+        review: { stale: 1, expired: 0, missing_source: 0, duplicate: 1, examples: [
+          { id: 8, question: 'Mượn sách thế nào?', duplicate_of: 2, reasons: ['duplicate', 'stale'] },
+        ] },
+      } },
+    }
+    vi.stubGlobal('fetch', vi.fn(async url => jsonResponse(url.includes('/admin/status') ? rows : [])))
+    render(<Admin user={{ id: 1, role: 'admin' }} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Hệ thống' }))
+    expect(await screen.findByText('CPU đang dùng')).toBeTruthy()
+    fireEvent.click(screen.getByText('Rà soát FAQ đã công bố'))
+    expect(screen.getByText(/trùng với #2, cần đối chiếu lại/)).toBeTruthy()
+  })
+
   it('displays degraded LLM banner, Piper TTS & Demo tiles, resolution rate, 7-day trend, p50/p95 latency, and export controls', async () => {
     render(<Admin user={{ id: 1, role: 'admin' }} />)
     fireEvent.click(screen.getByRole('tab', { name: 'Hệ thống' }))
@@ -193,7 +223,7 @@ describe('Admin Analytics & Knowledge Gaps Queue', () => {
     const modernStatus = {
       ...statusPayload,
       llm: { provider: 'ollama', model: 'qwen3:1.7b', configured: true, degraded: false, degraded_reason: null, warmup: { enabled: false, status: 'disabled' } },
-      circulation: { enabled: true, opac_sync: true, reserved: 2, checked_out: 3, overdue: 0 },
+      circulation: { enabled: true, opac_sync: false, reserved: 2, checked_out: 3, overdue: 0 },
       demo_reservations: false,
       library: { configured: false },
       channels: {
@@ -213,7 +243,7 @@ describe('Admin Analytics & Knowledge Gaps Queue', () => {
     render(<Admin user={{ id: 1, role: 'admin' }} />)
     fireEvent.click(screen.getByRole('tab', { name: 'Hệ thống' }))
     expect(await screen.findByText('Mượn trả tài liệu giấy')).toBeTruthy()
-    expect(screen.getByText(/Đồng bộ OPAC · 3 đang mượn · 2 chờ nhận/)).toBeTruthy()
+    expect(screen.getByText(/Kho trên website · 3 đang mượn · 2 chờ nhận/)).toBeTruthy()
     expect(screen.queryByText('Thư viện mẫu')).toBeNull()
     expect(screen.getByText('Cầu nối lưu thông LIC')).toBeTruthy()
     expect(screen.getByText('Chờ API trường')).toBeTruthy()

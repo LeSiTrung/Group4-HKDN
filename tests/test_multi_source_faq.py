@@ -232,3 +232,35 @@ def test_reader_questions_in_conversation(library, message, evidence):
     assert reply['status'] == 'answered' and evidence in reply['answer'], reply
     if ';' in message:
         assert len(reply['sources']) == 2
+
+
+def test_followup_sequences_keep_scope_and_sources(library):
+    client, _ = library
+    history = []
+
+    def ask(message, expected='answered'):
+        response = client.post('/api/chat', json={'message': message, 'history': history})
+        assert response.status_code == 200
+        data = response.json()
+        assert data['status'] == expected, data
+        history.extend([{'role': 'user', 'content': message},
+                        {'role': 'assistant', 'content': data['answer'], 'summary': data['summary']}])
+        return data
+
+    ask('Thư viện cơ sở 2 nằm ở đâu?')
+    ask('Còn cơ sở 3 thì sao?')
+    for question in ('Thứ Bảy ở đó mở đến mấy giờ?', 'Còn chủ nhật thì sao?'):
+        answer = ask(question)
+        assert answer['summary']['campus'] == '3'
+        assert 'tại cơ sở 3' in answer['answer'] and 'Cơ sở 1' not in answer['answer']
+    history.clear()
+    assert len(ask('Em quên mật khẩu OPAC, đồng thời muốn đăng ký tài khoản thư viện số UTH thì làm sao?')['sources']) == 2
+    assert '@ut.edu.vn' in ask('Em dùng Gmail cá nhân đăng ký DSpace được không?')['answer']
+    assert 'Quyền xem' in ask('Tại sao đăng nhập rồi mà vẫn không tải được PDF?')['answer']
+    history.clear()
+    ask('Nếu em trả trễ 5 ngày với 3 cuốn thì tổng tiền phạt là bao nhiêu?', 'needs_confirmation')
+    reply = ask('Em thấy có nơi ghi 500 đồng, nơi khác ghi 1.000 đồng. Chốt giúp em mức chính xác hôm nay.', 'needs_confirmation')
+    assert reply['sources'] and '500' not in reply['answer'] and '1.000' not in reply['answer']
+    history.clear()
+    reply = ask('1. Đăng ký tài khoản thư viện số UTH thế nào? 2. Cách xem toàn văn trên DSpace? 3. Cho bạn mượn thẻ thư viện được không?')
+    assert len(reply['sources']) == 3

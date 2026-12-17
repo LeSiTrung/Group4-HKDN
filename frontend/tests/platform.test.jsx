@@ -38,7 +38,7 @@ describe('reader workflows', () => {
     render(<Loans user={{ id: 1 }} configured={false} />)
     expect(screen.getByText('Dịch vụ mượn trực tuyến chưa được kết nối')).toBeTruthy()
     expect(screen.queryByLabelText('Mã truy cập thư viện')).toBeNull()
-    expect(screen.getByRole('link', { name: 'Mở tài khoản trên OPAC' }).href).toBe('https://opacthuvien.ut.edu.vn/opac/')
+    expect(screen.getByRole('link', { name: 'Tra cứu tài liệu' }).hash).toBe('#catalog')
     expect(fetch).not.toHaveBeenCalled()
   })
   it('allows viewing loans while explaining that renewal is not connected', async () => {
@@ -89,13 +89,13 @@ describe('reader workflows', () => {
     expect(payload.history).toEqual([{ role: 'user', content: 'Tìm sách Python' }, { role: 'assistant', content: 'Tài liệu Python đã đối chiếu.' }])
     expect(payload.conversation_id).toBeUndefined()
   })
-  it('shows catalog upstream failure with a safe direct search link', async () => {
+  it('keeps failed catalog searches on the website even for a legacy response', async () => {
     fetch.mockResolvedValue(response({ detail: 'Mục lục chưa phản hồi', search_url: 'https://lic.uth.edu.vn/search?q=test' }, false, 503))
     render(<Catalog />)
     fireEvent.change(screen.getByLabelText('Từ khóa tìm kiếm'), { target: { value: 'test' } })
     fireEvent.click(screen.getByRole('button', { name: 'Tra cứu' }))
     expect(await screen.findByRole('alert')).toBeTruthy()
-    expect(screen.getByRole('link', { name: /Tra cứu trực tiếp/ }).href).toContain('https://lic.uth.edu.vn/search')
+    expect(screen.queryByRole('link', { name: /Tra cứu trực tiếp/ })).toBeNull()
     expect(screen.queryByText('Chưa tìm thấy tài liệu phù hợp')).toBeNull()
   })
   it('keeps the displayed book order as bounded IDs in guest follow-up context', async () => {

@@ -31,6 +31,15 @@ class Embedding:
         return np.array([1., 0.] if 'TAILMARKER' in text else [0., 1.])
 
 
+def test_vector_status_reports_storage_without_exposing_url(tmp_path, monkeypatch):
+    index = index_at(tmp_path)
+    monkeypatch.delenv('QDRANT_URL', raising=False)
+    assert index.status()['storage'] == 'embedded'
+    monkeypatch.setenv('QDRANT_URL', 'http://private-host:6333')
+    assert index.status()['storage'] == 'server'
+    assert 'private-host' not in str(index.status())
+
+
 def test_large_rebuild_bounds_each_embedding_and_upsert_batch(tmp_path,monkeypatch):
     index=index_at(tmp_path)
     embed=index.model.embed

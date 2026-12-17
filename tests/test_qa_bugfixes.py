@@ -105,7 +105,7 @@ def test_exact_faq_4_5_17_not_hijacked(qa_client):
 
 def test_ui_action_prompts_and_titles_with_internal_quotes(qa_client, monkeypatch):
     monkeypatch.setattr(
-        assistant, 'get_availability',
+        'app.services.opac_availability.get_availability',
         lambda url: {'status': 'available', 'available': 2, 'total': 2, 'checked_at': '2026-11-29T09:00:00+07:00'},
     )
     # "Hỏi trợ lý về tài liệu này" button prompt
@@ -119,8 +119,8 @@ def test_ui_action_prompts_and_titles_with_internal_quotes(qa_client, monkeypatc
     r_avail = qa_client.post('/api/chat', json={
         'message': 'Kiểm tra tình trạng mượn của "Giáo trình lập trình python"',
     }).json()
-    assert r_avail['status'] == 'answered' and r_avail['mode'] == 'catalog'
-    assert '2/2 bản rỗi' in r_avail['answer']
+    assert r_avail['status'] == 'needs_confirmation' and r_avail['mode'] == 'catalog'
+    assert 'chưa có số bản' in r_avail['answer']
 
     # Titles containing internal double quotes (both raw "..." and guillemets «...»)
     for wrapped in (
@@ -291,7 +291,7 @@ def test_duplicate_titles_disambiguate_by_book_id_and_bare_ordinal(qa_client, mo
             published=True,
         ))
     monkeypatch.setattr(
-        assistant, 'get_availability',
+        'app.services.opac_availability.get_availability',
         lambda url: {'status': 'available', 'available': 3, 'total': 3, 'checked_at': '2026-11-29T10:00:00+07:00'},
     )
 
@@ -324,9 +324,8 @@ def test_duplicate_titles_disambiguate_by_book_id_and_bare_ordinal(qa_client, mo
         'message': 'Kiểm tra tình trạng mượn của "Đánh giá quy trình giao nhận container Phương Đông"',
         'book_id': dup2['id'],
     }).json()
-    assert r_avail_print['status'] == 'answered' and '3/3 bản rỗi' in r_avail_print['answer']
-    assert '(kiểm tra lúc 10:00 ngày 29/11/2026)' in r_avail_print['answer']
-    assert '+07:00' not in r_avail_print['answer']
+    assert r_avail_print['status'] == 'needs_confirmation'
+    assert 'chưa có số bản' in r_avail_print['answer']
     assert len(r_avail_print['books']) == 1 and r_avail_print['books'][0]['id'] == dup2['id']
 
     # 5. Bare ordinal follow-up ("Cuốn thứ hai") after clarify inherits the previous attribute
@@ -393,10 +392,10 @@ def test_opac_answers_include_inline_clickable_opac_link(qa_client, monkeypatch)
     r_adv = qa_client.post('/api/chat', json={'message': 'Dùng tìm kiếm nâng cao AND OR NOT thế nào?'}).json()
     assert '[Tìm kiếm nâng cao trên OPAC UTH](https://opacthuvien.ut.edu.vn/opac/OSearchAdvanced.aspx)' in r_adv['answer'], r_adv
 
-    # Catalog not-found links directly to Oshow.aspx search URL and sets mode='catalog'
+    # Unmatched catalog queries stay on the website.
     r_nf = qa_client.post('/api/chat', json={'message': 'Tìm sách xyz999khongtontai'}).json()
     assert r_nf['status'] == 'not_found' and r_nf['mode'] == 'catalog'
-    assert '[Tìm trực tiếp trên OPAC UTH](https://opacthuvien.ut.edu.vn/opac/Oshow.aspx?' in r_nf['answer'], r_nf
+    assert not r_nf['sources'] and 'opacthuvien' not in r_nf['answer']
 
     # Non-OPAC responses (greeting, hours, out-of-scope) must NOT have OPAC links appended
     for msg in ('Xin chào', 'Thư viện mở cửa lúc mấy giờ?', 'viết code python'):

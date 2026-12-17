@@ -31,7 +31,7 @@ flowchart TB
     end
 
     subgraph External["Nguồn công khai & cầu nối ngoài"]
-        LIC["LIC / OPAC / DSpace UTH\n(chỉ đọc công khai, tôn trọng robots)"]
+        LIC["LIC / DSpace UTH\n(chỉ đọc công khai, tôn trọng robots)"]
         BRIDGE["Cầu nối lưu thông LIC\n(tùy chọn, cần cấp phép)"]
     end
 
@@ -81,7 +81,7 @@ Những chốt bảo vệ then chốt của luồng này:
 - **Làm sạch tóm tắt và chủ đề danh mục**: [catalog.py](../backend/app/services/catalog.py) lọc bỏ câu ghi chú bản chụp nội bộ, tiền tố trùng (`Nội dung:`, `Tóm tắt:`) và mã kho nội bộ khi trình bày tóm tắt MARC hoặc mô tả biểu ghi mà không làm lệch mã băm chỉ mục vectơ hiện có.
 - **Vòng kín cải thiện tri thức**: mọi lượt trả lời có trạng thái `not_found`, `needs_confirmation`, `clarify` hoặc `mode='fallback'` đều tự động xuất hiện trong hàng đợi **Khoảng trống tri thức** (`#admin/gaps`, [feedback_review.py](../backend/app/api/feedback_review.py)) mà không lộ thông tin nhận dạng bạn đọc (zero PII). Quản trị viên có thể bổ sung FAQ rồi đánh dấu `resolved` (liên kết `knowledge_id`) hoặc `dismissed`, và mở lại khi cần.
 
-## 3. Vòng đời mượn trả tài liệu giấy và đồng bộ OPAC
+## 3. Vòng đời mượn trả tài liệu giấy trên website
 
 Khi `ENABLE_CIRCULATION=true` (mặc định), ứng dụng cung cấp vòng đời mượn trả hoàn chỉnh trên toàn danh mục tài liệu giấy (`kind='books'`) trong khi tài liệu số (`kind='digital'`) dẫn thẳng sang trang đọc trực tuyến ([circulation.py](../backend/app/services/circulation.py), [ADR-0003](decisions/0003-integrated-circulation-with-lazy-opac-sync.md)).
 
@@ -96,7 +96,7 @@ stateDiagram-v2
     returned --> [*]
 ```
 
-- **Quy tắc đồng bộ OPAC trước lần mượn đầu**: nếu `ENABLE_CIRCULATION_OPAC_SYNC` bật và cuốn sách giấy chưa có dòng nào trong `catalog_stock` hay `catalog_loans`, ứng dụng đọc bản chụp số bản rỗi từ OPAC (có bộ đệm `CIRCULATION_OPAC_TTL` mặc định 180 giây, luôn chạy ngoài giao dịch ghi `BEGIN IMMEDIATE` để không khóa SQLite). Khi phát sinh đăng ký mượn đầu tiên hoặc quản trị viên cập nhật kho tại `#admin/circulation`, tồn kho chuyển sang do CSDL ứng dụng quản lý.
+- **Tồn kho trên website**. Khi chưa có kho, ứng dụng hiển thị hạn mức mặc định để đăng ký. Bộ lọc sách còn và câu trả lời về số bản chỉ dựa trên kho đã quản lý. Lần đăng ký đầu tiên lưu hạn mức vào catalog_stock. Đăng ký và kiểm tra số bản trống dùng chung giao dịch ghi.
 - **Bảo toàn nghĩa vụ hoàn trả sách**: thao tác tự xóa tài khoản (`DELETE /api/auth/me`) bị từ chối với mã `409` nếu bạn đọc đang có tài liệu giấy ở trạng thái `checked_out` chưa trả (hoặc còn giao dịch gia hạn `pending`/`uncertain`), nhằm tránh xóa dây chuyền (`ON DELETE CASCADE`) làm thất thoát bản ghi mượn thực tế.
 
 ## 4. Ranh giới sở hữu dữ liệu và chỉ mục

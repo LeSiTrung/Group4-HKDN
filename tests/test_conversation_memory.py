@@ -201,7 +201,7 @@ def test_short_availability_question_checks_only_the_selected_copy(client,guest,
     def unavailable(url):
         checked.append(url)
         return {'status':'unknown'}
-    monkeypatch.setattr('app.services.assistant.get_availability',unavailable)
+    monkeypatch.setattr('app.services.opac_availability.get_availability',unavailable)
     history=[]
     listing=turn(client,history,'Tìm sách Python')
     cid=listing['conversation_id']
@@ -209,7 +209,7 @@ def test_short_availability_question_checks_only_the_selected_copy(client,guest,
     turn(client,history,'Cuốn thứ hai do ai viết?',cid)
     reply=turn(client,history,'Còn sách có sẵn để mượn không?',cid)
     assert [book['id'] for book in reply['books']]==[chosen['id']],reply
-    assert checked==[chosen['url']]
+    assert not checked and reply['status']=='needs_confirmation'
 
 
 @pytest.mark.parametrize('guest',[True,False])
@@ -295,7 +295,7 @@ def test_how_to_requests_keep_service_priority_after_a_book_selection(client,gue
     result=turn(client,history,'Cuốn thứ hai do ai viết?',result['conversation_id'])
     def unexpected(*args,**kwargs):
         raise AssertionError('A how-to request must not trigger a live availability check')
-    monkeypatch.setattr('app.services.assistant.get_availability',unexpected)
+    monkeypatch.setattr('app.services.opac_availability.get_availability',unexpected)
     result=turn(client,history,question,result['conversation_id'])
     assert result['status']=='answered' and result['mode']=='faq',result
     assert not result['books'] and result['sources']
@@ -370,7 +370,7 @@ def test_short_title_resolves_subtitle_and_keeps_selected_book(client,guest):
 
 @pytest.mark.parametrize('question',['Tác giả của sách “Python thực hành” là ai?', 'Sách “Python thực hành” còn bản không?'])
 def test_short_title_with_multiple_editions_asks_before_using_an_edition(client,monkeypatch,question):
-    monkeypatch.setattr('app.services.assistant.get_availability',lambda _:pytest.fail('Resolve the edition before checking availability'))
+    monkeypatch.setattr('app.services.opac_availability.get_availability',lambda _:pytest.fail('Resolve the edition before checking availability'))
     history=[]
     found=turn(client,history,question)
     assert found['status']=='clarify',found
@@ -425,14 +425,14 @@ def test_availability_for_a_quoted_title_checks_that_title_only(client,monkeypat
     def unknown(url):
         calls.append(url)
         return {'status':'unknown','checked_at':None}
-    monkeypatch.setattr('app.services.assistant.get_availability',unknown)
+    monkeypatch.setattr('app.services.opac_availability.get_availability',unknown)
     history=[]
     turn(client,history,'Tìm sách Python')
     turn(client,history,'Cuốn thứ hai do ai viết?')
     result=turn(client,history,'Sách “Java nhập môn” còn bản không?')
     assert result['status']=='needs_confirmation',result
     assert [book['title'] for book in result['books']]==['Java nhập môn'],result
-    assert calls==['https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=803']
+    assert not calls
 
 
 def test_unknown_quoted_title_cannot_fall_back_to_an_old_book(client):

@@ -40,7 +40,7 @@ export default function CirculationActionCard({ action, user, onLogin }) {
         available: payload.circulation?.available ?? current.available,
         total_copies: payload.circulation?.total_copies ?? current.total_copies,
         stock_source: payload.circulation?.stock_source ?? current.stock_source,
-        opac_checked_at: payload.circulation?.opac_checked_at ?? current.opac_checked_at,
+        stock_default: payload.circulation?.stock_default ?? current.stock_default,
       }))
       setNotice('Đã đăng ký mượn tài liệu thành công.')
     } catch (err) {

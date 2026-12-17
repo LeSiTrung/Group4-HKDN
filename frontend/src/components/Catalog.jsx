@@ -18,7 +18,7 @@ const sortLabels = {
 const semanticMessages = {
   preparing: 'Đang chuẩn bị tìm kiếm theo nội dung. Bạn có thể thử lại sau ít phút.',
   busy: 'Tìm kiếm theo nội dung đang bận. Bạn có thể thử lại sau.',
-  unavailable: 'Tìm kiếm theo nội dung tạm thời chưa sẵn sàng. Bạn có thể đổi từ khóa hoặc mở mục lục gốc.',
+  unavailable: 'Tìm kiếm theo nội dung tạm thời chưa sẵn sàng. Bạn có thể đổi từ khóa hoặc thử lại sau.',
 }
 const popularTopics = [
   'Python',
@@ -41,7 +41,7 @@ function parseCatalogHash() {
     q,
     field: ['all', 'title', 'author', 'smart'].includes(params.get('field')) ? params.get('field') : 'all',
     kind: ['all', 'books', 'digital'].includes(params.get('kind')) ? params.get('kind') : 'all',
-    source: ['auto', 'local', 'opac'].includes(params.get('source')) ? params.get('source') : 'auto',
+    source: 'local',
     sort: ['relevance', 'year_desc', 'year_asc', 'title_asc'].includes(params.get('sort')) ? params.get('sort') : 'relevance',
     year_from: cleanYear(params.get('year_from')),
     ...advancedValues(Object.fromEntries(params)),
@@ -59,12 +59,10 @@ function buildSearchParams(params, page) {
     page,
     page_size: 20,
   }
-  if (params.source !== 'opac') {
-    Object.assign(queryParams, advancedValues(params))
-    if (params.sort && params.sort !== 'relevance') queryParams.sort = params.sort
-    if (params.year_from && /^\d{4}$/.test(String(params.year_from))) queryParams.year_from = String(params.year_from)
-    if (params.year_to && /^\d{4}$/.test(String(params.year_to))) queryParams.year_to = String(params.year_to)
-  }
+  Object.assign(queryParams, advancedValues(params))
+  if (params.sort && params.sort !== 'relevance') queryParams.sort = params.sort
+  if (params.year_from && /^\d{4}$/.test(String(params.year_from))) queryParams.year_from = String(params.year_from)
+  if (params.year_to && /^\d{4}$/.test(String(params.year_to))) queryParams.year_to = String(params.year_to)
   return new URLSearchParams(queryParams)
 }
 
@@ -73,20 +71,18 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
   const [query, setQuery] = useState(() => initialHash?.q || '')
   const [field, setField] = useState(() => initialHash?.field || 'all')
   const [kind, setKind] = useState(() => initialHash?.kind || 'all')
-  const [source, setSource] = useState(() => initialHash?.source || 'auto')
   const [sort, setSort] = useState(() => initialHash?.sort || 'relevance')
   const [yearFrom, setYearFrom] = useState(() => initialHash?.year_from || '')
   const [yearTo, setYearTo] = useState(() => initialHash?.year_to || '')
   const [filters, setFilters] = useState(() => advancedValues(initialHash))
   const [filtersOpen, setFiltersOpen] = useState(false)
-  const filterCount = [kind !== 'all', field !== 'all', source !== 'auto'].filter(Boolean).length +
-    (source === 'opac' ? 0 : [yearFrom, yearTo, sort !== 'relevance'].filter(Boolean).length + Object.keys(advancedValues(filters)).length)
+  const filterCount = [kind !== 'all', field !== 'all'].filter(Boolean).length +
+    ([yearFrom, yearTo, sort !== 'relevance'].filter(Boolean).length + Object.keys(advancedValues(filters)).length)
   const changeFilter = key => event => setFilters(current => ({ ...current, [key]: event.target.type === 'checkbox' ? (event.target.checked ? 'true' : '') : event.target.value }))
   const [submitted, setSubmitted] = useState(null)
   const [result, setResult] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [fallbackUrl, setFallbackUrl] = useState(null)
   const [detailId, setDetailId] = useState(null)
   const [bookmarks, setBookmarks] = useState(() => getBookmarks())
   const [showSaved, setShowSaved] = useState(false)
@@ -174,12 +170,12 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
       if (!parsed) {
         setFilters({})
         setBusy(false)
-        setQuery(''); setField('all'); setKind('all'); setSource('auto'); setSort('relevance'); setYearFrom(''); setYearTo('')
-        setSubmitted(null); setResult(null); setError(''); setFallbackUrl(null)
+        setQuery(''); setField('all'); setKind('all'); setSort('relevance'); setYearFrom(''); setYearTo('')
+        setSubmitted(null); setResult(null); setError('')
         return
       }
       const { page: nextPage, ...rest } = parsed
-      setQuery(rest.q); setField(rest.field); setKind(rest.kind); setSource(rest.source)
+      setQuery(rest.q); setField(rest.field); setKind(rest.kind)
       setFilters(advancedValues(rest))
       setSort(rest.sort || 'relevance'); setYearFrom(rest.year_from || ''); setYearTo(rest.year_to || '')
       void search(rest, nextPage, { keepResults: false })
@@ -194,12 +190,10 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
     if (params.field && params.field !== 'all') qs.set('field', params.field)
     if (params.kind && params.kind !== 'all') qs.set('kind', params.kind)
     if (params.source && params.source !== 'auto') qs.set('source', params.source)
-    if (params.source !== 'opac') {
-      for (const [key, value] of Object.entries(advancedValues(params))) qs.set(key, value)
-      if (params.sort && params.sort !== 'relevance') qs.set('sort', params.sort)
-      if (params.year_from && /^\d{4}$/.test(String(params.year_from))) qs.set('year_from', String(params.year_from))
-      if (params.year_to && /^\d{4}$/.test(String(params.year_to))) qs.set('year_to', String(params.year_to))
-    }
+    for (const [key, value] of Object.entries(advancedValues(params))) qs.set(key, value)
+    if (params.sort && params.sort !== 'relevance') qs.set('sort', params.sort)
+    if (params.year_from && /^\d{4}$/.test(String(params.year_from))) qs.set('year_from', String(params.year_from))
+    if (params.year_to && /^\d{4}$/.test(String(params.year_to))) qs.set('year_to', String(params.year_to))
     if (page > 1) qs.set('page', String(page))
     const nextHash = `#catalog?${qs.toString()}`
     lastHashRef.current = nextHash
@@ -214,7 +208,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
     const controller = new AbortController()
     abortRef.current = controller
     setSubmitted(params)
-    setBusy(true); setError(''); setFallbackUrl(null)
+    setBusy(true); setError('')
     if (!keepResults) setResult(null)
     writeHash(params, page)
     try {
@@ -224,7 +218,6 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
       if (mounted.current && abortRef.current === controller && !err.aborted) {
         setResult(null)
         setError(err.message)
-        setFallbackUrl(err.search_url)
       }
     } finally {
       if (abortRef.current === controller) {
@@ -236,18 +229,16 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
   }
 
   function currentParams(overrideQ) {
-    const localFilters = source !== 'opac'
-      ? {
-          ...(sort !== 'relevance' ? { sort } : {}),
-          ...(yearFrom.trim() ? { year_from: yearFrom.trim() } : {}),
-          ...(yearTo.trim() ? { year_to: yearTo.trim() } : {}),
-          ...advancedValues(filters),
-        }
-      : {}
+    const localFilters = {
+      ...(sort !== 'relevance' ? { sort } : {}),
+      ...(yearFrom.trim() ? { year_from: yearFrom.trim() } : {}),
+      ...(yearTo.trim() ? { year_to: yearTo.trim() } : {}),
+      ...advancedValues(filters),
+    }
     return {
       q: (overrideQ ?? query).trim(),
       kind,
-      source,
+      source: 'local',
       field,
       ...localFilters,
     }
@@ -258,7 +249,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
     if (!query.trim()) return
     const fromVal = yearFrom.trim()
     const toVal = yearTo.trim()
-    if (source !== 'opac' && /^\d{4}$/.test(fromVal) && /^\d{4}$/.test(toVal) && Number(fromVal) > Number(toVal)) {
+    if (/^\d{4}$/.test(fromVal) && /^\d{4}$/.test(toVal) && Number(fromVal) > Number(toVal)) {
       setError('Năm bắt đầu không thể lớn hơn năm kết thúc.')
       setFiltersOpen(true)
       return
@@ -269,7 +260,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
 
   function selectTopic(topic) {
     if (searching.current) return
-    setQuery(topic); setField('all'); setSource('local'); setKind('all'); setSort('relevance'); setYearFrom(''); setYearTo('')
+    setQuery(topic); setField('all'); setKind('all'); setSort('relevance'); setYearFrom(''); setYearTo('')
     setFilters({})
     void search({ q: topic, kind: 'all', source: 'local', field: 'all' })
   }
@@ -278,14 +269,14 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
     if (searching.current) return
     const base = submitted || currentParams()
     setFilters(advancedValues(base))
-    setQuery(text); setField('smart'); setSource('local'); setKind(base.kind)
+    setQuery(text); setField('smart'); setKind(base.kind)
     setSort(base.sort || 'relevance'); setYearFrom(base.year_from || ''); setYearTo(base.year_to || '')
     void search({ ...base, q: text, source: 'local', field: 'smart' })
   }
 
   function retrySearch() {
     if (!submitted) return
-    setQuery(submitted.q); setField(submitted.field); setKind(submitted.kind); setSource(submitted.source)
+    setQuery(submitted.q); setField(submitted.field); setKind(submitted.kind)
     setFilters(advancedValues(submitted))
     setSort(submitted.sort || 'relevance'); setYearFrom(submitted.year_from || ''); setYearTo(submitted.year_to || '')
     void search(submitted)
@@ -296,8 +287,8 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
     abortRef.current?.abort()
     searching.current = false
     setBusy(false)
-    setQuery(''); setField('all'); setKind('all'); setSource('auto'); setSort('relevance'); setYearFrom(''); setYearTo('')
-    setSubmitted(null); setResult(null); setError(''); setFallbackUrl(null)
+    setQuery(''); setField('all'); setKind('all'); setSort('relevance'); setYearFrom(''); setYearTo('')
+    setSubmitted(null); setResult(null); setError('')
     if (persistHash) {
       lastHashRef.current = '#catalog'
       try { history.replaceState(null, '', '#catalog') } catch { /* ignore */ }
@@ -327,7 +318,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
   const total = result?.total ?? result?.items?.length ?? 0
   const page = result?.page || 1
   const pages = Math.max(1, Math.ceil(total / (result?.page_size || 20)))
-  const hasFilters = Boolean(Object.keys(advancedValues(filters)).length || query || field !== 'all' || kind !== 'all' || source !== 'auto' || sort !== 'relevance' || yearFrom || yearTo || result)
+  const hasFilters = Boolean(Object.keys(advancedValues(filters)).length || query || field !== 'all' || kind !== 'all' || sort !== 'relevance' || yearFrom || yearTo || result)
   const savedIds = new Set(bookmarks.map(b => String(b.id)))
 
   return (
@@ -397,7 +388,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
         </button>
         <div id="catalog-filters" className={filtersOpen ? 'is-expanded' : ''} onInvalid={() => setFiltersOpen(true)}>
           <Field label="Tìm theo">
-            <select value={field} onChange={event => { setField(event.target.value); if (event.target.value !== 'all') setSource('local') }}>
+            <select value={field} onChange={event => setField(event.target.value)}>
               {Object.entries(fieldLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </Field>
@@ -408,25 +399,18 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
               <option value="digital">Tài liệu số</option>
             </select>
           </Field>
-          <Field label="Nguồn tra cứu">
-            <select value={source} onChange={event => setSource(event.target.value)} disabled={field === 'smart'}>
-              <option value="auto">Tự động</option>
-              <option value="local">Danh mục đã đối chiếu</option>
-              <option value="opac" disabled={field !== 'all'}>OPAC trực tuyến</option>
-            </select>
-          </Field>
           <Field label="Sắp xếp">
-            <select value={sort} onChange={event => setSort(event.target.value)} disabled={source === 'opac'}>
+            <select value={sort} onChange={event => setSort(event.target.value)}>
               {Object.entries(sortLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </Field>
           <Field label="Từ năm">
-            <input value={yearFrom} onChange={event => setYearFrom(event.target.value)} placeholder="VD: 2018" maxLength={4} inputMode="numeric" pattern="[0-9]{4}" disabled={source === 'opac'} />
+            <input value={yearFrom} onChange={event => setYearFrom(event.target.value)} placeholder="VD: 2018" maxLength={4} inputMode="numeric" pattern="[0-9]{4}" />
           </Field>
           <Field label="Đến năm">
-            <input value={yearTo} onChange={event => setYearTo(event.target.value)} placeholder="VD: 2026" maxLength={4} inputMode="numeric" pattern="[0-9]{4}" disabled={source === 'opac'} />
+            <input value={yearTo} onChange={event => setYearTo(event.target.value)} placeholder="VD: 2026" maxLength={4} inputMode="numeric" pattern="[0-9]{4}" />
           </Field>
-          {source !== 'opac' && <details className="catalog-advanced">
+          <details className="catalog-advanced">
             <summary>Bộ lọc nâng cao ({Object.keys(advancedValues(filters)).length})</summary>
             <div className="form-grid">
               {[['author','Tên tác giả'],['publisher','Nhà xuất bản'],['subject','Chuyên ngành']].map(([key,label]) =>
@@ -441,7 +425,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
             <label><input type="checkbox" checked={filters.available === 'true'} onChange={changeFilter('available')} /> Chỉ sách có số bản còn mượn được đã đối chiếu</label>
             <label><input type="checkbox" disabled={sort !== 'relevance'} checked={sort === 'relevance' && filters.rerank === 'true'} onChange={changeFilter('rerank')} /> Xếp hạng lại 40 kết quả đầu khi sắp xếp theo mức độ phù hợp</label>
             <p className="subtle">Áp dụng cho danh mục đã đối chiếu. Tài liệu thiếu thông tin ở trường đang lọc sẽ được loại khỏi kết quả.</p>
-          </details>}
+          </details>
         </div>
         <div className="catalog-submit-group">
           <button className="primary" disabled={busy || !query.trim()}>
@@ -476,7 +460,6 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
           <span>{borrowNotice} <a href="#loans">Mở Sách đang mượn</a></span>
         </div>
       )}
-      {fallbackUrl && <ExternalLink className="secondary" href={fallbackUrl}>Tra cứu trực tiếp trên mục lục <Icon name="link" size={16} /></ExternalLink>}
       {local && !result.warning && <Notice>Thông tin được lưu từ mục lục thư viện, không phản ánh tình trạng mượn hiện tại hoặc số bản còn trên kệ.</Notice>}
       {result?.warning && !circulationEnabled && <Notice>{result.warning}</Notice>}
       {busy && <div className="loading-state" role="status">Đang tra cứu tài liệu…</div>}
@@ -493,8 +476,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
             </div>
           )}
           <div className="section-heading">
-            <h2>{semanticMessage && !total ? 'Danh mục đã đối chiếu' : `${Number(total).toLocaleString('vi-VN')} tài liệu · ${local ? 'Danh mục đã đối chiếu' : 'Mục lục trực tuyến'}`}</h2>
-            <ExternalLink className="text-button" href={result.search_url}>Mở mục lục gốc <Icon name="link" size={16} /></ExternalLink>
+            <h2>{semanticMessage && !total ? 'Danh mục đã đối chiếu' : `${Number(total).toLocaleString('vi-VN')} tài liệu · Danh mục đã đối chiếu`}</h2>
           </div>
           {semanticMessage && !total && (
             <div role="status">
@@ -575,7 +557,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
                   </div>
                 </article>
               )
-            }) : !semanticMessage && <Empty icon="search" title="Chưa tìm thấy tài liệu phù hợp">Thử từ khóa ngắn hơn, đổi nguồn tra cứu hoặc tìm trực tiếp trên mục lục gốc.</Empty>}
+            }) : !semanticMessage && <Empty icon="search" title="Chưa tìm thấy tài liệu phù hợp">Thử từ khóa ngắn hơn, bỏ bớt bộ lọc hoặc tìm theo tác giả.</Empty>}
           </div>
           {pages > 1 && (
             <nav className="pagination" aria-label="Phân trang tài liệu">

@@ -14,9 +14,9 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 const response = value => ({ ok: true, status: 200, json: async () => value })
 
-it.each(['available', 'unavailable', 'unknown'])('distinguishes checked OPAC availability from unknown snapshots: %s', status => {
+it.each(['available', 'unavailable', 'unknown'])('ignores legacy OPAC snapshots: %s', status => {
   render(<ChatMessage item={{ role: 'assistant', content: 'Thông tin từ nguồn.', books: [{ id: 1, title: 'Sách thử nghiệm', url: 'https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=1', availability_snapshot: { status } }] }} onSpeak={() => {}} />)
-  expect(screen.getByText(status === 'unknown' ? /chưa xác nhận tình trạng còn sách hiện tại/ : /tình trạng sách được ghi nhận tại thời điểm/)).toBeTruthy()
+  expect(screen.getByText(/chưa xác nhận tình trạng còn sách hiện tại/)).toBeTruthy()
   expect(fetch).not.toHaveBeenCalled()
 })
 
@@ -24,7 +24,6 @@ it('labels local catalog snapshots and paginates the submitted query', async () 
   fetch.mockResolvedValueOnce(response({ source: 'local', total: 21, page: 1, page_size: 20, items: [{ id: 1, title: 'Python từ nguồn thật', author: 'Tác giả', checked_at: '2026-10-28', url: 'https://example.edu/book/1' }] })).mockResolvedValueOnce(response({ source: 'local', total: 21, page: 2, page_size: 20, items: [{ id: 2, title: 'Biểu ghi trang hai', url: 'https://example.edu/book/2' }] }))
   render(<Catalog />)
   fireEvent.change(screen.getByLabelText('Từ khóa tìm kiếm'), { target: { value: 'Python' } })
-  fireEvent.change(screen.getByLabelText('Nguồn tra cứu'), { target: { value: 'local' } })
   fireEvent.click(screen.getByRole('button', { name: 'Tra cứu', exact: true }))
   await screen.findByText('Python từ nguồn thật')
   expect(screen.getByText(/không phản ánh tình trạng mượn hiện tại/)).toBeTruthy()
@@ -40,10 +39,8 @@ it('searches the selected metadata field locally and keeps it on subsequent page
   fetch.mockResolvedValueOnce(response({ source: 'local', total: 21, page: 1, page_size: 20, items: [{ id: 1, title: 'Tài liệu tác giả', url: 'https://lic.ut.edu.vn/record/1' }] })).mockResolvedValueOnce(response({ source: 'local', total: 21, page: 2, page_size: 20, items: [] }))
   render(<Catalog />)
   fireEvent.change(screen.getByLabelText('Từ khóa tìm kiếm'), { target: { value: 'Nguyễn Văn An' } })
-  fireEvent.change(screen.getByLabelText('Nguồn tra cứu'), { target: { value: 'opac' } })
   fireEvent.change(screen.getByLabelText('Tìm theo'), { target: { value: 'author' } })
-  expect(screen.getByLabelText('Nguồn tra cứu').value).toBe('local')
-  expect(screen.getByRole('option', { name: 'OPAC trực tuyến' }).disabled).toBe(true)
+  expect(screen.queryByLabelText('Nguồn tra cứu')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Tra cứu', exact: true }))
   await screen.findByText('Tài liệu tác giả')
   expect(fetch.mock.calls[0][0]).toContain('field=author')

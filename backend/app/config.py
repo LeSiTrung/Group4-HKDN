@@ -72,13 +72,6 @@ class Settings:
         keep_alive = os.getenv('LLM_KEEP_ALIVE', '30m').strip() or '30m'
         raw_tts_dir = os.getenv('TTS_MODEL_DIR', '').strip()
         tts_model_dir = Path(raw_tts_dir).resolve() if raw_tts_dir else None
-        raw_opac_sync = os.getenv('ENABLE_CIRCULATION_OPAC_SYNC', '').strip().lower()
-        if raw_opac_sync in {'1', 'true', 'yes', 'on'}:
-            opac_sync = True
-        elif raw_opac_sync in {'0', 'false', 'no', 'off'}:
-            opac_sync = False
-        else:
-            opac_sync = not testing
         return cls(
             directory.resolve(),
             testing,
@@ -90,7 +83,7 @@ class Settings:
             clamped_int('CIRCULATION_MAX_ACTIVE_LOANS', 5, 1, 20),
             clamped_int('CIRCULATION_LOAN_DAYS', 14, 1, 90),
             clamped_int('CIRCULATION_RENEW_DAYS', 7, 1, 60),
-            opac_sync,
+            False,  # Legacy OPAC sync settings cannot enable external lookups.
             clamped_int('CIRCULATION_OPAC_TTL', 180, 30, 1800),
             keep_alive,
             clamped_int('LLM_NUM_CTX', 3072, 1024, 16384),

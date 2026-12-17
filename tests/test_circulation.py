@@ -286,6 +286,7 @@ def test_chatbot_borrow_assist_flows_and_safety(circ_env):
     assert guest_reply['circulation_action']['type'] == 'login_required'
     assert guest_reply['circulation_action']['book_id'] == books['print']['id']
     assert guest_reply['circulation_action']['available'] == 3
+    assert 'hạn mức mặc định' in guest_reply['answer'] and 'hiện còn' not in guest_reply['answer']
 
     # 2. Digital book -> guides directly to read online
     digital_reply = client.post('/api/chat', json={'message': 'Mượn giúp tôi cuốn "Quản lý chi phí dự án xây dựng"'}).json()

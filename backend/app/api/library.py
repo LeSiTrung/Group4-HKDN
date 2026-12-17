@@ -2,10 +2,8 @@ import json
 import logging
 import os
 from typing import Annotated, Literal
-from urllib.parse import urlencode
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from ..services.catalog import (
@@ -18,7 +16,6 @@ from ..services.integrations import (
     IntegrationError,
     library_loans,
     library_renew,
-    search_catalog,
 )
 from .auth import CurrentUser, ensure_current_account
 
@@ -52,65 +49,47 @@ def catalog(
     filters = {'language': language, 'campus': campus, 'material': material, 'author': author,
                    'publisher': publisher, 'subject': subject, 'available': available}
     advanced = any(filters.values()) or rerank
-    if advanced and source == 'opac':
-        raise HTTPException(422, 'Bộ lọc nâng cao chỉ áp dụng cho danh mục đã đối chiếu.')
     q = q.strip()
     if not q:
         raise HTTPException(422, 'Vui lòng nhập từ khóa.')
     if year_from is not None and year_to is not None and year_from > year_to:
         raise HTTPException(422, 'Khoảng năm xuất bản không hợp lệ.')
-    if source == 'opac' and field != 'all':
-        raise HTTPException(422, 'Hãy chọn danh mục đã đối chiếu cho cách tìm này, hoặc chọn tất cả nội dung để tìm trên OPAC.')
-    if source != 'opac':
-        if field == 'smart':
-            rows, metadata = smart_catalog_search(request.app.state, q, kind)
-        else:
-            rows, status = search_books_with_status(request.app.state, q, kind, field)
-            metadata = {'semantic_status': status} if status else {}
-        if rerank and field == 'all':
-            from ..services.study import variants
-            seen = {row['id'] for row in rows}
-            for term in variants(q):
-                more, _ = search_books_with_status(request.app.state, term, kind, field)
-                for row in more[:40]:
-                    if row['id'] not in seen:
-                        rows.append(row)
-                        seen.add(row['id'])
-        if sort != 'relevance' or year_from is not None or year_to is not None:
-            rows = filter_and_sort_books(rows, sort=sort, year_from=year_from, year_to=year_to)
-        if advanced:
-            if any(filters.values()):
-                rows = filter_records(request.app.state, rows, filters)
-            if rerank and sort == 'relevance':
-                rows = rank_results(metadata.get('interpretation', {}).get('query') or q, rows)
-            metadata['filters_applied'] = True
-        if rows or source == 'local' or field != 'all' or metadata or page > 1 or year_from is not None or year_to is not None or '<' in q or '>' in q:
-            page = min(page, max(1, (len(rows) + page_size - 1) // page_size))
-            start = (page - 1) * page_size
-            page_items = rows[start:start + page_size]
-            if page_items and getattr(request.app.state.settings, 'circulation', False):
-                with request.app.state.db() as db:
-                    page_items = attach_circulation(db, page_items, request.app.state.settings)
-            return {
-                'items': page_items,
-                'total': len(rows),
-                'page': page,
-                'page_size': page_size,
-                'source': 'local',
-                'search_url': 'https://opacthuvien.ut.edu.vn/opac/',
-                'warning': 'Thông tin tài liệu có ngày đối chiếu. Số bản còn và tình trạng mượn có thể thay đổi; hãy kiểm tra tại nguồn thư viện.',
-                **metadata,
-            }
-    if '<' in q or '>' in q:
-        raise HTTPException(422, 'Từ khóa OPAC không được chứa ký tự HTML (< hoặc >).')
-    if page != 1:
-        raise HTTPException(422, 'Bộ nối OPAC hiện chỉ trả trang đầu. Hãy mở trang mục lục gốc để xem trang tiếp theo.')
-    try:
-        return search_catalog(q, kind)
-    except IntegrationError as exc:
-        search_url = 'https://opacthuvien.ut.edu.vn/opac/'
-        search_url += 'Oshow.aspx?' + urlencode({'rdSearchOption': {'all': 0, 'books': 1, 'digital': -4}[kind], 'txtSearch': q})
-        return JSONResponse({'detail': exc.detail, 'search_url': search_url}, exc.status_code)
+    if source == 'opac':
+        raise HTTPException(422, 'Website chỉ hỗ trợ tìm trong danh mục đã công bố.')
+    if field == 'smart':
+        rows, metadata = smart_catalog_search(request.app.state, q, kind)
+    else:
+        rows, status = search_books_with_status(request.app.state, q, kind, field)
+        metadata = {'semantic_status': status} if status else {}
+    if rerank and field == 'all':
+        from ..services.study import variants
+        seen = {row['id'] for row in rows}
+        for term in variants(q):
+            more, _ = search_books_with_status(request.app.state, term, kind, field)
+            for row in more[:40]:
+                if row['id'] not in seen:
+                    rows.append(row)
+                    seen.add(row['id'])
+    if sort != 'relevance' or year_from is not None or year_to is not None:
+        rows = filter_and_sort_books(rows, sort=sort, year_from=year_from, year_to=year_to)
+    if advanced:
+        if any(filters.values()):
+            rows = filter_records(request.app.state, rows, filters)
+        if rerank and sort == 'relevance':
+            rows = rank_results(metadata.get('interpretation', {}).get('query') or q, rows)
+        metadata['filters_applied'] = True
+    page = min(page, max(1, (len(rows) + page_size - 1) // page_size))
+    start = (page - 1) * page_size
+    items = rows[start:start + page_size]
+    if items and request.app.state.settings.circulation:
+        with request.app.state.db() as db:
+            items = attach_circulation(db, items, request.app.state.settings)
+    return {
+        'items': items, 'total': len(rows), 'page': page, 'page_size': page_size,
+        'source': 'local',
+        'warning': 'Kết quả và tình trạng mượn được lấy từ dữ liệu của website.',
+        **metadata,
+    }
 
 
 class LibraryAccess(BaseModel):

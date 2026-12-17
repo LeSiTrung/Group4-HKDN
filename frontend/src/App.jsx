@@ -5,7 +5,7 @@ import { AuthModal } from './components/AuthModal.jsx'
 import ChatWindow, { clearGuestSession } from './components/ChatWindow.jsx'
 import { Empty, ErrorNotice, Icon, Modal } from './components/UI.jsx'
 import { Account, Admin, Catalog, DemoLibrary, Loans } from '@views'
-import { applyTheme, getStoredTheme, setStoredTheme } from './utils/theme.js'
+import { applyTheme, getStoredTheme, revealTheme } from './utils/theme.js'
 import uthLogo from './assets/uth-logo.png'
 
 const Study = lazy(() => import('./components/Study.jsx'))
@@ -362,10 +362,9 @@ export default function App() {
     }
   }
 
-  function cycleTheme() {
+  function cycleTheme(event) {
     const next = THEME_META[themePref]?.next || 'light'
-    setThemePref(next)
-    setStoredTheme(next)
+    revealTheme(next, event.currentTarget, setThemePref)
   }
 
   function preloadView(id) {
@@ -406,6 +405,7 @@ export default function App() {
   const title = isStaff
     ? (view === 'account' ? (isAdmin ? 'Tài khoản quản trị' : 'Tài khoản thủ thư') : activeAdminTitle)
     : ([...navigation, demoLink].find(item => item.id === view)?.title || (view === 'admin' ? 'Quản trị dự án' : 'Tài khoản'))
+  const activeTab = navigation.findIndex(item => item.id === view)
   const themeInfo = THEME_META[themePref] || THEME_META.system
 
   useEffect(() => {
@@ -687,6 +687,7 @@ export default function App() {
           )}
         </main>
         {isMobile && !isStaff && <nav className="mobile-nav" aria-label="Truy cập nhanh">
+          {activeTab >= 0 && <span aria-hidden="true" className="tab-marker" style={{ '--tab': activeTab }} />}
           {navigation.map(item => <a key={item.id} href={`#${item.id}`}
             aria-current={view === item.id ? 'page' : undefined}
             onClick={event => { event.preventDefault(); navigate(item.id) }}>

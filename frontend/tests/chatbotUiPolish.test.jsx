@@ -115,7 +115,7 @@ it('renders a compact single-row composer with keyboard shortcut hints', () => {
   expect(kbds).toEqual(['Enter', 'Shift + Enter'])
 })
 
-it('shows OPAC-synced copy counts and timestamps in ChatMessage and BookDetails', async () => {
+it('shows website copy counts without OPAC timestamps in ChatMessage and BookDetails', async () => {
   const syncedBook = {
     id: 42,
     title: 'Giáo trình lập trình python',
@@ -129,7 +129,7 @@ it('shows OPAC-synced copy counts and timestamps in ChatMessage and BookDetails'
       kind: 'books',
       available: 2,
       total_copies: 5,
-      stock_source: 'opac',
+      stock_source: 'local',
       opac_available: 2,
       opac_total: 5,
       opac_checked_at: '2026-12-07T11:05:00+00:00',
@@ -144,8 +144,8 @@ it('shows OPAC-synced copy counts and timestamps in ChatMessage and BookDetails'
       onSpeak={() => {}}
     />,
   )
-  expect(screen.getByText('OPAC: Còn 2/5 bản')).toBeTruthy()
-  expect(screen.getByText(/Đồng bộ OPAC lúc/)).toBeTruthy()
+  expect(screen.getByText('Còn 2/5 bản')).toBeTruthy()
+  expect(screen.queryByText(/Đồng bộ OPAC lúc/)).toBeNull()
   expect(screen.getByRole('button', { name: 'Đăng ký mượn' }).disabled).toBe(false)
 
   rerender(
@@ -163,16 +163,16 @@ it('shows OPAC-synced copy counts and timestamps in ChatMessage and BookDetails'
       onSpeak={() => {}}
     />,
   )
-  expect(screen.getByText('OPAC: Hết bản (0/5)')).toBeTruthy()
+  expect(screen.getByText('Hết bản (0/5)')).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Đăng ký mượn' }).disabled).toBe(true)
 
   cleanup()
   fetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ...syncedBook, related: [] }) })
   const onCirculationChanged = vi.fn()
   render(<BookDetails id={42} circulationEnabled onClose={() => {}} onCirculationChanged={onCirculationChanged} />)
-  expect(await screen.findByText('OPAC: Còn 2/5 bản')).toBeTruthy()
-  expect(screen.getByText(/OPAC thư viện UTH hiện còn 2\/5 bản giấy sẵn sàng phục vụ/)).toBeTruthy()
-  expect(onCirculationChanged).toHaveBeenCalledWith(42, { circulation: syncedBook.circulation })
+  expect(await screen.findByText('Còn 2/5 bản')).toBeTruthy()
+  expect(screen.getByText(/Hiện còn 2\/5 bản giấy sẵn sàng phục vụ/)).toBeTruthy()
+  expect(onCirculationChanged).not.toHaveBeenCalled()
 })
 
 it('keeps mobile Enter for line breaks and sends only on the send button', () => {

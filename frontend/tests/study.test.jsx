@@ -29,10 +29,15 @@ it('rejects oversized files before loading them', async () => {
 })
 
 it('exports only invalid rows and keeps spreadsheet formulas literal', () => {
-  const data = invalidRows([{ valid: true }, { valid: false, errors: ['missing'], data: { title: '=1+1' } }])
+  const data = invalidRows([
+    { valid: true },
+    { valid: false, errors: ['missing'], data: { title: '=1+1', alt: ' =SUM(A1)', tab: '\t+CMD' } },
+  ])
   expect(data).toHaveLength(2)
   const xml = strFromU8(unzipSync(workbook(data))['xl/worksheets/sheet1.xml'])
-  expect(xml).toContain('=1+1')
+  expect(xml).toContain("'=1+1")
+  expect(xml).toContain("' =SUM(A1)")
+  expect(xml).toContain("'\t+CMD")
   expect(xml).not.toContain('<f>')
 })
 
@@ -93,7 +98,7 @@ it('preserves review decisions and shows the two sources to staff', () => {
   expect(screen.getByLabelText('Công việc').value).toContain('#1 và #2')
 })
 
-it('preserves the OPAC query and labels local results if the upstream refuses access', async () => {
+it('keeps research on the website and preserves C++ in the query', async () => {
   const fetch = vi.fn(async (url) => ({
     ok: !url.includes('source=opac'),
     status: url.includes('source=opac') ? 502 : 200,
@@ -103,9 +108,11 @@ it('preserves the OPAC query and labels local results if the upstream refuses ac
   render(<Study />)
   fireEvent.click(screen.getByText('Nghiên cứu'))
   fireEvent.change(screen.getByPlaceholderText('Ví dụ: Machine learning'), { target: { value: 'C++' } })
-  fireEvent.click(screen.getByText('Tra trực tiếp OPAC UTH'))
-  expect((await screen.findByText('Xem kết quả tại thư viện')).href).toContain('txtSearch=C%2B%2B')
+  expect(screen.queryByText('Tra trực tiếp OPAC UTH')).toBeNull()
+  fireEvent.click(screen.getByText('Tìm trong thư viện'))
   expect(await screen.findByText('Danh mục đã lưu · C++')).toBeTruthy()
+  expect(fetch.mock.calls.some(([url]) => url.includes('source=local&rerank=true&q=C%2B%2B'))).toBe(true)
+  expect(fetch.mock.calls.some(([url]) => url.includes('source=opac'))).toBe(false)
 })
 
 it('asks for email confirmation before enabling the digest', async () => {

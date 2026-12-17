@@ -308,7 +308,7 @@ def test_direct_quoted_co_attributes_and_mixed_nlu_regressions(tmp_path, monkeyp
 def test_catalog_html_angle_brackets_never_call_live_opac(tmp_path, monkeypatch):
     monkeypatch.setenv('LLM_PROVIDER', 'none')
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
-    monkeypatch.setattr('app.api.library.search_catalog', lambda *a, **k: pytest.fail('HTML query must not reach live OPAC'))
+    monkeypatch.setattr('app.services.integrations.search_catalog', lambda *a, **k: pytest.fail('HTML query must not reach live OPAC'))
     with TestClient(create_app(tmp_path, testing=True), headers=HEADERS) as client:
         auto_res = client.get('/api/catalog', params={'q': '<img src=x onerror=alert(1)>', 'source': 'auto'})
         assert auto_res.status_code == 200

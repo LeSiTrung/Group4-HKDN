@@ -28,8 +28,6 @@ export default function BookDetails({
   const copyTimer = useRef(null)
   const tabRefs = useRef([])
   const mounted = useRef(true)
-  const onCirculationChangedRef = useRef(onCirculationChanged)
-  onCirculationChangedRef.current = onCirculationChanged
 
   useEffect(() => {
     mounted.current = true
@@ -51,9 +49,6 @@ export default function BookDetails({
           setBook(data)
           if (data.circulation) {
             setCirculation(data.circulation)
-            if (data.circulation.stock_source === 'opac') {
-              onCirculationChangedRef.current?.(id, { circulation: data.circulation })
-            }
           }
         }
       })
@@ -188,10 +183,8 @@ export default function BookDetails({
                       <strong>Mượn tài liệu giấy</strong>
                       <p className="subtle">
                         {activeCirc
-                          ? (circBadge?.isOpac
-                            ? (activeCirc.available > 0
-                              ? `OPAC thư viện UTH hiện còn ${activeCirc.available}/${activeCirc.total_copies} bản giấy sẵn sàng phục vụ${circBadge.checked ? ` (đồng bộ lúc ${circBadge.checked})` : ''}.`
-                              : `OPAC thư viện UTH hiện đã hết bản giấy rỗi (0/${activeCirc.total_copies} bản${circBadge.checked ? `, đồng bộ lúc ${circBadge.checked}` : ''}).`)
+                          ? (activeCirc.stock_default
+                            ? 'Website chưa xác nhận số bản thực tế. Đăng ký áp dụng theo hạn mức mặc định.'
                             : (activeCirc.available > 0
                               ? `Hiện còn ${activeCirc.available}/${activeCirc.total_copies} bản giấy sẵn sàng phục vụ.`
                               : `Hiện đã hết bản giấy rỗi (0/${activeCirc.total_copies} bản).`))

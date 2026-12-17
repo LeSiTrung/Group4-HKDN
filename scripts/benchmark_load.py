@@ -41,7 +41,9 @@ def main():
     parser.add_argument('--base-url',type=loopback_url,default='http://127.0.0.1:8000')
     parser.add_argument('--concurrency',type=int,nargs='+',default=[1,5,10,20])
     parser.add_argument('--requests',type=int,default=20,help='Requests per phase; total at most100')
-    parser.add_argument('--profile',choices=['retrieval','llm'],default='retrieval')
+    parser.add_argument('--profile',choices=['retrieval','llm','ollama'],default='retrieval',
+                        help='llm checks the application AI path; ollama measures local generation only')
+    parser.add_argument('--model',default='qwen3:1.7b')
     parser.add_argument('--output',type=Path,required=True)
     args=parser.parse_args()
     if not args.concurrency or any(value<1 or value>32 or value>args.requests for value in args.concurrency) or not 1<=args.requests<=50 or args.requests*len(args.concurrency)>100:
@@ -49,19 +51,30 @@ def main():
     cases=[('guide','/api/chat',{'message':'Làm thế nào để tra cứu sách tại thư viện?'}),
            ('catalog','/api/catalog?q=Python&source=local&field=all&page_size=5',None),
            ('metadata','/api/chat',{'message':'Sách “A Guide to Advanced Java JAV0081” xuất bản năm nào?'})]
-    if args.profile=='llm':
+    if args.profile in ('llm','ollama'):
         if max(args.concurrency)>4:
             parser.error('LLM probes are limited to4 concurrent requests on the local model.')
-        cases=[('llm','/api/chat',{'message':'Thư viện tổ chức lớp hướng dẫn sử dụng và khai thác cơ sở dữ liệu cho bạn đọc như thế nào?'})]
+        if args.profile == 'ollama':
+            cases = [('ollama', '/api/generate', {
+                'model': args.model, 'stream': False, 'think': False,
+                'prompt': 'Chỉ trả lời tên kỹ năng được nhắc đến trong câu sau: Thư viện hướng dẫn tra cứu tài liệu.',
+                'options': {'num_predict': 48, 'temperature': 0},
+            })]
+        else:
+            cases=[('llm','/api/chat',{'message':'Gợi ý sách Python cho người mới học lập trình.'})]
     limits=httpx.Limits(max_connections=max(args.concurrency),max_keepalive_connections=max(args.concurrency))
     with httpx.Client(base_url=args.base_url,headers={'X-Requested-With':'LibraryAssistant'},
                       limits=limits,timeout=httpx.Timeout(90,connect=3,pool=5),trust_env=False) as client:
-        health_response=client.get('/health')
-        health_response.raise_for_status()
-        health=health_response.json()
-        provider=health['capabilities']['llm_provider']
-        if provider not in ('none','ollama') or (args.profile=='llm' and provider!='ollama'):
-            parser.error('Only local Ollama/none is permitted; LLM profile requires Ollama.')
+        if args.profile == 'ollama':
+            models = client.get('/api/tags').raise_for_status().json()['models']
+            if args.model not in {m['name'] for m in models} or 'cloud' in args.model.lower():
+                parser.error('Use an installed local model.')
+            health = {'capabilities': {'llm_provider': 'ollama', 'model': args.model}}
+        else:
+            health=client.get('/health').raise_for_status().json()
+            provider=health['capabilities']['llm_provider']
+            if provider not in ('none','ollama') or (args.profile=='llm' and provider!='ollama'):
+                parser.error('Only local Ollama/none is permitted; LLM profile requires Ollama.')
         def probe(index):
             name,path,body=cases[index%len(cases)]
             started=perf_counter()
@@ -73,7 +86,13 @@ def main():
                 row['mode']=data.get('mode')
                 row['ok']=response.status_code==200 and (bool(data.get('items')) if name=='catalog' else
                     data.get('status')=='answered' and bool(data.get('sources')) and bool(data.get('answer','').strip()))
-                if name=='metadata':
+                if name == 'ollama':
+                    row.update(mode='ollama', generated_tokens=data.get('eval_count', 0))
+                    row['ok'] = (response.status_code == 200 and data.get('done') is True
+                                 and row['generated_tokens'] > 0 and bool(data.get('response', '').strip()))
+                elif name == 'llm':
+                    row['ok'] = row['ok'] and row['mode'] in ('catalog_ai', 'rag')
+                elif name=='metadata':
                     row['ok']=row['ok'] and '2010' in data.get('answer','') and len(data.get('books',[]))==1
                 if not row['ok']:
                     row['error']=f"HTTP{response.status_code}; status={data.get('status')}"
@@ -86,7 +105,8 @@ def main():
             parser.error('Public probe fixtures unavailable: '+json.dumps(warmup))
         report={'recorded_at':datetime.now(UTC).isoformat(),'base_url':args.base_url,
                 'profile':args.profile,'client_cpu_count':os.cpu_count(),'capabilities':health['capabilities'],
-                'scope':'closed-loop synthetic guest clients on one local host; shared IP; no OPAC reads, account writes or transactions',
+                'scope':('local model only, no application retrieval' if args.profile == 'ollama' else
+                         'closed-loop synthetic guest clients on one local host; shared IP; no OPAC reads, account writes or transactions'),
                 'limits':'Small samples; not a production capacity guarantee. LLM warm-up is reported separately; inspect modes/fallbacks.',
                 'warmup':warmup,'phases':[]}
         for workers in args.concurrency:

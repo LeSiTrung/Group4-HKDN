@@ -11,7 +11,7 @@ from .catalog import (
     search_books_with_status,
     warehouse_description,
 )
-from .circulation import attach_circulation, locally_managed_book_ids
+from .circulation import attach_circulation
 from .rag_service import normalize
 
 
@@ -87,17 +87,27 @@ def filter_records(state, rows, filters):
             kept = []
             for start in range(0, len(out), 200):
                 chunk = out[start : start + 200]
-                managed = locally_managed_book_ids(db, [b["id"] for b in chunk])
                 for original, b in zip(
                     chunk, attach_circulation(db, chunk, state.settings), strict=True
                 ):
                     stock = b["circulation"]
-                    if stock["available"] and (
-                        b["id"] in managed or stock["stock_source"] == "opac"
-                    ):
+                    if stock["available"] and not stock["stock_default"]:
                         kept.append(original)
             out = kept
     return out
+
+
+def unique_topic_match(question, books):
+    """Require every topic keyword in one title; do not choose among editions."""
+    opening = re.split(r"[.?!;\n]", question, maxsplit=1)[0]
+    match = re.search(r"\b(?:tai lieu|bai bao|nghien cuu|sach) ve (.+)", normalize_catalog(opening))
+    if not match:
+        return None
+    words = set(match[1].split()) - {"va", "o", "tai", "cua", "ve", "cho", "theo"}
+    if len(words) < 5:
+        return None
+    hits = [book for book in books if words.issubset(normalize_catalog(book["title"]).split())]
+    return hits[0] if len(hits) == 1 else None
 
 
 def beginner_evidence(book):
@@ -187,10 +197,8 @@ def _describe(book):
     copies = "chưa xác nhận"
     if book.get("kind") == "digital":
         copies = "tài liệu số, xem quyền truy cập tại nguồn"
-    elif book.get("_known_stock") or circ.get("stock_source") == "opac":
-        copies = f"{circ['available']} bản theo " + (
-            "OPAC" if circ.get("stock_source") == "opac" else "kho địa phương"
-        )
+    elif circ and not circ.get("stock_default", True):
+        copies = f"{circ['available']} bản theo kho địa phương"
     marc = book.get("marc") or {}
     summary = (
         clean_summary_text(marc.get("summary") or "") or book.get("subjects") or ""
@@ -220,16 +228,14 @@ def _present(state, books, intro, ids, *, beginner=False):
             "needs_confirmation",
         )
     books = [current[b["id"]] for b in books]
-    known = set()
     if state.settings.circulation:
         with state.db() as db:
-            known = locally_managed_book_ids(db, [b["id"] for b in books])
             books = attach_circulation(db, books, state.settings)
     lines = [intro]
     for b in books:
         lines.append(
             f"{ids.index(b['id']) + 1}. {b['title']}\n"
-            + _describe({**b, "_known_stock": b["id"] in known})
+            + _describe(b)
         )
     if beginner:
         matches = [b["title"] for b in books if beginner_evidence(b)]
@@ -275,6 +281,11 @@ def advanced_answer(state, text, history, summary):
     if plan:
         return plan
     q = normalize_catalog(text)
+    # A resource licensing question can mention language and material type without
+    # requesting a filtered catalog search. Let the reviewed resource guide handle it.
+    if (re.search(r"\b(?:doab|doaj)\b", q)
+            and re.search(r"\b(?:dang lai|chia se|dung lai|tai su dung|giay phep|ban quyen)\b", q)):
+        return None
     beginner = bool(re.search(r"\b(?:moi hoc|moi bat dau|nam nhat|nhap mon)\b", q))
     if "so sanh" in q and re.search(r"\b(?:cuon|quyen|thu|sach so)\b", q):
         positions = _positions(q)

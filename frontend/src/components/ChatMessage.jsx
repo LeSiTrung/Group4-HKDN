@@ -8,24 +8,6 @@ import { SafeMarkdown } from '../utils/safeMarkdown.jsx'
 import { getBookmarks, isBookmarked, subscribeBookmarks, toggleBookmark } from '../utils/bookmarks.js'
 import { copyText } from '../utils/clipboard.js'
 
-function availabilityBadge(snapshot) {
-  if (!snapshot || snapshot.status === 'unknown') return null
-  const checkedTime = displayTime(snapshot.checked_at)
-  const suffix = checkedTime ? ` · lúc ${checkedTime}` : ''
-  if (snapshot.status === 'available') {
-    const counts = typeof snapshot.available === 'number' && typeof snapshot.total === 'number'
-      ? `Còn ${snapshot.available}/${snapshot.total} bản tham khảo`
-      : 'Có bản tham khảo trên OPAC'
-    return { tone: 'success', text: `${counts}${suffix} — kiểm tra OPAC khi mượn` }
-  }
-  if (snapshot.status === 'unavailable') {
-    const counts = typeof snapshot.total === 'number'
-      ? `Hiện chưa còn bản tham khảo (0/${snapshot.total})`
-      : 'Hiện chưa còn bản tham khảo trên OPAC'
-    return { tone: 'warning', text: `${counts}${suffix}` }
-  }
-  return null
-}
 
 function resolveMessageStatus(item) {
   const status = item?.status
@@ -136,7 +118,6 @@ const ChatMessage = memo(function ChatMessage({
   const assistant = item.role === 'assistant'
   const statusBadge = assistant ? resolveMessageStatus(item) : null
   const isSummaryReply = assistant && item.books?.length === 1 && /Tóm tắt nội dung(?:\s*\(theo mô tả biểu ghi\))?:/i.test(item.content || '')
-  const checkedAvailability = item.books?.some(book => book.availability_snapshot && book.availability_snapshot.status !== 'unknown')
   const timestamp = displayTime(item.created_at)
 
   return (
@@ -161,17 +142,14 @@ const ChatMessage = memo(function ChatMessage({
           <div className={`chat-books ${item.books.length === 1 ? 'chat-books--single' : ''}`}>
             {!circulationEnabled && (
               <p className="chat-books-note">
-                {checkedAvailability
-                  ? 'Với tài liệu có kết quả kiểm tra, tình trạng sách được ghi nhận tại thời điểm kèm theo; có thể thay đổi và chưa phải xác nhận đặt mượn.'
-                  : 'Thông tin tài liệu có nguồn đối chiếu; chưa xác nhận tình trạng còn sách hiện tại.'}
+                Thông tin tài liệu có nguồn đối chiếu, chưa xác nhận tình trạng còn sách hiện tại.
               </p>
             )}
             {item.books.map((book, index) => {
-              const availability = availabilityBadge(book.availability_snapshot)
               const saved = isBookmarked(book.id, bookmarks)
               const isDigital = book.kind === 'digital'
               const circ = book.circulation
-              const circBadge = circulationEnabled && !isDigital && circ ? formatCirculationBadge(circ) : null
+              const circBadge = circulationEnabled && !isDigital && circ ? formatCirculationBadge(circ, { showZeroTotal: true }) : null
               const displayDesc = isSummaryReply ? '' : cleanBookDescription(book.description)
               const showSummaryChip = Boolean(onFollowUp && book.has_summary !== false && !isSummaryReply)
               const showAvailChip = Boolean(onFollowUp && !isDigital)
@@ -198,14 +176,11 @@ const ChatMessage = memo(function ChatMessage({
                     )}
                   </div>
                   <p className="chat-book-meta">{book.author || 'Chưa có tác giả'}{book.year ? ` · ${book.year}` : ''}</p>
-                  {availability && <p className="chat-book-availability"><span className={`badge ${availability.tone}`}>{availability.text}</span></p>}
                   {book.recommendation_reason && <p className="catalog-description"><strong>Vì sao gợi ý:</strong> {book.recommendation_reason}</p>}
                   {displayDesc && <p className="catalog-description">{displayDesc}</p>}
-                  {(book.checked_at || (circBadge?.isOpac && circBadge.checked)) && (
+                  {book.checked_at && (
                     <small className="chat-book-checked block">
                       {book.checked_at ? `Đối chiếu: ${displayDate(book.checked_at)}` : ''}
-                      {book.checked_at && circBadge?.isOpac && circBadge.checked ? ' · ' : ''}
-                      {circBadge?.isOpac && circBadge.checked ? `Đồng bộ OPAC lúc ${circBadge.checked}` : ''}
                     </small>
                   )}
                   {(hasPrimaryActions || hasFollowupChips) && (

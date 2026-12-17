@@ -374,27 +374,56 @@ def _append_url_fragment(base_url: str, fragment: str, *, replace: bool = False)
         return raw
 
 
+def _contains_unsafe_xml_decl(raw: bytes) -> bool:
+    if _ENTITY_DECL_RE.search(raw):
+        return True
+    if b'\x00' in raw and _ENTITY_DECL_RE.search(raw.replace(b'\x00', b'')):
+        return True
+    return False
+
+
 def _validate_zip_archive(raw: bytes, required_members: set[str], label: str) -> None:
+    max_xml_bytes = 12 * 1024 * 1024
+    chunk_size = 64 * 1024
     try:
         with ZipFile(io.BytesIO(raw)) as archive:
             infos = archive.infolist()
             if len(infos) > MAX_ZIP_ENTRIES:
                 raise DocumentImportError(f'Tệp {label} chứa quá nhiều thành phần bên trong ({len(infos)}).')
-            total_uncompressed = sum(max(0, info.file_size) for info in infos)
-            if total_uncompressed > MAX_ZIP_UNCOMPRESSED_BYTES:
+            declared_uncompressed = sum(max(0, info.file_size) for info in infos)
+            if declared_uncompressed > MAX_ZIP_UNCOMPRESSED_BYTES:
                 raise DocumentImportError(f'Tệp {label} có dung lượng giải nén vượt ngưỡng an toàn (40 MiB).')
             names = {info.filename for info in infos}
             if not required_members.issubset(names):
                 raise DocumentImportError(f'Tệp {label} không đúng cấu trúc chuẩn.')
+            actual_total = 0
             for info in infos:
                 lower = info.filename.lower()
-                if lower.endswith(('.xml', '.rels')):
-                    if info.file_size > 12 * 1024 * 1024:
-                        raise DocumentImportError(f'Thành phần XML trong tệp {label} quá lớn.')
-                    member_bytes = archive.read(info.filename)
-                    if _ENTITY_DECL_RE.search(member_bytes):
+                is_xml = lower.endswith(('.xml', '.rels'))
+                if is_xml and info.file_size > max_xml_bytes:
+                    raise DocumentImportError(f'Thành phần XML trong tệp {label} quá lớn.')
+                member_total = 0
+                xml_chunks: list[bytes] | None = [] if is_xml else None
+                with archive.open(info, 'r') as stream:
+                    while True:
+                        chunk = stream.read(chunk_size)
+                        if not chunk:
+                            break
+                        member_total += len(chunk)
+                        actual_total += len(chunk)
+                        if actual_total > MAX_ZIP_UNCOMPRESSED_BYTES:
+                            raise DocumentImportError(f'Tệp {label} có dung lượng giải nén vượt ngưỡng an toàn (40 MiB).')
+                        if is_xml:
+                            if member_total > max_xml_bytes:
+                                raise DocumentImportError(f'Thành phần XML trong tệp {label} quá lớn.')
+                            xml_chunks.append(chunk)
+                if xml_chunks is not None:
+                    member_bytes = b''.join(xml_chunks)
+                    if _contains_unsafe_xml_decl(member_bytes):
                         raise DocumentImportError(f'Tệp {label} chứa khai báo XML không an toàn.')
-    except BadZipFile as exc:
+    except DocumentImportError:
+        raise
+    except (BadZipFile, RuntimeError, ValueError) as exc:
         raise DocumentImportError(f'Tệp {label} bị lỗi hoặc không đúng định dạng.') from exc
 
 
@@ -1441,8 +1470,10 @@ def build_books_template_xlsx() -> bytes:
 
 
 def _safe_excel_cell(value: Any) -> Any:
-    if isinstance(value, str) and value and value[0] in ('=', '+', '-', '@'):
-        return "'" + value
+    if isinstance(value, str) and value:
+        stripped = value.lstrip(' \t\r\n')
+        if value[0] in ('=', '+', '-', '@', '\t', '\r', '\n') or (stripped and stripped[0] in ('=', '+', '-', '@')):
+            return "'" + value
     return value
 
 

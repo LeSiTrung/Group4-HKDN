@@ -236,7 +236,7 @@ describe('catalog and detail recovery', () => {
     await screen.findByRole('alert')
     expect(screen.getByLabelText('Từ khóa tìm kiếm').value).toBe('Nguyễn Văn An')
     expect(screen.getByLabelText('Tìm theo').value).toBe('author')
-    expect(screen.getByLabelText('Nguồn tra cứu').value).toBe('local')
+    expect(screen.queryByLabelText('Nguồn tra cứu')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Tra cứu', exact: true }))
     await screen.findByText('Tài liệu đã tìm lại')
     expect(fetch.mock.calls[1][0]).toBe(fetch.mock.calls[0][0])

@@ -93,7 +93,8 @@ export function AuthModal({ onClose, onSuccess }) {
   }
 
   return (
-    <Modal title={register ? 'Tạo tài khoản bạn đọc' : 'Chào mừng bạn trở lại'} className="auth-modal" onClose={onClose}>
+    <Modal title={register ? 'Tạo tài khoản bạn đọc' : 'Chào mừng bạn trở lại'} className="auth-modal" onClose={onClose}
+      overline={<span className="library-mark" aria-hidden="true"><Icon name="book" size={20} /> Thư viện UTH</span>}>
       <p className="subtle auth-subtitle">{register ? 'Lưu sách và theo dõi lịch sử mượn tại Thư viện UTH.' : 'Đăng nhập để mở tủ sách và tiếp tục cuộc trò chuyện.'}</p>
       <form className="stack" onSubmit={submit} onInput={clearError} noValidate aria-busy={busy} key={String(register)}>
         {register && <AuthField name="name" label="Họ và tên" icon="user" autoComplete="name" placeholder="Nguyễn Văn An"

@@ -328,7 +328,7 @@ def test_extracts_verbatim_publisher_and_ddc_from_opac_description(tmp_path, mon
         shelf_reply = client.post('/api/chat', json={'message': 'Cuốn đó ở kệ nào?', 'history': history}).json()
         assert shelf_reply['status'] == 'answered'
         assert '658.7 N573M/22' in shelf_reply['answer']
-        assert 'Thông tin xếp giá trên OPAC' in shelf_reply['answer']
+        assert 'chưa xác nhận vị trí kệ cụ thể' in shelf_reply['answer']
 
         ddc_reply = client.post('/api/chat', json={'message': 'Chỉ số phân loại DDC của cuốn đó?', 'history': history}).json()
         assert ddc_reply['status'] == 'answered'

@@ -60,4 +60,4 @@ def test_offline_evaluation_never_contacts_live_opac(tmp_path, monkeypatch):
     assert main()==0
     report=json.loads(output.read_text(encoding='utf-8'))
     assert report['passed']==1
-    assert all(book['availability_snapshot']['status']=='unknown' for book in report['results'][0]['response']['books'])
+    assert all('availability_snapshot' not in book for book in report['results'][0]['response']['books'])

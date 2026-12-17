@@ -25,11 +25,7 @@ from ..services.catalog import (
     save_book,
 )
 from ..services.catalog_indexing import indexing_preview
-from ..services.circulation import (
-    build_book_circulation,
-    is_book_locally_managed,
-    sync_book_opac_snapshot,
-)
+from ..services.circulation import build_book_circulation
 from ..services.document_import import (
     DocumentImportError,
     build_books_template_xlsx,
@@ -377,14 +373,7 @@ def detail(row_id:Annotated[int,Path(gt=0,le=9223372036854775807)],request:Reque
     extra = {}
     if getattr(request.app.state.settings, 'circulation', False):
         with request.app.state.db() as db:
-            managed = is_book_locally_managed(db, row['id'])
-        opac_snapshot = (
-            None
-            if managed
-            else sync_book_opac_snapshot(row, request.app.state.settings, live=True, max_pacing_wait=1.5)
-        )
-        with request.app.state.db() as db:
             extra['circulation'] = build_book_circulation(
-                db, row, request.app.state.settings, opac_snapshot=opac_snapshot
+                db, row, request.app.state.settings
             )
     return {**row,**extra,'related':related,'warning':'Thông tin có nguồn và ngày đối chiếu. Hãy kiểm tra tình trạng còn sách tại thư viện trước khi đến.'}

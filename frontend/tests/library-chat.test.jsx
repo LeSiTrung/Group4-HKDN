@@ -102,7 +102,8 @@ it.each([false, true])('plays server audio when the Vietnamese voice is unavaila
 
 it('introduces library assistance and invites library questions in the composer', () => {
   render(<ChatWindow user={null} />)
-  expect(screen.getByText(/Tra cứu tài liệu, tìm hiểu dịch vụ và nhận hướng dẫn/).textContent).toContain('thư viện UTH')
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('thư viện UTH')
+  expect(screen.getByText(/Tìm tài liệu, xem giờ mở cửa và hỏi về cách mượn sách/)).toBeTruthy()
   expect(screen.getByLabelText('Câu hỏi của bạn').placeholder).toMatch(/tài liệu, dịch vụ thư viện/)
   expect(screen.queryByRole('button', { name: /Cùng tìm hiểu/ })).toBeNull()
   expect(fetch).not.toHaveBeenCalled()

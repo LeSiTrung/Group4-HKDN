@@ -23,7 +23,15 @@ if ($Managed) {
         $env:EMBEDDING_EXPORT = $model
         $env:COMPACT_BOOK_CHUNKS = 'true'
         $env:RAG_FASTEMBED_THREADS = '2'
-        $env:QDRANT_URL = ''
+        $env:QDRANT_URL = 'http://127.0.0.1:16333'
+        $env:QDRANT_API_KEY = ''
+        try {
+            & "$PSScriptRoot/ha-qdrant.ps1"
+        } catch {
+            # Keep the catalog and FAQ available without opening the old embedded store.
+            Write-Warning "Laptop vector search disabled for this run: $($_.Exception.Message)"
+            $env:ENABLE_VECTORS = 'false'
+        }
     }
     $env:LLM_PROVIDER = 'none'
     $env:OLLAMA_URL = 'http://127.0.0.1:11434'

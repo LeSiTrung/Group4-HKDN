@@ -36,7 +36,7 @@ const TAB_META = {
   feedback: { title: 'Phản hồi & Đánh giá chatbot', description: 'Theo dõi mức độ hài lòng của bạn đọc và tạo bản nháp tri thức từ phản hồi thực tế.' },
   gaps: { title: 'Khoảng trống tri thức & Câu hỏi cần bổ sung', description: 'Rà soát câu hỏi chưa đủ căn cứ, cần xác nhận hoặc dùng chế độ dự phòng để cập nhật FAQ.' },
   jobs: { title: 'Thu thập dữ liệu tự động', description: 'Khởi chạy và theo dõi các tác vụ thu thập dữ liệu từ nguồn thư viện chính thức.' },
-  sync: { title: 'Đồng bộ & Đối soát OPAC / DSpace', description: 'Chạy thử, áp dụng đối soát tài liệu số DSpace, nhập gói bản chụp OPAC và làm mới bộ đệm tồn kho trực tiếp.' },
+  sync: { title: 'Đồng bộ & Đối soát OPAC / DSpace', description: 'Chạy thử, áp dụng đối soát tài liệu số DSpace, nhập gói bản chụp OPAC từ tệp đã lưu.' },
   audit: { title: 'Nhật ký kiểm duyệt hệ thống', description: 'Tra cứu, lọc theo phân hệ, cán bộ, khoảng thời gian và xuất CSV toàn bộ lịch sử thao tác.' },
   knowledge: { title: 'Quản trị kho tri thức', description: 'Kiểm duyệt, cập nhật, nhập tệp hàng loạt và xuất bản câu hỏi thường gặp cùng quy định thư viện.' },
   books: { title: 'Quản trị danh mục tài liệu', description: 'Rà soát, tìm kiếm, nhập và công bố các biểu ghi sách in và tài liệu số.' },
@@ -234,6 +234,15 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
       .finally(() => { if (!ignore) setLoading(false) })
     return () => { ignore = true; controller.abort() }
   }, [tab, forbiddenTab, version, feedbackQuery, gapQuery, bookQuery, auditQuery, onStatusSummary])
+
+  useEffect(() => {
+    if (tab !== 'status' || forbiddenTab || loading || busy) return
+    const refresh = () => {
+      if (document.visibilityState === 'visible') setVersion(current => current + 1)
+    }
+    const timer = setInterval(refresh, 60000)
+    return () => clearInterval(timer)
+  }, [tab, forbiddenTab, loading, busy])
 
   const hasActiveJobs = tab === 'jobs' && Array.isArray(rows) && rows.some(job => ['queued', 'running'].includes(job.status))
   useEffect(() => {
@@ -471,6 +480,7 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
         <div className="section-heading">
           <h2>{tabs.find(item => item.id === tab)?.label || 'Quản trị'}</h2>
           <div className="inline-actions">
+            {tab === 'status' && <small className="subtle">Tự cập nhật mỗi phút khi đang xem</small>}
             <button className="secondary" onClick={() => setVersion(current => current + 1)} disabled={loading || busy}><Icon name="refresh" size={16} />Làm mới</button>
             {tab === 'knowledge' && (
               <>

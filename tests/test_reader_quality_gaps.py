@@ -259,13 +259,13 @@ def test_publication_metadata_is_not_presented_as_a_content_summary(client):
 def test_mixed_claims_return_only_public_metadata(client,monkeypatch,question,availability_claim):
     def unexpected(*args,**kwargs):
         pytest.fail('Bibliographic recovery must not invoke live availability or generation')
-    monkeypatch.setattr('app.services.assistant.get_availability',unexpected)
+    monkeypatch.setattr('app.services.opac_availability.get_availability',unexpected)
     monkeypatch.setattr('app.services.assistant.generate_answer',unexpected)
     result=ask(client,question)
     assert result['status']=='needs_confirmation' and result['mode']=='catalog',result
     assert all(fact in result['answer'] for fact in ['Trần Đăng Hưng','Đặng Thành Trung','2024']),result
-    assert 'Trang cá nhân' in result['answer'] and 'chưa thực hiện giao dịch' in result['answer']
-    assert ('Thông tin xếp giá' in result['answer']) is availability_claim
+    assert 'Sách đang mượn' in result['answer'] and 'chưa thực hiện giao dịch' in result['answer']
+    assert ('Tra cứu tài liệu' in result['answer']) is availability_claim
     assert '8 bản' not in result['answer'] and 'thành công' not in result['answer']
     assert [book['title'] for book in result['books']]==['Giáo trình lập trình Python']
     assert [source['url'] for source in result['sources']]==['https://lic.ut.edu.vn/synthetic-quality-book-2/']

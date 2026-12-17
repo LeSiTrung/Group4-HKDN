@@ -72,7 +72,12 @@ function parseArgs(argv) {
     throw new Error(`Invalid --port: ${args.port}`)
   }
   if (args.cdpBasePort === null) {
-    args.cdpBasePort = args.port === 8091 ? 9222 : 9222 + Math.abs(args.port - 8091) * 10
+    args.cdpBasePort = 9222 + (Math.abs(args.port - 8091) % 5000) * 10
+    if (args.port >= args.cdpBasePort && args.port < args.cdpBasePort + 6) args.cdpBasePort += 10
+  }
+  if (!Number.isInteger(args.cdpBasePort) || args.cdpBasePort < 1024 || args.cdpBasePort > 65530 ||
+      (args.port >= args.cdpBasePort && args.port < args.cdpBasePort + 6)) {
+    throw new Error('Choose six valid CDP ports separate from the application port')
   }
   if (!args.workDir) {
     args.workDir = path.join(REPO_ROOT, 'tmp', 'multi-browser-e2e', `run-${args.port}-${process.pid}`)
@@ -1116,7 +1121,7 @@ async function runBrowser1ChromeDesktopGuest(session, screenshotsDir) {
 
   // 3) Book-card action chip: "Kiểm tra tình trạng mượn"
   const hasAvailChip = await session.eval(
-    `() => Boolean([...document.querySelectorAll('.chat-book-actions .chip-button')].find(b => b.textContent.includes('Kiểm tra tình trạng mượn')))`
+    `() => Boolean([...document.querySelectorAll('.chat-book-followups .chip-button')].find(b => b.textContent.includes('Kiểm tra tình trạng mượn')))`
   )
   assert(hasAvailChip, 'Expected "Kiểm tra tình trạng mượn" chip on print book card')
   const beforeAvail = await session.eval(`() => document.querySelectorAll('.message.assistant:not(.streaming-preview)').length`)
@@ -1131,8 +1136,8 @@ async function runBrowser1ChromeDesktopGuest(session, screenshotsDir) {
   })`)
   assert(availReply.errorBanner === '', `Unexpected error on availability chip: ${availReply.errorBanner}`)
   assert(
-    availReply.text.toLowerCase().includes('opac') || availReply.text.toLowerCase().includes('bản rỗi') || availReply.text.toLowerCase().includes('tài liệu số'),
-    `Availability chip reply missing OPAC grounding: ${availReply.text.slice(0, 180)}`
+    /website|bản|hạn mức/i.test(availReply.text) || availReply.text.toLowerCase().includes('bản rỗi') || availReply.text.toLowerCase().includes('tài liệu số'),
+    `Availability chip reply missing website stock information: ${availReply.text.slice(0, 180)}`
   )
   session.recordStep('action-chip-availability')
 
@@ -1156,7 +1161,7 @@ async function runBrowser1ChromeDesktopGuest(session, screenshotsDir) {
 
   // 5) Book-card action chip: "Tóm tắt nội dung" (or multi-turn follow-up)
   const hasSummaryChip = await session.eval(
-    `() => Boolean([...document.querySelectorAll('.chat-book-actions .chip-button')].find(b => b.textContent.includes('Tóm tắt nội dung')))`
+    `() => Boolean([...document.querySelectorAll('.chat-book-followups .chip-button')].find(b => b.textContent.includes('Tóm tắt nội dung')))`
   )
   if (hasSummaryChip) {
     const beforeSummary = await session.eval(`() => document.querySelectorAll('.message.assistant:not(.streaming-preview)').length`)
@@ -1321,9 +1326,12 @@ async function runBrowser2ChromeMobileDark(session, screenshotsDir) {
   await session.checkLayoutIntegrity('chrome-mobile-dark catalog-empty')
 
   // Verify 390px mobile catalog selects stack cleanly without clipping Vietnamese labels
+  await session.click('.catalog-filter-toggle', 'show catalog filters')
+  await session.waitFor(`() => document.querySelector('#catalog-filters.is-expanded') !== null`)
   const selectWidths = await session.eval(
-    `() => [...document.querySelectorAll('form.catalog-search select')].map(s => ({ label: s.options[s.selectedIndex]?.text || '', width: Math.round(s.getBoundingClientRect().width) }))`
+    `() => [...document.querySelectorAll('#catalog-filters select')].filter(s => !s.closest('details')).map(s => ({ label: s.options[s.selectedIndex]?.text || '', width: Math.round(s.getBoundingClientRect().width) }))`
   )
+  assert(selectWidths.length === 3, 'Expected all three primary catalog filters')
   for (const sw of selectWidths) {
     assert(
       sw.width >= 240,
@@ -1487,6 +1495,7 @@ async function runBrowser3EdgeDesktopReader(session, screenshotsDir) {
   await session.setFieldValue('dialog.modal[open] input[name="name"]', READER_NAME)
   await session.setFieldValue('dialog.modal[open] input[name="email"]', READER_EMAIL)
   await session.setFieldValue('dialog.modal[open] input[name="password"]', READER_PASS)
+  await session.setFieldValue('dialog.modal[open] input[name="confirm"]', READER_PASS)
   await session.click('dialog.modal[open] button.primary', 'submit registration')
   await session.waitFor(
     `() => !document.querySelector('dialog.modal[open]') && document.querySelector('.sidebar-account')?.innerText.includes(${JSON.stringify(READER_NAME)})`,
@@ -1751,6 +1760,14 @@ async function runBrowser4EdgeDesktopAdmin(session, screenshotsDir) {
   // 1) Login as seeded admin
   await session.click('.sidebar-account', 'open admin login modal')
   await session.waitFor(`() => Boolean(document.querySelector('dialog.modal[open] input[name="email"]'))`, { label: 'login modal' })
+  await session.waitFor(`() => {
+    const dialog = document.querySelector('dialog.auth-modal[open]')
+    if (!dialog) return false
+    const rect = dialog.getBoundingClientRect()
+    const content = dialog.querySelector('.modal-body').getBoundingClientRect()
+    return Math.abs(rect.top + rect.bottom - innerHeight) < 4 &&
+      rect.bottom - content.bottom < 8 && rect.top >= 0 && dialog.scrollWidth <= dialog.clientWidth
+  }`, { label: 'centered login dialog fits content without blank space' })
   await session.setFieldValue('dialog.modal[open] input[name="email"]', ADMIN_EMAIL)
   await session.setFieldValue('dialog.modal[open] input[name="password"]', ADMIN_PASS)
   await session.click('dialog.modal[open] button.primary', 'submit admin login')
@@ -1939,20 +1956,46 @@ async function runBrowser4EdgeDesktopAdmin(session, screenshotsDir) {
   await session.checkLayoutIntegrity('edge-desktop-admin jobs')
   session.recordStep('admin-jobs-tab-verified')
 
-  // 9) Knowledge, Schedules, Users, Renewals tabs
+  // 9) Remaining staff routes, including tabs outside the daily circulation workflow.
   for (const [href, label] of [
+    ['#admin/gaps', 'gaps'],
+    ['#admin/sync', 'sync'],
+    ['#admin/audit', 'audit'],
+    ['#admin/tasks', 'tasks'],
+    ['#admin/circulation', 'circulation'],
     ['#admin/knowledge', 'knowledge'],
     ['#admin/schedules', 'schedules'],
     ['#admin/users', 'users'],
     ['#admin/renewals', 'renewals'],
   ]) {
     await session.click(`aside#app-navigation a[href="${href}"]`, `admin ${label} tab`)
-    await session.waitFor(`() => !document.querySelector('.loading-state') && !document.querySelector('.knowledge-list.is-refreshing')`, {
+    await session.waitFor(`() => document.querySelector('aside#app-navigation a[aria-current="page"]')?.hash === '${href}' && !document.querySelector('.loading-state') && !document.querySelector('.knowledge-list.is-refreshing')`, {
       label: `admin ${label} ready`,
     })
     await session.checkLayoutIntegrity(`edge-desktop-admin ${label}`)
   }
   session.recordStep('admin-all-tabs-verified')
+  const routes = await session.eval(`() => [...new Set([...document.querySelectorAll('aside#app-navigation a[href^="#admin"]')].map(a => a.hash))]`)
+  assert(routes.length >= 13, 'Missing administrator routes')
+  for (const width of [390, 320]) {
+    await session.cdp.send('Emulation.setDeviceMetricsOverride', {
+      width, height: width === 320 ? 568 : 844, deviceScaleFactor: 1, mobile: true,
+    })
+    for (const route of routes) {
+      await session.click('button[aria-controls="app-navigation"]', 'open admin menu')
+      await session.click(`aside#app-navigation a[href="${route}"]:not(.brand)`, route)
+      await session.waitFor(`() => document.querySelector('aside#app-navigation a[aria-current="page"]')?.hash === '${route}'
+        && !document.querySelector('.loading-state') && !document.querySelector('#main-content .notice.error')
+        && document.querySelector('button[aria-controls="app-navigation"]').getAttribute('aria-expanded') === 'false'`,
+        { label: `${route} at ${width}px` })
+      const overflow = await session.eval(`() => {
+        const main = document.querySelector('#main-content')
+        return Math.max(main.scrollWidth - main.clientWidth, document.documentElement.scrollWidth - innerWidth)
+      }`)
+      assert(overflow <= 1, `${route} overflows by ${overflow}px at ${width}px`)
+    }
+    session.recordStep(`admin-${routes.length}-tabs-${width}px`)
+  }
 }
 
 // ---------------------------------------------------------------------------

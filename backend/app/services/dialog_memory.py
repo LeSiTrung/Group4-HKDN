@@ -86,6 +86,16 @@ def profile_for(db, user_id):
 _RECAP = re.compile(
     r"(?:hay )?(?:tom tat|nhac lai)(?: giup (?:toi|minh|em))? (?:cuoc (?:tro chuyen|hoi thoai)|nhung gi (?:toi|minh|em) da hoi)(?: nay)?"
 )
+_MARKDOWN_LINK_RE = re.compile(r"\[([^\]\n]*)\]\(([^)\s]+)\)")
+_RAW_SCHEME_RE = re.compile(r"https?://", re.IGNORECASE)
+
+
+def _safe_echo(value: str) -> str:
+    """Prevent untrusted user memory fields from rendering clickable links in assistant replies."""
+    text = str(value or "")
+    text = _MARKDOWN_LINK_RE.sub(lambda match: match.group(1), text)
+    text = _RAW_SCHEME_RE.sub("", text)
+    return text.replace("[", "(").replace("]", ")")
 
 
 def _recap(state, summary):
@@ -107,9 +117,9 @@ def _recap(state, summary):
     if summary.campus:
         lines.append("Đã hỏi lịch phục vụ cơ sở " + summary.campus)
     if summary.thesis:
-        lines.append("Đề tài — " + summary.thesis)
+        lines.append("Đề tài — " + _safe_echo(summary.thesis))
     if summary.code:
-        lines.append("Mã đề tài — " + summary.code)
+        lines.append("Mã đề tài — " + _safe_echo(summary.code))
     if not lines:
         return result(
             "Chưa có sách, dịch vụ hoặc đề tài để tóm tắt trong cuộc trò chuyện này.",
@@ -134,7 +144,8 @@ def _personal(text, q, summary, profile):
     )
     if (code or thesis) and re.search(r"\b(?:hay nho|ghi nho|nho giup|hay luu)\b", q):
         if thesis:
-            summary.thesis = thesis[1].strip()
+            cleaned_thesis = _safe_echo(thesis[1].strip())[:120]
+            summary.thesis = cleaned_thesis
             summary.code = ""
         if code and code[1].lower() not in ("gi", "bao"):
             summary.code = code[1]
@@ -165,7 +176,7 @@ def _personal(text, q, summary, profile):
             ):
                 value = getattr(summary, key, "") or getattr(profile, key, "")
                 if value:
-                    return result(f"{label} bạn đã cung cấp là {value}.")
+                    return result(f"{label} bạn đã cung cấp là {_safe_echo(value)}.")
                 return result(
                     "Mình chưa có thông tin này. Bạn có thể cập nhật trong Tài khoản → Trí nhớ cá nhân.",
                     "clarify",
@@ -245,6 +256,22 @@ def resolve(state, text, history, summary, profile):
     q = normalize(text)
     if _RECAP.fullmatch(q):
         return _recap(state, summary), text
+    # Resolve before updating the summary so the next weekday keeps the same campus.
+    if (asks_library_hours(q) and requested_campuses(q) == set()
+            and re.search(r"\b(?:o do|cho do|tai do|co so do|ben do)\b", q)):
+        for turn in reversed((history or [])[-8:]):
+            if turn['role'] != 'user':
+                continue
+            previous = normalize(turn['content'])
+            if is_courtesy(previous):
+                continue
+            branches = requested_campuses(previous)
+            if branches and len(branches) == 1:
+                return None, f"Thư viện cơ sở {next(iter(branches))} {text}"
+            break
+        if summary.active == "hours" and summary.campus:
+            return None, f"Thư viện cơ sở {summary.campus} {text}"
+        return result("Bạn muốn xem giờ phục vụ ở cơ sở 1, 2 hay 3?", "clarify"), text
     advanced = advanced_answer(state, text, history, summary)
     if advanced:
         return advanced, text
@@ -257,13 +284,13 @@ def resolve(state, text, history, summary, profile):
                 "Trí nhớ cá nhân đang tắt. Bạn có thể bật trong Tài khoản.", "clarify"
             ), text
         values = [
-            ("Mục tiêu", profile.goal),
-            ("Ngành", profile.major),
-            ("Quan tâm", profile.interests),
-            ("Đề tài", profile.thesis),
-            ("Mã đề tài", profile.code),
-            ("Các đề tài", " · ".join(profile.projects)),
-            ("Ghi chú", " · ".join(profile.pins)),
+            ("Mục tiêu", _safe_echo(profile.goal)),
+            ("Ngành", _safe_echo(profile.major)),
+            ("Quan tâm", _safe_echo(profile.interests)),
+            ("Đề tài", _safe_echo(profile.thesis)),
+            ("Mã đề tài", _safe_echo(profile.code)),
+            ("Các đề tài", " · ".join(_safe_echo(item) for item in profile.projects)),
+            ("Ghi chú", " · ".join(_safe_echo(item) for item in profile.pins)),
         ]
         books = public_books_by_ids(state.db, profile.favorite_ids)
         values.append(("Sách đã ghim", " · ".join(b["title"] for b in books.values())))
@@ -306,7 +333,7 @@ def resolve(state, text, history, summary, profile):
                 ), text
             return {
                 **result(
-                    f"Mình đã dùng chủ đề “{topic}” bạn cung cấp để tra cứu.",
+                    f"Mình đã dùng chủ đề “{_safe_echo(topic)}” bạn cung cấp để tra cứu.",
                     mode="catalog",
                 ),
                 "books": books,

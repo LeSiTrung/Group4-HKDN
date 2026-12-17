@@ -253,9 +253,7 @@ describe('PDF OCR Import UI, OPAC/DSpace SyncAdmin & Librarian Expiring Banner',
     expect(await screen.findByText('Kiểm tra thử gói opac-2026')).toBeTruthy()
     expect(screen.getByText('Sẽ thêm mới: 2')).toBeTruthy()
 
-    // 4. OPAC Cache clear
-    fireEvent.click(screen.getByRole('button', { name: /Xóa bộ đệm tồn kho OPAC/i }))
-    expect(await screen.findByText(/Đã xóa bộ đệm tồn kho OPAC trực tiếp \(4 mục/i)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Xóa bộ đệm tồn kho OPAC/i })).toBeNull()
   })
 
   it('hides SyncAdmin from Librarian and shows expiring knowledge banner in Knowledge tab', async () => {

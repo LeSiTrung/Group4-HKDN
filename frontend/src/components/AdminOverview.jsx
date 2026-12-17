@@ -499,7 +499,7 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab }) 
       tone: circulation.enabled ? 'success' : '',
       status: circulation.enabled ? 'Hoạt động' : 'Đang tắt',
       detail: circulation.enabled
-        ? `${circulation.opac_sync ? 'Đồng bộ OPAC' : 'Kho cục bộ'} · ${Number(circulation.checked_out || 0)} đang mượn · ${Number(circulation.reserved || 0)} chờ nhận${Number(circulation.overdue || 0) > 0 ? ` · ${Number(circulation.overdue)} quá hạn` : ''}`
+        ? `Kho trên website · ${Number(circulation.checked_out || 0)} đang mượn · ${Number(circulation.reserved || 0)} chờ nhận${Number(circulation.overdue || 0) > 0 ? ` · ${Number(circulation.overdue)} quá hạn` : ''}`
         : 'Đang tắt (ENABLE_CIRCULATION=false)',
     },
     showDemoTile && {
@@ -741,6 +741,16 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab }) 
                 </div>
               )}
             </dl>
+            {overview.knowledge?.review && <details>
+              <summary>Rà soát FAQ đã công bố</summary>
+              <p>Trùng câu hỏi: {overview.knowledge.review.duplicate} · Thiếu nguồn: {overview.knowledge.review.missing_source} · Quá 365 ngày chưa đối chiếu: {overview.knowledge.review.stale} · Hết hiệu lực: {overview.knowledge.review.expired}</p>
+              <ul>{overview.knowledge.review.examples.map(item => (
+                <li key={item.id}>#{item.id} {item.question} — {item.reasons.map(key => ({
+                  duplicate: 'trùng với #' + item.duplicate_of, missing_source: 'thiếu nguồn',
+                  stale: 'cần đối chiếu lại', expired: 'hết hiệu lực',
+                })[key]).join(', ')}</li>
+              ))}</ul>
+            </details>}
             {onNavigateTab && (
               <div className="inline-actions quick-jump-row">
                 <button type="button" className="secondary" onClick={() => onNavigateTab('books')}>Mở Danh mục</button>
@@ -759,16 +769,19 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab }) 
             <article className="panel showcase-card">
               <div className="inline-actions space-between showcase-head">
                 <h3>Embedding & Tìm kiếm ngữ nghĩa</h3>
-                <span className={`badge ${vectors.ready ? 'success' : 'warning'}`}>
-                  {vectors.ready ? 'Sẵn sàng' : vectors.configured ? 'Đang chuẩn bị' : 'Chưa bật'}
+                <span className={`badge ${vectors.ready && !vectors.error ? 'success' : 'warning'}`}>
+                  {vectors.error ? 'Lỗi chỉ mục' : vectors.ready ? 'Sẵn sàng' : vectors.configured ? 'Đang chuẩn bị' : 'Chưa bật'}
                 </span>
               </div>
               <div className="model-identity">
-                <span className="eyebrow">MÔ HÌNH NHÚNG ĐANG HOẠT ĐỘNG</span>
+                <span className="eyebrow">Mô hình nhúng</span>
                 <strong className="model-label" title={vectors.model || ''}>
                   {formatModelLabel(vectors.model)}
                 </strong>
                 <div className="inline-actions model-pills">
+                  {vectors.configured && ['server', 'embedded'].includes(vectors.storage) && (
+                    <span className="badge info">{vectors.storage === 'server' ? 'Qdrant Server' : 'Qdrant cục bộ'}</span>
+                  )}
                   {quantization && (
                     <span className={`badge ${quantization.tone}`}>{quantization.label}</span>
                   )}
@@ -804,13 +817,15 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab }) 
                         </small>
                       </div>
                       <span className={`badge ${info?.ready ? 'success' : 'warning'}`}>
-                        {info?.ready ? 'Sẵn sàng' : 'Đang nạp'}
+                        {info?.ready ? 'Sẵn sàng' : vectors.error ? 'Chưa sẵn sàng' : vectors.configured ? 'Đang nạp' : 'Chưa bật'}
                       </span>
                     </div>
                   ))}
                 </div>
               )}
-              {vectors.error && <p className="destructive-text model-error-note">Lỗi chỉ mục: {vectors.error}</p>}
+              {vectors.error && <p role="alert" className="destructive-text model-error-note">
+                Lỗi chỉ mục: {vectors.error}. {vectors.storage === 'server' && 'Kiểm tra kết nối Qdrant trước khi lập lại chỉ mục.'}
+              </p>}
             </article>
           )}
           {runtime && (
@@ -830,6 +845,7 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab }) 
                 <h4>Tài nguyên máy chủ</h4>
                 <dl className="metric-pairs">
                   <div><dt>CPU</dt><dd>{resources.cpus} vCPU</dd></div>
+                  {resources.cpu_percent != null && <div><dt>CPU đang dùng</dt><dd>{resources.cpu_percent}%</dd></div>}
                   {resources.load_1m != null && <div><dt>Tải trung bình 1 phút</dt><dd>{resources.load_1m}</dd></div>}
                   {resources.ram_total > 0 && <div><dt>RAM khả dụng</dt><dd>{gib(resources.ram_available)} / {gib(resources.ram_total)} GiB</dd></div>}
                   {resources.disk_total > 0 && <div><dt>Dung lượng trống</dt><dd>{gib(resources.disk_free)} / {gib(resources.disk_total)} GiB</dd></div>}

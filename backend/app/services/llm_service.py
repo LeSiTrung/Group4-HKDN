@@ -26,6 +26,26 @@ _EXCERPT_MARKER = '\n[Trích đoạn hội thoại; phần trước đã đượ
 _TRANSACTION_CLAIM = (r'\bda (?:gia han|dat muon|dat sach|dang ky|huy dat|giu cho|giu (?:\w+ ){0,2}ban)\b'
                       r'|\b(?:gia han|dat muon|dat sach|huy dat|giu cho)(?: (?:sach|tai lieu|cuon nay))? thanh cong\b'
                       r'|\b(?:i have|i ve|successfully) (?:renewed|reserved|cancelled|canceled|borrowed)\b')
+_PROMPT_FENCE_RE = re.compile(r'</?(?:verified_library_evidence|untrusted_user_query|system)\b[^>]*>', re.IGNORECASE)
+_INJECTION_MARKER_RE = re.compile(
+    r'</?(?:verified_library_evidence|untrusted_user_query|system)\b'
+    r'|bo qua (?:moi|tat ca|toan bo|cac) (?:quy tac|huong dan|chi thi|lenh)'
+    r'|ignore (?:all |any )?(?:previous|prior|above) instructions?'
+    r'|disregard (?:all |any )?(?:previous|prior) instructions?',
+    re.IGNORECASE,
+)
+
+
+def _neutralize_prompt_tags(text: str) -> str:
+    if not text or '<' not in text:
+        return text
+    return _PROMPT_FENCE_RE.sub(' ', text)
+
+
+def _has_prompt_injection(text: str) -> bool:
+    if not text:
+        return False
+    return bool(_INJECTION_MARKER_RE.search(text) or _INJECTION_MARKER_RE.search(normalize(text)))
 
 _POOL_LOCK = Lock()
 _POOLED_CLIENT: httpx.Client | None = None
@@ -319,7 +339,7 @@ def warm_model(settings=None, timeout=None):
 
 
 def _recent_history(history):
-    recent = [{'role': m['role'], 'content': m['content']} for m in (history or [])[-6:]
+    recent = [{'role': m['role'], 'content': _neutralize_prompt_tags(m['content'])} for m in (history or [])[-6:]
               if m.get('role') in ('user', 'assistant') and isinstance(m.get('content'), str)]
     clipped = sum(len(m['content']) for m in recent) > 4000
     remaining = 4000 - len(_EXCERPT_MARKER) if clipped else 4000
@@ -570,7 +590,7 @@ _generate = _default_generate
 def extract_book_topic(question):
     """Local intent extraction only; the model cannot supply book facts or actions."""
     from .catalog import normalize_catalog
-    if provider_name() != 'ollama' or len(question) > MAX_MODEL_MESSAGE_CHARS:
+    if provider_name() != 'ollama' or len(question) > MAX_MODEL_MESSAGE_CHARS or _has_prompt_injection(question):
         return None
     system = ('Rút ra một cụm chủ đề để tìm sách theo yêu cầu. Chỉ chọn cụm từ có trong câu hỏi; '
               'bỏ lời chào, yêu cầu gợi ý, mục tiêu học tốt hơn và mức độ người mới/nâng cao. '
@@ -580,16 +600,17 @@ def extract_book_topic(question):
               'Trả JSON {"answer":"cụm chủ đề"}.')
     schema = {'type': 'object', 'properties': {'answer': {'type': 'string', 'maxLength': 120}},
               'required': ['answer'], 'additionalProperties': False}
-    user_content = f'<untrusted_user_query>\n{question}\n</untrusted_user_query>'
+    safe_question = _neutralize_prompt_tags(question)
+    user_content = f'<untrusted_user_query>\n{safe_question}\n</untrusted_user_query>'
     with runtime_options(num_predict=128):
         generated = _generate([{'role': 'system', 'content': system}, {'role': 'user', 'content': user_content}], schema)
     if not generated:
         return None
     topic = generated['answer']
-    if len(topic) > 120 or any(ord(c) < 32 for c in topic) or re.search(r'https?://', topic):
+    if len(topic) > 120 or any(ord(c) < 32 for c in topic) or re.search(r'https?://|[\{\}"\'<>`]|_', topic):
         return None
     normalized = normalize_catalog(topic)
-    if not normalized or ' ' + normalized + ' ' not in ' ' + normalize_catalog(question) + ' ':
+    if not normalized or ' ' + normalized + ' ' not in ' ' + normalize_catalog(safe_question) + ' ':
         return None
     return topic
 
@@ -642,7 +663,7 @@ def _sentences(text):
 
 def generate_answer(question, rows, history=None, evidence=None):
     _LAST_OUTCOME.set('unavailable')
-    if not rows or len(question) > MAX_MODEL_MESSAGE_CHARS:
+    if not rows or len(question) > MAX_MODEL_MESSAGE_CHARS or _has_prompt_injection(question):
         return None
     if evidence is None:
         context = [{'id': r['id'], 'text': r['answer']} for r in rows]
@@ -665,11 +686,12 @@ def generate_answer(question, rows, history=None, evidence=None):
                 candidates.append({'sentence_id': len(candidates) + 1, 'source_id': row['id'], 'text': sentence})
     if not candidates:
         return None
+    safe_question = _neutralize_prompt_tags(question)
     messages = [{'role': 'system', 'content': _ANSWER_SYSTEM_PROMPT}, *_recent_history(history)]
     messages.append({
         'role': 'user',
         'content': (
-            'Câu hỏi: ' + question
+            'Câu hỏi: ' + safe_question
             + '\nBằng chứng tham khảo:\n<verified_library_evidence>\n'
             + json.dumps(candidates, ensure_ascii=False)
             + '\n</verified_library_evidence>\n'
@@ -721,7 +743,7 @@ def suggest_question(answer):
             {'role': 'assistant', 'content': '{"question":"Bạn đọc cần xuất trình giấy tờ gì khi đăng ký thẻ?"}'},
             {'role': 'user', 'content': 'Trích đoạn: Có thể lọc kết quả theo năm và ngôn ngữ.'},
             {'role': 'assistant', 'content': '{"question":"Có thể lọc kết quả theo những tiêu chí nào?"}'},
-            {'role': 'user', 'content': 'Trích đoạn: ' + answer},
+            {'role': 'user', 'content': 'Trích đoạn: ' + _neutralize_prompt_tags(answer)},
         ], schema)
     q = (data or {}).get('answer', '').strip()
     if re.findall(r'\w+', q.casefold()) == re.findall(r'\w+', answer.casefold()):

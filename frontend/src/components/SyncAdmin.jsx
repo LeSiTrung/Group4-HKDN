@@ -141,21 +141,6 @@ export default function SyncAdmin({ rows, loading = false, onRefresh }) {
     }
   }
 
-  async function handleClearOpacCache() {
-    setOpacBusy('cache')
-    setOpacError('')
-    setOpacNotice('')
-    try {
-      const res = await api('/admin/sync/opac/cache-clear', { method: 'POST' })
-      setOpacNotice(`Đã xóa bộ đệm tồn kho OPAC trực tiếp (${res?.cleared ?? 0} mục đã lưu tạm).`)
-      onRefresh?.()
-    } catch (err) {
-      setOpacError(err.message)
-    } finally {
-      setOpacBusy('')
-    }
-  }
-
   const taskMeta = TASK_STATUS_META[activeTask?.status] || TASK_STATUS_META.idle
   const showTaskBanner = Boolean(activeTask?.running || (activeTask?.status && activeTask.status !== 'idle'))
   const dspaceSummary = dspaceReport?.summary || null
@@ -188,10 +173,10 @@ export default function SyncAdmin({ rows, loading = false, onRefresh }) {
           <small className="kpi-sub">Tổng danh mục: {Number(catalog.total ?? 0).toLocaleString('vi-VN')} biểu ghi</small>
         </article>
         <article className="panel kpi-card">
-          <span className="kpi-label">Kho cục bộ & OPAC trực tiếp</span>
+          <span className="kpi-label">Kho trên website</span>
           <strong className="kpi-value">{Number(catalog.local_stock_managed ?? 0).toLocaleString('vi-VN')}</strong>
           <small className="kpi-sub">
-            OPAC live: {opac.live_sync_enabled ? 'Đang bật' : 'Đang tắt'} · Bộ đệm: {Number(opac.cache?.entries ?? 0)} mục (TTL {Number(opac.live_sync_ttl_seconds ?? 180)}s)
+            Tài liệu đã được quản lý số bản trên website
           </small>
         </article>
       </section>
@@ -383,34 +368,13 @@ export default function SyncAdmin({ rows, loading = false, onRefresh }) {
           )}
         </section>
 
-        <section className="panel stack" aria-label="Đồng bộ gói OPAC và bộ đệm tồn kho">
+        <section className="panel stack" aria-label="Nhập gói danh mục ngoại tuyến">
           <div className="inline-actions space-between showcase-head">
-            <h3>Gói danh mục OPAC & Tồn kho trực tiếp</h3>
-            <span className={`badge ${opac.live_sync_enabled ? 'success' : ''}`}>
-              {opac.live_sync_enabled ? 'OPAC trực tiếp: Bật' : 'OPAC trực tiếp: Tắt'}
-            </span>
+            <h3>Nhập gói danh mục ngoại tuyến</h3>
           </div>
           <p className="subtle">
-            Xác thực checksum SHA-256 và nhập gói bản chụp danh mục OPAC từ thư mục dữ liệu, hoặc làm mới bộ đệm tra cứu số bản rảnh trực tiếp.
+            Xác thực SHA-256 và nhập biểu ghi từ tệp đã lưu. Số bản mượn được quản lý riêng trên website.
           </p>
-
-          <div className="sync-cache-row">
-            <div>
-              <strong>Bộ đệm tồn kho OPAC trực tiếp</strong>
-              <small className="block subtle">
-                Đang lưu {Number(opac.cache?.entries ?? 0)} mục còn hạn ({Number(opac.cache?.inflight ?? 0)} đang truy vấn) · Thời hạn đệm: {Number(opac.live_sync_ttl_seconds ?? 180)} giây.
-              </small>
-            </div>
-            <button
-              type="button"
-              className="secondary compact-action"
-              disabled={Boolean(opacBusy)}
-              onClick={handleClearOpacCache}
-            >
-              <Icon name="refresh" size={14} />
-              {opacBusy === 'cache' ? 'Đang xóa…' : 'Xóa bộ đệm tồn kho OPAC'}
-            </button>
-          </div>
 
           {packs.length > 0 ? (
             <>
@@ -539,7 +503,7 @@ export default function SyncAdmin({ rows, loading = false, onRefresh }) {
           </table>
         ) : (
           <Empty icon="refresh" title="Chưa có lịch sử đồng bộ">
-            Các thao tác đối soát DSpace, thu thập nền, nhập gói OPAC hoặc xóa bộ đệm tồn kho sẽ được ghi nhận tại đây.
+            Các thao tác đối soát DSpace, thu thập nền, nhập gói OPAC từ tệp sẽ được ghi nhận tại đây.
           </Empty>
         )}
       </section>

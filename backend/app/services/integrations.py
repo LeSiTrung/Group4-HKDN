@@ -126,7 +126,7 @@ def _fetch(client, url, allowed, permitted=None, *, method='GET', headers=None, 
 
 
 def _allowed_hosts():
-    return {host.strip().lower() for host in os.getenv('CRAWL_ALLOWED_HOSTS', 'lic.ut.edu.vn,opacthuvien.ut.edu.vn').split(',') if host.strip()}
+    return {host.strip().lower() for host in os.getenv('CRAWL_ALLOWED_HOSTS', 'lic.ut.edu.vn').split(',') if host.strip() and host.strip().lower().rstrip('.') != 'opacthuvien.ut.edu.vn'}
 
 
 def validate_crawl_url(url):

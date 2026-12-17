@@ -12,11 +12,7 @@ from pydantic import BaseModel, Field, PrivateAttr, field_validator
 
 from ..services import dialog_memory
 from ..services.assistant import stage_callback
-from ..services.circulation import (
-    attach_circulation,
-    locally_managed_book_ids,
-    sync_books_opac_snapshots,
-)
+from ..services.circulation import attach_circulation
 from .auth import OptionalUser, ensure_current_account
 
 logger = logging.getLogger(__name__)
@@ -24,19 +20,21 @@ router = APIRouter(tags=["chat"])
 
 BookId = Annotated[int, Field(strict=True, gt=0, le=9223372036854775807)]
 MAX_HISTORY_TURNS = 20
+MAX_HISTORY_CONTENT_CHARS = 65536
+MAX_CHAT_MESSAGE_CHARS = 262144
 
 
 class HistoryTurn(BaseModel):
     summary: dialog_memory.Summary | None = None
     role: Literal['user', 'assistant']
-    content: str
+    content: str = Field(max_length=MAX_HISTORY_CONTENT_CHARS)
     book_ids: list[BookId] = Field(default_factory=list, max_length=5)
     list_book_ids: list[BookId] = Field(default_factory=list, max_length=5)
 
 
 class ChatRequest(BaseModel):
     _summary: dialog_memory.Summary = PrivateAttr(default_factory=dialog_memory.Summary)
-    message: str = Field(min_length=1, strict=True)
+    message: str = Field(min_length=1, max_length=MAX_CHAT_MESSAGE_CHARS, strict=True)
     conversation_id: BookId | None = None
     book_id: BookId | None = None
     history: list[HistoryTurn] = Field(default_factory=list, max_length=MAX_HISTORY_TURNS)
@@ -184,20 +182,6 @@ def _run_answer(request: Request, payload: ChatRequest, history, user=None):
         and any('circulation' not in book for book in result['books'] if isinstance(book, dict))
     ):
         books_list = result['books']
-        candidate_ids = [
-            book['id'] for book in books_list
-            if isinstance(book, dict) and isinstance(book.get('id'), int) and book.get('kind', 'books') != 'digital'
-        ]
-        with request.app.state.db() as db:
-            managed_ids = locally_managed_book_ids(db, candidate_ids)
-        opac_snapshots = sync_books_opac_snapshots(
-            books_list,
-            request.app.state.settings,
-            live=True,
-            max_live=1,
-            max_pacing_wait=1.5 if len(books_list) == 1 else 0,
-            skip_book_ids=managed_ids,
-        )
         with request.app.state.db() as db:
             result = {
                 **result,
@@ -206,7 +190,6 @@ def _run_answer(request: Request, payload: ChatRequest, history, user=None):
                     books_list,
                     request.app.state.settings,
                     user['id'] if user else None,
-                    opac_snapshots=opac_snapshots,
                 ),
             }
     return result

@@ -2,6 +2,8 @@ import { cloneElement, useEffect, useId, useRef } from 'react'
 import { safeUrl } from '../services/chatApi.js'
 
 const paths = {
+  code: 'M7 7l-5 5 5 5 M17 7l5 5-5 5 M14 4l-4 16',
+  parcel: 'M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5 M12 12v10 M8 4.5l9 5v4',
   loans: 'M4 4h12a2 2 0 0 1 2 2v4 M4 4v15h6 M4 15h6 M8 4v7l2-2 2 2V4 M22 17a5 5 0 1 1-10 0 5 5 0 1 1 10 0 M17 14v3l2 1',
   filters: 'M3 7h4m4 0h10M3 17h10m4 0h4 M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M17 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
   mail: 'M3 5h18v14H3z M3 6l9 7 9-7',
@@ -71,24 +73,46 @@ export function ExternalLink({ href, children, ...props }) {
   const url = safeUrl(href)
   return url ? <a href={url} target="_blank" rel="noopener noreferrer" {...props}>{children}</a> : <span {...props}>{children}</span>
 }
-export function Modal({ title, onClose, className = '', children }) {
+export function Modal({ title, onClose, className = '', children, overline }) {
   const ref = useRef(null)
   const pointerDownInside = useRef(false)
+  const heading = useRef(null)
+  const previousTitle = useRef(title)
+  useEffect(() => {
+    if (previousTitle.current !== title && heading.current) {
+      ref.current.scrollTop = 0
+      heading.current.focus({ preventScroll: true })
+    }
+    previousTitle.current = title
+  }, [title])
   useEffect(() => {
     const node = ref.current
     const trigger = document.activeElement
     if (!node.open) node.showModal()
     const viewport = window.visualViewport
+    let frame
     function fitDialog() {
       if (!viewport || viewport.scale !== 1 || !viewport.height) return
       node.style.setProperty('--dialog-height', viewport.height + 'px')
       node.style.setProperty('--dialog-top', viewport.offsetTop + 'px')
+      node.classList.toggle('is-short', viewport.height < 500)
+    }
+    function resizeDialog() {
+      fitDialog()
+      if (frame != null) cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const field = document.activeElement
+        if (node.contains(field) && field.matches('input,textarea,select')) {
+          field.scrollIntoView({ block: 'nearest' })
+        }
+      })
     }
     fitDialog()
-    viewport?.addEventListener('resize', fitDialog)
+    viewport?.addEventListener('resize', resizeDialog)
     viewport?.addEventListener('scroll', fitDialog)
     return () => {
-      viewport?.removeEventListener('resize', fitDialog)
+      if (frame != null) cancelAnimationFrame(frame)
+      viewport?.removeEventListener('resize', resizeDialog)
       viewport?.removeEventListener('scroll', fitDialog)
       if (node.open) node.close()
       if (trigger && trigger.isConnected && typeof trigger.focus === 'function') trigger.focus()
@@ -112,7 +136,7 @@ export function Modal({ title, onClose, className = '', children }) {
       }}
     >
       <div className="modal-head">
-        <h2>{title}</h2>
+        {overline ? <div>{overline}<h2 ref={heading} tabIndex={-1}>{title}</h2></div> : <h2>{title}</h2>}
         <button type="button" className="icon-button" aria-label="Đóng hộp thoại" onClick={onClose}><Icon name="close" /></button>
       </div>
       <div className="modal-body">{children}</div>
@@ -156,15 +180,13 @@ export function displayTime(value) {
 }
 export function formatCirculationBadge(circ, { showZeroTotal = false } = {}) {
   if (!circ) return null
-  const isOpac = circ.stock_source === 'opac'
   const available = Number(circ.available ?? 0)
   const total = Number(circ.total_copies ?? 0)
-  const checked = isOpac ? displayTime(circ.opac_checked_at) : ''
+  if (circ.stock_default) {
+    return { label: 'Hạn mức mặc định: '+total+' bản', title: 'Website chưa xác nhận số bản thực tế.' }
+  }
   const label = available > 0
-    ? (isOpac ? `OPAC: Còn ${available}/${total} bản` : `Còn ${available}/${total} bản`)
-    : (isOpac || showZeroTotal ? `${isOpac ? 'OPAC: ' : ''}Hết bản (0/${total})` : 'Hết bản')
-  const title = isOpac
-    ? `Đồng bộ trực tiếp từ OPAC thư viện UTH${checked ? ` lúc ${checked}` : ''}`
-    : 'Tồn kho cục bộ (chưa đồng bộ được OPAC)'
-  return { label, title, isOpac, checked }
+    ? `Còn ${available}/${total} bản`
+    : (showZeroTotal ? `Hết bản (0/${total})` : 'Hết bản')
+  return { label, title: 'Tồn kho trên website' }
 }

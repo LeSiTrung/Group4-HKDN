@@ -25,8 +25,15 @@ def recommendation_topic(question):
     q=normalize_catalog(question)
     level='beginner' if re.search(r'\b(?:'+BEGINNER+r')\b',q) else 'advanced' if re.search(r'\b(?:'+ADVANCED+r')\b',q) else None
     q=re.sub(r'\b'+BORROWING_CHOICE+r'$','',q).strip()
-    q=re.sub(r'\b(?:(?:danh )?cho )?(?:hoc )?(?:'+BEGINNER+'|'+ADVANCED+r')\b',' ',q)
+    q=re.sub(r'\b(?:(?:danh )?cho |tu )?(?:hoc )?(?:'+BEGINNER+'|'+ADVANCED+r')\b',' ',q)
     q=re.sub(r'\b(?:(?:de|muon|can|nen|dang|toi|minh|em) hoc(?: mon)?|sach nao hoc|tu hoc)\b',' ',q)
+    q=re.sub(
+        r'^(?:(?:toi|minh|em) la )?(?:tan )?sinh vien(?: nam (?:nhat|hai|ba|tu|1|2|3|4|cuoi))? '
+        r'(?=(?:(?:muon|can) )?(?:tim|kiem|tra cuu|goi y|de xuat|tu van|doc|hoc)\b)',
+        '',
+        q,
+    ).strip()
+    q=re.sub(r'^(?:(?:toi|minh|em) )?(?:muon|can) (?=(?:tim|kiem|tra cuu|goi y|de xuat|tu van)\b)','',q).strip()
     q=book_query(q)
     q=re.sub(r'^hoc\b',' ',q)
     q=re.sub(r'\b(?:tot hon|de lam do an|cho de hieu|nen doc|nen hoc|bat dau|mot so|tim hieu|ky nang|kien thuc|cai thien)\b',' ',q)

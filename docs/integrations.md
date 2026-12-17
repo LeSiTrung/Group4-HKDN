@@ -3,7 +3,7 @@
 ## Góc học tập và bản tin
 
 - **Đọc tệp riêng** có tùy chọn OCR tiếng Việt cho tối đa 10 trang ít chữ mỗi PDF. Trình duyệt tải bộ nhận dạng từ chính website khi cần. Tệp và kết quả ở trong trình duyệt. Đối chiếu các con số, ngày tháng và tên riêng với bản gốc.
-- **Nghiên cứu** gửi từ khóa tới OPAC công khai khi người dùng chọn tra trực tiếp. Nếu trường yêu cầu xác minh, liên kết giữ nguyên truy vấn và kết quả dự phòng có nhãn danh mục đã lưu. Mượn và gia hạn vẫn cần cầu nối được LIC cấp phép.
+- **Tra cứu** chỉ đọc dữ liệu đã công bố trên website. Nguồn gốc của tài liệu vẫn được giữ để bạn đọc tự đối chiếu.
 - **Đối chiếu bằng AI** dùng Ollama nội bộ theo yêu cầu của nhân viên. Hệ thống gợi ý tối đa 25 cặp trong 500 mục công khai còn hiệu lực mới nhất theo mã, dựa trên từ khóa và nhóm từ đồng nghĩa. Nhãn AI chỉ để tham khảo. Nhân viên đối chiếu nguồn trước khi quyết định.
 - **Bản tin sách mới** cần thiết lập `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` trong môi trường máy chủ và tạo lại dịch vụ ứng dụng. Sử dụng SMTP qua TLS trực tiếp, cổng `SMTP_PORT` mặc định 465. Nếu thiếu cấu hình, không có thư nào được gửi. Chỉ bật với địa chỉ gửi được phê duyệt.
 - Người dùng theo dõi chủ đề trong **Tổng quan**, yêu cầu mã tại email tài khoản rồi xác nhận trong 10 phút. Mỗi mã tối đa 5 lần thử, cách 2 phút giữa hai yêu cầu. Có thể tắt bản tin ở cùng vị trí.
@@ -28,7 +28,7 @@ Mở `/docs` hoặc `/openapi.json` trên ứng dụng đang chạy để xem c�
 
 ## Thu thập trang web
 
-`CRAWL_ALLOWED_HOSTS` nhận danh sách tên miền chính xác, phân cách bằng dấu phẩy. Mặc định là `lic.ut.edu.vn,opacthuvien.ut.edu.vn`. Thành phần quản trị kiểm tra quyền và mỗi lượt thu thập chỉ ở trong tên miền ban đầu. Chỉ cấu hình nguồn được phép thu thập.
+`CRAWL_ALLOWED_HOSTS` nhận danh sách tên miền chính xác, phân cách bằng dấu phẩy. Mặc định là `lic.ut.edu.vn`. Máy chủ OPAC bị loại khỏi danh sách kể cả khi còn trong cấu hình cũ. Thành phần quản trị kiểm tra quyền và mỗi lượt thu thập chỉ ở trong tên miền ban đầu. Chỉ cấu hình nguồn được phép thu thập.
 
 - Dùng HTTPS cổng 443 và xác minh chứng thư. Từ chối URL có thông tin đăng nhập, ký tự điều khiển hoặc dấu gạch chéo ngược.
 - Mọi kết quả DNS phải là địa chỉ unicast công khai. Kết nối dùng IP đã kiểm tra và giữ Host cùng TLS SNI gốc để tránh lần phân giải DNS thứ hai trỏ vào địa chỉ riêng. Proxy HTTP từ môi trường bị tắt.
@@ -37,21 +37,11 @@ Mở `/docs` hoặc `/openapi.json` trên ứng dụng đang chạy để xem c�
 - Thử từ 1 đến 10 trang, đưa tối đa 100 liên kết vào hàng đợi, giới hạn 1 MiB sau giải nén cho mỗi phản hồi. Hạn kết nối năm giây, hạn đọc mười giây và ngân sách kiểm tra phản hồi 30 giây. Trích tối đa 40.000 ký tự mỗi trang. Phạm vi chỉ gồm HTML công khai.
 - Loại tập lệnh, kiểu trình bày, điều hướng, đầu trang, cuối trang và biểu mẫu. Xử lý nội dung còn lại như dữ liệu nguồn không đáng tin.
 
-## Tra cứu OPAC công khai
+## Danh mục và tồn kho trên website
 
-Tại lần rà ngày 31/10/2026, LIC trả nội dung qua HTTP và robots cho phép các trang đã chọn. Robots của OPAC trả `Disallow: /` và `Crawl-delay: 10`. Xử lý từ chối trước khi xét khoảng chờ. Để lấy toàn bộ biểu ghi, cần bản xuất hoặc API được cấp phép. Quyền đọc trang công khai tách biệt với quyền dùng toàn văn và dữ liệu bạn đọc. [Danh mục nguồn LIC](../data/documents/lic-source-manifest-2026-10-31.json)
+Tìm kiếm với `source=local` hoặc `auto` chỉ dùng danh mục đã công bố. Khi không có kết quả, API trả danh sách rỗng. Ứng dụng từ chối `source=opac` với HTTP 422. Từ khóa và câu hỏi không được chuyển sang OPAC.
 
-Bộ phân tích đọc trang tìm kiếm `https://opacthuvien.ut.edu.vn/opac/Oshow.aspx?rdSearchOption=0&txtSearch=...`. [Hướng dẫn thu thập OPAC](opac-collection.md)
-
-Bộ lọc `all`, `books` và `digital` tương ứng với `0`, `1` và `-4`. Các giá trị được đối chiếu trong danh sách chọn `#UHeader1_rdSearchOption` trên trang công khai ngày 28/10/2026. Nhãn lần lượt là Toàn bộ, Sách truyền thống và Tài liệu số (Toàn văn). Lượt đối chiếu chỉ dùng thao tác tra cứu công khai.
-
-Với truy vấn `tàu` trên Edge, mỗi kết quả dùng `li > div.item-box`. Nhan đề có thẻ liên kết dưới `h2` với `onclick="parent.showPopupDetail(itemId)"` và thiếu `href`. Siêu dữ liệu ở các đoạn trong `.item-info .item-intro`. Bộ phân tích chấp nhận cả dạng hiển thị cũ và liên kết chi tiết cùng tên miền. Nó bỏ số thứ tự và dựng URL chi tiết từ ID dạng số. Tác giả lấy từ đoạn mang nhãn `Tác giả` và năm lấy từ mục xuất bản của chính thẻ đó. Nếu thiếu trường, giữ trống. Chuỗi `2007 ABS Annual review` chỉ là ví dụ nhan đề. Kiểm thử nhiều thẻ xác nhận tác giả và năm không bị lấy nhầm sang thẻ khác.
-
-Mã 403, hết thời gian chờ, trang xác minh hoặc cấu trúc HTML không nhận diện được trả lỗi 502. Chỉ nội dung tiếng Việt xác nhận không có kết quả mới cho danh sách rỗng hợp lệ.
-
-Ngày 28/10/2026, yêu cầu ẩn danh trực tiếp đến trang chủ OPAC gặp 403 với trang xác minh Cloudflare. Để nghiệm thu, dùng đường truy cập được cho phép và thử lại kết quả có dữ liệu, kết quả rỗng, ký tự đặc biệt và từng bộ lọc.
-
-Với sách in, số bản rỗi từ OPAC có thời điểm ghi nhận. Phân biệt số 0 với lỗi nguồn hoặc trang không hợp lệ. Trong luồng mượn trả tích hợp (`ENABLE_CIRCULATION_OPAC_SYNC`), ứng dụng chỉ dùng bản chụp này để hiển thị/khởi tạo tồn kho trước lần mượn hoặc chỉnh kho đầu tiên tại ứng dụng ([ADR-0003](decisions/0003-integrated-circulation-with-lazy-opac-sync.md)). Khi kết nối lưu thông thật, hệ thống thư viện xác nhận quyền mượn và kết quả đặt mượn.
+Quản trị viên có thể nhập [gói danh mục đã lưu](opac-import.md). Nguồn, ngày đối chiếu và liên kết gốc được giữ lại. Chức năng tra cứu, xem chi tiết và đăng ký mượn không đọc số bản từ trang ngoài hoặc bộ đệm cũ. Cấu hình cũ `ENABLE_CIRCULATION_OPAC_SYNC` không còn tác dụng.
 
 ## Cầu nối được thư viện chấp thuận
 

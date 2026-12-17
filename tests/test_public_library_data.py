@@ -231,6 +231,10 @@ def test_compares_documented_hours_when_reader_asks_about_both_sources(lic_updat
         'Tài liệu cũ nói cơ sở 1 đóng cửa 20:30, còn bản hướng dẫn khác ghi 18:30. Hai mốc này thuộc nguồn nào?'}).json()
     assert reply['status']=='answered' and '20:30' in reply['answer'] and '18:30' in reply['answer'],reply
     assert 'lịch chung' in reply['answer'] and 'lịch riêng' in reply['answer'],reply
+    current = lic_update.post('/api/chat', json={'message':
+        'Tài liệu cũ nói cơ sở 1 đóng cửa 20:30, còn bản hướng dẫn khác ghi 18:30. Hai mốc này thuộc nguồn nào, 20:30 còn áp dụng hiện nay không?'}).json()
+    assert current['status'] == 'needs_confirmation' and '18:30' in current['answer']
+
     assert {url['url'].split('/uploads/')[1][:7] for url in reply['sources']}=={'2022/10','2024/11'}
 
 

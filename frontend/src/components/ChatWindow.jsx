@@ -15,8 +15,8 @@ const starters = [
   { icon: 'book', title: 'Mượn & trả sách', text: 'Tôi cần chuẩn bị gì để mượn sách?' },
   { icon: 'clock', title: 'Giờ phục vụ', text: 'Tôi có thể kiểm tra giờ mở cửa ở đâu?' },
   { icon: 'globe', title: 'Thư viện số', text: 'Làm thế nào để truy cập tài liệu điện tử?' },
-  { icon: 'sparkle', title: 'Gợi ý sách Python', text: 'Gợi ý sách tự học lập trình Python cho người mới bắt đầu' },
-  { icon: 'book', title: 'Tài liệu Logistics', text: 'Tìm giáo trình quản trị chuỗi cung ứng và logistics' },
+  { icon: 'code', title: 'Gợi ý sách Python', text: 'Gợi ý sách tự học lập trình Python cho người mới bắt đầu' },
+  { icon: 'parcel', title: 'Tài liệu Logistics', text: 'Tìm giáo trình quản trị chuỗi cung ứng và logistics' },
 ]
 
 const contextExcerptMarker = '\n[Trích đoạn ngữ cảnh; phần còn lại không được gửi.]'
@@ -445,8 +445,8 @@ export default function ChatWindow({
           <div className="welcome">
             <div className="welcome-banner">
               <div className="welcome-copy">
-                <h1>Hỏi đáp<br />thư viện UTH</h1>
-                <p>Tra cứu tài liệu, tìm hiểu dịch vụ và nhận hướng dẫn từ thư viện UTH.</p>
+                <h1>Hỏi đáp<br /><span>thư viện UTH</span></h1>
+                <p>Tìm tài liệu, xem giờ mở cửa và hỏi về cách mượn sách.</p>
                 <a href="#catalog" className="welcome-search">Mở mục tra cứu <Icon name="arrow" size={17} /></a>
               </div>
               <div className="welcome-media">
@@ -514,7 +514,10 @@ export default function ChatWindow({
             )}
             {busy && (
               <div className="typing" role="status">
-                <span /><span /><span />
+                <svg className="reading-book" aria-hidden="true" width="24" height="20" viewBox="0 0 24 20">
+                  <path d="M12 5Q8 2 2 3V16Q8 15 12 18Q16 15 22 16V3Q16 2 12 5V18" />
+                  <path className="turning-page" d="M12 5Q16 2 22 3V16Q16 15 12 18Z" />
+                </svg>
                 <span className="typing-label">{streamText ? 'Đang lưu hội thoại…' : streamStatus || waitingLabels[waitStage]}</span>
               </div>
             )}

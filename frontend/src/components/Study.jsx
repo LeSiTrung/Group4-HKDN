@@ -57,7 +57,6 @@ export default function Study({ user, circulation, login, history, resume }) {
   const [style, setStyle] = useState('apa')
   const [term, setTerm] = useState('')
   const [books, setBooks] = useState(null)
-  const [opac, setOpac] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [updates, setUpdates] = useState(null)
@@ -450,7 +449,6 @@ export default function Study({ user, circulation, login, history, resume }) {
             onSubmit={(e) => {
               e.preventDefault()
               setBooks(null)
-              setOpac(null)
               setPrompt(term)
               run(async () =>
                 setBooks(
@@ -472,59 +470,8 @@ export default function Study({ user, circulation, login, history, resume }) {
             <button className="primary" disabled={busy || !term.trim()}>
               Tìm trong thư viện
             </button>
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy || !term.trim()}
-              onClick={() => {
-                const query = term.trim()
-                setOpac(null)
-                setBooks(null)
-                run(async () => {
-                  try {
-                    setOpac({ ...(await api('/catalog?source=opac&q=' + encodeURIComponent(query))), query })
-                  } catch {
-                    setOpac({
-                      query,
-                      items: [],
-                      warning:
-                        'Chưa đọc được OPAC. Mở trang của trường để tiếp tục hoặc tìm trong danh mục đã lưu bên dưới.',
-                      search_url:
-                        'https://opacthuvien.ut.edu.vn/opac/Oshow.aspx?rdSearchOption=0&txtSearch=' +
-                        encodeURIComponent(query),
-                    })
-                    setPrompt(query)
-                    setBooks(
-                      (await api('/catalog?source=local&rerank=true&q=' + encodeURIComponent(query))).items,
-                    )
-                  }
-                })
-              }}
-            >
-              Tra trực tiếp OPAC UTH
-            </button>
           </form>
-          <p>
-            Tra trực tiếp sẽ gửi từ khóa đến mục lục công khai của trường. Kiểm tra tình trạng bản sách tại
-            nguồn.
-          </p>
-          {opac && (
-            <section>
-              <h3>OPAC UTH · {opac.query}</h3>
-              {opac.warning && <p>{opac.warning}</p>}
-              {opac.items.map((item) => (
-                <p key={item.url}>
-                  <a href={item.url} target="_blank" rel="noreferrer">
-                    {item.title}
-                  </a>{' '}
-                  {item.author} {item.year}
-                </p>
-              ))}
-              <a href={opac.search_url} target="_blank" rel="noreferrer">
-                Xem kết quả tại thư viện
-              </a>
-            </section>
-          )}
+          <p>Chỉ tìm trong danh mục đã công bố trên website.</p>
           {busy && (
             <p role="status" className="study-wait">
               Đang xử lý…
@@ -532,7 +479,7 @@ export default function Study({ user, circulation, login, history, resume }) {
           )}
           {books && (
             <>
-              {opac && <h3>Danh mục đã lưu · {opac.query}</h3>}
+              <h3>Danh mục đã lưu · {prompt}</h3>
               <a href={'#catalog?q=' + encodeURIComponent(prompt) + '&sort=year_desc'}>
                 Xem theo năm xuất bản
               </a>

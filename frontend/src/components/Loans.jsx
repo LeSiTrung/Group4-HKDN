@@ -462,9 +462,9 @@ export default function Loans({ user, onLogin, circulationEnabled = false, confi
       </div>
       {!configured ? (
         <div className="panel">
-          <Empty title="Dịch vụ mượn trực tuyến chưa được kết nối">Bạn có thể xem sách đang mượn và hạn trả trong tài khoản OPAC do thư viện cấp.</Empty>
+          <Empty title="Dịch vụ mượn trực tuyến chưa được kết nối">Bạn vẫn có thể tìm và xem tài liệu trong danh mục của website.</Empty>
           <div className="inline-actions center-actions">
-            <ExternalLink className="secondary" href="https://opacthuvien.ut.edu.vn/opac/">Mở tài khoản trên OPAC</ExternalLink>
+            <a className="secondary" href="#catalog">Tra cứu tài liệu</a>
             {demoEnabled && <a className="primary" href="#demo-library">Thử mượn sách mẫu</a>}
           </div>
         </div>
@@ -476,7 +476,7 @@ export default function Loans({ user, onLogin, circulationEnabled = false, confi
       ) : (
         <>
           <Notice>Kết nối chỉ hoạt động khi thư viện đã cấu hình dịch vụ tích hợp. Mã truy cập chỉ ở trong bộ nhớ của trang này và được xóa khi bạn rời trang. Không nhập mật khẩu thư viện.</Notice>
-          {!renewalConfigured && <Notice>Gia hạn trực tuyến chưa được kết nối. Hãy kiểm tra quyền gia hạn trong tài khoản OPAC hoặc liên hệ thư viện.</Notice>}
+          {!renewalConfigured && <Notice>Gia hạn trực tuyến chưa được kết nối. Hãy liên hệ thư viện để kiểm tra quyền gia hạn.</Notice>}
           <form className="panel loan-connect" onSubmit={load}>
             <Field label="Mã truy cập thư viện" hint="Dùng mã truy cập được hệ thống thư viện cấp.">
               <input

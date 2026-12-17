@@ -80,7 +80,7 @@ def test_catalog_returns_local_empty_result_while_semantics_prepares(client,monk
     monkeypatch.setenv('ENABLE_VECTORS','true')
     monkeypatch.setattr(client.app.state.vectors,'prepare_books',lambda load:'preparing',raising=False)
     online_calls=[]
-    monkeypatch.setattr('app.api.library.search_catalog',lambda *args:online_calls.append(args) or {})
+    monkeypatch.setattr('app.services.integrations.search_catalog',lambda *args:online_calls.append(args) or {})
     for field in ('all','smart'):
         result=client.get('/api/catalog',params={'q':'quuxzzvector zzzyyintegration','field':field}).json()
         assert result['source']=='local' and result['items']==[]
@@ -99,7 +99,7 @@ def test_catalog_resolves_short_transposed_keyword_without_vectors_or_live_opac(
         return []
 
     monkeypatch.setattr(client.app.state.vectors,'search',unexpected)
-    monkeypatch.setattr('app.api.library.search_catalog',unexpected)
+    monkeypatch.setattr('app.services.integrations.search_catalog',unexpected)
     result=client.get('/api/catalog',params={'q':'sách htlm','source':'auto','field':'all'}).json()
     assert result['source']=='local'
     assert [item['id'] for item in result['items']]==[row['id']]
@@ -169,7 +169,7 @@ def test_smart_catalog_interprets_queries_and_suggests_published_titles(client, 
 def test_smart_catalog_does_not_forward_raw_questions_or_unknown_queries(client,monkeypatch,query,guidance):
     def unexpected(*args,**kwargs):
         pytest.fail('Smart search must not send a question to the external OPAC')
-    monkeypatch.setattr('app.api.library.search_catalog',unexpected)
+    monkeypatch.setattr('app.services.integrations.search_catalog',unexpected)
     result=client.get('/api/catalog',params={'q':query,'field':'smart'}).json()
     assert result['source']=='local' and result['items']==[]
     assert result['guidance'] is guidance
@@ -325,7 +325,7 @@ def test_catalog_pagination_recovers_when_published_results_shrink(client,monkey
              source_url=f'https://lic.ut.edu.vn/page-test/{i}')).json() for i in range(3)]
     def unexpected(*args,**kwargs):
         pytest.fail('A local pagination request must not switch to the external OPAC')
-    monkeypatch.setattr('app.api.library.search_catalog',unexpected)
+    monkeypatch.setattr('app.services.integrations.search_catalog',unexpected)
     params={'q':'Python phân trang','source':source,'field':'all','page':3,'page_size':1}
     first=client.get('/api/catalog',params=params).json()
     assert first['page']==3 and first['total']==3 and len(first['items'])==1

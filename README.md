@@ -13,7 +13,7 @@ Hệ thống ưu tiên câu trả lời có căn cứ từ dữ liệu đã rà 
 - **Hỏi nhiều ý trong cùng một tin nhắn**. Ví dụ “Quên mật khẩu OPAC thì làm sao? Tìm tài liệu số và tải ebook thế nào?” Trợ lý tra riêng từng ý, trình bày theo thứ tự câu hỏi và đặt liên kết nguồn dưới từng phần. Để dễ nhận diện, hãy dùng dấu hỏi giữa các ý. Tính năng ghép tối đa ba hướng dẫn khi các mục khớp rõ ràng. Nếu một ý khớp chính xác với quy định hoặc mức phí đang chờ xác nhận, trợ lý nhắc hỏi thủ thư và không trích số liệu chưa duyệt.
 - **Hỏi đáp dịch vụ thư viện có dẫn nguồn**: trả lời theo kho tri thức đã duyệt và lịch phục vụ 3 cơ sở (ưu tiên ngoại lệ theo ngày), giữ ngữ cảnh hội thoại nhiều lượt và không bịa chính sách hay giao dịch.
 - **Tra cứu danh mục đa nguồn (OPAC, MARC, DSpace)**: tìm theo từ khóa (SQLite FTS5), so khớp gần đúng và tìm ngữ nghĩa (FastEmbed + Qdrant), hiển thị tóm tắt đã làm sạch và trích dẫn URL biểu ghi nguồn.
-- **Mượn trả tài liệu giấy tích hợp**: bạn đọc đăng nhập có thể đăng ký, nhận, gia hạn, hủy hoặc trả sách giấy ngay trên giao diện `#loans`, thẻ tài liệu hoặc nhờ chatbot hỗ trợ; đồng bộ số bản rỗi từ OPAC cho tới lần mượn hoặc chỉnh kho đầu tiên tại ứng dụng. Tài liệu số luôn hiển thị nút **Đọc trực tuyến**.
+- **Mượn trả tài liệu giấy tích hợp**: bạn đọc đăng nhập có thể đăng ký, nhận, gia hạn, hủy hoặc trả sách giấy ngay trên giao diện `#loans`, thẻ tài liệu hoặc nhờ chatbot hỗ trợ; website tính số bản còn từ kho và phiếu mượn của chính ứng dụng. Hạn mức mặc định được ghi nhãn riêng. Tài liệu số luôn hiển thị nút **Đọc trực tuyến**.
 - **Giọng đọc tiếng Việt ngoại tuyến**: ưu tiên giọng hệ thống của trình duyệt và dự phòng bằng Piper TTS (`vi_VN-vais1000-medium`) đóng gói sẵn trong Docker.
 - **Quản trị và giám sát không lộ PII**: bảng tổng quan p50/p95 độ trễ, xu hướng 7 ngày, hàng đợi **Khoảng trống tri thức** (`#admin/gaps`) có vòng đời xử lý (`resolved`/`dismissed`), duyệt kho tri thức, danh mục, lịch phục vụ, phản hồi và quản lý mượn trả (`#admin/circulation`).
 
@@ -95,7 +95,7 @@ flowchart LR
     API --> V[(Qdrant + FastEmbed ONNX)]
     API --> LLM[Ollama — qwen3:1.7b]
     API --> TTS[Piper TTS — tiếng Việt]
-    API -.->|Đọc công khai có giới hạn| OPAC[OPAC / LIC / DSpace UTH]
+    API -.->|Đọc công khai có giới hạn| LIC[LIC / DSpace UTH]
 ```
 
 Xem phân tích luồng dữ liệu, ranh giới bảo mật và các quyết định kiến trúc tại [Kiến trúc hệ thống](docs/architecture.md) và [Các quyết định kiến trúc (ADR)](docs/decisions/README.md). Lược đồ CSDL thực thi nằm tại [connection.py](backend/app/database/connection.py).

@@ -37,3 +37,43 @@ export function setStoredTheme(preference) {
   }
   return applyTheme(next)
 }
+
+let activeReveal
+
+function clearReveal() {
+  activeReveal = null
+  const root = document.documentElement
+  root.classList.remove('theme-reveal')
+  root.style.removeProperty('--reveal-origin')
+}
+
+export function revealTheme(preference, trigger, onChange) {
+  const root = document.documentElement
+  const update = () => {
+    setStoredTheme(preference)
+    onChange(preference)
+  }
+  if (activeReveal) {
+    activeReveal.skipTransition()
+    clearReveal()
+  }
+  if (!document.startViewTransition || resolveTheme(preference) === root.dataset.theme ||
+      window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) {
+    update()
+    return
+  }
+
+  const { left, top, width, height } = trigger.getBoundingClientRect()
+  root.style.setProperty('--reveal-origin', `${left + width / 2}px ${top + height / 2}px`)
+  root.classList.add('theme-reveal')
+  const reveal = document.startViewTransition(() => {
+    if (activeReveal === reveal) update()
+  })
+  activeReveal = reveal
+  // A second click can skip the snapshot before it is ready.
+  reveal.ready.catch(() => {})
+  const cleanup = () => {
+    if (activeReveal === reveal) clearReveal()
+  }
+  reveal.finished.then(cleanup, cleanup)
+}

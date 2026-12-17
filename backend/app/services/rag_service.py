@@ -31,7 +31,8 @@ STOP = {
 }
 _FAQ_FILLERS = {'em', 'nha', 'nhe', 'giup', 'voi', 'oi', 'ad'}
 _FUZZY_RATIO = 0.84
-_FAQ_EDGE_FILLER = re.compile(r'^(?:da|cho hoi)\s+|\s+a$')
+_FAQ_EDGE_LEAD = re.compile(r'^(?:(?:da|cho hoi)\s+)+')
+_FAQ_EDGE_TAIL = re.compile(r'(?:\s+a)+$')
 NONSPACING_MARKS = dict.fromkeys(code for code in range(0x110000) if unicodedata.category(chr(code)) == 'Mn')
 NON_SEARCH_CHARACTER = re.compile(r'[^a-z0-9 ]')
 _LIST_BLOCK = re.compile(r'(?m)^\s*(?:[-•]|\d+[.)])\s+')
@@ -52,17 +53,19 @@ def tokens(text):
 
 def _faq_normalize(text):
     cleaned = normalize(text)
-    while True:
-        updated = _FAQ_EDGE_FILLER.sub('', cleaned).strip()
-        if updated == cleaned:
-            return cleaned
-        cleaned = updated
+    cleaned = _FAQ_EDGE_LEAD.sub('', cleaned)
+    cleaned = _FAQ_EDGE_TAIL.sub('', cleaned)
+    return cleaned.strip()
+
+
+def _faq_tokens_from_normalized(cleaned):
+    raw = cleaned.split()
+    filtered = set(raw) - STOP - _FAQ_FILLERS
+    return filtered or (set(raw) - STOP)
 
 
 def _faq_tokens(text):
-    raw = _faq_normalize(text).split()
-    filtered = set(raw) - STOP - _FAQ_FILLERS
-    return filtered or (set(raw) - STOP)
+    return _faq_tokens_from_normalized(_faq_normalize(text))
 
 
 @lru_cache(maxsize=8192)
@@ -120,7 +123,8 @@ def _fuzzy_match(word, terms, by_length, swaps):
 
 
 def keyword_search(question, rows):
-    q, qt = _faq_normalize(question), _faq_tokens(question)
+    q = _faq_normalize(question)
+    qt = _faq_tokens_from_normalized(q)
     padded = f' {q} '
     results = []
     if not qt:
@@ -856,6 +860,7 @@ class VectorIndex:
         model_file = self.local_export.get('model_file', 'model.onnx') if local else None
         return {
             'configured': os.getenv('ENABLE_VECTORS', 'true').lower() == 'true',
+            'storage': 'server' if os.getenv('QDRANT_URL', '').strip() else 'embedded',
             'ready': self.fingerprint is not None and self.error is None and all(value['ready'] for value in namespaces.values()),
             'model': self.model_name,
             'local_export': local,

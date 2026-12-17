@@ -12,6 +12,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path as FilePath
 from typing import Annotated, Literal
 
+import psutil
 from fastapi import (
     APIRouter,
     BackgroundTasks,
@@ -89,7 +90,8 @@ def audit(db, actor, action, target):
 
 def _csv_safe(value):
     text = '' if value is None else str(value)
-    if text and text[0] in ('=', '+', '-', '@', '\t', '\r'):
+    stripped = text.lstrip(' \t\r\n')
+    if text and (text[0] in ('=', '+', '-', '@', '\t', '\r', '\n') or (stripped and stripped[0] in ('=', '+', '-', '@'))):
         return "'" + text
     return text
 
@@ -650,6 +652,36 @@ def jobs(request: Request, user: AdminUser):
         return [dict(x) for x in db.execute('SELECT * FROM jobs ORDER BY id DESC LIMIT 100')]
 
 
+def faq_review(db):
+    """Flag published questions for human review without changing publication."""
+    seen = {}
+    flags = {'duplicate': 0, 'missing_source': 0, 'stale': 0, 'expired': 0}
+    examples = []
+    day = today()
+    cutoff = (day - timedelta(days=365)).isoformat()
+    for row in db.execute(
+        'SELECT id,question,source_url,checked_at,valid_until FROM knowledge WHERE published=1 ORDER BY id'
+    ):
+        key, _ = knowledge_key(row['question'], '')
+        reasons = []
+        if key in seen:
+            reasons.append('duplicate')
+        if not (row['source_url'] or '').strip():
+            reasons.append('missing_source')
+        if row['valid_until'] and str(row['valid_until']) < day.isoformat():
+            reasons.append('expired')
+        elif not row['checked_at'] or str(row['checked_at']) < cutoff:
+            reasons.append('stale')
+        for reason in reasons:
+            flags[reason] += 1
+        if reasons and len(examples) < 10:
+            examples.append({'id': row['id'], 'question': row['question'][:160],
+                             'duplicate_of': seen.get(key), 'reasons': reasons})
+        seen.setdefault(key, row['id'])
+    return {**flags, 'examples': examples}
+
+
+
 def resource_snapshot(directory):
     """Sample OS counters on demand without exposing filesystem paths."""
     resources = {'cpus': os.cpu_count() or 1}
@@ -658,11 +690,10 @@ def resource_snapshot(directory):
     with suppress(OSError):
         usage = shutil.disk_usage(directory)
         resources.update(disk_free=usage.free, disk_total=usage.total)
-    with suppress(OSError, ValueError, KeyError, IndexError):
-        memory = {line.split(':')[0]: int(line.split()[1]) * 1024
-                  for line in FilePath('/proc/meminfo').read_text().splitlines()
-                  if line.startswith(('MemAvailable:', 'MemTotal:'))}
-        resources.update(ram_available=memory['MemAvailable'], ram_total=memory['MemTotal'])
+    with suppress(OSError, psutil.Error):
+        memory = psutil.virtual_memory()
+        resources.update(ram_available=memory.available, ram_total=memory.total)
+        resources['cpu_percent'] = psutil.cpu_percent(interval=0.05)
     return resources
 
 
@@ -708,6 +739,7 @@ def status(request: Request, user: AdminUser):
         knowledge_total, knowledge_published, pending = (
             int(knowledge_stats[0]), int(knowledge_stats[1]), int(knowledge_stats[2]),
         )
+        review = faq_review(db)
         knowledge_statuses = {
             row[0]: int(row[1])
             for row in db.execute(
@@ -897,6 +929,7 @@ def status(request: Request, user: AdminUser):
                 'latest_checked_at': books_latest_checked,
             },
             'knowledge': {
+                'review': review,
                 'total': counts['knowledge'],
                 'published': knowledge_published,
                 'drafts': pending,
@@ -1410,15 +1443,21 @@ def reconcile_renewal(
 
 
 RecordId = Annotated[int, Path(gt=0, le=9223372036854775807)]
+JobId = Annotated[str, Path(pattern=r'^[0-9a-f]{32}$')]
+PdfPosition = Annotated[int, Path(ge=0, le=9)]
 
 
 @router.get('/import-jobs')
 def preview_jobs(request: Request, user: StaffUser, target: Literal['knowledge', 'books']):
+    with staff_database(request, user):
+        pass
     return request.app.state.import_queue.list_jobs(preview_owner(user), target)
 
 
 @router.get('/import-jobs/{job_id}')
-def preview_result(job_id: str, request: Request, user: StaffUser):
+def preview_result(job_id: JobId, request: Request, user: StaffUser):
+    with staff_database(request, user):
+        pass
     preview = request.app.state.import_queue.access(preview_owner(user), job_id)
     if preview['target'] == 'books':
         with staff_database(request, user) as db:
@@ -1445,13 +1484,17 @@ def preview_result(job_id: str, request: Request, user: StaffUser):
 
 
 @router.get('/import-jobs/{job_id}/pdf/{position}')
-def original_pdf(job_id: str, position: int, request: Request, user: StaffUser):
+def original_pdf(job_id: JobId, position: PdfPosition, request: Request, user: StaffUser):
+    with staff_database(request, user):
+        pass
     raw = request.app.state.import_queue.access(preview_owner(user), job_id, pdf=position)
     return Response(raw, media_type='application/pdf', headers={'Cache-Control': 'no-store'})
 
 
 @router.delete('/import-jobs/{job_id}')
-def discard_preview(job_id: str, request: Request, user: StaffUser):
+def discard_preview(job_id: JobId, request: Request, user: StaffUser):
+    with staff_database(request, user):
+        pass
     return request.app.state.import_queue.access(preview_owner(user), job_id, remove=True)
 
 
