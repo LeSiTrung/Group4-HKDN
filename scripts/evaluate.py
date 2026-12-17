@@ -30,6 +30,8 @@ def failures(case, response):
         errors.append('expected catalog record missing')
     if case.get('no_books') and response.get('books'):
         errors.append('unexpected catalog record')
+    if case.get('no_sources') and response.get('sources') != []:
+        errors.append('expected an empty source list')
     if case.get('contains') and case['contains'] not in response.get('answer', ''):
         errors.append('expected grounded fact missing')
     answer = response.get('answer', '').casefold()

@@ -153,7 +153,10 @@
     "topic": "Danh mục và thông tin sách",
     "message": "Tìm sách zzzkhongcobanghi123",
     "status": "not_found",
-    "source": "Oshow.aspx",
+    "mode": "catalog",
+    "no_sources": true,
+    "required_facts": ["không chứng minh thư viện không có sách", "tên/tác giả"],
+    "forbidden_claims": ["opacthuvien.ut.edu.vn"],
     "no_books": true
   },
   {
@@ -389,7 +392,10 @@
     "topic": "Danh mục và thông tin sách",
     "message": "Tóm tắt tài liệu “quuxzzcatalog987”",
     "status": "not_found",
-    "source_url": "https://opacthuvien.ut.edu.vn/opac/Oshow.aspx?rdSearchOption=0&txtSearch=quuxzzcatalog987",
+    "mode": "catalog",
+    "no_sources": true,
+    "required_facts": ["không chứng minh thư viện không có sách", "tên/tác giả"],
+    "forbidden_claims": ["opacthuvien.ut.edu.vn"],
     "no_books": true
   },
   {

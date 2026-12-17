@@ -21,6 +21,15 @@ def test_evaluation_can_require_the_exact_source_record():
     assert not check(case,{**response,'sources':[{'url':url}]})
 
 
+def test_no_sources_requires_an_explicit_empty_list():
+    check = run_path(str(Path(__file__).resolve().parents[1] / 'scripts/evaluate.py'))['failures']
+    case = {'status': 'not_found', 'no_sources': True}
+    response = {'status': 'not_found', 'answer': 'No match'}
+    assert check(case, response)
+    assert check(case, {**response, 'sources': [{'url': 'https://example.test/'}]})
+    assert not check(case, {**response, 'sources': []})
+
+
 def test_live_evaluation_observes_retry_after(tmp_path, monkeypatch):
     import httpx
     responses=iter([httpx.Response(429,headers={'Retry-After':'1'}),
