@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
 import { CITATION_STYLES, formatCitation } from '../utils/citations.js'
 import { downloadBlob } from '../utils/download.js'
-import { getBookmarks } from '../utils/bookmarks.js'
+import { getBookmarks, subscribeBookmarks } from '../utils/bookmarks.js'
 import PrivateStudy from './PrivateStudy.jsx'
 import './study.css'
 
@@ -48,8 +48,10 @@ function ShelfEntry({ book, save, busy }) {
   )
 }
 
+const readBookParam = () => new URLSearchParams(location.hash.split('?')[1]).get('book')
+
 export default function Study({ user, circulation, login, history, resume }) {
-  const bookParam = new URLSearchParams(location.hash.split('?')[1]).get('book')
+  const [bookParam, setBookParam] = useState(readBookParam)
   const [candidate, setCandidate] = useState(null)
   const [section, setSection] = useState(bookParam ? 1 : 0)
   const [shelf, setShelf] = useState(null)
@@ -66,8 +68,9 @@ export default function Study({ user, circulation, login, history, resume }) {
   const [verifyMail, setVerifyMail] = useState(false)
   const [code, setCode] = useState('')
   const mail = (action) =>
-    run(async () => {
-      const { enabled } = await api('/study-mail', { method: 'PUT', body: { action, code } })
+    run(async (signal, isCurrent) => {
+      const { enabled } = await api('/study-mail', { method: 'PUT', body: { action, code }, signal })
+      if (!isCurrent()) return
       setVerifyMail(action === 'request')
       setCode('')
       setUpdates((prev) => ({ ...prev, mail_enabled: enabled }))
@@ -76,7 +79,27 @@ export default function Study({ user, circulation, login, history, resume }) {
   const [summary, setSummary] = useState(null)
   const [prompt, setPrompt] = useState('')
   const [font, setFont] = useState(16)
-  const [local] = useState(getBookmarks)
+  const [local, setLocal] = useState(getBookmarks)
+  const runSeq = useRef(0)
+  const runAbort = useRef(null)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      runAbort.current?.abort()
+    }
+  }, [])
+  useEffect(() => {
+    const onHashChange = () => {
+      const next = readBookParam()
+      setBookParam(next)
+      if (next) setSection(1)
+    }
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
+  useEffect(() => subscribeBookmarks(() => setLocal(getBookmarks())), [])
   useEffect(() => {
     if (!user) return
     const controller = new AbortController()
@@ -89,32 +112,42 @@ export default function Study({ user, circulation, login, history, resume }) {
           if (!controller.signal.aborted) setError(err.message)
         })
     if (/^[1-9]\d*$/.test(bookParam)) load('/catalog/' + bookParam, setCandidate)
+    else setCandidate(null)
     load('/shelf', setShelf)
     load('/study-updates', setUpdates)
     if (circulation) load('/circulation/loans?status=active&page_size=50', (data) => setSummary(data.summary))
     return () => controller.abort()
   }, [user, circulation, bookParam])
   async function run(action) {
+    const seq = ++runSeq.current
+    runAbort.current?.abort()
+    const controller = new AbortController()
+    runAbort.current = controller
     setBusy(true)
     setError('')
+    const isCurrent = () => mounted.current && runSeq.current === seq && !controller.signal.aborted
     try {
-      await action()
+      await action(controller.signal, isCurrent)
     } catch (e) {
-      setError(e.message)
+      if (isCurrent() && !e.aborted) setError(e.message)
     } finally {
-      setBusy(false)
+      if (runAbort.current === controller) runAbort.current = null
+      if (mounted.current && runSeq.current === seq) setBusy(false)
     }
   }
   const follow = (topic, follow) =>
-    run(async () => {
-      await api('/topics', { method: 'PUT', body: { topic, follow } })
+    run(async (signal, isCurrent) => {
+      await api('/topics', { method: 'PUT', body: { topic, follow }, signal })
+      if (!isCurrent()) return
       setSuggested(null)
       setTopic('')
-      setUpdates(await api('/study-updates'))
+      const next = await api('/study-updates', { signal })
+      if (isCurrent()) setUpdates(next)
     })
   const save = (id, body) =>
-    run(async () => {
-      const data = await api('/shelf/' + id, { method: body ? 'PUT' : 'DELETE', body })
+    run(async (signal, isCurrent) => {
+      const data = await api('/shelf/' + id, { method: body ? 'PUT' : 'DELETE', body, signal })
+      if (!isCurrent()) return
       setShelf(data)
       setSuggested((prev) => prev && prev.filter((item) => !data.some((saved) => saved.id === item.id)))
       if (!data.some((b) => b.collection === filter)) setFilter('')
@@ -228,9 +261,10 @@ export default function Study({ user, circulation, login, history, resume }) {
                 onSubmit={(e) => {
                   e.preventDefault()
                   setSuggested(null)
-                  run(async () =>
-                    setSuggested(await api('/study-recommendations?field=' + encodeURIComponent(field))),
-                  )
+                  run(async (signal, isCurrent) => {
+                    const data = await api('/study-recommendations?field=' + encodeURIComponent(field), { signal })
+                    if (isCurrent()) setSuggested(data)
+                  })
                 }}
               >
                 <label>
@@ -450,11 +484,10 @@ export default function Study({ user, circulation, login, history, resume }) {
               e.preventDefault()
               setBooks(null)
               setPrompt(term)
-              run(async () =>
-                setBooks(
-                  (await api('/catalog?source=local&rerank=true&q=' + encodeURIComponent(term.trim()))).items,
-                ),
-              )
+              run(async (signal, isCurrent) => {
+                const data = await api('/catalog?source=local&rerank=true&q=' + encodeURIComponent(term.trim()), { signal })
+                if (isCurrent()) setBooks(data.items)
+              })
             }}
           >
             <label>

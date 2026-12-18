@@ -3,12 +3,17 @@ import argparse
 import hashlib
 import json
 import sqlite3
+import sys
 import tempfile
 from contextlib import closing
 from pathlib import Path
 from statistics import mean
 from time import perf_counter
 from types import SimpleNamespace
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / 'backend') not in sys.path:
+    sys.path.insert(0, str(ROOT / 'backend'))
 
 from app.database.connection import Store
 from app.services.catalog import smart_catalog_search

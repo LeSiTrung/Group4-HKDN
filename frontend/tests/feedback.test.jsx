@@ -14,7 +14,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 it('retries FAQ comparison without linking and keeps reader feedback out of FAQ fields', async () => {
   HTMLDialogElement.prototype.showModal = function () { this.open = true }
   HTMLDialogElement.prototype.close = function () { this.open = false }
-  render(<Admin user={{ id: 1 }} />)
+  render(<Admin user={{ id: 1, role: 'admin' }} />)
   fireEvent.click(screen.getByRole('tab', { name: 'Phản hồi chatbot' }))
   const compare = await screen.findByRole('button', { name: 'Đối chiếu kho tri thức' })
   fetch.mockResolvedValueOnce(response({ detail: 'Không thể tra cứu' }, false))
@@ -36,7 +36,7 @@ it('retries FAQ comparison without linking and keeps reader feedback out of FAQ 
 it('shows topic signals and a suggested check independently of the rating filter', async () => {
   const insights = [{ topic: 'Gia hạn', total: 3, pending: 2, negative: 2, no_source: 1, clarify: 0, unconfirmed: 1, fallback: 0 }]
   fetch.mockImplementation(async url => response(url.includes('insights=true') ? { ...data, insights } : []))
-  render(<Admin user={{ id: 1 }} />)
+  render(<Admin user={{ id: 1, role: 'admin' }} />)
   fireEvent.click(screen.getByRole('tab', { name: 'Phản hồi chatbot' }))
   fireEvent.click(await screen.findByText('Gia hạn · 3 lượt'))
   expect(screen.getByText(/2 chưa hữu ích · 1 thiếu nguồn/)).toBeTruthy()
@@ -44,7 +44,7 @@ it('shows topic signals and a suggested check independently of the rating filter
 })
 
 it('loads feedback once, renders untrusted strings as text and blocks unsafe source URLs', async () => {
-  const { container } = render(<Admin user={{ id: 1 }} />)
+  const { container } = render(<Admin user={{ id: 1, role: 'admin' }} />)
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
   fireEvent.click(screen.getByRole('tab', { name: 'Phản hồi chatbot' }))
   expect(await screen.findByText(item.question)).toBeTruthy()
@@ -58,7 +58,7 @@ it('loads feedback once, renders untrusted strings as text and blocks unsafe sou
 })
 
 it('paginates and resets the page on rating changes without affecting other admin endpoints', async () => {
-  render(<Admin user={{ id: 1 }} />)
+  render(<Admin user={{ id: 1, role: 'admin' }} />)
   fireEvent.click(screen.getByRole('tab', { name: 'Phản hồi chatbot' }))
   await screen.findByText(item.question)
   fireEvent.click(screen.getByRole('button', { name: 'Trang sau' }))
@@ -76,7 +76,7 @@ it('paginates and resets the page on rating changes without affecting other admi
 it('shows loading, empty feedback and recoverable API errors', async () => {
   let resolve
   fetch.mockImplementation(url => url.includes('/feedback') ? new Promise(done => { resolve = done }) : Promise.resolve(response([])))
-  render(<Admin user={{ id: 1 }} />)
+  render(<Admin user={{ id: 1, role: 'admin' }} />)
   fireEvent.click(screen.getByRole('tab', { name: 'Phản hồi chatbot' }))
   expect(screen.getByRole('status').textContent).toContain('Đang tải')
   resolve(response({ ...data, items: [], total: 0 }))

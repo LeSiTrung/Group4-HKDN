@@ -28,6 +28,8 @@ export default function BookDetails({
   const copyTimer = useRef(null)
   const tabRefs = useRef([])
   const mounted = useRef(true)
+  const activeIdRef = useRef(id)
+  const circPending = useRef(null)
 
   useEffect(() => {
     mounted.current = true
@@ -40,6 +42,9 @@ export default function BookDetails({
   useEffect(() => {
     let ignore = false
     const controller = new AbortController()
+    activeIdRef.current = id
+    circPending.current = null
+    setCircBusy(false)
     clearTimeout(copyTimer.current)
     setBook(null); setCirculation(null); setCircError(''); setCircNotice('')
     setError(''); setCopyError(''); setCopiedCite(false); setSaved(isBookmarked(id))
@@ -48,7 +53,7 @@ export default function BookDetails({
         if (!ignore) {
           setBook(data)
           if (data.circulation) {
-            setCirculation(data.circulation)
+            setCirculation(prev => prev ?? data.circulation)
           }
         }
       })
@@ -57,7 +62,14 @@ export default function BookDetails({
   }, [id])
 
   useEffect(() => {
-    if (!circulationEnabled || !user) return
+    if (!circulationEnabled || !user) {
+      circPending.current = null
+      setCircBusy(false)
+      setCirculation(null)
+      setCircError('')
+      setCircNotice('')
+      return
+    }
     let ignore = false
     const controller = new AbortController()
     api(`/circulation/books/${id}`, { signal: controller.signal })
@@ -111,11 +123,15 @@ export default function BookDetails({
   }
 
   async function runCirculationAction(action, loanId = null) {
-    if (circBusy || !book) return
+    if (circPending.current || !book) return
     if (!user) {
       onLogin?.()
       return
     }
+    const targetId = id
+    const bookId = book.id
+    const lock = {}
+    circPending.current = lock
     setCircBusy(true); setCircError(''); setCircNotice('')
     const messages = {
       reserve: 'Đã đăng ký mượn tài liệu thành công.',
@@ -126,17 +142,20 @@ export default function BookDetails({
     }
     try {
       const endpoint = action === 'reserve'
-        ? `/circulation/books/${book.id}/reserve`
+        ? `/circulation/books/${bookId}/reserve`
         : `/circulation/loans/${loanId}/${action}`
       const payload = await api(endpoint, { method: 'POST' })
-      if (!mounted.current) return
+      if (!mounted.current || activeIdRef.current !== targetId || circPending.current !== lock) return
       if (payload.circulation) setCirculation(payload.circulation)
       setCircNotice(messages[action] || 'Đã cập nhật trạng thái mượn trả.')
-      onCirculationChanged?.(book.id, payload)
+      onCirculationChanged?.(bookId, payload)
     } catch (err) {
-      if (mounted.current) setCircError(err.message)
+      if (mounted.current && activeIdRef.current === targetId && circPending.current === lock) setCircError(err.message)
     } finally {
-      if (mounted.current) setCircBusy(false)
+      if (circPending.current === lock) {
+        circPending.current = null
+        if (mounted.current && activeIdRef.current === targetId) setCircBusy(false)
+      }
     }
   }
 
@@ -148,7 +167,7 @@ export default function BookDetails({
   const userLoan = activeCirc?.user_loan || null
 
   return (
-    <Modal title="Chi tiết tài liệu" onClose={onClose}>
+    <Modal title="Chi tiết tài liệu" onClose={onClose} focusResetKey={id}>
       <ErrorNotice>{error}</ErrorNotice>
       {!book && !error && <div className="loading-state" role="status">Đang mở thông tin tài liệu…</div>}
       {book && (

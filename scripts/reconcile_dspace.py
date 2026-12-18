@@ -12,6 +12,7 @@ if str(ROOT / 'scripts') not in sys.path:
     sys.path.insert(0, str(ROOT / 'scripts'))
 
 import collect_dspace
+from _db_guard import ensure_local_sqlite_safe
 from app.config import Settings
 from app.database.connection import Store
 from app.services import integrations as network
@@ -67,6 +68,7 @@ def main():
     records_dir = output_dir / 'records'
     report_target = args.report or (output_dir / 'dspace-reconcile-report.json')
     _validate_report_path(report_target, records_dir, database, parser)
+    ensure_local_sqlite_safe(database)
 
     if not args.skip_collect:
         catalog_by_url, _, _ = read_catalog_dspace_state(database)

@@ -1,17 +1,41 @@
 import { createElement, lazy } from 'react'
 
-function lazyWithPreload(loader) {
+const resetters = new Set()
+
+export function resetLazyViews() {
+  for (const reset of resetters) reset()
+  resetters.clear()
+}
+
+export function lazyWithPreload(loader) {
   let loaded = null
   let pending = null
+  let Lazy = null
+  const reset = () => {
+    pending = null
+    Lazy = null
+  }
   const load = () => {
-    if (!pending) pending = loader().then(mod => { loaded = mod.default; return mod })
+    if (!pending) {
+      let attempt
+      try { attempt = Promise.resolve(loader()) } catch (err) { return Promise.reject(err) }
+      pending = attempt.then(
+        mod => { loaded = mod.default; resetters.delete(reset); return mod },
+        err => {
+          pending = null
+          if (Lazy) resetters.add(reset)
+          throw err
+        },
+      )
+    }
     return pending
   }
-  const Lazy = lazy(load)
   function Component(props) {
+    if (!loaded && !Lazy) Lazy = lazy(load)
     return createElement(loaded || Lazy, props)
   }
   Component.preload = () => load().catch(() => {})
+  Component.reset = reset
   return Component
 }
 
@@ -20,3 +44,4 @@ export const Admin = lazyWithPreload(() => import('./Admin.jsx'))
 export const Catalog = lazyWithPreload(() => import('./Catalog.jsx'))
 export const Loans = lazyWithPreload(() => import('./Loans.jsx'))
 export const DemoLibrary = lazyWithPreload(() => import('./DemoLibrary.jsx'))
+export const Study = lazyWithPreload(() => import('./Study.jsx'))

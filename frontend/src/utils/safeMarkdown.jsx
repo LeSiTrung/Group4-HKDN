@@ -1,7 +1,7 @@
 import { Fragment } from 'react'
 import { safeUrl } from '../services/chatApi.js'
 
-const INLINE_SOURCE = '(`[^`\\n]+`)|(\\[([^\\]\\n]+)\\]\\(([^)\\s]+)\\))|(\\*\\*([^*\\n]+(?:\\*[^*\\n]+)*)\\*\\*)|((?<![\\w*])\\*([^*\\n]+)\\*(?![\\w*]))|(https?:\\/\\/[^\\s<>"\')\\]]+)'
+const INLINE_SOURCE = '(`[^`\\n]+`)|(\\[([^\\[\\]\\n]+)\\]\\(([^)\\s]+)\\))|(\\*\\*([^*\\n]+(?:\\*[^*\\n]+)*)\\*\\*)|((?<![\\w*])\\*([^*\\n]+)\\*(?![\\w*]))|(https?:\\/\\/[^\\s<>"\'\\]]+)'
 
 function trimTrailingPunctuation(raw) {
   let url = raw
@@ -56,15 +56,15 @@ function renderInline(text, keyPrefix, depth = 0) {
 }
 
 function hasMarkdownSyntax(text) {
-  return /(?:^|\n)\s*(?:```|#{1,4}\s+|[-*•]\s+|\d+\.\s+)|`[^`\n]+`|\*\*[^*\n]+(?:\*[^*\n]+)*\*\*|(?<![\w*])\*[^*\n]+\*(?![\w*])|\[[^\]\n]+\]\([^)\s]+\)|https?:\/\//.test(text)
+  return /(?:^|\n)\s*(?:```|#{1,4}[^\S\n]+\S|[-*•]\s+|\d+\.\s+)|`[^`\n]+`|\*\*[^*\n]+(?:\*[^*\n]+)*\*\*|(?<![\w*])\*[^*\n]+\*(?![\w*])|\[[^\[\]\n]+\]\([^)\s]+\)|https?:\/\//.test(text)
 }
 
 export function SafeMarkdown({ text }) {
-  const source = String(text ?? '')
+  const source = String(text ?? '').replace(/\r\n?/g, '\n')
   if (!source) return null
   if (!hasMarkdownSyntax(source)) return source
 
-  const lines = source.replace(/\r\n/g, '\n').split('\n')
+  const lines = source.split('\n')
   const blocks = []
   let i = 0
 
@@ -90,7 +90,7 @@ export function SafeMarkdown({ text }) {
       )
       continue
     }
-    const headingMatch = line.match(/^\s{0,3}(#{1,4})\s+(.+)$/)
+    const headingMatch = line.match(/^\s{0,3}(#{1,4})\s+(\S.*?)\s*$/s)
     if (headingMatch) {
       blocks.push(<h4 key={`h-${i}`} className="md-heading">{renderInline(headingMatch[2], `h-${i}`)}</h4>)
       i++
@@ -124,10 +124,14 @@ export function SafeMarkdown({ text }) {
       i < lines.length &&
       lines[i].trim() &&
       !/^\s*```/.test(lines[i]) &&
-      !/^\s{0,3}#{1,4}\s+/.test(lines[i]) &&
+      !/^\s{0,3}#{1,4}\s+\S/.test(lines[i]) &&
       !/^\s*[-*•]\s+/.test(lines[i]) &&
       !/^\s*\d+\.\s+/.test(lines[i])
     ) {
+      paraLines.push(lines[i])
+      i++
+    }
+    if (i === start) {
       paraLines.push(lines[i])
       i++
     }

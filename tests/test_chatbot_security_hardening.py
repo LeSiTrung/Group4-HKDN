@@ -1,7 +1,6 @@
 """Regression tests for chatbot QA bugs and security hardening fixes."""
 
 import io
-import json
 import struct
 import time
 import zipfile
@@ -10,8 +9,12 @@ import pytest
 from app.api.admin import _csv_safe
 from app.api.auth import optional_user
 from app.main import create_app
-from app.services import assistant, catalog, dialog_memory, llm_service, rag_service
-from app.services.document_import import DocumentImportError, _safe_excel_cell, _validate_zip_archive
+from app.services import catalog, llm_service, rag_service
+from app.services.document_import import (
+    DocumentImportError,
+    _safe_excel_cell,
+    _validate_zip_archive,
+)
 from app.services.knowledge import KnowledgeInput
 from fastapi.testclient import TestClient
 from pydantic import ValidationError

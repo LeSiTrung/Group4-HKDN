@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import PureWindowsPath
@@ -29,6 +30,9 @@ def preview_owner(user):
 
 
 class ImportQueue:
+    _enforce_local_cap = True
+    _keep_completed = True
+
     def __init__(self, directory=None):
         self.pool = ThreadPoolExecutor(max_workers=clamped_int('IMPORT_WORKERS', 2, 1, 2),
                                        thread_name_prefix='import-preview')
@@ -128,15 +132,27 @@ class ImportQueue:
         if len({name for name, _ in files}) != len(files):
             raise HTTPException(422, 'Vui lòng đặt tên riêng cho từng tệp trước khi xử lý nền.')
         key = uuid4().hex
+        job = {'id': key, 'owner': owner, 'target': params['target'], 'state': 'queued',
+               'files': [name for name, _ in files], 'completed': 0, 'deadline': time() + TTL}
+        job['pdfs'] = {i: raw for i, (name, raw) in enumerate(files) if name.lower().endswith('.pdf')}
+        raw_files = {i: raw for i, (_, raw) in enumerate(files)}
+        if not self._enforce_local_cap:
+            try:
+                self._save(job, raw_files, params.get('defaults'))
+            except OSError:
+                raise HTTPException(503, 'Không thể lưu tác vụ nền. Hãy thử phân tích trực tiếp.') from None
+            with self.lock:
+                self._expire()
+                self.jobs[key] = job
+                self._schedule()
+                job['future'] = self.pool.submit(self._run, job, files, params)
+                return {'id': key, 'state': 'queued'}
         with self.lock:
             self._expire()
-            if len(self.jobs) >= 24 or sum(job['owner'] == owner for job in self.jobs.values()) >= 5:
+            if len(self.jobs) >= 24 or sum(existing['owner'] == owner for existing in self.jobs.values()) >= 5:
                 raise HTTPException(429, 'Hàng đợi đầy. Hãy xóa bản xem trước cũ hoặc thử lại sau.')
-            job = {'id': key, 'owner': owner, 'target': params['target'], 'state': 'queued',
-                   'files': [name for name, _ in files], 'completed': 0, 'deadline': time() + TTL}
-            job['pdfs'] = {i: raw for i, (name, raw) in enumerate(files) if name.lower().endswith('.pdf')}
             try:
-                self._save(job, {i: raw for i, (_, raw) in enumerate(files)}, params.get('defaults'))
+                self._save(job, raw_files, params.get('defaults'))
             except OSError:
                 raise HTTPException(503, 'Không thể lưu tác vụ nền. Hãy thử phân tích trực tiếp.') from None
             self.jobs[key] = job
@@ -168,11 +184,27 @@ class ImportQueue:
             job.update(**final, expires=monotonic() + TTL, deadline=time() + TTL)
             if job['state'] == 'failed':
                 job['pdfs'].clear()
-            try:
-                self._save(job, job['pdfs'])
-            except OSError:
-                logging.getLogger(__name__).warning('Could not persist completed preview %s', job['id'])
+            snapshot = dict(job)
+            pdfs = dict(job['pdfs'])
+        saved = True
+        try:
+            self._save(snapshot, pdfs)
+        except (OSError, sqlite3.Error) as exc:
+            saved = False
+            logging.getLogger(__name__).warning(
+                'Could not persist completed preview %s',
+                job['id'],
+                extra={'error_type': type(exc).__name__},
+            )
+        with self.lock:
+            if job['id'] not in self.jobs:
+                if saved and self.directory is not None:
+                    (self.directory / (job['id'] + '.json')).unlink(missing_ok=True)
+                return
+            if not saved:
                 job['temporary'] = True
+            elif not self._keep_completed:
+                self.jobs.pop(job['id'], None)
 
     def list_jobs(self, owner, target):
         with self.lock:

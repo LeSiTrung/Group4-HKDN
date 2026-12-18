@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 from threading import BoundedSemaphore, Lock
 
 from fastapi import APIRouter, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 router = APIRouter(tags=['speech'])
 logger = logging.getLogger('app.api.speech')
@@ -28,6 +28,15 @@ SPEECH_MODEL_FILENAME = 'vi_VN-vais1000-medium.onnx'
 class SpeechRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
     text: str = Field(min_length=1, max_length=4000, strict=True)
+
+    @field_validator('text')
+    @classmethod
+    def valid_utf8(cls, value: str) -> str:
+        try:
+            value.encode('utf-8')
+        except UnicodeEncodeError as exc:
+            raise ValueError('Văn bản chứa ký tự Unicode không hợp lệ.') from exc
+        return value
 
 
 def _model_cache_key(model: Path) -> tuple[str, int, int] | None:
@@ -161,6 +170,8 @@ def speech(payload: SpeechRequest, request: Request):
             audio = _synthesize_subprocess(model, payload.text)
         if len(audio) <= 44:
             raise HTTPException(422, 'Không tìm thấy nội dung có thể đọc thành tiếng.')
+        if len(audio) > _AUDIO_CACHE_MAX_BYTES:
+            raise HTTPException(422, 'Đoạn âm thanh vượt quá giới hạn cho phép. Hãy gửi nội dung ngắn hơn.')
         if from_in_process and model_key is not None:
             _audio_cache_put(model_key, payload.text, audio)
         return Response(audio, media_type='audio/wav')

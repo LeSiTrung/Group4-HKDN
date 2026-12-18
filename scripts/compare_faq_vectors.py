@@ -1,23 +1,24 @@
 """Run the optional FAQ ablation on a verified local embedding export."""
 
-import os
 import json
+import os
+import sys
 from pathlib import Path
+from statistics import mean
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from statistics import mean
-import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from app.services.rag_service import VectorIndex, row_fingerprint
+
 from scripts.compare_faq import (
+    combine,
     corpus,
     labels,
     load_dataset,
     metrics,
     retrieve_knowledge,
-    combine,
 )
-from app.services.rag_service import VectorIndex, row_fingerprint
 
 
 def compare(index, rows, cases):

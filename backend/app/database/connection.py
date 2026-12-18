@@ -282,16 +282,20 @@ class Store:
     @contextmanager
     def connect(self):
         db = sqlite3.connect(str(self.path), timeout=15)
-        db.row_factory = sqlite3.Row
-        db.execute('PRAGMA foreign_keys=ON')
-        db.execute('PRAGMA busy_timeout=5000')
-        db.execute('PRAGMA synchronous=NORMAL')
-        db.execute('PRAGMA cache_size=-32768')
-        db.execute('PRAGMA temp_store=MEMORY')
         try:
-            db.execute('PRAGMA mmap_size=134217728')
-        except sqlite3.DatabaseError:
-            pass
+            db.row_factory = sqlite3.Row
+            db.execute('PRAGMA foreign_keys=ON')
+            db.execute('PRAGMA busy_timeout=15000')
+            db.execute('PRAGMA synchronous=NORMAL')
+            db.execute('PRAGMA cache_size=-32768')
+            db.execute('PRAGMA temp_store=MEMORY')
+            try:
+                db.execute('PRAGMA mmap_size=134217728')
+            except sqlite3.DatabaseError:
+                pass
+        except BaseException:
+            db.close()
+            raise
         try:
             yield db
             db.commit()

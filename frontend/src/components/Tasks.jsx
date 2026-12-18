@@ -118,7 +118,7 @@ export default function Tasks({ data, user, busy, mutate }) {
           <div className="inline-actions">
             <label>
               Người phụ trách
-              <select name="owner" defaultValue={user.id}>
+              <select name="owner" defaultValue={user?.id}>
                 {staff.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
@@ -163,7 +163,7 @@ export default function Tasks({ data, user, busy, mutate }) {
             {t.done ? (
               <p>Đã xử lý · {t.resolution}</p>
             ) : (
-              (t.owner === user.id || user.role === 'admin') && (
+              ((user?.id != null && t.owner === user.id) || user?.role === 'admin') && (
                 <form
                   onSubmit={(e) => {
                     e.preventDefault()

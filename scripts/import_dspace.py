@@ -5,8 +5,12 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'backend'))
+if str(ROOT / 'backend') not in sys.path:
+    sys.path.insert(0, str(ROOT / 'backend'))
+if str(ROOT / 'scripts') not in sys.path:
+    sys.path.insert(0, str(ROOT / 'scripts'))
 
+from _db_guard import ensure_local_sqlite_safe
 from app.config import Settings
 from app.database.connection import Store
 from app.services.dspace_catalog import import_books, stage_snapshots_with_hashes
@@ -28,6 +32,8 @@ def main():
     database = Settings.load().data_dir / 'library.sqlite3'
     if report_path in {Path(str(database) + suffix).resolve() for suffix in ('', '-wal', '-shm', '-journal')}:
         parser.error('Report must not overwrite the SQLite database or its companion files.')
+    if args.apply:
+        ensure_local_sqlite_safe(database)
     staged, raw_report = stage_snapshots_with_hashes(args.records, published=args.publish)
     books = [item['book'] for item in staged]
     snapshot_hashes = {item['source_url']: item['sha256'] for item in staged}

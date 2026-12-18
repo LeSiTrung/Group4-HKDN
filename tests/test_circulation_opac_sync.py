@@ -1,6 +1,5 @@
 """Tests for website stock with legacy OPAC configuration."""
 
-import httpx
 import pytest
 from app.main import create_app
 from app.services import opac_availability as opac_service

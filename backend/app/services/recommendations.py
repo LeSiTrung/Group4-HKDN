@@ -1,5 +1,6 @@
 """Recommendations from published catalog metadata, never model-created books."""
 import re
+import unicodedata
 
 from .catalog import (
     book_query,
@@ -21,8 +22,41 @@ def is_recommendation_request(question):
     return bool(re.search(r'\b(?:goi y|de xuat|tu van|gioi thieu|tu hoc|de hoc|muon hoc|moi hoc|dang hoc|hoc.+nen doc|sach nao hoc|giup.+hieu|tim hieu|ky nang|kien thuc|cai thien|nen doc|'+BORROWING_CHOICE+'|'+BEGINNER+'|'+ADVANCED+r')\b',normalize(question)))
 
 
+_AMBIGUOUS_FOLDED_FILLERS = frozenset({
+    'hay', 'cac', 'vai', 'de', 'nganh', 'can', 'gi', 'nen', 'hon', 'tot',
+    'dang', 'them', 'duoc', 'khong', 'bat', 'dau', 'the', 'nhe', 'em', 'it',
+})
+_ACCENTED_FILLERS = frozenset({
+    'hay', 'hãy', 'các', 'vài', 'để', 'dễ', 'ngành', 'cần', 'gì', 'nên',
+    'hơn', 'tốt', 'đang', 'thêm', 'được', 'không', 'bắt', 'đầu', 'thế', 'nhé', 'em', 'it',
+})
+_UNICODE_WORD_RE = re.compile(r'\b[^\W\d_]+\b')
+
+
 def recommendation_topic(question):
-    q=normalize_catalog(question)
+    nfc = unicodedata.normalize('NFC', question or '')
+    preserved = {}
+    source_text = nfc
+    if any(ord(c) > 127 and c.isalpha() for c in nfc):
+        lowered = nfc.lower()
+        counter = 0
+
+        def _protect(match):
+            nonlocal counter
+            word = match[0]
+            low = word.lower()
+            folded = normalize_catalog(low)
+            if folded in _AMBIGUOUS_FOLDED_FILLERS and low != folded and low not in _ACCENTED_FILLERS:
+                while f'xrk{counter}x' in lowered:
+                    counter += 1
+                tag = f'xrk{counter}x'
+                counter += 1
+                preserved[tag] = folded
+                return tag
+            return word
+
+        source_text = _UNICODE_WORD_RE.sub(_protect, nfc)
+    q=normalize_catalog(source_text)
     level='beginner' if re.search(r'\b(?:'+BEGINNER+r')\b',q) else 'advanced' if re.search(r'\b(?:'+ADVANCED+r')\b',q) else None
     q=re.sub(r'\b'+BORROWING_CHOICE+r'$','',q).strip()
     q=re.sub(r'\b(?:(?:danh )?cho |tu )?(?:hoc )?(?:'+BEGINNER+'|'+ADVANCED+r')\b',' ',q)
@@ -39,6 +73,8 @@ def recommendation_topic(question):
     q=re.sub(r'\b(?:tot hon|de lam do an|cho de hieu|nen doc|nen hoc|bat dau|mot so|tim hieu|ky nang|kien thuc|cai thien)\b',' ',q)
     q=re.sub(r'\b(?:hay|cac|vai|de|nganh|can|gi|nen|hon|tot|dang|them|duoc|khong|bat|dau|the|nhe|em)\b',' ',q)
     q=re.sub(r'\b(?:it|cntt)\b','công nghệ thông tin',q)
+    for tag, folded in preserved.items():
+        q=re.sub(r'\b'+tag+r'\b',folded,q)
     return ' '.join(q.split()),level
 
 
@@ -62,7 +98,7 @@ def _book_level_text(book):
 def recommend_books(state,question):
     query,level=recommendation_topic(question)
     if not query:
-        return {'books':[], 'query':'', 'level':level, 'level_unconfirmed':False, 'used_model':False}
+        return {'books':[], 'query':'', 'level':level, 'level_unconfirmed':False, 'used_model':False, 'semantic_status':None}
     books,semantic_status=search_books_with_status(state,query)
     planned=None
     # Invoke LLM topic extraction only when deterministic search finds no hits or advisory phrasing needs refinement.

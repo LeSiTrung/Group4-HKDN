@@ -395,9 +395,9 @@ def test_bulk_actions_schedule_edit_bulk_and_enriched_status(admin_client):
 
 
 def test_normalized_faq_keys_and_distinct_pages(admin_client):
-    item = dict(title='Thông tin', question='Tìm sách ở đâu?', answer='Tại quầy thư viện.',
-                source_url='https://example.org/book#page=2', category='opac', source_title='LIC',
-                checked_at=today().isoformat(), status='reviewed_public', published=False)
+    item = {'title': 'Thông tin', 'question': 'Tìm sách ở đâu?', 'answer': 'Tại quầy thư viện.',
+                'source_url': 'https://example.org/book#page=2', 'category': 'opac', 'source_title': 'LIC',
+                'checked_at': today().isoformat(), 'status': 'reviewed_public', 'published': False}
     path = '/api/admin/knowledge/import'
     variant = dict(item, question='TÌM   SÁCH ở đâu?')
     res = admin_client.post(path, json={'items':[item, variant, dict(item, source_url='https://example.org/book#page=3')]})
@@ -406,8 +406,8 @@ def test_normalized_faq_keys_and_distinct_pages(admin_client):
 
 
 def test_book_undo_preserves_reader_notes(admin_client):
-    book = dict(title='Bản kiểm tra', source_url='https://example.org/undo-note',
-                checked_at=today().isoformat(), published=True)
+    book = {'title': 'Bản kiểm tra', 'source_url': 'https://example.org/undo-note',
+                'checked_at': today().isoformat(), 'published': True}
     path = '/api/admin/books/import/batch'
     assert admin_client.post(path, json={'items':[book, book], 'duplicate_mode':'update'}).status_code == 422
     assert admin_client.post(path, json={'items':[book]}).status_code == 201
@@ -450,9 +450,9 @@ def test_book_import_rejects_stale_preview_atomically(admin_client):
 
 def test_preview_distinguishes_file_duplicates_from_saved_faq(admin_client):
     path = '/api/admin/knowledge/import'
-    row = dict(title='Thử nghiệm', question='Tìm mục nào?', answer='Tại quầy.',
-               source_url='https://example.org/check-preview', category='opac',
-               source_title='LIC', checked_at=today().isoformat(), status='reviewed_public')
+    row = {'title': 'Thử nghiệm', 'question': 'Tìm mục nào?', 'answer': 'Tại quầy.',
+               'source_url': 'https://example.org/check-preview', 'category': 'opac',
+               'source_title': 'LIC', 'checked_at': today().isoformat(), 'status': 'reviewed_public'}
     import json
     content = json.dumps([row, dict(row, question='TÌM    MỤC NÀO?', answer='Tại sảnh.')]).encode()
 

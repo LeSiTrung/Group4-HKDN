@@ -241,11 +241,14 @@ def _bridge(token, env_name, payload=None, key=None):
         raise IntegrationError('Chưa cấu hình kết nối được thư viện cấp phép.', 503)
     if not isinstance(token, str) or not token.strip() or len(token) > 4096 or any(not 33 <= ord(char) <= 126 for char in token):
         raise IntegrationError('Mã truy cập thư viện không hợp lệ.', 400)
-    host = urlsplit(url).hostname
     headers = {'Authorization': 'Bearer ' + token}
     if key:
         headers['Idempotency-Key'] = key
     try:
+        parsed_host = urlsplit(url).hostname
+        if not parsed_host:
+            raise IntegrationError('Địa chỉ cấu hình dịch vụ thư viện không hợp lệ.', 503)
+        host = parsed_host.encode('idna').decode('ascii').lower()
         with _client() as client:
             _, status, raw, _ = _fetch(client, url, {host}, method='POST' if payload is not None else 'GET', headers=headers, payload=payload)
         if status != 200:
@@ -254,7 +257,7 @@ def _bridge(token, env_name, payload=None, key=None):
         if not isinstance(data, dict):
             raise TypeError
         return data
-    except (IntegrationError, ValueError, TypeError, RecursionError) as error:
+    except (IntegrationError, ValueError, TypeError, RecursionError, UnicodeError) as error:
         if payload is not None:
             raise IntegrationError('Chưa xác định kết quả gia hạn. Cần đối soát với thư viện trước khi gửi lại.', 409, uncertain=True) from None
         if isinstance(error, IntegrationError):

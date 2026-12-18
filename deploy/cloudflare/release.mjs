@@ -7,6 +7,8 @@ import assert from 'node:assert/strict'
 const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token } = process.env
 assert.match(account || '', /^[a-f0-9]{32}$/)
 assert.ok(token, 'Missing Workers Scripts token')
+const instaboxHost = process.env.UTH_INSTABOX_HOST || '8000-agqx3pnnxfdekjgj4vvdactl74.instabox.tech'
+const originHeaders = process.env.UTH_ORIGIN_SECRET ? { 'X-UTH-Origin-Secret': process.env.UTH_ORIGIN_SECRET } : {}
 const url = 'https://api.cloudflare.com/client/v4/accounts/' + account + '/workers/scripts/junndung-library'
 async function cf(path, body) {
   const headers = { Authorization: 'Bearer ' + token }
@@ -40,9 +42,12 @@ assert.ok(!target || ['--laptop', '--instabox', '--auto'].includes(target), 'Unk
 const previous = await current()
 const settings = await cf('/settings')
 const bindings = settings.bindings || []
-assert.ok(bindings.every(b => b.type === 'plain_text' && ['UTH_ORIGIN', 'UTH_CLUSTER'].includes(b.name)),
-  'Review existing bindings before updating')
-assert.ok(target || !bindings.length, 'Choose --auto, --laptop or --instabox explicitly.')
+assert.ok(bindings.every(b =>
+  (b.type === 'plain_text' && ['UTH_ORIGIN', 'UTH_CLUSTER', 'UTH_INSTABOX_HOST'].includes(b.name)) ||
+  (b.type === 'secret_text' && ['UTH_ORIGIN_SECRET', 'UTH_PREFLIGHT_SECRET'].includes(b.name))
+), 'Review existing bindings before updating')
+const hasOriginSelection = bindings.some(b => ['UTH_ORIGIN', 'UTH_CLUSTER'].includes(b.name))
+assert.ok(target || !hasOriginSelection, 'Choose --auto, --laptop or --instabox explicitly.')
 console.log('Previous version', previous)
 // A failed old origin must not prevent recovery through a healthy new one.
 if (target === '--auto') {
@@ -52,7 +57,8 @@ if (target === '--auto') {
 } else if (target === '--instabox' && bindings.some(b => b.name === 'UTH_ORIGIN' && b.text === 'auto')) {
   const expected = bindings.find(b => b.name === 'UTH_CLUSTER')?.text
   assert.ok(expected, 'Missing current cluster')
-  const response = await fetch('https://8000-agqx3pnnxfdekjgj4vvdactl74.instabox.tech/ready', {
+  const response = await fetch('https://' + instaboxHost + '/ready', {
+    headers: originHeaders,
     redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000),
   })
   assert.ok(response.ok)
@@ -62,18 +68,27 @@ if (target === '--auto') {
   check(target)
 } else if (target) check(target)
 else check()
+const preservedSecrets = bindings
+  .filter(b => b.type === 'secret_text' && ['UTH_ORIGIN_SECRET', 'UTH_PREFLIGHT_SECRET'].includes(b.name))
+  .map(b => ({ type: 'inherit', name: b.name }))
+const preservedHost = process.env.UTH_INSTABOX_HOST
+  ? [{ type: 'plain_text', name: 'UTH_INSTABOX_HOST', text: process.env.UTH_INSTABOX_HOST }]
+  : bindings
+      .filter(b => b.type === 'plain_text' && b.name === 'UTH_INSTABOX_HOST')
+      .map(b => ({ type: 'plain_text', name: b.name, text: b.text }))
 async function upload(origin) {
 const form = new FormData()
+const originBindings = target === '--auto' ? [
+  { type: 'plain_text', name: 'UTH_ORIGIN', text: origin },
+  { type: 'plain_text', name: 'UTH_CLUSTER', text: process.env.UTH_CLUSTER },
+] : target === '--laptop' ? [{ type: 'plain_text', name: 'UTH_ORIGIN', text: 'laptop' }] : []
 form.set(
   'metadata',
   JSON.stringify({
     main_module: 'worker.mjs',
     compatibility_date: settings.compatibility_date,
     compatibility_flags: settings.compatibility_flags,
-    bindings: target === '--auto' ? [
-      { type: 'plain_text', name: 'UTH_ORIGIN', text: origin },
-      { type: 'plain_text', name: 'UTH_CLUSTER', text: process.env.UTH_CLUSTER },
-    ] : target === '--laptop' ? [{ type: 'plain_text', name: 'UTH_ORIGIN', text: 'laptop' }] : [],
+    bindings: [...originBindings, ...preservedHost, ...preservedSecrets],
     annotations: { 'workers/message': 'UTH ' + (process.env.GITHUB_SHA || 'local release') },
   }),
 )
@@ -85,7 +100,7 @@ form.set(
 return (await cf('/versions', form)).id
 }
 const version = await upload('auto')
-const stage = target === '--auto' && !bindings.length ? await upload('preflight') : null
+const stage = target === '--auto' && !hasOriginSelection ? await upload('preflight') : null
 async function deploy(id) {
   await cf('/deployments', { strategy: 'percentage', versions: [{ version_id: id, percentage: 100 }] })
   await delay(5000)
@@ -98,9 +113,15 @@ try {
     let verified = false
     for (let attempt = 0; attempt < 4; attempt++) {
       const response = await fetch('https://junndung.tech/ready?probe=' + crypto.randomUUID(), {
-        headers: { 'X-UTH-Preflight': process.env.UTH_CLUSTER },
+        headers: { 'X-UTH-Preflight': process.env.UTH_PREFLIGHT_SECRET || process.env.UTH_CLUSTER },
         redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000),
       })
+      if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
+        await response.body?.cancel()
+        console.log('Edge probe transient HTTP', response.status)
+        await delay(2500)
+        continue
+      }
       const result = await response.json()
       console.log('Edge probes', result.laptop, result.instabox)
       if (result.laptop && result.instabox) {

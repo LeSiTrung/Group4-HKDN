@@ -3,8 +3,8 @@
 import argparse
 import csv
 import math
-from pathlib import Path
 import re
+from pathlib import Path
 from statistics import mean, median
 
 TASKS = ("danh_muc", "tro_ly")

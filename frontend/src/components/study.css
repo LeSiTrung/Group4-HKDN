@@ -32,7 +32,7 @@
 .study p {
   color: var(--muted);
 }
-.study input,
+.study input:not([type="checkbox"]),
 .study textarea,
 .study select {
   width: 100%;
@@ -41,7 +41,7 @@
 }
 .study button,
 .study summary,
-.study input,
+.study input:not([type="checkbox"]),
 .study select {
   min-height: 44px;
 }

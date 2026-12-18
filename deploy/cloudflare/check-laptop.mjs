@@ -5,8 +5,14 @@ import worker from './worker.mjs'
 
 const origin = 'https://junndung.tech'
 const loopback = 'http://127.0.0.1:18092'
+const originSecret = process.env.UTH_ORIGIN_SECRET ? { 'X-UTH-Origin-Secret': process.env.UTH_ORIGIN_SECRET } : {}
+const workerEnv = {
+  UTH_ORIGIN: 'laptop',
+  ...(process.env.UTH_INSTABOX_HOST ? { UTH_INSTABOX_HOST: process.env.UTH_INSTABOX_HOST } : {}),
+  ...(process.env.UTH_ORIGIN_SECRET ? { UTH_ORIGIN_SECRET: process.env.UTH_ORIGIN_SECRET } : {}),
+}
 const send = globalThis.fetch
-assert.equal((await (await send(loopback + '/health')).json()).capabilities.defense_demo, true)
+assert.equal((await (await send(loopback + '/health', { headers: originSecret })).json()).capabilities.defense_demo, true)
 const password = randomUUID()
 let session
 globalThis.fetch = async (req, options) => {
@@ -21,7 +27,7 @@ async function call(path, method = 'GET', data) {
     headers: { Origin: origin, 'Content-Type': 'application/json', 'X-Requested-With': 'LibraryAssistant',
       Cookie: 'library_session=production-test' + (session ? '; ' + session : '') },
   })
-  const response = await worker.fetch(request, { UTH_ORIGIN: 'laptop' })
+  const response = await worker.fetch(request, workerEnv)
   assert.ok(response.ok, path + ' HTTP ' + response.status)
   assert.equal(response.headers.get('X-UTH-Origin'), 'laptop')
   return response

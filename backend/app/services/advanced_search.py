@@ -2,11 +2,16 @@
 
 import math
 import re
+import unicodedata
 from collections import Counter
+from functools import lru_cache
 
 from .catalog import (
+    _normalized_metadata,
     clean_summary_text,
+    extract_opac_item_id,
     normalize_catalog,
+    parse_book_criteria,
     public_books_by_ids,
     search_books_with_status,
     warehouse_description,
@@ -23,9 +28,17 @@ def field(book, labels):
     return match[1].strip() if match else ""
 
 
-def metadata(book):
+def _language(book):
+    explicit = field(book, "Ngôn ngữ|Ngôn ngữ tài liệu|Language")
     subjects = book.get("subjects") or ""
-    lang = normalize(field(book, "Ngôn ngữ|Ngôn ngữ tài liệu|Language"))
+    # Key by content so corrections take effect even when the book ID is unchanged.
+    if len(explicit) + len(subjects) > 512:
+        return _parse_language(explicit, subjects)
+    return _cached_language(explicit, subjects)
+
+
+def _parse_language(explicit, subjects):
+    lang = normalize(explicit)
     if lang:
         vi = bool(re.search(r"\b(?:tieng viet|vie|vietnamese|vi)\b", lang))
         en = bool(re.search(r"\b(?:tieng anh|eng|english|en)\b", lang))
@@ -37,48 +50,76 @@ def metadata(book):
         en = any(
             re.fullmatch(r"(?:(?:ebook|tc|kl|lv) )?tieng anh|ta .+", t) for t in tags
         )
+    return ("vi" if vi else "") + ("en" if en else "")
+
+
+_cached_language = lru_cache(maxsize=4096)(_parse_language)
+
+
+def _campus(book):
     campus = field(book, "Cơ sở")
-    location = (
-        "Cơ sở " + campus if campus else field(book, "Kho|Vị trí|Địa điểm|Nơi lưu trữ")
-    )
+    return "Cơ sở " + campus if campus else field(book, "Kho|Vị trí|Địa điểm|Nơi lưu trữ")
+
+
+def _publisher(book):
+    return field(book, "Thông tin xuất bản|Nhà xuất bản|NXB")
+
+
+def _subject(book):
+    return (book.get("subjects") or "") + " " + ((book.get("marc") or {}).get("subjects") or "")
+
+
+def _material(book):
+    return " ".join((field(book, "Loại tài liệu|Dạng tài liệu"), book["title"], book.get("subjects") or ""))
+
+
+def metadata(book):
     return {
-        "language": ("vi" if vi else "") + ("en" if en else ""),
-        "publisher": field(book, "Thông tin xuất bản|Nhà xuất bản|NXB"),
+        "language": _language(book),
+        "publisher": _publisher(book),
         "shelf": field(book, "Ký hiệu xếp giá|Vị trí kệ|Kệ sách|Số xếp giá"),
-        "campus": location,
-        "subject": subjects + " " + ((book.get("marc") or {}).get("subjects") or ""),
-        "material": field(book, "Loại tài liệu|Dạng tài liệu")
-        + " "
-        + book["title"]
-        + " "
-        + subjects,
+        "campus": _campus(book),
+        "subject": _subject(book),
+        "material": _material(book),
     }
 
 
+_TEXT_FIELDS = {
+    "author": lambda book: book.get("author") or "",
+    "publisher": _publisher,
+    "subject": _subject,
+    "material": _material,
+}
+
+
 def filter_records(state, rows, filters):
-    out = []
-    for book in rows:
-        info = metadata(book)
-        if filters.get("language") and filters["language"] not in info["language"]:
-            continue
-        if filters.get("campus") and not re.search(
-            r"\b(?:co so |cs ?)" + re.escape(str(filters["campus"])) + r"\b",
-            normalize(info["campus"]),
-        ):
-            continue
-        if any(
-            filters.get(k)
-            and f" {normalize_catalog(filters[k])} "
-            not in f" {normalize_catalog(value)} "
-            for k, value in (
-                ("author", book.get("author") or ""),
-                ("publisher", info["publisher"]),
-                ("subject", info["subject"]),
-                ("material", info["material"]),
-            )
-        ):
-            continue
-        out.append(book)
+    # Prepare the query once. Only extract fields required by active filters.
+    language = filters.get("language")
+    campus = filters.get("campus")
+    campus_pattern = (
+        re.compile(r"\b(?:co so |cs ?)" + re.escape(str(campus)) + r"\b")
+        if campus else None
+    )
+    terms = [
+        (extract, f" {normalize_catalog(filters[key])} ")
+        for key, extract in _TEXT_FIELDS.items()
+        if filters.get(key)
+    ]
+    if not (language or campus_pattern or terms):
+        out = list(rows)
+    else:
+        out = []
+        for book in rows:
+            if language and language not in _language(book):
+                continue
+            if campus_pattern and not campus_pattern.search(normalize(_campus(book))):
+                continue
+            if terms and any(
+                term not in f" {_normalized_metadata(extract(book))} "
+                for extract, term in terms
+            ):
+                continue
+            out.append(book)
     if filters.get("available"):
         if not state.settings.circulation:
             return []
@@ -275,11 +316,12 @@ def _positions(q):
 
 def advanced_answer(state, text, history, summary):
     from .assistant import result
-
     from .study import study_answer
     plan = study_answer(state, text)
     if plan:
         return plan
+    if extract_opac_item_id(text):
+        return None
     q = normalize_catalog(text)
     # A resource licensing question can mention language and material type without
     # requesting a filtered catalog search. Let the reviewed resource guide handle it.
@@ -287,7 +329,13 @@ def advanced_answer(state, text, history, summary):
             and re.search(r"\b(?:dang lai|chia se|dung lai|tai su dung|giay phep|ban quyen)\b", q)):
         return None
     beginner = bool(re.search(r"\b(?:moi hoc|moi bat dau|nam nhat|nhap mon)\b", q))
-    if "so sanh" in q and re.search(r"\b(?:cuon|quyen|thu|sach so)\b", q):
+    if ("so sanh" in q
+            and not re.search(r"\b(?:muc phi|tien phat|phi qua han|phat tre|noi quy|quy dinh)\b", q)
+            and re.search(
+                r"\b(?:(?:cuon|quyen) (?:thu|so|nay|do|dau|nao|\d+|nhat|mot|hai|ba|tu|bon|nam)|"
+                r"thu (?:nhat|hai|ba|tu|nam|\d+)|sach so)\b",
+                q,
+            )):
         positions = _positions(q)
         pool = (
             summary.shelves[0].ids
@@ -354,6 +402,8 @@ def advanced_answer(state, text, history, summary):
     ):
         return None
     if re.search(r"\b(?:ngoai tru|khong lay|loai tru|tru sach)\b", rest):
+        if parse_book_criteria(text)["has_concrete"]:
+            return None
         return result(
             "Bạn muốn giữ lại những loại tài liệu nào để mình lọc chính xác?", "clarify"
         )
@@ -384,11 +434,34 @@ def advanced_answer(state, text, history, summary):
             .strip()
         )
 
-    topic = segment(
-        rest.split("ve ", 1)[-1]
-        if re.search(r"\bve ", rest)
-        else re.sub(r"^tieng (viet|anh) *", "", rest)
-    )
+    text_nfc = unicodedata.normalize("NFC", text)
+    has_diacritics = any(ord(c) > 127 and c.isalpha() for c in text_nfc)
+    # Only split on accented "về" when input has diacritics (so "vẽ"/"vệ" stay intact), using a word boundary.
+    if has_diacritics:
+        q_about = normalize_catalog(
+            re.sub(r"\bvề\b", " aboutsep ", text_nfc, flags=re.IGNORECASE)
+        )
+        match_about = (
+            re.search(
+                r"\b(?:tim|goi y|de xuat|can) (?:giup (?:toi|minh|em) )?(?:(\d{1,2}) )?(?:cuon |quyen )?(sach|tai lieu|giao trinh|luan van|khoa luan|ebook)\b(.*)",
+                q_about,
+            )
+            if match
+            else None
+        )
+        rest_about = match_about[3].strip() if match_about else q_about
+        raw_topic = (
+            re.split(r"\baboutsep ", rest_about, maxsplit=1)[-1]
+            if re.search(r"\baboutsep ", rest_about)
+            else re.sub(r"^tieng (viet|anh) *", "", rest)
+        )
+        topic = segment(re.sub(r"\baboutsep\b", "ve", raw_topic))
+    else:
+        topic = segment(
+            re.split(r"\bve ", rest, maxsplit=1)[-1]
+            if re.search(r"\bve ", rest)
+            else re.sub(r"^tieng (viet|anh) *", "", rest)
+        )
     filters = {
         "language": {"viet": "vi", "anh": "en"}.get(language),
         "campus": value(r"tai co so ([123])"),
@@ -404,9 +477,15 @@ def advanced_answer(state, text, history, summary):
     ]:
         if label + " " in rest and (key != "author" or "cua tac gia " in rest):
             filters[key] = segment(rest.split(label + " ", 1)[1])
-    if topic == "cua" and filters.get("author"):
+    if topic == "cua" and (filters.get("author") or filters.get("publisher") or filters.get("subject")):
         topic = ""
-    topic = warehouse or topic or filters.get("subject") or filters.get("author")
+    topic = (
+        warehouse
+        or topic
+        or filters.get("subject")
+        or filters.get("author")
+        or filters.get("publisher")
+    )
     if not topic:
         return result(
             "Bạn muốn tìm sách về chủ đề nào để mình lọc theo các điều kiện trên?",

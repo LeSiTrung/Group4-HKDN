@@ -1,12 +1,13 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, quoteBookTitle, sendMessage, streamChat } from '../services/chatApi.js'
 import ChatInput from './ChatInput.jsx'
 import ChatMessage from './ChatMessage.jsx'
-import { ErrorNotice, Icon, Notice } from './UI.jsx'
+import { ErrorBoundary, ErrorNotice, Icon, Notice } from './UI.jsx'
+import { lazyWithPreload } from './lazyViews.js'
 import { SafeMarkdown } from '../utils/safeMarkdown.jsx'
 import readingRoom from '../assets/reading-room.webp'
 
-const BookDetails = lazy(() => import('./BookDetails.jsx'))
+const BookDetails = lazyWithPreload(() => import('./BookDetails.jsx'))
 
 export const GUEST_CHAT_STORAGE_KEY = 'uth_guest_chat_v1'
 
@@ -562,20 +563,22 @@ export default function ChatWindow({
         </p>
       </div>
       {detailBookId !== null && (
-        <Suspense fallback={<div className="loading-state" role="status">Đang mở chi tiết tài liệu…</div>}>
-          <BookDetails
-            id={detailBookId}
-            user={user}
-            circulationEnabled={circulationEnabled}
-            onLogin={onLogin}
-            onClose={() => setDetailBookId(null)}
-            onSelectBook={setDetailBookId}
-            onAskAssistant={book => {
-              setDetailBookId(null)
-              void send(`Cho tôi biết thông tin và tóm tắt tài liệu ${quoteBookTitle(book.title)}`, book.id)
-            }}
-          />
-        </Suspense>
+        <ErrorBoundary resetKey={detailBookId} onClose={() => setDetailBookId(null)}>
+          <Suspense fallback={<div className="loading-state" role="status">Đang mở chi tiết tài liệu…</div>}>
+            <BookDetails
+              id={detailBookId}
+              user={user}
+              circulationEnabled={circulationEnabled}
+              onLogin={onLogin}
+              onClose={() => setDetailBookId(null)}
+              onSelectBook={setDetailBookId}
+              onAskAssistant={book => {
+                setDetailBookId(null)
+                void send(`Cho tôi biết thông tin và tóm tắt tài liệu ${quoteBookTitle(book.title)}`, book.id)
+              }}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
     </section>
   )

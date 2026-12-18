@@ -2,14 +2,20 @@
 
 import base64
 import json
+import logging
 from uuid import uuid4
 
 from fastapi import HTTPException
 
 from .import_queue import ImportQueue
 
+logger = logging.getLogger(__name__)
+
 
 class SharedQueue(ImportQueue):
+    _enforce_local_cap = False
+    _keep_completed = False
+
     def __init__(self, store):
         super().__init__()
         self.store = store
@@ -62,26 +68,33 @@ class SharedQueue(ImportQueue):
 
     def recover(self):
         with self.lock:
-            with self.store.transaction() as pg:
-                pending = [
-                    k
-                    for k, j in self.jobs.items()
-                    if j.get("future") and not j["future"].done()
-                ]
-                pg.execute(
-                    "UPDATE uth_sync.previews SET lease=now()+interval '90 seconds' WHERE worker=%s AND lease IS NOT NULL AND id=ANY(%s)",
-                    (self.worker, pending),
-                )
-                jobs = pg.execute(
-                    """UPDATE uth_sync.previews SET worker=%s,lease=now()+interval '90 seconds'
-                    WHERE lease<now() AND deadline>extract(epoch FROM now()) RETURNING record""",
-                    (self.worker,),
-                ).fetchall()
-            for (blob,) in jobs:
+            pending = [
+                k
+                for k, j in self.jobs.items()
+                if j.get("future") and not j["future"].done()
+            ]
+        with self.store.transaction() as pg:
+            pg.execute(
+                "UPDATE uth_sync.previews SET lease=now()+interval '90 seconds' WHERE worker=%s AND lease IS NOT NULL AND id=ANY(%s)",
+                (self.worker, pending),
+            )
+            jobs = pg.execute(
+                """UPDATE uth_sync.previews SET worker=%s,lease=now()+interval '90 seconds'
+                WHERE lease<now() AND deadline>extract(epoch FROM now()) RETURNING record""",
+                (self.worker,),
+            ).fetchall()
+        decoded = []
+        for (blob,) in jobs:
+            try:
                 job = json.loads(blob)
+                if not isinstance(job, dict):
+                    raise TypeError("Invalid preview payload")
                 raw = job.pop("data")
+                defaults = job.pop("defaults")
+                if not isinstance(raw, dict) or not isinstance(job.get("files"), list):
+                    raise TypeError("Invalid preview data")
                 files = [
-                    (name, base64.b64decode(raw[str(i)]))
+                    (name, base64.b64decode(raw[str(i)], validate=True))
                     for i, name in enumerate(job["files"])
                 ]
                 job["pdfs"] = {
@@ -89,14 +102,27 @@ class SharedQueue(ImportQueue):
                     for i, (name, data) in enumerate(files)
                     if name.lower().endswith(".pdf")
                 }
-                self.jobs[job["id"]] = job
-                job["future"] = self.pool.submit(
-                    self._run,
-                    job,
-                    files,
-                    {"target": job["target"], "defaults": job.pop("defaults")},
+                job_id = job["id"]
+                target = job["target"]
+            except (ValueError, TypeError, KeyError, IndexError, AttributeError) as exc:
+                logger.warning(
+                    "shared_preview_decode_failed",
+                    extra={"error_type": type(exc).__name__},
                 )
-            if jobs:
+                continue
+            decoded.append((job_id, job, files, target, defaults))
+        if decoded:
+            with self.lock:
+                for job_id, job, files, target, defaults in decoded:
+                    if job_id in self.jobs:
+                        continue
+                    self.jobs[job_id] = job
+                    job["future"] = self.pool.submit(
+                        self._run,
+                        job,
+                        files,
+                        {"target": target, "defaults": defaults},
+                    )
                 self._schedule()
 
     def list_jobs(self, owner, target):

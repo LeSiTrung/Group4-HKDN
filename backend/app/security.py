@@ -1,18 +1,28 @@
 """Bound request size before parsing; reject cross-site mutations and bursts."""
 import hashlib
+import hmac
+import ipaddress
 import json
+import os
+import re
 import sqlite3
 import time
 from collections import OrderedDict, deque
 from threading import Lock
+from urllib.parse import parse_qs
 
 import anyio
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 
+from .database.shared import Conflict
+
 MAX_TRACKED_KEYS = 10000
 MAX_VERIFIED_SESSIONS = 4096
 SESSION_CACHE_TTL_SECONDS = 5.0
+MAX_INVALID_SESSIONS = 2048
+INVALID_SESSION_CACHE_TTL_SECONDS = 10.0
+_SURROGATE_ESCAPE_RE = re.compile(rb'\\u[dD][89a-fA-F]')
 CSP_POLICY = (
     "default-src 'self'; "
     "script-src 'self'; "
@@ -54,17 +64,53 @@ def _body_limit_for(path: str) -> tuple[int, str]:
     return 65_536, '64 KiB'
 
 
+def _too_many_requests() -> JSONResponse:
+    return JSONResponse(
+        {'detail': 'Bạn gửi quá nhanh. Vui lòng thử lại sau một phút.'},
+        429,
+        headers={'Retry-After': '60'},
+    )
+
+
+def _is_refresh_requested(query_bytes: bytes) -> bool:
+    if not query_bytes:
+        return False
+    try:
+        params = parse_qs(query_bytes.decode('latin-1'), keep_blank_values=True)
+    except ValueError:
+        return True
+    values = params.get('refresh')
+    if not values:
+        return False
+    return any(value not in ('', '0') for value in values)
+
+
+def _contains_lone_surrogate(value) -> bool:
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            try:
+                item.encode('utf-8')
+            except UnicodeEncodeError:
+                return True
+        elif isinstance(item, dict):
+            stack.extend(item.keys())
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+    return False
+
+
 def _session_cookie_token(headers: Headers) -> str | None:
-    cookie_header = headers.get('cookie', '')
-    if not cookie_header:
-        return None
-    for part in cookie_header.split(';'):
-        name, sep, value = part.strip().partition('=')
-        if sep and name.strip() == 'library_session':
-            token = value.strip().strip('"')
-            if token and len(token) <= 256 and token.isascii():
-                return token
-            return None
+    last_value: str | None = None
+    for cookie_header in headers.getlist('cookie'):
+        for part in cookie_header.split(';'):
+            name, sep, value = part.strip().partition('=')
+            if sep and name.strip() == 'library_session':
+                last_value = value.strip().strip('"')
+    if last_value and len(last_value) <= 256 and last_value.isascii():
+        return last_value
     return None
 
 
@@ -82,42 +128,83 @@ def _login_email_hash(raw_body: bytes) -> str | None:
     return None
 
 
+def _has_valid_origin_secret(headers: Headers) -> bool:
+    expected = os.getenv('UTH_ORIGIN_SECRET', '').strip()
+    if not expected:
+        return False
+    provided = headers.get('x-uth-origin-secret', '').strip()
+    return bool(provided) and hmac.compare_digest(provided, expected)
+
+
+def _client_peer(scope, headers: Headers, *, trusted_edge: bool) -> str:
+    if trusted_edge:
+        forwarded = headers.get('cf-connecting-ip', '').strip()
+        if forwarded:
+            try:
+                return str(ipaddress.ip_address(forwarded))
+            except ValueError:
+                pass
+    return (scope.get('client') or ('unknown',))[0]
+
+
 class RequestGate:
     def __init__(self, app, settings, *, session_verifier=None):
         self.app, self.settings = app, settings
         self.session_verifier = session_verifier
         self.hits = OrderedDict()
-        self._verified_sessions: OrderedDict[str, float] = OrderedDict()
+        self._verified_sessions: OrderedDict[str, tuple[float, str]] = OrderedDict()
+        self._invalid_sessions: OrderedDict[str, float] = OrderedDict()
         self.lock = Lock()
 
-    def _check_verified_cache(self, token_hash: str, now: float) -> bool:
+    def _check_verified_cache(self, token_hash: str, now: float) -> str | None:
         with self.lock:
-            expires = self._verified_sessions.get(token_hash)
+            entry = self._verified_sessions.get(token_hash)
+            if entry is None:
+                return None
+            expires, bucket = entry
+            if expires <= now:
+                self._verified_sessions.pop(token_hash, None)
+                return None
+            self._verified_sessions.move_to_end(token_hash)
+            return bucket
+
+    def _remember_verified_session(self, token_hash: str, bucket: str, now: float) -> None:
+        with self.lock:
+            self._invalid_sessions.pop(token_hash, None)
+            while len(self._verified_sessions) >= MAX_VERIFIED_SESSIONS and token_hash not in self._verified_sessions:
+                self._verified_sessions.popitem(last=False)
+            self._verified_sessions[token_hash] = (now + SESSION_CACHE_TTL_SECONDS, bucket)
+            self._verified_sessions.move_to_end(token_hash)
+
+    def _is_invalid_cached(self, token_hash: str, now: float) -> bool:
+        with self.lock:
+            expires = self._invalid_sessions.get(token_hash)
             if expires is None:
                 return False
             if expires <= now:
-                self._verified_sessions.pop(token_hash, None)
+                self._invalid_sessions.pop(token_hash, None)
                 return False
-            self._verified_sessions.move_to_end(token_hash)
+            self._invalid_sessions.move_to_end(token_hash)
             return True
 
-    def _remember_verified_session(self, token_hash: str, now: float) -> None:
+    def _remember_invalid_session(self, token_hash: str, now: float) -> None:
         with self.lock:
-            while len(self._verified_sessions) >= MAX_VERIFIED_SESSIONS:
-                self._verified_sessions.popitem(last=False)
-            self._verified_sessions[token_hash] = now + SESSION_CACHE_TTL_SECONDS
+            while len(self._invalid_sessions) >= MAX_INVALID_SESSIONS and token_hash not in self._invalid_sessions:
+                self._invalid_sessions.popitem(last=False)
+            self._invalid_sessions[token_hash] = now + INVALID_SESSION_CACHE_TTL_SECONDS
+            self._invalid_sessions.move_to_end(token_hash)
 
-    def _verify_session_db(self, db_factory, token_hash: str) -> bool:
+    def _verify_session_db(self, db_factory, token_hash: str) -> int | None:
         try:
             with db_factory() as db:
                 row = db.execute(
-                    'SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id '
+                    'SELECT u.id FROM sessions s JOIN users u ON u.id=s.user_id '
                     'WHERE s.token_hash=? AND s.expires_at>? AND u.active=1',
                     (token_hash, int(time.time())),
                 ).fetchone()
-            return row is not None
-        except (sqlite3.Error, OSError):
-            return False
+            return int(row[0]) if row is not None else None
+        except (sqlite3.Error, Conflict, OSError):
+            return None
 
     async def _verified_session_bucket(self, scope, headers: Headers, now: float) -> str | None:
         token = _session_cookie_token(headers)
@@ -125,19 +212,24 @@ class RequestGate:
             return None
         token_hash = hashlib.sha256(token.encode('utf-8')).hexdigest()
         if self.session_verifier is not None:
-            return token_hash[:24] if self.session_verifier(token) else None
-        if self._check_verified_cache(token_hash, now):
-            return token_hash[:24]
+            return f's:{token_hash[:24]}' if self.session_verifier(token) else None
+        cached_bucket = self._check_verified_cache(token_hash, now)
+        if cached_bucket is not None:
+            return cached_bucket
+        if self._is_invalid_cached(token_hash, now):
+            return None
         app = scope.get('app')
         state = getattr(app, 'state', None)
         db_factory = getattr(state, 'db', None)
         if not callable(db_factory):
             return None
-        valid = await anyio.to_thread.run_sync(self._verify_session_db, db_factory, token_hash)
-        if not valid:
+        user_id = await anyio.to_thread.run_sync(self._verify_session_db, db_factory, token_hash)
+        if user_id is None:
+            self._remember_invalid_session(token_hash, time.monotonic())
             return None
-        self._remember_verified_session(token_hash, time.monotonic())
-        return token_hash[:24]
+        bucket = f'u:{user_id}'
+        self._remember_verified_session(token_hash, bucket, time.monotonic())
+        return bucket
 
     def _consume_buckets(self, checks: list[tuple[tuple, int]], now: float) -> bool:
         """Atomically verify all buckets before recording a hit; O(1) LRU eviction."""
@@ -203,13 +295,24 @@ class RequestGate:
             if headers.get('x-requested-with') != 'LibraryAssistant' or (origin and origin not in self.settings.origins):
                 return await JSONResponse({'detail': 'Nguồn yêu cầu không hợp lệ.'}, 403)(scope, receive, secure_send)
 
-        peer = scope.get('client', ('unknown',))[0]
+        trusted_edge = _has_valid_origin_secret(headers)
+        peer = _client_peer(scope, headers, trusted_edge=trusted_edge)
         is_login = unsafe and path == '/api/auth/login'
         is_register = unsafe and path == '/api/auth/register'
 
-        if not self.settings.testing and path.startswith('/api/'):
+        if not self.settings.testing and (path.startswith('/api/') or path in ('/health', '/ready')):
             now = time.monotonic()
-            if path.startswith('/api/webhooks/'):
+            if path in ('/health', '/ready'):
+                query_bytes = scope.get('query_string', b'') or b''
+                refresh_requested = _is_refresh_requested(query_bytes)
+                trusted_probe = trusted_edge and headers.get('x-uth-edge-probe') == '1'
+                if trusted_probe and not refresh_requested:
+                    checks = []
+                elif path == '/ready' and refresh_requested:
+                    checks = [((peer, 'ready_refresh'), 10), ((peer, 'probe'), 60)]
+                else:
+                    checks = [((peer, 'probe'), 60)]
+            elif path.startswith('/api/webhooks/'):
                 checks = [((peer, 'webhook'), 300)]
             elif is_login:
                 # Defer account-scoped check until bounded body is read; apply campus-NAT IP cap there.
@@ -218,27 +321,22 @@ class RequestGate:
                 # Unauthenticated signup stays strictly IP-capped regardless of any supplied cookie.
                 checks = [((peer, 'auth'), 10)]
             else:
-                session_id = await self._verified_session_bucket(scope, headers, now)
                 if path == '/api/speech':
-                    if session_id:
-                        checks = [((f's:{session_id}', 'speech'), 20), ((peer, 'speech_ip'), 120)]
-                    else:
-                        checks = [((peer, 'speech'), 20)]
+                    ip_check = ((peer, 'speech_ip'), 120)
+                    scope_name, scope_limit = 'speech', 20
                 elif path.startswith('/api/auth/') and unsafe:
-                    if session_id:
-                        checks = [((f's:{session_id}', 'auth'), 10), ((peer, 'auth_ip'), 60)]
-                    else:
-                        checks = [((peer, 'auth'), 10)]
-                elif session_id:
-                    checks = [((f's:{session_id}', 'api'), 120), ((peer, 'api_ip'), 1200)]
+                    ip_check = ((peer, 'auth_ip'), 60)
+                    scope_name, scope_limit = 'auth', 10
                 else:
-                    checks = [((peer, 'api'), 120)]
+                    ip_check = ((peer, 'api_ip'), 1200)
+                    scope_name, scope_limit = 'api', 120
+                # Enforce the IP-level cap before any DB session lookup so rotating forged cookies cannot bypass it.
+                if self._consume_buckets([ip_check], now):
+                    return await _too_many_requests()(scope, receive, secure_send)
+                account_bucket = await self._verified_session_bucket(scope, headers, now)
+                checks = [((account_bucket or peer, scope_name), scope_limit)]
             if checks and self._consume_buckets(checks, now):
-                return await JSONResponse(
-                    {'detail': 'Bạn gửi quá nhanh. Vui lòng thử lại sau một phút.'},
-                    429,
-                    headers={'Retry-After': '60'},
-                )(scope, receive, secure_send)
+                return await _too_many_requests()(scope, receive, secure_send)
 
         raw_body = b''
         if unsafe:
@@ -274,14 +372,26 @@ class RequestGate:
                 now = time.monotonic()
                 email_hash = _login_email_hash(raw_body)
                 if email_hash:
-                    login_checks = [((peer, 'auth_account', email_hash), 10), ((peer, 'auth_ip'), 60)]
+                    login_checks = [
+                        ((peer, 'auth_account', email_hash), 10),
+                        (('auth_account_global', email_hash), 30),
+                        ((peer, 'auth_ip'), 60),
+                    ]
                 else:
                     login_checks = [((peer, 'auth'), 10)]
                 if self._consume_buckets(login_checks, now):
+                    return await _too_many_requests()(scope, receive, secure_send)
+
+            content_type = headers.get('content-type', '').split(';', 1)[0].strip().lower()
+            if raw_body and content_type == 'application/json' and _SURROGATE_ESCAPE_RE.search(raw_body):
+                try:
+                    parsed = json.loads(raw_body)
+                except (ValueError, UnicodeError, RecursionError):
+                    parsed = None
+                if parsed is not None and _contains_lone_surrogate(parsed):
                     return await JSONResponse(
-                        {'detail': 'Bạn gửi quá nhanh. Vui lòng thử lại sau một phút.'},
-                        429,
-                        headers={'Retry-After': '60'},
+                        {'detail': [{'type': 'value_error', 'loc': ['body'], 'msg': 'Invalid Unicode surrogate in JSON body.'}]},
+                        422,
                     )(scope, receive, secure_send)
 
             delivered = False

@@ -57,13 +57,25 @@
   {
     "title": "Chính sách mượn liên thư viện UTH và Đại học Bách khoa",
     "question": "Mượn liên thư viện giữa UTH và Đại học Bách khoa được thực hiện thế nào?",
-    "aliases": ["Chính sách mượn liên thư viện", "Mượn liên thư viện có mất phí không?"],
-    "keywords": ["mượn liên thư viện", "gia hạn liên thư viện", "MLTV"],
-    "answer": "Văn bản LIC công bố cho dịch vụ mượn liên thư viện giữa UTH và Đại học Bách khoa, ĐHQG-HCM ghi áp dụng từ 01/07/2025. Bạn đọc đăng ký tại thư viện đã cấp tài khoản cho mình.\n\nTheo văn bản, mỗi lần có thể mượn tối đa 5 cuốn trong tối đa 30 ngày kể từ lúc nhận. Có thể đề nghị gia hạn 7 ngày qua email hoặc trực tiếp tại thư viện chủ quản nếu tài liệu chưa có người đặt trước. Dịch vụ miễn phí mượn, người mượn trả phí vận chuyển.\n\nHãy xác nhận tình trạng áp dụng và cách đăng ký với thư viện cấp tài khoản trước khi gửi yêu cầu.",
+    "aliases": [
+      "Chính sách mượn liên thư viện",
+      "Mượn liên thư viện có mất phí không?",
+      "Mượn liên thư viện có được mang sách về không?",
+      "Tài liệu nào được mượn liên thư viện?"
+    ],
+    "keywords": [
+      "mượn liên thư viện",
+      "gia hạn liên thư viện",
+      "MLTV",
+      "mang sách về",
+      "bản duy nhất",
+      "đọc tại chỗ"
+    ],
+    "answer": "Văn bản LIC công bố cho dịch vụ mượn liên thư viện giữa UTH và Đại học Bách khoa, ĐHQG-HCM ghi áp dụng từ 01/07/2025. Bạn đọc đăng ký tại thư viện đã cấp tài khoản cho mình.\n\nVề điều kiện mang sách về: quyền mượn phụ thuộc từng tài liệu và quy định của thư viện giữ sách. Chính sách cho mượn những tài liệu có từ 02 bản trở lên hoặc tài liệu được mượn về theo quy định của từng đơn vị; không cho mượn tài liệu chỉ có 01 bản (bản duy nhất), tài liệu quý hiếm và tài liệu chỉ được đọc tại chỗ. Lưu ý: việc chỉ tìm thấy một cuốn trong kết quả tra cứu không chứng minh thư viện chỉ có một bản.\n\nTheo văn bản, mỗi lần có thể mượn tối đa 5 cuốn trong tối đa 30 ngày kể từ lúc nhận (thời gian đáp ứng yêu cầu 1–3 ngày làm việc, chưa tính thời gian vận chuyển). Có thể đề nghị gia hạn 7 ngày qua email hoặc trực tiếp tại thư viện chủ quản nếu tài liệu chưa có người đặt trước. Dịch vụ miễn phí mượn, người mượn trả phí vận chuyển.\n\nHãy xác nhận tình trạng áp dụng, điều kiện mượn của từng tài liệu cụ thể và cách đăng ký với thư viện cấp tài khoản trước khi gửi yêu cầu.",
     "category": "interlibrary",
     "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2025/08/2025.07.08_Chinhsachmuonlienthuvien.pdf",
     "source_title": "LIC UTH — Chính sách mượn liên thư viện với Đại học Bách khoa",
-    "checked_at": "2026-11-12",
+    "checked_at": "2026-12-17",
     "status": "needs_confirmation",
     "published": true
   }

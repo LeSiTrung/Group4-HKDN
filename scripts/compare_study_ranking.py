@@ -7,10 +7,10 @@ from statistics import mean
 from time import perf_counter
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'backend'))
+from app.database.connection import Store
 from app.services.advanced_search import rerank
 from app.services.catalog import search_local
-from app.services.embedding_model import verified_export, load_local_model
-from app.database.connection import Store
+from app.services.embedding_model import load_local_model, verified_export
 
 
 def compare(store, model, cases):
@@ -20,7 +20,7 @@ def compare(store, model, cases):
         relevant=set(case['relevant_urls'])
         if not hits or not relevant:
             continue
-        def score(rows):
+        def score(rows, relevant=relevant):
             return next((1/i for i,r in enumerate(rows[:5],1) if r['source_url'] in relevant),0)
         start=perf_counter()
         lexical=rerank(case['q'],hits)

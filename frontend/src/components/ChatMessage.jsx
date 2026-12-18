@@ -137,7 +137,7 @@ const ChatMessage = memo(function ChatMessage({
           <CirculationActionCard action={item.circulation_action} user={user} onLogin={onLogin} />
         )}
         {assistant && item.mode === 'demo_reservation' && <p className="guide-note"><a href="#demo-library">Mở Thư viện mẫu</a></p>}
-        {assistant && item.mode === 'faq' && item.status === 'answered' && [...new Set((item.sources || []).map(source => source.url))].map(url => <GuideImage key={url} sourceUrl={url} />)}
+        {assistant && item.mode === 'faq' && item.status === 'answered' && [...new Set((item.sources || []).map(source => source.url))].map((url, index) => <GuideImage key={url || index} sourceUrl={url} />)}
         {item.books?.length > 0 && (
           <div className={`chat-books ${item.books.length === 1 ? 'chat-books--single' : ''}`}>
             {!circulationEnabled && (

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { api } from '../services/chatApi.js'
-import { ErrorNotice, Modal } from './UI.jsx'
+import { ErrorNotice, ExternalLink, Modal } from './UI.jsx'
 
 export default function Editorial({ panel, onClose, mutate, busy, error, isAdmin, userId, inspect }) {
-  const { kind, row } = panel
+  const { kind, row } = panel || {}
   const [data, setData] = useState(null)
   const [failure, setFailure] = useState('')
   const [offset, setOffset] = useState(0)
@@ -11,7 +11,7 @@ export default function Editorial({ panel, onClose, mutate, busy, error, isAdmin
   const [note, setNote] = useState('')
   const titles = { imports: 'Lịch sử nhập liệu', versions: 'Lịch sử phiên bản', similar: 'Câu hỏi có thể trùng', review: 'Kiểm duyệt tri thức' }
   const path = kind === 'imports' ? '/admin/imports?offset=' + offset
-    : kind === 'versions' ? '/admin/knowledge/' + row.id + '/versions?offset=' + offset
+    : kind === 'versions' && row?.id != null ? '/admin/knowledge/' + row.id + '/versions?offset=' + offset
     : kind === 'similar' ? '/admin/knowledge/similar' : ''
   useEffect(() => {
     if (!path) return
@@ -27,6 +27,7 @@ export default function Editorial({ panel, onClose, mutate, busy, error, isAdmin
     if (await mutate(url, { body, message, inModal: true })) onClose()
   }
   function review(action, message) {
+    if (!row) return
     return run('knowledge/' + row.id + '/review', { action, note }, message)
   }
   return <Modal title={titles[kind]} onClose={() => { if (!busy) onClose() }}>
@@ -34,11 +35,11 @@ export default function Editorial({ panel, onClose, mutate, busy, error, isAdmin
       {row && <article className="panel">
         <strong>{row.question}</strong>
         <p className="editorial-answer">{row.answer}</p>
-        <a href={row.source_url} target="_blank" rel="noreferrer">{row.source_title}</a>
+        <ExternalLink href={row.source_url}>{row.source_title}</ExternalLink>
         <p className="subtle">{row.category} · {row.status} · Đối chiếu {row.checked_at}</p>
         {row.review_note && <p>Lý do trả lại · {row.review_note}</p>}
       </article>}
-      {kind === 'review' && (row.review_state !== 'pending'
+      {kind === 'review' && row && (row.review_state !== 'pending'
         ? <button className="primary" disabled={busy} onClick={() => review('submit', 'Đã gửi duyệt.')}>Xác nhận gửi duyệt</button>
         : isAdmin && <>
           <label>Lý do trả lại<textarea maxLength={500} value={note} onChange={e => setNote(e.target.value)} /></label>
@@ -69,7 +70,7 @@ export default function Editorial({ panel, onClose, mutate, busy, error, isAdmin
               <p>{item.snapshot ? 'Thay nội dung hiện tại bằng bản nháp này và ngừng xuất bản?' : 'Xóa các mục vừa thêm và khôi phục dữ liệu trước khi nhập? Nếu có xung đột, toàn bộ lô được giữ nguyên.'}</p>
               <div className="inline-actions"><button className="secondary" onClick={() => setConfirm(null)}>Hủy</button>
                 <button className="danger-outline" disabled={busy} onClick={() => item.snapshot
-                  ? run('knowledge/' + row.id + '/versions/' + item.id + '/restore', undefined, 'Đã khôi phục bản nháp.')
+                  ? (row && run('knowledge/' + row.id + '/versions/' + item.id + '/restore', undefined, 'Đã khôi phục bản nháp.'))
                   : run('imports/' + item.id + '/undo', undefined, 'Đã hoàn tác lô nhập.')}>Xác nhận</button></div>
             </div>
             : (!row || (row.review_state !== 'pending' && (isAdmin || !row.published))) && <button className="secondary" onClick={() => setConfirm(item.id)}>{item.snapshot ? 'Khôi phục bản nháp' : 'Hoàn tác lô'}</button>}

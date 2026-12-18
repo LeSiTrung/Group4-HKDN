@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, PrivateAttr, field_validator
 
+from ..database.shared import Conflict, Unavailable
 from ..services import dialog_memory
 from ..services.assistant import stage_callback
 from ..services.circulation import attach_circulation
@@ -61,28 +62,49 @@ class ChatResponse(BaseModel):
     circulation_action: dict | None = None
 
 
+def _check_user_quota(db, user_id: int, cid: int | None, added_chars: int) -> None:
+    stored_chars = db.execute(
+        'SELECT coalesce(sum(length(m.content)), 0) FROM messages m '
+        'JOIN conversations c ON c.id=m.conversation_id WHERE c.user_id=?',
+        (user_id,),
+    ).fetchone()[0]
+    if stored_chars + added_chars > MAX_USER_MESSAGE_CHARS:
+        raise HTTPException(422, 'Dung lượng lịch sử hội thoại của tài khoản đã đạt giới hạn. Hãy xóa bớt hội thoại cũ.')
+    if cid:
+        msg_count = db.execute('SELECT count(*) FROM messages WHERE conversation_id=?', (cid,)).fetchone()[0]
+        if msg_count >= MAX_MESSAGES_PER_CONVERSATION:
+            raise HTTPException(422, 'Cuộc trò chuyện đã đạt giới hạn tin nhắn. Hãy tạo cuộc trò chuyện mới.')
+    else:
+        conv_count = db.execute('SELECT count(*) FROM conversations WHERE user_id=?', (user_id,)).fetchone()[0]
+        if conv_count >= MAX_CONVERSATIONS_PER_USER:
+            raise HTTPException(422, 'Bạn đã đạt giới hạn 200 cuộc trò chuyện. Hãy xóa bớt hội thoại cũ trước khi tạo mới.')
+
+
 def _load_context(request: Request, payload: ChatRequest, user):
     cid = payload.conversation_id
     last_message_id = None
     history = [] if user else [turn.model_dump(exclude_defaults=True, exclude={'summary'}) for turn in payload.history]
     if history and payload.history[-1].role == 'assistant' and payload.history[-1].summary:
         payload._summary = payload.history[-1].summary
-    if cid:
-        if not user:
-            raise HTTPException(404, 'Không tìm thấy hội thoại.')
+    if user:
         with request.app.state.db() as db:
             db.execute('BEGIN')
             ensure_current_account(db, user)
-            if not db.execute('SELECT id FROM conversations WHERE id=? AND user_id=?', (cid, user['id'])).fetchone():
-                raise HTTPException(404, 'Không tìm thấy hội thoại.')
-            saved = db.execute('SELECT summary FROM conversation_summaries WHERE conversation_id=?', (cid,)).fetchone()
-            if saved:
-                payload._summary = dialog_memory.Summary.model_validate_json(saved[0])
-            turns = db.execute(
-                'SELECT id,role,content,context_query,books,list_book_ids FROM messages '
-                'WHERE conversation_id=? ORDER BY id DESC LIMIT ?',
-                (cid, MAX_HISTORY_TURNS),
-            ).fetchall()
+            if cid:
+                if not db.execute('SELECT id FROM conversations WHERE id=? AND user_id=?', (cid, user['id'])).fetchone():
+                    raise HTTPException(404, 'Không tìm thấy hội thoại.')
+                _check_user_quota(db, user['id'], cid, len(payload.message))
+                saved = db.execute('SELECT summary FROM conversation_summaries WHERE conversation_id=?', (cid,)).fetchone()
+                if saved:
+                    payload._summary = dialog_memory.Summary.model_validate_json(saved[0])
+                turns = db.execute(
+                    'SELECT id,role,content,context_query,books,list_book_ids FROM messages '
+                    'WHERE conversation_id=? ORDER BY id DESC LIMIT ?',
+                    (cid, MAX_HISTORY_TURNS),
+                ).fetchall()
+            else:
+                _check_user_quota(db, user['id'], None, len(payload.message))
+                turns = []
         if turns:
             last_message_id = turns[0]['id']
         for row in reversed(turns):
@@ -91,11 +113,18 @@ def _load_context(request: Request, payload: ChatRequest, user):
             turn['book_ids'] = [book['id'] for book in json.loads(turn.pop('books'))[:5]]
             turn['list_book_ids'] = json.loads(turn['list_book_ids'])[:5]
             history.append(turn)
+    elif cid:
+        raise HTTPException(404, 'Không tìm thấy hội thoại.')
     return cid, last_message_id, history
 
 
 class _StreamCancelled(Exception):
     """Internal sentinel used to abort and roll back persistence after client SSE disconnect."""
+
+
+MAX_CONVERSATIONS_PER_USER = 200
+MAX_MESSAGES_PER_CONVERSATION = 500
+MAX_USER_MESSAGE_CHARS = 4_000_000
 
 
 def _persist_reply(request: Request, payload: ChatRequest, user, cid, last_message_id, result, *,
@@ -107,6 +136,13 @@ def _persist_reply(request: Request, payload: ChatRequest, user, cid, last_messa
             if cancelled is not None and cancelled.is_set():
                 raise _StreamCancelled
             ensure_current_account(db, user)
+            stored_chars = db.execute(
+                'SELECT coalesce(sum(length(m.content)), 0) FROM messages m '
+                'JOIN conversations c ON c.id=m.conversation_id WHERE c.user_id=?',
+                (user['id'],),
+            ).fetchone()[0]
+            if stored_chars + len(payload.message) + len(result['answer']) > MAX_USER_MESSAGE_CHARS:
+                raise HTTPException(422, 'Dung lượng lịch sử hội thoại của tài khoản đã đạt giới hạn. Hãy xóa bớt hội thoại cũ.')
             if cid:
                 if not db.execute('SELECT id FROM conversations WHERE id=? AND user_id=?', (cid, user['id'])).fetchone():
                     raise HTTPException(409, 'Hội thoại đã được xóa. Hãy bắt đầu cuộc trò chuyện mới.')
@@ -116,7 +152,13 @@ def _persist_reply(request: Request, payload: ChatRequest, user, cid, last_messa
                         'code': 'chat_history_changed',
                         'message': 'Hội thoại vừa có tin nhắn mới ở tab khác. Kiểm tra lịch sử trước khi gửi lại.',
                     })
+                msg_count = db.execute('SELECT count(*) FROM messages WHERE conversation_id=?', (cid,)).fetchone()[0]
+                if msg_count >= MAX_MESSAGES_PER_CONVERSATION:
+                    raise HTTPException(422, 'Cuộc trò chuyện đã đạt giới hạn tin nhắn. Hãy tạo cuộc trò chuyện mới.')
             else:
+                conv_count = db.execute('SELECT count(*) FROM conversations WHERE user_id=?', (user['id'],)).fetchone()[0]
+                if conv_count >= MAX_CONVERSATIONS_PER_USER:
+                    raise HTTPException(422, 'Bạn đã đạt giới hạn 200 cuộc trò chuyện. Hãy xóa bớt hội thoại cũ trước khi tạo mới.')
                 cid = db.execute(
                     'INSERT INTO conversations(user_id,title) VALUES (?,?)',
                     (user['id'], payload.message.strip()[:80]),
@@ -260,6 +302,20 @@ async def chat_stream(payload: ChatRequest, request: Request, user: OptionalUser
                 else:
                     error_payload = {'detail': exc.detail, 'status': exc.status_code}
                 emit('error', error_payload)
+            except Conflict:
+                if cancelled.is_set():
+                    return
+                emit('error', {
+                    'detail': 'Dữ liệu đã thay đổi. Tải lại trước khi lưu.',
+                    'status': 409,
+                })
+            except Unavailable:
+                if cancelled.is_set():
+                    return
+                emit('error', {
+                    'detail': 'Kho dữ liệu tạm thời mất kết nối.',
+                    'status': 503,
+                })
             except Exception as exc:  # noqa: BLE001
                 if cancelled.is_set():
                     return

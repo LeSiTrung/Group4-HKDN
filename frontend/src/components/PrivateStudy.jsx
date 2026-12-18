@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { excerpts, readStudyFile } from '../utils/studyText.js'
 
 export default function PrivateStudy() {
@@ -10,11 +10,16 @@ export default function PrivateStudy() {
   const [mode, setMode] = useState('')
   const [ocr, setOcr] = useState(false)
   const [progress, setProgress] = useState('')
+  const abortRef = useRef(null)
+  useEffect(() => () => abortRef.current?.abort(), [])
   async function load(e) {
     const files = Array.from(e.target.files)
     e.target.value = ''
     if (!files.length) return
     if (files.length > 2) return setError('Chọn tối đa hai tệp để đối chiếu.')
+    abortRef.current?.abort()
+    const controller = new AbortController()
+    abortRef.current = controller
     setBusy(true)
     setError('')
     setResult([])
@@ -22,13 +27,20 @@ export default function PrivateStudy() {
     setQuery('')
     try {
       const results = []
-      for (const file of files) results.push(await readStudyFile(file, ocr ? setProgress : null))
-      setDocs(results)
+      const onProgress = ocr ? (msg) => { if (!controller.signal.aborted) setProgress(msg) } : null
+      for (const file of files) {
+        if (controller.signal.aborted) return
+        results.push(await readStudyFile(file, onProgress, controller.signal))
+      }
+      if (!controller.signal.aborted) setDocs(results)
     } catch (err) {
-      setError(err.message)
+      if (!controller.signal.aborted && !err.aborted) setError(err.message)
     } finally {
-      setBusy(false)
-      setProgress('')
+      if (abortRef.current === controller) abortRef.current = null
+      if (!controller.signal.aborted) {
+        setBusy(false)
+        setProgress('')
+      }
     }
   }
   function show(type) {
@@ -46,9 +58,9 @@ export default function PrivateStudy() {
         Chọn một hoặc hai tệp. Nội dung chỉ ở bộ nhớ trình duyệt và được bỏ khi rời Góc học tập. Kết quả là
         trích đoạn theo từ khóa.
       </p>
-      <label>
+      <label className="checkbox-field">
         <input type="checkbox" checked={ocr} disabled={busy} onChange={(e) => setOcr(e.target.checked)} />
-        OCR tiếng Việt trên thiết bị · tối đa 10 trang quét mỗi PDF. Hãy kiểm tra lại số liệu.
+        <span>OCR tiếng Việt trên thiết bị · tối đa 10 trang quét mỗi PDF. Hãy kiểm tra lại số liệu.</span>
       </label>
       <label>
         PDF, DOCX, PPTX, TXT hoặc MD · tối đa 10 MiB mỗi tệp

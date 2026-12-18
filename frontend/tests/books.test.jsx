@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import Catalog from '../src/components/Catalog.jsx'
 import BookAdmin from '../src/components/BookAdmin.jsx'
 import ChatMessage from '../src/components/ChatMessage.jsx'
@@ -168,6 +168,32 @@ it('labels author-based suggestions in the local book detail', async () => {
   expect(screen.getByRole('heading', { name: 'Gợi ý theo tác giả' })).toBeTruthy()
   expect(screen.getByRole('link', { name: 'Tài liệu liên quan thật' }).href).toBe('https://example.edu/8')
   expect(fetch.mock.calls[1][0]).toBe('/api/catalog/7')
+})
+
+it('keeps focus in the dialog when a related book replaces its body', async () => {
+  let replyToRelated
+  fetch.mockResolvedValueOnce(response({ source: 'local', total: 1, items: [{ id: 7, title: 'Biểu ghi ban đầu' }] }))
+    .mockResolvedValueOnce(response({ id: 7, title: 'Biểu ghi ban đầu', related: [{ id: 8, title: 'Biểu ghi liên quan', url: 'https://example.edu/8' }] }))
+    .mockImplementationOnce(() => new Promise(resolve => { replyToRelated = resolve }))
+  render(<Catalog />)
+  fireEvent.change(screen.getByLabelText('Từ khóa tìm kiếm'), { target: { value: 'biểu ghi' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Tra cứu', exact: true }))
+  const launcher = await screen.findByRole('button', { name: 'Xem chi tiết' })
+  launcher.focus()
+  fireEvent.click(launcher)
+  const dialog = screen.getByRole('dialog', { name: 'Chi tiết tài liệu' })
+  const related = await within(dialog).findByRole('button', { name: 'Xem chi tiết' })
+  const close = within(dialog).getByRole('button', { name: 'Đóng hộp thoại' })
+  related.focus()
+  fireEvent.click(related)
+  expect(document.activeElement).toBe(close)
+  expect(within(dialog).queryByRole('heading', { name: 'Biểu ghi ban đầu' })).toBeNull()
+  replyToRelated(response({ id: 8, title: 'Biểu ghi thứ hai' }))
+  await within(dialog).findByRole('heading', { name: 'Biểu ghi thứ hai' })
+  expect(document.activeElement).toBe(close)
+  fireEvent(dialog, new Event('cancel', { cancelable: true }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(document.activeElement).toBe(launcher)
 })
 
 it('rejects imports larger than the 200-record backend limit', async () => {

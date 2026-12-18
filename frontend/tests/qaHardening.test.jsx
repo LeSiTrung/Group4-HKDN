@@ -9,7 +9,9 @@ import BookDetails from '../src/components/BookDetails.jsx'
 import Catalog from '../src/components/Catalog.jsx'
 import ChatMessage from '../src/components/ChatMessage.jsx'
 import ChatWindow from '../src/components/ChatWindow.jsx'
+import CirculationAdmin from '../src/components/CirculationAdmin.jsx'
 import DemoLibrary from '../src/components/DemoLibrary.jsx'
+import Editorial from '../src/components/Editorial.jsx'
 import Loans from '../src/components/Loans.jsx'
 import { Modal, Status } from '../src/components/UI.jsx'
 import { resetApiSession, streamChat } from '../src/services/chatApi.js'
@@ -820,5 +822,95 @@ describe('Concurrency, race-condition, shelf persistence, and accessibility regr
 
     const chatPosts = fetch.mock.calls.filter(([url]) => url === '/api/chat' || url === '/api/chat/stream')
     expect(chatPosts).toHaveLength(1)
+  })
+})
+
+describe('Round 2 frontend security hardening', () => {
+  it('renders SafeMarkdown linearly on pathological repeated brackets without ReDoS', () => {
+    const evil = '['.repeat(20000) + 'text'
+    const t0 = performance.now()
+    const { container } = render(<SafeMarkdown text={evil} />)
+    const elapsed = performance.now() - t0
+    expect(elapsed).toBeLessThan(250)
+    expect(container.textContent).toContain('text')
+  })
+
+  it('escapes formula injection payloads in CirculationAdmin CSV export', async () => {
+    let exportedBlob = null
+    const origCreate = URL.createObjectURL
+    const origRevoke = URL.revokeObjectURL
+    URL.createObjectURL = vi.fn(blob => { exportedBlob = blob; return 'blob:csv-test' })
+    URL.revokeObjectURL = vi.fn()
+    const origClick = HTMLAnchorElement.prototype.click
+    HTMLAnchorElement.prototype.click = vi.fn()
+    try {
+      fetch.mockResolvedValueOnce(jsonResponse({
+        summary: { reserved: 1, checked_out: 0, overdue: 0, returned: 0, active: 1 },
+        total: 1,
+        page: 1,
+        page_size: 20,
+        items: [{
+          id: 9,
+          book_id: 3,
+          user_id: 2,
+          status: 'reserved',
+          overdue: false,
+          days_overdue: 0,
+          due_date: '2026-12-30',
+          returned_at: '',
+          book: { title: '=HYPERLINK("https://evil.example","Click")' },
+          reader: { name: ' +1+1', email: '\t@SUM(A1)' },
+        }],
+      }))
+      render(<CirculationAdmin />)
+      const exportBtn = await screen.findByRole('button', { name: /Xuất CSV/i })
+      fireEvent.click(exportBtn)
+      expect(exportedBlob).toBeTruthy()
+      const csvText = await new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result || ''))
+        reader.onerror = reject
+        reader.readAsText(exportedBlob)
+      })
+      expect(csvText).toContain('"\'=HYPERLINK(""https://evil.example"",""Click"")"')
+      expect(csvText).toContain('"\' +1+1"')
+      expect(csvText).toContain('"\'\t@SUM(A1)"')
+    } finally {
+      URL.createObjectURL = origCreate
+      URL.revokeObjectURL = origRevoke
+      HTMLAnchorElement.prototype.click = origClick
+    }
+  })
+
+  it('renders Editorial source_url via ExternalLink and blocks unsafe javascript: schemes', async () => {
+    fetch.mockResolvedValueOnce(jsonResponse({ items: [], total: 0 }))
+    const { container } = render(
+      <Editorial
+        panel={{
+          kind: 'review',
+          row: {
+            id: 5,
+            source_title: 'Nguồn kiểm thử',
+            question: 'Câu hỏi kiểm thử XSS?',
+            answer: 'Nội dung trả lời.',
+            source_url: 'javascript:alert(1)',
+            category: 'support',
+            status: 'draft',
+            checked_at: '2026-04-01',
+            published: false,
+          },
+        }}
+        onClose={() => {}}
+        mutate={() => {}}
+        busy={false}
+        error=""
+        isAdmin={true}
+        userId={1}
+        inspect={() => {}}
+      />,
+    )
+    await screen.findByText('Câu hỏi kiểm thử XSS?')
+    const links = Array.from(container.querySelectorAll('a'))
+    expect(links.some(a => (a.getAttribute('href') || '').toLowerCase().startsWith('javascript:'))).toBe(false)
   })
 })

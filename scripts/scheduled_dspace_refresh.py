@@ -37,6 +37,7 @@ if str(ROOT / 'scripts') not in sys.path:
     sys.path.insert(0, str(ROOT / 'scripts'))
 
 import collect_dspace
+from _db_guard import ensure_local_sqlite_safe
 from app.config import Settings
 from app.database.connection import Store
 from app.services import integrations as network
@@ -101,7 +102,7 @@ class _JsonLineFormatter(logging.Formatter):
 
 def _atomic_write_json(path: Path, payload: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + '.tmp')
+    temporary = path.with_name(f'{path.name}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp')
     temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     for attempt in range(8):
         try:
@@ -681,6 +682,7 @@ def run_scheduled_refresh(config: dict, *, python_executable: str | None = None)
         _validate_output_path(target, records_dir, database, label)
     if explicit_report is not None:
         _validate_output_path(explicit_report, records_dir, database, 'report')
+    ensure_local_sqlite_safe(database)
 
     logger, handler = _open_run_logger(log_file, run_id)
     timings = {
@@ -726,7 +728,7 @@ def run_scheduled_refresh(config: dict, *, python_executable: str | None = None)
         'error': None,
     }
 
-    def finalize(decision: str, exit_code: int, error: str | None = None) -> dict:
+    def finalize(decision: str, exit_code: int, error: str | None = None, *, update_latest: bool = True) -> dict:
         timings['total'] = round(time.perf_counter() - t_total_start, 3)
         report['finished_at'] = datetime.now(UTC).isoformat()
         report['decision'] = decision
@@ -739,7 +741,8 @@ def run_scheduled_refresh(config: dict, *, python_executable: str | None = None)
         run_report_path = runs_dir / f'{stamp}-{run_id}.json'
         report['paths']['run_report'] = str(run_report_path)
         _atomic_write_json(run_report_path, report)
-        _atomic_write_json(runs_dir / 'latest.json', report)
+        if update_latest:
+            _atomic_write_json(runs_dir / 'latest.json', report)
         if explicit_report is not None:
             _atomic_write_json(explicit_report, report)
         summary_ref = report['apply_summary'] or report['dry_run_summary'] or {}
@@ -798,7 +801,7 @@ def run_scheduled_refresh(config: dict, *, python_executable: str | None = None)
             lock_ctx.__enter__()
         except LockHeldError as exc:
             _log_event(logger, logging.WARNING, run_id, 'lock_held', detail=str(exc))
-            return finalize('aborted_lock_held', EXIT_LOCK_HELD, str(exc))
+            return finalize('aborted_lock_held', EXIT_LOCK_HELD, str(exc), update_latest=False)
 
         try:
             # 1. Collection stage (or lock check when --skip-collect)
@@ -821,7 +824,7 @@ def run_scheduled_refresh(config: dict, *, python_executable: str | None = None)
                     timings['collect'] = round(time.perf_counter() - t0, 3)
                     if 'already running' in str(exc).lower():
                         _log_event(logger, logging.WARNING, run_id, 'collector_lock_held', detail=str(exc))
-                        return finalize('aborted_lock_held', EXIT_LOCK_HELD, str(exc))
+                        return finalize('aborted_lock_held', EXIT_LOCK_HELD, str(exc), update_latest=False)
                     _log_event(logger, logging.ERROR, run_id, 'collection_runtime_error', detail=str(exc))
                     return finalize('aborted_collection_failed', EXIT_COLLECTION_FAILED, str(exc))
                 except (ValueError, ET.ParseError, network.IntegrationError, OSError) as exc:
@@ -879,7 +882,7 @@ def run_scheduled_refresh(config: dict, *, python_executable: str | None = None)
                     _assert_collector_unlocked(output_dir)
                 except LockHeldError as exc:
                     _log_event(logger, logging.WARNING, run_id, 'collector_lock_held', detail=str(exc))
-                    return finalize('aborted_lock_held', EXIT_LOCK_HELD, str(exc))
+                    return finalize('aborted_lock_held', EXIT_LOCK_HELD, str(exc), update_latest=False)
 
             # 2. Dry-run reconciliation plan (strictly read-only against SQLite)
             t0 = time.perf_counter()
@@ -969,6 +972,7 @@ def run_scheduled_refresh(config: dict, *, python_executable: str | None = None)
             )
 
             if pending['total_mutations'] == 0:
+                report['backup']['pruned'] = prune_old_backups(backup_root, int(config['keep_backups']))
                 report['reindex'] = {'mode': config['reindex'], 'status': 'skipped_noop', 'indexed': 0, 'error': None}
                 return finalize('noop_up_to_date', EXIT_OK)
 
@@ -1004,9 +1008,12 @@ def run_scheduled_refresh(config: dict, *, python_executable: str | None = None)
             report['backup']['pruned'] = pruned
 
             # 7. Optional books vector reindex when published books changed
+            published_updated = sum(
+                1 for row in applied_report.get('changed', ()) if row.get('decision') == 'updated_published'
+            )
             published_changed = (
                 int(applied_report['summary']['applied_withdrawn'])
-                + int(applied_report['summary']['applied_updated'])
+                + published_updated
                 + (int(applied_report['summary']['applied_imported']) if applied_report['publish_new'] else 0)
             )
             t0 = time.perf_counter()

@@ -1368,7 +1368,7 @@ table code { background: var(--code-bg); color: var(--ink); border: 1px solid va
 .catalog-advanced summary { cursor: pointer; font-weight: 600; color: var(--primary); }
 .catalog-advanced > label, .memory-books label { display: flex; align-items: center; gap: .5rem; margin-top: .6rem; }
 .catalog-advanced .form-grid { margin-top: .85rem; }
-.catalog-advanced input[type=checkbox], .memory-books input { width: auto; flex: none; }
+.catalog-advanced input[type=checkbox], .memory-books input { width: auto; flex: none; min-height: auto; }
 
 .demo-banner {
   margin-block: 6px; padding: 6px 12px; border-radius: 8px;

@@ -60,6 +60,138 @@ def library(tmp_path_factory):
         yield client, published_rows(app.state.db)
 
 
+def test_public_fee_comparison_calculates_two_scenarios_without_confirming_policy(library):
+    client, _ = library
+    question = (
+        'Em xem trang Quy định mượn – trả của UTH ghi 500đ/cuốn/ngày, nhưng Nội quy ký 1/11/2022 '
+        'và trang Phục vụ ghi 1.000đ/cuốn/ngày. Với 3 ngày trễ, hai con số tương ứng là bao nhiêu, '
+        'nên tin trang nào, và trang nào thật sự nói có thể gia hạn sau khi đã quá hạn? '
+        'Xin trích dẫn từng trang; nếu chưa có căn cứ cho việc gia hạn thì nói rõ.'
+    )
+    response = client.post('/api/chat', json={'message': question})
+    assert response.status_code == 200
+    reply = response.json()
+    assert reply['status'] == 'needs_confirmation'
+    text = reply['answer']
+    assert all(snippet in text for snippet in (
+        '1.500đ', '3.000đ', 'nếu cả 3 ngày đều tính phí', 'chưa đủ căn cứ',
+        '45 ngày', 'không xác nhận có thể gia hạn sau khi đã quá hạn',
+    ))
+    urls = {
+        'https://lic.ut.edu.vn/quy-dinh-muon-tra-tai-lieu/',
+        'https://lic.ut.edu.vn/noi-quy-thu-vien/',
+        'https://lic.ut.edu.vn/dich-vu-thu-vien/phuc-vu-muon-tra-tai-lieu/',
+        'https://lic.ut.edu.vn/lien-he/',
+    }
+    assert urls <= {citation['url'] for citation in reply['sources']}
+    assert all(f']({url})' in text for url in urls)
+
+
+@pytest.mark.parametrize(('question', 'expected_low', 'expected_high'), [
+    (('Trang Quy định mượn trả ghi 500đ/cuốn/ngày, Nội quy ghi 1.000đ/cuốn/ngày. '
+      'Nếu 1 cuốn trễ 3 ngày thì mỗi mức tương ứng bao nhiêu?'), '1.500đ', '3.000đ'),
+    ('UTH: Quy định mượn trả ghi 500đ, Nội quy ghi 1.000đ. Trễ 3 ngày 1 cuốn theo 2 mức là bao nhiêu?',
+     '1.500đ', '3.000đ'),
+    ('So sánh tiền phạt giữa Quy định mượn trả và Nội quy của thư viện khi 1 cuốn trễ hạn 3 ngày.',
+     '1.500đ', '3.000đ'),
+    ('Có nơi ghi 500 VNĐ/cuốn/ngày, nơi ghi 1.000 VNĐ/cuốn/ngày. 1 cuốn trả muộn ba ngày từng mức bao nhiêu?',
+     '1.500đ', '3.000đ'),
+    (('Trang Quy định mượn trả ghi 500đ/1 cuốn/ngày, Phục vụ mượn trả ghi 1000 đồng/1 cuốn/1 ngày. '
+      'Trễ 3 ngày thì từng mức là bao nhiêu?'), '1.500đ', '3.000đ'),
+    (('Trang Quy định mượn trả ghi 500đ / 1 cuốn / ngày, Phục vụ mượn trả ghi 1000 đồng/1 cuốn/1 ngày. '
+      'Với 2 cuốn trễ 3 ngày thì từng mức là bao nhiêu?'), '3.000đ', '6.000đ'),
+    ('So sánh 2 mức phí quá hạn của thư viện khi 1 cuốn muộn 4 ngày.', '2.000đ', '4.000đ'),
+    (('Trang Quy định mượn trả ghi 500đ/cuốn/ngày, Nội quy ký 1/11/2022 ghi 1.000đ/cuốn/ngày. '
+      'Mượn 1 cuốn sách trễ 3 ngày thì mỗi mức bao nhiêu?'), '1.500đ', '3.000đ'),
+])
+def test_public_fee_comparison_handles_natural_phrasing_and_unit_rates(library, question, expected_low, expected_high):
+    client, _ = library
+    reply = client.post('/api/chat', json={'message': question}).json()
+    assert reply['status'] == 'needs_confirmation', reply
+    assert f'**{expected_low}**' in reply['answer'], reply['answer']
+    assert f'**{expected_high}**' in reply['answer'], reply['answer']
+    assert 'Về gia hạn:' not in reply['answer'], reply['answer']
+
+
+@pytest.mark.parametrize('question', [
+    'Quy định mượn trả UTH ghi 500đ, Nội quy ghi 1.000đ. 1 cuốn trễ 3 ngày hay 5 ngày thì từng mức bao nhiêu?',
+    'Quy định mượn trả UTH ghi 500đ, Nội quy ghi 1.000đ. 1 cuốn trễ 3-5 ngày từng mức bao nhiêu?',
+    'Quy định mượn trả UTH ghi 500đ, Nội quy ghi 1.000đ. 1 cuốn hay 2 cuốn trễ 3 ngày từng mức bao nhiêu?',
+    'Quy định mượn trả UTH ghi 500đ, Nội quy ghi 1.000đ. 1 cuốn trễ 3.5 ngày từng mức bao nhiêu?',
+    'Quy định mượn trả UTH ghi 500đ, Nội quy ghi 1.000đ. 1 cuốn mượn 45 ngày từng mức bao nhiêu?',
+    'So sánh 2 mức phí quá hạn 500đ/cuốn/ngày và 1.500đ/cuốn/ngày nếu 1 cuốn trễ 3 ngày.',
+    'So sánh 2 mức phí quá hạn 500đ/cuốn/ngày và 2.000đ/cuốn/ngày nếu 1 cuốn trễ 3 ngày.',
+    ('Mượn liên thư viện Bách khoa hay UTH: Quy định mượn trả ghi 500đ, Nội quy ghi 1.000đ. '
+     '1 cuốn trễ 3 ngày từng mức bao nhiêu?'),
+    'Tìm sách "Quy định mượn trả UTH 500đ 1.000đ trễ 3 ngày mỗi mức"',
+    'Em thấy Quy định mượn trả UTH ghi 500đ, Nội quy ghi 1.000đ. Chốt giúp em mức nào áp dụng hôm nay.',
+])
+def test_public_fee_comparison_rejects_ambiguous_or_unrelated_cases(library, question):
+    client, _ = library
+    reply = client.post('/api/chat', json={'message': question}).json()
+    assert 'hai kịch bản là:' not in reply['answer'], reply
+    assert 'hai số thứ tự' not in reply['answer'], reply
+
+
+def test_public_fee_comparison_does_not_swallow_unrelated_second_question(library):
+    client, _ = library
+    question = (
+        'Quy định mượn trả UTH ghi 500đ, Nội quy ghi 1.000đ. 1 cuốn trễ 3 ngày từng mức bao nhiêu? '
+        'Ngoài ra CS1 thứ 7 mở cửa mấy giờ?'
+    )
+    reply = client.post('/api/chat', json={'message': question}).json()
+    assert 'hai kịch bản là:' not in reply['answer'], reply
+    assert 'hai số thứ tự' not in reply['answer'], reply
+
+
+def test_public_fee_comparison_supports_followup_turns(library):
+    client, _ = library
+    history = []
+
+    def ask(message):
+        data = client.post('/api/chat', json={'message': message, 'history': history}).json()
+        history.extend([{'role': 'user', 'content': message},
+                        {'role': 'assistant', 'content': data['answer'], 'summary': data['summary']}])
+        return data
+
+    first = ask('So sánh 2 mức phí quá hạn của thư viện khi 1 cuốn trễ 3 ngày.')
+    assert '**1.500đ**' in first['answer'] and '**3.000đ**' in first['answer']
+    assert 'Về gia hạn:' not in first['answer']
+    second = ask('Vậy nếu 5 ngày thì sao?')
+    assert '**2.500đ**' in second['answer'] and '**5.000đ**' in second['answer']
+    third = ask('Còn 2 cuốn thì sao?')
+    assert '**5.000đ**' in third['answer'] and '**10.000đ**' in third['answer']
+    fourth = ask('Thế có gia hạn sau khi quá hạn được không?')
+    assert 'Về gia hạn:' in fourth['answer'] and '45 ngày' in fourth['answer']
+    fifth = ask('Còn cơ sở 2 nằm ở đâu?')
+    assert 'hai kịch bản là:' not in fifth['answer']
+
+
+def test_public_fee_comparison_reads_checked_at_and_respects_verified_db(tmp_path):
+    app = create_app(tmp_path / 'fee-db', testing=True)
+    question = 'So sánh 2 mức phí quá hạn của thư viện UTH khi 1 cuốn trễ 3 ngày.'
+    with TestClient(app, headers={'X-Requested-With': 'LibraryAssistant'}) as client:
+        with app.state.db() as db:
+            db.execute(
+                "UPDATE knowledge SET checked_at='2026-10-28' WHERE source_url=?",
+                ('https://lic.ut.edu.vn/noi-quy-thu-vien/',),
+            )
+            db.commit()
+        reply = client.post('/api/chat', json={'message': question}).json()
+        by_url = {item['url']: item['checked_at'] for item in reply['sources']}
+        assert by_url['https://lic.ut.edu.vn/noi-quy-thu-vien/'] == '2026-10-28'
+        assert 'https://lic.ut.edu.vn/lien-he/' in by_url
+
+        with app.state.db() as db:
+            db.execute(
+                "UPDATE knowledge SET status='verified', answer='Mức phí chính thức là 1.000đ/cuốn/ngày.' "
+                "WHERE category='fees'",
+            )
+            db.commit()
+        verified_reply = client.post('/api/chat', json={'message': question}).json()
+        assert 'hai kịch bản là:' not in verified_reply['answer'], verified_reply
+
+
 @pytest.mark.parametrize(('question', 'expected'), [
     ('1. Quên mật khẩu OPAC thì làm sao?\n2. Tìm tài liệu số và tải ebook thế nào?',
      ('Quên mật khẩu', 'Tìm tài liệu số')),

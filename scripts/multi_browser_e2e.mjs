@@ -202,7 +202,7 @@ seed_books(store.connect, Path(${JSON.stringify(path.join(REPO_ROOT, 'data', 'fa
 
 with store.connect() as db:
     # Remove any copied private user/session/history/audit rows so E2E runs cleanly with zero PII.
-    for table in ('feedback', 'messages', 'conversations', 'sessions', 'renewals', 'demo_reservations', 'audit', 'jobs', 'users'):
+    for table in ('feedback', 'messages', 'conversations', 'sessions', 'renewals', 'demo_reservations', 'channel_tokens', 'channel_events', 'staff_tasks', 'audit', 'jobs', 'users'):
         db.execute(f'DELETE FROM {table}')
     db.execute(
         "INSERT INTO users(email, name, password_hash, role, active) VALUES (?, ?, ?, 'admin', 1)",
@@ -241,6 +241,11 @@ async function startIsolatedServer(port, dataDir, logDir) {
   const origin = `http://127.0.0.1:${port}`
   const env = {
     ...process.env,
+    PYTHON_DOTENV_DISABLED: '1',
+    COOKIE_SECURE: 'false',
+    UTH_DATABASE_URL: '',
+    UTH_NODE: '',
+    UTH_ORIGIN_SECRET: '',
     DATA_DIR: dataDir,
     ENABLE_VECTORS: 'false',
     LLM_PROVIDER: 'none',

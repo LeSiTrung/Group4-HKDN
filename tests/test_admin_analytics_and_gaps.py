@@ -372,7 +372,8 @@ def test_title_code_prefilter_still_checks_whole_title(monkeypatch):
     from app.services import catalog
     calls = []
 
-    def fetch(factory, expression, kind):
+    def fetch(factory, expression, kind, *, include_underscore):
+        assert include_underscore is False
         calls.append(expression)
         return [{'id': 1, 'title': 'Other JAV0081'}, {'id': 2, 'title': 'Guide to Java JAV0081'}]
 
@@ -381,3 +382,17 @@ def test_title_code_prefilter_still_checks_whole_title(monkeypatch):
     rows = catalog._fts_search_rows(None, 1, 'guide to java jav0081', set(), set(), 'all', 'title', False)
     assert calls == ['title : ("jav0081")']
     assert [r['id'] for r in rows] == [2]
+
+
+def test_runtime_sample_is_admin_only(client):
+    assert client.get('/api/admin/runtime').status_code == 403
+    assert client.post('/api/chat', json={'message': 'Hello'}).status_code == 200
+    promote_admin(client)
+    response = client.get('/api/admin/runtime')
+    assert response.status_code == 200
+    sample = response.json()
+    assert sample['chat']['sample_window'] == 1
+    assert sample['resources']['cpus'] >= 1
+    assert sample['p95_latency_ms'] >= sample['p50_latency_ms']
+    assert sample['catalog_warmup'] == 'disabled'
+    assert 'audit' not in sample

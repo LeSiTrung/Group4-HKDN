@@ -12,7 +12,7 @@ beforeEach(() => api.mockImplementation(async path => path === '/admin/status' ?
 afterEach(() => { cleanup(); vi.resetAllMocks() })
 
 async function openStatus() {
-  render(<Admin user={{ id: 1 }} />)
+  render(<Admin user={{ id: 1, role: 'admin' }} />)
   fireEvent.click(screen.getByRole('tab', { name: 'Hệ thống' }))
   await screen.findByRole('button', { name: 'Kiểm tra mô hình' })
 }

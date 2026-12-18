@@ -57,6 +57,15 @@ def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
     tmp.replace(path)
 
 
+def _safe_int(value: Any) -> int:
+    if isinstance(value, bool) or value is None:
+        return 0
+    try:
+        return int(value)
+    except (ValueError, TypeError, OverflowError):
+        return 0
+
+
 def discover_opac_packs(data_dir: Path) -> list[dict[str, Any]]:
     """Discover verified OPAC staging packs confined strictly inside DATA_DIR."""
     root = Path(data_dir).resolve()
@@ -84,8 +93,8 @@ def discover_opac_packs(data_dir: Path) -> list[dict[str, Any]]:
             mtime = None
         packs.append({
             'name': child.name,
-            'records': int(manifest.get('records') or 0),
-            'bytes': int(manifest.get('bytes') or 0),
+            'records': _safe_int(manifest.get('records')),
+            'bytes': _safe_int(manifest.get('bytes')),
             'sha256_prefix': str(manifest.get('sha256') or '')[:12],
             'modified_at': mtime,
         })
@@ -242,6 +251,8 @@ def import_opac_pack(
     actor_id: int | None = None,
 ) -> dict[str, Any]:
     """Validate an OPAC staging pack (dry-run) and optionally import new records into SQLite."""
+    if apply and hasattr(getattr(db_factory, '__self__', None), 'cluster'):
+        raise SyncOperationError(409, 'Nhập gói OPAC cần chạy trên bản sao bảo trì.')
     jsonl_path, manifest_path = _resolve_opac_pack(settings.data_dir, pack_name)
     try:
         books, stage_report = stage_opac_pack(jsonl_path, manifest_path, published=publish)
@@ -340,6 +351,7 @@ class SyncManager:
         with self._lock:
             if self._state['running']:
                 raise SyncOperationError(409, 'Đang có tác vụ đồng bộ DSpace/OPAC chạy nền. Vui lòng đợi hoàn tất.')
+            previous = dict(self._state)
             now = datetime.now(UTC).isoformat()
             self._state = {
                 'running': True,
@@ -391,13 +403,18 @@ class SyncManager:
                         'error': str(err_msg)[:400],
                     })
 
-        with app_state.db() as db:
-            db.execute(
-                'INSERT INTO audit(actor_id,action,target) VALUES (?,?,?)',
-                (actor_id, 'sync.dspace.collect', f'refresh={refresh}' + (f',limit={limit}' if limit else '')),
-            )
-        thread = threading.Thread(target=worker, name='dspace-sync-worker', daemon=True)
-        thread.start()
+        try:
+            with app_state.db() as db:
+                db.execute(
+                    'INSERT INTO audit(actor_id,action,target) VALUES (?,?,?)',
+                    (actor_id, 'sync.dspace.collect', f'refresh={refresh}' + (f',limit={limit}' if limit else '')),
+                )
+            thread = threading.Thread(target=worker, name='dspace-sync-worker', daemon=True)
+            thread.start()
+        except BaseException:
+            with self._lock:
+                self._state = previous
+            raise
         return self.snapshot()
 
 

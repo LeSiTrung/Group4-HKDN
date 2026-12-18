@@ -60,7 +60,7 @@ function createRequestSignal(externalSignal, timeoutMs = 90000) {
 export async function api(path, { body, responseType, timeoutMs = 90000, ...options } = {}) {
   const version = sessionVersion
   const loadsIdentity = ['/auth/login', '/auth/register'].includes(path) || (path === '/auth/me' && (options.method || 'GET').toUpperCase() === 'GET')
-  const publicResource = path === '/health' || path === '/speech' || path.startsWith('/catalog')
+  const publicResource = path === '/health' || path.startsWith('/catalog')
   const credentials = options.credentials ?? (publicResource ? 'omit' : 'include')
   const bindSession = credentials !== 'omit' && !loadsIdentity
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData

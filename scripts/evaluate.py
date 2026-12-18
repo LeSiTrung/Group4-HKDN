@@ -87,8 +87,12 @@ def main():
                 start = perf_counter()
                 response = client.post('/api/chat', json=payload)
             elapsed = round((perf_counter() - start) * 1000, 2)
-            data = response.json()
-            errors = failures(case, data) if response.status_code == 200 else [f'HTTP {response.status_code}']
+            if response.status_code == 200:
+                data = response.json()
+                errors = failures(case, data)
+            else:
+                data = {'status': 'error', 'http_status': response.status_code, 'body': response.text[:500]}
+                errors = [f'HTTP {response.status_code}']
             results.append({'id': case['id'], 'passed': not errors, 'errors': errors, 'elapsed_ms': elapsed, 'response': data})
             print(f"{'PASS' if not errors else 'FAIL'} {case['id']}: {elapsed} ms" + ('; ' + '; '.join(errors) if errors else ''), flush=True)
         report = {'recorded_at': datetime.now(UTC).isoformat(), 'kind': 'development regression; not held-out or library-validated',

@@ -202,10 +202,10 @@ function AIDiagnostics({ busy }) {
         <Field label="Câu hỏi kiểm tra truy xuất">
           <input value={query} onChange={event => { setQuery(event.target.value); setRetrieval(null); setError('') }} required maxLength={1000} disabled={Boolean(pending)} />
         </Field>
-        <label className="inline-actions">
+        <label className="checkbox-field">
           <input type="checkbox" checked={compare} disabled={Boolean(pending)}
             onChange={e => { setCompare(e.target.checked); setRetrieval(null) }} />
-          So sánh với BM25 toàn văn
+          <span>So sánh với BM25 toàn văn</span>
         </label>
         <button className="primary fit" disabled={busy || Boolean(pending) || !query.trim()}>
           {pending === 'retrieval' ? 'Đang truy xuất…' : 'Kiểm tra truy xuất'}
@@ -366,16 +366,42 @@ function downloadTrendCsv(rows) {
   )
 }
 
-export default function AdminOverview({ rows, busy, onReindex, onNavigateTab }) {
+function useRuntime(snapshot) {
+  const [sample, setSample] = useState(null)
+  useEffect(() => {
+    if (!snapshot) return
+    let timer
+    const controller = new AbortController()
+    const poll = async () => {
+      if (!document.hidden) {
+        try {
+          const data = await api('/admin/runtime', { signal: controller.signal })
+          if (!controller.signal.aborted) setSample({ snapshot, data, time: new Date() })
+        } catch {
+          if (!controller.signal.aborted) setSample(prev => ({
+            ...(prev?.snapshot === snapshot ? prev : {}), snapshot, stale: true,
+          }))
+        }
+      }
+      if (!controller.signal.aborted) timer = setTimeout(poll, 15000)
+    }
+    timer = setTimeout(poll, 15000)
+    return () => { clearTimeout(timer); controller.abort() }
+  }, [snapshot])
+  return sample?.snapshot === snapshot ? sample : null
+}
+
+export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, circulationEnabled = true }) {
   const [backupBusy, setBackupBusy] = useState(false)
   const [backupError, setBackupError] = useState('')
   const [backupNotice, setBackupNotice] = useState('')
   const counts = rows?.counts
   const vectors = rows?.vectors
-  const resources = rows?.runtime?.resources
+  const sample = useRuntime(rows?.runtime)
+  const runtime = rows?.runtime && { ...rows.runtime, ...sample?.data }
+  const resources = runtime?.resources
   const gib = bytes => (bytes / 1073741824).toLocaleString('vi-VN', { maximumFractionDigits: 1 })
   const llm = rows?.llm
-  const runtime = rows?.runtime
   const overview = rows?.overview
   const audit = Array.isArray(rows?.audit) ? rows.audit : []
 
@@ -755,7 +781,7 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab }) 
               <div className="inline-actions quick-jump-row">
                 <button type="button" className="secondary" onClick={() => onNavigateTab('books')}>Mở Danh mục</button>
                 <button type="button" className="secondary" onClick={() => onNavigateTab('knowledge')}>Mở Kho tri thức</button>
-                <button type="button" className="secondary" onClick={() => onNavigateTab('circulation')}>Mở Mượn trả</button>
+                {circulationEnabled && <button type="button" className="secondary" onClick={() => onNavigateTab('circulation')}>Mở Mượn trả</button>}
                 <button type="button" className="secondary" onClick={() => onNavigateTab('jobs')}>Mở Thu thập</button>
                 <button type="button" className="secondary" onClick={() => onNavigateTab('sync')}>Đồng bộ OPAC / DSpace</button>
               </div>
@@ -841,9 +867,16 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab }) 
                   )}
                 </div>
               </div>
+              <p className="muted">
+                {sample?.stale ? 'Chưa thể cập nhật số liệu' : 'Tự cập nhật sau mỗi 15 giây'}
+                {sample?.time && ' · Lần cuối ' + sample.time.toLocaleTimeString('vi-VN')}
+              </p>
               {resources && <>
                 <h4>Tài nguyên máy chủ</h4>
                 <dl className="metric-pairs">
+                  {runtime.catalog_warmup && <div><dt>Khởi động tra cứu</dt><dd>{({
+                    ready: 'Sẵn sàng', warming: 'Đang chuẩn bị', failed: 'Chưa thành công', disabled: 'Đã tắt',
+                  })[runtime.catalog_warmup]}</dd></div>}
                   <div><dt>CPU</dt><dd>{resources.cpus} vCPU</dd></div>
                   {resources.cpu_percent != null && <div><dt>CPU đang dùng</dt><dd>{resources.cpu_percent}%</dd></div>}
                   {resources.load_1m != null && <div><dt>Tải trung bình 1 phút</dt><dd>{resources.load_1m}</dd></div>}
@@ -877,6 +910,12 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab }) 
                   <div>
                     <dt>Độ trễ p50 / p95</dt>
                     <dd>{`${Number(runtime.p50_latency_ms).toFixed(1)} / ${Number(runtime.p95_latency_ms ?? 0).toFixed(1)} ms`}</dd>
+                  </div>
+                )}
+                {runtime.chat?.sample_window > 0 && (
+                  <div>
+                    <dt>Chat p50 / p95 ({runtime.chat.sample_window} lượt gần nhất)</dt>
+                    <dd>{runtime.chat.p50_latency_ms} / {runtime.chat.p95_latency_ms} ms</dd>
                   </div>
                 )}
                 {runtime.max_latency_ms !== undefined && (

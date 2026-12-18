@@ -1,14 +1,12 @@
 import Shortcuts from './components/Shortcuts.jsx'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, quoteBookTitle, resetApiSession } from './services/chatApi.js'
 import { AuthModal } from './components/AuthModal.jsx'
 import ChatWindow, { clearGuestSession } from './components/ChatWindow.jsx'
-import { Empty, ErrorNotice, Icon, Modal } from './components/UI.jsx'
-import { Account, Admin, Catalog, DemoLibrary, Loans } from '@views'
+import { Empty, ErrorBoundary, ErrorNotice, Icon, Modal } from './components/UI.jsx'
+import { Account, Admin, Catalog, DemoLibrary, Loans, Study } from '@views'
 import { applyTheme, getStoredTheme, revealTheme } from './utils/theme.js'
 import uthLogo from './assets/uth-logo.png'
-
-const Study = lazy(() => import('./components/Study.jsx'))
 const navigation = [
   { id: 'chat', title: 'Trợ lý thư viện', short: 'Trợ lý', icon: 'chat' },
   { id: 'catalog', title: 'Tra cứu tài liệu', short: 'Tra cứu', icon: 'search' },
@@ -40,7 +38,7 @@ const adminGroups = [
   {
     label: 'VẬN HÀNH & TÀI KHOẢN',
     items: [
-      { id: 'circulation', title: 'Quản lý mượn trả', icon: 'book' },
+      { id: 'circulation', title: 'Quản lý mượn trả', icon: 'book', requiresCirculation: true },
       { id: 'users', title: 'Tài khoản người dùng', icon: 'user', adminOnly: true },
       { id: 'renewals', title: 'Yêu cầu gia hạn', icon: 'refresh' },
     ],
@@ -382,24 +380,29 @@ export default function App() {
   useEffect(() => {
     setReminder(null)
     if (!user || isStaff || !circulationEnabled || readingLoans) return
-    const controller = new AbortController()
-    const load = () => api('/circulation/loans?status=checked_out&page_size=1', { signal: controller.signal })
-      .then(data => {
-        if (!controller.signal.aborted) setReminder({ owner: user.id, count: data?.summary?.due_soon?.length || 0 })
-      }).catch(() => {})
+    let controller = null
+    const load = () => {
+      controller?.abort()
+      const current = new AbortController()
+      controller = current
+      api('/circulation/loans?status=checked_out&page_size=1', { signal: current.signal })
+        .then(data => {
+          if (!current.signal.aborted) setReminder({ owner: user.id, count: data?.summary?.due_soon?.length || 0 })
+        }).catch(() => {})
+    }
     load()
     window.addEventListener('focus', load)
-    return () => { controller.abort(); window.removeEventListener('focus', load) }
+    return () => { controller?.abort(); window.removeEventListener('focus', load) }
   }, [user, isStaff, circulationEnabled, readingLoans])
   const links = demoEnabled ? [...navigation, demoLink] : navigation
   const visibleAdminGroups = useMemo(() => (
     adminGroups
       .map(group => ({
         ...group,
-        items: group.items.filter(item => isAdmin || !item.adminOnly),
+        items: group.items.filter(item => (isAdmin || !item.adminOnly) && (!item.requiresCirculation || circulationEnabled)),
       }))
       .filter(group => group.items.length > 0)
-  ), [isAdmin])
+  ), [isAdmin, circulationEnabled])
   const effectiveAdminTab = isStaff ? resolvePortalTabForRole(adminTab, user.role) : adminTab
   const activeAdminTitle = adminNavItems.find(item => item.id === effectiveAdminTab)?.title || (isAdmin ? 'Tổng quan & Hệ thống' : 'Kho tri thức')
   const title = isStaff
@@ -669,14 +672,16 @@ export default function App() {
               )}
             </div>
           )}
-          <Suspense fallback={<div className="loading-state" role="status">Đang tải trang…</div>}>
-            {!isStaff && view === 'study' && !sessionLoading && <Study key={user?.id || 'guest'} user={user} history={history} resume={openChat} circulation={circulationEnabled} login={()=>setAuth(true)} />}
-            {!isStaff && view === 'catalog' && <Catalog persistHash user={user} circulationEnabled={circulationEnabled} onLogin={() => setAuth(true)} onAskAssistant={handleAskAssistantFromBook} />}
-            {!isStaff && view === 'loans' && !sessionLoading && <Loans key={user?.id || 'guest'} user={user} circulationEnabled={circulationEnabled} configured={Boolean(health?.capabilities?.library_loans_configured)} renewalConfigured={Boolean(health?.capabilities?.library_configured)} demoEnabled={demoEnabled} onLogin={() => setAuth(true)} />}
-            {!isStaff && view === demoLink.id && <DemoLibrary key={user?.id || 'guest'} enabled={health ? Boolean(demoEnabled) : undefined} user={user} sessionLoading={sessionLoading} onLogin={() => setAuth(true)} />}
-            {view === 'account' && user && <Account user={user} health={health} onLogout={() => logout().catch(() => {})} onDeleted={() => { resetSession(); navigate('chat') }} />}
-            {view === 'admin' && isStaff && <Admin user={user} activeTab={effectiveAdminTab} onTabChange={navigateAdmin} onStatusSummary={setAdminBadges} />}
-          </Suspense>
+          <ErrorBoundary resetKey={`${view}-${effectiveAdminTab}-${user?.id || 'guest'}`}>
+            <Suspense fallback={<div className="loading-state" role="status">Đang tải trang…</div>}>
+              {!isStaff && view === 'study' && !sessionLoading && <Study key={user?.id || 'guest'} user={user} history={history} resume={openChat} circulation={circulationEnabled} login={()=>setAuth(true)} />}
+              {!isStaff && view === 'catalog' && <Catalog key={user?.id || 'guest'} persistHash user={user} circulationEnabled={circulationEnabled} onLogin={() => setAuth(true)} onAskAssistant={handleAskAssistantFromBook} />}
+              {!isStaff && view === 'loans' && !sessionLoading && <Loans key={user?.id || 'guest'} user={user} circulationEnabled={circulationEnabled} configured={Boolean(health?.capabilities?.library_loans_configured)} renewalConfigured={Boolean(health?.capabilities?.library_configured)} demoEnabled={demoEnabled} onLogin={() => setAuth(true)} />}
+              {!isStaff && view === demoLink.id && <DemoLibrary key={user?.id || 'guest'} enabled={health ? Boolean(demoEnabled) : undefined} user={user} sessionLoading={sessionLoading} onLogin={() => setAuth(true)} />}
+              {view === 'account' && user && <Account user={user} health={health} onLogout={() => logout().catch(() => {})} onDeleted={() => { resetSession(); navigate('chat') }} />}
+              {view === 'admin' && isStaff && <Admin user={user} activeTab={effectiveAdminTab} onTabChange={navigateAdmin} onStatusSummary={setAdminBadges} circulationEnabled={circulationEnabled} />}
+            </Suspense>
+          </ErrorBoundary>
           {(!sessionLoading && ['account', 'admin'].includes(view) && (!user || (view === 'admin' && !isStaff))) && (
             <div className="content-page">
               <Empty icon="shield" title={user ? 'Chỉ dành cho quản trị viên' : 'Vui lòng đăng nhập'}>

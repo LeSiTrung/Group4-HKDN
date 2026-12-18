@@ -48,7 +48,8 @@ def normalize_listing(row, *, published=False):
     subjects = values('Từ khóa')
     subject_limit = BookInput.model_fields['subjects'].metadata[0].max_length
     if len(subjects) > subject_limit:
-        subjects = subjects[:subject_limit + 1].rpartition(';')[0].rstrip()
+        head = subjects[:subject_limit + 1].rpartition(';')[0].rstrip()
+        subjects = head or subjects[:subject_limit].rstrip()
     try:
         return BookInput(title=title, author=values('Tác giả'), year=next(iter(years)) if len(years) == 1 else '',
                          subjects=subjects, description=description,

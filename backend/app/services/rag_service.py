@@ -33,7 +33,9 @@ _FAQ_FILLERS = {'em', 'nha', 'nhe', 'giup', 'voi', 'oi', 'ad'}
 _FUZZY_RATIO = 0.84
 _FAQ_EDGE_LEAD = re.compile(r'^(?:(?:da|cho hoi)\s+)+')
 _FAQ_EDGE_TAIL = re.compile(r'(?:\s+a)+$')
-NONSPACING_MARKS = dict.fromkeys(code for code in range(0x110000) if unicodedata.category(chr(code)) == 'Mn')
+NONSPACING_MARKS = dict.fromkeys(
+    code for code in range(0x110000) if unicodedata.category(chr(code)) in ('Mn', 'Cf')
+)
 NON_SEARCH_CHARACTER = re.compile(r'[^a-z0-9 ]')
 _LIST_BLOCK = re.compile(r'(?m)^\s*(?:[-•]|\d+[.)])\s+')
 _SENTENCE_SPLIT = re.compile(r'(?<=[.!?])\s+|\n+')
@@ -128,7 +130,14 @@ def keyword_search(question, rows):
     padded = f' {q} '
     results = []
     if not qt:
-        return results
+        if not q:
+            return results
+        for row in rows:
+            names, _, _, _ = _faq_metadata(
+                row['question'], tuple(row['aliases']), tuple(row['keywords']))
+            if q in names:
+                results.append((row, 10))
+        return sorted(results, key=lambda x: (-x[1], x[0]['id']))
     swaps = {word: _short_swaps(word) for word in qt if 3 <= len(word) <= 6}
     for row in rows:
         names, phrases, rt, rt_candidates = _faq_metadata(

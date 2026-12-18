@@ -10,6 +10,7 @@ from .advanced_search import advanced_answer
 from .assistant import (
     HOURS_DAY,
     MAX_MODEL_MESSAGE_CHARS,
+    _campus_query,
     asks_library_hours,
     book_metadata,
     is_courtesy,
@@ -70,15 +71,16 @@ class Summary(BaseModel):
     code: Label = ""
 
 
-def profile_for(db, user_id):
+def profile_for(db, user_id, *, prune: bool = True):
     row = db.execute(
         "SELECT profile FROM reader_memory WHERE user_id=?", (user_id,)
     ).fetchone()
     profile = Profile.model_validate_json(row[0]) if row else Profile()
     if profile.expires and profile.expires < today():
-        db.execute(
-            "DELETE FROM reader_memory WHERE user_id=? AND profile=?", (user_id, row[0])
-        )
+        if prune:
+            db.execute(
+                "DELETE FROM reader_memory WHERE user_id=? AND profile=?", (user_id, row[0])
+            )
         return Profile()
     return profile
 
@@ -93,8 +95,13 @@ _RAW_SCHEME_RE = re.compile(r"https?://", re.IGNORECASE)
 def _safe_echo(value: str) -> str:
     """Prevent untrusted user memory fields from rendering clickable links in assistant replies."""
     text = str(value or "")
-    text = _MARKDOWN_LINK_RE.sub(lambda match: match.group(1), text)
-    text = _RAW_SCHEME_RE.sub("", text)
+    for _ in range(8):
+        updated = _MARKDOWN_LINK_RE.sub(lambda match: match.group(1), text)
+        updated = _RAW_SCHEME_RE.sub(" ", updated)
+        if updated == text:
+            break
+        text = updated
+    text = text.replace("://", " : // ")
     return text.replace("[", "(").replace("]", ")")
 
 
@@ -174,7 +181,9 @@ def _personal(text, q, summary, profile):
                 and re.search(r"\b(?:toi|minh|em)\b", q)
                 and not re.search(r"\b(?:tim|goi y|sach|muon|tra cuu|nguoi khac)\b", q)
             ):
-                value = getattr(summary, key, "") or getattr(profile, key, "")
+                value = getattr(summary, key, "") or (
+                    getattr(profile, key, "") if profile.enabled else ""
+                )
                 if value:
                     return result(f"{label} bạn đã cung cấp là {_safe_echo(value)}.")
                 return result(
@@ -257,7 +266,10 @@ def resolve(state, text, history, summary, profile):
     if _RECAP.fullmatch(q):
         return _recap(state, summary), text
     # Resolve before updating the summary so the next weekday keeps the same campus.
-    if (asks_library_hours(q) and requested_campuses(q) == set()
+    _hours_cue = asks_library_hours(q) or bool(
+        re.search(r"\b(?:mo cua|dong cua|con mo|co mo|mo khong|mo chua|phuc vu|lam viec)\b", q)
+    )
+    if (_hours_cue and requested_campuses(_campus_query(text)) == set()
             and re.search(r"\b(?:o do|cho do|tai do|co so do|ben do)\b", q)):
         for turn in reversed((history or [])[-8:]):
             if turn['role'] != 'user':
@@ -265,7 +277,7 @@ def resolve(state, text, history, summary, profile):
             previous = normalize(turn['content'])
             if is_courtesy(previous):
                 continue
-            branches = requested_campuses(previous)
+            branches = requested_campuses(_campus_query(turn['content']))
             if branches and len(branches) == 1:
                 return None, f"Thư viện cơ sở {next(iter(branches))} {text}"
             break
@@ -303,10 +315,11 @@ def resolve(state, text, history, summary, profile):
         target = next((v for k, v in labels.items() if k in q), None)
         lines = [f"{k} — {v}" for k, v in values if v and (not target or k == target)]
         return result("\n".join(lines) or "Chưa có thông tin đã lưu cho mục này."), text
+    active_profile = profile if profile.enabled else Profile()
     project = re.fullmatch(r"(?:tim|goi y) sach cho de tai (?:thu |so )?([1-6])", q)
-    if project and int(project[1]) > len(profile.projects):
+    if project and int(project[1]) > len(active_profile.projects):
         return result("Chưa có đề tài ở vị trí này trong hồ sơ.", "clarify"), text
-    personal = _personal(text, q, summary, profile)
+    personal = _personal(text, q, summary, active_profile)
     if personal:
         return personal, text
     if project or re.fullmatch(
@@ -314,15 +327,15 @@ def resolve(state, text, history, summary, profile):
         q,
     ):
         topic = (
-            profile.projects[int(project[1]) - 1]
+            active_profile.projects[int(project[1]) - 1]
             if project
-            else profile.goal
+            else active_profile.goal
             if "muc tieu" in q
-            else (summary.thesis or profile.thesis)
+            else (summary.thesis or active_profile.thesis)
             if "de tai" in q
-            else profile.major
+            else active_profile.major
             if "nganh" in q
-            else profile.interests
+            else active_profile.interests
         )
         if topic:
             books = search_local(state.db, topic)[:5]
@@ -361,7 +374,16 @@ def resolve(state, text, history, summary, profile):
             else summary.day
         )
         return None, "Thư viện" + branch + " mở cửa " + day + " " + text
-    if re.search(r"\btra tre\b", q) and "bao nhieu tien" in q:
+    if (
+        re.search(r"\btra tre\b", q)
+        and "bao nhieu tien" in q
+        and len(q.split()) <= 10
+        and not re.search(r"\d", q)
+        and not re.search(
+            r"\b(?:so sanh|doi chieu|tung muc|moi muc|tuong ung|hai muc|ca hai|lien thu vien|mltv)\b",
+            q,
+        )
+    ):
         return None, "Phí quá hạn là bao nhiêu?"
     if not history or explicit_return(q) or not any(t.get("book_ids") for t in history):
         return _recall_book(state, q, summary), text
@@ -392,10 +414,15 @@ def update(summary, question, reply):
     ids = [
         b["id"]
         for b in (reply.get("books") or [])[:5]
-        if isinstance(b.get("id"), int) and b["id"] > 0
+        if isinstance(b.get("id"), int) and not isinstance(b.get("id"), bool) and b["id"] > 0
     ]
     if ids and reply.get("mode") == "catalog":
-        pool = (reply.get("list_book_ids") or ids)[:5]
+        raw_pool = reply.get("list_book_ids") or ids
+        pool = [
+            x
+            for x in raw_pool
+            if isinstance(x, int) and not isinstance(x, bool) and x > 0
+        ][:5] or ids
         previous = next(
             (
                 s
@@ -426,7 +453,7 @@ def update(summary, question, reply):
         summary.active == "hours"
         and re.search(r"\b(?:co so|thu|chu nhat|mo cua|gio)\b", q)
     ):
-        branches = requested_campuses(q)
+        branches = requested_campuses(_campus_query(question[:1000]))
         if branches and len(branches) == 1:
             summary.campus = next(iter(branches))
         elif branches or summary.active != "hours":

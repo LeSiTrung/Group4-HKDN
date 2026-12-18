@@ -1,4 +1,5 @@
 import asyncio
+import hmac
 import json
 import logging
 import math
@@ -40,13 +41,14 @@ from app.api.chat import router as chat_router
 from app.api.circulation import router as circulation_router
 from app.api.demo_reservations import router as demo_reservations_router
 from app.api.feedback_review import router as feedback_review_router
-from app.api.study import router as study_router
 from app.api.history import router as history_router
 from app.api.library import router as library_router
 from app.api.speech import router as speech_router
 from app.api.speech import speech_configured
+from app.api.study import router as study_router
 from app.config import ROOT, Settings
 from app.database.connection import Store
+from app.database.shared import Conflict, Unavailable
 from app.security import RequestGate, validation_error
 from app.services.assistant import answer_question
 from app.services.catalog import seed_books, semantic_catalog
@@ -61,6 +63,7 @@ from app.services.rag_service import VectorIndex
 REQUEST_ID_VAR: ContextVar[str] = ContextVar('uth_request_id', default='-')
 _VALID_REQUEST_ID = re.compile(r'^[A-Za-z0-9._-]{1,64}$')
 _READY_CACHE_TTL_SECONDS = 5.0
+_EARLY_ERROR_HEADERS = {'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'}
 logger = logging.getLogger('app.main')
 
 
@@ -173,9 +176,16 @@ class ObservabilityMiddleware:
         if scope['type'] != 'http':
             return await self.app(scope, receive, send)
         headers = Headers(scope=scope)
+        origin_secret = os.getenv('UTH_ORIGIN_SECRET', '').strip()
+        path = scope.get('path', '')
+        client_host = (scope.get('client') or ('',))[0]
+        if origin_secret and not (path in ('/health', '/ready') and client_host in ('127.0.0.1', '::1')):
+            provided_secret = headers.get('x-uth-origin-secret', '').strip()
+            if not provided_secret or not hmac.compare_digest(provided_secret, origin_secret):
+                return await JSONResponse({'detail': 'Forbidden'}, status_code=403, headers=_EARLY_ERROR_HEADERS)(scope, receive, send)
         expected = headers.get('x-uth-cluster')
         if expected and expected != getattr(scope['app'].state.store, 'cluster', None):
-            return await JSONResponse({'detail': 'Wrong cluster'}, status_code=503)(scope, receive, send)
+            return await JSONResponse({'detail': 'Wrong cluster'}, status_code=503, headers=_EARLY_ERROR_HEADERS)(scope, receive, send)
         incoming = headers.get('x-request-id', '').strip()
         request_id = incoming if _VALID_REQUEST_ID.fullmatch(incoming) else uuid.uuid4().hex[:16]
         scope.setdefault('state', {})['request_id'] = request_id
@@ -201,6 +211,8 @@ class ObservabilityMiddleware:
             latency_ms = round((time.perf_counter() - started) * 1000.0, 2)
             unexpected_5xx = status_code >= 500 and not (path in ('/ready', '/health') and status_code == 503)
             self.metrics.record(status_code, latency_ms, count_5xx=unexpected_5xx)
+            if method == 'POST' and path in ('/api/chat', '/api/chat/stream'):
+                scope['app'].state.chat_metrics.record(status_code, latency_ms)
             if path.startswith('/api/') or path in ('/health', '/ready') or status_code >= 500:
                 log_level = logging.ERROR if unexpected_5xx else logging.WARNING if status_code >= 400 else logging.INFO
                 event = 'http_request'
@@ -255,135 +267,196 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None):
                 raise ValueError('CRAWL_INTERVAL_HOURS must be a finite number.') from error
             if not math.isfinite(interval * 3600):
                 raise ValueError('CRAWL_INTERVAL_HOURS must be a finite number of hours.')
-        if shared_url:
-            from .database.shared import SharedStore
-            from .services.shared_queue import SharedQueue
-            if not testing and (not settings.secure_cookies or 'https://junndung.tech' not in settings.origins):
-                raise ValueError('Shared mode requires secure cookies and the main site origin')
-            store = SharedStore(settings.data_dir, shared_url, node)
-            app.state.import_queue = SharedQueue(store)
-        else:
-            store = Store(settings.data_dir / 'library.sqlite3')
-            seed(store.connect, ROOT.parent / 'data' / 'faq' / 'library.json')
-            seed_books(store.connect, ROOT.parent / 'data' / 'faq' / 'catalog.json')
-            app.state.import_queue = ImportQueue(settings.data_dir / 'import-previews')
-        app.state.store = store
-        app.state.db = store.connect
-        app.state.vectors = VectorIndex(settings)
-        if shared_url:
-            store.vectors = app.state.vectors
-            store.vectors.shared = True
-        app.state.answer = lambda text, history=None, book_id=None, user=None: answer_question(app.state, text, history, book_id=book_id, user=user)
-        if not shared_url:
-            with store.connect() as db:
-                db.execute("UPDATE jobs SET status='failed',error='Tiến trình đã dừng trước khi hoàn tất; cần chạy lại tác vụ.' WHERE status IN ('queued','running')")
-        if not testing and os.getenv('ENABLE_VECTORS', 'true').lower() == 'true':
-            app.state.vectors.prepare_knowledge(lambda: published_rows(store.connect))
-            app.state.vectors.prepare_books(lambda: semantic_catalog(store.connect)[1])
-        if not testing:
-            logger.info(
-                'app_startup provider=%s vectors=%s demo=%s',
-                provider_name(),
-                os.getenv('ENABLE_VECTORS', 'true').lower() == 'true',
-                settings.demo_reservations,
-            )
-
-        warmup_enabled = (
-            not testing
-            and provider_name() == 'ollama'
-            and os.getenv('LLM_WARMUP', 'false').strip().lower() == 'true'
-        )
-        app.state.llm_warmup = {
-            'enabled': warmup_enabled,
-            'status': 'warming' if warmup_enabled else 'disabled',
-            'model': os.getenv('LLM_MODEL', 'qwen3:1.7b') if provider_name() == 'ollama' else None,
-            'elapsed_ms': None,
-            'error': None,
-        }
+        store = None
+        import_queue = None
+        vectors = None
         warmup_task = None
-        if warmup_enabled:
-            async def run_llm_warmup():
-                try:
-                    info = await asyncio.to_thread(warm_model, settings)
-                    warmed = bool(info.get('warmed'))
-                    app.state.llm_warmup = {
-                        'enabled': True,
-                        'status': 'warmed' if warmed else 'failed',
-                        'model': info.get('model'),
-                        'elapsed_ms': info.get('elapsed_ms'),
-                        'error': info.get('error'),
-                    }
-                    log_fn = logger.info if warmed else logger.warning
-                    log_fn(
-                        'llm_warmup_finished',
-                        extra={'latency_ms': info.get('elapsed_ms'), 'error_type': info.get('error')},
-                    )
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc:  # noqa: BLE001 - isolate background warm-up errors
-                    app.state.llm_warmup = {
-                        'enabled': True,
-                        'status': 'failed',
-                        'model': os.getenv('LLM_MODEL', 'qwen3:1.7b'),
-                        'elapsed_ms': None,
-                        'error': type(exc).__name__,
-                    }
-                    logger.warning('llm_warmup_failed', extra={'error_type': type(exc).__name__})
-
-            warmup_task = asyncio.create_task(run_llm_warmup())
-
-        async def scheduler():
-            roots = [x.strip() for x in os.getenv('CRAWL_SEEDS', '').split(',') if x.strip()]
-            if interval < 1 or not roots:
-                return
-            while True:
-                await asyncio.sleep(interval * 3600)
-                for url in roots[:10]:
-                    with store.connect() as db:
-                        job_id = db.execute('INSERT INTO jobs(url) VALUES (?)', (url,)).lastrowid
-                    await asyncio.to_thread(crawl_job, app.state, job_id, url, 3)
-
-        from .services import study_mail
-        async def mail_scheduler():
-            while True:
-                try:
-                    await asyncio.to_thread(study_mail.deliver, store.connect)
-                except Exception:
-                    logger.warning('study_mail_check_failed')
-                await asyncio.sleep(900)
-
-        async def heartbeat():
-            while True:
-                try:
-                    await asyncio.to_thread(store.heartbeat)
-                    await asyncio.to_thread(app.state.import_queue.recover)
-                except Exception as exc:
-                    logger.warning('heartbeat_failed %s', type(exc).__name__)
-                await asyncio.sleep(10)
-
-        monitor = asyncio.create_task(heartbeat()) if shared_url else None
-        scheduled = not testing and (not shared_url or node == 'instabox')
-        mail_task = asyncio.create_task(mail_scheduler()) if scheduled and study_mail.configured() else None
-        task = asyncio.create_task(scheduler()) if scheduled else None
+        catalog_task = None
+        monitor = None
+        mail_task = None
+        task = None
         try:
+            if shared_url:
+                from .database.shared import SharedStore
+                from .services.shared_queue import SharedQueue
+                if not testing and (not settings.secure_cookies or 'https://junndung.tech' not in settings.origins):
+                    raise ValueError('Shared mode requires secure cookies and the main site origin')
+                store = SharedStore(settings.data_dir, shared_url, node)
+                import_queue = SharedQueue(store)
+            else:
+                store = Store(settings.data_dir / 'library.sqlite3')
+                seed(store.connect, ROOT.parent / 'data' / 'faq' / 'library.json')
+                seed_books(store.connect, ROOT.parent / 'data' / 'faq' / 'catalog.json')
+                import_queue = ImportQueue(settings.data_dir / 'import-previews')
+            app.state.import_queue = import_queue
+            app.state.store = store
+            app.state.db = store.connect
+            vectors = VectorIndex(settings)
+            app.state.vectors = vectors
+            if shared_url:
+                store.vectors = app.state.vectors
+                store.vectors.shared = True
+            app.state.answer = lambda text, history=None, book_id=None, user=None: answer_question(app.state, text, history, book_id=book_id, user=user)
+            if not shared_url:
+                with store.connect() as db:
+                    db.execute("UPDATE jobs SET status='failed',error='Tiến trình đã dừng trước khi hoàn tất; cần chạy lại tác vụ.' WHERE status IN ('queued','running')")
+            if not testing and os.getenv('ENABLE_VECTORS', 'true').lower() == 'true':
+                app.state.vectors.prepare_knowledge(lambda: published_rows(store.connect))
+                app.state.vectors.prepare_books(lambda: semantic_catalog(store.connect)[1])
+            if not testing:
+                logger.info(
+                    'app_startup provider=%s vectors=%s demo=%s',
+                    provider_name(),
+                    os.getenv('ENABLE_VECTORS', 'true').lower() == 'true',
+                    settings.demo_reservations,
+                )
+
+            warmup_enabled = (
+                not testing
+                and provider_name() == 'ollama'
+                and os.getenv('LLM_WARMUP', 'false').strip().lower() == 'true'
+            )
+            app.state.llm_warmup = {
+                'enabled': warmup_enabled,
+                'status': 'warming' if warmup_enabled else 'disabled',
+                'model': os.getenv('LLM_MODEL', 'qwen3:1.7b') if provider_name() == 'ollama' else None,
+                'elapsed_ms': None,
+                'error': None,
+            }
+            if warmup_enabled:
+                async def run_llm_warmup():
+                    try:
+                        info = await asyncio.to_thread(warm_model, settings)
+                        warmed = bool(info.get('warmed'))
+                        app.state.llm_warmup = {
+                            'enabled': True,
+                            'status': 'warmed' if warmed else 'failed',
+                            'model': info.get('model'),
+                            'elapsed_ms': info.get('elapsed_ms'),
+                            'error': info.get('error'),
+                        }
+                        log_fn = logger.info if warmed else logger.warning
+                        log_fn(
+                            'llm_warmup_finished',
+                            extra={'latency_ms': info.get('elapsed_ms'), 'error_type': info.get('error')},
+                        )
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:  # noqa: BLE001 - isolate background warm-up errors
+                        app.state.llm_warmup = {
+                            'enabled': True,
+                            'status': 'failed',
+                            'model': os.getenv('LLM_MODEL', 'qwen3:1.7b'),
+                            'elapsed_ms': None,
+                            'error': type(exc).__name__,
+                        }
+                        logger.warning('llm_warmup_failed', extra={'error_type': type(exc).__name__})
+
+                warmup_task = asyncio.create_task(run_llm_warmup())
+
+            def _enqueue_crawl_job(url: str) -> int:
+                with store.connect() as db:
+                    return db.execute('INSERT INTO jobs(url) VALUES (?)', (url,)).lastrowid
+
+            async def scheduler():
+                roots = [x.strip() for x in os.getenv('CRAWL_SEEDS', '').split(',') if x.strip()]
+                if interval < 1 or not roots:
+                    return
+                while True:
+                    await asyncio.sleep(interval * 3600)
+                    for url in roots[:10]:
+                        try:
+                            job_id = await asyncio.to_thread(_enqueue_crawl_job, url)
+                            await asyncio.to_thread(crawl_job, app.state, job_id, url, 3)
+                        except (sqlite3.Error, Conflict, OSError) as exc:
+                            logger.warning('scheduled_crawl_failed', extra={'error_type': type(exc).__name__})
+
+            from .services import study_mail
+
+            async def mail_scheduler():
+                while True:
+                    try:
+                        await asyncio.to_thread(study_mail.deliver, store.connect)
+                    except (sqlite3.Error, Conflict, OSError) as exc:
+                        logger.warning('study_mail_check_failed', extra={'error_type': type(exc).__name__})
+                    except Exception as exc:
+                        logger.exception('study_mail_check_unexpected', extra={'error_type': type(exc).__name__})
+                    await asyncio.sleep(900)
+
+            async def heartbeat():
+                while True:
+                    try:
+                        await asyncio.to_thread(store.heartbeat)
+                    except Unavailable:
+                        logger.warning('heartbeat_store_unavailable', extra={'error_type': 'Unavailable'})
+                    except (sqlite3.Error, Conflict, OSError) as exc:
+                        logger.warning('heartbeat_failed', extra={'error_type': type(exc).__name__})
+                    except Exception as exc:
+                        logger.exception('heartbeat_unexpected', extra={'error_type': type(exc).__name__})
+                    try:
+                        await asyncio.to_thread(app.state.import_queue.recover)
+                    except Unavailable:
+                        logger.warning('import_queue_recover_unavailable', extra={'error_type': 'Unavailable'})
+                    except (sqlite3.Error, Conflict, OSError) as exc:
+                        logger.warning('import_queue_recover_failed', extra={'error_type': type(exc).__name__})
+                    except Exception as exc:
+                        logger.exception('import_queue_recover_unexpected', extra={'error_type': type(exc).__name__})
+                    await asyncio.sleep(10)
+
+            app.state.catalog_warmup = 'disabled'
+            if not testing and os.getenv('CATALOG_WARMUP', 'true').lower() == 'true':
+                from app.services.catalog import search_local
+
+                async def warm_catalog():
+                    try:
+                        await asyncio.to_thread(search_local, store.connect, 'logistics')
+                        app.state.catalog_warmup = 'ready'
+                    except Exception as exc:
+                        app.state.catalog_warmup = 'failed'
+                        logger.warning('catalog_warmup_failed', extra={'error_type': type(exc).__name__})
+
+                app.state.catalog_warmup = 'warming'
+                catalog_task = asyncio.create_task(warm_catalog())
+
+            monitor = asyncio.create_task(heartbeat()) if shared_url else None
+            scheduled = not testing and (not shared_url or node == 'instabox')
+            mail_task = asyncio.create_task(mail_scheduler()) if scheduled and study_mail.configured() else None
+            task = asyncio.create_task(scheduler()) if scheduled else None
             yield
         finally:
             try:
+                # A running SQLite read in a thread cannot be cancelled by asyncio.
+                if catalog_task is not None:
+                    await catalog_task
                 for bg_task in (task, warmup_task, mail_task, monitor):
                     if bg_task:
                         bg_task.cancel()
                         with suppress(asyncio.CancelledError):
                             await bg_task
             finally:
-                await asyncio.to_thread(app.state.import_queue.close)
-                await asyncio.to_thread(app.state.vectors.close)
-                if shared_url:
-                    store.close()
+                active_queue = getattr(app.state, 'import_queue', import_queue)
+                if active_queue is not None:
+                    with suppress(Exception):
+                        await asyncio.to_thread(active_queue.close)
+                active_vectors = getattr(app.state, 'vectors', vectors)
+                if active_vectors is not None:
+                    with suppress(Exception):
+                        await asyncio.to_thread(active_vectors.close)
+                if shared_url and store is not None:
+                    with suppress(Exception):
+                        store.close()
                 close_integration_client()
                 close_channel_client()
                 close_llm_client()
 
-    app = FastAPI(title='UTH Library Assistant', version='1.0.0', lifespan=lifespan)
+    app = FastAPI(
+        title='UTH Library Assistant',
+        version='1.0.0',
+        lifespan=lifespan,
+        docs_url='/docs' if testing else None,
+        redoc_url='/redoc' if testing else None,
+        openapi_url='/openapi.json' if testing else None,
+    )
     app.add_exception_handler(RequestValidationError, validation_error)
 
     async def unhandled_error(request: Request, exc: Exception):
@@ -401,8 +474,6 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None):
         )
 
     if shared_url:
-        from .database.shared import Conflict, Unavailable
-
         @app.exception_handler(Conflict)
         async def conflict(request, exc):
             return JSONResponse({'detail': 'Dữ liệu đã thay đổi. Tải lại trước khi lưu.'}, status_code=409)
@@ -414,6 +485,7 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None):
     app.add_exception_handler(Exception, unhandled_error)
     app.state.settings = settings
     app.state.metrics = metrics
+    app.state.chat_metrics = RuntimeMetrics()
     app.state.sync_manager = SyncManager()
     app.state.ready_lock = threading.Lock()
     app.state.ready_cache = {'ts': 0.0, 'provider': None, 'model_ready': None}
@@ -451,9 +523,15 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None):
         knowledge_count = 0
         try:
             knowledge_count = _published_knowledge_count(app.state.db)
-        except (OSError, sqlite3.Error) as exc:
+        except (OSError, sqlite3.Error, Conflict) as exc:
             database = False
             logger.warning('health_database_check_failed', extra={'error_type': type(exc).__name__})
+        zalo_ok = False
+        if database:
+            try:
+                zalo_ok = zalo_configured(app.state.db)
+            except (OSError, sqlite3.Error, Conflict) as exc:
+                logger.warning('health_zalo_check_failed', extra={'error_type': type(exc).__name__})
         payload = {
             'status': 'ok' if database else 'degraded',
             'version': '1.0.0',
@@ -474,7 +552,7 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None):
                 'library_configured': bool(os.getenv('LIBRARY_RENEW_URL')),
                 'library_loans_configured': bool(os.getenv('LIBRARY_LOANS_URL')),
                 'messenger_configured': messenger_configured(),
-                'zalo_configured': zalo_configured(app.state.db),
+                'zalo_configured': zalo_ok,
             },
         }
         return JSONResponse(payload, status_code=200 if database else 503)
@@ -484,13 +562,20 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None):
         database = False
         try:
             database = has_published_knowledge(app.state.db)
-        except (OSError, sqlite3.Error) as exc:
+        except (OSError, sqlite3.Error, Conflict) as exc:
             logger.warning('readiness_database_check_failed', extra={'error_type': type(exc).__name__})
         provider = provider_name()
         if provider == 'none':
             model = True
-        elif settings.testing or refresh:
+        elif settings.testing:
             model = bool(check_model()['ready'])
+        elif refresh:
+            with app.state.ready_lock:
+                model = bool(check_model()['ready'])
+                cache = app.state.ready_cache
+                cache['ts'] = time.monotonic()
+                cache['provider'] = provider
+                cache['model_ready'] = model
         else:
             now = time.monotonic()
             cache = app.state.ready_cache

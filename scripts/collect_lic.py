@@ -155,8 +155,8 @@ def collect(directory, max_pages=1000):
             nonlocal next_request
             time.sleep(max(0, next_request - time.monotonic()))
             next_request = time.monotonic() + report['minimum_request_gap_seconds']
-        client.event_hooks['request'].append(pace)
-        client.event_hooks['response'].append(lambda response: retry_after.__setitem__(0, response.headers.get('retry-after')))
+        def record_retry_after(response):
+            retry_after[0] = response.headers.get('retry-after')
         def request(url, check=True, page=False):
             nonlocal next_request
             excluded = [None]
@@ -196,6 +196,8 @@ def collect(directory, max_pages=1000):
                     continue
                 return result
 
+        client.event_hooks['request'].append(pace)
+        client.event_hooks['response'].append(record_retry_after)
         try:
             _, status, raw, _ = request(BASE + '/robots.txt', check=False)
             robots = RobotFileParser()
@@ -305,6 +307,11 @@ def collect(directory, max_pages=1000):
                 report['complete'] = True
         except (ValueError, network.IntegrationError) as error:
             report['blocked'] = str(error) if isinstance(error, ValueError) else 'safe_network_denied'
+        finally:
+            if pace in client.event_hooks['request']:
+                client.event_hooks['request'].remove(pace)
+            if record_retry_after in client.event_hooks['response']:
+                client.event_hooks['response'].remove(record_retry_after)
         checkpoint()
     print(json.dumps({k: v for k, v in report.items() if k not in ('urls', 'sitemaps')}), flush=True)
     return report

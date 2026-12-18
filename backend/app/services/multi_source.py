@@ -2,6 +2,7 @@
 
 import re
 from collections import Counter
+
 from .faq_bm25 import bm25
 from .rag_service import normalize, tokens
 
@@ -10,7 +11,7 @@ def parts(query):
     split = re.split(
         r"[?;!\n]+|\s+(?:và nếu|đồng thời cho (?:em|tôi) hỏi|ngoài ra)\s+",
         query,
-        flags=re.I,
+        flags=re.IGNORECASE,
     )
     return [s.strip() for s in split if tokens(s)] or [query]
 
@@ -79,11 +80,11 @@ def combine(query, rows, ranked, *, use_parts=True, search=None):
         if len(units) > 1:
             for part in units[:4]:
                 vote(search(part), 1 / len(units))
-    ordered = sorted(votes, key=lambda key: (-votes[key], key))
     by_id = {row["id"]: row for row in rows}
+    ordered = [key for key in sorted(votes, key=lambda key: (-votes[key], key)) if key in by_id]
     if use_parts:
         guide = related_guide(query, rows, [by_id[key] for key in ordered[:2]])
-        if guide and guide["id"] not in ordered[:3]:
+        if guide and guide["id"] not in ordered[:3] and guide["id"] in by_id:
             ordered.insert(2, guide["id"])
     candidates = [by_id[key] for key in ordered[:3]]
     coverage = []

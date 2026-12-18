@@ -37,7 +37,7 @@ class KnowledgeInput(BaseModel):
             raise ValueError('Nguồn phải là URL HTTPS không chứa thông tin đăng nhập.')
         return v
 
-    @field_validator('title', 'question', 'answer', 'source_title')
+    @field_validator('title', 'question', 'answer', 'source_title', 'category')
     @classmethod
     def nonblank(cls, v):
         if not v.strip():
@@ -82,7 +82,10 @@ def insert_knowledge(db, body, row_id=None):
         row_id = cursor.lastrowid
     else:
         db.execute(f"UPDATE knowledge SET {','.join(k+'=?' for k in values)},updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id=?", (*values.values(), row_id))
-    return decode_row(db.execute('SELECT * FROM knowledge WHERE id=?', (row_id,)).fetchone())
+    row = db.execute('SELECT * FROM knowledge WHERE id=?', (row_id,)).fetchone()
+    if row is None:
+        raise LookupError(f'Knowledge {row_id} not found')
+    return decode_row(row)
 
 
 _PUBLISHED_NOW = 'FROM knowledge WHERE published=1 AND (valid_from IS NULL OR valid_from<=?) AND (valid_until IS NULL OR valid_until>=?)'

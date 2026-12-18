@@ -1,13 +1,13 @@
 """Offline migration, consistency verification and portable snapshots."""
 
 import argparse
-from contextlib import closing
-from itertools import zip_longest
 import json
 import os
-from pathlib import Path
 import sqlite3
 import sys
+from contextlib import closing
+from itertools import zip_longest
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,6 +50,8 @@ def snapshot(db, path):
             out.execute("PRAGMA journal_mode=DELETE")
             out.execute("DROP TABLE _ha_cursor")
             out.execute("DELETE FROM sessions")
+            out.execute("DELETE FROM channel_tokens")
+            out.execute("UPDATE study_mail SET challenge=NULL, issued=0, attempts=0")
             out.commit()
             out.execute("VACUUM")
             if (
@@ -73,7 +75,7 @@ def main():
     dsn = os.environ["UTH_DATABASE_URL"]
     if args.command == "init":
         cluster, counts = initialize(dsn, args.source)
-        print(json.dumps(dict(cluster=cluster, counts=counts)))
+        print(json.dumps({"cluster": cluster, "counts": counts}))
     with TemporaryDirectory() as folder:
         store = SharedStore(folder, dsn, "instabox")
         try:

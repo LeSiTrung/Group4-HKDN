@@ -1,5 +1,6 @@
 import pytest
-from scripts.pilot_study import evaluate, sus_score, COLUMNS
+
+from scripts.pilot_study import COLUMNS, evaluate, sus_score
 
 
 def test_scores_and_consent():
@@ -32,6 +33,7 @@ def test_protocol(field, value):
 
 def test_legacy_and_new_forms(tmp_path):
     import csv
+
     from scripts.pilot_study import LEGACY, read_forms
 
     paths = []

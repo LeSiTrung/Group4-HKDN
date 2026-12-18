@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
 import { localTodayIso } from '../utils/download.js'
 import { displayDate, Empty, ErrorNotice, ExternalLink, Field, Icon, Modal, Notice } from './UI.jsx'
 import IndexingReview from './IndexingReview.jsx'
 import ImportModal from './ImportModal.jsx'
 
-export default function BookAdmin({ rows, busy = false, error = '', modalError, clearModalError, query = { q: '', page: 1, published: 'all', kind: 'all' }, onQuery, onMutate }) {
+export default function BookAdmin({ rows, busy = false, error = '', modalError, clearModalError, query = { q: '', page: 1, published: 'all', kind: 'all' }, onQuery, onMutate, circulationEnabled = true }) {
   const [editing, setEditing] = useState(null)
   const [indexing, setIndexing] = useState(null)
   const [removing, setRemoving] = useState(null)
@@ -23,6 +23,13 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
   const [search, setSearch] = useState(query.q || '')
   const [localStatusFilter, setLocalStatusFilter] = useState('all')
   const [localKindFilter, setLocalKindFilter] = useState('all')
+  const mounted = useRef(true)
+  const stockPending = useRef(false)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
 
   useEffect(() => {
     setSearch(query.q || '')
@@ -134,12 +141,13 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
 
   async function saveStock(event) {
     event.preventDefault()
-    if (!stockEdit) return
+    if (stockPending.current || !stockEdit) return
     const parsed = Number.parseInt(stockValue, 10)
     if (!Number.isInteger(parsed) || parsed < 0 || parsed > 999) {
       setStockError('Số bản phải nằm trong khoảng từ 0 đến 999.')
       return
     }
+    stockPending.current = true
     setStockBusy(true)
     setStockError('')
     try {
@@ -147,12 +155,14 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
         method: 'PUT',
         body: { total_copies: parsed },
       })
+      if (!mounted.current) return
       setStockEdit(null)
       onQuery?.({ ...query })
     } catch (err) {
-      setStockError(err.message)
+      if (mounted.current) setStockError(err.message)
     } finally {
-      setStockBusy(false)
+      stockPending.current = false
+      if (mounted.current) setStockBusy(false)
     }
   }
 
@@ -274,7 +284,7 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
                   )}
                   <span className="badge">{book.kind === 'digital' ? 'Tài liệu số' : 'Sách / loại khác'}</span>
                   <span className={`badge ${book.published ? 'success' : 'warning'}`}>{book.published ? 'Đã xuất bản' : 'Bản nháp'}</span>
-                  {book.kind === 'books' && book.stock_total_copies !== undefined && (
+                  {circulationEnabled && book.kind === 'books' && book.stock_total_copies !== undefined && (
                     <span className="badge info">Kho: {book.stock_total_copies} bản</span>
                   )}
                 </div>
@@ -293,7 +303,7 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
                 >
                   {book.published ? 'Gỡ xuất bản' : 'Xuất bản'}
                 </button>
-                {book.kind === 'books' && (
+                {circulationEnabled && book.kind === 'books' && (
                   <button
                     type="button"
                     className="secondary compact-action"
@@ -350,7 +360,7 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
           <Notice>Mỗi mục cần nhan đề, URL nguồn HTTPS và ngày đối chiếu. Kiểm tra trường published trước khi nhập. Máy chủ kiểm tra toàn bộ lô trước khi lưu.</Notice>
           <form className="stack" onSubmit={importBooks}>
             <Field label="Dữ liệu JSON" hint="Mảng biểu ghi với các trường title, author, year, kind, subjects, description, source_url, checked_at, published.">
-              <textarea name="json" rows={12} maxLength={500000} spellCheck={false} required placeholder='[{"title":"…","source_url":"https://…","checked_at":"YYYY-MM-DD","published":false}]' />
+              <textarea name="json" rows={12} maxLength={262144} spellCheck={false} required placeholder='[{"title":"…","source_url":"https://…","checked_at":"YYYY-MM-DD","published":false}]' />
             </Field>
             <ErrorNotice>{importError || dialogError}</ErrorNotice>
             <div className="form-actions">
@@ -395,7 +405,7 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
           </div>
         </Modal>
       )}
-      {stockEdit && (
+      {circulationEnabled && stockEdit && (
         <Modal title="Cập nhật số bản tài liệu giấy" onClose={() => { if (!stockBusy) setStockEdit(null) }}>
           <form className="stack" onSubmit={saveStock}>
             <p><strong>{stockEdit.title}</strong></p>

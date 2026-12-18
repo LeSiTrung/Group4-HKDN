@@ -1,5 +1,6 @@
-import { cloneElement, useEffect, useId, useRef } from 'react'
+import { cloneElement, Component, useEffect, useId, useRef } from 'react'
 import { safeUrl } from '../services/chatApi.js'
+import { resetLazyViews } from './lazyViews.js'
 
 const paths = {
   code: 'M7 7l-5 5 5 5 M17 7l5 5-5 5 M14 4l-4 16',
@@ -65,6 +66,44 @@ export function Icon({ name, size = 20, filled = false, ...props }) {
 }
 
 export const ErrorNotice = ({ children }) => children ? <div className="notice error" role="alert"><Icon name="info" /><span>{children}</span></div> : null
+export class ErrorBoundary extends Component {
+  constructor(props) {
+    super(props)
+    this.state = { error: null }
+  }
+  static getDerivedStateFromError(error) {
+    return { error }
+  }
+  componentDidUpdate(prevProps) {
+    if (this.state.error && prevProps.resetKey !== this.props.resetKey) {
+      resetLazyViews()
+      this.setState({ error: null })
+    }
+  }
+  handleRetry = () => {
+    resetLazyViews()
+    this.setState({ error: null })
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="content-page">
+          <div className="panel stack">
+            <ErrorNotice>{this.props.message || 'Không tải được nội dung này. Vui lòng thử lại.'}</ErrorNotice>
+            <div className="inline-actions">
+              <button type="button" className="primary" onClick={this.handleRetry}>Thử lại</button>
+              <button type="button" className="secondary" onClick={() => window.location.reload()}>Tải lại trang</button>
+              {this.props.onClose && (
+                <button type="button" className="secondary" onClick={() => { resetLazyViews(); this.setState({ error: null }); this.props.onClose() }}>Đóng</button>
+              )}
+            </div>
+          </div>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
 export const Notice = ({ children }) => <div className="notice"><Icon name="info" /><span>{children}</span></div>
 export function Empty({ icon = 'book', title, children }) {
   return <div className="empty"><div className="empty-icon"><Icon name={icon} size={30} /></div><h3>{title}</h3><p>{children}</p></div>
@@ -73,11 +112,21 @@ export function ExternalLink({ href, children, ...props }) {
   const url = safeUrl(href)
   return url ? <a href={url} target="_blank" rel="noopener noreferrer" {...props}>{children}</a> : <span {...props}>{children}</span>
 }
-export function Modal({ title, onClose, className = '', children, overline }) {
+export function Modal({ title, onClose, className = '', children, overline, focusResetKey }) {
   const ref = useRef(null)
   const pointerDownInside = useRef(false)
   const heading = useRef(null)
+  const closeButton = useRef(null)
   const previousTitle = useRef(title)
+  const previousFocusResetKey = useRef(focusResetKey)
+  useEffect(() => {
+    // Keep focus in this dialog when its body changes without remounting it.
+    if (previousFocusResetKey.current !== focusResetKey) {
+      previousFocusResetKey.current = focusResetKey
+      ref.current.scrollTop = 0
+      closeButton.current?.focus({ preventScroll: true })
+    }
+  }, [focusResetKey])
   useEffect(() => {
     if (previousTitle.current !== title && heading.current) {
       ref.current.scrollTop = 0
@@ -137,7 +186,7 @@ export function Modal({ title, onClose, className = '', children, overline }) {
     >
       <div className="modal-head">
         {overline ? <div>{overline}<h2 ref={heading} tabIndex={-1}>{title}</h2></div> : <h2>{title}</h2>}
-        <button type="button" className="icon-button" aria-label="Đóng hộp thoại" onClick={onClose}><Icon name="close" /></button>
+        <button ref={closeButton} type="button" className="icon-button" aria-label="Đóng hộp thoại" onClick={onClose}><Icon name="close" /></button>
       </div>
       <div className="modal-body">{children}</div>
     </dialog>

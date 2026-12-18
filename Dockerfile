@@ -28,12 +28,13 @@ RUN if [ "$INSTALL_TTS" = "true" ]; then \
     && rm -f /tmp/download_tts_model.py
 RUN useradd --uid 10001 --create-home app && mkdir -p /var/lib/library && chown app:app /var/lib/library
 WORKDIR /app/backend
-COPY --chown=app:app backend/app ./app
-COPY --chown=app:app data/faq /app/data/faq
-COPY --chown=app:app scripts/ha.py /app/scripts/ha.py
-COPY --chown=app:app scripts/restore.py /app/scripts/restore.py
-COPY --chown=app:app scripts/collect_opac.py /app/scripts/collect_opac.py
-COPY --from=frontend --chown=app:app /build/dist /app/frontend/dist
+COPY backend/app ./app
+COPY data/faq /app/data/faq
+COPY scripts/ha.py /app/scripts/ha.py
+COPY scripts/restore.py /app/scripts/restore.py
+COPY scripts/collect_opac.py /app/scripts/collect_opac.py
+COPY scripts/collect_dspace.py /app/scripts/collect_dspace.py
+COPY --from=frontend /build/dist /app/frontend/dist
 USER app
 ENV DATA_DIR=/var/lib/library TTS_MODEL_DIR=/opt/piper-voices
 EXPOSE 8000

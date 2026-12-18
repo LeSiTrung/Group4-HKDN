@@ -16,10 +16,11 @@ router = APIRouter(prefix='/admin', tags=['administration'], dependencies=[Depen
 
 _GAP_PREDICATE = (
     "m.role='assistant' AND "
-    "(m.status IN ('not_found','needs_confirmation','clarify') OR m.mode='fallback')"
+    "(m.status IN ('not_found','needs_confirmation','clarify') OR m.mode='fallback') "
+    "AND m.content NOT LIKE 'Mình đã nhận đầy đủ tin nhắn%'"
 )
 _PRECEDING_USER_SQL = (
-    "coalesce((SELECT CASE WHEN previous.role='user' THEN previous.content ELSE '' END "
+    "coalesce((SELECT CASE WHEN previous.role='user' THEN substr(previous.content, 1, 2000) ELSE '' END "
     "FROM messages previous WHERE previous.conversation_id=m.conversation_id AND previous.id<m.id "
     "ORDER BY previous.id DESC LIMIT 1),'')"
 )

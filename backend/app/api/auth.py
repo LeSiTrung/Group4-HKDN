@@ -134,13 +134,15 @@ def staff_database(request, user, *, write=False, roles=('admin', 'librarian')):
     with request.app.state.db() as db:
         db.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
         ensure_current_account(db, user)
-        if not db.execute(f'SELECT 1 FROM users WHERE id=? AND role IN ({placeholders})', (user['id'], *allowed)).fetchone():
+        row = db.execute(f'SELECT role FROM users WHERE id=? AND role IN ({placeholders})', (user['id'], *allowed)).fetchone()
+        if not row:
             message = (
                 'Chỉ quản trị viên được thực hiện thao tác này.'
                 if allowed == ('admin',)
                 else 'Chỉ quản trị viên hoặc thủ thư được thực hiện thao tác này.'
             )
             raise HTTPException(403, message)
+        user['role'] = row['role']
         yield db
 
 
@@ -150,12 +152,25 @@ def admin_database(request, user, *, write=False):
         yield db
 
 
+MAX_SESSIONS_PER_USER = 10
+
+
 def start_session(request, response, user_id, expected_hash):
     token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(token.encode()).hexdigest()
+    now = int(time.time())
     with request.app.state.db() as db:
         ensure_current_account(db, {'id': user_id, 'password_hash': expected_hash})
-        db.execute('DELETE FROM sessions WHERE expires_at<=?', (int(time.time()),))
-        db.execute('INSERT INTO sessions VALUES (?,?,?)', (hashlib.sha256(token.encode()).hexdigest(), user_id, int(time.time()) + 86400 * 7))
+        db.execute('DELETE FROM sessions WHERE expires_at<=?', (now,))
+        db.execute('INSERT INTO sessions VALUES (?,?,?)', (token_hash, user_id, now + 86400 * 7))
+        # Cap active concurrent sessions per account without evicting the newly inserted session on ties.
+        db.execute(
+            '''DELETE FROM sessions WHERE user_id=? AND token_hash<>? AND token_hash NOT IN (
+                   SELECT token_hash FROM sessions WHERE user_id=?
+                   ORDER BY expires_at DESC, (token_hash = ?) DESC, rowid DESC LIMIT ?
+               )''',
+            (user_id, token_hash, user_id, token_hash, MAX_SESSIONS_PER_USER),
+        )
     response.set_cookie('library_session', token, httponly=True, secure=request.app.state.settings.secure_cookies,
                         samesite='strict', max_age=86400 * 7, path='/')
     response.headers['X-Library-Session'] = tab_session(token)

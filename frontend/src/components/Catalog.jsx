@@ -8,7 +8,9 @@ import { copyText } from '../utils/clipboard.js'
 
 const fieldLabels = { all: 'Tất cả nội dung', title: 'Tên tài liệu', author: 'Tác giả', smart: 'Câu hỏi tự nhiên' }
 const extraKeys = ['author', 'publisher', 'subject', 'campus', 'language', 'material', 'available', 'rerank']
-const advancedValues = values => Object.fromEntries(extraKeys.filter(k => values?.[k]).map(k => [k, values[k]]))
+const advancedValues = (values, sort = values?.sort || 'relevance') => Object.fromEntries(
+  extraKeys.filter(k => values?.[k] && (k !== 'rerank' || sort === 'relevance')).map(k => [k, values[k]]),
+)
 const sortLabels = {
   relevance: 'Mức độ phù hợp',
   year_desc: 'Năm mới nhất',
@@ -37,16 +39,23 @@ function parseCatalogHash() {
   const q = (params.get('q') || '').trim()
   if (!q) return null
   const cleanYear = value => (/^\d{4}$/.test(String(value || '').trim()) ? String(value).trim() : '')
+  const sort = ['relevance', 'year_desc', 'year_asc', 'title_asc'].includes(params.get('sort')) ? params.get('sort') : 'relevance'
+  const advanced = advancedValues(Object.fromEntries(params), sort)
+  if (advanced.campus && !['1', '2', '3'].includes(advanced.campus)) delete advanced.campus
+  if (advanced.language && !['vi', 'en'].includes(advanced.language)) delete advanced.language
+  if (advanced.material && !['giao trinh', 'luan van', 'khoa luan'].includes(advanced.material)) delete advanced.material
+  const rawPage = Number(params.get('page'))
+  const page = Number.isFinite(rawPage) ? Math.max(1, Math.floor(rawPage)) : 1
   return {
     q,
     field: ['all', 'title', 'author', 'smart'].includes(params.get('field')) ? params.get('field') : 'all',
     kind: ['all', 'books', 'digital'].includes(params.get('kind')) ? params.get('kind') : 'all',
     source: 'local',
-    sort: ['relevance', 'year_desc', 'year_asc', 'title_asc'].includes(params.get('sort')) ? params.get('sort') : 'relevance',
+    sort,
     year_from: cleanYear(params.get('year_from')),
-    ...advancedValues(Object.fromEntries(params)),
+    ...advanced,
     year_to: cleanYear(params.get('year_to')),
-    page: Math.max(1, Number(params.get('page')) || 1),
+    page,
   }
 }
 
@@ -76,8 +85,10 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
   const [yearTo, setYearTo] = useState(() => initialHash?.year_to || '')
   const [filters, setFilters] = useState(() => advancedValues(initialHash))
   const [filtersOpen, setFiltersOpen] = useState(false)
+  const queryInput = useRef(null)
+  const activeAdvanced = advancedValues(filters, sort)
   const filterCount = [kind !== 'all', field !== 'all'].filter(Boolean).length +
-    ([yearFrom, yearTo, sort !== 'relevance'].filter(Boolean).length + Object.keys(advancedValues(filters)).length)
+    ([yearFrom.trim(), yearTo.trim(), sort !== 'relevance'].filter(Boolean).length + Object.keys(activeAdvanced).length)
   const changeFilter = key => event => setFilters(current => ({ ...current, [key]: event.target.type === 'checkbox' ? (event.target.checked ? 'true' : '') : event.target.value }))
   const [submitted, setSubmitted] = useState(null)
   const [result, setResult] = useState(null)
@@ -94,6 +105,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
   const [borrowError, setBorrowError] = useState('')
 
   const searching = useRef(false)
+  const borrowPending = useRef(false)
   const abortRef = useRef(null)
   const copyTimer = useRef(null)
   const lastHashRef = useRef(persistHash ? location.hash : '')
@@ -129,7 +141,8 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
   }, [circulationEnabled, user])
 
   async function confirmBorrow() {
-    if (!borrowTarget || borrowBusy) return
+    if (borrowPending.current || !borrowTarget || borrowBusy) return
+    borrowPending.current = true
     setBorrowBusy(true); setBorrowError(''); setBorrowNotice('')
     const book = borrowTarget
     try {
@@ -148,6 +161,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
         setBorrowError(err.message)
       }
     } finally {
+      borrowPending.current = false
       if (mounted.current) setBorrowBusy(false)
     }
   }
@@ -233,7 +247,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
       ...(sort !== 'relevance' ? { sort } : {}),
       ...(yearFrom.trim() ? { year_from: yearFrom.trim() } : {}),
       ...(yearTo.trim() ? { year_to: yearTo.trim() } : {}),
-      ...advancedValues(filters),
+      ...advancedValues(filters, sort),
     }
     return {
       q: (overrideQ ?? query).trim(),
@@ -283,11 +297,22 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
   }
 
   function clearFilters() {
+    const q = query.trim()
     setFilters({})
+    setQuery(q); setField('all'); setKind('all'); setSort('relevance'); setYearFrom(''); setYearTo('')
+    queryInput.current?.focus()
+    if (q && !hasAppliedFilters) {
+      setError('')
+      return
+    }
     abortRef.current?.abort()
+    abortRef.current = null
     searching.current = false
+    if (q) {
+      void search({ q, kind: 'all', source: 'local', field: 'all' })
+      return
+    }
     setBusy(false)
-    setQuery(''); setField('all'); setKind('all'); setSort('relevance'); setYearFrom(''); setYearTo('')
     setSubmitted(null); setResult(null); setError('')
     if (persistHash) {
       lastHashRef.current = '#catalog'
@@ -318,7 +343,12 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
   const total = result?.total ?? result?.items?.length ?? 0
   const page = result?.page || 1
   const pages = Math.max(1, Math.ceil(total / (result?.page_size || 20)))
-  const hasFilters = Boolean(Object.keys(advancedValues(filters)).length || query || field !== 'all' || kind !== 'all' || sort !== 'relevance' || yearFrom || yearTo || result)
+  const hasAppliedFilters = submitted && (
+    submitted.field !== 'all' || submitted.kind !== 'all' ||
+    (submitted.sort && submitted.sort !== 'relevance') || submitted.year_from || submitted.year_to ||
+    Object.keys(advancedValues(submitted)).length
+  )
+  const hasFilters = Boolean(filterCount || hasAppliedFilters)
   const savedIds = new Set(bookmarks.map(b => String(b.id)))
 
   return (
@@ -379,7 +409,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
         <Field label="Từ khóa tìm kiếm">
           <div className="input-with-icon">
             <Icon name="search" />
-            <input value={query} enterKeyHint="search" onChange={event => setQuery(event.target.value)} placeholder="Tên sách, tác giả hoặc chủ đề…" required maxLength={200} />
+            <input ref={queryInput} value={query} enterKeyHint="search" onChange={event => setQuery(event.target.value)} placeholder="Tên sách, tác giả hoặc chủ đề…" required maxLength={200} />
           </div>
         </Field>
         <button className="catalog-filter-toggle secondary" type="button" aria-expanded={filtersOpen}
@@ -400,7 +430,11 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
             </select>
           </Field>
           <Field label="Sắp xếp">
-            <select value={sort} onChange={event => setSort(event.target.value)}>
+            <select value={sort} onChange={event => {
+              const nextSort = event.target.value
+              setSort(nextSort)
+              if (nextSort !== 'relevance') setFilters(current => (current.rerank ? { ...current, rerank: '' } : current))
+            }}>
               {Object.entries(sortLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </Field>
@@ -411,7 +445,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
             <input value={yearTo} onChange={event => setYearTo(event.target.value)} placeholder="VD: 2026" maxLength={4} inputMode="numeric" pattern="[0-9]{4}" />
           </Field>
           <details className="catalog-advanced">
-            <summary>Bộ lọc nâng cao ({Object.keys(advancedValues(filters)).length})</summary>
+            <summary>Bộ lọc nâng cao ({Object.keys(activeAdvanced).length})</summary>
             <div className="form-grid">
               {[['author','Tên tác giả'],['publisher','Nhà xuất bản'],['subject','Chuyên ngành']].map(([key,label]) =>
                 <Field key={key} label={label}><input maxLength={100} value={filters[key] || ''} onChange={changeFilter(key)} /></Field>)}

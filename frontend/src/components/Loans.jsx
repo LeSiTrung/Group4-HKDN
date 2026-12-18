@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
-import { displayDate, Empty, ErrorNotice, ExternalLink, Field, Icon, Modal, Notice, Status } from './UI.jsx'
+import { displayDate, Empty, ErrorNotice, ExternalLink, Field, formatCirculationBadge, Icon, Modal, Notice, Status } from './UI.jsx'
 
 function createIdempotencyKey() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -51,10 +51,15 @@ function IntegratedCirculation({ user, onLogin }) {
 
   const pending = useRef(false)
   const mounted = useRef(true)
+  const lastQuickQuery = useRef('')
+  const quickAbort = useRef(null)
 
   useEffect(() => {
     mounted.current = true
-    return () => { mounted.current = false }
+    return () => {
+      mounted.current = false
+      quickAbort.current?.abort()
+    }
   }, [])
 
   useEffect(() => {
@@ -79,15 +84,20 @@ function IntegratedCirculation({ user, onLogin }) {
     event.preventDefault()
     const needle = quickQuery.trim()
     if (!needle || quickBusy) return
+    quickAbort.current?.abort()
+    const controller = new AbortController()
+    quickAbort.current = controller
+    lastQuickQuery.current = needle
     setQuickBusy(true); setQuickError('')
     try {
       const qs = new URLSearchParams({ q: needle, source: 'local', kind: 'all', page: '1', page_size: '10' })
-      const payload = await api(`/catalog?${qs}`)
-      if (mounted.current) setQuickResults(payload)
+      const payload = await api(`/catalog?${qs}`, { signal: controller.signal })
+      if (mounted.current && !controller.signal.aborted) setQuickResults(payload)
     } catch (err) {
-      if (mounted.current) setQuickError(err.message)
+      if (mounted.current && !controller.signal.aborted && !err.aborted) setQuickError(err.message)
     } finally {
-      if (mounted.current) setQuickBusy(false)
+      if (quickAbort.current === controller) quickAbort.current = null
+      if (mounted.current && !controller.signal.aborted) setQuickBusy(false)
     }
   }
 
@@ -106,9 +116,15 @@ function IntegratedCirculation({ user, onLogin }) {
       setSelected(null)
       setNotice(CIRC_ACTIONS[action].notice)
       setRefreshTick(v => v + 1)
-      if (quickResults && quickQuery.trim()) {
-        const qs = new URLSearchParams({ q: quickQuery.trim(), source: 'local', kind: 'all', page: '1', page_size: '10' })
-        api(`/catalog?${qs}`).then(payload => { if (mounted.current) setQuickResults(payload) }).catch(() => {})
+      if (quickResults && lastQuickQuery.current) {
+        quickAbort.current?.abort()
+        const controller = new AbortController()
+        quickAbort.current = controller
+        const qs = new URLSearchParams({ q: lastQuickQuery.current, source: 'local', kind: 'all', page: '1', page_size: '10' })
+        api(`/catalog?${qs}`, { signal: controller.signal })
+          .then(payload => { if (mounted.current && !controller.signal.aborted) setQuickResults(payload) })
+          .catch(() => {})
+          .finally(() => { if (quickAbort.current === controller) quickAbort.current = null })
       }
     } catch (err) {
       if (mounted.current) {
@@ -191,7 +207,12 @@ function IntegratedCirculation({ user, onLogin }) {
                 <Icon name="search" size={16} />{quickBusy ? 'Đang tìm…' : 'Tìm sách'}
               </button>
               {quickResults && (
-                <button type="button" className="secondary" onClick={() => { setQuickQuery(''); setQuickResults(null); setQuickError('') }}>
+                <button type="button" className="secondary" onClick={() => {
+                  quickAbort.current?.abort()
+                  quickAbort.current = null
+                  lastQuickQuery.current = ''
+                  setQuickQuery(''); setQuickResults(null); setQuickError(''); setQuickBusy(false)
+                }}>
                   Đóng kết quả
                 </button>
               )}
@@ -203,15 +224,16 @@ function IntegratedCirculation({ user, onLogin }) {
                   {quickResults.items.map(book => {
                     const isDigital = book.kind === 'digital'
                     const circ = book.circulation
+                    const circBadge = !isDigital && circ ? formatCirculationBadge(circ, { showZeroTotal: true }) : null
                     return (
                       <article className="panel loan-card" key={book.id}>
                         <div className="book-spine"><Icon name="book" size={22} /></div>
                         <div>
                           <div className="inline-actions">
                             <span className="badge">{isDigital ? 'Tài liệu trực tuyến' : 'Tài liệu giấy'}</span>
-                            {!isDigital && circ && (
-                              <span className={`badge ${circ.available > 0 ? 'success' : 'warning'}`}>
-                                {circ.available > 0 ? `Còn ${circ.available}/${circ.total_copies} bản` : `Hết bản (0/${circ.total_copies})`}
+                            {circBadge && (
+                              <span className={`badge ${circ.available > 0 ? 'success' : 'warning'}`} title={circBadge.title}>
+                                {circBadge.label}
                               </span>
                             )}
                           </div>

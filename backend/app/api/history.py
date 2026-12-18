@@ -7,8 +7,8 @@ from pydantic import BaseModel, Field
 from ..services.dialog_memory import Profile, profile_for
 from ..services.knowledge import today
 from ..services.rag_service import normalize
-from .study import shelf_rows
 from .auth import CurrentUser, ensure_current_account, public_user
+from .study import shelf_rows
 
 router = APIRouter(tags=['history'])
 
@@ -40,16 +40,19 @@ def conversations(request: Request, user: CurrentUser, q: Annotated[str, Query(m
         db.execute('BEGIN')
         ensure_current_account(db, user)
         if q.strip():
-            db.create_function('fold_text',1,normalize,deterministic=True)
+            needle = normalize(q)
+            if not needle:
+                return []
+            db.create_function('fold_text', 1, normalize, deterministic=True)
             return [dict(row) for row in db.execute(
                 """SELECT id,title,created_at,updated_at FROM conversations c
                 WHERE c.user_id=? AND (instr(fold_text(c.title),?) OR EXISTS (
-                    SELECT 1 FROM messages m WHERE m.conversation_id=c.id AND instr(fold_text(m.content),?)))
-                ORDER BY updated_at DESC,id DESC""", (user['id'],normalize(q),normalize(q)))]
+                    SELECT 1 FROM messages m WHERE m.conversation_id=c.id AND instr(fold_text(substr(m.content,1,16000)),?)))
+                ORDER BY updated_at DESC,id DESC LIMIT 200""", (user['id'], needle, needle))]
         return [
             dict(x)
             for x in db.execute(
-                'SELECT id,title,created_at,updated_at FROM conversations WHERE user_id=? ORDER BY updated_at DESC,id DESC',
+                'SELECT id,title,created_at,updated_at FROM conversations WHERE user_id=? ORDER BY updated_at DESC,id DESC LIMIT 200',
                 (user['id'],),
             )
         ]
@@ -153,7 +156,7 @@ def export(request: Request, user: CurrentUser):
                     bucket.append(decoded)
         return {
             'user': public_user(user),
-            'memory': profile_for(db, user['id']).public_fields(),
+            'memory': profile_for(db, user['id'], prune=False).public_fields(),
             'study_shelf': shelf_rows(db, user['id']),
             'topics': [r['topic'] for r in db.execute('SELECT topic FROM followed_topics WHERE user_id=?',(user['id'],))],
             'conversations': [{**dict(row), 'messages': by_conversation[row['id']]} for row in rows],

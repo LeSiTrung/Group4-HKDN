@@ -1,6 +1,8 @@
 import csv
 import json
+
 import pytest
+
 from scripts.compare_faq import (
     bm25,
     corpus,
@@ -30,7 +32,7 @@ def test_bm25_ties_and_vietnamese():
     assert bm25([])("x") == []
     search = bm25(
         [
-            dict(id=i, question="Đọc sách", aliases=[], keywords=[], answer="học phí")
+            {"id": i, "question": "Đọc sách", "aliases": [], "keywords": [], "answer": "học phí"}
             for i in (9, 2)
         ]
     )
@@ -60,18 +62,18 @@ def test_frozen_population_is_accounted_for(tmp_path):
 
 
 def test_joint_answer_requires_each_part_and_consistent_reviewed_sources():
-    from app.services.multi_source import joint_answer, combine
+    from app.services.multi_source import combine, joint_answer
 
     rows = [
-        dict(
-            id=i,
-            question=q,
-            aliases=[],
-            keywords=[],
-            answer=q,
-            status="reviewed_public",
-            category="opac",
-        )
+        {
+            "id": i,
+            "question": q,
+            "aliases": [],
+            "keywords": [],
+            "answer": q,
+            "status": "reviewed_public",
+            "category": "opac",
+        }
         for i, q in enumerate(["Tìm theo tác giả", "Tra cứu nhan đề"], 1)
     ]
     question = "Tìm theo tác giả? Tra cứu nhan đề?"
@@ -87,15 +89,15 @@ def test_ambiguous_parts_do_not_pick_an_arbitrary_source():
     from app.services.multi_source import combine, joint_answer
 
     rows = [
-        dict(
-            id=i,
-            question=q,
-            aliases=[],
-            keywords=[],
-            answer=q,
-            status="reviewed_public",
-            category="opac",
-        )
+        {
+            "id": i,
+            "question": q,
+            "aliases": [],
+            "keywords": [],
+            "answer": q,
+            "status": "reviewed_public",
+            "category": "opac",
+        }
         for i, q in enumerate(
             ["Tìm tác giả sách", "Tìm tác giả báo", "Tra cứu nhan đề"], 1
         )
@@ -110,13 +112,13 @@ def test_ambiguous_parts_do_not_pick_an_arbitrary_source():
 def test_related_guide_is_unique_and_reviewed():
     from app.services.multi_source import related_guide
 
-    anchor = dict(id=1, category="opac", question="Không có kết quả?")
-    guide = dict(
-        id=2,
-        category="opac",
-        question="Tìm theo tác giả hoặc nhan đề",
-        status="verified",
-    )
+    anchor = {"id": 1, "category": "opac", "question": "Không có kết quả?"}
+    guide = {
+        "id": 2,
+        "category": "opac",
+        "question": "Tìm theo tác giả hoặc nhan đề",
+        "status": "verified",
+    }
     query = "OPAC báo 0 kết quả"
     assert related_guide(query, [guide], [anchor]) == guide
     assert related_guide(query, [guide, dict(guide, id=3)], [anchor]) is None

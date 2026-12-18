@@ -1,11 +1,14 @@
-from typing import Annotated, Literal
+import hashlib
 import secrets
-from heapq import nlargest
-import time
 import smtplib
-from ..services import study_mail
+import time
+from heapq import nlargest
+from typing import Annotated, Literal
+
 from fastapi import APIRouter, HTTPException, Path, Request
 from pydantic import BaseModel, Field
+
+from ..services import study_mail
 from ..services.knowledge import today
 from .auth import CurrentUser, ensure_current_account
 
@@ -122,11 +125,13 @@ def follow_topic(body: TopicChoice, request: Request, user: CurrentUser):
 
 @router.get("/study-updates")
 def study_updates(request: Request, user: CurrentUser):
-    from ..services.catalog import normalize_catalog
     from datetime import timedelta
+
+    from ..services.catalog import normalize_catalog
 
     day = today()
     with request.app.state.db() as db:
+        db.execute("BEGIN")
         ensure_current_account(db, user)
         topics = [
             dict(r)
@@ -205,7 +210,9 @@ class MailChoice(BaseModel):
 def mail_choice(body: MailChoice, request: Request, user: CurrentUser):
     uid = user["id"]
     now = int(time.time())
+    email_key = "study_mail_cooldown:" + hashlib.sha256(user["email"].strip().lower().encode("utf-8")).hexdigest()[:32]
     with request.app.state.db() as db:
+        db.execute("BEGIN IMMEDIATE")
         ensure_current_account(db, user)
         if body.action == "disable":
             db.execute(
@@ -223,7 +230,8 @@ def mail_choice(body: MailChoice, request: Request, user: CurrentUser):
                 or row["attempts"] >= 5
             ):
                 raise HTTPException(422, "Hãy yêu cầu mã mới.")
-            if secrets.compare_digest(row["challenge"], study_mail.digest(body.code)):
+            salt = f"{uid}:{row['issued']}"
+            if secrets.compare_digest(row["challenge"], study_mail.digest(body.code, salt)):
                 db.execute(
                     """UPDATE study_mail SET enabled=1,challenge=NULL,cursor=(SELECT coalesce(max(id),0) FROM books)
                     WHERE user_id=?""",
@@ -234,15 +242,27 @@ def mail_choice(body: MailChoice, request: Request, user: CurrentUser):
                 "UPDATE study_mail SET attempts=attempts+1 WHERE user_id=?", (uid,)
             )
         else:
-            if row and (row["enabled"] or now - row["issued"] < 120):
+            cooldown_row = db.execute("SELECT value FROM meta WHERE key=?", (email_key,)).fetchone()
+            last_sent = int(cooldown_row[0]) if cooldown_row and str(cooldown_row[0]).isdigit() else 0
+            if (row and (row["enabled"] or now - row["issued"] < 120)) or (now - last_sent < 120):
                 raise HTTPException(
                     429, "Đã bật bản tin hoặc vừa gửi mã. Hãy chờ hai phút."
                 )
             code = f"{secrets.randbelow(1000000):06d}"
+            salt = f"{uid}:{now}"
             db.execute(
                 """INSERT INTO study_mail(user_id,challenge,issued) VALUES(?,?,?)
                 ON CONFLICT(user_id) DO UPDATE SET challenge=excluded.challenge,issued=excluded.issued,attempts=0""",
-                (uid, study_mail.digest(code), now),
+                (uid, study_mail.digest(code, salt), now),
+            )
+            db.execute(
+                "INSERT INTO meta(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (email_key, str(now)),
+            )
+            # Prune stale cooldown keys older than 1 hour so meta stays bounded.
+            db.execute(
+                "DELETE FROM meta WHERE key LIKE 'study_mail_cooldown:%' AND CAST(value AS INTEGER) < ?",
+                (now - 3600,),
             )
     if body.action == "confirm":
         raise HTTPException(422, "Mã chưa đúng.")
@@ -277,6 +297,7 @@ def shelf_rows(db, uid):
 @router.get("/shelf")
 def shelf(request: Request, user: CurrentUser):
     with request.app.state.db() as db:
+        db.execute("BEGIN")
         ensure_current_account(db, user)
         return shelf_rows(db, user["id"])
 

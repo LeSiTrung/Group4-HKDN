@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { unzipSync, strFromU8 } from 'fflate'
 import { excerpts, readStudyFile } from '../src/utils/studyText.js'
-import { invalidRows, workbook } from '../src/utils/report.js'
+import { invalidRows, safeFormula, workbook } from '../src/utils/report.js'
 import { formatCitation } from '../src/utils/citations.js'
 import { api } from '../src/services/chatApi.js'
 import Study from '../src/components/Study.jsx'
@@ -45,6 +45,35 @@ it('creates one RIS record with separated authors', () => {
   const { text } = formatCitation({ author: 'A; B', title: 'A\nbook', year: '2023' }, 'ris')
   expect(text).toContain('TI  - A book\r\nAU  - A\r\nAU  - B')
   expect(text).toContain('ER  - ')
+})
+
+it('neutralizes BibTeX injection in url, title, author and cite key', () => {
+  const { text } = formatCitation(
+    {
+      id: '7}, evil={x',
+      author: 'A & B #1; C_2',
+      title: 'Title {100%}\n\\write18{id}',
+      year: '2024',
+      url: 'https://opac.ut.edu.vn/book?a=1&b={evil}\\cmd%20%zz',
+    },
+    'bibtex',
+  )
+  expect(text).toMatch(/^@book\{[a-z0-9_]+,\n/)
+  expect(text.split('\n')[0]).not.toContain('}')
+  expect(text).not.toContain('\\write18{id}')
+  expect(text).not.toContain('{evil}')
+  expect(text).toContain('%7B')
+  expect(text).toContain('%7D')
+  expect(text).toContain('%5C')
+  expect(text).toContain('A \\& B \\#1 and C\\_2')
+})
+
+it('neutralizes CSV/Excel formula injection via safeFormula', () => {
+  expect(safeFormula('=HYPERLINK("http://evil","x")')).toBe("'=HYPERLINK(\"http://evil\",\"x\")")
+  expect(safeFormula(' =1+1')).toBe("' =1+1")
+  expect(safeFormula('\t+cmd|\' /C calc\'!A0')).toBe("'\t+cmd|' /C calc'!A0")
+  expect(safeFormula('\n@SUM(A1:A2)')).toBe("'\n@SUM(A1:A2)")
+  expect(safeFormula('Normal book title')).toBe('Normal book title')
 })
 
 it('does not submit a second write when Instabox rests', async () => {

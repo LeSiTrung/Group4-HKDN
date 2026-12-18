@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
 import { downloadBlob } from '../utils/download.js'
+import { safeFormula } from '../utils/report.js'
 import { displayDate, Empty, ErrorNotice, Field, Icon, Modal } from './UI.jsx'
 
 const STATUS_FILTERS = [
@@ -20,7 +21,7 @@ const ACTION_META = {
   cancel: { label: 'Hủy đăng ký', title: 'Hủy phiếu đăng ký mượn', notice: 'Đã hủy phiếu đăng ký mượn.' },
 }
 
-export default function CirculationAdmin() {
+export default function CirculationAdmin({ refreshVersion = 0 }) {
   const [data, setData] = useState(null)
   const [statusFilter, setStatusFilter] = useState('all')
   const [queryInput, setQueryInput] = useState('')
@@ -32,8 +33,10 @@ export default function CirculationAdmin() {
   const [pendingAction, setPendingAction] = useState(null)
   const [stockEdit, setStockEdit] = useState(null)
   const [stockValue, setStockValue] = useState('3')
+  const [stockError, setStockError] = useState('')
   const [refreshTick, setRefreshTick] = useState(0)
   const mounted = useRef(true)
+  const pending = useRef(false)
 
   useEffect(() => {
     mounted.current = true
@@ -50,14 +53,14 @@ export default function CirculationAdmin() {
         ...(query ? { q: query } : {}),
       })
       const payload = await api(`/admin/circulation/loans?${qs}`, { signal })
-      if (mounted.current) {
+      if (mounted.current && !signal.aborted) {
         setData(payload)
         setError('')
       }
     } catch (err) {
-      if (mounted.current && !err.aborted) setError(err.message)
+      if (mounted.current && !signal.aborted && !err.aborted) setError(err.message)
     } finally {
-      if (mounted.current) setBusy(false)
+      if (mounted.current && !signal.aborted) setBusy(false)
     }
   }, [statusFilter, page, query])
 
@@ -65,10 +68,11 @@ export default function CirculationAdmin() {
     const controller = new AbortController()
     void load(controller.signal)
     return () => controller.abort()
-  }, [load, refreshTick])
+  }, [load, refreshTick, refreshVersion])
 
   async function runAction() {
-    if (!pendingAction) return
+    if (pending.current || !pendingAction) return
+    pending.current = true
     setBusy(true); setError(''); setNotice('')
     const { loan, action } = pendingAction
     try {
@@ -83,19 +87,21 @@ export default function CirculationAdmin() {
         setError(err.message)
       }
     } finally {
+      pending.current = false
       if (mounted.current) setBusy(false)
     }
   }
 
   async function saveStock(event) {
     event.preventDefault()
-    if (!stockEdit) return
+    if (pending.current || !stockEdit) return
     const parsed = Number.parseInt(stockValue, 10)
     if (!Number.isInteger(parsed) || parsed < 0 || parsed > 999) {
-      setError('Số bản phải nằm trong khoảng từ 0 đến 999.')
+      setStockError('Số bản phải nằm trong khoảng từ 0 đến 999.')
       return
     }
-    setBusy(true); setError(''); setNotice('')
+    pending.current = true
+    setBusy(true); setStockError(''); setNotice('')
     try {
       await api(`/admin/circulation/books/${stockEdit.bookId}/stock`, {
         method: 'PUT',
@@ -106,8 +112,9 @@ export default function CirculationAdmin() {
       setNotice(`Đã cập nhật số bản của “${stockEdit.title}” thành ${parsed}.`)
       setRefreshTick(v => v + 1)
     } catch (err) {
-      if (mounted.current) setError(err.message)
+      if (mounted.current) setStockError(err.message)
     } finally {
+      pending.current = false
       if (mounted.current) setBusy(false)
     }
   }
@@ -119,7 +126,7 @@ export default function CirculationAdmin() {
 
   function exportLoansCsv() {
     if (!items.length) return
-    const escape = value => `"${String(value ?? '').replace(/"/g, '""')}"`
+    const escape = value => `"${safeFormula(value).replace(/"/g, '""')}"`
     const header = ['MaPhieu', 'TrangThai', 'QuaHan', 'TenSach', 'BanDoc', 'Email', 'HanTra', 'NgayTra'].join(',')
     const lines = items.map(loan => [
       loan.id,
@@ -190,6 +197,7 @@ export default function CirculationAdmin() {
           type="search"
           aria-label="Tìm theo tên sách hoặc bạn đọc"
           placeholder="Tìm theo tên sách, tác giả, tên hoặc email bạn đọc…"
+          maxLength={200}
           value={queryInput}
           onChange={event => setQueryInput(event.target.value)}
         />
@@ -302,6 +310,7 @@ export default function CirculationAdmin() {
                   className="secondary"
                   disabled={busy}
                   onClick={() => {
+                    setStockError('')
                     setStockEdit({ bookId: loan.book_id, title: loan.book?.title || `Tài liệu #${loan.book_id}` })
                     setStockValue(String(loan.stock?.total_copies ?? 3))
                   }}
@@ -336,7 +345,7 @@ export default function CirculationAdmin() {
       )}
 
       {stockEdit && (
-        <Modal title="Cập nhật số bản tài liệu giấy" onClose={() => { if (!busy) setStockEdit(null) }}>
+        <Modal title="Cập nhật số bản tài liệu giấy" onClose={() => { if (!busy) { setStockError(''); setStockEdit(null) } }}>
           <form className="stack" onSubmit={saveStock}>
             <p><strong>{stockEdit.title}</strong></p>
             <Field label="Tổng số bản giấy trong kho" hint="Nhập từ 0 đến 999 bản.">
@@ -349,8 +358,9 @@ export default function CirculationAdmin() {
                 required
               />
             </Field>
+            <ErrorNotice>{stockError}</ErrorNotice>
             <div className="form-actions">
-              <button type="button" className="secondary" disabled={busy} onClick={() => setStockEdit(null)}>Hủy</button>
+              <button type="button" className="secondary" disabled={busy} onClick={() => { setStockError(''); setStockEdit(null) }}>Hủy</button>
               <button type="submit" className="primary" disabled={busy}>{busy ? 'Đang lưu…' : 'Lưu số bản'}</button>
             </div>
           </form>

@@ -8,6 +8,7 @@ export default function CirculationActionCard({ action, user, onLogin }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const mounted = useRef(true)
+  const pending = useRef(false)
 
   useEffect(() => {
     mounted.current = true
@@ -27,8 +28,9 @@ export default function CirculationActionCard({ action, user, onLogin }) {
     : state.type
 
   async function executeReserve(bookId) {
-    if (busy) return
+    if (pending.current || busy) return
     if (!user) { onLogin?.(); return }
+    pending.current = true
     setBusy(true); setError(''); setNotice('')
     try {
       const payload = await api(`/circulation/books/${bookId}/reserve`, { method: 'POST' })
@@ -46,13 +48,15 @@ export default function CirculationActionCard({ action, user, onLogin }) {
     } catch (err) {
       if (mounted.current) setError(err.message)
     } finally {
+      pending.current = false
       if (mounted.current) setBusy(false)
     }
   }
 
   async function executeLoanAction(loanId, verb, inList = false) {
-    if (busy) return
+    if (pending.current || busy) return
     if (!user) { onLogin?.(); return }
+    pending.current = true
     setBusy(true); setError(''); setNotice('')
     const noticeLabels = {
       checkout: 'Đã xác nhận nhận sách.',
@@ -83,6 +87,7 @@ export default function CirculationActionCard({ action, user, onLogin }) {
     } catch (err) {
       if (mounted.current) setError(err.message)
     } finally {
+      pending.current = false
       if (mounted.current) setBusy(false)
     }
   }

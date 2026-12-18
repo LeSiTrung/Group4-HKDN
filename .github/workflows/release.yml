@@ -6,6 +6,10 @@ on:
         description: Publish the Worker after staging passes
         type: boolean
         default: false
+      worker_origin:
+        description: Optional Worker origin flag (--auto, --laptop, or --instabox)
+        type: string
+        default: ''
 permissions:
   contents: read
 concurrency:
@@ -58,7 +62,17 @@ jobs:
         with:
           node-version: '22'
       - run: node --test deploy/cloudflare/worker.test.mjs
-      - run: node deploy/cloudflare/release.mjs
+      - run: |
+          if [ -n "$WORKER_ORIGIN" ]; then
+            node deploy/cloudflare/release.mjs "$WORKER_ORIGIN"
+          else
+            node deploy/cloudflare/release.mjs
+          fi
         env:
+          WORKER_ORIGIN: ${{ inputs.worker_origin }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          UTH_CLUSTER: ${{ vars.UTH_CLUSTER }}
+          UTH_INSTABOX_HOST: ${{ vars.UTH_INSTABOX_HOST }}
+          UTH_ORIGIN_SECRET: ${{ secrets.UTH_ORIGIN_SECRET }}
+          UTH_PREFLIGHT_SECRET: ${{ secrets.UTH_PREFLIGHT_SECRET }}

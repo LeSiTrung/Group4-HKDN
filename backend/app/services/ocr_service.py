@@ -11,7 +11,6 @@ import re
 import shutil
 import subprocess
 import threading
-from functools import lru_cache
 from typing import Any
 
 logger = logging.getLogger('app.services.ocr_service')
@@ -21,8 +20,10 @@ DEFAULT_OCR_MAX_PAGES = 20
 MAX_OCR_PAGES_HARD_CAP = 50
 OCR_PAGE_TIMEOUT_SECONDS = 25
 MAX_RENDER_PIXELS = 12_000_000
+MAX_SCAN_IMAGE_BYTES = 10 * 1024 * 1024
+MAX_SCAN_DIMENSION = 6000
 # PDFium calls must be serialized across concurrent import workers.
-_pdfium_lock = threading.Lock()
+_pdfium_lock = threading.RLock()
 _ocr_slots = threading.BoundedSemaphore(2)
 
 _rapid_lock = threading.Lock()
@@ -61,8 +62,16 @@ def _tesseract_binary() -> str | None:
     return shutil.which('tesseract')
 
 
-@lru_cache(maxsize=4)
+_tesseract_langs_lock = threading.Lock()
+_tesseract_langs_cache: dict[str, tuple[str, ...]] = {}
+_TESSERACT_LANGS_CACHE_MAX = 4
+
+
 def _tesseract_langs(binary: str) -> tuple[str, ...]:
+    with _tesseract_langs_lock:
+        cached = _tesseract_langs_cache.get(binary)
+    if cached is not None:
+        return cached
     try:
         proc = subprocess.run(
             [binary, '--list-langs'],
@@ -83,7 +92,13 @@ def _tesseract_langs(binary: str) -> tuple[str, ...]:
         if not token or token.lower().startswith('list of available'):
             continue
         langs.append(token)
-    return tuple(langs)
+    result = tuple(langs)
+    if result:
+        with _tesseract_langs_lock:
+            if len(_tesseract_langs_cache) >= _TESSERACT_LANGS_CACHE_MAX:
+                _tesseract_langs_cache.pop(next(iter(_tesseract_langs_cache)))
+            _tesseract_langs_cache[binary] = result
+    return result
 
 
 def _has_pypdfium2() -> bool:
@@ -181,44 +196,49 @@ def render_pdf_pages_png(pdf_bytes: bytes, page_numbers: list[int], *, dpi: int 
         import pypdfium2 as pdfium
 
         scale = max(1.0, min(3.0, dpi / 72.0))
-        doc = pdfium.PdfDocument(pdf_bytes)
-        try:
-            total = len(doc)
-            for page_no in unique_pages:
-                if page_no > total:
-                    continue
-                page = doc[page_no - 1]
-                try:
-                    width, height = page.get_size()
-                    page_scale = min(scale, math.sqrt(MAX_RENDER_PIXELS / (width * height)),
-                                     6000 / max(width, height))
-                    bitmap = page.render(scale=page_scale)
+        with _pdfium_lock:
+            doc = pdfium.PdfDocument(pdf_bytes)
+            try:
+                total = len(doc)
+                for page_no in unique_pages:
+                    if page_no > total:
+                        continue
+                    page = doc[page_no - 1]
                     try:
-                        with bitmap.to_pil() as pil_img:
-                            buf = io.BytesIO()
-                            pil_img.save(buf, format='PNG')
-                            rendered[page_no] = buf.getvalue()
+                        width, height = page.get_size()
+                        if width <= 0 or height <= 0:
+                            continue
+                        page_scale = min(scale, math.sqrt(MAX_RENDER_PIXELS / (width * height)),
+                                         6000 / max(width, height))
+                        bitmap = page.render(scale=page_scale)
+                        try:
+                            with bitmap.to_pil() as pil_img:
+                                buf = io.BytesIO()
+                                pil_img.save(buf, format='PNG')
+                                rendered[page_no] = buf.getvalue()
+                        finally:
+                            bitmap.close()
                     finally:
-                        bitmap.close()
-                finally:
-                    page.close()
-        finally:
-            doc.close()
+                        page.close()
+            finally:
+                doc.close()
         return rendered
 
-    # Fallback: extract largest embedded image from each blank PDF page via pypdf
+    # Fallback: extract largest bounded embedded image from each blank PDF page via pypdf
     from pypdf import PdfReader
 
     reader = PdfReader(io.BytesIO(pdf_bytes))
     for page_no in unique_pages:
         if page_no > len(reader.pages):
             continue
-        images = list(getattr(reader.pages[page_no - 1], 'images', []) or [])
+        images = [
+            img for img in (getattr(reader.pages[page_no - 1], 'images', []) or [])
+            if getattr(img, 'data', None) and len(img.data) <= MAX_SCAN_IMAGE_BYTES
+        ]
         if not images:
             continue
-        largest = max(images, key=lambda img: len(getattr(img, 'data', b'') or b''))
-        if getattr(largest, 'data', None):
-            rendered[page_no] = largest.data
+        largest = max(images, key=lambda img: len(img.data))
+        rendered[page_no] = largest.data
     return rendered
 
 
@@ -226,12 +246,21 @@ def _prepare_scan(image_bytes: bytes, binary: str | None = None) -> bytes:
     """Correct quarter turns with OSD, then maximize horizontal text line contrast."""
     from PIL import Image, ImageOps, ImageStat
 
+    if len(image_bytes) > MAX_SCAN_IMAGE_BYTES:
+        raise ValueError('Image exceeds maximum allowed byte size for OCR')
     with Image.open(io.BytesIO(image_bytes)) as original:
+        if getattr(original, 'n_frames', 1) > 1:
+            raise ValueError('Multi-frame images are not supported for OCR')
+        width, height = original.size
+        if width <= 0 or height <= 0 or width * height > MAX_RENDER_PIXELS or max(width, height) > MAX_SCAN_DIMENSION:
+            raise ValueError('Image dimensions exceed safe OCR pixel limit')
         gray = ImageOps.autocontrast(original.convert('L'))
     if binary:
+        osd_buf = io.BytesIO()
+        gray.save(osd_buf, format='PNG')
         try:
             osd = subprocess.run([binary, 'stdin', 'stdout', '--psm', '0', '-l', 'osd'],
-                                 input=image_bytes, capture_output=True, timeout=8, check=False)
+                                 input=osd_buf.getvalue(), capture_output=True, timeout=8, check=False)
             output = osd.stdout.decode('utf8', errors='replace')
             turn = re.search(r'Rotate: (90|180|270)\b', output)
             confidence = re.search(r'Orientation confidence: ([0-9.]+)', output)
@@ -287,6 +316,23 @@ def _run_rapidocr(image_bytes: bytes) -> str:
     return '\n'.join(lines).strip()
 
 
+def _sanitize_single_frame_png(image_bytes: bytes) -> bytes:
+    """Re-encode a validated single-frame image as PNG before falling back to Tesseract."""
+    from PIL import Image
+
+    if len(image_bytes) > MAX_SCAN_IMAGE_BYTES:
+        raise ValueError('Image exceeds maximum allowed byte size for OCR')
+    with Image.open(io.BytesIO(image_bytes)) as original:
+        if getattr(original, 'n_frames', 1) > 1:
+            raise ValueError('Multi-frame images are not supported for OCR')
+        width, height = original.size
+        if width <= 0 or height <= 0 or width * height > MAX_RENDER_PIXELS or max(width, height) > MAX_SCAN_DIMENSION:
+            raise ValueError('Image dimensions exceed safe OCR pixel limit')
+        buf = io.BytesIO()
+        original.convert('RGB').save(buf, format='PNG')
+        return buf.getvalue()
+
+
 def ocr_image_bytes(image_bytes: bytes, *, status: dict[str, Any] | None = None) -> tuple[str, str]:
     """Run the active OCR engine on a single image payload and return (text, engine_name)."""
     if not image_bytes:
@@ -300,7 +346,9 @@ def ocr_image_bytes(image_bytes: bytes, *, status: dict[str, Any] | None = None)
         lang = info.get('active_lang') or _env_lang()
         prepared = _prepare_scan(image_bytes, binary if 'osd' in info.get('languages', []) else None)
         text = _run_tesseract_ocr(prepared, binary, lang)
-        return text or _run_tesseract_ocr(image_bytes, binary, lang), 'tesseract'
+        if text:
+            return text, 'tesseract'
+        return _run_tesseract_ocr(_sanitize_single_frame_png(image_bytes), binary, lang), 'tesseract'
     if engine == 'rapidocr':
         return _run_rapidocr(_prepare_scan(image_bytes)), 'rapidocr'
     return '', 'none'

@@ -6,6 +6,7 @@ import re
 from collections import Counter
 from functools import lru_cache
 
+from .catalog import normalize_catalog
 from .rag_service import (
     chunk_text,
     keyword_search,
@@ -29,6 +30,30 @@ _OPAC_EMPTY = re.compile(
     r'(?:opac (?:search )?(?:returns? |shows? )?(?:no|zero|0) results?|'
     r'no results? (?:found )?(?:on |in |from )?opac)'
 )
+_EN_HOURS = re.compile(
+    r'(?:what (?:are|is) (?:the )?(?:uth )?library (?:opening |service |working )?hours(?: today)?'
+    r'|when (?:does|is) (?:the )?(?:uth )?library open(?: today)?'
+    r'|(?:uth )?library (?:opening |service )?hours(?: today)?)'
+)
+_EN_LOCATION = re.compile(
+    r'(?:where is (?:the )?(?:uth )?library(?: located)?'
+    r'|what is (?:the )?(?:uth )?library (?:address|location)'
+    r'|(?:uth )?library (?:address|location))'
+)
+_EN_OPAC_GUIDE = re.compile(
+    r'(?:how (?:do i|can i|to) (?:search|find|look up) (?:books?|materials?|documents?) (?:on|in) opac'
+    r'|opac search guide)'
+)
+_EN_BOOK_SEARCH = re.compile(
+    r'(?:please )?(?:find|search(?: for)?|recommend) (?:me )?(?:some )?(?:books?|materials?|textbooks?) '
+    r'(?:about|on|for(?: learning)?) ([a-z0-9+#][a-z0-9+# -]{1,80})'
+)
+_SUPPLEMENT_GENERIC = frozenset({
+    'o', 'dau', 'thi', 'sao', 'hoac', 'vay', 'nhi', 'nhe', 'nha', 'a',
+    'em', 'cac', 'cung', 'ma', 'roi', 'voi', 'bang', 'phai', 'se',
+    'khi', 'truoc', 'sau', 'vao', 'ra', 'tu', 'do', 'cho', 'dich', 'vu',
+    'mien', 'phi',
+})
 
 
 def expand_library_terms(text):
@@ -37,6 +62,18 @@ def expand_library_terms(text):
         return 'Quên mật khẩu OPAC thì làm sao?'
     if _OPAC_EMPTY.fullmatch(normalized):
         return 'OPAC không có kết quả thì làm sao?'
+    if _EN_HOURS.fullmatch(normalized):
+        return 'Thư viện mở cửa lúc mấy giờ hôm nay?' if 'today' in normalized.split() else 'Thư viện mở cửa lúc mấy giờ?'
+    if _EN_LOCATION.fullmatch(normalized):
+        return 'Thư viện UTH ở đâu?'
+    if _EN_OPAC_GUIDE.fullmatch(normalized):
+        return 'Hướng dẫn tra cứu OPAC'
+    if not any(ch in text for ch in ('"', '“', '”', '?', ';', '\n')):
+        catalog_norm = normalize_catalog(text)
+        en_book = _EN_BOOK_SEARCH.fullmatch(catalog_norm)
+        if en_book and not re.search(r'\b(?:opac|password|renew|hours|address)\b', en_book[1]):
+            lead = 'Gợi ý sách ' if catalog_norm.startswith(('recommend ', 'please recommend ')) else 'Tìm sách '
+            return lead + en_book[1].strip()
     if not re.search(r'\b(?:opac|opca|csdl|thu vien|sach|muon|phong doc|gia han|thu vienn|tv|tai lieu)\b', normalized):
         return text
     return _SHORT_PATTERN.sub(lambda match: _SHORT[match[0].lower()], text)
@@ -116,9 +153,13 @@ def retrieve_knowledge(question, rows, vectors=None, *, index_rows=None):
         total = sum(weights.values()) or 1
         for row in rows:
             row_id = row['id']
-            if row_id not in lexical and len(terms & content[row_id]) >= 2:
+            matched = terms & content[row_id]
+            specific = matched - _SUPPLEMENT_GENERIC
+            if row_id not in lexical and len(matched) >= 2 and len(specific) >= 2:
                 intent = sum(weights[token] for token in terms & metadata[row_id]) / total
                 body = sum(weights[token] for token in terms & answers[row_id]) / total
+                if intent == 0 and len(specific) < 3 and body < 0.75:
+                    continue
                 score = min(0.84, 0.2 + intent * 0.5 + body * 0.4)
                 if score >= 0.45:
                     lexical[row_id] = (row, score)

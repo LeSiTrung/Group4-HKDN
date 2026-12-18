@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
 import { ErrorNotice, Field } from './UI.jsx'
 
@@ -13,19 +13,30 @@ export default function ReaderMemory() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const pending = useRef(false)
+  const abortRef = useRef(null)
+
+  useEffect(() => () => abortRef.current?.abort(), [])
 
   async function request(body) {
+    if (pending.current) return
+    pending.current = true
+    const controller = new AbortController()
+    abortRef.current = controller
     setBusy(true)
     setError('')
     setNotice('')
     try {
-      const saved = await api('/memory', body ? { method: 'PUT', body } : {})
-      setData({ ...saved, favorites: saved.favorites || data?.favorites?.filter(book => saved.favorite_ids?.includes(book.id)) || [] })
+      const saved = await api('/memory', { ...(body ? { method: 'PUT', body } : {}), signal: controller.signal })
+      if (controller.signal.aborted) return
+      setData(prev => ({ ...saved, favorites: saved.favorites || prev?.favorites?.filter(book => saved.favorite_ids?.includes(book.id)) || [] }))
       if (body) setNotice(saved.enabled ? 'Đã lưu trí nhớ cá nhân.' : 'Đã tắt và xóa trí nhớ cá nhân.')
     } catch (err) {
-      setError(err.message)
+      if (!controller.signal.aborted && !err.aborted) setError(err.message)
     } finally {
-      setBusy(false)
+      if (abortRef.current === controller) abortRef.current = null
+      pending.current = false
+      if (!controller.signal.aborted) setBusy(false)
     }
   }
 

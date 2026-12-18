@@ -32,9 +32,18 @@ export function excerpts(pages, query, limit = 5) {
     .slice(0, limit)
 }
 
-export async function readStudyFile(file, progress) {
+export async function readStudyFile(file, progress, signal) {
+  const checkAborted = () => {
+    if (signal?.aborted) {
+      const err = new Error('Đã dừng đọc tài liệu.')
+      err.aborted = true
+      throw err
+    }
+  }
+  checkAborted()
   if (file.size > 10 * 1024 * 1024) throw Error('Mỗi tệp tối đa 10 MiB.')
   const bytes = new Uint8Array(await file.arrayBuffer())
+  checkAborted()
   const pages = []
   let total = 0
   function add(location, text) {
@@ -50,27 +59,35 @@ export async function readStudyFile(file, progress) {
       scanned = 0
     try {
       const doc = await job.promise
+      checkAborted()
       if (doc.numPages > 150) throw Error('Mỗi PDF tối đa 150 trang.')
       for (let i = 1; i <= doc.numPages; i++) {
+        checkAborted()
         const page = await doc.getPage(i)
-        let text = (await page.getTextContent()).items.map((t) => t.str).join(' ')
-        let label = 'Trang ' + i
-        if (text.trim().length < 16 && progress) {
-          if (++scanned > 10) throw Error('Tối đa 10 trang OCR mỗi PDF. Hãy chia nhỏ tệp.')
-          progress('Đang nhận dạng chữ · trang ' + i + '/' + doc.numPages)
-          ocr ??= await (await import('./localOcr.js')).localOcr()
-          const recognized = await ocr.read(page)
-          if (recognized.trim().length > text.trim().length) {
-            text = recognized
-            label += ' (OCR)'
+        try {
+          checkAborted()
+          let text = (await page.getTextContent()).items.map((t) => t.str).join(' ')
+          let label = 'Trang ' + i
+          if (text.trim().length < 16 && progress) {
+            checkAborted()
+            if (++scanned > 10) throw Error('Tối đa 10 trang OCR mỗi PDF. Hãy chia nhỏ tệp.')
+            progress('Đang nhận dạng chữ · trang ' + i + '/' + doc.numPages)
+            ocr ??= await (await import('./localOcr.js')).localOcr()
+            checkAborted()
+            const recognized = await ocr.read(page)
+            checkAborted()
+            if (recognized.trim().length > text.trim().length) {
+              text = recognized
+              label += ' (OCR)'
+            }
           }
+          add(label, text)
+        } finally {
+          page.cleanup()
         }
-        add(label, text)
-        page.cleanup()
       }
     } finally {
-      await ocr?.close()
-      await job.destroy()
+      await Promise.allSettled([ocr?.close(), job.destroy()])
     }
   } else if (/\.(docx|pptx)$/i.test(file.name)) {
     const { unzipSync, strFromU8 } = await import('fflate')

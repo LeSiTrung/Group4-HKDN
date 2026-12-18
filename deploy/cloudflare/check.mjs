@@ -1,17 +1,19 @@
 // Live smoke checks. Two guest questions, no account or saved conversations.
 import assert from 'node:assert/strict'
 
+const instaboxHost = process.env.UTH_INSTABOX_HOST || '8000-agqx3pnnxfdekjgj4vvdactl74.instabox.tech'
 const modes = {
   '--local': 'http://127.0.0.1:18091',
   '--local-tunnel': 'http://127.0.0.1:18092',
   '--laptop': 'https://uth.junndung.tech',
-  '--instabox': 'https://8000-agqx3pnnxfdekjgj4vvdactl74.instabox.tech',
+  '--instabox': 'https://' + instaboxHost,
 }
 const mode = process.argv[2]
 assert.ok(!mode || Object.hasOwn(modes, mode), 'Unknown check target')
 const base = modes[mode] || 'https://junndung.tech'
 const expected = process.env.UTH_CHECK_ORIGIN || mode
-const headers = { Origin: expected !== '--auto' && ['--local', '--laptop'].includes(mode) ? base : 'https://junndung.tech', 'X-Requested-With': 'LibraryAssistant', 'Content-Type': 'application/json' }
+const originSecret = process.env.UTH_ORIGIN_SECRET ? { 'X-UTH-Origin-Secret': process.env.UTH_ORIGIN_SECRET } : {}
+const headers = { ...originSecret, Origin: expected !== '--auto' && ['--local', '--laptop'].includes(mode) ? base : 'https://junndung.tech', 'X-Requested-With': 'LibraryAssistant', 'Content-Type': 'application/json' }
 let failed = 0
 async function check(label, run) {
   try {
@@ -25,7 +27,8 @@ async function check(label, run) {
 async function request(path, message) {
   const r = await fetch(base + path, {
     redirect: 'manual', signal: AbortSignal.timeout(60000),
-    ...(message ? { method: 'POST', headers, body: JSON.stringify({ message }) } : {})
+    headers: message ? headers : originSecret,
+    ...(message ? { method: 'POST', body: JSON.stringify({ message }) } : {}),
   })
   assert.equal(r.status, 200, 'HTTP ' + r.status)
   return r

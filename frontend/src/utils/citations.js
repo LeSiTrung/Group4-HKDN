@@ -32,7 +32,23 @@ function asciiSlug(value) {
 }
 
 function escapeBibtex(value) {
-  return String(value || '').replace(/[{}]/g, '').trim()
+  return String(value || '')
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/[{}]/g, '')
+    .replace(/\\/g, '\\textbackslash{}')
+    .replace(/([%#$&_])/g, '\\$1')
+    .replace(/\^/g, '\\textasciicircum{}')
+    .replace(/~/g, '\\textasciitilde{}')
+    .trim()
+}
+
+function escapeBibtexUrl(value) {
+  return String(value || '')
+    .replace(/[\r\n\s]+/g, '')
+    .replace(/\\/g, '%5C')
+    .replace(/\{/g, '%7B')
+    .replace(/\}/g, '%7D')
+    .replace(/%(?![0-9A-Fa-f]{2})/g, '%25')
 }
 
 export function formatCitation(book, style = 'apa') {
@@ -57,20 +73,23 @@ export function formatCitation(book, style = 'apa') {
 
   if (style === 'ris') {
     const clean = s => String(s || '').replace(/[\r\n]+/g, ' ').trim()
-    const lines = [book.kind === 'digital' ? 'TY  - GEN' : 'TY  - BOOK', 'TI  - ' + clean(title),
+    const lines = [book?.kind === 'digital' ? 'TY  - GEN' : 'TY  - BOOK', 'TI  - ' + clean(title),
       ...authors.map(a => 'AU  - ' + clean(a)), year && 'PY  - ' + year, url && 'UR  - ' + clean(url), 'ER  - ']
     return { text: lines.filter(Boolean).join('\r\n'), missingFields }
   }
   if (style === 'bibtex') {
     const entryType = book?.kind === 'digital' ? 'misc' : 'book'
     const keyBase = authors.length ? asciiSlug(authors[0].split(/\s+/).at(-1)) : asciiSlug(title)
-    const citeKey = `${keyBase}${year || 'nd'}${book?.id ? `_${book.id}` : ''}`
+    const safeId = book?.id !== undefined && book?.id !== null
+      ? String(book.id).replace(/[^a-zA-Z0-9_-]/g, '')
+      : ''
+    const citeKey = `${keyBase}${year || 'nd'}${safeId ? `_${safeId}` : ''}`
     const fields = []
     if (authors.length) fields.push(`  author = {${escapeBibtex(authors.join(' and '))}}`)
     fields.push(`  title = {${escapeBibtex(title)}}`)
     if (year) fields.push(`  year = {${year}}`)
     fields.push(`  howpublished = {Thư viện Trường Đại học Giao thông Vận tải TP.HCM (UTH)}`)
-    if (url) fields.push(`  url = {${url}}`)
+    if (url) fields.push(`  url = {${escapeBibtexUrl(url)}}`)
     return { text: `@${entryType}{${citeKey},\n${fields.join(',\n')}\n}`, missingFields }
   }
 

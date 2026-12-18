@@ -187,7 +187,7 @@ def _parse_sitemap_items(raw_xml):
             found[loc] = lastmod
     if not found:
         for node in tree.iter():
-            if node.tag.endswith('}loc') and node.text and urlsplit(node.text).path.startswith('/items/'):
+            if node.tag.endswith('}loc') and node.text and urlsplit(node.text.strip()).path.startswith('/items/'):
                 loc = node.text.strip()
                 item_id(loc)
                 found.setdefault(loc, None)
@@ -279,7 +279,7 @@ def collect(directory, limit=None, *, refresh='resume', verify_missing_urls=(), 
             # A single lock enforces the advertised gap across both workers.
             next_request[0] = time.monotonic() + interval
             index = ET.fromstring(request(BASE + '/sitemap_index.xml'))
-            maps = [n.text for n in index.iter() if n.tag.endswith('}loc') and n.text]
+            maps = [n.text.strip() for n in index.iter() if n.tag.endswith('}loc') and n.text]
             if not maps or len(maps) > 20:
                 raise ValueError('unexpected_sitemap_count')
             item_lastmods = {}

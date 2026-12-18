@@ -89,7 +89,7 @@ def undo_batch(db, batch_id, user):
             db.execute(f'DELETE FROM {target} WHERE id=?', (key,))
         else:
             fields = [k for k in current if k != 'id']
-            db.execute('UPDATE books SET ' + ','.join(f'{k}=?' for k in fields) + ' WHERE id=?',
+            db.execute(f'UPDATE {target} SET ' + ','.join(f'{k}=?' for k in fields) + ' WHERE id=?',
                        (*[old[k] for k in fields], key))
     db.execute('UPDATE import_batches SET undone=1 WHERE id=?', (batch_id,))
     return target

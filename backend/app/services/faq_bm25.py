@@ -1,7 +1,8 @@
 """Full-text FAQ baseline for offline experiments and staff inspection only."""
 
-from collections import Counter
 import math
+from collections import Counter
+
 from .rag_service import normalize
 
 

@@ -2,12 +2,11 @@ from io import BytesIO
 from zipfile import ZipFile
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app.main import create_app
 from app.services import llm_service
-from app.services.document_import import parse_uploaded_files, DocumentImportError
+from app.services.document_import import DocumentImportError, parse_uploaded_files
 from app.services.study import variants
+from fastapi.testclient import TestClient
 
 
 @pytest.fixture
@@ -101,8 +100,9 @@ def test_tasks_and_drafts(reader, monkeypatch):
 
 
 def test_draft_question_schema_and_echo(monkeypatch):
-    import httpx
     import json
+
+    import httpx
 
     source = "Bạn đọc mượn sách tại quầy."
     question = "Bạn đọc mượn sách ở đâu?"
@@ -179,8 +179,9 @@ def test_topic_updates(reader):
 
 
 def test_mail_subscription(reader, monkeypatch):
-    from app.services import study_mail
     import re
+
+    from app.services import study_mail
 
     c, _ = reader
 

@@ -7,12 +7,22 @@ import sqlite3
 from contextlib import closing, suppress
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from .api.auth import Registration, password_hash
 from .config import ROOT, Settings
 from .database.connection import Store
 from .services import llm_service
 from .services.knowledge import KnowledgeInput, insert_knowledge, published_rows, seed
 from .services.rag_service import VectorIndex
+
+
+def _is_shared_mode(data_dir: Path) -> bool:
+    env_shared = (
+        os.getenv('UTH_DEFENSE_DEMO') != '1'
+        and bool(os.getenv('UTH_DATABASE_URL', '').strip() or os.getenv('UTH_NODE', '').strip())
+    )
+    return env_shared or (data_dir / 'projection.sqlite3').exists()
 
 
 def _sqlite_ro_uri(path: Path) -> str:
@@ -168,7 +178,8 @@ def _model_status(settings: Settings) -> dict:
     qdrant_url = os.getenv('QDRANT_URL', '').strip()
     vectors = (_inspect_remote_vectors(qdrant_url, active_set) if qdrant_url
                else _inspect_local_vectors(settings.data_dir / 'vectors', active_set))
-    database = _inspect_database(settings.data_dir / 'library.sqlite3')
+    db_name = 'projection.sqlite3' if _is_shared_mode(settings.data_dir) else 'library.sqlite3'
+    database = _inspect_database(settings.data_dir / db_name)
     llm = llm_service.check_model()
     return {
         'embedding': embedding,
@@ -217,13 +228,18 @@ def main():
         except (OSError,ValueError,TypeError,RecursionError):
             parser.error('Knowledge pack must be a JSON list of valid, dated KnowledgeInput records; nothing was imported.')
     settings=Settings.load()
+    if _is_shared_mode(settings.data_dir):
+        parser.error('Direct CLI access to library.sqlite3 is disabled in shared mode; use scripts/ha.py instead.')
     store=Store(settings.data_dir/'library.sqlite3')
     seed(store.connect,ROOT.parent/'data/faq/library.json')
     if args.command=='create-admin':
         password=getpass.getpass(f'New {args.role} password (12+ characters): ')
         if password!=getpass.getpass('Confirm password: '):
             parser.error('Passwords do not match.')
-        account=Registration(email=args.email,name=args.name,password=password)
+        try:
+            account=Registration(email=args.email,name=args.name,password=password)
+        except ValidationError:
+            parser.error('Invalid account details. Provide a valid email, non-empty name, and a password between 12 and 128 characters.')
         with store.connect() as db:
             if db.execute('SELECT 1 FROM users WHERE email=?',(account.email,)).fetchone():
                 parser.error('Account already exists; no role or password was changed.')
@@ -264,8 +280,17 @@ def main():
         target=args.directory/'library.sqlite3'
         if target.exists():
             parser.error('Backup already exists; choose a new directory.')
-        with store.connect() as source, sqlite3.connect(target) as destination:
+        with store.connect() as source, closing(sqlite3.connect(target)) as destination:
             source.backup(destination)
+            destination.execute('PRAGMA journal_mode=DELETE')
+            destination.execute('DELETE FROM sessions')
+            destination.execute('DELETE FROM channel_tokens')
+            destination.execute('UPDATE study_mail SET challenge=NULL, issued=0, attempts=0')
+            destination.commit()
+            destination.execute('VACUUM')
+        if os.name=='posix':
+            with suppress(OSError):
+                os.chmod(target,0o600)
         print('SQLite backup created. Protect it as private data. Rebuild vector index after restore.')
 
 

@@ -2,14 +2,20 @@
 import argparse
 import json
 import re
+import sys
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / 'backend') not in sys.path:
+    sys.path.insert(0, str(ROOT / 'backend'))
 
 from app.database.connection import Store
 from app.services.knowledge import today
 from app.services.opac_catalog import BASE, stage_pack
 
+from ._db_guard import ensure_local_sqlite_safe
 from .collect_opac import read_snapshot
 
 
@@ -72,8 +78,10 @@ def main():
     parser.add_argument('collection',type=Path)
     parser.add_argument('--apply',type=Path,metavar='LIBRARY_SQLITE',help='Enrich an existing catalog database.')
     args=parser.parse_args()
-    if args.apply and not args.apply.is_file():
-        parser.error('--apply requires an existing catalog database.')
+    if args.apply:
+        if not args.apply.is_file():
+            parser.error('--apply requires an existing catalog database.')
+        ensure_local_sqlite_safe(args.apply)
     if not (args.collection/'records').is_dir():
         parser.error('Missing collector records directory.')
     books,inventory=stage_pack(args.collection/'catalog-listings.jsonl',args.collection/'catalog-listings-manifest.json')

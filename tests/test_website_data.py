@@ -28,7 +28,7 @@ def test_campus_survives_short_followups_but_not_a_topic_change():
 
 def test_review_counts_only_published_and_preserves_accents():
     rows = [
-        dict(id=idx, question=q, source_url=url, checked_at=str(today()-timedelta(days=366)), valid_until=end)
+        {'id': idx, 'question': q, 'source_url': url, 'checked_at': str(today()-timedelta(days=366)), 'valid_until': end}
         for idx, q, url, end in [(1, ' Hỏi   đáp ', 'url', None), (2, 'hỏi đáp', '', '2020-01-01'),
                                  (3, 'Hoi dap', 'url', None)]
     ]

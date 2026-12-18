@@ -93,7 +93,6 @@ def collect(pages, directory):
             nonlocal next_request
             time.sleep(max(0, next_request - time.monotonic()))
             next_request = time.monotonic() + gap
-        client.event_hooks['request'].append(pace)
 
         def request(url, attachment=False):
             def permitted(target):
@@ -107,6 +106,7 @@ def collect(pages, directory):
             finally:
                 network.MAX_BYTES = original_limit
 
+        client.event_hooks['request'].append(pace)
         try:
             _, status, raw, _ = request(BASE + '/robots.txt')
             robots = RobotFileParser()
@@ -165,6 +165,9 @@ def collect(pages, directory):
             report['blocked'] = 'robots_or_attachment_scope_denied' if error.status_code in (400, 403) else 'network_or_size_limit'
         except ValueError as error:
             report['blocked'] = str(error)
+        finally:
+            if pace in client.event_hooks['request']:
+                client.event_hooks['request'].remove(pace)
         checkpoint()
     print(json.dumps({key: value for key, value in report.items() if key != 'urls'}), flush=True)
     return report

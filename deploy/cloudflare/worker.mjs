@@ -1,39 +1,54 @@
 // Cloudflare Worker for the UTH library. The apex is a Custom Domain. A zone rule redirects www.
 const site = 'junndung.tech'
-const instabox = '8000-agqx3pnnxfdekjgj4vvdactl74.instabox.tech'
+const defaultInstabox = '8000-agqx3pnnxfdekjgj4vvdactl74.instabox.tech'
+const RETRY_SCRIPT = "const label=document.getElementById('status');let end=Date.now()+Number(label.dataset.seconds||30)*1000;const timer=setInterval(async()=>{const left=Math.ceil((end-Date.now())/1000);if(left>0){label.textContent='Kiểm tra lại sau '+left+' giây.';return}clearInterval(timer);try{if((await fetch('/ready',{cache:'no-store'})).ok){location.replace(location.href);return}}catch{}label.textContent='Dịch vụ chưa sẵn sàng. Vui lòng thử lại sau.'},1000)"
+const RETRY_SCRIPT_HASH = 'sha256-zSQwrzJ4S7nx7CJINEcRS7Trpue/5DEl+gXb7771nqo='
+const EDGE_SECURITY_HEADERS = {
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+}
 
 function unavailable(path, seconds = 30, resting = false) {
+  const safeSeconds = Number.isSafeInteger(seconds) && seconds > 0 && seconds <= 86400 ? seconds : 30
   const message = resting ? 'Máy chủ thư viện đang tạm nghỉ.' : 'Máy chủ thư viện đang khởi động hoặc tạm thời gián đoạn. Vui lòng thử lại sau ít phút.'
-  const headers = { 'Cache-Control': 'no-store', 'Retry-After': String(seconds) }
+  const headers = { ...EDGE_SECURITY_HEADERS, 'Cache-Control': 'no-store', 'Retry-After': String(safeSeconds) }
   if (path.startsWith('/api/') || path === '/health' || path === '/ready') {
-    return Response.json({ detail: message, code: resting ? 'machine_cooldown' : 'origin_unavailable', retryAfterSeconds: seconds }, { status: 503, headers })
+    return Response.json({ detail: message, code: resting ? 'machine_cooldown' : 'origin_unavailable', retryAfterSeconds: safeSeconds }, { status: 503, headers })
   }
   return new Response(`<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <title>Thư viện UTH · Tạm nghỉ</title><style>body{max-width:38rem;margin:12vh auto;padding:24px;font:18px/1.6 system-ui;color:#14373c}a,strong{color:#006a71}</style>
-    <strong>THƯ VIỆN UTH</strong><h1>${message}</h1><p id="status" role="status">Thử lại sau ${seconds} giây.</p>
+    <strong>THƯ VIỆN UTH</strong><h1>${message}</h1><p id="status" data-seconds="${safeSeconds}" role="status">Thử lại sau ${safeSeconds} giây.</p>
     <a href="/">Thử lại</a> · <a href="https://lic.ut.edu.vn/">Thư viện UTH</a>
     <details><summary>Hướng dẫn tra cứu</summary>Ghi lại tên sách, tác giả hoặc ISBN để tìm trong danh mục. Nếu vừa gửi một yêu cầu mượn sách, hãy kiểm tra mục Sách đang mượn trước khi gửi lại.</details>
-    <script>let end=Date.now()+${seconds}*1000;const label=document.getElementById('status')
-    const timer=setInterval(async()=>{const left=Math.ceil((end-Date.now())/1000)
-      if(left>0){label.textContent='Kiểm tra lại sau '+left+' giây.';return}
-      clearInterval(timer)
-      try{if((await fetch('/ready',{cache:'no-store'})).ok){location.replace(location.href);return}}catch{}
-      label.textContent='Dịch vụ chưa sẵn sàng. Vui lòng thử lại sau.'
-    },1000)</script></html>`, {
+    <script>${RETRY_SCRIPT}</script></html>`, {
     status: 503,
-    headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' }
+    headers: {
+      ...headers,
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Security-Policy': `default-src 'none'; script-src '${RETRY_SCRIPT_HASH}'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'`,
+    },
   })
 }
 
-const hosts = { laptop: 'uth.junndung.tech', instabox }
+function resolveHosts(env = {}) {
+  return { laptop: 'uth.junndung.tech', instabox: env.UTH_INSTABOX_HOST || defaultInstabox }
+}
+
+// Per isolate, keep only a successful probe, never a request or response.
+let lastReady
 let cooldown = { cluster: '', until: 0 }
 
-async function healthy(node, cluster) {
+async function healthy(node, cluster, env = {}) {
+  const hosts = resolveHosts(env)
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 3500)
+  const headers = { 'X-UTH-Cluster': cluster, 'X-UTH-Edge-Probe': '1' }
+  if (env.UTH_ORIGIN_SECRET) headers['X-UTH-Origin-Secret'] = env.UTH_ORIGIN_SECRET
   try {
     const response = await fetch(new Request('https://' + hosts[node] + '/ready', {
-      headers: { 'X-UTH-Cluster': cluster }, signal: controller.signal,
+      headers, signal: controller.signal,
     }), { redirect: 'manual', cache: 'no-store' })
     if (!response.ok) {
       await response.body?.cancel()
@@ -49,20 +64,32 @@ async function healthy(node, cluster) {
   }
 }
 
-async function automatic(request, url, cluster) {
+async function automatic(request, url, cluster, env = {}) {
   if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(cluster)) return unavailable(url.pathname)
+  const hosts = resolveHosts(env)
   const resting = cooldown.cluster === cluster && cooldown.until > Date.now()
   const order = resting ? ['instabox', 'laptop'] : ['laptop', 'instabox']
+  const started = Date.now()
+  const reusable = ['GET', 'HEAD'].includes(request.method) &&
+    (url.pathname === '/' || url.pathname.startsWith('/assets/') || url.pathname === '/api/catalog')
   for (const node of order) {
-    if (await healthy(node, cluster)) {
-      const response = await proxy(request, new URL(url), false, hosts[node], cluster)
-      if (response.status < 500 || !['GET', 'HEAD'].includes(request.method)) {
-        if (node === 'laptop' && response.status >= 500) cooldown = { cluster, until: Date.now() + 30000 }
+    const cached = reusable && lastReady?.cluster === cluster && lastReady.node === node &&
+      lastReady.host === hosts[node] && lastReady.until > Date.now()
+    if (cached || await healthy(node, cluster, env)) {
+      const checked = Date.now()
+      if (!cached) lastReady = { cluster, node, host: hosts[node], until: checked + 2000 }
+      const { response, originFailed } = await proxyWithStatus(request, new URL(url), false, hosts[node], cluster, env)
+      if (originFailed || response.status >= 500) lastReady = undefined
+      if (!originFailed || !['GET', 'HEAD'].includes(request.method)) {
+        if (node === 'laptop' && originFailed) cooldown = { cluster, until: Date.now() + 30000 }
         response.headers.set('X-UTH-Origin', node)
+        response.headers.append('Server-Timing', 'ready;dur=' + (checked - started) +
+          ', upstream;dur=' + (Date.now() - checked))
         return response
       }
       await response.body?.cancel()
     }
+    lastReady = undefined
     if (node === 'laptop') cooldown = { cluster, until: Date.now() + 30000 }
   }
   return unavailable(url.pathname)
@@ -78,26 +105,31 @@ export default {
       return Response.redirect(url.href, 308)
     }
 
+    const preflightToken = env.UTH_PREFLIGHT_SECRET || env.UTH_CLUSTER
     if (env.UTH_ORIGIN === 'preflight' && request.method === 'GET' && url.pathname === '/ready' &&
-        request.headers.get('X-UTH-Preflight') === env.UTH_CLUSTER) {
+        preflightToken && request.headers.get('X-UTH-Preflight') === preflightToken) {
       const [laptop, instabox] = await Promise.all([
-        healthy('laptop', env.UTH_CLUSTER), healthy('instabox', env.UTH_CLUSTER),
+        healthy('laptop', env.UTH_CLUSTER, env), healthy('instabox', env.UTH_CLUSTER, env),
       ])
-      return Response.json({ laptop, instabox }, { headers: { 'Cache-Control': 'no-store' } })
+      return Response.json({ laptop, instabox }, { headers: { ...EDGE_SECURITY_HEADERS, 'Cache-Control': 'no-store' } })
     }
-    if (env.UTH_ORIGIN === 'auto') return automatic(request, url, env.UTH_CLUSTER)
+    if (env.UTH_ORIGIN === 'auto') return automatic(request, url, env.UTH_CLUSTER, env)
     const demo = env.UTH_ORIGIN === 'laptop'
-    const upstream = demo ? 'uth.junndung.tech' : instabox
-    return proxy(request, url, demo, upstream)
+    const hosts = resolveHosts(env)
+    const upstream = demo ? hosts.laptop : hosts.instabox
+    return (await proxyWithStatus(request, url, demo, upstream, '', env)).response
   },
 }
 
-async function proxy(request, url, demo, upstream, cluster) {
+async function proxyWithStatus(request, url, demo, upstream, cluster, env = {}) {
     url.hostname = upstream
     const outbound = new Request(url.href, request)
     outbound.headers.delete('Host')
     outbound.headers.delete('X-UTH-Cluster')
+    outbound.headers.delete('X-UTH-Origin-Secret')
+    outbound.headers.delete('x-uth-edge-probe')
     if (cluster) outbound.headers.set('X-UTH-Cluster', cluster)
+    if (env.UTH_ORIGIN_SECRET) outbound.headers.set('X-UTH-Origin-Secret', env.UTH_ORIGIN_SECRET)
     if (demo) {
       const session = outbound.headers.get('cookie')?.match(/(?:^|;\s*)uth_demo_session=([^;]+)/)
       outbound.headers.delete('cookie')
@@ -113,29 +145,36 @@ async function proxy(request, url, demo, upstream, cluster) {
     try {
       response = await fetch(outbound, { redirect: 'manual', cache: 'no-store' })
     } catch {
-      return unavailable(url.pathname)
+      return { response: unavailable(url.pathname), originFailed: true }
     }
 
     const api = url.pathname.startsWith('/api/')
     if (response.status === 409 && response.headers.get('content-type')?.includes('application/json')) {
       const payload = await response.clone().json().catch(() => null)
       if (payload?.error?.code === 'machine_cooldown') {
+        await response.body?.cancel()
         const wait = Number(response.headers.get('Retry-After') || payload.error.retryAfterSeconds)
-        return unavailable(url.pathname, Number.isSafeInteger(wait) && wait > 0 && wait <= 86400 ? wait : 30, true)
+        return {
+          response: unavailable(url.pathname, Number.isSafeInteger(wait) && wait > 0 && wait <= 86400 ? wait : 30, true),
+          originFailed: true,
+        }
       }
     }
     if ([502, 503, 504, 520, 521, 522, 523, 524].includes(response.status) &&
         !response.headers.get('content-type')?.includes('application/json')) {
-      return unavailable(url.pathname)
+      await response.body?.cancel()
+      return { response: unavailable(url.pathname), originFailed: true }
     }
 
     // Pass through the original stream, including chat events and downloads.
     const result = new Response(response.body, response)
     if (demo) {
-      const cookie = result.headers.get('set-cookie')
+      const cookies = result.headers.getSetCookie?.() || (result.headers.get('set-cookie') ? [result.headers.get('set-cookie')] : [])
       result.headers.delete('set-cookie')
-      if (cookie?.startsWith('library_session=')) {
-        result.headers.set('set-cookie', cookie.replace(/^library_session=/, 'uth_demo_session='))
+      for (const cookie of cookies) {
+        if (cookie.startsWith('library_session=')) {
+          result.headers.append('set-cookie', cookie.replace(/^library_session=/, 'uth_demo_session='))
+        }
       }
       result.headers.set('X-UTH-Origin', 'laptop')
       result.headers.set('Cache-Control', 'private, no-store')
@@ -145,13 +184,17 @@ async function proxy(request, url, demo, upstream, cluster) {
     }
     const location = result.headers.get('location')
     if (location && response.status >= 300 && response.status < 400) {
-      const target = new URL(location, url)
-      if (target.hostname === upstream) {
-        target.protocol = 'https:'
-        target.hostname = site
-        target.port = ''
-        result.headers.set('location', target.href)
+      try {
+        const target = new URL(location, url)
+        if (target.hostname === upstream) {
+          target.protocol = 'https:'
+          target.hostname = site
+          target.port = ''
+          result.headers.set('location', target.href)
+        }
+      } catch (err) {
+        if (!(err instanceof TypeError)) throw err
       }
     }
-    return result
+    return { response: result, originFailed: false }
 }

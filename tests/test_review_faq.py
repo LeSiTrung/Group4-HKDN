@@ -1,6 +1,8 @@
 import csv
+
 import pytest
-from scripts.review_faq import compare, DEFAULT
+
+from scripts.review_faq import DEFAULT, compare
 
 
 def write(path, rows):

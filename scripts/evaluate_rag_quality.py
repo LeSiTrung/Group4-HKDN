@@ -313,8 +313,12 @@ def run_evaluation(suite_paths: list[Path], *, base_url: str | None = None, incl
                     start = perf_counter()
                     response = client.post('/api/chat', json=payload)
                 elapsed = round((perf_counter() - start) * 1000, 2)
-                data = response.json()
-                errors = failures(case, data) if response.status_code == 200 else [f'HTTP {response.status_code}']
+                if response.status_code == 200:
+                    data = response.json()
+                    errors = failures(case, data)
+                else:
+                    data = {'status': 'error', 'http_status': response.status_code, 'body': response.text[:500]}
+                    errors = [f'HTTP {response.status_code}']
                 suite_results.append({
                     'id': case['id'],
                     'passed': not errors,

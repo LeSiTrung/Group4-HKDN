@@ -5,10 +5,10 @@ import hashlib
 import json
 import math
 import os
-from pathlib import Path
-from statistics import median
 import sys
 import tempfile
+from pathlib import Path
+from statistics import median
 from time import perf_counter_ns
 from types import SimpleNamespace
 
@@ -69,10 +69,11 @@ def main():
         LLM_PROVIDER='none', ENABLE_VECTORS='false', CRAWL_INTERVAL_HOURS='0',
         ENABLE_CIRCULATION_OPAC_SYNC='false', QDRANT_URL='', EMBEDDING_EXPORT='',
     )
-    from fastapi.testclient import TestClient
     from app.main import create_app
     from app.services.assistant import answer_question
     from app.services.retrieval import retrieve_knowledge
+    from fastapi.testclient import TestClient
+
     from scripts.compare_faq import corpus, labels, load_dataset
     from scripts.evaluate_rag_quality import _seed_public_faq_packs
 

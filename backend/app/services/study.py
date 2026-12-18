@@ -1,7 +1,17 @@
 """Grounded reading plans. Never infer a book's contents or availability."""
 
 import re
+import unicodedata
+
 from .catalog import normalize_catalog, search_books_with_status
+
+_SHORT_AMBIGUOUS_TOPICS = frozenset({"ai", "it"})
+_CS_CONTEXT_RE = re.compile(
+    r"\b(?:lap trinh|code|coding|phan mem|may tinh|du lieu|hoc may|hoc sau|"
+    r"machine learning|deep learning|llm|nlp|cntt|cong nghe|thong tin|mang|"
+    r"an toan|python|java|thuat toan|he thong|ung dung|mo hinh|ky thuat|"
+    r"chatbot|rag|data|software|computer)\b"
+)
 
 TOPICS = {
     "Trí tuệ nhân tạo": ("artificial intelligence", "ai", "trí tuệ nhân tạo"),
@@ -33,8 +43,28 @@ TOPICS = {
 }
 
 
+def _find_topic_match(word, q, nfc, has_cs_context):
+    norm_word = normalize_catalog(word)
+    if norm_word not in _SHORT_AMBIGUOUS_TOPICS:
+        return re.search(r"\b" + re.escape(norm_word) + r"\b", q)
+    if re.search(r"\b" + norm_word.upper() + r"\b", nfc):
+        return re.search(r"\b" + re.escape(norm_word) + r"\b", q)
+    # Reject accented "ít"/"ái" and require CS context plus non-pronoun/quantifier framing for lowercase "ai"/"it".
+    if has_cs_context and re.search(r"\b" + norm_word + r"\b", nfc.lower()):
+        guard = (
+            r"(?<!\bcho )(?<!\bcua )(?<!\bla )(?<!\bco )(?<!\bvoi )(?<!\bhoi )(?<!\bkhong )\bai\b"
+            if norm_word == "ai"
+            else r"(?<!\bmot )(?<!\brat )(?<!\bqua )(?<!\bcon )\bit\b(?! (?:nhat|nhieu|khi|ton|hon)\b)"
+        )
+        return re.search(guard, q)
+    return None
+
+
 def variants(text):
-    q = normalize_catalog(text)
+    nfc = unicodedata.normalize("NFC", text or "").strip()
+    q = normalize_catalog(nfc)
+    if q in _SHORT_AMBIGUOUS_TOPICS and (nfc.lower() != q or nfc != nfc.upper()):
+        return []
     for title, terms in TOPICS.items():
         if any(normalize_catalog(t) == q for t in terms):
             return [
@@ -65,7 +95,10 @@ def study_answer(state, text):
     research = bool(
         re.search(r"\b(?:do an|khoa luan|nghien cuu)\b", q)
         and re.search(r"\b(?:tim|goi y|de xuat|can|xin|tra cuu)\b.{0,45}\btai lieu\b", q)
-        and not re.search(r"\b(?:tom tat|tac gia|nam xuat ban|noi dung cua)\b", q)
+        and not re.search(
+            r"\b(?:tom tat|tac gia|nam xuat ban|noi dung cua|o dau|nhu the nao|the nao|lam sao|cach tim|cach tra cuu)\b",
+            q,
+        )
     )
     if not research and not re.search(
         r"\b(?:lo trinh|ke hoach hoc|muon hoc .+ trong \d+ (?:tuan|thang))\b", q
@@ -73,21 +106,49 @@ def study_answer(state, text):
         return None
     if re.search(r"\b(?:gia han|phi phat|quy dinh|gio mo cua)\b", q):
         return None
+    nfc = unicodedata.normalize("NFC", text)
+    has_cs_context = bool(_CS_CONTEXT_RE.search(q))
     matches = [
         (m.start(), title)
         for title, words in TOPICS.items()
         for word in words
-        if (m := re.search(r"\b" + re.escape(normalize_catalog(word)) + r"\b", q))
+        if (m := _find_topic_match(word, q, nfc, has_cs_context))
     ]
     topics = list(dict.fromkeys(title for _, title in sorted(matches)))
+    dynamic_topic = False
     if not topics:
-        return result(
-            "Bạn muốn học chủ đề nào? Hãy ghi rõ chủ đề và thời gian dự kiến.",
-            "clarify",
-            suggestions=["Lộ trình học Python 8 tuần", "Kế hoạch học Logistics 4 tuần"],
+        if research:
+            # Let the general catalog/recommendation pipeline handle research topics outside the curated list.
+            return None
+        dyn_raw = (
+            re.search(
+                r"(?:lộ trình|lo trinh|kế hoạch|ke hoach)\s+(?:tự\s+|tu\s+)?(?:học|hoc)\s+(?:về\s+|ve\s+)?(?!trong\s+\d)(.+?)"
+                r"(?:\s+trong\s+\d{1,4}\s+(?:tuần|tuan|tháng|thang)|\s+\d{1,4}\s+(?:tuần|tuan|tháng|thang)|[?!.]*$)",
+                text,
+                re.IGNORECASE,
+            )
+            or re.search(
+                r"(?:muốn|muon)\s+(?:học|hoc)\s+(?:về\s+|ve\s+)?(.+?)\s+trong\s+\d{1,4}\s+(?:tuần|tuan|tháng|thang)\b",
+                text,
+                re.IGNORECASE,
+            )
         )
+        extracted_display = dyn_raw[1].strip(" ,.;:?!\"'") if dyn_raw else ""
+        extracted = normalize_catalog(extracted_display)
+        _stop_tokens = frozenset({"trong", "tuan", "thang", "co", "ban", "nang", "cao", "tu", "dau", "cho", "nguoi", "moi"})
+        extracted_tokens = extracted.split()
+        has_topic_token = any(not tok.isdigit() and tok not in _stop_tokens for tok in extracted_tokens)
+        if extracted and 2 <= len(extracted) <= 120 and has_topic_token:
+            topics = [extracted_display]
+            dynamic_topic = True
+        else:
+            return result(
+                "Bạn muốn học chủ đề nào? Hãy ghi rõ chủ đề và thời gian dự kiến.",
+                "clarify",
+                suggestions=["Lộ trình học Python 8 tuần", "Kế hoạch học Logistics 4 tuần"],
+            )
     goal = topics[-1]
-    duration = re.search(r"\b(\d{1,2}) (tuan|thang)\b", q)
+    duration = re.search(r"\b(\d{1,4}) (tuan|thang)\b", q)
     weeks = int(duration[1]) * (4 if duration[2] == "thang" else 1) if duration else 6
     if not research and not 3 <= weeks <= 52:
         return result(
@@ -117,11 +178,16 @@ def study_answer(state, text):
     selected = {}
     for keyword in keywords:
         rows, _ = search_books_with_status(state, keyword, "all")
+        kw_re = re.compile(
+            r"(?<![\w+#])" + re.escape(normalize_catalog(keyword)) + r"(?![\w+#])"
+        )
         matches = [
             b
             for b in rows[:40]
-            if normalize_catalog(keyword) in normalize_catalog(b["title"])
+            if kw_re.search(normalize_catalog(b["title"]))
         ]
+        if dynamic_topic and not matches:
+            matches = rows[:10]
         for book in rerank(keyword, matches, beginner=not research)[:2]:
             selected.setdefault(book["id"], book)
     books = list(selected.values())[:5]

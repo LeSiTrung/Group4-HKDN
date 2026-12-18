@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.robotparser import RobotFileParser
 
+import httpx
 from bs4 import BeautifulSoup
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,6 +22,13 @@ from app.services.opac_catalog import stage_pack
 BASE = network.OPAC
 HOST = 'opacthuvien.ut.edu.vn'
 CATEGORIES = {'10': 'Video', '36': 'Khóa luận', '11-7': 'Báo / Tạp chí điện tử', '23': 'CD-ROM', '9': 'Báo / Tạp chí', '3': 'Luận văn', '32': 'Tài liệu số', '1': 'Sách truyền thống'}
+
+
+def _open_session_client():
+    """Return a fresh Client when using the default shared pool; keep test monkeypatches intact."""
+    if network._client == getattr(getattr(network, '_pool', None), 'borrow', None):
+        return httpx.Client(timeout=httpx.Timeout(10, connect=5), follow_redirects=False, trust_env=False)
+    return network._client()
 
 
 @contextmanager
@@ -208,7 +216,7 @@ def _collect(directory, categories=None, max_pages=None, details=True, acknowled
     if details_from_pack is not None:
         checkpoint()
     with ExitStack() as stack:
-        client = stack.enter_context(network._client())
+        client = stack.enter_context(_open_session_client())
         def request(url, form=None):
             report['last_request_url']=url
             if robots and not robots.can_fetch(network.USER_AGENT, url):
@@ -258,7 +266,7 @@ def _collect(directory, categories=None, max_pages=None, details=True, acknowled
             sessions = {}
             for category in categories:
                 url = category_url(category)
-                category_client = stack.enter_context(network._client())
+                category_client = stack.enter_context(_open_session_client())
                 client = category_client
                 value, form = parse_listing(request(url), 1)
                 path = pages / (category + '-00001.json')

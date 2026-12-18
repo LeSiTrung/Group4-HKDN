@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import worker from './worker.mjs'
 
 const site = 'https://junndung.tech'
@@ -186,4 +187,162 @@ test('GET fails over on origin failure after readiness check', async t => {
   const response = await worker.fetch(new Request(site + '/api/catalog'), { ...auto, UTH_CLUSTER: cluster })
   assert.equal(response.headers.get('X-UTH-Origin'), 'instabox')
   assert.equal(await response.text(), 'result')
+})
+
+test('application JSON 503 does not trigger failover cooldown in auto mode', async t => {
+  const cluster = '33333333-e354-41c4-8041-0f4aeef53df1'
+  let now = 100000
+  t.mock.method(Date, 'now', () => now)
+  const originsHit = []
+  t.mock.method(globalThis, 'fetch', async req => {
+    if (req.url.endsWith('/ready')) return readiness(req.url.startsWith(upstream) ? 'instabox' : 'laptop', cluster)
+    originsHit.push(req.url.startsWith(upstream) ? 'instabox' : 'laptop')
+    if (req.url.endsWith('/api/webhooks/messenger')) {
+      return Response.json({ detail: 'Messenger webhook chưa cấu hình.' }, { status: 503 })
+    }
+    return new Response('ok')
+  })
+  const env = { ...auto, UTH_CLUSTER: cluster }
+  const webhook = await worker.fetch(new Request(site + '/api/webhooks/messenger', { method: 'POST', body: '{}' }), env)
+  assert.equal(webhook.status, 503)
+  assert.equal(webhook.headers.get('X-UTH-Origin'), 'laptop')
+  // Next request still goes to laptop (no 30s failover cooldown tripped).
+  const next = await worker.fetch(new Request(site + '/api/books'), env)
+  assert.equal(next.status, 200)
+  assert.equal(next.headers.get('X-UTH-Origin'), 'laptop')
+  assert.deepEqual(originsHit, ['laptop', 'laptop'])
+})
+
+test('unavailable HTML error sets strict security headers and hash-locked CSP', async t => {
+  t.mock.method(globalThis, 'fetch', async () => { throw Error('offline') })
+  const res = await worker.fetch(new Request(site + '/'))
+  assert.equal(res.status, 503)
+  assert.equal(res.headers.get('X-Frame-Options'), 'DENY')
+  assert.equal(res.headers.get('X-Content-Type-Options'), 'nosniff')
+  assert.match(res.headers.get('Strict-Transport-Security') || '', /max-age=/)
+  const csp = res.headers.get('Content-Security-Policy') || ''
+  assert.match(csp, /script-src 'sha256-/)
+  const scriptSrc = csp.split(';').find(part => part.trim().startsWith('script-src')) || ''
+  assert.doesNotMatch(scriptSrc, /unsafe-inline/)
+})
+
+test('edge strips client-forged origin secret and forwards configured secret', async t => {
+  let seenSecret = null
+  t.mock.method(globalThis, 'fetch', async req => {
+    seenSecret = req.headers.get('X-UTH-Origin-Secret')
+    return new Response('ok')
+  })
+  await worker.fetch(new Request(site + '/api/books', { headers: { 'X-UTH-Origin-Secret': 'forged' } }), {})
+  assert.equal(seenSecret, null)
+
+  await worker.fetch(
+    new Request(site + '/api/books', { headers: { 'X-UTH-Origin-Secret': 'forged' } }),
+    { UTH_ORIGIN_SECRET: 'real-edge-secret' },
+  )
+  assert.equal(seenSecret, 'real-edge-secret')
+})
+
+test('healthy sends X-UTH-Edge-Probe and proxy strips client-supplied probe header', async t => {
+  const cluster = '44444444-e354-41c4-8041-0f4aeef53df1'
+  const seen = []
+  t.mock.method(globalThis, 'fetch', async req => {
+    seen.push({ url: req.url, probe: req.headers.get('X-UTH-Edge-Probe'), secret: req.headers.get('X-UTH-Origin-Secret') })
+    if (req.url.endsWith('/ready')) return readiness(req.url.startsWith(upstream) ? 'instabox' : 'laptop', cluster)
+    return new Response('ok')
+  })
+  await worker.fetch(
+    new Request(site + '/api/books', { headers: { 'X-UTH-Edge-Probe': '1' } }),
+    { ...auto, UTH_CLUSTER: cluster, UTH_ORIGIN_SECRET: 'edge-sec' },
+  )
+  const probeCall = seen.find(call => call.url.endsWith('/ready'))
+  const proxyCall = seen.find(call => call.url.endsWith('/api/books'))
+  assert.equal(probeCall?.probe, '1')
+  assert.equal(probeCall?.secret, 'edge-sec')
+  assert.equal(proxyCall?.probe, null)
+
+  seen.length = 0
+  await worker.fetch(new Request(site + '/ready', { headers: { 'X-UTH-Edge-Probe': 'forged' } }), {})
+  assert.equal(seen[0]?.probe, null)
+})
+
+test('unavailable page RETRY_SCRIPT_HASH matches SHA-256 of rendered RETRY_SCRIPT', async t => {
+  t.mock.method(globalThis, 'fetch', async () => { throw Error('offline') })
+  const res = await worker.fetch(new Request(site + '/'))
+  const html = await res.text()
+  const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/)
+  assert.ok(scriptMatch, 'missing inline retry script')
+  const expectedHash = 'sha256-' + createHash('sha256').update(scriptMatch[1], 'utf8').digest('base64')
+  const csp = res.headers.get('Content-Security-Policy') || ''
+  assert.ok(csp.includes(`script-src '${expectedHash}'`), `expected ${expectedHash} in ${csp}`)
+})
+
+test('upstream body is cancelled on 409 cooldown and non-JSON 5xx', async t => {
+  const cancelSpy = t.mock.method(ReadableStream.prototype, 'cancel')
+  let upstream409
+  const spy = t.mock.method(globalThis, 'fetch', async () => {
+    const payload = new TextEncoder().encode(JSON.stringify({ error: { code: 'machine_cooldown', retryAfterSeconds: 15 } }))
+    const stream = new ReadableStream({
+      start(c) { c.enqueue(payload); c.close() },
+    })
+    upstream409 = new Response(stream, { status: 409, headers: { 'Content-Type': 'application/json' } })
+    return upstream409
+  })
+  const r409 = await worker.fetch(new Request(site + '/api/chat', { method: 'POST' }))
+  assert.equal(r409.status, 503)
+  assert.ok(cancelSpy.mock.calls.some(call => call.this === upstream409.body))
+
+  let errorCancelled = false
+  spy.mock.mockImplementation(async () => {
+    const stream = new ReadableStream({
+      start(c) { c.enqueue(new TextEncoder().encode('<html>Bad Gateway</html>')) },
+      cancel() { errorCancelled = true },
+    })
+    return new Response(stream, { status: 502, headers: { 'Content-Type': 'text/html' } })
+  })
+  const r502 = await worker.fetch(new Request(site + '/api/books'))
+  assert.equal(r502.status, 503)
+  assert.equal(errorCancelled, true)
+})
+
+test('malformed redirect Location passes through without throwing', async t => {
+  const malformed = 'http://[invalid'
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 302, headers: { location: malformed } }))
+  const res = await worker.fetch(new Request(site + '/old'))
+  assert.equal(res.status, 302)
+  assert.equal(res.headers.get('location'), malformed)
+})
+
+test('laptop demo mode rewrites library_session among multiple Set-Cookie headers', async t => {
+  const headers = new Headers()
+  headers.append('set-cookie', 'other=1; Path=/')
+  headers.append('set-cookie', 'library_session=abc; Secure; HttpOnly; Path=/')
+  t.mock.method(globalThis, 'fetch', async () => new Response('ok', { headers }))
+  const res = await worker.fetch(new Request(site + '/api/login', { method: 'POST' }), { UTH_ORIGIN: 'laptop' })
+  assert.deepEqual(res.headers.getSetCookie(), ['uth_demo_session=abc; Secure; HttpOnly; Path=/'])
+})
+
+test('reuse a healthy origin briefly for public reads only', async t => {
+  let now = 1000
+  t.mock.method(Date, 'now', () => now)
+  let probes = 0
+  const cluster = '71111111-e354-41c4-8041-0f4aeef53df1'
+  t.mock.method(globalThis, 'fetch', async req => {
+    if (req.url.endsWith('/ready')) {
+      probes++
+      return readiness('laptop', cluster)
+    }
+    assert.equal(req.headers.get('X-UTH-Cluster'), cluster)
+    return new Response('ok')
+  })
+  const run = (path, method = 'GET') => worker.fetch(new Request(site + path, { method }), { ...auto, UTH_CLUSTER: cluster })
+  await run('/')
+  const asset = await run('/assets/app.js')
+  assert.match(asset.headers.get('Server-Timing'), /ready;dur=.*upstream;dur=/)
+  assert.equal(probes, 1)
+  now += 2100
+  await run('/api/catalog')
+  assert.equal(probes, 2)
+  await run('/api/chat', 'POST')
+  await run('/api/admin/status')
+  assert.equal(probes, 4)
 })

@@ -75,6 +75,13 @@ def format_loan(row, current_day: date | None = None) -> dict:
     status = data['status']
     due_date = data.get('due_date')
     overdue, days_overdue = _overdue_info(status, due_date, day)
+    has_valid_due = False
+    if due_date:
+        try:
+            date.fromisoformat(due_date)
+            has_valid_due = True
+        except ValueError:
+            has_valid_due = False
     payload = {
         'id': data['id'],
         'book_id': data['book_id'],
@@ -89,7 +96,7 @@ def format_loan(row, current_day: date | None = None) -> dict:
         'days_overdue': days_overdue,
         'can_checkout': status == 'reserved',
         'can_cancel': status == 'reserved',
-        'can_renew': status == 'checked_out' and not data.get('renewed') and not overdue,
+        'can_renew': status == 'checked_out' and has_valid_due and not data.get('renewed') and not overdue,
         'can_return': status == 'checked_out',
     }
     if 'title' in data:
@@ -314,7 +321,7 @@ def list_user_loans(
     elif status_filter == 'history':
         clauses.append("l.status IN ('returned','cancelled')")
     elif status_filter == 'overdue':
-        clauses.append("l.status='checked_out' AND l.due_date IS NOT NULL AND l.due_date < ?")
+        clauses.append("l.status='checked_out' AND l.due_date IS NOT NULL AND l.due_date != '' AND l.due_date < ?")
         params.append(current_day.isoformat())
     elif status_filter in ALL_STATUSES:
         clauses.append('l.status=?')
@@ -469,10 +476,16 @@ def transition_loan(
     elif action == 'renew':
         if status != 'checked_out':
             raise HTTPException(409, 'Hãy nhận sách trước khi thực hiện gia hạn.')
+        if not row['due_date']:
+            raise HTTPException(409, 'Khoản mượn chưa có ngày hẹn trả hợp lệ nên không thể gia hạn.')
+        try:
+            current_due = date.fromisoformat(row['due_date'])
+        except ValueError:
+            raise HTTPException(409, 'Khoản mượn chưa có ngày hẹn trả hợp lệ nên không thể gia hạn.') from None
         is_overdue, _ = _overdue_info(status, row['due_date'], current_day)
         if row['renewed'] or is_overdue:
             raise HTTPException(409, 'Khoản mượn đã gia hạn trước đó hoặc đã quá hạn nên không thể gia hạn thêm.')
-        new_due = (date.fromisoformat(row['due_date']) + timedelta(days=_renew_days(settings))).isoformat()
+        new_due = (current_due + timedelta(days=_renew_days(settings))).isoformat()
         db.execute(
             'UPDATE catalog_loans SET due_date=?, renewed=1 WHERE id=?',
             (new_due, loan_id),
@@ -529,7 +542,7 @@ def list_admin_loans(
     if status_filter == 'active':
         clauses.append("l.status IN ('reserved','checked_out')")
     elif status_filter == 'overdue':
-        clauses.append("l.status='checked_out' AND l.due_date IS NOT NULL AND l.due_date < ?")
+        clauses.append("l.status='checked_out' AND l.due_date IS NOT NULL AND l.due_date != '' AND l.due_date < ?")
         params.append(current_day.isoformat())
     elif status_filter in ALL_STATUSES:
         clauses.append('l.status=?')

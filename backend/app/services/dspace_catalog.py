@@ -589,6 +589,11 @@ def apply_reconciliation(db_factory, plan):
                 withdrawn_out[item['report_index']]['decision'] = 'withdrawn_to_draft'
             else:
                 withdrawn_out[item['report_index']]['decision'] = 'skipped_already_draft_or_missing'
+                if db.execute(
+                    'SELECT 1 FROM books WHERE id=? AND source_url=?',
+                    (item['book_id'], item['source_url']),
+                ).fetchone() is None:
+                    continue
             _upsert_sync(
                 db,
                 item['book_id'],
@@ -648,7 +653,7 @@ def apply_reconciliation(db_factory, plan):
             applied_sync_hash_only += 1
             changed_out[item['report_index']]['decision'] = 'synced_hash_only'
 
-        for item in actions['preserve_operator_edit']:
+        for item in actions.get('preserve_operator_edit', ()):
             row = db.execute('SELECT id FROM books WHERE id=? AND source_url=?', (item['book_id'], item['source_url'])).fetchone()
             if row is None:
                 continue
@@ -667,7 +672,7 @@ def apply_reconciliation(db_factory, plan):
             new_out[item['report_index']]['book_id'] = saved['id']
             new_out[item['report_index']]['decision'] = 'imported_published' if book.published else 'imported_draft'
 
-        for item in actions['backfill_sync']:
+        for item in actions.get('backfill_sync', ()):
             row = db.execute('SELECT id FROM books WHERE id=? AND source_url=?', (item['book_id'], item['source_url'])).fetchone()
             if row is None:
                 continue

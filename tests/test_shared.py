@@ -3,11 +3,10 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException
-from fastapi.testclient import TestClient
-
 from app.database.connection import Store
 from app.services.knowledge import seed
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("UTH_TEST_PG"), reason="Requires disposable PostgreSQL"
@@ -17,9 +16,9 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture
 def pair(tmp_path, monkeypatch):
     import psycopg
-    from psycopg.conninfo import make_conninfo
     from app.database.shared import initialize
     from app.main import create_app
+    from psycopg.conninfo import make_conninfo
 
     monkeypatch.setenv("LLM_PROVIDER", "none")
     monkeypatch.setenv("ALLOWED_ORIGINS", "https://junndung.tech")
@@ -133,15 +132,15 @@ def test_expired_lease_reclaimed_once(pair, monkeypatch):
         "app.services.import_queue.parse_uploaded_files",
         lambda *args, **kwargs: {"items": []},
     )
-    job = dict(
-        owner="admin",
-        target="books",
-        id=uuid4().hex,
-        deadline=time() + 600,
-        state="queued",
-        files=["lost.pdf"],
-        completed=0,
-    )
+    job = {
+        "owner": "admin",
+        "target": "books",
+        "id": uuid4().hex,
+        "deadline": time() + 600,
+        "state": "queued",
+        "files": ["lost.pdf"],
+        "completed": 0,
+    }
     a._save(job, {0: b"original"}, {})
     with a.store.transaction() as pg:
         pg.execute("UPDATE uth_sync.previews SET lease=now()-interval '1 second'")
@@ -181,9 +180,9 @@ def test_offline_cannot_write_and_fresh_node_can_rebuild(pair, tmp_path):
 
 
 def test_portable_backup_and_admin_monitoring(pair, tmp_path):
+    import importlib.util
     import sqlite3
     from contextlib import closing
-    import importlib.util
 
     spec = importlib.util.spec_from_file_location(
         "ha", Path(__file__).resolve().parents[1] / "scripts/ha.py"

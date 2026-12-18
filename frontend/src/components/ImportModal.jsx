@@ -103,7 +103,17 @@ export default function ImportModal({
   const [dragging, setDragging] = useState(false)
   const [progress, setProgress] = useState(0)
   const queue = useRef(null)
-  useEffect(() => () => queue.current?.abort(), [])
+  const jobAbortRef = useRef(null)
+  const actionPendingRef = useRef(false)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      queue.current?.abort()
+      jobAbortRef.current?.abort()
+    }
+  }, [])
   const [parsing, setParsing] = useState(false)
   const [downloadingTemplate, setDownloadingTemplate] = useState(false)
   const [localError, setLocalError] = useState('')
@@ -166,30 +176,49 @@ export default function ImportModal({
   }
 
   async function openJob(job) {
+    if (actionPendingRef.current) return
+    actionPendingRef.current = true
+    jobAbortRef.current?.abort()
+    const controller = new AbortController()
+    jobAbortRef.current = controller
     setSending(true)
     setLocalError('')
     try {
-      const data = await api('/admin/import-jobs/' + job.id)
+      const data = await api('/admin/import-jobs/' + job.id, { signal: controller.signal })
+      if (controller.signal.aborted || !mounted.current) return
       const originals = await Promise.all(job.files.map(async (name, i) => {
         if (!name.toLowerCase().endsWith('.pdf')) return { name, size: 0 }
-        const { blob } = await api('/admin/import-jobs/' + job.id + '/pdf/' + i, { responseType: 'blob' })
+        const { blob } = await api('/admin/import-jobs/' + job.id + '/pdf/' + i, { responseType: 'blob', signal: controller.signal })
         return new File([blob], name, { type: 'application/pdf' })
       }))
+      if (controller.signal.aborted || !mounted.current) return
       setFiles(originals)
       setBackgroundId(job.id)
       showPreview(data)
     } catch (err) {
+      if (controller.signal.aborted || err.aborted || !mounted.current) return
       if (err.status === 404) setRefresh(n => n + 1)
       setLocalError(err.message)
+    } finally {
+      if (jobAbortRef.current === controller) jobAbortRef.current = null
+      actionPendingRef.current = false
+      if (mounted.current) setSending(false)
     }
-    finally { setSending(false) }
   }
 
   async function discardJob(id) {
+    if (actionPendingRef.current || sending) return
+    actionPendingRef.current = true
+    setSending(true)
     try {
       await api('/admin/import-jobs/' + id, { method: 'DELETE' })
-      setRefresh(n => n + 1)
-    } catch (err) { setLocalError(err.message) }
+      if (mounted.current) setRefresh(n => n + 1)
+    } catch (err) {
+      if (mounted.current) setLocalError(err.message)
+    } finally {
+      actionPendingRef.current = false
+      if (mounted.current) setSending(false)
+    }
   }
 
   useEffect(() => {
@@ -224,18 +253,17 @@ export default function ImportModal({
     if (!incoming.length) return
     setLocalError('')
     onClearError?.()
-    setFiles(current => {
-      const merged = [...current]
-      for (const file of incoming) {
-        if (merged.some(existing => existing.name === file.name && existing.size === file.size)) continue
-        merged.push(file)
-      }
-      if (merged.length > MAX_FILES) {
-        setLocalError(`Mỗi lần chỉ tải lên tối đa ${MAX_FILES} tệp.`)
-        return merged.slice(0, MAX_FILES)
-      }
-      return merged
-    })
+    const merged = [...files]
+    for (const file of incoming) {
+      if (merged.some(existing => existing.name === file.name && existing.size === file.size)) continue
+      merged.push(file)
+    }
+    if (merged.length > MAX_FILES) {
+      setLocalError(`Mỗi lần chỉ tải lên tối đa ${MAX_FILES} tệp.`)
+      setFiles(merged.slice(0, MAX_FILES))
+      return
+    }
+    setFiles(merged)
   }
 
   function removeFile(index) {
@@ -260,6 +288,7 @@ export default function ImportModal({
 
   async function handleParse(event, background = false) {
     event.preventDefault()
+    if (actionPendingRef.current || parsing || sending) return
     setLocalError('')
     onClearError?.()
     if (!files.length) {
@@ -292,18 +321,24 @@ export default function ImportModal({
     }
 
     if (background) {
+      actionPendingRef.current = true
       setSending(true)
       try {
         formData.append('background', 'true')
         for (const file of files) formData.append('files', file, file.name)
         await api('/admin/' + target + '/import/parse', { method: 'POST', body: formData })
+        if (!mounted.current) return
         setFiles([])
         if (fileInputRef.current) fileInputRef.current.value = ''
         setRefresh(n => n + 1)
-      } catch (err) { setLocalError(err.message) }
-      finally { setSending(false) }
+      } catch (err) { if (mounted.current) setLocalError(err.message) }
+      finally {
+        actionPendingRef.current = false
+        if (mounted.current) setSending(false)
+      }
       return
     }
+    actionPendingRef.current = true
     setParsing(true)
     setProgress(0)
     const controller = new AbortController()
@@ -338,9 +373,10 @@ export default function ImportModal({
       if (!data.files.length && !data.items.length) throw new Error(data.warnings.join(' · '))
       showPreview(data)
     } catch (err) {
-      setLocalError(err.message)
+      if (mounted.current && !controller.signal.aborted && !err.aborted) setLocalError(err.message)
     } finally {
-      setParsing(false)
+      actionPendingRef.current = false
+      if (mounted.current) setParsing(false)
     }
   }
 
@@ -852,7 +888,16 @@ export default function ImportModal({
                                 <option value="verified">Đã xác minh</option>
                               </select>
                             </Field>
+                            <Field label="Hiệu lực từ (nếu có)">
+                              <input type="date" value={item.data.valid_from?.slice(0, 10) || ''} onChange={e => updateItemField(item.index, 'valid_from', e.target.value || null)} />
+                            </Field>
+                            <Field label="Hiệu lực đến (nếu có)">
+                              <input type="date" value={item.data.valid_until?.slice(0, 10) || ''} onChange={e => updateItemField(item.index, 'valid_until', e.target.value || null)} />
+                            </Field>
                           </div>
+                          <Field label="Người / đơn vị xác minh">
+                            <input value={item.data.verified_by || ''} maxLength={100} onChange={e => updateItemField(item.index, 'verified_by', e.target.value || null)} />
+                          </Field>
                         </>
                       ) : (
                         <>

@@ -46,8 +46,8 @@ def main():
     parser.add_argument('--model',default='qwen3:1.7b')
     parser.add_argument('--output',type=Path,required=True)
     args=parser.parse_args()
-    if not args.concurrency or any(value<1 or value>32 or value>args.requests for value in args.concurrency) or not 1<=args.requests<=50 or args.requests*len(args.concurrency)>100:
-        parser.error('Use1–32 workers, at least one request per worker and at most100 total probes.')
+    if not args.concurrency or any(value<1 or value>50 or value>args.requests for value in args.concurrency) or not 1<=args.requests<=50 or args.requests*len(args.concurrency)>100:
+        parser.error('Use1–50 workers, at least one request per worker and at most100 total probes.')
     cases=[('guide','/api/chat',{'message':'Làm thế nào để tra cứu sách tại thư viện?'}),
            ('catalog','/api/catalog?q=Python&source=local&field=all&page_size=5',None),
            ('metadata','/api/chat',{'message':'Sách “A Guide to Advanced Java JAV0081” xuất bản năm nào?'})]

@@ -6,20 +6,26 @@ import csv
 import hashlib
 import io
 import json
+import math
+import posixpath
 import re
+import struct
 import unicodedata
 import xml.etree.ElementTree as ET
+import zlib
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
-from zipfile import BadZipFile, ZipFile
+from urllib.parse import unquote, urlsplit, urlunsplit
+from zipfile import BadZipFile, LargeZipFile, ZipFile
 
 import openpyxl
 from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import ValidationError
 from pypdf import PdfReader
-from pypdf.errors import PdfReadError
+from pypdf.errors import PdfReadError, PyPdfError
+from pypdf.generic import ArrayObject
 
 from . import ocr_service
 from .catalog import BookInput
@@ -37,6 +43,11 @@ MAX_FILE_BYTES = 10 * 1024 * 1024
 MAX_ZIP_ENTRIES = 500
 MAX_ZIP_UNCOMPRESSED_BYTES = 40 * 1024 * 1024
 MAX_PDF_PAGES = 150
+MAX_PDF_PAGE_CHARS = 100_000
+MAX_PDF_TOTAL_CHARS = 1_500_000
+MAX_XLSX_SHEETS = 20
+MAX_XLSX_COLS = 64
+MAX_JSON_WARNINGS = 20
 MAX_ITEMS_PER_BATCH = 200
 MAX_SECTION_ANSWER_CHARS = 10_000
 MAX_BOOK_DESC_CHARS = 7_500
@@ -266,7 +277,7 @@ def _parse_bool(value: Any, default: bool = False) -> bool:
     if isinstance(value, bool):
         return value
     if isinstance(value, (int, float)):
-        return bool(int(value))
+        return bool(int(value)) if math.isfinite(value) else default
     folded = _fold_ascii(str(value)).strip()
     if folded in {'1', 'true', 'yes', 'y', 'co', 'on', 'da xuat ban', 'xuat ban', 'cong bo', 'x'}:
         return True
@@ -302,13 +313,13 @@ def _parse_date_str(value: Any, default_iso: str | None = None) -> str | None:
     return raw
 
 
-def _parse_list(value: Any, *, max_items: int) -> list[str]:
+def _parse_list(value: Any, *, max_items: int, pattern: str = r'[;\n,]+') -> list[str]:
     if value is None or value == '':
         return []
     if isinstance(value, list):
         raw_items = [str(item) for item in value]
     else:
-        raw_items = re.split(r'[;\n,]+', str(value))
+        raw_items = re.split(pattern, str(value))
     seen: set[str] = set()
     out: list[str] = []
     for part in raw_items:
@@ -353,7 +364,7 @@ def _parse_kind(value: Any, default: str = 'books') -> str:
 def _parse_year(value: Any) -> str:
     if value is None or value == '':
         return ''
-    if isinstance(value, float) and value.is_integer():
+    if isinstance(value, float) and math.isfinite(value) and value.is_integer():
         value = int(value)
     match = re.search(r'\b(1[89]\d{2}|20\d{2}|2100)\b', str(value))
     return match.group(1) if match else ''
@@ -374,12 +385,66 @@ def _append_url_fragment(base_url: str, fragment: str, *, replace: bool = False)
         return raw
 
 
+_RELS_UNSAFE_RE = re.compile(rb'TargetMode\s*=\s*["\']External["\']', re.IGNORECASE)
+_PDF_ERRORS = (PyPdfError, KeyError, TypeError, ValueError, RecursionError, zlib.error)
+_MAX_PDF_SHARED_STREAM_REFS = 5
+_MAX_PDF_TINY_STREAM_BYTES = 128
+_MAX_PDF_TINY_STREAM_REFS = 500
+_MAX_PDF_PAGE_CONTENT_REFS = 64
+
+
+def _has_unsafe_rels(member_name: str, member_bytes: bytes, names: set[str]) -> bool:
+    if _RELS_UNSAFE_RE.search(member_bytes) or (b'\x00' in member_bytes and _RELS_UNSAFE_RE.search(member_bytes.replace(b'\x00', b''))):
+        return True
+    try:
+        root = ET.fromstring(member_bytes)
+    except ET.ParseError:
+        return True
+    norm_member = member_name.replace('\\', '/').lstrip('/')
+    parent = posixpath.dirname(norm_member)
+    owner_dir = posixpath.dirname(parent) if posixpath.basename(parent).lower() == '_rels' else parent
+    for elem in root.iter():
+        attrs = {k.rsplit('}', 1)[-1].lower(): v for k, v in elem.attrib.items()}
+        if attrs.get('targetmode', '').strip().lower() == 'external':
+            return True
+        target = (attrs.get('target') or '').strip()
+        if not target:
+            continue
+        # openpyxl writes worksheet references from the root of the OOXML package.
+        if (
+            member_name == 'xl/_rels/workbook.xml.rels'
+            and re.fullmatch(r'/xl/worksheets/sheet[0-9]+\.xml', target)
+            and target[1:] in names
+        ):
+            continue
+        decoded = unquote(target)
+        if '\x00' in decoded or target.startswith(('/', '\\')) or decoded.startswith(('/', '\\')):
+            return True
+        first_seg = decoded.replace('\\', '/').split('/', 1)[0]
+        if ':' in first_seg:
+            return True
+        joined = posixpath.join(owner_dir, decoded.replace('\\', '/')) if owner_dir else decoded.replace('\\', '/')
+        resolved = posixpath.normpath(joined)
+        if resolved == '..' or resolved.startswith(('../', '/')):
+            return True
+    return False
+
+
+def _looks_like_xml(sample: bytes) -> bool:
+    if not sample:
+        return False
+    probe = sample[:512]
+    if probe.startswith((b'\xff\xfe\x00\x00', b'\x00\x00\xfe\xff', b'\xff\xfe', b'\xfe\xff', b'\xef\xbb\xbf')):
+        probe = probe.lstrip(b'\xff\xfe\xef\xbb\xbf\x00')
+    if b'\x00' in probe:
+        probe = probe.replace(b'\x00', b'')
+    return probe.lstrip().startswith(b'<')
+
+
 def _contains_unsafe_xml_decl(raw: bytes) -> bool:
     if _ENTITY_DECL_RE.search(raw):
         return True
-    if b'\x00' in raw and _ENTITY_DECL_RE.search(raw.replace(b'\x00', b'')):
-        return True
-    return False
+    return b'\x00' in raw and bool(_ENTITY_DECL_RE.search(raw.replace(b'\x00', b'')))
 
 
 def _validate_zip_archive(raw: bytes, required_members: set[str], label: str) -> None:
@@ -399,6 +464,7 @@ def _validate_zip_archive(raw: bytes, required_members: set[str], label: str) ->
             actual_total = 0
             for info in infos:
                 lower = info.filename.lower()
+                is_rels = lower.endswith('.rels')
                 is_xml = lower.endswith(('.xml', '.rels'))
                 if is_xml and info.file_size > max_xml_bytes:
                     raise DocumentImportError(f'Thành phần XML trong tệp {label} quá lớn.')
@@ -409,6 +475,10 @@ def _validate_zip_archive(raw: bytes, required_members: set[str], label: str) ->
                         chunk = stream.read(chunk_size)
                         if not chunk:
                             break
+                        if member_total == 0 and not is_xml and _looks_like_xml(chunk):
+                            # Catch non-.xml OOXML relationship targets (e.g. sheet1.dat) parsed by openpyxl/XML readers.
+                            is_xml = True
+                            xml_chunks = []
                         member_total += len(chunk)
                         actual_total += len(chunk)
                         if actual_total > MAX_ZIP_UNCOMPRESSED_BYTES:
@@ -421,9 +491,11 @@ def _validate_zip_archive(raw: bytes, required_members: set[str], label: str) ->
                     member_bytes = b''.join(xml_chunks)
                     if _contains_unsafe_xml_decl(member_bytes):
                         raise DocumentImportError(f'Tệp {label} chứa khai báo XML không an toàn.')
+                    if is_rels and _has_unsafe_rels(info.filename, member_bytes, names):
+                        raise DocumentImportError(f'Tệp {label} chứa liên kết nội bộ không hợp lệ.')
     except DocumentImportError:
         raise
-    except (BadZipFile, RuntimeError, ValueError) as exc:
+    except (BadZipFile, LargeZipFile, RuntimeError, ValueError, EOFError, struct.error, zlib.error) as exc:
         raise DocumentImportError(f'Tệp {label} bị lỗi hoặc không đúng định dạng.') from exc
 
 
@@ -497,14 +569,25 @@ def _read_xlsx_records(
     _validate_zip_archive(raw, {'[Content_Types].xml', 'xl/workbook.xml'}, f'Excel ({filename})')
     warnings: list[str] = []
     records: list[dict[str, Any]] = []
-    wb = openpyxl.load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
     try:
-        for sheet_name in wb.sheetnames:
+        wb = openpyxl.load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+    except (BadZipFile, InvalidFileException, ET.ParseError, KeyError, TypeError, ValueError, OverflowError, OSError, zlib.error) as exc:
+        raise DocumentImportError(f'{filename}: không thể đọc tệp Excel (tệp bị lỗi hoặc cấu trúc XML không hợp lệ).') from exc
+    try:
+        sheet_names = list(wb.sheetnames)
+        if len(sheet_names) > MAX_XLSX_SHEETS:
+            warnings.append(f'{filename}: tệp có {len(sheet_names)} trang tính; chỉ đọc {MAX_XLSX_SHEETS} trang tính đầu tiên.')
+            sheet_names = sheet_names[:MAX_XLSX_SHEETS]
+        for sheet_name in sheet_names:
             if _norm_header(sheet_name) in _GUIDE_SHEET_NAMES and len(wb.sheetnames) > 1:
                 continue
             sheet = wb[sheet_name]
             sheet_rows: list[list[Any]] = []
-            for row in sheet.iter_rows(values_only=True):
+            for row in sheet.iter_rows(
+                values_only=True,
+                max_row=MAX_ITEMS_PER_BATCH + 20,
+                max_col=MAX_XLSX_COLS,
+            ):
                 sheet_rows.append(list(row))
                 if len(sheet_rows) >= MAX_ITEMS_PER_BATCH + 20:
                     warnings.append(f'{filename} ({sheet_name}): chỉ đọc tối đa {MAX_ITEMS_PER_BATCH} dòng dữ liệu đầu tiên.')
@@ -512,6 +595,11 @@ def _read_xlsx_records(
             extracted = _extract_tabular_rows(sheet_rows, header_map, sheet_name)
             if extracted:
                 records.extend(extracted)
+                if len(records) >= MAX_ITEMS_PER_BATCH + 20:
+                    records = records[:MAX_ITEMS_PER_BATCH + 20]
+                    break
+    except (ET.ParseError, KeyError, TypeError, ValueError, OverflowError, OSError, zlib.error) as exc:
+        raise DocumentImportError(f'{filename}: lỗi khi đọc dữ liệu trang tính Excel.') from exc
     finally:
         wb.close()
     if not records:
@@ -527,6 +615,8 @@ def _read_csv_records(
     header_map: dict[str, str],
 ) -> tuple[list[dict[str, Any]], list[str]]:
     text = _decode_text_bytes(raw)
+    if '\x00' in text:
+        raise DocumentImportError(f'{filename}: tệp CSV chứa ký tự NUL không hợp lệ.')
     sample = text[:4096]
     delimiter = ','
     try:
@@ -537,10 +627,13 @@ def _read_csv_records(
             delimiter = ';'
     rows: list[list[Any]] = []
     reader = csv.reader(io.StringIO(text), delimiter=delimiter)
-    for row in reader:
-        rows.append(row)
-        if len(rows) >= MAX_ITEMS_PER_BATCH + 20:
-            break
+    try:
+        for row in reader:
+            rows.append(row[:MAX_XLSX_COLS])
+            if len(rows) >= MAX_ITEMS_PER_BATCH + 20:
+                break
+    except csv.Error as exc:
+        raise DocumentImportError(f'{filename}: tệp CSV bị lỗi cú pháp.') from exc
     records = _extract_tabular_rows(rows, header_map, 'CSV')
     warnings = []
     if not records:
@@ -548,10 +641,14 @@ def _read_csv_records(
     return records, warnings
 
 
+def _reject_json_constant(token: str) -> Any:
+    raise ValueError(f'Unsupported JSON constant: {token}')
+
+
 def _read_json_records(raw: bytes, filename: str) -> tuple[list[dict[str, Any]], list[str]]:
     try:
-        parsed = json.loads(_decode_text_bytes(raw))
-    except ValueError as exc:
+        parsed = json.loads(_decode_text_bytes(raw), parse_constant=_reject_json_constant)
+    except (ValueError, RecursionError) as exc:
         raise DocumentImportError(f'{filename}: tệp JSON không hợp lệ.') from exc
     if isinstance(parsed, dict) and isinstance(parsed.get('items'), list):
         parsed = parsed['items']
@@ -559,11 +656,19 @@ def _read_json_records(raw: bytes, filename: str) -> tuple[list[dict[str, Any]],
         raise DocumentImportError(f'{filename}: tệp JSON phải là danh sách mảng các bản ghi.')
     records: list[dict[str, Any]] = []
     warnings: list[str] = []
-    for idx, entry in enumerate(parsed, start=1):
+    skipped_non_dict = 0
+    max_scan = MAX_ITEMS_PER_BATCH + 20
+    if len(parsed) > max_scan:
+        warnings.append(f'{filename}: tệp có {len(parsed)} phần tử; chỉ đọc tối đa {max_scan} phần tử đầu tiên.')
+    for idx, entry in enumerate(parsed[:max_scan], start=1):
         if isinstance(entry, dict):
             records.append({**entry, '_origin': f'JSON #{idx}'})
         else:
-            warnings.append(f'{filename}: bỏ qua phần tử #{idx} không phải đối tượng JSON.')
+            skipped_non_dict += 1
+            if len(warnings) < MAX_JSON_WARNINGS:
+                warnings.append(f'{filename}: bỏ qua phần tử #{idx} không phải đối tượng JSON.')
+    if skipped_non_dict > MAX_JSON_WARNINGS:
+        warnings.append(f'{filename}: còn {skipped_non_dict - MAX_JSON_WARNINGS} phần tử khác không phải đối tượng JSON đã bị bỏ qua.')
     return records, warnings
 
 
@@ -924,6 +1029,44 @@ def _locate_pdf_answers(records, blocks):
         rec['_origin'] = f'Trang {first}' + (f'–{last}' if last != first else '')
 
 
+def _pdf_content_refs(page_obj: Any) -> list[Any]:
+    if not (hasattr(page_obj, 'raw_get') and '/Contents' in page_obj):
+        return []
+    try:
+        contents = page_obj.raw_get('/Contents')
+    except _PDF_ERRORS:
+        return []
+    if isinstance(contents, ArrayObject):
+        return list(contents)
+    if contents is not None and hasattr(contents, 'get_object'):
+        try:
+            resolved = contents.get_object()
+        except _PDF_ERRORS:
+            return [contents]
+        if isinstance(resolved, ArrayObject):
+            return list(resolved)
+    return [contents] if contents is not None else []
+
+
+def _is_tiny_pdf_stream(ref: Any) -> bool:
+    try:
+        obj = ref.get_object() if hasattr(ref, 'get_object') else ref
+        raw_data = getattr(obj, '_data', None)
+        if not isinstance(raw_data, (bytes, bytearray)):
+            return False
+        if not raw_data:
+            return True
+        flt = obj.get('/Filter') if hasattr(obj, 'get') else None
+        if not flt:
+            return len(raw_data) <= _MAX_PDF_TINY_STREAM_BYTES
+        if str(flt) == '/FlateDecode' and len(raw_data) <= _MAX_PDF_TINY_STREAM_BYTES:
+            sample = zlib.decompressobj().decompress(bytes(raw_data), _MAX_PDF_TINY_STREAM_BYTES + 1)
+            return len(sample) <= _MAX_PDF_TINY_STREAM_BYTES
+    except Exception:  # noqa: BLE001
+        return False
+    return False
+
+
 def _read_pdf_records(
     raw: bytes,
     filename: str,
@@ -936,12 +1079,13 @@ def _read_pdf_records(
         raise DocumentImportError(f'{filename}: tệp không đúng định dạng PDF.')
     try:
         reader = PdfReader(io.BytesIO(raw))
-    except PdfReadError as exc:
+        is_encrypted = reader.is_encrypted
+    except _PDF_ERRORS as exc:
         raise DocumentImportError(f'{filename}: không thể đọc tệp PDF (tệp có thể bị hỏng).') from exc
 
     warnings: list[str] = []
     ocr_meta: dict[str, Any] = {'ocr_pages': 0, 'ocr_engine': 'none', 'needs_ocr_pages': 0}
-    if reader.is_encrypted:
+    if is_encrypted:
         try:
             if not reader.decrypt(''):
                 warnings.append(f'{filename}: tệp PDF được đặt mật khẩu bảo vệ nên không thể trích xuất văn bản.')
@@ -950,23 +1094,72 @@ def _read_pdf_records(
             warnings.append(f'{filename}: tệp PDF bị mã hóa, không thể trích xuất văn bản.')
             return [], warnings, ocr_meta
 
-    total_pages = len(reader.pages)
+    try:
+        total_pages = len(reader.pages)
+    except _PDF_ERRORS as exc:
+        raise DocumentImportError(f'{filename}: không thể đọc danh sách trang của tệp PDF.') from exc
     page_limit = min(total_pages, MAX_PDF_PAGES)
     if total_pages > MAX_PDF_PAGES:
         warnings.append(f'{filename}: tệp có {total_pages} trang; chỉ trích xuất {MAX_PDF_PAGES} trang đầu.')
 
     page_texts: dict[int, str] = {}
     blank_pages: list[int] = []
+    total_extracted_chars = 0
+    stream_ref_counts: dict[tuple[int, int], int] = {}
+    stream_tiny_cache: dict[tuple[int, int], bool] = {}
+    truncated_pdf_text = False
     for page_no in range(1, page_limit + 1):
         try:
-            raw_text = reader.pages[page_no - 1].extract_text() or ''
+            page_obj = reader.pages[page_no - 1]
+        except _PDF_ERRORS as exc:
+            raise DocumentImportError(f'{filename}: không thể đọc trang {page_no} của tệp PDF.') from exc
+        # Detect PDF shared-stream decompression bombs where many pages point to the same /Contents object.
+        content_refs = _pdf_content_refs(page_obj)
+        if len(content_refs) > _MAX_PDF_PAGE_CONTENT_REFS:
+            truncated_pdf_text = True
+            break
+        stream_bomb = False
+        for contents_ref in content_refs:
+            ref_id = getattr(contents_ref, 'idnum', None)
+            ref_gen = getattr(contents_ref, 'generation', None)
+            if isinstance(ref_id, int) and isinstance(ref_gen, int):
+                key = (ref_id, ref_gen)
+                is_tiny = stream_tiny_cache.get(key)
+                if is_tiny is None:
+                    is_tiny = _is_tiny_pdf_stream(contents_ref)
+                    stream_tiny_cache[key] = is_tiny
+                ref_limit = _MAX_PDF_TINY_STREAM_REFS if is_tiny else _MAX_PDF_SHARED_STREAM_REFS
+                stream_ref_counts[key] = stream_ref_counts.get(key, 0) + 1
+                if stream_ref_counts[key] > ref_limit:
+                    truncated_pdf_text = True
+                    stream_bomb = True
+                    break
+        if stream_bomb:
+            break
+        try:
+            raw_text = page_obj.extract_text() or ''
         except Exception:  # noqa: BLE001
             raw_text = ''
+        if len(raw_text) > MAX_PDF_PAGE_CHARS:
+            raw_text = raw_text[:MAX_PDF_PAGE_CHARS]
+            truncated_pdf_text = True
         cleaned = _clean_text(raw_text)
         if cleaned:
+            remaining_budget = MAX_PDF_TOTAL_CHARS - total_extracted_chars
+            if remaining_budget <= 0:
+                truncated_pdf_text = True
+                break
+            if len(cleaned) > remaining_budget:
+                cleaned = cleaned[:remaining_budget]
+                truncated_pdf_text = True
             page_texts[page_no] = cleaned
-        if not cleaned or _likely_partial_scan(reader.pages[page_no - 1], cleaned):
+            total_extracted_chars += len(cleaned)
+            if truncated_pdf_text and total_extracted_chars >= MAX_PDF_TOTAL_CHARS:
+                break
+        if not cleaned or _likely_partial_scan(page_obj, cleaned):
             blank_pages.append(page_no)
+    if truncated_pdf_text:
+        warnings.append(f'{filename}: nội dung văn bản trích xuất vượt ngưỡng an toàn và đã được giới hạn.')
 
     partial = set(page_texts).intersection(blank_pages)
     ocr_meta['partial_pages'] = len(partial)
@@ -1021,12 +1214,15 @@ def _read_pdf_records(
                     blocks.append((False, sub, page_no))
 
     pdf_meta: dict[str, str] = {}
-    meta = getattr(reader, 'metadata', None)
-    if meta:
-        for key, attr in (('title', 'title'), ('author', 'author'), ('subject', 'subject')):
-            val = getattr(meta, attr, None)
-            if isinstance(val, str) and val.strip():
-                pdf_meta[key] = _clean_text(val)
+    try:
+        meta = getattr(reader, 'metadata', None)
+        if meta:
+            for key, attr in (('title', 'title'), ('author', 'author'), ('subject', 'subject')):
+                val = getattr(meta, attr, None)
+                if isinstance(val, str) and val.strip():
+                    pdf_meta[key] = _clean_text(val)
+    except _PDF_ERRORS as exc:
+        raise DocumentImportError(f'{filename}: không thể đọc siêu dữ liệu của tệp PDF.') from exc
 
     stem = Path(filename).stem.replace('_', ' ').replace('-', ' ').strip() or 'Tài liệu PDF'
     if target == 'knowledge':
@@ -1118,7 +1314,7 @@ def parse_uploaded_files(
                 _validate_zip_archive(raw, {'[Content_Types].xml', 'ppt/presentation.xml'}, safe_name)
                 with ZipFile(io.BytesIO(raw)) as archive:
                     slides = sorted((int(m[1]), name) for name in archive.namelist()
-                                    if (m := re.fullmatch(r'ppt/slides/slide(\d+)\.xml', name)))
+                                    if (m := re.fullmatch(r'ppt/slides/slide(\d{1,5})\.xml', name)))
                     for number, name in slides:
                         try:
                             slide = ET.fromstring(archive.read(name))
@@ -1206,7 +1402,7 @@ def parse_uploaded_files(
             valid_from = _parse_date_str(rec.get('valid_from'), None)
             valid_until = _parse_date_str(rec.get('valid_until'), None)
             verified_by = _clean_text(rec.get('verified_by') or default_verified_by or '')[:100] or None
-            aliases = _parse_list(rec.get('aliases'), max_items=30)
+            aliases = _parse_list(rec.get('aliases'), max_items=30, pattern=r'[;\n]+')
             keywords = _parse_list(rec.get('keywords'), max_items=40)
 
             payload = {

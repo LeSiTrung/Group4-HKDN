@@ -23,7 +23,7 @@ const tabs = [
   { id: 'sync', label: 'Đồng bộ OPAC / DSpace', adminOnly: true },
   { id: 'schedules', label: 'Lịch phục vụ' },
   { id: 'users', label: 'Bạn đọc', adminOnly: true },
-  { id: 'circulation', label: 'Mượn trả' },
+  { id: 'circulation', label: 'Mượn trả', requiresCirculation: true },
   { id: 'renewals', label: 'Gia hạn' },
   { id: 'feedback', label: 'Phản hồi chatbot' },
   { id: 'gaps', label: 'Khoảng trống tri thức' },
@@ -97,11 +97,11 @@ function ScheduleFormFields({ initial = null, closed }) {
   )
 }
 
-export default function Admin({ user, activeTab, onTabChange, onStatusSummary }) {
+export default function Admin({ user, activeTab, onTabChange, onStatusSummary, circulationEnabled = true }) {
   const [panel, setPanel] = useState(null)
   function showPanel(kind, row) { setModalError(''); setPanel({ kind, row }) }
-  const isAdmin = !user?.role || user.role === 'admin'
-  const visibleTabs = useMemo(() => tabs.filter(item => isAdmin || !item.adminOnly), [isAdmin])
+  const isAdmin = user?.role === 'admin'
+  const visibleTabs = useMemo(() => tabs.filter(item => (isAdmin || !item.adminOnly) && (!item.requiresCirculation || circulationEnabled)), [isAdmin, circulationEnabled])
   const controlled = Boolean(onTabChange)
   const [internalTab, setInternalTab] = useState(activeTab || 'knowledge')
   const requestedTab = controlled ? (activeTab || (isAdmin ? 'status' : 'knowledge')) : internalTab
@@ -145,6 +145,20 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
 
   const rows = rowsState.tab === tab ? rowsState.data : null
   const clearModalError = useCallback(() => setModalError(''), [])
+  const handleRefresh = useCallback(() => setVersion(c => c + 1), [])
+
+  const resetTabTransientState = useCallback(() => {
+    setNotice('')
+    setError('')
+    setModalError('')
+    setEditing(null)
+    setEditingSchedule(null)
+    setRemoving(null)
+    setImportingKnowledge(false)
+    setBulkDeletingKnowledge(false)
+    setKnowledgeBulkMode(false)
+    setSelectedKnowledgeIds([])
+  }, [])
 
   function selectTab(next) {
     if (next === tab) return
@@ -152,22 +166,14 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
     else setInternalTab(next)
     setRowsState({ tab: next, data: null })
     setLoading(true)
-    setNotice('')
-    setError('')
-    setModalError('')
-    setEditing(null)
-    setRemoving(null)
+    resetTabTransientState()
   }
 
   useEffect(() => {
     setPanel(null)
     if (!controlled) return
-    setNotice('')
-    setError('')
-    setModalError('')
-    setEditing(null)
-    setRemoving(null)
-  }, [controlled, tab])
+    resetTabTransientState()
+  }, [controlled, tab, resetTabTransientState])
 
   function moveTab(event) {
     const index = visibleTabs.findIndex(item => item.id === tab)
@@ -475,6 +481,12 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
             Tài khoản Thủ thư không có quyền truy cập mục quản trị hệ thống này.
           </Empty>
         </div>
+      ) : tab === 'circulation' && !circulationEnabled ? (
+        <div className="panel">
+          <Empty icon="book" title="Chức năng mượn trả đang tắt">
+            Quản lý mượn trả tài liệu giấy hiện chưa được bật trên máy chủ.
+          </Empty>
+        </div>
       ) : (
       <section id={`panel-${tab}`} role={controlled ? undefined : 'tabpanel'} aria-labelledby={controlled ? undefined : `tab-${tab}`}>
         <div className="section-heading">
@@ -513,9 +525,9 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
             <button className="secondary compact-action" onClick={() => { setSearch(''); setCategoryFilter('all'); setFilter('pending') }}>Chờ duyệt ({Array.isArray(rows) ? rows.filter(r => r.review_state === 'pending').length : 0})</button>
           </>}
         </div>}
-        {panel && <Editorial key={panel.kind} panel={panel} isAdmin={isAdmin} userId={user?.id} mutate={mutate} busy={busy} error={modalError}
-          onClose={() => setPanel(null)} inspect={id => showPanel('versions', rows.find(r => r.id === id))} />}
-        {tab === 'books' && <BookAdmin rows={rows} busy={busy || loading} error={error} modalError={modalError} clearModalError={clearModalError} query={bookQuery} onQuery={setBookQuery} onMutate={mutate} />}
+        {panel && <Editorial key={`${panel.kind}-${panel.row?.id ?? ''}`} panel={panel} isAdmin={isAdmin} userId={user?.id} mutate={mutate} busy={busy} error={modalError}
+          onClose={() => setPanel(null)} inspect={id => { const target = Array.isArray(rows) ? rows.find(r => r.id === id) : null; if (target) showPanel('versions', target) }} />}
+        {tab === 'books' && <BookAdmin rows={rows} busy={busy || loading} error={error} modalError={modalError} clearModalError={clearModalError} query={bookQuery} onQuery={setBookQuery} onMutate={mutate} circulationEnabled={circulationEnabled} />}
         {tab === 'renewals' && <RenewalAdmin rows={rows} busy={busy} error={error} modalError={modalError} clearModalError={clearModalError} onMutate={mutate} />}
         {tab === 'feedback' && <FeedbackAdmin key={version} rows={rows} loading={loading} query={feedbackQuery} onQuery={setFeedbackQuery} onCreateKnowledge={createKnowledgeFromFeedback} />}
         {tab === 'gaps' && (
@@ -808,14 +820,15 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary })
           <SyncAdmin
             rows={rows}
             loading={loading}
-            onRefresh={() => setVersion(current => current + 1)}
+            onRefresh={handleRefresh}
           />
         )}
-        {tab === 'circulation' && <CirculationAdmin />}
+        {tab === 'circulation' && circulationEnabled && <CirculationAdmin refreshVersion={version} />}
         {tab === 'status' && rows && (
           <AdminOverview
             rows={rows}
             busy={busy}
+            circulationEnabled={circulationEnabled}
             onNavigateTab={selectTab}
             onReindex={(namespace = 'knowledge') => mutate(
               namespace === 'knowledge' ? 'reindex' : `reindex?namespace=${namespace}`,

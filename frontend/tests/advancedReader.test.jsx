@@ -25,7 +25,50 @@ it('sends combined catalog filters and clears them together', async () => {
   expect(Object.fromEntries(params)).toMatchObject({ q: 'Logistics', author: 'Bình', language: 'vi', available: 'true' })
   fireEvent.click(await screen.findByText(/Xóa bộ lọc/))
   expect(author.value).toBe('')
-  expect(query.value).toBe('')
+  expect(query.value).toBe('Logistics')
+  expect(document.activeElement).toBe(query)
+  expect(request).toHaveBeenCalledTimes(2)
+  const resetParams = new URL(request.mock.calls.at(-1)[0], location.href).searchParams
+  expect(Object.fromEntries(resetParams)).toEqual({
+    q: 'Logistics', kind: 'all', source: 'local', field: 'all', page: '1', page_size: '20',
+  })
+  await screen.findByText(/không tìm thấy|chưa tìm thấy|Danh mục chưa có kết quả/i)
+  expect(screen.queryByRole('button', { name: 'Xóa bộ lọc' })).toBeNull()
+})
+
+it('clears draft catalog filters without firing an unasked search or resetting page', async () => {
+  const request = vi.fn(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ items: [{ id: 1, title: 'Sách mẫu' }], total: 45, source: 'local', page: 2, page_size: 20 }),
+  }))
+  vi.stubGlobal('fetch', request)
+  render(<Catalog />)
+  const query = screen.getByLabelText('Từ khóa tìm kiếm')
+  fireEvent.change(query, { target: { value: 'Python' } })
+  fireEvent.change(screen.getByLabelText('Loại tài liệu'), { target: { value: 'digital' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Xóa bộ lọc' }))
+  expect(request).not.toHaveBeenCalled()
+  expect(query.value).toBe('Python')
+  expect(screen.getByLabelText('Loại tài liệu').value).toBe('all')
+  expect(document.activeElement).toBe(query)
+
+  fireEvent.submit(query.form)
+  await screen.findByText('Sách mẫu')
+  expect(request).toHaveBeenCalledTimes(1)
+  fireEvent.change(screen.getByLabelText('Từ năm'), { target: { value: '2025' } })
+  fireEvent.change(screen.getByLabelText('Đến năm'), { target: { value: '2020' } })
+  fireEvent.submit(query.form)
+  await screen.findByText(/Năm bắt đầu không thể lớn hơn/)
+  fireEvent.click(screen.getByRole('button', { name: 'Xóa bộ lọc' }))
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(screen.getByText('Sách mẫu')).toBeTruthy()
+  expect(screen.queryByText(/Năm bắt đầu không thể lớn hơn/)).toBeNull()
+  expect(screen.getByLabelText('Từ năm').value).toBe('')
+  expect(screen.getByLabelText('Đến năm').value).toBe('')
+
+  fireEvent.change(screen.getByLabelText('Từ năm'), { target: { value: '   ' } })
+  expect(screen.queryByRole('button', { name: 'Xóa bộ lọc' })).toBeNull()
 })
 
 it('shows the full answer and actions without presentation or reference controls', () => {

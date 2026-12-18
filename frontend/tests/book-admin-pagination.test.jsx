@@ -23,7 +23,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 async function openBooks() {
-  render(<Admin user={{ id: 1 }} />)
+  render(<Admin user={{ id: 1, role: 'admin' }} />)
   fireEvent.click(screen.getByRole('tab', { name: 'Danh mục' }))
   await screen.findByText('Trang 1 / 3')
 }

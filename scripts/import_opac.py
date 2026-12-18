@@ -5,7 +5,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'backend'))
+if str(ROOT / 'backend') not in sys.path:
+    sys.path.insert(0, str(ROOT / 'backend'))
+if str(ROOT / 'scripts') not in sys.path:
+    sys.path.insert(0, str(ROOT / 'scripts'))
+from _db_guard import ensure_local_sqlite_safe
 from app.config import Settings
 from app.database.connection import Store
 from app.services.opac_catalog import import_books, stage_pack
@@ -25,6 +29,8 @@ def main():
     protected = {args.pack.resolve(), manifest.resolve(), *(Path(str(database) + suffix).resolve() for suffix in ('', '-wal', '-shm', '-journal'))}
     if target.resolve() in protected:
         parser.error('Report must not overwrite the pack, manifest, or SQLite database/companion files.')
+    if args.apply:
+        ensure_local_sqlite_safe(database)
     try:
         books, report = stage_pack(args.pack, manifest, published=args.publish)
     except (OSError, ValueError, TypeError, RecursionError) as error:

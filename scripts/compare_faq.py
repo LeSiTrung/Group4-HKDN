@@ -4,18 +4,19 @@ import argparse
 import csv
 import hashlib
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT))
-from scripts.evaluate_independent import load_dataset
-from scripts.evaluate_retrieval import CASES
-from app.services.rag_service import keyword_search
 from app.services.faq_bm25 import bm25
 from app.services.multi_source import combine
+from app.services.rag_service import keyword_search
 from app.services.retrieval import retrieve_knowledge
+
+from scripts.evaluate_independent import load_dataset
+from scripts.evaluate_retrieval import CASES
 
 
 def corpus():
@@ -38,7 +39,7 @@ def labels(dataset, rows):
         return ids[0]
 
     dev = [
-        (f"dev-{i:02}", query, [match(lambda r: r["question"].startswith(prefix))])
+        (f"dev-{i:02}", query, [match(lambda r, prefix=prefix: r["question"].startswith(prefix))])
         for i, (query, prefix) in enumerate(CASES, 1)
     ]
     frozen, excluded = [], []
@@ -56,7 +57,7 @@ def labels(dataset, rows):
             source = dataset["source_evidence"][ref]
             ids.append(
                 match(
-                    lambda r: (
+                    lambda r, source=source: (
                         r["question"] == source["question"]
                         and r["source_url"] == source["source_url"]
                         and r["answer"] == source["answer"]
@@ -193,10 +194,14 @@ def markdown(report):
                 )
     lines += [
         "",
-        "Chỉ đo thứ hạng của FAQ. Bộ frozen do tác nhân AI soạn, chưa được thủ thư thẩm định. "
-        "Những ca sách, hỗn hợp, ngoài phạm vi và riêng tư được loại khỏi phép đo này.",
-        "Biến thể multi có thêm quy tắc chọn hướng dẫn bổ trợ sau khi đã xem các ca thiếu nguồn. "
-        "Kết quả trên tập này chỉ dùng để kiểm tra hồi quy, chưa đo khả năng khái quát.",
+        (
+            "Chỉ đo thứ hạng của FAQ. Bộ frozen do tác nhân AI soạn, chưa được thủ thư thẩm định. "
+            "Những ca sách, hỗn hợp, ngoài phạm vi và riêng tư được loại khỏi phép đo này."
+        ),
+        (
+            "Biến thể multi có thêm quy tắc chọn hướng dẫn bổ trợ sau khi đã xem các ca thiếu nguồn. "
+            "Kết quả trên tập này chỉ dùng để kiểm tra hồi quy, chưa đo khả năng khái quát."
+        ),
         "",
         "SHA-256 bộ câu hỏi đóng băng `" + report["dataset_sha256"] + "`",
         "",

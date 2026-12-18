@@ -201,81 +201,90 @@ class SharedStore:
     @contextmanager
     def transaction(self):
         try:
-            with self.pool.connection() as pg, pg.transaction():
+            # Batch BEGIN, the transaction-local timeout and the first query.
+            # Fetches and context exit synchronize before any result escapes.
+            with self.pool.connection() as pg, pg.pipeline(), pg.transaction():
                 pg.execute("SET LOCAL statement_timeout = '8s'")
                 yield pg
         except (psycopg.Error, PoolTimeout) as exc:
             raise Unavailable("PostgreSQL unavailable") from exc
 
     def refresh(self, db):
-        cursor = db.execute("SELECT cluster,revision FROM _ha_cursor").fetchone()
-        last = cursor[1] if cursor else 0
-        # A current projection needs just one read, without a multi-statement
-        # transaction across regions. A miss still loads one consistent snapshot.
-        if cursor:
-            try:
-                with self.pool.connection() as pg:
+        for _ in range(4):
+            cursor = db.execute("SELECT cluster,revision FROM _ha_cursor").fetchone()
+            last = cursor[1] if cursor else 0
+            # Reuse transaction() so the fast-path read enforces statement_timeout
+            # safely under transaction pooling without loading sequences or rows.
+            if cursor:
+                with self.transaction() as pg:
                     current = pg.execute(
                         "SELECT 1 FROM uth_sync.head WHERE cluster=%s AND layout=%s AND revision=%s",
                         (cursor[0], self.layout, last),
                     ).fetchone()
                     if current:
                         return last, set()
-            except (psycopg.Error, PoolTimeout) as exc:
-                raise Unavailable("PostgreSQL unavailable") from exc
-        with self.transaction() as pg:
-            pg.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-            cluster, version, head, seq = pg.execute(
-                "SELECT cluster,layout,revision,sequences FROM uth_sync.head"
-            ).fetchone()
-            if version != self.layout or (
-                cursor and (str(cluster) != cursor[0] or last > head)
-            ):
-                raise Unavailable("Projection identity mismatch")
-            if head == last:
-                return head, set()
-            changes = pg.execute(
-                "SELECT entity,rid,payload FROM uth_sync.records WHERE revision>%s ORDER BY entity,rid",
-                (last,),
-            ).fetchall()
-        db.execute("PRAGMA foreign_keys=OFF")
-        db.execute("BEGIN IMMEDIATE")
-        try:
-            current = db.execute("SELECT cluster,revision FROM _ha_cursor").fetchone()
-            if current != cursor:
-                if current and str(cluster) == current[0] and current[1] >= head:
+            with self.transaction() as pg:
+                pg.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+                cluster, version, head, seq = pg.execute(
+                    "SELECT cluster,layout,revision,sequences FROM uth_sync.head"
+                ).fetchone()
+                if version != self.layout or (
+                    cursor and (str(cluster) != cursor[0] or last > head)
+                ):
+                    raise Unavailable("Projection identity mismatch")
+                if head == last:
+                    return head, set()
+                changes = pg.execute(
+                    "SELECT entity,rid,payload FROM uth_sync.records WHERE revision>%s ORDER BY entity,rid",
+                    (last,),
+                ).fetchall()
+            retry = False
+            db.execute("PRAGMA foreign_keys=OFF")
+            try:
+                db.execute("BEGIN IMMEDIATE")
+                current = db.execute("SELECT cluster,revision FROM _ha_cursor").fetchone()
+                if current != cursor:
+                    if current and str(cluster) == current[0] and current[1] >= head:
+                        db.rollback()
+                        return current[1], set()
+                    if current and str(cluster) == current[0] and current[1] < head:
+                        db.rollback()
+                        retry = True
+                    else:
+                        raise Conflict
+                if not retry:
+                    inserts = {}
+                    for name, rid, payload in changes:
+                        if name not in self.schema:
+                            raise Unavailable("Unknown replicated entity")
+                        db.execute(f'DELETE FROM "{name}" WHERE rowid=?', (rid,))
+                        if payload is not None:
+                            inserts.setdefault(name, []).append((rid, *json.loads(payload)))
+                    for name, rows in inserts.items():
+                        cols = ",".join(f'"{col}"' for col in self.schema[name])
+                        params = ",".join("?" for _ in rows[0])
+                        db.executemany(
+                            f'INSERT INTO "{name}"(rowid,{cols}) VALUES({params})', rows
+                        )
+                    db.execute("DELETE FROM sqlite_sequence")
+                    db.executemany(
+                        "INSERT INTO sqlite_sequence(name,seq) VALUES(?,?)", seq.items()
+                    )
+                    if db.execute("PRAGMA foreign_key_check").fetchone():
+                        raise Unavailable("Inconsistent projection")
+                    db.execute(
+                        "INSERT OR REPLACE INTO _ha_cursor VALUES(?,?)",
+                        (str(cluster), head),
+                    )
+                    db.commit()
+                    return head, {row[0] for row in changes}
+            except BaseException:
+                if db.in_transaction:
                     db.rollback()
-                    return current[1], set()
-                raise Conflict
-            inserts = {}
-            for name, rid, payload in changes:
-                if name not in self.schema:
-                    raise Unavailable("Unknown replicated entity")
-                db.execute(f'DELETE FROM "{name}" WHERE rowid=?', (rid,))
-                if payload is not None:
-                    inserts.setdefault(name, []).append((rid, *json.loads(payload)))
-            for name, rows in inserts.items():
-                cols = ",".join(f'"{col}"' for col in self.schema[name])
-                params = ",".join("?" for _ in rows[0])
-                db.executemany(
-                    f'INSERT INTO "{name}"(rowid,{cols}) VALUES({params})', rows
-                )
-            db.execute("DELETE FROM sqlite_sequence")
-            db.executemany(
-                "INSERT INTO sqlite_sequence(name,seq) VALUES(?,?)", seq.items()
-            )
-            if db.execute("PRAGMA foreign_key_check").fetchone():
-                raise Unavailable("Inconsistent projection")
-            db.execute(
-                "INSERT OR REPLACE INTO _ha_cursor VALUES(?,?)", (str(cluster), head)
-            )
-            db.commit()
-        except BaseException:
-            db.rollback()
-            raise
-        finally:
-            db.execute("PRAGMA foreign_keys=ON")
-        return head, {row[0] for row in changes}
+                raise
+            finally:
+                db.execute("PRAGMA foreign_keys=ON")
+        raise Conflict
 
     def invalidate(self, changed):
         if self.vectors:

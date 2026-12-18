@@ -28,6 +28,7 @@ from fastapi import (
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from ..database.shared import Conflict
 from ..services import editorial, llm_service, opac_availability, retrieval
 from ..services.catalog import book_documents, published_book_rows
 from ..services.catalog_sync import (
@@ -37,10 +38,10 @@ from ..services.catalog_sync import (
     reconcile_dspace_catalog,
 )
 from ..services.document_import import (
-    knowledge_key,
     DocumentImportError,
     build_knowledge_template_xlsx,
     export_knowledge_xlsx,
+    knowledge_key,
     parse_uploaded_files,
 )
 from ..services.import_queue import preview_owner
@@ -65,6 +66,7 @@ from .auth import (
     staff_database,
 )
 from .channels import channel_readiness
+from .feedback_review import _GAP_PREDICATE
 from .speech import speech_configured
 
 router = APIRouter(prefix='/admin', tags=['administration'], dependencies=[Depends(require_staff)])
@@ -624,8 +626,11 @@ def crawl_job(state, job_id, url, max_pages):
     except Exception as exc:  # noqa: BLE001
         logger.warning('crawl_job_failed', extra={'error_type': type(exc).__name__})
         error = str(exc.detail) if isinstance(exc, IntegrationError) else 'Không nhập được dữ liệu nguồn. Kiểm tra quyền truy cập, cấu trúc trang và dữ liệu.'
-        with state.db() as db:
-            db.execute("UPDATE jobs SET status='failed',error=? WHERE id=?", (error, job_id))
+        try:
+            with state.db() as db:
+                db.execute("UPDATE jobs SET status='failed',error=? WHERE id=?", (error, job_id))
+        except (sqlite3.Error, Conflict, OSError) as db_exc:
+            logger.warning('crawl_job_status_update_failed', extra={'error_type': type(db_exc).__name__})
 
 
 class CrawlInput(BaseModel):
@@ -695,6 +700,17 @@ def resource_snapshot(directory):
         resources.update(ram_available=memory.available, ram_total=memory.total)
         resources['cpu_percent'] = psutil.cpu_percent(interval=0.05)
     return resources
+
+
+@router.get('/runtime', dependencies=[Depends(require_admin)])
+def runtime_sample(request: Request, user: AdminUser):
+    state = request.app.state
+    return {
+        **state.metrics.snapshot(),
+        'chat': state.chat_metrics.snapshot(),
+        'resources': resource_snapshot(state.settings.data_dir),
+        'catalog_warmup': state.catalog_warmup,
+    }
 
 
 @router.get('/status', dependencies=[Depends(require_admin)])
@@ -813,11 +829,10 @@ def status(request: Request, user: AdminUser):
             )
         }
         open_gaps = int(db.execute(
-            "SELECT count(*) FROM messages m "
+            'SELECT count(*) FROM messages m '
             'INNER JOIN conversations c ON c.id=m.conversation_id '
             'LEFT JOIN gap_resolutions g ON g.message_id=m.id '
-            "WHERE m.role='assistant' AND (m.status IN ('not_found','needs_confirmation','clarify') OR m.mode='fallback') "
-            'AND g.message_id IS NULL'
+            f'WHERE ({_GAP_PREDICATE}) AND g.message_id IS NULL'
         ).fetchone()[0])
         fb_stats = db.execute(
             'SELECT count(*), coalesce(sum(rating=1),0), coalesce(sum(rating=-1),0) FROM feedback'
@@ -912,6 +927,8 @@ def status(request: Request, user: AdminUser):
         **({'ha': request.app.state.store.status()} if hasattr(request.app.state.store, 'cluster') else {}),
         'runtime': {
             **runtime_stats,
+            'chat': request.app.state.chat_metrics.snapshot(),
+            'catalog_warmup': getattr(request.app.state, 'catalog_warmup', 'disabled'),
             'resources': resource_snapshot(settings.data_dir),
             'fts5_available': fts5_available,
             'books_fts_rows': books_fts_rows,
@@ -1087,18 +1104,21 @@ def export_audit_csv(
 def download_database_backup(request: Request, user: AdminUser):
     """Produce a consistent online SQLite backup with active sessions stripped."""
     stamp = today().isoformat()
-    with admin_database(request, user, write=True) as db:
-        audit(db, user['id'], 'system.backup', stamp)
-
     with tempfile.NamedTemporaryFile(prefix='uth-backup-', suffix='.sqlite3', delete=False) as tmp_handle:
         tmp_path = FilePath(tmp_handle.name)
     try:
-        with request.app.state.db() as source, closing(sqlite3.connect(str(tmp_path))) as destination:
-            source.backup(destination)
+        with closing(sqlite3.connect(str(tmp_path))) as destination:
+            with admin_database(request, user) as source:
+                source.backup(destination)
             destination.execute("DROP TABLE IF EXISTS _ha_cursor")
-            # Switch off WAL, delete live session token hashes, and VACUUM so no token bytes remain.
+            # Switch off WAL, delete live session token hashes, channel OAuth secrets, and OTP challenges before VACUUM.
             destination.execute('PRAGMA journal_mode=DELETE')
             destination.execute('DELETE FROM sessions')
+            destination.execute('DELETE FROM channel_tokens')
+            destination.execute('UPDATE study_mail SET challenge=NULL, issued=0, attempts=0')
+            # Include the event in the exported snapshot. The live database
+            # records it only after the complete payload has been read back.
+            audit(destination, user['id'], 'system.backup', stamp)
             destination.commit()
             destination.execute('VACUUM')
         payload = tmp_path.read_bytes()
@@ -1106,6 +1126,8 @@ def download_database_backup(request: Request, user: AdminUser):
         for suffix in ('', '-wal', '-shm'):
             with suppress(OSError):
                 FilePath(str(tmp_path) + suffix).unlink()
+    with admin_database(request, user, write=True) as db:
+        audit(db, user['id'], 'system.backup', stamp)
 
     return Response(
         content=payload,

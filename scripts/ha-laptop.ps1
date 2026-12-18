@@ -17,6 +17,11 @@ if ($Managed) {
         $env:TESSERACT_CMD = "$ocr/tesseract.exe"
         $env:TESSDATA_PREFIX = "$ocr/tessdata"
     }
+    $env:ENABLE_VECTORS = 'false'
+    $env:QDRANT_URL = ''
+    $env:EMBEDDING_EXPORT = ''
+    $env:SMTP_HOST = ''
+    $env:CRAWL_INTERVAL_HOURS = '0'
     $model = Join-Path $root 'training/runtime/uth-minilm-2026-11-26/onnx-int8-parity.json'
     if (Test-Path -LiteralPath $model) {
         $env:ENABLE_VECTORS = 'true'
@@ -56,7 +61,7 @@ if ($Managed) {
             }
         }
     }
-    $encrypted = [IO.File]::ReadAllText((Join-Path $serviceDir 'runtime.dpapi'))
+    $encrypted = [IO.File]::ReadAllText((Join-Path $serviceDir 'runtime.dpapi')).Trim()
     $secret = ConvertTo-SecureString $encrypted
     $password = [Net.NetworkCredential]::new('', $secret).Password
     $env:UTH_DATABASE_URL = 'postgresql://uth_runtime.guoqtesgczhxncptxwuk:' + [uri]::EscapeDataString($password) + '@aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres?sslmode=verify-full'

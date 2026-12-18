@@ -13,10 +13,12 @@ import threading
 import time
 from collections import OrderedDict
 
+import anyio
 import httpx
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse
 
+from ..database.shared import Conflict
 from ..services.http_client import ClientPool
 
 router = APIRouter(tags=['channels'])
@@ -39,7 +41,6 @@ ZALO_WEBHOOK_REQUIRED_ENV = (
 ZALO_OAUTH_URL = 'https://oauth.zaloapp.com/v4/oa/access_token'
 _ZALO_EXPIRED_ERRORS = frozenset({-216, -124})
 _ZALO_SIGNATURE = re.compile(r'^[0-9a-fA-F]{64}$')
-_ZALO_TIMESTAMP_RE = re.compile(rb'"timestamp"\s*:\s*(?:"([^"\\]{1,32})"|(\d{1,20}))')
 _ZALO_VERIFIER_NAME_RE = re.compile(r'^zalo_verifier[A-Za-z0-9_-]{4,128}\.html$')
 _ZALO_VERIFIER_TOKEN_RE = re.compile(r'^[A-Za-z0-9_-]{8,256}$')
 _HTTPS_URL_RE = re.compile(r'https://[^\s]{1,380}')
@@ -134,7 +135,7 @@ def _read_stored_token(db_factory, channel: str) -> dict | None:
                 (channel,),
             ).fetchone()
             return dict(row) if row is not None else None
-    except (sqlite3.Error, OSError):
+    except (sqlite3.Error, Conflict, OSError):
         return None
 
 
@@ -156,12 +157,12 @@ def _save_stored_token(
                 'VALUES (?, ?, ?, ?, ?) '
                 'ON CONFLICT(channel) DO UPDATE SET '
                 'access_token=excluded.access_token, '
-                'refresh_token=CASE WHEN excluded.refresh_token != "" THEN excluded.refresh_token ELSE channel_tokens.refresh_token END, '
+                "refresh_token=CASE WHEN excluded.refresh_token != '' THEN excluded.refresh_token ELSE channel_tokens.refresh_token END, "
                 'expires_at=excluded.expires_at, '
                 'updated_at=excluded.updated_at',
                 (channel, access_token, refresh_token, int(expires_at), int(time.time())),
             )
-    except (sqlite3.Error, OSError) as exc:
+    except (sqlite3.Error, Conflict, OSError) as exc:
         logger.warning('channel_token_persist_failed', extra={'error_type': type(exc).__name__})
 
 
@@ -185,10 +186,13 @@ def zalo_auto_refresh_configured(db_factory=None) -> bool:
 def _has_zalo_token_source(db_factory=None) -> bool:
     if _env('ZALO_ACCESS_TOKEN'):
         return True
-    stored = _read_stored_token(db_factory, 'zalo')
-    if stored and stored.get('access_token'):
+    has_oauth_app = bool(_env('ZALO_APP_ID') and _env('ZALO_APP_SECRET_KEY'))
+    if has_oauth_app and _env('ZALO_REFRESH_TOKEN'):
         return True
-    return zalo_auto_refresh_configured(db_factory)
+    stored = _read_stored_token(db_factory, 'zalo')
+    if not stored:
+        return False
+    return bool(stored.get('access_token') or (has_oauth_app and stored.get('refresh_token')))
 
 
 def zalo_missing_env(db_factory=None) -> list[str]:
@@ -223,7 +227,7 @@ def channel_event_stats(db_factory) -> dict:
             rows = connection.execute(
                 'SELECT channel, status, COUNT(*) FROM channel_events GROUP BY channel, status'
             ).fetchall()
-    except (sqlite3.Error, OSError):
+    except (sqlite3.Error, Conflict, OSError):
         return stats
     for row in rows:
         channel_name, status_name, count = str(row[0]), str(row[1]), int(row[2])
@@ -735,25 +739,31 @@ async def messenger_webhook(request: Request, background_tasks: BackgroundTasks)
 @router.post('/webhooks/zalo')
 async def zalo_webhook(request: Request, background_tasks: BackgroundTasks):
     app_id, secret, oa_id = _config('ZALO_APP_ID', 'ZALO_OA_SECRET_KEY', 'ZALO_OA_ID')
-    db_factory = getattr(request.app.state, 'db', None)
-    if not _has_zalo_token_source(db_factory):
-        raise HTTPException(503, 'Kênh nhắn tin chưa được cấu hình đầy đủ.')
     raw = await _body(request)
-    # Verify signature before parsing untrusted JSON or leaking app_id/timestamp validity.
+    # Verify signature before touching the database or distinguishing malformed JSON from bad MACs.
     signature = request.headers.get('x-zevent-signature', '').removeprefix('mac=')
     if not _ZALO_SIGNATURE.fullmatch(signature):
         raise HTTPException(403, 'Chữ ký webhook không hợp lệ.')
-    stamp_match = _ZALO_TIMESTAMP_RE.search(raw)
-    if not stamp_match:
+    try:
+        payload = json.loads(raw)
+    except (ValueError, UnicodeError, RecursionError):
+        raise HTTPException(403, 'Chữ ký webhook không hợp lệ.') from None
+    if not isinstance(payload, dict):
         raise HTTPException(403, 'Chữ ký webhook không hợp lệ.')
-    stamp_raw = (stamp_match.group(1) or stamp_match.group(2)).decode('ascii', errors='ignore')
-    expected = hashlib.sha256(app_id.encode() + raw + stamp_raw.encode() + secret.encode()).hexdigest()
+    stamp = payload.get('timestamp')
+    if isinstance(stamp, bool) or not isinstance(stamp, (str, int)):
+        raise HTTPException(403, 'Chữ ký webhook không hợp lệ.')
+    stamp_raw = stamp if isinstance(stamp, str) else str(stamp)
+    if not stamp_raw or len(stamp_raw) > 32 or not stamp_raw.isascii():
+        raise HTTPException(403, 'Chữ ký webhook không hợp lệ.')
+    expected = hashlib.sha256(app_id.encode() + raw + stamp_raw.encode('ascii') + secret.encode()).hexdigest()
     if not hmac.compare_digest(signature.lower().encode(), expected.encode()):
         raise HTTPException(403, 'Chữ ký webhook không hợp lệ.')
-    payload = _json(raw)
-    stamp = payload.get('timestamp')
-    if str(stamp) != stamp_raw or str(payload.get('app_id')) != app_id or not _fresh(stamp):
+    if str(payload.get('app_id')) != app_id or not _fresh(stamp):
         raise HTTPException(403, 'Sự kiện Zalo không hợp lệ hoặc đã hết hạn.')
+    db_factory = getattr(request.app.state, 'db', None)
+    if not await anyio.to_thread.run_sync(_has_zalo_token_source, db_factory):
+        raise HTTPException(503, 'Kênh nhắn tin chưa được cấu hình đầy đủ.')
     event_name = payload.get('event_name')
     message, sender, target = payload.get('message'), payload.get('sender'), payload.get('recipient')
     if isinstance(message, dict) and isinstance(sender, dict) and isinstance(target, dict) and str(target.get('id')) == oa_id:
