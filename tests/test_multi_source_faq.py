@@ -381,6 +381,29 @@ def test_overdue_fee_with_borrowing_term_preserves_both_uncertainties(library, q
     assert 'hạn trả trong tài khoản OPAC' in reply['answer']
 
 
+@pytest.mark.parametrize(('question', 'topics', 'facts', 'status'), [
+    ('Vào phòng đọc mang vở được chứ? Muốn đem về thì làm sao?',
+     ['Cần làm gì khi sử dụng phòng đọc', 'Làm thủ tục mượn tài liệu'],
+     ['tập vở', 'ghi mượn'], 'answered'),
+    ('Có lớp hướng dẫn cho sinh viên mới và tài liệu tự học STINET không?',
+     ['Thư viện có lớp hướng dẫn', 'Tìm hướng dẫn sử dụng từng'],
+     ['đầu khóa', 'STINET'], 'answered'),
+    ('Cách tìm trên OPAC theo tác giả và nhan đề với AND hoặc OR, lọc năm thế nào?',
+     ['Tìm theo tác giả', 'Dùng tìm kiếm nâng cao'],
+     ['Nhan đề', 'ít nhất một điều kiện', 'khoảng năm'], 'answered'),
+    ('Ở nhà em không vào được ProQuest, xem hướng dẫn ở đâu?',
+     ['Vì sao tôi có thể cần dùng mạng', 'Tìm hướng dẫn sử dụng từng'],
+     ['mạng nội bộ', 'chưa xác nhận', 'tải mọi tài liệu'], 'needs_confirmation'),
+])
+def test_combined_service_evidence(library, question, topics, facts, status):
+    client, rows = library
+    reply = client.post('/api/chat', json={'message': question}).json()
+    assert reply['status'] == status, reply
+    assert all(fact in reply['answer'] for fact in facts), reply
+    expected = {next(r['source_url'] for r in rows if r['question'].startswith(t)) for t in topics}
+    assert {r['url'] for r in reply['sources']} == expected
+
+
 def test_service_guides_do_not_guess_missing_or_ambiguous_rows(library):
     from app.services.multi_source import service_guides
 

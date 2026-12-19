@@ -22,6 +22,12 @@ _SERVICE_GUIDES = (
 
 # Compound requests that often have no punctuation separating the two tasks.
 _SERVICE_PAIRS = (
+    ('phong doc', 'dem ve|mang sach ve|muon ve nha|muon tai quay',
+     ('reading_room', 'su dung phong doc'), ('borrowing_guide', 'muon tai lieu tai quay')),
+    ('buoi huong dan|lop huong dan|tap huan', 'stinet|proquest|giant ebook|huong dan tung co so du lieu',
+     ('orientation', 'lop huong dan'), ('resources', 'su dung tung co so du lieu')),
+    ('proquest', 've nha|o nha|ngoai truong|tu xa',
+     ('resources', 'mang cua truong'), ('resources', 'su dung tung co so du lieu')),
     ('mang do an|banh|tra sua|thuc an', 'sut gay|thieu trang|mat trang|viet bay|sach bi rach',
      ('library_rules', 'mang do an'), ('library_rules', 'rach truoc khi muon')),
     ('dang cam|dang giu|dang muon', 'gia han|keo dai han',
@@ -40,11 +46,17 @@ _SERVICE_PAIRS = (
 )
 
 
-def service_guides(q, get_rows):
+def service_guides(q, get_rows, *, catalog_query=False):
     """Resolve explicit service paraphrases, declining ambiguous or missing sources."""
     def mentions(pattern):
         return re.search(r'\b(?:' + pattern + r')\b', q)
 
+    # A question about combining search fields can parse as an author lookup.
+    if (mentions('opac') and mentions('tac gia|nhan de') and mentions('and') and mentions('or')
+            and mentions('cach tim|tim the nao|tim nang cao|tim kiem nang cao|ket qua thay doi')):
+        return _resolve_guides([('opac', 'theo tac gia'), ('opac', 'tim kiem nang cao')], get_rows())
+    if catalog_query:
+        return []
     targets = [(category, topic) for category, topic, service, action in _SERVICE_GUIDES
                if mentions(service) and mentions(action)]
     for first, second, left, right in _SERVICE_PAIRS:
@@ -52,7 +64,10 @@ def service_guides(q, get_rows):
             targets.extend((left, right))
     if not targets or len(targets) > 2:
         return []
-    rows = get_rows()
+    return _resolve_guides(targets, get_rows())
+
+
+def _resolve_guides(targets, rows):
     selected = []
     for category, topic in targets:
         candidates = [row for row in rows if row['category'] == category]

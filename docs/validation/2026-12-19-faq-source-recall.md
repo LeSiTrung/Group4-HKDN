@@ -61,3 +61,17 @@ Lượt pytest toàn dự án nạp mã trước khi sửa bộ lọc OPAC và s
 chiếu trong báo cáo kiểm thử. Kết quả là 2.278 ca đạt và 4 ca lỗi.
 Chạy lại bốn tệp chứa các ca lỗi trên bản cuối đạt 162/162, gồm cả bốn
 ca trên. Đây là kết quả của hai lượt chạy.
+
+## Cập nhật ngày 20/12 sau mốc `0d82393`
+
+Đo lại cùng 72 câu trên SQLite và PostgreSQL 16. Cả hai đạt **72/72
+câu đủ nguồn, tỷ lệ thu hồi 100%** khi bật vector và Ollama cũng như
+khi tắt cả hai. Tổng số URL ngoài nhãn là 6 khi bật và 5 khi tắt.
+Bốn câu `ind-lib-01`, `04`, `05`, `09` và câu `ind-lib-11` đã được dùng để
+tinh chỉnh, nên kết quả này chỉ dùng để kiểm tra hồi quy.
+
+Chatbot ghép nguồn về sử dụng phòng đọc với mượn tại quầy, lớp tập huấn
+với hướng dẫn từng cơ sở dữ liệu, trường tra cứu với toán tử và bộ lọc OPAC.
+Khi đối chiếu giờ hiện hành, chatbot dẫn cả hai tài liệu lịch cũ và thông
+báo ngoài giờ. Với ProQuest tại nhà, chatbot dẫn cả hướng dẫn sử dụng và
+điều kiện mạng. Hai trường hợp cuối vẫn yêu cầu xác nhận.

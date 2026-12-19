@@ -234,6 +234,10 @@ def test_compares_documented_hours_when_reader_asks_about_both_sources(lic_updat
     current = lic_update.post('/api/chat', json={'message':
         'Tài liệu cũ nói cơ sở 1 đóng cửa 20:30, còn bản hướng dẫn khác ghi 18:30. Hai mốc này thuộc nguồn nào, 20:30 còn áp dụng hiện nay không?'}).json()
     assert current['status'] == 'needs_confirmation' and '18:30' in current['answer']
+    assert {s['url'] for s in current['sources']} == {
+        *(s['url'] for s in reply['sources']),
+        'https://lic.ut.edu.vn/thong-bao-ve-viec-mo-cua-phuc-vu-ban-doc-ngoai-gio/',
+    }
 
     assert {url['url'].split('/uploads/')[1][:7] for url in reply['sources']}=={'2022/10','2024/11'}
 

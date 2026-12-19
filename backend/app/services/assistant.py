@@ -503,6 +503,10 @@ def answer_library_hours(state, question, q, history, *, get_published_rows=None
             current = re.search(r'\b(hom nay|bay gio|hien nay|hien tai|con ap dung|toi nay|ngay mai)\b', q)
             if current:
                 answer += ' Chưa có xác nhận giờ đóng cửa riêng cho ngày bạn hỏi.'
+                notices = [r for r in load_published() if r['category'] == 'hours' and r.get('source_url')]
+                if len(notices) == 1:
+                    answer += ' Thông báo ngoài giờ trước đây không xác nhận mốc 20:30 vẫn áp dụng hiện nay.'
+                    references.append(source(notices[0]))
             return result(answer, 'needs_confirmation' if current else 'answered', sources=[source(older),*references])
     with_dir = [*references, dir_source]
     if re.search(r'\b(nguon nao|hai nguon|ban huong dan khac|thuong le|mac dinh)\b',q):
@@ -1936,7 +1940,9 @@ def _guide_reply(selected, missing=()):
         if row['status'] == 'needs_confirmation':
             status = 'needs_confirmation'
             answer = 'Thư viện chưa xác nhận quy định hiện hành cho nội dung này. Bạn hãy hỏi thủ thư trước khi áp dụng.'
-            if row['category'] == 'renewal':
+            if row['category'] == 'resources' and 'proquest' in normalize(row['question']):
+                answer = row['answer']
+            elif row['category'] == 'renewal':
                 answer = 'Hãy xem các khoản mượn trên OPAC và hỏi thủ thư về điều kiện gia hạn. Chatbot chưa thực hiện gia hạn.'
             elif row['category'] == 'policy' and 'muon sach' in normalize(row['question']):
                 answer = 'Hãy xem hạn trả trên OPAC. Thư viện cần xác nhận thời hạn mượn và cách tính ngày giữ chỗ.'
@@ -2154,12 +2160,14 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
             )
     criteria = parse_book_criteria(original_question) if book_id is None else {'has_concrete': False}
     group_room_info = (book_id is None and _is_group_room_info_query(intent_q, history))
-    if (not book_id and not raw_opac_id and not criteria['has_concrete'] and question == unquoted
+    if (not book_id and not raw_opac_id and question == unquoted
             and len(question) <= 600 and '://' not in question and not _OUTSIDE_TASK.search(intent_q)
             and not re.search(r'\b(?:gia han giup|gia han ho|dat phong giup|tim sach ve|goi y sach|qua han|tien phat|huy gia han|khong muon gia han)\b', intent_q)):
         from .multi_source import service_guides
-        guides = service_guides(intent_q, turn_published_rows)
-        if guides and len(_guide_parts(question)) <= len(guides):
+        guides = service_guides(intent_q, turn_published_rows, catalog_query=criteria['has_concrete'])
+        # The two OPAC guides cover fields, Boolean operators and filters.
+        advanced_search = len(guides) == 2 and all(g['category'] == 'opac' for g in guides)
+        if guides and len(_guide_parts(question)) <= (3 if advanced_search else len(guides)):
             return _guide_reply(guides)
     if not book_id and not raw_opac_id and not criteria['has_concrete'] and not group_room_info and question == unquoted:
         combined = _combined_faq(question, turn_published_rows)
