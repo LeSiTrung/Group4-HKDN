@@ -2219,6 +2219,9 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
                                {'title':'Hướng dẫn đăng ký mượn trên OPAC','url':'https://opacthuvien.ut.edu.vn/opac/Upload/HDSD_TRACUU_OPAC.v1.1.pdf#page=7','checked_at':None}])
     if book_id is None and _depth < 2:
         early_slots = _extract_conversation_slots(history)
+        # Use the same affirmative wording as the structured lookup. The raw
+        # last year can be one the reader explicitly ruled out.
+        target_edition_year = extract_edition_year_followup(criteria['cleaned_question'])
         early_asks_ddc = bool(re.search(r'\b(?:ddc|dewey|chi so phan loai)\b', intent_q))
         early_attrs = book_attributes(intent_q)
         if early_asks_ddc and 'shelf' not in early_attrs:
@@ -2230,7 +2233,7 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
                     return answer_question(state, question, history, on_stage=callback, book_id=opac_book['id'], user=user, _depth=_depth + 1)
                 siblings = find_sibling_editions(state.db, opac_book)
                 note = ''
-                req_year = criteria.get('year') or extract_edition_year_followup(original_question)
+                req_year = criteria.get('year') or target_edition_year
                 book_year = (opac_book.get('year') or '').strip()
                 if req_year and book_year and req_year != book_year:
                     note = f'Lưu ý: mã OPAC {raw_opac_id} tương ứng với ấn bản năm {book_year} (không phải năm {req_year}).'
@@ -2248,7 +2251,6 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
                     sources=[{'title': 'Mở OPAC thư viện', 'url': _OPAC_HOME_URL, 'checked_at': None}],
                     mode='catalog',
                 )
-        target_edition_year = extract_edition_year_followup(original_question)
         if target_edition_year and not criteria.get('authors') and not criteria.get('title_hint'):
             pool_ids = early_slots['active_list_book_ids'] or early_slots['active_book_ids']
             if pool_ids:

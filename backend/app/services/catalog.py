@@ -2143,6 +2143,20 @@ def extract_edition_year_followup(question):
     return matches[-1][1]
 
 
+# Preserve the affirmative side of spoken edition corrections without treating
+# contrast words as a title or changing the general title/author exclusion parser.
+_RAW_EDITION_LABEL = r'(?:(?:ấn\s+bản|an\s+ban|bản|ban)(?:\s+(?:năm|nam))?|năm|nam)'
+_RAW_EDITION_YEAR = r'(?:19[5-9]\d|20[0-3]\d)'
+_RAW_EDITION_REJECTION = r'(?:không\s+phải|khong\s+phai|không\s+lấy|khong\s+lay|đừng\s+lấy|dung\s+lay)'
+_CONTRASTED_EDITION_REJECTION = re.compile(
+    rf'(?:{_QUOTED_TEXT})|(?<!\w)(?:'
+    rf'(?:chứ|chu)\s+{_RAW_EDITION_REJECTION}\s+{_RAW_EDITION_LABEL}\s+'
+    rf'(?P<after_chu>{_RAW_EDITION_YEAR})\b(?:\s+(?:đâu|dau|nhé|nhe|ạ|a)\b)?(?=\s*(?:[,;.?!]|$))'
+    rf'|{_RAW_EDITION_REJECTION}\s+{_RAW_EDITION_LABEL}\s+(?P<before_ma>{_RAW_EDITION_YEAR})\b'
+    rf'\s+(?:mà\s+là|ma\s+la)(?=\s+{_RAW_EDITION_LABEL}\s+{_RAW_EDITION_YEAR}\b))',
+    re.IGNORECASE,
+)
+
 _EXCLUSION_CLAUSE = re.compile(
     r'(?:^|[,;.\s])\s*(?:nhưng\s+|nhung\s+)?'
     r'(?:không\s+phải|khong\s+phai|không\s+lấy|khong\s+lay|đừng\s+lấy|dung\s+lay|'
@@ -2320,7 +2334,16 @@ def parse_book_criteria(question):
             exclude_terms.append(val)
         return ' '
 
-    cleaned_raw = _EXCLUSION_CLAUSE.sub(_collect_exclusion, raw)
+    def _collect_edition_rejection(match):
+        year = match['after_chu'] or match['before_ma']
+        if not year:
+            return match[0]  # Preserve a quoted title.
+        if year not in exclude_terms:
+            exclude_terms.append(year)
+        return ' '
+
+    cleaned_raw = _CONTRASTED_EDITION_REJECTION.sub(_collect_edition_rejection, raw)
+    cleaned_raw = _EXCLUSION_CLAUSE.sub(_collect_exclusion, cleaned_raw)
     q_norm = normalize(cleaned_raw)
     raw_norm = normalize(raw)
     is_correction = bool(_CORRECTION_CUE.search(raw_norm))
