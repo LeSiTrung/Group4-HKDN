@@ -120,6 +120,18 @@ def _check_item_quota(snapshot, cid: int | None) -> None:
         raise HTTPException(422, 'Bạn đã đạt giới hạn 200 cuộc trò chuyện. Hãy xóa bớt hội thoại cũ trước khi tạo mới.')
 
 
+# PostgreSQL READ COMMITTED takes a snapshot per statement. A second tab may
+# commit a turn and replace its summary between statements, so read both here.
+# The NULL id is the optional summary record, returned once even with no turns.
+_SAVED_CONTEXT_SQL = (
+    'SELECT id,role,content,context_query,books,list_book_ids,NULL AS saved_summary '
+    'FROM (SELECT id,role,content,context_query,books,list_book_ids FROM messages '
+    'WHERE conversation_id=? ORDER BY id DESC LIMIT ?) AS recent_turns '
+    'UNION ALL SELECT NULL,NULL,NULL,NULL,NULL,NULL,summary '
+    'FROM conversation_summaries WHERE conversation_id=? ORDER BY id DESC NULLS LAST'
+)
+
+
 def _load_context(request: Request, payload: ChatRequest, user):
     cid = payload.conversation_id
     last_message_id = None
@@ -148,14 +160,9 @@ def _load_context(request: Request, payload: ChatRequest, user):
             _check_text_quota(snapshot, len(payload.message))
             _check_item_quota(snapshot, cid)
             if cid:
-                saved = db.execute('SELECT summary FROM conversation_summaries WHERE conversation_id=?', (cid,)).fetchone()
-                if saved:
-                    payload._summary = dialog_memory.Summary.model_validate_json(saved[0])
-                turns = db.execute(
-                    'SELECT id,role,content,context_query,books,list_book_ids FROM messages '
-                    'WHERE conversation_id=? ORDER BY id DESC LIMIT ?',
-                    (cid, MAX_HISTORY_TURNS),
-                ).fetchall()
+                turns = db.execute(_SAVED_CONTEXT_SQL, (cid, MAX_HISTORY_TURNS, cid)).fetchall()
+                if turns and turns[-1]['id'] is None:
+                    payload._summary = dialog_memory.Summary.model_validate_json(turns.pop()['saved_summary'])
             else:
                 turns = []
         if turns:
@@ -163,6 +170,7 @@ def _load_context(request: Request, payload: ChatRequest, user):
         for row in reversed(turns):
             turn = dict(row)
             turn.pop('id')
+            turn.pop('saved_summary')
             turn['book_ids'] = [book['id'] for book in json.loads(turn.pop('books'))[:5]]
             turn['list_book_ids'] = json.loads(turn['list_book_ids'])[:5]
             history.append(turn)

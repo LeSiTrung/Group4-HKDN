@@ -1,6 +1,7 @@
 """Phase 4-8 integration tests: PostgreSQL FTS/pg_trgm, Qdrant outbox, telemetry, and rollback."""
 
 import hashlib
+import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -575,6 +576,81 @@ def test_verify_and_export_roundtrip(pg_dsn, sample_sqlite, tmp_path):
         assert db.execute("SELECT count(*) FROM books_fts WHERE books_fts MATCH 'Python'").fetchone()[0] >= 1
         assert db.execute("SELECT challenge, issued, attempts FROM study_mail WHERE user_id=1").fetchone()[:] == (None, 0, 0)
         assert db.execute("SELECT seq FROM sqlite_sequence WHERE name='books'").fetchone()[0] >= 8
+
+
+@pytest.mark.parametrize('endpoint', ['/api/chat', '/api/chat/stream'])
+def test_postgres_chat_reads_one_context_during_a_normal_concurrent_turn(
+    pg_dsn, sample_sqlite, tmp_path, monkeypatch, endpoint,
+):
+    from app.api import chat as chat_api
+    from app.database.postgres import PostgresSession
+
+    monkeypatch.setenv('LLM_PROVIDER', 'none')
+    monkeypatch.setenv('ENABLE_VECTORS', 'false')
+    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
+    app = create_app(tmp_path / 'chat-context', testing=True, postgres_url=pg_dsn)
+    with TestClient(app, headers={'X-Requested-With': 'LibraryAssistant'}) as client:
+        assert client.post('/api/auth/register', json={
+            'name': 'Fixture Reader', 'email': 'chat-context@example.test', 'password': 'synthetic-fixture-pass',
+        }).status_code == 201
+        with app.state.db() as db:
+            uid = db.execute('SELECT id FROM users WHERE email=?', ('chat-context@example.test',)).fetchone()[0]
+            cid = db.execute('INSERT INTO conversations(user_id,title) VALUES (?,?) RETURNING id',
+                             (uid, 'Fixture history')).fetchone()[0]
+            db.execute("INSERT INTO messages(conversation_id,role,content) VALUES (?,'user',?)", (cid, 'Earlier turn'))
+            db.execute('INSERT INTO conversation_summaries(conversation_id,summary) VALUES (?,?)',
+                       (cid, json.dumps({'active': 'hours', 'campus': '1'})))
+
+        interleaved = False
+        original_execute = PostgresSession.execute
+
+        def execute_and_commit_other_turn(db, query, params=()):
+            cursor = original_execute(db, query, params)
+            nonlocal interleaved
+            # Commit the second tab's normal message+summary transaction right after
+            # PostgreSQL has taken the read statement's snapshot. No sleeps or cross-user data.
+            if not interleaved and 'from conversation_summaries' in ' '.join(query.lower().split()):
+                assert cursor.rowcount > 0  # synchronize the pipelined SELECT before committing
+                interleaved = True
+                with app.state.db() as writer:
+                    writer.execute("INSERT INTO messages(conversation_id,role,content) VALUES (?,'user',?)",
+                                   (cid, 'Other tab question'))
+                    writer.execute("INSERT INTO messages(conversation_id,role,content) VALUES (?,'assistant',?)",
+                                   (cid, 'Other tab answer'))
+                    writer.execute('UPDATE conversation_summaries SET summary=? WHERE conversation_id=?',
+                                   (json.dumps({'active': 'hours', 'campus': '2'}), cid))
+            return cursor
+
+        seen = []
+
+        def capture(_request, payload, history, _user):
+            seen.append((payload._summary.campus, [message['content'] for message in history]))
+            return {'answer': 'Fixture reply', 'status': 'answered', 'mode': 'faq', 'sources': [], 'suggestions': []}
+
+        monkeypatch.setattr(PostgresSession, 'execute', execute_and_commit_other_turn)
+        monkeypatch.setattr(chat_api, '_run_answer', capture)
+        request = {'message': 'Fixture follow-up', 'conversation_id': cid}
+        result = client.post(endpoint, json=request)
+        assert interleaved
+        assert seen == [('1', ['Earlier turn'])]
+        if endpoint.endswith('/stream'):
+            assert result.status_code == 200
+            assert 'event: done' not in result.text
+            failed = next(frame for frame in result.text.split('\n\n') if frame.startswith('event: error'))
+            assert json.loads(failed.split('data: ', 1)[1])['code'] == 'chat_history_changed'
+        else:
+            assert result.status_code == 409
+            assert result.json()['detail']['code'] == 'chat_history_changed'
+
+        retry = client.post(endpoint, json=request)
+        assert retry.status_code == 200
+        if endpoint.endswith('/stream'):
+            assert 'event: done' in retry.text
+        assert seen[-1] == ('2', ['Earlier turn', 'Other tab question', 'Other tab answer'])
+        history = client.get(f'/api/conversations/{cid}').json()['messages']
+        assert [turn['content'] for turn in history] == [
+            'Earlier turn', 'Other tab question', 'Other tab answer', 'Fixture follow-up', 'Fixture reply',
+        ]
 
 
 def test_postgres_api_review_chat_and_study_snapshot(pg_dsn, sample_sqlite, tmp_path, monkeypatch):
