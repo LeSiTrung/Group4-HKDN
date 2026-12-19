@@ -19,6 +19,7 @@ from .auth import (
     OptionalUser,
     StaffUser,
     ensure_current_account,
+    read_database,
     staff_database,
 )
 
@@ -38,9 +39,9 @@ def my_loans(
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=50)] = 20,
 ):
-    with request.app.state.db() as db:
+    with read_database(request) as db:
         db.execute('BEGIN')
-        ensure_current_account(db, user)
+        ensure_current_account(db, user, lock=False)
         return list_user_loans(
             db,
             user['id'],
@@ -53,10 +54,10 @@ def my_loans(
 
 @router.get('/circulation/books/{book_id}')
 def book_status(book_id: PositiveId, request: Request, user: OptionalUser):
-    with request.app.state.db() as db:
+    with read_database(request) as db:
         db.execute('BEGIN')
         if user:
-            ensure_current_account(db, user)
+            ensure_current_account(db, user, lock=False)
         book = public_book(lambda: _BorrowedContext(db), book_id)
         if not book:
             raise HTTPException(404, 'Không tìm thấy tài liệu đã công bố.')

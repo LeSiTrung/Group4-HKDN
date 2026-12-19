@@ -185,6 +185,8 @@ def reconcile_dspace_catalog(
     if hasattr(getattr(db_factory, '__self__', None), 'cluster'):
         raise SyncOperationError(409, 'Đối soát DSpace cần chạy trên bản sao bảo trì.')
     db_path = (Path(settings.data_dir).resolve() / 'library.sqlite3').resolve()
+    if getattr(getattr(db_factory, '__self__', None), 'postgres', False):
+        db_path = db_factory
     if not (dspace_dir / 'records').is_dir():
         raise SyncOperationError(
             404,
@@ -368,6 +370,8 @@ class SyncManager:
             db_path = (Path(app_state.settings.data_dir).resolve() / 'library.sqlite3').resolve()
             try:
                 collector = _load_collect_dspace_module()
+                if getattr(getattr(app_state, 'store', None), 'postgres', False):
+                    db_path = app_state.db
                 catalog_by_url, _, _ = read_catalog_dspace_state(db_path)
                 result = collector.collect(
                     dspace_dir,
@@ -421,11 +425,11 @@ class SyncManager:
 def get_sync_overview(db, settings, sync_manager: SyncManager | None = None) -> dict[str, Any]:
     """Build complete OPAC & DSpace synchronization dashboard payload (zero PII)."""
     opac_row = db.execute(
-        "SELECT count(*), coalesce(sum(published=1),0), max(checked_at) "
+        "SELECT count(*), count(*) FILTER (WHERE published=TRUE), max(checked_at) "
         "FROM books WHERE source_url LIKE 'https://opacthuvien.ut.edu.vn/%'"
     ).fetchone()
     dspace_row = db.execute(
-        'SELECT count(*), coalesce(sum(published=1),0), max(checked_at) '
+        'SELECT count(*), count(*) FILTER (WHERE published=TRUE), max(checked_at) '
         'FROM books WHERE source_url LIKE ?',
         (DSPACE_URL_PREFIX + '%',),
     ).fetchone()
@@ -435,8 +439,8 @@ def get_sync_overview(db, settings, sync_manager: SyncManager | None = None) -> 
         'JOIN books b ON m.book_id=b.id AND m.source_url=b.source_url'
     ).fetchone()
     dspace_sync_row = db.execute(
-        "SELECT count(*), coalesce(sum(upstream_status='active'),0), "
-        "coalesce(sum(upstream_status!='active'),0), max(last_reconciled_at) "
+        "SELECT count(*), count(*) FILTER (WHERE upstream_status='active'), "
+        "count(*) FILTER (WHERE upstream_status!='active'), max(last_reconciled_at) "
         'FROM book_dspace_sync'
     ).fetchone()
     local_stock_managed = int(db.execute('SELECT count(*) FROM catalog_stock').fetchone()[0])

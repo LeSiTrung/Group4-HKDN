@@ -72,7 +72,15 @@ def main():
     commands.add_parser("snapshot").add_argument("--output", type=Path, required=True)
     commands.add_parser("status")
     args = parser.parse_args()
-    dsn = os.environ["UTH_DATABASE_URL"]
+    dsn = os.environ.get("UTH_DATABASE_URL", "").strip()
+    if not dsn:
+        if os.environ.get("UTH_POSTGRES_URL", "").strip():
+            parser.error(
+                "scripts/ha.py manages legacy uth_sync HA (UTH_DATABASE_URL). "
+                "For direct PostgreSQL (uth_library), use scripts/verify_postgres_migration.py "
+                "or scripts/export_postgres_snapshot.py."
+            )
+        parser.error("Missing UTH_DATABASE_URL")
     if args.command == "init":
         cluster, counts = initialize(dsn, args.source)
         print(json.dumps({"cluster": cluster, "counts": counts}))

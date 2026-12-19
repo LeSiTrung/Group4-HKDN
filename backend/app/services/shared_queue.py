@@ -19,6 +19,7 @@ class SharedQueue(ImportQueue):
     def __init__(self, store):
         super().__init__()
         self.store = store
+        self.table = "uth_library.previews" if getattr(store, "postgres", False) else "uth_sync.previews"
         self.worker = uuid4().hex
 
     def _save(self, job, files, defaults=None):
@@ -44,13 +45,13 @@ class SharedQueue(ImportQueue):
             if job["state"] == "queued":
                 pg.execute("SELECT pg_advisory_xact_lock(417206)")
                 total, own = pg.execute(
-                    "SELECT count(*),count(*) FILTER(WHERE owner=%s) FROM uth_sync.previews WHERE deadline>extract(epoch FROM now())",
+                    f"SELECT count(*),count(*) FILTER(WHERE owner=%s) FROM {self.table} WHERE deadline>extract(epoch FROM now())",
                     (job["owner"],),
                 ).fetchone()
                 if total >= 24 or own >= 5:
                     raise HTTPException(429, "Hàng đợi xem trước đã đầy.")
                 pg.execute(
-                    "INSERT INTO uth_sync.previews VALUES(%s,%s,%s,%s,%s,%s,now()+interval '90 seconds')",
+                    f"INSERT INTO {self.table} VALUES(%s,%s,%s,%s,%s,%s,now()+interval '90 seconds')",
                     (
                         job["id"],
                         job["owner"],
@@ -62,7 +63,7 @@ class SharedQueue(ImportQueue):
                 )
             else:
                 pg.execute(
-                    "UPDATE uth_sync.previews SET record=%s,deadline=%s,lease=NULL WHERE id=%s AND worker=%s",
+                    f"UPDATE {self.table} SET record=%s,deadline=%s,lease=NULL WHERE id=%s AND worker=%s",
                     (blob, job["deadline"], job["id"], self.worker),
                 )
 
@@ -75,11 +76,11 @@ class SharedQueue(ImportQueue):
             ]
         with self.store.transaction() as pg:
             pg.execute(
-                "UPDATE uth_sync.previews SET lease=now()+interval '90 seconds' WHERE worker=%s AND lease IS NOT NULL AND id=ANY(%s)",
+                f"UPDATE {self.table} SET lease=now()+interval '90 seconds' WHERE worker=%s AND lease IS NOT NULL AND id=ANY(%s)",
                 (self.worker, pending),
             )
             jobs = pg.execute(
-                """UPDATE uth_sync.previews SET worker=%s,lease=now()+interval '90 seconds'
+                f"""UPDATE {self.table} SET worker=%s,lease=now()+interval '90 seconds'
                 WHERE lease<now() AND deadline>extract(epoch FROM now()) RETURNING record""",
                 (self.worker,),
             ).fetchall()
@@ -128,7 +129,7 @@ class SharedQueue(ImportQueue):
     def list_jobs(self, owner, target):
         with self.store.transaction() as pg:
             rows = pg.execute(
-                "SELECT record FROM uth_sync.previews WHERE owner=%s AND target=%s AND deadline>extract(epoch FROM now()) ORDER BY deadline DESC",
+                f"SELECT record FROM {self.table} WHERE owner=%s AND target=%s AND deadline>extract(epoch FROM now()) ORDER BY deadline DESC",
                 (owner, target),
             )
             return [
@@ -146,9 +147,9 @@ class SharedQueue(ImportQueue):
                 " WHERE owner=%s AND id=%s AND deadline>extract(epoch FROM now())"
             )
             sql = (
-                "DELETE FROM uth_sync.previews" + condition + " RETURNING id"
+                f"DELETE FROM {self.table}" + condition + " RETURNING id"
                 if remove
-                else "SELECT record FROM uth_sync.previews" + condition
+                else f"SELECT record FROM {self.table}" + condition
             )
             row = pg.execute(sql, (owner, key)).fetchone()
         if not row:

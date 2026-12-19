@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from psycopg.errors import UniqueViolation
 from pwdlib import PasswordHash
 from pydantic import BaseModel, Field, field_validator
 
@@ -73,9 +74,22 @@ def optional_user(request: Request):
     if token is None:
         return None
     secure = request.app.state.settings.secure_cookies
-    with request.app.state.db() as db:
-        row = db.execute('SELECT u.*,s.token_hash AS _session_token_hash FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.token_hash=? AND s.expires_at>? AND u.active=1',
-                         (hashlib.sha256(token.encode()).hexdigest(), int(time.time()))).fetchone()
+    query = (
+        'SELECT u.*,s.token_hash AS _session_token_hash FROM users u '
+        'JOIN sessions s ON s.user_id=u.id '
+        'WHERE s.token_hash=? AND s.expires_at>? AND u.active=TRUE'
+    )
+    params = (hashlib.sha256(token.encode()).hexdigest(), int(time.time()))
+    store = getattr(request.app.state, 'store', None)
+    if (
+        getattr(store, 'postgres', False)
+        and hasattr(store, 'query_one')
+        and getattr(request.app.state.db, '__self__', None) is store
+    ):
+        row = store.query_one(query, params)
+    else:
+        with request.app.state.db() as db:
+            row = db.execute(query, params).fetchone()
     if not row:
         raise expired_session(secure=secure)
     user = dict(row)
@@ -117,23 +131,42 @@ def require_admin(user: CurrentUser):
 AdminUser = Annotated[dict, Depends(require_admin)]
 
 
-def ensure_current_account(db, user):
-    if not db.in_transaction:
+def ensure_current_account(db, user, *, lock=True):
+    if lock and not db.in_transaction:
         db.execute('BEGIN IMMEDIATE')
-    if not db.execute('SELECT id FROM users WHERE id=? AND password_hash=? AND active=1', (user['id'], user['password_hash'])).fetchone():
+    row_lock = ' FOR NO KEY UPDATE' if (lock and getattr(db, 'postgres', False)) else ''
+    if not db.execute('SELECT id FROM users WHERE id=? AND password_hash=? AND active=TRUE' + row_lock, (user['id'], user['password_hash'])).fetchone():
         raise HTTPException(409, 'Tài khoản đã thay đổi trong khi xử lý. Vui lòng đăng nhập lại.')
-    if '_session_token_hash' in user and not db.execute('SELECT 1 FROM sessions WHERE token_hash=? AND user_id=? AND expires_at>?',
+    session_lock = ' FOR SHARE' if (lock and getattr(db, 'postgres', False)) else ''
+    if '_session_token_hash' in user and not db.execute('SELECT 1 FROM sessions WHERE token_hash=? AND user_id=? AND expires_at>?' + session_lock,
             (user['_session_token_hash'], user['id'], int(time.time()))).fetchone():
         raise expired_session(secure=bool(user.get('_secure_cookies', False)))
+
+
+_DEFAULT_ENSURE_CURRENT_ACCOUNT = ensure_current_account
+
+
+def read_database(request):
+    store = getattr(request.app.state, 'store', None)
+    if (
+        getattr(store, 'postgres', False)
+        and getattr(request.app.state.db, '__self__', None) is store
+    ):
+        return store.connect(read_only=True)
+    return request.app.state.db()
 
 
 @contextmanager
 def staff_database(request, user, *, write=False, roles=('admin', 'librarian')):
     allowed = tuple(roles)
     placeholders = ','.join('?' for _ in allowed)
-    with request.app.state.db() as db:
+    db_ctx = request.app.state.db() if write else read_database(request)
+    with db_ctx as db:
         db.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
-        ensure_current_account(db, user)
+        if write or ensure_current_account is not _DEFAULT_ENSURE_CURRENT_ACCOUNT:
+            ensure_current_account(db, user)
+        else:
+            ensure_current_account(db, user, lock=False)
         row = db.execute(f'SELECT role FROM users WHERE id=? AND role IN ({placeholders})', (user['id'], *allowed)).fetchone()
         if not row:
             message = (
@@ -162,12 +195,13 @@ def start_session(request, response, user_id, expected_hash):
     with request.app.state.db() as db:
         ensure_current_account(db, {'id': user_id, 'password_hash': expected_hash})
         db.execute('DELETE FROM sessions WHERE expires_at<=?', (now,))
-        db.execute('INSERT INTO sessions VALUES (?,?,?)', (token_hash, user_id, now + 86400 * 7))
+        db.execute('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES (?,?,?)', (token_hash, user_id, now + 86400 * 7))
         # Cap active concurrent sessions per account without evicting the newly inserted session on ties.
+        order = 'issued_order' if getattr(db, 'postgres', False) else 'rowid'
         db.execute(
-            '''DELETE FROM sessions WHERE user_id=? AND token_hash<>? AND token_hash NOT IN (
+            f'''DELETE FROM sessions WHERE user_id=? AND token_hash<>? AND token_hash NOT IN (
                    SELECT token_hash FROM sessions WHERE user_id=?
-                   ORDER BY expires_at DESC, (token_hash = ?) DESC, rowid DESC LIMIT ?
+                   ORDER BY expires_at DESC, (token_hash = ?) DESC, {order} DESC LIMIT ?
                )''',
             (user_id, token_hash, user_id, token_hash, MAX_SESSIONS_PER_USER),
         )
@@ -181,9 +215,9 @@ def register(body: Registration, request: Request, response: Response):
     hashed = password_hash.hash(body.password)
     try:
         with request.app.state.db() as db:
-            cursor = db.execute('INSERT INTO users(email,name,password_hash) VALUES (?,?,?)', (body.email, body.name, hashed))
-            user = public_user(db.execute('SELECT * FROM users WHERE id=?', (cursor.lastrowid,)).fetchone())
-    except sqlite3.IntegrityError:
+            cursor = db.execute('INSERT INTO users(email,name,password_hash) VALUES (?,?,?) RETURNING *', (body.email, body.name, hashed))
+            user = public_user(cursor.fetchone())
+    except (sqlite3.IntegrityError, UniqueViolation):
         raise HTTPException(409, 'Không thể đăng ký email này. Hãy đăng nhập hoặc dùng email khác.')
     start_session(request, response, user['id'], hashed)
     return {'user': user}

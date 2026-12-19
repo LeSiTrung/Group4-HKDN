@@ -6,6 +6,7 @@ import os
 import re
 import sqlite3
 import unicodedata
+from contextvars import ContextVar
 from datetime import date
 from difflib import SequenceMatcher
 from functools import lru_cache, partial
@@ -15,7 +16,14 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 from .knowledge import KnowledgeInput, today
-from .rag_service import NONSPACING_MARKS, STOP, IndexBusy, VectorDocuments, normalize
+from .rag_service import (
+    NONSPACING_MARKS,
+    STOP,
+    IndexBusy,
+    VectorDocuments,
+    VectorIndex,
+    normalize,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -206,7 +214,7 @@ def _copy_book(row):
 def save_book(db,body,row_id=None):
     values=body.model_dump(mode='json')
     if row_id is None:
-        row_id=db.execute(f"INSERT INTO books({','.join(values)}) VALUES ({','.join('?' for _ in values)})",tuple(values.values())).lastrowid
+        row_id=db.execute(f"INSERT INTO books({','.join(values)}) VALUES ({','.join('?' for _ in values)}) RETURNING id",tuple(values.values())).fetchone()[0]
     else:
         db.execute(f"UPDATE books SET {','.join(k+'=?' for k in values)} WHERE id=?",(*values.values(),row_id))
     row=db.execute('SELECT * FROM books WHERE id=?',(row_id,)).fetchone()
@@ -307,9 +315,253 @@ def _fts_group(terms):
     return quoted[0] if len(quoted) == 1 else '(' + ' OR '.join(quoted) + ')'
 
 
-def _fts_fetch(db_factory, match_expr, kind='all', *, limit=None, order_bm25=False, include_underscore=False):
+_REQUEST_CATALOG_REVISION: ContextVar[tuple[object, int] | None] = ContextVar(
+    'uth_catalog_revision', default=None
+)
+_FTS_COLUMN_WEIGHT = {
+    'title': 'A',
+    'author': 'B',
+    'subjects': 'C',
+    'marc_subjects': 'C',
+    'marc_summary': 'D',
+    'description': 'D',
+    'year': 'D',
+}
+_FTS_COL_PREFIX = re.compile(r'^(?:\{([^}]+)\}|([a-z_]+))\s*:\s*(.*)$', re.DOTALL)
+_ISBN_HYPHENATED = re.compile(r'(?:^|[^0-9])(97[89](?:[0-9]|[- ]+[0-9]){10})(?![0-9])')
+_ISBN_10_OR_13 = re.compile(r'^[0-9]{9}[0-9x]$|^97[89][0-9]{10}$')
+
+
+def _get_catalog_revision(db_factory):
+    pinned = _REQUEST_CATALOG_REVISION.get()
+    if pinned is not None and pinned[0] is db_factory:
+        return pinned[1]
+    store = getattr(db_factory, '__self__', None)
+    if getattr(store, 'postgres', False) and hasattr(store, 'query_one'):
+        rev = store.query_one('SELECT value FROM catalog_revision WHERE id=1')[0]
+    else:
+        with db_factory() as db:
+            rev = db.execute('SELECT value FROM catalog_revision WHERE id=1').fetchone()[0]
+    return rev
+
+
+def _extract_query_isbns(text):
+    lowered = text.lower()
+    found = []
+    for match in _ISBN_HYPHENATED.finditer(lowered):
+        digits = re.sub(r'[^0-9]', '', match.group(1))
+        if len(digits) == 13 and digits not in found:
+            found.append(digits)
+    for token in re.findall(r'[0-9][0-9-]{8,16}[0-9x]', lowered):
+        digits = token.replace('-', '')
+        if _ISBN_10_OR_13.fullmatch(digits) and digits not in found:
+            found.append(digits)
+    compact = re.sub(r'[^0-9x]+', '', lowered)
+    if re.fullmatch(r'(?:97[89][0-9]{10}|[0-9]{9}[0-9x])', compact) and compact not in found:
+        found.append(compact)
+    return found
+
+
+def _fts_expr_to_postgres(match_expr):
+    """Translate catalog FTS5 expressions into selective weighted PostgreSQL tsquery."""
+    body = match_expr.strip()
+    weights = None
+    col_match = _FTS_COL_PREFIX.match(body)
+    if col_match:
+        raw_cols = (col_match.group(1) or col_match.group(2) or '').split()
+        letters = ''.join(sorted({_FTS_COLUMN_WEIGHT[c] for c in raw_cols if c in _FTS_COLUMN_WEIGHT}))
+        if letters and len(letters) < 4:
+            weights = letters
+        body = col_match.group(3).strip()
+
+    suffix = f':{weights}' if weights else ''
+    terms = []
+    special = []
+    quoted_parts = []
+    token_re = re.compile(r'"([^"]*)"|\(|\)|\+|AND|OR')
+    out = []
+    has_or = False
+    for match in token_re.finditer(body):
+        quoted = match.group(1)
+        if quoted is not None:
+            quoted_parts.append(quoted)
+            norm = normalize_catalog(quoted)
+            for part in norm.split():
+                terms.append(part)
+                if ('+' in part or '#' in part) and part not in special:
+                    special.append(part)
+            lex = re.findall(r'[a-z0-9]+', norm)
+            if not lex:
+                continue
+            if len(lex) == 1:
+                out.append(f'{lex[0]}{suffix}')
+            else:
+                out.append('(' + ' <-> '.join(f'{w}{suffix}' for w in lex) + ')')
+        else:
+            sym = match.group(0)
+            if sym == '(':
+                out.append('(')
+            elif sym == ')':
+                out.append(')')
+            elif sym == '+':
+                out.append('<->')
+            elif sym == 'AND':
+                out.append('&')
+            elif sym == 'OR':
+                has_or = True
+                out.append('|')
+
+    # Collapse empty parens or dangling operators if a quoted term had only punctuation.
+    cleaned = []
+    ops = {'&', '|', '<->'}
+    for tok in out:
+        if tok in ops:
+            if not cleaned or cleaned[-1] in ops or cleaned[-1] == '(':
+                continue
+        elif tok == ')':
+            while cleaned and cleaned[-1] in ops:
+                cleaned.pop()
+            if not cleaned:
+                continue
+            if cleaned[-1] == '(':
+                cleaned.pop()
+                continue
+        elif tok == '(':
+            if cleaned and (cleaned[-1] not in ops and cleaned[-1] != '('):
+                cleaned.append('&')
+        else:
+            if cleaned and (cleaned[-1] not in ops and cleaned[-1] != '('):
+                cleaned.append('&')
+        cleaned.append(tok)
+    while cleaned and cleaned[-1] in ops:
+        cleaned.pop()
+    tsquery = ' '.join(cleaned)
+    # Require special programming tokens (C++, C#) in SQL only when the query is conjunctive.
+    isbns = _extract_query_isbns(' '.join(quoted_parts))
+    return tsquery, weights, set(terms), ([] if has_or else special), isbns
+
+
+def _adjacent_swaps(word):
+    return {
+        word[:i] + word[i:i + 2][::-1] + word[i + 2:]
+        for i in range(len(word) - 1)
+        if word[i] != word[i + 1]
+    }
+
+
+def _postgres_candidates(db, terms, kind, limit=None, *, fuzzy=False, tsquery=None, weights=None, special=(), isbns=()):
+    # Only alphanumeric lexemes enter tsquery. Python still verifies C++/C#,
+    # required words, phrase boundaries and the requested field.
+    lexemes = sorted(set(re.findall('[a-z0-9]+', ' '.join(terms))))
+    if not lexemes and not isbns and not tsquery:
+        return []
+    params = []
+    typo_terms = sorted(w for w in terms - _required_terms(terms) if len(w) >= 4 and w.isalnum()) if fuzzy else []
+    if fuzzy:
+        expanded = set(lexemes)
+        for word in typo_terms:
+            # Adjacent transpositions on short tokens (e.g. htlm->html, pytohn->python,
+            # tirnh->trinh) have low trigram overlap but resolve directly in the FTS GIN index.
+            if 4 <= len(word) <= 7:
+                expanded.update(_adjacent_swaps(word))
+        q_expr = ' | '.join(sorted(expanded)) if expanded else ''
+    else:
+        q_expr = tsquery or (' & '.join(lexemes) if lexemes else '')
+
+    if typo_terms:
+        # With adjacent swaps in tsquery, any remaining edit passing SequenceMatcher >= 0.83
+        # has word_similarity >= 0.50 (len 4-6) or >= 0.55 (len >= 7).
+        threshold = '0.55' if min(len(w) for w in typo_terms) >= 7 else '0.50'
+        db.execute(f"SET LOCAL pg_trgm.word_similarity_threshold = {threshold}")
+
+    ctes = []
+    from_extra = ''
+    match_predicates = []
+    rank_parts = []
+
+    if q_expr:
+        ctes.append("query AS (SELECT to_tsquery('simple', ?) AS q)")
+        params.append(q_expr)
+        from_extra = ', query'
+        match_predicates.append('bs.search_vector @@ q')
+        rank_parts.append("ts_rank('{0.1, 0.4, 0.4, 1.0}', bs.search_vector, q)")
+
+    for word in typo_terms:
+        match_predicates.append('catalog_similar(bs.search_text, ?)')
+        params.append(word)
+
+    isbn_list = list(isbns) if isbns else (_extract_query_isbns(' '.join(sorted(terms))) if len(terms) >= 1 else [])
+    if isbn_list:
+        match_predicates.append('(cardinality(bs.isbns) > 0 AND bs.isbns && ?::text[])')
+        params.append(isbn_list)
+
+    if not match_predicates:
+        return []
+
+    where_clauses = ['bs.published', '(' + ' OR '.join(match_predicates) + ')']
+
+    if kind != 'all':
+        where_clauses.append('bs.kind = ?')
+        params.append(kind)
+
+    if fuzzy:
+        required_lex = sorted(set(re.findall('[a-z0-9]+', ' '.join(_required_terms(terms)))))
+        if required_lex:
+            where_clauses.append("bs.search_vector @@ to_tsquery('simple', ?)")
+            params.append(' & '.join(required_lex))
+        special_terms = sorted(w for w in terms if '+' in w or '#' in w)
+    else:
+        special_terms = list(special)
+
+    text_col = 'bs.title_text' if weights == 'A' else 'bs.author_text' if weights == 'B' else 'bs.search_text'
+    for tok in special_terms:
+        where_clauses.append(f"strpos(' ' || {text_col} || ' ', ?) > 0")
+        params.append(f' {tok} ')
+
+    score_params = []
+    if isbn_list:
+        rank_parts.append('CASE WHEN bs.isbns && ?::text[] THEN 100.0 ELSE 0.0 END')
+        score_params.append(isbn_list)
+
+    rank_expr = ' + '.join(rank_parts) if rank_parts else '0.0'
+    # Build final SQL with score_params placed in ORDER BY (after WHERE) so parameter order matches.
+    cte_prefix = ('WITH ' + ', '.join(ctes) + ' ') if ctes else ''
+    query = (
+        f"{cte_prefix}"
+        f"SELECT d.* FROM book_search bs "
+        f"JOIN books_discovery d ON d.id = bs.book_id{from_extra} "
+        f"WHERE {' AND '.join(where_clauses)} "
+        f"ORDER BY ({rank_expr}) DESC, bs.book_id"
+    )
+    final_params = list(params) + score_params
+    effective_limit = limit if limit is not None else (1000 if fuzzy else None)
+    if effective_limit is not None:
+        query += ' LIMIT ?'
+        final_params.append(int(effective_limit))
+    return db.execute(query, final_params).fetchall()
+
+
+def _fts_fetch(db_factory, match_expr, kind='all', *, limit=None, order_bm25=False, include_underscore=False, extra_isbns=()):
     if not match_expr:
         return []
+    store = getattr(db_factory, '__self__', None)
+    if getattr(store, 'postgres', False) and hasattr(store, 'query_all'):
+        tsquery, weights, terms, special, isbns = _fts_expr_to_postgres(match_expr)
+        merged_isbns = list(dict.fromkeys((*extra_isbns, *isbns)))
+        class _SingleRead:
+            postgres = True
+            @staticmethod
+            def execute(query, params=()):
+                rows = store.query_all(query, params)
+                class _Result:
+                    @staticmethod
+                    def fetchall():
+                        return rows
+                return _Result()
+        return _postgres_candidates(
+            _SingleRead(), terms, kind, limit,
+            tsquery=tsquery, weights=weights, special=special, isbns=merged_isbns,
+        )
     sub = (
         'SELECT books_fts.rowid AS id FROM books_fts '
         'JOIN books b ON b.id = books_fts.rowid '
@@ -327,15 +579,21 @@ def _fts_fetch(db_factory, match_expr, kind='all', *, limit=None, order_bm25=Fal
         params.append(limit)
     if include_underscore:
         # Match idx_books_underscore predicate without competing with idx_books_pub_kind_id;
-        # the outer query already enforces published=1.
+        # the outer query already enforces published=TRUE.
         under = "SELECT id FROM books WHERE (instr(title,'_') OR instr(subjects,'_'))"
         if kind != 'all':
             under += ' AND kind = ?'
             params.append(kind)
-        sql = f'SELECT * FROM books_discovery WHERE published=1 AND id IN (SELECT id FROM ({sub}) UNION {under})'
+        sql = f'SELECT * FROM books_discovery WHERE published=TRUE AND id IN (SELECT id FROM ({sub}) UNION {under})'
     else:
-        sql = f'SELECT * FROM books_discovery WHERE published=1 AND id IN ({sub})'
+        sql = f'SELECT * FROM books_discovery WHERE published=TRUE AND id IN ({sub})'
     with db_factory() as db:
+        if getattr(db, 'postgres', False):
+            tsquery, weights, terms, special, isbns = _fts_expr_to_postgres(match_expr)
+            merged_isbns = list(dict.fromkeys((*extra_isbns, *isbns)))
+            return _postgres_candidates(
+                db, terms, kind, limit, tsquery=tsquery, weights=weights, special=special, isbns=merged_isbns,
+            )
         return db.execute(sql, tuple(params)).fetchall()
 
 
@@ -343,7 +601,7 @@ def _fts_fetch(db_factory, match_expr, kind='all', *, limit=None, order_bm25=Fal
 def _discovery_rows(db_factory,kind,revision):
     # Revision keys invalidate this public-only projection after committed edits.
     with db_factory() as db:
-        return db.execute('SELECT * FROM books_discovery WHERE published=1'+(' AND kind=?' if kind!='all' else ''),(() if kind=='all' else (kind,))).fetchall()
+        return db.execute('SELECT * FROM books_discovery WHERE published=TRUE'+(' AND kind=?' if kind!='all' else ''),(() if kind=='all' else (kind,))).fetchall()
 
 
 def _char_counts(text):
@@ -359,6 +617,8 @@ def _fts_vocab_by_length(db_factory, revision):
     by_len = {}
     try:
         with db_factory() as db:
+            if getattr(db, 'postgres', False):
+                return None
             rows = db.execute('SELECT term FROM books_fts_vocab').fetchall()
         for row in rows:
             term = row[0]
@@ -466,8 +726,14 @@ def _fts_search_rows(db_factory, revision, normalized, words, languages, kind, f
 
     if not fuzzy:
         match_expr = ' AND '.join(_fts_quote(w) for w in sorted(words))
-        rows = fetch(db_factory, match_expr, kind)
+        rows = fetch(db_factory, match_expr, kind, extra_isbns=_extract_query_isbns(normalized))
         return tuple(_rank_keyword_rows(rows, normalized, words, languages, fuzzy=False))
+
+    if getattr(getattr(db_factory, '__self__', None), 'postgres', False):
+        isbns = _extract_query_isbns(normalized)
+        with db_factory() as db:
+            rows = _postgres_candidates(db, words, kind, fuzzy=True, isbns=isbns)
+        return tuple(_rank_keyword_rows(rows, normalized, words, languages, fuzzy=True))
 
     # Fuzzy mode: expand query terms using compact SQLite fts5vocab, then fetch minimal candidates.
     required = _required_terms(words)
@@ -532,8 +798,7 @@ def search_local(db_factory,query,kind='all',field='all',*,fuzzy=True):
     if not normalized:
         return []
     languages=frozenset(_programming_languages(query)) if field!='author' else frozenset()
-    with db_factory() as db:
-        revision=db.execute('SELECT value FROM catalog_revision WHERE id=1').fetchone()[0]
+    revision=_get_catalog_revision(db_factory)
     try:
         rows=_search_local_cached(db_factory,revision,normalized,kind,field,bool(fuzzy),languages,include_underscore)
     except TypeError:
@@ -549,19 +814,26 @@ def _rank_keyword_rows(rows,normalized,words,languages,*,fuzzy):
     required=_required_terms(words)
     exact_needles=tuple(f' {word} ' for word in words) if not fuzzy else ()
     fuzzy_matchers={word:partial(_similar_words,word) for word in words if len(word)>=4} if fuzzy else {}
+    postgres = bool(rows) and getattr(rows[0], 'postgres', False)
+    query_isbns = set(_extract_query_isbns(normalized))
     ranked=[]
     complete=[]
     for row in rows:
         text=_normalized_metadata(' '.join(row[k] or '' for k in
                                            ('title','author','year','subjects','description','marc_subjects','marc_summary')))
-        if exact_needles:
+        isbn_hit = bool(query_isbns and query_isbns.intersection(_extract_query_isbns(text)))
+        if exact_needles and not isbn_hit:
             padded=f' {text} '
             if not all(needle in padded for needle in exact_needles):
                 continue
         corpus=set(text.split()) if fuzzy else words
-        if not required<=corpus:
+        if not required<=corpus and not isbn_hit:
             continue
         if not _matches_programming_topic(row,languages):
+            continue
+        if isbn_hit:
+            ranked.append((item(row), 2.0))
+            complete.append(ranked[-1])
             continue
         matched=len(words&corpus)
         typo_matches=[]
@@ -579,13 +851,15 @@ def _rank_keyword_rows(rows,normalized,words,languages,*,fuzzy):
         if coverage==1:
             complete.append(ranked[-1])
     ranked=complete or ranked
-    ranked.sort(key=lambda pair:(_normalized_metadata(pair[0]['title'])!=normalized,-pair[1],pair[0]['id']))
+    # Preserve PostgreSQL's weighted rank for ties. SQLite retains its ID ordering.
+    ranked.sort(key=lambda pair:(_normalized_metadata(pair[0]['title'])!=normalized,-pair[1],
+                                 0 if postgres else pair[0]['id']))
     return [r for r,_ in ranked]
 
 
 def public_book(db_factory,row_id):
     with db_factory() as db:
-        row=db.execute('SELECT * FROM books_discovery WHERE id=? AND published=1',(row_id,)).fetchone()
+        row=db.execute('SELECT * FROM books_discovery WHERE id=? AND published=TRUE',(row_id,)).fetchone()
     return item(row) if row else None
 
 
@@ -597,7 +871,7 @@ def public_books_by_ids(db_factory, row_ids):
     placeholders = ','.join('?' for _ in unique_ids)
     with db_factory() as db:
         rows = db.execute(
-            f'SELECT * FROM books_discovery WHERE published=1 AND id IN ({placeholders})',
+            f'SELECT * FROM books_discovery WHERE published=TRUE AND id IN ({placeholders})',
             tuple(unique_ids),
         ).fetchall()
     return {row['id']: item(row) for row in rows}
@@ -807,20 +1081,30 @@ def book_documents(rows):
     return [book_document(row) for row in rows]
 
 
+def book_metadata_by_id(rows):
+    return {
+        row['id']: {
+            'source_url': row.get('source_url') or '',
+            'kind': row.get('kind') or 'books',
+            'category': row.get('kind') or 'books',
+        }
+        for row in rows
+    }
+
+
 def published_book_rows(db_factory):
     with db_factory() as db:
-        return [item(row) for row in db.execute('SELECT * FROM books_discovery WHERE published=1 ORDER BY id')]
+        return [item(row) for row in db.execute('SELECT * FROM books_discovery WHERE published=TRUE ORDER BY id')]
 
 
 @lru_cache(maxsize=2)
 def _semantic_catalog(db_factory, revision):
     rows=published_book_rows(db_factory)
-    return rows,VectorDocuments(book_documents(rows))
+    return rows,VectorDocuments(book_documents(rows),metadata_by_id=book_metadata_by_id(rows))
 
 
 def semantic_catalog(db_factory):
-    with db_factory() as db:
-        revision=db.execute('SELECT value FROM catalog_revision WHERE id=1').fetchone()[0]
+    revision=_get_catalog_revision(db_factory)
     return _semantic_catalog(db_factory,revision)
 
 
@@ -866,19 +1150,36 @@ def _warehouse_topic_matches(db_factory,normalized,kind):
     return matches
 
 
-def _fuse_hybrid_results(normalized, lexical, synonym, semantic):
-    """Reciprocal Rank Fusion preserving exact title hits at top."""
+def _rrf_float(name, default):
+    raw = os.getenv(name, '').strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        return default
+    return value if math.isfinite(value) and value >= 0 else default
+
+
+def _fuse_hybrid_results(normalized, lexical, synonym, semantic, *, fuzzy_lexical=False):
+    """Weighted Reciprocal Rank Fusion preserving exact title hits at top."""
     if not synonym and not semantic:
         return lexical
     if not lexical and not synonym:
         return semantic
+    k = max(1.0, _rrf_float('RRF_K', 60.0))
+    w_lex = _rrf_float('RRF_WEIGHT_FUZZY', 0.60) if fuzzy_lexical else _rrf_float('RRF_WEIGHT_LEXICAL', 1.0)
+    w_sem = _rrf_float('RRF_WEIGHT_SEMANTIC', 0.85)
+    w_syn = _rrf_float('RRF_WEIGHT_SYNONYM', 0.75)
     by_id = {}
     scores = {}
-    for channel, weight in ((lexical, 1.0), (semantic, 0.85), (synonym, 0.75)):
+    for channel, weight in ((lexical, w_lex), (semantic, w_sem), (synonym, w_syn)):
+        if weight <= 0:
+            continue
         for rank, book in enumerate(channel, 1):
             bid = book['id']
             by_id.setdefault(bid, book)
-            scores[bid] = scores.get(bid, 0.0) + weight / (60.0 + rank)
+            scores[bid] = scores.get(bid, 0.0) + weight / (k + rank)
     ranked_ids = sorted(
         by_id,
         key=lambda bid: (_normalized_metadata(by_id[bid]['title']) != normalized, -scores[bid], bid),
@@ -911,8 +1212,7 @@ def _search_phrase_cached(db_factory, revision, normalized, kind, languages):
 def _search_phrase_fast(db_factory, normalized, kind, languages):
     if len(normalized.split()) < 2:
         return []
-    with db_factory() as db:
-        revision = db.execute('SELECT value FROM catalog_revision WHERE id=1').fetchone()[0]
+    revision = _get_catalog_revision(db_factory)
     try:
         rows = _search_phrase_cached(db_factory, revision, normalized, kind, frozenset(languages))
     except TypeError:
@@ -942,17 +1242,37 @@ def _recover_title_phrase(normalized, matches):
     return next(iter(candidates)) if len(candidates) == 1 else None
 
 
+def _record_catalog_retrieval(state, method, *, degraded=False):
+    tracker = getattr(state, 'retrieval_metrics', None)
+    if tracker is not None and hasattr(tracker, 'record_catalog'):
+        tracker.record_catalog(method, degraded=degraded)
+
+
 def search_books_with_status(state,query,kind='all',field='all'):
+    pinned = _REQUEST_CATALOG_REVISION.get()
+    token = None
+    if pinned is None or pinned[0] is not state.db:
+        token = _REQUEST_CATALOG_REVISION.set((state.db, _get_catalog_revision(state.db)))
+    try:
+        return _search_books_with_status_inner(state, query, kind, field)
+    finally:
+        if token is not None:
+            _REQUEST_CATALOG_REVISION.reset(token)
+
+
+def _search_books_with_status_inner(state,query,kind='all',field='all'):
     query=repair_search_spacing(query)
     normalized=normalize_catalog(query)
     if field=='all':
         warehouse_matches=_warehouse_topic_matches(state.db,normalized,kind)
         if warehouse_matches is not None:
+            _record_catalog_retrieval(state, 'lexical' if warehouse_matches else 'none')
             return warehouse_matches,None
     words=catalog_tokens(query)-_SEARCH_NOISE
     languages=_programming_languages(query) if field!='author' else set()
     required=_required_terms(words)
     phrase_matched = False
+    used_fuzzy = False
     if field=='all':
         # Fast contiguous FTS5 phrase match avoids scanning thousands of bag-of-words rows on common Vietnamese words.
         matched=_search_phrase_fast(state.db,normalized,kind,languages) if normalized and words else []
@@ -963,19 +1283,26 @@ def search_books_with_status(state,query,kind='all',field='all'):
             precise=[b for b in exact if phrase.search(_normalized_metadata(' '.join(
                 (b['title'],b['subjects'],b.get('marc',{}).get('subjects',''),b.get('marc',{}).get('summary','')))))]
             phrase_matched = bool(precise)
-            matched=precise or exact or search_local(state.db,query,kind,field)
+            if precise or exact:
+                matched = precise or exact
+            else:
+                matched = search_local(state.db,query,kind,field)
+                used_fuzzy = bool(matched)
             if not exact and matched:
                 recovered = _recover_title_phrase(normalized, matched)
                 if recovered:
                     phrase_hits = _search_phrase_fast(state.db, recovered, kind, languages)
                     if phrase_hits:
+                        _record_catalog_retrieval(state, 'lexical')
                         return phrase_hits, None
             if not matched and not languages:
                 relaxed = _english_article_relaxation(query, normalized)
                 if relaxed:
                     matched = search_local(state.db, relaxed, kind, field, fuzzy=False)
     else:
-        return search_local(state.db,query,kind,field,fuzzy=False),None
+        rows = search_local(state.db,query,kind,field,fuzzy=False)
+        _record_catalog_retrieval(state, 'lexical' if rows else 'none')
+        return rows,None
 
     synonym_matched = []
     synonym_tokens = set()
@@ -996,10 +1323,12 @@ def search_books_with_status(state,query,kind='all',field='all'):
 
     exact_title_hit = any(_normalized_metadata(book['title']) == normalized for book in matched)
     exact_unique_phrase_hit = phrase_matched and len(matched) == 1 and not synonym_matched
+    hybrid_enabled = os.getenv('ENABLE_HYBRID_SEARCH', 'true').strip().lower() not in ('0', 'false', 'no')
     vectors = getattr(state, 'vectors', None)
     prepare_books = getattr(vectors, 'prepare_books', None) if vectors is not None else None
     vectors_enabled = (
-        callable(prepare_books)
+        hybrid_enabled
+        and callable(prepare_books)
         and len(words) >= 2
         and not state.settings.testing
         and os.getenv('ENABLE_VECTORS', 'true').lower() == 'true'
@@ -1007,31 +1336,41 @@ def search_books_with_status(state,query,kind='all',field='all'):
         and not exact_unique_phrase_hit
     )
     if not vectors_enabled:
-        return _fuse_hybrid_results(normalized, matched, synonym_matched, []), None
+        _record_catalog_retrieval(state, 'synonym' if (synonym_matched and not matched) else 'lexical' if (matched or synonym_matched) else 'none')
+        return _fuse_hybrid_results(normalized, matched, synonym_matched, [], fuzzy_lexical=used_fuzzy), None
     try:
         if len(query.encode('utf-8'))>384:
-            return _fuse_hybrid_results(normalized, matched, synonym_matched, []), None
+            _record_catalog_retrieval(state, 'lexical' if (matched or synonym_matched) else 'none', degraded=True)
+            return _fuse_hybrid_results(normalized, matched, synonym_matched, [], fuzzy_lexical=used_fuzzy), None
     except UnicodeEncodeError:
-        return _fuse_hybrid_results(normalized, matched, synonym_matched, []), None
+        _record_catalog_retrieval(state, 'lexical' if (matched or synonym_matched) else 'none', degraded=True)
+        return _fuse_hybrid_results(normalized, matched, synonym_matched, [], fuzzy_lexical=used_fuzzy), None
 
     def load_documents():
         return semantic_catalog(state.db)[1]
     status=prepare_books(load_documents)
     if status!='ready':
+        _record_catalog_retrieval(state, 'lexical' if (matched or synonym_matched) else 'none', degraded=True)
         if matched or synonym_matched:
-            return _fuse_hybrid_results(normalized, matched, synonym_matched, []), None
+            return _fuse_hybrid_results(normalized, matched, synonym_matched, [], fuzzy_lexical=used_fuzzy), None
         return [],status
     rows,documents=semantic_catalog(state.db)
     if not documents:
-        return _fuse_hybrid_results(normalized, matched, synonym_matched, []), None
+        _record_catalog_retrieval(state, 'lexical' if (matched or synonym_matched) else 'none')
+        return _fuse_hybrid_results(normalized, matched, synonym_matched, [], fuzzy_lexical=used_fuzzy), None
     try:
-        # All published rows already define the index; a huge MatchAny filter is redundant.
-        source_ids=None if kind=='all' else {row['id'] for row in rows if row['kind']==kind}
-        hits=vectors.search(query,documents,namespace='books',source_ids=source_ids,ready_only=True)
+        # Pass kind when calling VectorIndex.search so remote Qdrant filters on its indexed KEYWORD
+        # field instead of a 14k-ID MatchAny, while keeping older monkeypatched search stubs compatible.
+        source_ids = None if kind == 'all' else {row['id'] for row in rows if row['kind'] == kind}
+        search_kwargs = {'namespace': 'books', 'source_ids': source_ids, 'ready_only': True}
+        if kind != 'all' and getattr(vectors.search, '__func__', None) is VectorIndex.search:
+            search_kwargs['kind'] = kind
+        hits = vectors.search(query, documents, **search_kwargs)
     except IndexBusy:
         status=prepare_books(load_documents)
+        _record_catalog_retrieval(state, 'lexical' if (matched or synonym_matched) else 'none', degraded=True)
         if matched or synonym_matched:
-            return _fuse_hybrid_results(normalized, matched, synonym_matched, []), None
+            return _fuse_hybrid_results(normalized, matched, synonym_matched, [], fuzzy_lexical=used_fuzzy), None
         return [],'busy' if status=='ready' else status
     except Exception as exc:  # noqa: BLE001 - degrade gracefully to lexical/synonym catalog matches when vector search fails
         logger.warning(
@@ -1039,8 +1378,9 @@ def search_books_with_status(state,query,kind='all',field='all'):
             type(exc).__name__,
             extra={'error_type': type(exc).__name__},
         )
+        _record_catalog_retrieval(state, 'lexical' if (matched or synonym_matched) else 'none', degraded=True)
         if matched or synonym_matched:
-            return _fuse_hybrid_results(normalized, matched, synonym_matched, []), None
+            return _fuse_hybrid_results(normalized, matched, synonym_matched, [], fuzzy_lexical=used_fuzzy), None
         return [],'unavailable'
 
     current_by_id = public_books_by_ids(state.db, [document['id'] for document, _ in hits])
@@ -1059,7 +1399,15 @@ def search_books_with_status(state,query,kind='all',field='all'):
             # Require grounded lexical, synonym, or typo evidence to block OOV/gibberish hits.
             if evidence_words&corpus or any(len(word)>=4 and any(len(token)>=4 and _similar_words(word,token) for token in corpus) for word in words):
                 vector_results.append(current)
-    return _fuse_hybrid_results(normalized, matched, synonym_matched, vector_results), None
+    method = (
+        'hybrid' if vector_results and (matched or synonym_matched)
+        else 'semantic' if vector_results
+        else 'synonym' if synonym_matched and not matched
+        else 'lexical' if matched
+        else 'none'
+    )
+    _record_catalog_retrieval(state, method)
+    return _fuse_hybrid_results(normalized, matched, synonym_matched, vector_results, fuzzy_lexical=used_fuzzy), None
 
 
 def is_borrowing_procedure(question):
@@ -1707,7 +2055,7 @@ def lookup_book_by_opac_id(db_factory, item_id):
     exact_re = re.compile(rf'(?:[?&])intItemId={re.escape(code)}(?:[&#]|$)', re.IGNORECASE)
     with db_factory() as db:
         rows = db.execute(
-            "SELECT id, source_url FROM books WHERE published=1 "
+            "SELECT id, source_url FROM books WHERE published=TRUE "
             "AND source_url LIKE 'https://opacthuvien.ut.edu.vn/opac/%' "
             "AND (source_url LIKE ? OR source_url LIKE ? OR source_url LIKE ?) "
             "ORDER BY id LIMIT 15",
@@ -2126,7 +2474,7 @@ def search_books_by_criteria(db_factory, criteria):
     if not pool and year and authors:
         with db_factory() as db:
             rows = db.execute(
-                'SELECT * FROM books_discovery WHERE published=1 AND year=?',
+                'SELECT * FROM books_discovery WHERE published=TRUE AND year=?',
                 (str(year),),
             ).fetchall()
         for row in rows:

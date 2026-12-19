@@ -57,6 +57,21 @@ def pair(tmp_path, monkeypatch):
             pg.execute("DROP DATABASE " + name + " WITH (FORCE)")
 
 
+def test_batched_read_is_local_and_recovers_after_error(pair):
+    from app.database.shared import Unavailable
+
+    store = pair[0].app.state.store
+    with store.transaction(batch_read=True) as pg:
+        settings = pg.execute(
+            "SELECT current_setting('transaction_read_only'), current_setting('statement_timeout')"
+        )
+    assert settings.fetchone() == ("on", "8s")
+    with pytest.raises(Unavailable), store.transaction(batch_read=True) as pg:
+        pg.execute("UPDATE uth_sync.head SET revision=revision")
+    with store.transaction() as pg:
+        assert pg.execute("SHOW transaction_read_only").fetchone() == ("off",)
+
+
 def test_sessions_and_identity(pair):
     a, b = pair
     info = a.get("/ready").json()

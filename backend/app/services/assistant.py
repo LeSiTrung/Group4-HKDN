@@ -2,10 +2,10 @@ import os
 import re
 import unicodedata
 from contextlib import contextmanager
-from functools import lru_cache
-from copy import deepcopy
 from contextvars import ContextVar
+from copy import deepcopy
 from datetime import date, datetime, timedelta
+from functools import lru_cache
 from zoneinfo import ZoneInfo
 
 from . import llm_service
@@ -2883,15 +2883,18 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
     direct_guide = (not sensitive and not history and len(_guide_parts(question)) == 1
                     and _direct_guide(retrieval_question, lexical_ranked))
     if direct_guide:
-        retrieval = {'ranked': lexical_ranked, 'method': 'keyword'}
+        retrieval = {'ranked': lexical_ranked, 'method': 'keyword', 'degraded': False}
     elif (procedure or computer_service) and len(rows)==1:
         # A reviewed service category is stronger than shared words about books/accounts.
-        retrieval={'ranked':[(rows[0],1)],'method':'keyword'}
+        retrieval={'ranked':[(rows[0],1)],'method':'keyword', 'degraded': False}
     else:
         if vectors is None:
             retrieval=retrieve_knowledge(retrieval_question,rows)
         else:
             retrieval=retrieve_knowledge(retrieval_question,rows,vectors,index_rows=index_rows)
+    tracker = getattr(state, 'retrieval_metrics', None)
+    if tracker is not None and hasattr(tracker, 'record_knowledge'):
+        tracker.record_knowledge(retrieval.get('method', 'none'), degraded=bool(retrieval.get('degraded')))
     ranked=retrieval['ranked']
     semantic=retrieval['method'] in ('hybrid','semantic')
     extra_sources = None
@@ -2901,9 +2904,13 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         if not ranked and extra_sources and len(extra_sources)>1:
             return result('\n\n'.join(row['answer'] for row in extra_sources),
                           sources=[source(row) for row in extra_sources])
-    if not ranked and not sensitive and not guidance and not procedure:
+    if not sensitive and not guidance and not procedure:
         resource_match=_NAMED_LIBRARY_RESOURCE.search(intent_q)
-        if resource_match:
+        top_names_resource = bool(
+            ranked and resource_match
+            and resource_match[1] in normalize(ranked[0][0]['question'])
+        )
+        if resource_match and (not ranked or (not top_names_resource and ranked[0][1] < 0.85)):
             term=resource_match[1]
             resource_rows=[
                 row for row in rows
