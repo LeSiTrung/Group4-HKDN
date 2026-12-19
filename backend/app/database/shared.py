@@ -199,13 +199,20 @@ class SharedStore:
         self.pool.close()
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, *, batch_read=False):
         try:
-            # Batch BEGIN, the transaction-local timeout and the first query.
-            # Fetches and context exit synchronize before any result escapes.
-            with self.pool.connection() as pg, pg.pipeline(), pg.transaction():
-                pg.execute("SET LOCAL statement_timeout = '8s'")
-                yield pg
+            with self.pool.connection() as pg, pg.pipeline():
+                if batch_read:
+                    # Queue the entire read in one network round trip. Fetch only
+                    # after pipeline exit. The pool rolls back on exceptions.
+                    pg.execute("BEGIN READ ONLY")
+                    pg.execute("SET LOCAL statement_timeout = '8s'")
+                    yield pg
+                    pg.execute("COMMIT")
+                else:
+                    with pg.transaction():
+                        pg.execute("SET LOCAL statement_timeout = '8s'")
+                        yield pg
         except (psycopg.Error, PoolTimeout) as exc:
             raise Unavailable("PostgreSQL unavailable") from exc
 
@@ -216,13 +223,13 @@ class SharedStore:
             # Reuse transaction() so the fast-path read enforces statement_timeout
             # safely under transaction pooling without loading sequences or rows.
             if cursor:
-                with self.transaction() as pg:
+                with self.transaction(batch_read=True) as pg:
                     current = pg.execute(
                         "SELECT 1 FROM uth_sync.head WHERE cluster=%s AND layout=%s AND revision=%s",
                         (cursor[0], self.layout, last),
-                    ).fetchone()
-                    if current:
-                        return last, set()
+                    )
+                if current.fetchone():
+                    return last, set()
             with self.transaction() as pg:
                 pg.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
                 cluster, version, head, seq = pg.execute(
@@ -289,7 +296,7 @@ class SharedStore:
     def invalidate(self, changed):
         if self.vectors:
             if "knowledge" in changed:
-                self.vectors.invalidate()
+                self.vectors.invalidate("knowledge")
             if changed.intersection(("books", "book_marc")):
                 self.vectors.invalidate_books()
 
@@ -358,14 +365,13 @@ class SharedStore:
             )
 
     def status(self):
-        with self.transaction() as pg:
-            head = pg.execute("SELECT revision FROM uth_sync.head").fetchone()[0]
-            nodes = {
-                n: (r, int(age))
-                for n, r, age in pg.execute(
-                    "SELECT name,revision,extract(epoch FROM now()-seen) FROM uth_sync.nodes"
-                )
-            }
+        with self.transaction(batch_read=True) as pg:
+            revision = pg.execute("SELECT revision FROM uth_sync.head")
+            records = pg.execute(
+                "SELECT name,revision,extract(epoch FROM now()-seen) FROM uth_sync.nodes"
+            )
+        head = revision.fetchone()[0]
+        nodes = {n: (r, int(age)) for n, r, age in records}
         return {
             "node": self.node,
             "revision": head,

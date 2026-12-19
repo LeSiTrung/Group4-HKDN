@@ -14,13 +14,13 @@ from .config import ROOT, Settings
 from .database.connection import Store
 from .services import llm_service
 from .services.knowledge import KnowledgeInput, insert_knowledge, published_rows, seed
-from .services.rag_service import VectorIndex
+from .services.rag_service import VectorDocuments, VectorIndex
 
 
 def _is_shared_mode(data_dir: Path) -> bool:
     env_shared = (
         os.getenv('UTH_DEFENSE_DEMO') != '1'
-        and bool(os.getenv('UTH_DATABASE_URL', '').strip() or os.getenv('UTH_NODE', '').strip())
+        and bool(os.getenv('UTH_DATABASE_URL', '').strip() or (os.getenv('UTH_NODE', '').strip() and not _postgres_url()))
     )
     return env_shared or (data_dir / 'projection.sqlite3').exists()
 
@@ -30,9 +30,10 @@ def _sqlite_ro_uri(path: Path) -> str:
 
 
 def _published_book_documents(store: Store):
-    from .services.catalog import book_documents, item
+    from .services.catalog import book_documents, book_metadata_by_id, item
     with store.connect() as db:
-        return book_documents([item(row) for row in db.execute('SELECT * FROM books_discovery WHERE published=1 ORDER BY id')])
+        rows = [item(row) for row in db.execute('SELECT * FROM books_discovery WHERE published=TRUE ORDER BY id')]
+    return VectorDocuments(book_documents(rows), metadata_by_id=book_metadata_by_id(rows))
 
 
 def _inspect_local_vectors(vectors_dir: Path, active_collections: set[str]) -> dict:
@@ -178,8 +179,28 @@ def _model_status(settings: Settings) -> dict:
     qdrant_url = os.getenv('QDRANT_URL', '').strip()
     vectors = (_inspect_remote_vectors(qdrant_url, active_set) if qdrant_url
                else _inspect_local_vectors(settings.data_dir / 'vectors', active_set))
-    db_name = 'projection.sqlite3' if _is_shared_mode(settings.data_dir) else 'library.sqlite3'
-    database = _inspect_database(settings.data_dir / db_name)
+    if _postgres_url():
+        from .database.postgres import PostgresStore
+        with closing(PostgresStore(_postgres_url())) as store, store.connect(read_only=True) as db:
+            vector_sync = {}
+            for row in db.execute(
+                'SELECT collection, item_count, chunk_count, synced_revision FROM vector_sync_state ORDER BY namespace'
+            ):
+                vector_sync[row['collection']] = {
+                    'item_count': int(row['item_count']),
+                    'chunk_count': int(row['chunk_count']),
+                    'catalog_revision': int(row['synced_revision']),
+                }
+            database = {
+                'exists': True, 'engine': 'postgresql',
+                'user_version': db.execute('SELECT version_num FROM alembic_version').fetchone()[0],
+                'counts': {name: db.execute(f'SELECT count(*) FROM {name}').fetchone()[0]
+                           for name in ('books', 'book_marc', 'knowledge')},
+                'vector_sync': vector_sync, 'error': None,
+            }
+    else:
+        db_name = 'projection.sqlite3' if _is_shared_mode(settings.data_dir) else 'library.sqlite3'
+        database = _inspect_database(settings.data_dir / db_name)
     llm = llm_service.check_model()
     return {
         'embedding': embedding,
@@ -187,6 +208,11 @@ def _model_status(settings: Settings) -> dict:
         'database': database,
         'llm': llm,
     }
+
+
+def _postgres_url():
+    if os.getenv('UTH_DEFENSE_DEMO') != '1':
+        return os.getenv('UTH_POSTGRES_URL')
 
 
 def main():
@@ -219,6 +245,7 @@ def main():
         settings=Settings.load()
         print(json.dumps(_model_status(settings),ensure_ascii=False))
         return
+    entries = ()
     if args.command=='import-knowledge':
         try:
             raw=json.loads(args.file.read_text(encoding='utf-8'))
@@ -230,8 +257,18 @@ def main():
     settings=Settings.load()
     if _is_shared_mode(settings.data_dir):
         parser.error('Direct CLI access to library.sqlite3 is disabled in shared mode; use scripts/ha.py instead.')
+    if _postgres_url():
+        if args.command == 'backup':
+            parser.error('Use pg_dump for the PostgreSQL database.')
+        from .database.postgres import PostgresStore
+        with closing(PostgresStore(_postgres_url())) as store:
+            return _run_database_command(parser, args, settings, store, entries)
     store=Store(settings.data_dir/'library.sqlite3')
     seed(store.connect,ROOT.parent/'data/faq/library.json')
+    return _run_database_command(parser, args, settings, store, entries)
+
+
+def _run_database_command(parser, args, settings, store, entries):
     if args.command=='create-admin':
         password=getpass.getpass(f'New {args.role} password (12+ characters): ')
         if password!=getpass.getpass('Confirm password: '):
@@ -257,6 +294,9 @@ def main():
         print(json.dumps({'imported':imported,'skipped':len(entries)-imported}))
     elif args.command=='index':
         index=VectorIndex(settings)
+        if getattr(store, 'postgres', False):
+            index.shared = True
+            index.store = store
         try:
             if args.namespace=='all':
                 knowledge_count=index.rebuild(published_rows(store.connect),namespace='knowledge')

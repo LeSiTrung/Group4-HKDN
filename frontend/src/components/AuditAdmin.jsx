@@ -44,6 +44,9 @@ const AUDIT_ACTION_LABELS = {
   'sync.opac.cache_clear': 'Xóa bộ đệm tồn kho OPAC',
   'book.opac_import': 'Nhập danh mục OPAC (CLI)',
   'book.dspace_reconcile': 'Đối soát DSpace (CLI)',
+  'outbox.process': 'Xử lý hàng đợi Outbox',
+  'outbox.retry': 'Thử lại sự kiện Outbox lỗi',
+  'outbox.reconcile': 'Đối soát PostgreSQL với Qdrant',
 }
 
 const ROLE_LABELS = {

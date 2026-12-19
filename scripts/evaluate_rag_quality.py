@@ -263,7 +263,10 @@ def _seed_public_faq_packs(app) -> int:
     return imported
 
 
-def run_evaluation(suite_paths: list[Path], *, base_url: str | None = None, include_public_faqs: bool = False) -> dict:
+def run_evaluation(suite_paths: list[Path], *, base_url: str | None = None, include_public_faqs: bool = False,
+                   postgres: bool = False) -> dict:
+    if postgres and base_url:
+        raise ValueError('Choose --postgres or --base-url')
     with ExitStack() as stack:
         if base_url:
             parsed = urlsplit(base_url)
@@ -283,7 +286,11 @@ def run_evaluation(suite_paths: list[Path], *, base_url: str | None = None, incl
             stack.enter_context(patch('app.services.opac_availability._cache', OrderedDict()))
             stack.enter_context(patch('app.services.opac_availability._fetch', side_effect=IntegrationError('Offline evaluation')))
             directory = stack.enter_context(tempfile.TemporaryDirectory())
-            app = create_app(Path(directory), testing=True)
+            dsn = None
+            if postgres:
+                from _postgres_test import postgres_fixture
+                dsn = stack.enter_context(postgres_fixture(directory))
+            app = create_app(Path(directory), testing=True, postgres_url=dsn)
             client = stack.enter_context(
                 TestClient(app, headers={'X-Requested-With': 'LibraryAssistant'})
             )
@@ -351,6 +358,7 @@ def run_evaluation(suite_paths: list[Path], *, base_url: str | None = None, incl
                     else 'isolated deterministic TestClient; vectors/LLM disabled; live availability unavailable'
                 )
             ),
+            'database': 'external' if base_url else 'postgresql' if postgres else 'sqlite',
             'include_public_faqs': include_public_faqs,
             'capabilities': capabilities,
             'suites': suite_reports,
@@ -361,6 +369,7 @@ def run_evaluation(suite_paths: list[Path], *, base_url: str | None = None, incl
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--base-url', help='Optional loopback API URL, e.g. http://127.0.0.1:8000')
+    parser.add_argument('--postgres', action='store_true', help='Use disposable PostgreSQL via UTH_TEST_PG')
     parser.add_argument(
         '--profile',
         choices=('starter', 'public-faqs'),
@@ -378,7 +387,7 @@ def main() -> int:
     suite_paths = args.cases if args.cases is not None else list(PUBLIC_FAQ_SUITES if args.profile == 'public-faqs' else DEFAULT_SUITES)
 
     try:
-        report = run_evaluation(suite_paths, base_url=args.base_url, include_public_faqs=include_public_faqs)
+        report = run_evaluation(suite_paths, base_url=args.base_url, include_public_faqs=include_public_faqs, postgres=args.postgres)
     except ValueError as exc:
         parser.error(str(exc))
 

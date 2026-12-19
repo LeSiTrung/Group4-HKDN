@@ -33,7 +33,8 @@ def revision(row):
 
 
 def require_editable(db, user, row_id):
-    row = db.execute('SELECT * FROM knowledge WHERE id=?', (row_id,)).fetchone()
+    lock = ' FOR UPDATE' if getattr(db, 'postgres', False) else ''
+    row = db.execute('SELECT * FROM knowledge WHERE id=?' + lock, (row_id,)).fetchone()
     if not row:
         raise HTTPException(404, 'Không tìm thấy nội dung.')
     if db.execute("SELECT 1 FROM knowledge_review WHERE knowledge_id=? AND state='pending'", (row_id,)).fetchone():
@@ -55,14 +56,15 @@ def remember_batch(db, target, actor, before):
         changes.append([old, dict(current)])
     if not changes:
         return
-    batch = db.execute('INSERT INTO import_batches(target,actor,changes,count) VALUES(?,?,?,?)',
-                       (target, actor, json.dumps(changes, ensure_ascii=False), len(changes))).lastrowid
+    batch = db.execute('INSERT INTO import_batches(target,actor,changes,count) VALUES(?,?,?,?) RETURNING id',
+                       (target, actor, json.dumps(changes, ensure_ascii=False), len(changes))).fetchone()[0]
     if target == 'knowledge':
         db.executemany('INSERT INTO imported_knowledge VALUES(?,?)', [(batch, key) for key in before])
 
 
 def undo_batch(db, batch_id, user):
-    batch = db.execute('SELECT * FROM import_batches WHERE id=?', (batch_id,)).fetchone()
+    lock = ' FOR UPDATE' if getattr(db, 'postgres', False) else ''
+    batch = db.execute('SELECT * FROM import_batches WHERE id=?' + lock, (batch_id,)).fetchone()
     if not batch:
         raise HTTPException(404, 'Không tìm thấy lô nhập.')
     if user['role'] != 'admin' and batch['actor'] != user['id']:
@@ -74,7 +76,7 @@ def undo_batch(db, batch_id, user):
         raise HTTPException(409, 'Một mục trong lô đã bị xóa.')
     for old, current in json.loads(batch['changes']):
         key = current['id']
-        row = db.execute(f'SELECT * FROM {target} WHERE id=?', (key,)).fetchone()
+        row = db.execute(f'SELECT * FROM {target} WHERE id=?' + lock, (key,)).fetchone()
         if not row or dict(row) != current:
             raise HTTPException(409, f'Mục #{key} đã thay đổi. Không hoàn tác lô này.')
         if target == 'knowledge':
@@ -88,10 +90,13 @@ def undo_batch(db, batch_id, user):
         if old is None:
             db.execute(f'DELETE FROM {target} WHERE id=?', (key,))
         else:
+            if getattr(db, 'postgres', False):
+                # Batches created before migration stored a SQLite integer flag.
+                old['published'] = bool(old['published'])
             fields = [k for k in current if k != 'id']
             db.execute(f'UPDATE {target} SET ' + ','.join(f'{k}=?' for k in fields) + ' WHERE id=?',
                        (*[old[k] for k in fields], key))
-    db.execute('UPDATE import_batches SET undone=1 WHERE id=?', (batch_id,))
+    db.execute('UPDATE import_batches SET undone=TRUE WHERE id=?', (batch_id,))
     return target
 
 
