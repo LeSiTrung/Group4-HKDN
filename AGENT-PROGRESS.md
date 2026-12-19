@@ -28,3 +28,10 @@ HEAD mã đã kiểm `53e0e2494d451c790d18c7aeae95e7ab8414eecc`; commit tài li�
 | API-P2-2 | Đổi trang đúng focus và giữ kết quả khi lỗi | **Đạt cục bộ** `53e0e24`: 338/338 Vitest, build 104 module, Edge 390/1366 qua fixture. |
 
 Lệnh cuối: `scripts/audit_api_fixture_routes.py` với whitelist kiểm chức năng, `REQUIRE_VIE_OCR=1`; nhóm mô phỏng PostgreSQL + migration/Shared; full frontend Vitest, Vite build, Edge loopback của đúng mã. Ruff/Git diff sạch. Không còn tiến trình test hoặc PostgreSQL đang chạy trong cửa sổ này. Tiếp: tách máy phát tải và staging, đo giới hạn p95 và soak theo API-P1-4; không tự giảm ngưỡng hoặc phát hành.
+
+
+## Chuẩn bị nhánh kiểm thử trước phát hành
+
+Windows clone trực tiếp team remote cho thấy `origin/main` là `391c74a`, không lệch lịch sử so với ứng viên đã kiểm `a3b3eb1`. Bản gốc phục vụ không thay đổi. Nhánh `uth-release-candidate-20261220` chỉ dành cho CI và review; không phải phê duyệt merge hoặc deploy.
+
+Lượt Windows cô lập: 46 smoke backend đạt (1 ngoài phạm vi), 25/25 frontend, Vite production 104 module, kiểm danh sách publish/diff chính sách đóng góp đều đạt. Cây mã runtime, tests và scripts không đổi từ `a3b3eb1`; commit này chỉ lưu đánh giá. Xem [biên bản release candidate](docs/validation/2026-12-20-release-candidate.md). Sau push, tra workflow Verify theo đúng SHA. Production vẫn chưa đạt: cổng p95 từng lượt, staging 24–72 giờ, diễn tập restore/rollback, Qdrant/AI tích hợp chưa xác minh.

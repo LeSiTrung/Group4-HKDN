@@ -23,7 +23,7 @@ Ba trường hợp đỏ, một đối chứng giữ focus trước sửa, bốn
 
 ## Chạy OCR tiếng Việt thật ở máy thử
 
-Tesseract 5.5.0, mô hình `vie+eng` đã xác minh nguồn Debian và giải nén riêng, không đổi hệ thống phục vụ. Bật `REQUIRE_VIE_OCR=1`: hai ca lần trước skip đều đạt — preview scan tiếng Việt, và khôi phục phần ảnh của PDF lai có lớp chữ chỉ “1”, tải được PDF đúng byte. Tệp fixture tự tạo. Thử thêm 7 biến thể một mẫu 244 ký tự: 5 biến thể đầu không sai ký tự; xoay 180° sai 1/244, 50 DPI sai 3/244; 0,91–1,12 giây/mẫu CPU tuần tự (không phải p95). Chưa đánh giá trên hồ sơ thật hoặc cảnh nhiều trang tải đồng thời.
+Tesseract 5.5.0, mô hình `vie+eng` đã xác minh nguồn Debian và giải nén riêng, không đổi hệ thống phục vụ. Bật `REQUIRE_VIE_OCR=1`: hai ca lần trước skip đều đạt — preview scan tiếng Việt, và khôi phục phần ảnh của PDF lai có lớp chữ chỉ “1”, tải được PDF đúng byte. Tệp fixture tự tạo. Thử thêm 7 biến thể một mẫu 244 ký tự: 5/7 biến thể không sai ký tự; xoay 180° sai 1/244, 50 DPI sai 3/244; 0,91–1,12 giây/mẫu CPU tuần tự (không phải p95). Chưa đánh giá trên hồ sơ thật hoặc cảnh nhiều trang tải đồng thời.
 
 ## Đo tải HTTP trên cloud, không thay cổng
 
