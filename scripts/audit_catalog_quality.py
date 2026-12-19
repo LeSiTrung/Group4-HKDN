@@ -26,12 +26,14 @@ import sys
 import time
 import unicodedata
 from collections import Counter
+from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 
 TOOL_NAME = "audit_catalog_quality"
 TOOL_VERSION = "1.0.0"
@@ -76,6 +78,27 @@ _ISBN13_RE = re.compile(r"^97[89]\d{10}$")
 # URL validation patterns (static only, no network calls).
 _UNSAFE_URL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f\\<>]")
 _WHITESPACE_RE = re.compile(r"\s")
+_SCHEME_PROBE_STRIP_RE = re.compile(r"[\x00-\x20\x7f\s\u200b-\u200f\ufeff]+")
+_SCHEME_PREFIX_RE = re.compile(r"^([a-z][a-z0-9+.-]*):")
+_DANGEROUS_URL_SCHEMES = frozenset(
+    {
+        "javascript",
+        "vbscript",
+        "data",
+        "file",
+        "blob",
+        "filesystem",
+        "jar",
+        "view-source",
+        "ftp",
+        "ftps",
+        "gopher",
+        "ldap",
+        "ldaps",
+        "dict",
+        "smb",
+    }
+)
 _PLACEHOLDER_URLS = frozenset(
     {
         "n/a",
@@ -100,58 +123,69 @@ _HOSTNAME_LABEL_RE = re.compile(
     r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$", re.IGNORECASE
 )
 _UNSAFE_HOST_SUFFIXES = (".localhost", ".local", ".internal")
-
-# Physical vs digital classification signals.
-_DIGITAL_URL_RE = re.compile(
-    r"(?:(?:dspace|thuvienso)\.ut\.edu\.vn|/dspace(?:/|$)|/handle/\d+/\d+|/bitstream/"
-    r"|\.(?:pdf|epub|mobi|djvu|azw3)(?:$|[?#]))",
-    re.IGNORECASE,
+_OFFICIAL_LIBRARY_DOMAINS = ("ut.edu.vn", "uth.edu.vn")
+_SPOOFED_LIBRARY_HOST_RE = re.compile(
+    r"(?:"
+    r"(?:^|[.-])uth?\.edu\.vn[.-]"
+    r"|(?:^|[.-])uth?[.-]edu[.-]vn(?:$|[.-])"
+    r"|(?:^|[.-])uth?edu\.vn$"
+    r"|(?:^|[.-])(?:opac|opacthuvien|dspace|thuvienso|lic|lib)[.-]uth?\.edu\.vn$"
+    r"|(?:^|[.-])opacthuvien(?:[.-]|$)"
+    r"|(?:^|[.-])(?:opac|dspace|thuvienso|lic|lib)-uth?\.(?:com|net|org|info|xyz|vn|edu\.vn)$"
+    r"|(?:^|[.-])uth?-(?:opac|dspace|thuvienso|lic|lib)(?:[.-]|$)"
+    r")"
 )
-_DIGITAL_TEXT_RE = re.compile(
+_OBFUSCATED_IPV4_PART_RE = re.compile(r"^(?:0x[0-9a-f]+|0[0-7]+|[0-9]+)$")
+
+# Physical vs digital classification signals (lowercase patterns matched against .lower() for speed).
+_DIGITAL_URL_LOWER_RE = re.compile(
+    r"(?:(?:dspace|thuvienso)\.ut\.edu\.vn|/dspace(?:/|$)|/handle/\d+/\d+|/bitstream/"
+    r"|\.(?:pdf|epub|mobi|djvu|azw3)(?:$|[?#]))"
+)
+_DIGITAL_TEXT_LOWER_RE = re.compile(
     r"(?:\bebooks?\b|\be-books?\b|\be-journals?\b|\belectronic\s+resources?\b"
     r"|\bonline\s+resources?\b|\bdigital\s+(?:copy|edition|resource)\b"
     r"|\bfull[- ]?text\s+online\b|\.(?:pdf|epub)\b"
     r"|tài\s+liệu\s+số|sách\s+điện\s+tử|đọc\s+trực\s+tuyến"
     r"|tải\s+toàn\s+văn|toàn\s+văn\s+điện\s+tử|tài\s+liệu\s+điện\s+tử"
-    r"|bản\s+điện\s+tử|tạp\s+chí\s+điện\s+tử)",
-    re.IGNORECASE,
+    r"|bản\s+điện\s+tử|tạp\s+chí\s+điện\s+tử)"
 )
-_DIGITAL_MATERIAL_RE = re.compile(
+_DIGITAL_MATERIAL_LOWER_RE = re.compile(
     r"(?:tài\s+liệu\s+số|sách\s+điện\s+tử|báo\s*/\s*tạp\s+chí\s+điện\s+tử"
     r"|tạp\s+chí\s+điện\s+tử|tài\s+liệu\s+điện\s+tử"
-    r"|\bebooks?\b|\be-books?\b|\belectronic\b|\bonline\b|\bdigital\b|\bpdf\b|\bepub\b)",
-    re.IGNORECASE,
+    r"|\bebooks?\b|\be-books?\b|\belectronic\b|\bonline\b|\bdigital\b|\bpdf\b|\bepub\b)"
 )
-_MARC_856_ONLINE_TEXT_RE = re.compile(
+_MARC_856_ONLINE_TEXT_LOWER_RE = re.compile(
     r"(?:toàn\s+văn|đọc\s+trực\s+tuyến|tải\s+(?:về|toàn\s+văn)|tài\s+liệu\s+số"
-    r"|\bfull[- ]?text\b|\bonline\b|\belectronic\b|\bebooks?\b|\bpdf\b|\bepub\b)",
-    re.IGNORECASE,
+    r"|\bfull[- ]?text\b|\bonline\b|\belectronic\b|\bebooks?\b|\bpdf\b|\bepub\b)"
 )
-_PHYSICAL_MATERIAL_RE = re.compile(
+_PHYSICAL_MATERIAL_LOWER_RE = re.compile(
     r"(?:sách\s+truyền\s+thống|sách\s+giấy|bản\s+in|sách\s+in"
-    r"|\bprint(?:ed)?\s+books?\b|\bhardcover\b|\bpaperback\b|bìa\s+cứng|bìa\s+mềm)",
-    re.IGNORECASE,
+    r"|\bprint(?:ed)?\s+books?\b|\bhardcover\b|\bpaperback\b|bìa\s+cứng|bìa\s+mềm)"
 )
-_PHYSICAL_TEXT_RE = re.compile(
+_PHYSICAL_TEXT_LOWER_RE = re.compile(
     r"(?:bản\s+in\b|sách\s+giấy|sách\s+truyền\s+thống|ký\s+hiệu\s+xếp\s+giá"
     r"|vị\s+trí\s+kệ|kệ\s+sách|kho\s+mượn|bản\s+rỗi|\bprint\s+only\b|\bprint\s+copy\b"
-    r"|\bshelf\s+location\b|\bcall\s+number\b)",
-    re.IGNORECASE,
+    r"|\bshelf\s+location\b|\bcall\s+number\b)"
 )
-_MARC_300_PHYSICAL_RE = re.compile(
-    r"(?:\b\d+\s*(?:tr\.|trang|p\.|pages|v\.|tập|vol\.)|\b\d+\s*cm\b)",
-    re.IGNORECASE,
+_MARC_300_PHYSICAL_LOWER_RE = re.compile(
+    r"(?:\b\d+\s*(?:tr\.|trang|p\.|pages|v\.|tập|vol\.)|\b\d+\s*cm\b)"
 )
-_MARC_300_DIGITAL_RE = re.compile(
-    r"(?:\bonline\s+resource\b|\belectronic\s+resource\b|tài\s+liệu\s+điện\s+tử|tài\s+liệu\s+số)",
-    re.IGNORECASE,
+_MARC_300_DIGITAL_LOWER_RE = re.compile(
+    r"(?:\bonline\s+resource\b|\belectronic\s+resource\b|tài\s+liệu\s+điện\s+tử|tài\s+liệu\s+số)"
 )
-_OPAC_HOST_RE = re.compile(r"opacthuvien\.ut\.edu\.vn", re.IGNORECASE)
+_OPAC_HOST_LOWER_RE = re.compile(r"opacthuvien\.ut\.edu\.vn")
 
 # Encoding / mojibake / control characters / unescaped HTML entities.
 # Carefully constructed to guarantee ZERO false positives on valid Vietnamese NFC & NFD.
 _CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\x80-\x9f]")
 _SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
+_BAD_CODEPOINT_RE = re.compile(
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\x80-\x9f\ufffd\ud800-\udfff]"
+)
+_UNSAFE_DISPLAY_RE = re.compile(
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\x80-\x9f\ud800-\udfff]"
+)
 _CP1252_EXTRA = "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ"
 _CP1252_SAFE_AFTER_A_TILDE = "€‚ƒ„†‡ˆ‰Š‹ŒŽ‘“•˜™š›œžŸ"
 _MOJIBAKE_RE = re.compile(
@@ -169,21 +203,21 @@ _HTML_NAMED_ENTITY_RE = re.compile(r"&([A-Za-z][A-Za-z0-9]{1,31});")
 _HTML_NUMERIC_ENTITY_RE = re.compile(r"&#(?:\d{1,7}|[xX][0-9a-fA-F]{1,6});")
 
 # Speed hygiene: boilerplate / HTML markup that forces expensive runtime sanitization.
-_SNAPSHOT_DISCLAIMER_RE = re.compile(
-    r"(?:Metadata được đọc trực tiếp từ bản ghi|Đây là bản chụp thông tin thư mục)",
-    re.IGNORECASE,
+_SNAPSHOT_DISCLAIMER_LOWER_RE = re.compile(
+    r"(?:metadata được đọc trực tiếp từ bản ghi|đây là bản chụp thông tin thư mục)"
 )
 _RAW_HTML_TAG_RE = re.compile(
     r"</?(?:p|br|div|span|script|style|table|tr|td|ul|ol|li|strong|em|a|b|i|h[1-6])\b[^>]*>",
     re.IGNORECASE,
 )
+_ASCII_FOUR_DIGIT_YEAR_RE = re.compile(r"[0-9]{4}")
 
 # MARC line / subfield parser.
 _MARC_LINE_RE = re.compile(r"^([0-9_ ])([0-9_ ])[\t ]+(.*)$")
 _MARC_SUBFIELD_RE = re.compile(r"\$([a-z0-9])([^$]*)")
 
 
-@dataclass
+@dataclass(slots=True)
 class NormalizedRecord:
     """Canonical in-memory projection of any supported catalog record."""
 
@@ -211,7 +245,7 @@ class NormalizedRecord:
     raw_status: str = ""
 
 
-@dataclass
+@dataclass(slots=True)
 class Finding:
     """Single structured audit finding."""
 
@@ -253,7 +287,9 @@ def _safe_display(value: Any, *, limit: int = 160) -> str:
     """Convert any text into UTF-8-safe preview without crashing on surrogates/control chars."""
     if value is None:
         return ""
-    text = str(value)
+    text = value if isinstance(value, str) else str(value)
+    if not _UNSAFE_DISPLAY_RE.search(text):
+        return text[: limit - 3] + "..." if len(text) > limit else text
     out: list[str] = []
     for ch in text:
         code = ord(ch)
@@ -275,11 +311,8 @@ def _safe_display(value: Any, *, limit: int = 160) -> str:
 
 def _file_sha256(path: Path) -> str:
     """Compute SHA-256 of a file strictly read-only."""
-    digest = hashlib.sha256()
     with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(65536), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+        return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
 def normalize_vietnamese_text(text: str) -> str:
@@ -289,11 +322,19 @@ def normalize_vietnamese_text(text: str) -> str:
     diacritics folding, case folding, punctuation stripping (while keeping
     ``+`` and ``#`` so C/C++/C# stay distinct), and whitespace collapse.
     """
-    nfc = unicodedata.normalize("NFC", text)
-    lowered = nfc.lower().replace("đ", "d")
+    if not text:
+        return ""
+    if text.isascii():
+        return " ".join(_NON_NORM_CHAR_RE.sub(" ", text.lower()).split())
+    lowered = text.lower().replace("đ", "d")
     if not lowered.isascii():
         lowered = unicodedata.normalize("NFD", lowered).translate(_NONSPACING_MARKS)
     return " ".join(_NON_NORM_CHAR_RE.sub(" ", lowered).split())
+
+
+@lru_cache(maxsize=16384)
+def _normalize_vietnamese_cached(text: str) -> str:
+    return normalize_vietnamese_text(text)
 
 
 def normalize_isbn(raw: str) -> str | None:
@@ -343,23 +384,65 @@ def normalize_url_for_dedup(url: str) -> str | None:
     stripped = url.strip()
     if not stripped:
         return None
+    if stripped.startswith("https://"):
+        rest = stripped[8:]
+        # Fast path for standard https://host/path?query without userinfo, port, brackets, or fragment.
+        if "@" not in rest and "#" not in rest:
+            slash = rest.find("/")
+            qmark = rest.find("?")
+            if slash != -1 and (qmark == -1 or slash < qmark):
+                raw_host = rest[:slash]
+                if (
+                    raw_host
+                    and ":" not in raw_host
+                    and "[" not in raw_host
+                    and "]" not in raw_host
+                ):
+                    host = raw_host.lower()
+                    if qmark == -1:
+                        path = rest[slash:]
+                        query = ""
+                    else:
+                        path = rest[slash:qmark]
+                        query = rest[qmark:] if qmark + 1 < len(rest) else ""
+                    if path != "/" and path.endswith("/"):
+                        path = path.rstrip("/") or "/"
+                    return f"https://{host}{path}{query}"
     try:
-        parsed = urlparse(stripped)
-        port = parsed.port
+        parsed = urlsplit(stripped)
     except ValueError:
         return None
     scheme = parsed.scheme.lower()
-    if scheme not in ("http", "https") or not parsed.hostname:
+    if scheme not in ("http", "https"):
         return None
-    host = parsed.hostname.lower()
-    netloc = host
-    if port is not None and not (
-        (scheme == "http" and port == 80) or (scheme == "https" and port == 443)
+    raw_netloc = parsed.netloc
+    if not raw_netloc:
+        return None
+    if (
+        ":" not in raw_netloc
+        and "@" not in raw_netloc
+        and "[" not in raw_netloc
+        and "]" not in raw_netloc
     ):
-        netloc = f"{host}:{port}"
+        host = raw_netloc.lower()
+        netloc = host
+    else:
+        try:
+            host = parsed.hostname
+            port = parsed.port
+        except ValueError:
+            return None
+        if not host:
+            return None
+        host = host.lower()
+        netloc = host
+        if port is not None and not (
+            (scheme == "http" and port == 80) or (scheme == "https" and port == 443)
+        ):
+            netloc = f"{host}:{port}"
     path = parsed.path or "/"
     if path != "/" and path.endswith("/"):
-        path = path.rstrip("/")
+        path = path.rstrip("/") or "/"
     query = f"?{parsed.query}" if parsed.query else ""
     return f"{scheme}://{netloc}{path}{query}"
 
@@ -430,16 +513,38 @@ def _normalize_catalog_dict(
 
     subjects = str(row.get("subjects") or "")
     description = str(row.get("description") or "")
-    call_number = str(row.get("call_number") or row.get("shelf_location") or "")
+    call_number = str(
+        row.get("call_number")
+        or row.get("shelf_location")
+        or row.get("marc_call_number")
+        or ""
+    )
     holdings = str(row.get("holdings") or "")
 
     isbns: list[str] = []
-    for key in ("isbn", "isbn10", "isbn13", "isbns"):
+    for key in ("isbn", "isbn10", "isbn13", "isbns", "marc_isbn"):
         if key in row:
             isbns.extend(_extract_isbns_from_value(row[key]))
 
+    marc_source_url = row.get("marc_source_url")
+    if (
+        isinstance(marc_source_url, str)
+        and marc_source_url.strip()
+        and marc_source_url != source_url
+    ):
+        extra_urls.append(("book_marc.source_url", marc_source_url))
+
     marc_fields: list[dict[str, str]] = []
     raw_marc = row.get("marc")
+    if (
+        raw_marc is None
+        and isinstance(row.get("marc_json"), str)
+        and row["marc_json"].strip()
+    ):
+        try:
+            raw_marc = json.loads(row["marc_json"])
+        except json.JSONDecodeError:
+            raw_marc = None
     if isinstance(raw_marc, list):
         for entry in raw_marc:
             if (
@@ -456,13 +561,22 @@ def _normalize_catalog_dict(
                     for code, val in subs:
                         if code == "u":
                             extra_urls.append(("marc.856", val))
+                elif entry["tag"] in ("050", "090"):
+                    _, _, subs = _parse_marc_value(entry["value"])
+                    joined_call = " ".join(
+                        val for code, val in subs if code in ("a", "b")
+                    )
+                    if joined_call:
+                        call_number = "; ".join(
+                            filter(None, (call_number, joined_call))
+                        )
     elif isinstance(raw_marc, dict):
         if isinstance(raw_marc.get("subjects"), str) and raw_marc["subjects"]:
             subjects = "; ".join(filter(None, (subjects, raw_marc["subjects"])))
         if isinstance(raw_marc.get("summary"), str) and raw_marc["summary"]:
             description = "\n".join(filter(None, (description, raw_marc["summary"])))
 
-    # SQLite books_discovery companion MARC columns.
+    # SQLite books_discovery / book_marc companion MARC columns.
     if isinstance(row.get("marc_subjects"), str) and row["marc_subjects"]:
         subjects = "; ".join(filter(None, (subjects, row["marc_subjects"])))
     if isinstance(row.get("marc_summary"), str) and row["marc_summary"]:
@@ -1030,39 +1144,291 @@ def _read_text_with_encoding_check(
         return raw_bytes.decode("utf-8", errors="replace")
 
 
+def _build_sqlite_catalog_query(db: sqlite3.Connection, source_label: str) -> str:
+    """Select the richest read-only catalog query (LEFT JOIN book_marc when present)."""
+    objects = {
+        (row[0], row[1])
+        for row in db.execute(
+            "SELECT type, name FROM sqlite_master WHERE type IN ('table', 'view')"
+        )
+    }
+    if ("table", "books") in objects and ("table", "book_marc") in objects:
+        marc_cols = {
+            row[1] for row in db.execute("PRAGMA table_info(book_marc)").fetchall()
+        }
+        if "book_id" in marc_cols:
+            extra_selects: list[str] = []
+            col_aliases = (
+                ("subjects", "marc_subjects"),
+                ("summary", "marc_summary"),
+                ("audience", "marc_audience"),
+                ("checked_at", "marc_checked_at"),
+                ("source_url", "marc_source_url"),
+                ("isbn", "marc_isbn"),
+                ("call_number", "marc_call_number"),
+            )
+            for col_name, alias in col_aliases:
+                if col_name in marc_cols:
+                    extra_selects.append(f"m.{col_name} AS {alias}")
+            for raw_col in ("marc_json", "raw_marc", "marc"):
+                if raw_col in marc_cols:
+                    extra_selects.append(f"m.{raw_col} AS marc_json")
+                    break
+            select_clause = "b.*" + (
+                ", " + ", ".join(extra_selects) if extra_selects else ""
+            )
+            return (
+                f"SELECT {select_clause} FROM books b "
+                "LEFT JOIN book_marc m ON m.book_id = b.id "
+                "ORDER BY b.id"
+            )
+    if ("view", "books_discovery") in objects:
+        return "SELECT * FROM books_discovery ORDER BY id"
+    if ("table", "books") in objects:
+        return "SELECT * FROM books ORDER BY id"
+    raise ValueError(
+        f"SQLite database {source_label} has no 'books' table or 'books_discovery' view."
+    )
+
+
+def _sqlite_readonly_uri(path: Path) -> str:
+    """Build strictly read-only SQLite URI avoiding WAL/SHM sidecar creation when no active WAL exists."""
+    resolved = path.resolve()
+    wal_path = Path(f"{resolved}-wal")
+    has_non_empty_wal = wal_path.exists() and wal_path.stat().st_size > 0
+    if has_non_empty_wal:
+        return f"{resolved.as_uri()}?mode=ro"
+    return f"{resolved.as_uri()}?mode=ro&immutable=1"
+
+
+def _iter_sqlite_catalog(path: Path, source_label: str) -> Iterator[NormalizedRecord]:
+    """Stream catalog rows from SQLite strictly read-only (``?mode=ro[&immutable=1]`` + ``query_only``)."""
+    uri = _sqlite_readonly_uri(path)
+    with closing(sqlite3.connect(uri, uri=True, timeout=5)) as db:
+        db.execute("PRAGMA query_only = ON")
+        query = _build_sqlite_catalog_query(db, source_label)
+        cursor = db.execute(query)
+        col_idx = {desc[0]: pos for pos, desc in enumerate(cursor.description or ())}
+
+        i_id = col_idx.get("id")
+        i_book_id = col_idx.get("book_id")
+        i_uuid = col_idx.get("uuid")
+        i_title = col_idx.get("title")
+        i_author = col_idx.get("author")
+        i_year = col_idx.get("year")
+        i_kind = col_idx.get("kind")
+        i_source_url = col_idx.get("source_url")
+        i_url = col_idx.get("url")
+        i_material_type = col_idx.get("material_type")
+        i_format = col_idx.get("format")
+        i_subjects = col_idx.get("subjects")
+        i_description = col_idx.get("description")
+        i_call_number = col_idx.get("call_number")
+        i_shelf_location = col_idx.get("shelf_location")
+        i_marc_call_number = col_idx.get("marc_call_number")
+        i_holdings = col_idx.get("holdings")
+        i_marc_subjects = col_idx.get("marc_subjects")
+        i_marc_summary = col_idx.get("marc_summary")
+        i_marc_source_url = col_idx.get("marc_source_url")
+        i_marc_json = col_idx.get("marc_json")
+        isbn_indices = tuple(
+            col_idx[k]
+            for k in ("isbn", "isbn10", "isbn13", "isbns", "marc_isbn")
+            if k in col_idx
+        )
+        text_field_cols = tuple(
+            (key, col_idx[key])
+            for key in (
+                "title",
+                "author",
+                "subjects",
+                "description",
+                "material_type",
+                "format",
+                "call_number",
+                "shelf_location",
+                "holdings",
+                "marc_subjects",
+                "marc_summary",
+                "marc_audience",
+            )
+            if key in col_idx
+        )
+
+        for idx, row in enumerate(cursor):
+            raw_id = (
+                (row[i_id] if i_id is not None else None)
+                or (row[i_book_id] if i_book_id is not None else None)
+                or (row[i_uuid] if i_uuid is not None else None)
+            )
+            record_id = (
+                str(raw_id)
+                if raw_id is not None and str(raw_id).strip()
+                else f"record-{idx}"
+            )
+
+            raw_title = row[i_title] if i_title is not None else None
+            raw_author = row[i_author] if i_author is not None else None
+            year = row[i_year] if i_year is not None else None
+            raw_source_url = row[i_source_url] if i_source_url is not None else None
+            raw_url = row[i_url] if i_url is not None else None
+            extra_urls: list[tuple[str, str]] = []
+            if raw_source_url is None and i_url is not None:
+                raw_source_url = raw_url
+            elif isinstance(raw_url, str) and raw_url and raw_url != raw_source_url:
+                extra_urls.append(("url", raw_url))
+
+            raw_kind = row[i_kind] if i_kind is not None else None
+            kind_explicit = raw_kind is not None and str(raw_kind).strip() != ""
+            raw_mat = (
+                (row[i_material_type] if i_material_type is not None else None)
+                or (row[i_format] if i_format is not None else None)
+                or ""
+            )
+            material_type = raw_mat if isinstance(raw_mat, str) else str(raw_mat)
+            if not kind_explicit and material_type.strip():
+                raw_kind = material_type
+                kind_explicit = True
+
+            raw_subjects = row[i_subjects] if i_subjects is not None else ""
+            subjects = (
+                raw_subjects
+                if isinstance(raw_subjects, str)
+                else str(raw_subjects or "")
+            )
+            raw_desc = row[i_description] if i_description is not None else ""
+            description = raw_desc if isinstance(raw_desc, str) else str(raw_desc or "")
+
+            raw_call = (
+                (row[i_call_number] if i_call_number is not None else None)
+                or (row[i_shelf_location] if i_shelf_location is not None else None)
+                or (row[i_marc_call_number] if i_marc_call_number is not None else None)
+                or ""
+            )
+            call_number = raw_call if isinstance(raw_call, str) else str(raw_call)
+            raw_holdings = row[i_holdings] if i_holdings is not None else ""
+            holdings = (
+                raw_holdings
+                if isinstance(raw_holdings, str)
+                else str(raw_holdings or "")
+            )
+
+            isbns: list[str] = []
+            for pos in isbn_indices:
+                val = row[pos]
+                if val:
+                    isbns.extend(_extract_isbns_from_value(val))
+
+            if i_marc_source_url is not None:
+                msu = row[i_marc_source_url]
+                if isinstance(msu, str) and msu.strip() and msu != raw_source_url:
+                    extra_urls.append(("book_marc.source_url", msu))
+
+            marc_fields: list[dict[str, str]] = []
+            if i_marc_json is not None:
+                raw_mj = row[i_marc_json]
+                if isinstance(raw_mj, str) and raw_mj.strip():
+                    try:
+                        parsed_marc = json.loads(raw_mj)
+                    except json.JSONDecodeError:
+                        parsed_marc = None
+                    if isinstance(parsed_marc, list):
+                        for entry in parsed_marc:
+                            if (
+                                isinstance(entry, dict)
+                                and isinstance(entry.get("tag"), str)
+                                and isinstance(entry.get("value"), str)
+                            ):
+                                tag = entry["tag"]
+                                val = entry["value"]
+                                marc_fields.append({"tag": tag, "value": val})
+                                if tag == "020":
+                                    _, _, subs = _parse_marc_value(val)
+                                    isbns.extend(v for code, v in subs if code == "a")
+                                elif tag == "856":
+                                    _, _, subs = _parse_marc_value(val)
+                                    for code, v in subs:
+                                        if code == "u":
+                                            extra_urls.append(("marc.856", v))
+                                elif tag in ("050", "090"):
+                                    _, _, subs = _parse_marc_value(val)
+                                    joined_call = " ".join(
+                                        v for code, v in subs if code in ("a", "b")
+                                    )
+                                    if joined_call:
+                                        call_number = "; ".join(
+                                            filter(None, (call_number, joined_call))
+                                        )
+                    elif isinstance(parsed_marc, dict):
+                        if (
+                            isinstance(parsed_marc.get("subjects"), str)
+                            and parsed_marc["subjects"]
+                        ):
+                            subjects = "; ".join(
+                                filter(None, (subjects, parsed_marc["subjects"]))
+                            )
+                        if (
+                            isinstance(parsed_marc.get("summary"), str)
+                            and parsed_marc["summary"]
+                        ):
+                            description = "\n".join(
+                                filter(None, (description, parsed_marc["summary"]))
+                            )
+
+            if i_marc_subjects is not None:
+                ms = row[i_marc_subjects]
+                if isinstance(ms, str) and ms:
+                    subjects = f"{subjects}; {ms}" if subjects else ms
+            if i_marc_summary is not None:
+                msum = row[i_marc_summary]
+                if isinstance(msum, str) and msum:
+                    description = f"{description}\n{msum}" if description else msum
+
+            text_fields: dict[str, str] = {}
+            for key, pos in text_field_cols:
+                val = row[pos]
+                if isinstance(val, str) and val:
+                    text_fields[key] = val
+            if marc_fields:
+                for idx_m, entry in enumerate(marc_fields):
+                    text_fields[f"marc[{idx_m}].{entry['tag']}"] = entry["value"]
+
+            yield NormalizedRecord(
+                record_index=idx,
+                record_id=record_id,
+                source_file=source_label,
+                schema="sqlite_catalog",
+                title=raw_title
+                if isinstance(raw_title, str)
+                else (None if raw_title is None else str(raw_title)),
+                author=raw_author
+                if isinstance(raw_author, str)
+                else (None if raw_author is None else str(raw_author)),
+                year=year,
+                kind=raw_kind
+                if isinstance(raw_kind, str)
+                else (None if raw_kind is None else str(raw_kind)),
+                kind_explicit=kind_explicit,
+                source_url=raw_source_url
+                if isinstance(raw_source_url, str)
+                else (None if raw_source_url is None else str(raw_source_url)),
+                extra_urls=extra_urls,
+                isbns=isbns,
+                subjects=subjects,
+                description=description,
+                material_type=material_type,
+                call_number=call_number,
+                holdings=holdings,
+                marc_fields=marc_fields,
+                text_fields=text_fields,
+            )
+
+
 def load_sqlite_catalog(
     path: Path, source_label: str
 ) -> tuple[list[NormalizedRecord], str]:
     """Read catalog rows from SQLite strictly read-only (``?mode=ro`` + ``query_only``)."""
-    uri = f"{path.resolve().as_uri()}?mode=ro"
-    records: list[NormalizedRecord] = []
-    with closing(sqlite3.connect(uri, uri=True, timeout=5)) as db:
-        db.row_factory = sqlite3.Row
-        db.execute("PRAGMA query_only = ON")
-        objects = {
-            (row["type"], row["name"])
-            for row in db.execute(
-                "SELECT type, name FROM sqlite_master WHERE type IN ('table', 'view')"
-            )
-        }
-        if ("view", "books_discovery") in objects:
-            rows = db.execute("SELECT * FROM books_discovery ORDER BY id").fetchall()
-        elif ("table", "books") in objects:
-            rows = db.execute("SELECT * FROM books ORDER BY id").fetchall()
-        else:
-            raise ValueError(
-                f"SQLite database {source_label} has no 'books' table or 'books_discovery' view."
-            )
-        for idx, row in enumerate(rows):
-            records.append(
-                _normalize_catalog_dict(
-                    dict(row),
-                    index=idx,
-                    source_file=source_label,
-                    schema="sqlite_catalog",
-                )
-            )
-    return records, "sqlite_catalog"
+    return list(_iter_sqlite_catalog(path, source_label)), "sqlite_catalog"
 
 
 def load_jsonl_catalog(
@@ -1525,7 +1891,7 @@ def _check_missing_fields(
             parsed_year = raw_year
         elif isinstance(raw_year, str):
             stripped_y = raw_year.strip()
-            if re.fullmatch(r"[0-9]{4}", stripped_y):
+            if _ASCII_FOUR_DIGIT_YEAR_RE.fullmatch(stripped_y):
                 parsed_year = int(stripped_y)
         if parsed_year is None:
             findings.append(
@@ -1590,6 +1956,189 @@ def _check_missing_fields(
     return findings
 
 
+def _is_non_public_ip(
+    ip: ipaddress.IPv4Address | ipaddress.IPv6Address,
+) -> bool:
+    return (
+        not ip.is_global
+        or ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_reserved
+        or ip.is_multicast
+        or ip.is_unspecified
+    )
+
+
+def _parse_obfuscated_ipv4(host: str) -> ipaddress.IPv4Address | None:
+    """Detect decimal, hex, octal, or shorthand IPv4 literals (e.g. 2130706433, 0x7f000001, 0177.0.0.1)."""
+    if not host or not host.isascii():
+        return None
+    parts = host.split(".")
+    if not (1 <= len(parts) <= 4):
+        return None
+    if not all(_OBFUSCATED_IPV4_PART_RE.fullmatch(part) for part in parts):
+        return None
+    try:
+        values: list[int] = []
+        for part in parts:
+            if part.startswith("0x"):
+                values.append(int(part, 16))
+            elif len(part) > 1 and part.startswith("0"):
+                values.append(int(part, 8))
+            else:
+                values.append(int(part, 10))
+    except ValueError:
+        return None
+    if len(values) == 1:
+        num = values[0]
+        if 0 <= num <= 0xFFFFFFFF:
+            return ipaddress.IPv4Address(num)
+        return None
+    if any(v > 0xFF for v in values[:-1]):
+        return None
+    last_max = (1 << (8 * (5 - len(values)))) - 1
+    if not (0 <= values[-1] <= last_max):
+        return None
+    addr = 0
+    for idx, val in enumerate(values[:-1]):
+        addr |= val << (8 * (3 - idx))
+    addr |= values[-1]
+    return ipaddress.IPv4Address(addr)
+
+
+def _unicode_hostname_scripts(host: str) -> list[str]:
+    scripts: set[str] = set()
+    for ch in host:
+        if ch.isalpha():
+            name = unicodedata.name(ch, "")
+            if name:
+                scripts.add(name.split()[0])
+    return sorted(scripts)
+
+
+def _is_official_library_host(host: str) -> bool:
+    return any(
+        host == domain or host.endswith("." + domain)
+        for domain in _OFFICIAL_LIBRARY_DOMAINS
+    )
+
+
+@lru_cache(maxsize=4096)
+def _classify_hostname(
+    raw_hostname: str,
+) -> tuple[str, str, str, str, tuple[tuple[str, Any], ...]] | None:
+    """Validate hostname for SSRF, homograph, punycode, syntax, and domain spoofing."""
+    host = raw_hostname.lower().rstrip(".")
+    if host == "localhost" or host.endswith(_UNSAFE_HOST_SUFFIXES):
+        return (
+            "unsafe_url",
+            "private_or_local_host",
+            "security",
+            f"URL points to local/internal host '{host}' (SSRF/non-public link).",
+            (("hostname", host),),
+        )
+
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        ip = None
+    if ip is not None:
+        mapped = getattr(ip, "ipv4_mapped", None)
+        if _is_non_public_ip(ip) or (mapped is not None and _is_non_public_ip(mapped)):
+            return (
+                "unsafe_url",
+                "private_or_local_ip",
+                "security",
+                f"URL points to non-public/SSRF IP address '{host}'.",
+                (("hostname", host),),
+            )
+        return None
+
+    obf_ip = _parse_obfuscated_ipv4(host)
+    if obf_ip is not None:
+        if _is_non_public_ip(obf_ip):
+            return (
+                "unsafe_url",
+                "private_or_local_ip",
+                "security",
+                f"URL uses obfuscated non-public/SSRF IP address '{host}' (resolves to {obf_ip}).",
+                (("hostname", host), ("resolved_ip", str(obf_ip))),
+            )
+        return (
+            "unsafe_url",
+            "obfuscated_ip",
+            "security",
+            f"URL uses obfuscated numeric/hex/octal IP address '{host}' (resolves to {obf_ip}).",
+            (("hostname", host), ("resolved_ip", str(obf_ip))),
+        )
+
+    if not host.isascii():
+        scripts = _unicode_hostname_scripts(host)
+        return (
+            "unsafe_url",
+            "homograph_host",
+            "security",
+            f"URL hostname '{raw_hostname}' contains non-ASCII/homograph characters (scripts: {', '.join(scripts) or 'non-ASCII'}), risking IDN spoofing.",
+            (
+                ("hostname", raw_hostname),
+                ("scripts", scripts),
+                ("mixed_script", len(scripts) > 1),
+            ),
+        )
+
+    labels = host.split(".")
+    puny_labels = [label for label in labels if label.startswith("xn--")]
+    if puny_labels:
+        try:
+            decoded_host = host.encode("ascii").decode("idna")
+        except UnicodeError:
+            decoded_host = ""
+        return (
+            "unsafe_url",
+            "punycode_host",
+            "security",
+            f"URL hostname '{host}' uses punycode IDN label(s) ({', '.join(puny_labels)}), risking homograph spoofing.",
+            (
+                ("hostname", host),
+                ("punycode_labels", puny_labels),
+                ("decoded_host", decoded_host),
+            ),
+        )
+
+    if "." not in host or ".." in raw_hostname:
+        return (
+            "malformed_url",
+            "invalid_hostname",
+            "accuracy",
+            f"URL hostname '{raw_hostname}' is not a valid public domain.",
+            (("hostname", raw_hostname),),
+        )
+    if (
+        any(not _HOSTNAME_LABEL_RE.fullmatch(label) for label in labels)
+        or len(labels[-1]) < 2
+        or labels[-1].isdigit()
+    ):
+        return (
+            "malformed_url",
+            "invalid_hostname",
+            "accuracy",
+            f"URL hostname '{raw_hostname}' contains invalid labels.",
+            (("hostname", raw_hostname),),
+        )
+
+    if not _is_official_library_host(host) and _SPOOFED_LIBRARY_HOST_RE.search(host):
+        return (
+            "unsafe_url",
+            "spoofed_library_domain",
+            "security",
+            f"URL hostname '{host}' impersonates a UTH/LIC library domain via lookalike or subdomain spoofing.",
+            (("hostname", host),),
+        )
+
+    return None
+
+
 def _validate_single_url(
     record: NormalizedRecord,
     *,
@@ -1598,18 +2147,24 @@ def _validate_single_url(
 ) -> list[Finding]:
     """Static-only URL security & format checks (zero network calls)."""
     findings: list[Finding] = []
-    title_str = (record.title or "").strip()
     if not raw_url or not raw_url.strip():
         return findings
 
-    def add(rule: str, subrule: str, priority: str, reason: str) -> None:
+    def add(
+        rule: str,
+        subrule: str,
+        priority: str,
+        reason: str,
+        *,
+        details: dict[str, Any] | None = None,
+    ) -> None:
         findings.append(
             Finding(
                 record_index=record.record_index,
                 record_id=record.record_id,
                 source_file=record.source_file,
                 schema=record.schema,
-                title=title_str,
+                title=(record.title or "").strip(),
                 field=field_name,
                 category="urls",
                 rule=rule,
@@ -1618,8 +2173,63 @@ def _validate_single_url(
                 severity="high",
                 reason=reason,
                 value_preview=raw_url,
+                details=details or {},
             )
         )
+
+    # Fast path for clean standard https://host/path URLs (no control chars, whitespace, credentials, brackets, or port).
+    if (
+        raw_url.startswith("https://")
+        and not _UNSAFE_URL_CHARS_RE.search(raw_url)
+        and not _WHITESPACE_RE.search(raw_url)
+    ):
+        rest = raw_url[8:]
+        slash = rest.find("/")
+        if slash > 0:
+            candidate_netloc = rest[:slash]
+            if (
+                "@" not in candidate_netloc
+                and ":" not in candidate_netloc
+                and "?" not in candidate_netloc
+                and "#" not in candidate_netloc
+                and "[" not in candidate_netloc
+                and "]" not in candidate_netloc
+                and candidate_netloc.lower() != "placeholder"
+            ):
+                host_issue = _classify_hostname(candidate_netloc)
+                if host_issue is not None:
+                    rule, subrule, priority, reason, detail_pairs = host_issue
+                    add(
+                        rule,
+                        subrule,
+                        priority,
+                        reason,
+                        details=dict(detail_pairs),
+                    )
+                return findings
+
+    # Fast-path guard: standard http(s):// prefixes cannot be obfuscated dangerous schemes.
+    if not raw_url.startswith(("https://", "http://")):
+        scheme_probe = _SCHEME_PROBE_STRIP_RE.sub("", raw_url).lower()
+        scheme_match = _SCHEME_PREFIX_RE.match(scheme_probe)
+        if scheme_match:
+            probed_scheme = scheme_match.group(1)
+            if probed_scheme in _DANGEROUS_URL_SCHEMES:
+                obfuscated = not raw_url.lower().startswith(f"{probed_scheme}:")
+                add(
+                    "unsafe_url",
+                    "unsafe_scheme",
+                    "security",
+                    f"URL uses disallowed/dangerous scheme '{probed_scheme}:'"
+                    + (
+                        " (obfuscated with whitespace/control characters)"
+                        if obfuscated
+                        else ""
+                    )
+                    + " (only https permitted).",
+                    details={"scheme": probed_scheme, "obfuscated": obfuscated},
+                )
+                return findings
 
     if _UNSAFE_URL_CHARS_RE.search(raw_url):
         add(
@@ -1629,6 +2239,18 @@ def _validate_single_url(
             "URL contains raw control characters or unsafe delimiters (<, >, \\).",
         )
         return findings
+
+    if not raw_url.startswith(("https://", "http://")):
+        stripped_url = raw_url.strip()
+        if stripped_url.startswith("//"):
+            add(
+                "unsafe_url",
+                "protocol_relative",
+                "security",
+                "URL is protocol-relative ('//...'), allowing scheme downgrade or unintended host resolution.",
+                details={"subtype": "protocol_relative"},
+            )
+            return findings
 
     if _WHITESPACE_RE.search(raw_url):
         add(
@@ -1649,24 +2271,33 @@ def _validate_single_url(
         )
         return findings
 
-    # Relative path check before urlparse.
+    # Relative path check before urlsplit.
     if raw_url.startswith(("/", "./", "../", "?")):
         add(
             "malformed_url",
             "relative_url",
             "accuracy",
-            "URL is relative instead of an absolute http(s) URL.",
+            "URL is relative instead of an absolute https URL.",
         )
         return findings
 
-    parsed = urlparse(raw_url)
+    try:
+        parsed = urlsplit(raw_url)
+    except ValueError:
+        add(
+            "malformed_url",
+            "invalid_hostname",
+            "accuracy",
+            "URL contains malformed IPv6 brackets or invalid authority syntax.",
+        )
+        return findings
     scheme = parsed.scheme.lower()
     if not scheme:
         add(
             "malformed_url",
             "missing_scheme",
             "accuracy",
-            "URL is missing an http/https scheme.",
+            "URL is missing an https scheme.",
         )
         return findings
 
@@ -1675,11 +2306,13 @@ def _validate_single_url(
             "unsafe_url",
             "unsafe_scheme",
             "security",
-            f"URL uses disallowed/unsafe scheme '{scheme}:' (only http/https permitted).",
+            f"URL uses disallowed/unsafe scheme '{scheme}:' (only https permitted).",
+            details={"scheme": scheme, "obfuscated": False},
         )
         return findings
 
-    if not parsed.netloc or not parsed.hostname:
+    raw_netloc = parsed.netloc
+    if not raw_netloc:
         add(
             "malformed_url",
             "missing_host",
@@ -1688,97 +2321,84 @@ def _validate_single_url(
         )
         return findings
 
-    if parsed.username is not None or parsed.password is not None:
+    if "@" in raw_netloc:
+        try:
+            has_password = parsed.password is not None
+        except ValueError:
+            has_password = ":" in raw_netloc.rsplit("@", 1)[0]
         add(
             "unsafe_url",
             "embedded_credentials",
             "security",
             "URL contains embedded user credentials.",
+            details={"has_password": has_password},
         )
         return findings
 
-    # Port syntax & range check (urlparse.port raises ValueError on bad ports).
-    try:
-        port = parsed.port
-    except ValueError:
-        add(
-            "malformed_url",
-            "invalid_port",
-            "accuracy",
-            "URL contains a non-numeric or out-of-range port.",
-        )
-        return findings
-    if port is not None and not (1 <= port <= 65535):
-        add(
-            "malformed_url",
-            "invalid_port",
-            "accuracy",
-            f"URL port {port} is outside 1..65535.",
-        )
-        return findings
-    # Catch empty port like 'https://host:/path'
-    hostport = parsed.netloc.rsplit("@", 1)[-1]
-    if not hostport.startswith("[") and hostport.endswith(":"):
-        add(
-            "malformed_url",
-            "empty_port",
-            "accuracy",
-            "URL ends hostname with empty port colon ':'.",
-        )
-        return findings
-
-    host = parsed.hostname.lower().rstrip(".")
-    if host == "localhost" or host.endswith(_UNSAFE_HOST_SUFFIXES):
-        add(
-            "unsafe_url",
-            "private_or_local_host",
-            "security",
-            f"URL points to local/internal host '{host}' (SSRF/non-public link).",
-        )
-        return findings
-
-    # IP address literal check.
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        ip = None
-    if ip is not None:
-        if (
-            ip.is_private
-            or ip.is_loopback
-            or ip.is_link_local
-            or ip.is_reserved
-            or ip.is_multicast
-            or ip.is_unspecified
-        ):
+    if ":" not in raw_netloc and "[" not in raw_netloc and "]" not in raw_netloc:
+        raw_hostname = raw_netloc
+    else:
+        try:
+            raw_hostname = parsed.hostname
+        except ValueError:
             add(
-                "unsafe_url",
-                "private_or_local_ip",
-                "security",
-                f"URL points to non-public/SSRF IP address '{host}'.",
+                "malformed_url",
+                "invalid_hostname",
+                "accuracy",
+                "URL contains malformed IPv6 brackets or invalid hostname.",
             )
             return findings
+        if not raw_hostname:
+            add(
+                "malformed_url",
+                "missing_host",
+                "accuracy",
+                "URL is missing a valid hostname/netloc.",
+            )
+            return findings
+        # Port syntax & range check (urlsplit.port raises ValueError on bad ports).
+        try:
+            port = parsed.port
+        except ValueError:
+            add(
+                "malformed_url",
+                "invalid_port",
+                "accuracy",
+                "URL contains a non-numeric or out-of-range port.",
+            )
+            return findings
+        if port is not None and not (1 <= port <= 65535):
+            add(
+                "malformed_url",
+                "invalid_port",
+                "accuracy",
+                f"URL port {port} is outside 1..65535.",
+            )
+            return findings
+        # Catch empty port like 'https://host:/path' or 'https://[::1]:/path'
+        if raw_netloc.endswith(":"):
+            add(
+                "malformed_url",
+                "empty_port",
+                "accuracy",
+                "URL ends hostname with empty port colon ':'.",
+            )
+            return findings
+
+    host_issue = _classify_hostname(raw_hostname)
+    if host_issue is not None:
+        rule, subrule, priority, reason, detail_pairs = host_issue
+        add(rule, subrule, priority, reason, details=dict(detail_pairs))
         return findings
 
-    # Domain hostname syntax check.
-    if "." not in host or ".." in parsed.hostname:
+    if scheme == "http":
+        host = raw_hostname.lower().rstrip(".")
         add(
-            "malformed_url",
-            "invalid_hostname",
-            "accuracy",
-            f"URL hostname '{parsed.hostname}' is not a valid public domain.",
-        )
-        return findings
-    labels = host.split(".")
-    if (
-        any(not _HOSTNAME_LABEL_RE.fullmatch(label) for label in labels)
-        or len(labels[-1]) < 2
-    ):
-        add(
-            "malformed_url",
-            "invalid_hostname",
-            "accuracy",
-            f"URL hostname '{parsed.hostname}' contains invalid labels.",
+            "unsafe_url",
+            "insecure_http",
+            "security",
+            f"URL uses unencrypted 'http://' transport on '{host}' (HTTP downgrade risk; use 'https://').",
+            details={"scheme": "http", "hostname": host},
         )
         return findings
 
@@ -1812,9 +2432,9 @@ def _marc_856_has_fulltext_signal(marc_fields: list[dict[str, str]]) -> bool:
         labels = " ".join(val for code, val in subfields if code in ("y", "z", "3"))
         if ind2 in ("0", "1") and urls:
             return True
-        if any(_DIGITAL_URL_RE.search(url) for url in urls):
+        if any(_DIGITAL_URL_LOWER_RE.search(url.lower()) for url in urls):
             return True
-        if labels and _MARC_856_ONLINE_TEXT_RE.search(labels):
+        if labels and _MARC_856_ONLINE_TEXT_LOWER_RE.search(labels.lower()):
             return True
     return False
 
@@ -1822,16 +2442,70 @@ def _marc_856_has_fulltext_signal(marc_fields: list[dict[str, str]]) -> bool:
 def _marc_has_physical_signal(marc_fields: list[dict[str, str]]) -> bool:
     for entry in marc_fields:
         tag = entry["tag"]
+        if tag not in ("090", "050", "300"):
+            continue
         _, _, subfields = _parse_marc_value(entry["value"])
         joined = " ".join(val for _, val in subfields)
         if tag in ("090", "050") and joined:
             return True
-        if (
-            tag == "300"
-            and _MARC_300_PHYSICAL_RE.search(joined)
-            and not _MARC_300_DIGITAL_RE.search(joined)
-        ):
-            return True
+        if tag == "300" and joined:
+            joined_lower = joined.lower()
+            if _MARC_300_PHYSICAL_LOWER_RE.search(
+                joined_lower
+            ) and not _MARC_300_DIGITAL_LOWER_RE.search(joined_lower):
+                return True
+    return False
+
+
+def _has_digital_url_cue(url_lower: str) -> bool:
+    if (
+        "dspace" in url_lower
+        or "thuvienso" in url_lower
+        or "/handle/" in url_lower
+        or "/bitstream/" in url_lower
+        or ".pdf" in url_lower
+        or ".epub" in url_lower
+        or ".mobi" in url_lower
+        or ".djvu" in url_lower
+        or ".azw3" in url_lower
+    ):
+        return bool(_DIGITAL_URL_LOWER_RE.search(url_lower))
+    return False
+
+
+def _has_digital_text_cue(text_lower: str) -> bool:
+    if (
+        "điện" in text_lower
+        or "ebook" in text_lower
+        or "e-book" in text_lower
+        or "e-journal" in text_lower
+        or "electronic" in text_lower
+        or "online" in text_lower
+        or "digital" in text_lower
+        or ".pdf" in text_lower
+        or ".epub" in text_lower
+        or "trực" in text_lower
+        or "toàn" in text_lower
+        or ("số" in text_lower and "liệu" in text_lower)
+    ):
+        return bool(_DIGITAL_TEXT_LOWER_RE.search(text_lower))
+    return False
+
+
+def _has_physical_text_cue(text_lower: str) -> bool:
+    if (
+        "bản" in text_lower
+        or "giấy" in text_lower
+        or "truyền" in text_lower
+        or "xếp" in text_lower
+        or "kệ" in text_lower
+        or "mượn" in text_lower
+        or "rỗi" in text_lower
+        or "print" in text_lower
+        or "shelf" in text_lower
+        or "call" in text_lower
+    ):
+        return bool(_PHYSICAL_TEXT_LOWER_RE.search(text_lower))
     return False
 
 
@@ -1842,7 +2516,6 @@ def _check_kind_classification(record: NormalizedRecord) -> list[Finding]:
     if not raw_kind:
         return []
 
-    title_str = (record.title or "").strip()
     normalized_kind = raw_kind.lower()
     if normalized_kind not in ALLOWED_KINDS:
         return [
@@ -1851,7 +2524,7 @@ def _check_kind_classification(record: NormalizedRecord) -> list[Finding]:
                 record_id=record.record_id,
                 source_file=record.source_file,
                 schema=record.schema,
-                title=title_str,
+                title=(record.title or "").strip(),
                 field="kind",
                 category="kind_classification",
                 rule="invalid_kind",
@@ -1864,89 +2537,60 @@ def _check_kind_classification(record: NormalizedRecord) -> list[Finding]:
         ]
 
     source_url = (record.source_url or "").strip()
-    all_urls = [source_url, *(u for _, u in record.extra_urls)]
-    combined_text = " ".join(
-        filter(
-            None,
-            (
-                record.title or "",
-                record.subjects,
-                record.description,
-                record.material_type,
-            ),
-        )
+    source_url_lower = source_url.lower()
+    has_digital_url = bool(
+        source_url_lower and _has_digital_url_cue(source_url_lower)
+    ) or any(_has_digital_url_cue(u.lower()) for _, u in record.extra_urls if u)
+    has_digital_category = bool(record.categories) and any(
+        c in OPAC_DIGITAL_CATEGORIES for c in record.categories
     )
-
-    has_digital_url = any(_DIGITAL_URL_RE.search(u) for u in all_urls if u)
-    has_digital_category = any(c in OPAC_DIGITAL_CATEGORIES for c in record.categories)
-    has_digital_material = bool(_DIGITAL_MATERIAL_RE.search(record.material_type))
-    has_digital_text = bool(_DIGITAL_TEXT_RE.search(combined_text))
-    has_marc_856_online = _marc_856_has_fulltext_signal(record.marc_fields)
-
-    has_physical_material = bool(_PHYSICAL_MATERIAL_RE.search(record.material_type))
-    has_physical_text = bool(_PHYSICAL_TEXT_RE.search(combined_text))
-    has_physical_holdings = bool(record.call_number.strip() or record.holdings.strip())
-    has_marc_physical = _marc_has_physical_signal(record.marc_fields)
-    has_physical_category = (
-        bool(record.categories)
-        and not has_digital_category
-        and all(c in OPAC_PHYSICAL_CATEGORIES for c in record.categories)
+    mat_lower = record.material_type.lower() if record.material_type else ""
+    has_digital_material = bool(
+        mat_lower and _DIGITAL_MATERIAL_LOWER_RE.search(mat_lower)
     )
-    has_any_physical = (
-        has_physical_material
-        or has_physical_text
-        or has_physical_holdings
-        or has_marc_physical
+    has_marc_856_online = (
+        _marc_856_has_fulltext_signal(record.marc_fields)
+        if record.marc_fields
+        else False
     )
-
-    if normalized_kind == "books":
-        digital_reasons: list[str] = []
-        if has_digital_url:
-            digital_reasons.append("digital/DSpace/file URL")
-        if has_digital_category:
-            digital_reasons.append(
-                f"OPAC digital category ({','.join(record.categories)})"
-            )
-        if has_digital_material:
-            digital_reasons.append(f"digital material_type ({record.material_type!r})")
-        if has_marc_856_online and not has_any_physical:
-            digital_reasons.append(
-                "MARC 856 full-text/online access without physical signal"
-            )
-        if has_digital_text and not has_any_physical:
-            digital_reasons.append(
-                "strong digital text cue (ebook/tài liệu số/đọc trực tuyến/electronic resource)"
-            )
-
-        if digital_reasons:
-            return [
-                Finding(
-                    record_index=record.record_index,
-                    record_id=record.record_id,
-                    source_file=record.source_file,
-                    schema=record.schema,
-                    title=title_str,
-                    field="kind",
-                    category="kind_classification",
-                    rule="kind_mismatch",
-                    subrule="books_with_digital_signals",
-                    priority="accuracy",
-                    severity="high",
-                    reason="Record labeled kind='books' (physical) shows strong digital signals: "
-                    + "; ".join(digital_reasons)
-                    + ".",
-                    value_preview=raw_kind,
-                    details={"signals": digital_reasons},
-                )
-            ]
 
     if normalized_kind == "digital":
-        has_any_digital_backing = (
+        if (
             has_digital_url
             or has_digital_category
             or has_digital_material
             or has_marc_856_online
+        ):
+            return []
+
+        has_physical_material = bool(
+            mat_lower and _PHYSICAL_MATERIAL_LOWER_RE.search(mat_lower)
         )
+        has_physical_holdings = bool(
+            record.call_number.strip() or record.holdings.strip()
+        )
+        combined_lower = " ".join(
+            part
+            for part in (
+                record.title or "",
+                record.subjects,
+                record.description,
+                record.material_type,
+            )
+            if part
+        ).lower()
+        has_physical_text = bool(
+            combined_lower and _has_physical_text_cue(combined_lower)
+        )
+        has_marc_physical = (
+            _marc_has_physical_signal(record.marc_fields)
+            if record.marc_fields
+            else False
+        )
+        has_physical_category = bool(record.categories) and all(
+            c in OPAC_PHYSICAL_CATEGORIES for c in record.categories
+        )
+
         physical_reasons: list[str] = []
         if has_physical_material:
             physical_reasons.append(
@@ -1958,19 +2602,19 @@ def _check_kind_classification(record: NormalizedRecord) -> list[Finding]:
             physical_reasons.append("print-only text cue (bản in/sách giấy/xếp giá)")
         if has_marc_physical:
             physical_reasons.append("MARC print carrier/call number")
-        if has_physical_category and _OPAC_HOST_RE.search(source_url):
+        if has_physical_category and _OPAC_HOST_LOWER_RE.search(source_url_lower):
             physical_reasons.append(
                 f"OPAC print category ({','.join(record.categories)})"
             )
 
-        if physical_reasons and not has_any_digital_backing:
+        if physical_reasons:
             return [
                 Finding(
                     record_index=record.record_index,
                     record_id=record.record_id,
                     source_file=record.source_file,
                     schema=record.schema,
-                    title=title_str,
+                    title=(record.title or "").strip(),
                     field="kind",
                     category="kind_classification",
                     rule="kind_mismatch",
@@ -1984,23 +2628,105 @@ def _check_kind_classification(record: NormalizedRecord) -> list[Finding]:
                     details={"signals": physical_reasons},
                 )
             ]
+        return []
+
+    # normalized_kind == "books"
+    digital_reasons: list[str] = []
+    if has_digital_url:
+        digital_reasons.append("digital/DSpace/file URL")
+    if has_digital_category:
+        digital_reasons.append(f"OPAC digital category ({','.join(record.categories)})")
+    if has_digital_material:
+        digital_reasons.append(f"digital material_type ({record.material_type!r})")
+
+    combined_lower = " ".join(
+        part
+        for part in (
+            record.title or "",
+            record.subjects,
+            record.description,
+            record.material_type,
+        )
+        if part
+    ).lower()
+    has_digital_text = bool(combined_lower and _has_digital_text_cue(combined_lower))
+
+    if has_marc_856_online or has_digital_text:
+        has_any_physical = (
+            bool(mat_lower and _PHYSICAL_MATERIAL_LOWER_RE.search(mat_lower))
+            or bool(record.call_number.strip() or record.holdings.strip())
+            or (
+                _marc_has_physical_signal(record.marc_fields)
+                if record.marc_fields
+                else False
+            )
+            or bool(combined_lower and _has_physical_text_cue(combined_lower))
+        )
+        if has_marc_856_online and not has_any_physical:
+            digital_reasons.append(
+                "MARC 856 full-text/online access without physical signal"
+            )
+        if has_digital_text and not has_any_physical:
+            digital_reasons.append(
+                "strong digital text cue (ebook/tài liệu số/đọc trực tuyến/electronic resource)"
+            )
+
+    if digital_reasons:
+        return [
+            Finding(
+                record_index=record.record_index,
+                record_id=record.record_id,
+                source_file=record.source_file,
+                schema=record.schema,
+                title=(record.title or "").strip(),
+                field="kind",
+                category="kind_classification",
+                rule="kind_mismatch",
+                subrule="books_with_digital_signals",
+                priority="accuracy",
+                severity="high",
+                reason="Record labeled kind='books' (physical) shows strong digital signals: "
+                + "; ".join(digital_reasons)
+                + ".",
+                value_preview=raw_kind,
+                details={"signals": digital_reasons},
+            )
+        ]
 
     return []
 
 
 def _find_mojibake(text: str) -> str | None:
+    if text.isascii():
+        return None
+    if (
+        "áº" not in text
+        and "á»" not in text
+        and "â€" not in text
+        and "â\x80" not in text
+        and "Ã" not in text
+        and "Â" not in text
+        and "Ä" not in text
+        and "Æ" not in text
+        and "Ð" not in text
+        and "Ñ" not in text
+    ):
+        return None
     match = _MOJIBAKE_RE.search(text)
     if match:
         return match.group(0)
     # Catch CP1252 mojibake of uppercase Ô ('Ã”') or Ò ('Ã’') when not closing a valid Vietnamese quote like “XÃ”.
-    for seq, opener in (("Ã”", "“"), ("Ã’", "‘")):
-        pos = text.find(seq)
-        if pos != -1 and opener not in text[:pos]:
-            return seq
+    if "Ã" in text:
+        for seq, opener in (("Ã”", "“"), ("Ã’", "‘")):
+            pos = text.find(seq)
+            if pos != -1 and opener not in text[:pos]:
+                return seq
     return None
 
 
 def _find_html_entities(text: str) -> list[str]:
+    if "&" not in text:
+        return []
     found: list[str] = []
     for match in _HTML_NAMED_ENTITY_RE.finditer(text):
         name = match.group(1)
@@ -2013,76 +2739,77 @@ def _find_html_entities(text: str) -> list[str]:
 
 def _check_encoding_and_entities(record: NormalizedRecord) -> list[Finding]:
     findings: list[Finding] = []
-    title_str = (record.title or "").strip()
+    title_str: str | None = None
 
-    # Include source_url too for HTML entities / control chars / surrogates.
-    fields_to_scan = dict(record.text_fields)
-    if record.source_url and "source_url" not in fields_to_scan:
-        fields_to_scan["source_url"] = record.source_url
+    def _title() -> str:
+        nonlocal title_str
+        if title_str is None:
+            title_str = (record.title or "").strip()
+        return title_str
 
-    for field_name, text in fields_to_scan.items():
+    def _scan_field(field_name: str, text: str) -> None:
         if not text:
-            continue
-
-        if "\ufffd" in text:
-            findings.append(
-                Finding(
-                    record_index=record.record_index,
-                    record_id=record.record_id,
-                    source_file=record.source_file,
-                    schema=record.schema,
-                    title=title_str,
-                    field=field_name,
-                    category="encoding",
-                    rule="encoding_error",
-                    subrule="replacement_char",
-                    priority="accuracy",
-                    severity="high",
-                    reason=f"Field '{field_name}' contains Unicode replacement character U+FFFD (REPLACEMENT CHARACTER).",
-                    value_preview=text,
+            return
+        if _BAD_CODEPOINT_RE.search(text):
+            if "\ufffd" in text:
+                findings.append(
+                    Finding(
+                        record_index=record.record_index,
+                        record_id=record.record_id,
+                        source_file=record.source_file,
+                        schema=record.schema,
+                        title=_title(),
+                        field=field_name,
+                        category="encoding",
+                        rule="encoding_error",
+                        subrule="replacement_char",
+                        priority="accuracy",
+                        severity="high",
+                        reason=f"Field '{field_name}' contains Unicode replacement character U+FFFD (REPLACEMENT CHARACTER).",
+                        value_preview=text,
+                    )
                 )
-            )
 
-        if _SURROGATE_RE.search(text):
-            findings.append(
-                Finding(
-                    record_index=record.record_index,
-                    record_id=record.record_id,
-                    source_file=record.source_file,
-                    schema=record.schema,
-                    title=title_str,
-                    field=field_name,
-                    category="encoding",
-                    rule="encoding_error",
-                    subrule="lone_surrogate",
-                    priority="accuracy",
-                    severity="high",
-                    reason=f"Field '{field_name}' contains lone UTF-16 surrogate code point(s).",
-                    value_preview=text,
+            if _SURROGATE_RE.search(text):
+                findings.append(
+                    Finding(
+                        record_index=record.record_index,
+                        record_id=record.record_id,
+                        source_file=record.source_file,
+                        schema=record.schema,
+                        title=_title(),
+                        field=field_name,
+                        category="encoding",
+                        rule="encoding_error",
+                        subrule="lone_surrogate",
+                        priority="accuracy",
+                        severity="high",
+                        reason=f"Field '{field_name}' contains lone UTF-16 surrogate code point(s).",
+                        value_preview=text,
+                    )
                 )
-            )
 
-        ctrl_match = _CONTROL_CHAR_RE.search(text)
-        if ctrl_match:
-            code = ord(ctrl_match.group(0))
-            findings.append(
-                Finding(
-                    record_index=record.record_index,
-                    record_id=record.record_id,
-                    source_file=record.source_file,
-                    schema=record.schema,
-                    title=title_str,
-                    field=field_name,
-                    category="encoding",
-                    rule="encoding_error",
-                    subrule="control_char",
-                    priority="accuracy",
-                    severity="high",
-                    reason=f"Field '{field_name}' contains non-printable control character U+{code:04X}.",
-                    value_preview=text,
-                    details={"codepoint": f"U+{code:04X}"},
+            ctrl_match = _CONTROL_CHAR_RE.search(text)
+            if ctrl_match:
+                code = ord(ctrl_match.group(0))
+                findings.append(
+                    Finding(
+                        record_index=record.record_index,
+                        record_id=record.record_id,
+                        source_file=record.source_file,
+                        schema=record.schema,
+                        title=_title(),
+                        field=field_name,
+                        category="encoding",
+                        rule="encoding_error",
+                        subrule="control_char",
+                        priority="accuracy",
+                        severity="high",
+                        reason=f"Field '{field_name}' contains non-printable control character U+{code:04X}.",
+                        value_preview=text,
+                        details={"codepoint": f"U+{code:04X}"},
+                    )
                 )
-            )
 
         moji_seq = _find_mojibake(text)
         if moji_seq:
@@ -2092,7 +2819,7 @@ def _check_encoding_and_entities(record: NormalizedRecord) -> list[Finding]:
                     record_id=record.record_id,
                     source_file=record.source_file,
                     schema=record.schema,
-                    title=title_str,
+                    title=_title(),
                     field=field_name,
                     category="encoding",
                     rule="encoding_error",
@@ -2105,26 +2832,32 @@ def _check_encoding_and_entities(record: NormalizedRecord) -> list[Finding]:
                 )
             )
 
-        entities = _find_html_entities(text)
-        if entities:
-            findings.append(
-                Finding(
-                    record_index=record.record_index,
-                    record_id=record.record_id,
-                    source_file=record.source_file,
-                    schema=record.schema,
-                    title=title_str,
-                    field=field_name,
-                    category="encoding",
-                    rule="encoding_error",
-                    subrule="html_entity",
-                    priority="security",
-                    severity="medium",
-                    reason=f"Field '{field_name}' contains unescaped HTML entity/entities: {', '.join(entities[:5])}.",
-                    value_preview=text,
-                    details={"entities": entities[:10]},
+        if "&" in text:
+            entities = _find_html_entities(text)
+            if entities:
+                findings.append(
+                    Finding(
+                        record_index=record.record_index,
+                        record_id=record.record_id,
+                        source_file=record.source_file,
+                        schema=record.schema,
+                        title=_title(),
+                        field=field_name,
+                        category="encoding",
+                        rule="encoding_error",
+                        subrule="html_entity",
+                        priority="security",
+                        severity="medium",
+                        reason=f"Field '{field_name}' contains unescaped HTML entity/entities: {', '.join(entities[:5])}.",
+                        value_preview=text,
+                        details={"entities": entities[:10]},
+                    )
                 )
-            )
+
+    for field_name, text in record.text_fields.items():
+        _scan_field(field_name, text)
+    if record.source_url and "source_url" not in record.text_fields:
+        _scan_field("source_url", record.source_url)
 
     return findings
 
@@ -2134,17 +2867,22 @@ def _check_speed_hygiene(record: NormalizedRecord) -> list[Finding]:
     if not record.is_catalog_book:
         return []
     findings: list[Finding] = []
-    title_str = (record.title or "").strip()
+    title_str: str | None = None
 
-    field_values = {
-        "title": record.title or "",
-        "author": record.author or "",
-        "subjects": record.subjects,
-        "description": record.description,
-        "source_url": record.source_url or "",
-    }
-    for field_name, max_len in BOOK_FIELD_LIMITS.items():
-        val = field_values[field_name]
+    def _title() -> str:
+        nonlocal title_str
+        if title_str is None:
+            title_str = (record.title or "").strip()
+        return title_str
+
+    field_values = (
+        ("title", record.title or "", BOOK_FIELD_LIMITS["title"]),
+        ("author", record.author or "", BOOK_FIELD_LIMITS["author"]),
+        ("subjects", record.subjects, BOOK_FIELD_LIMITS["subjects"]),
+        ("description", record.description, BOOK_FIELD_LIMITS["description"]),
+        ("source_url", record.source_url or "", BOOK_FIELD_LIMITS["source_url"]),
+    )
+    for field_name, val, max_len in field_values:
         if len(val) > max_len:
             findings.append(
                 Finding(
@@ -2152,7 +2890,7 @@ def _check_speed_hygiene(record: NormalizedRecord) -> list[Finding]:
                     record_id=record.record_id,
                     source_file=record.source_file,
                     schema=record.schema,
-                    title=title_str,
+                    title=_title(),
                     field=field_name,
                     category="speed_hygiene",
                     rule="speed_oversized_field",
@@ -2165,18 +2903,21 @@ def _check_speed_hygiene(record: NormalizedRecord) -> list[Finding]:
                 )
             )
 
-    for field_name in ("description", "subjects"):
-        val = field_values[field_name]
+    for field_name, val in (
+        ("description", record.description),
+        ("subjects", record.subjects),
+    ):
         if not val:
             continue
-        if _SNAPSHOT_DISCLAIMER_RE.search(val):
+        val_lower = val.lower()
+        if "bản " in val_lower and _SNAPSHOT_DISCLAIMER_LOWER_RE.search(val_lower):
             findings.append(
                 Finding(
                     record_index=record.record_index,
                     record_id=record.record_id,
                     source_file=record.source_file,
                     schema=record.schema,
-                    title=title_str,
+                    title=_title(),
                     field=field_name,
                     category="speed_hygiene",
                     rule="speed_dirty_text",
@@ -2187,14 +2928,14 @@ def _check_speed_hygiene(record: NormalizedRecord) -> list[Finding]:
                     value_preview=val,
                 )
             )
-        if _RAW_HTML_TAG_RE.search(val):
+        if "<" in val and _RAW_HTML_TAG_RE.search(val):
             findings.append(
                 Finding(
                     record_index=record.record_index,
                     record_id=record.record_id,
                     source_file=record.source_file,
                     schema=record.schema,
-                    title=title_str,
+                    title=_title(),
                     field=field_name,
                     category="speed_hygiene",
                     rule="speed_dirty_text",
@@ -2209,118 +2950,138 @@ def _check_speed_hygiene(record: NormalizedRecord) -> list[Finding]:
     return findings
 
 
-def _check_duplicates(records: list[NormalizedRecord]) -> list[Finding]:
-    findings: list[Finding] = []
+class _DuplicateTracker:
+    """Memory-efficient streaming duplicate tracker storing compact (record_id, record_index) keys."""
 
-    # 1. Duplicate normalized ISBN-10 / ISBN-13.
-    isbn_first: dict[str, NormalizedRecord] = {}
-    for rec in records:
-        seen_in_record: set[str] = set()
-        for raw_isbn in rec.isbns:
-            norm = normalize_isbn(raw_isbn)
-            if not norm or norm in seen_in_record:
-                continue
-            seen_in_record.add(norm)
-            if norm not in isbn_first:
-                isbn_first[norm] = rec
-            else:
-                first = isbn_first[norm]
-                findings.append(
-                    Finding(
-                        record_index=rec.record_index,
-                        record_id=rec.record_id,
-                        source_file=rec.source_file,
-                        schema=rec.schema,
-                        title=(rec.title or "").strip(),
-                        field="isbn",
-                        category="duplicates",
-                        rule="duplicate_isbn",
-                        subrule="normalized_isbn_collision",
-                        priority="accuracy",
-                        severity="high",
-                        reason=f"Normalized ISBN '{norm}' duplicates record '{first.record_id}' (index {first.record_index}).",
-                        value_preview=raw_isbn,
-                        details={
-                            "normalized_isbn": norm,
-                            "duplicate_of_id": first.record_id,
-                            "duplicate_of_index": first.record_index,
-                        },
+    __slots__ = ("isbn_first", "ta_first", "url_first")
+
+    def __init__(self) -> None:
+        self.isbn_first: dict[str, tuple[str, int]] = {}
+        self.ta_first: dict[tuple[str, str], tuple[str, int]] = {}
+        self.url_first: dict[str, tuple[str, int]] = {}
+
+    def check_record(self, rec: NormalizedRecord) -> list[Finding]:
+        findings: list[Finding] = []
+        title_str: str | None = None
+
+        def _title() -> str:
+            nonlocal title_str
+            if title_str is None:
+                title_str = (rec.title or "").strip()
+            return title_str
+
+        # 1. Duplicate normalized ISBN-10 / ISBN-13.
+        if rec.isbns:
+            seen_in_record: set[str] = set()
+            for raw_isbn in rec.isbns:
+                norm = normalize_isbn(raw_isbn)
+                if not norm or norm in seen_in_record:
+                    continue
+                seen_in_record.add(norm)
+                first = self.isbn_first.get(norm)
+                if first is None:
+                    self.isbn_first[norm] = (rec.record_id, rec.record_index)
+                else:
+                    first_id, first_idx = first
+                    findings.append(
+                        Finding(
+                            record_index=rec.record_index,
+                            record_id=rec.record_id,
+                            source_file=rec.source_file,
+                            schema=rec.schema,
+                            title=_title(),
+                            field="isbn",
+                            category="duplicates",
+                            rule="duplicate_isbn",
+                            subrule="normalized_isbn_collision",
+                            priority="accuracy",
+                            severity="high",
+                            reason=f"Normalized ISBN '{norm}' duplicates record '{first_id}' (index {first_idx}).",
+                            value_preview=raw_isbn,
+                            details={
+                                "normalized_isbn": norm,
+                                "duplicate_of_id": first_id,
+                                "duplicate_of_index": first_idx,
+                            },
+                        )
                     )
-                )
 
-    # 2. Duplicate normalized (title, author) — Vietnamese NFC/diacritics/case/punctuation/whitespace insensitive.
-    ta_first: dict[tuple[str, str], NormalizedRecord] = {}
+        # 2. Duplicate normalized (title, author).
+        if rec.is_catalog_book and rec.title and rec.author:
+            norm_title = normalize_vietnamese_text(rec.title)
+            if norm_title:
+                norm_author = _normalize_vietnamese_cached(rec.author)
+                if norm_author:
+                    key = (norm_title, norm_author)
+                    first = self.ta_first.get(key)
+                    if first is None:
+                        self.ta_first[key] = (rec.record_id, rec.record_index)
+                    else:
+                        first_id, first_idx = first
+                        findings.append(
+                            Finding(
+                                record_index=rec.record_index,
+                                record_id=rec.record_id,
+                                source_file=rec.source_file,
+                                schema=rec.schema,
+                                title=_title(),
+                                field="title+author",
+                                category="duplicates",
+                                rule="duplicate_title_author",
+                                subrule="normalized_title_author_collision",
+                                priority="accuracy",
+                                severity="medium",
+                                reason=f"Normalized title+author ('{norm_title}' / '{norm_author}') duplicates record '{first_id}' (index {first_idx}).",
+                                value_preview=f"{rec.title} — {rec.author}",
+                                details={
+                                    "normalized_title": norm_title,
+                                    "normalized_author": norm_author,
+                                    "duplicate_of_id": first_id,
+                                    "duplicate_of_index": first_idx,
+                                },
+                            )
+                        )
+
+        # 3. Duplicate normalized source_url.
+        if rec.source_url:
+            norm_url = normalize_url_for_dedup(rec.source_url)
+            if norm_url:
+                first = self.url_first.get(norm_url)
+                if first is None:
+                    self.url_first[norm_url] = (rec.record_id, rec.record_index)
+                else:
+                    first_id, first_idx = first
+                    findings.append(
+                        Finding(
+                            record_index=rec.record_index,
+                            record_id=rec.record_id,
+                            source_file=rec.source_file,
+                            schema=rec.schema,
+                            title=_title(),
+                            field="source_url",
+                            category="duplicates",
+                            rule="duplicate_source_url",
+                            subrule="normalized_url_collision",
+                            priority="accuracy",
+                            severity="high",
+                            reason=f"Source URL '{norm_url}' duplicates record '{first_id}' (index {first_idx}).",
+                            value_preview=rec.source_url,
+                            details={
+                                "normalized_url": norm_url,
+                                "duplicate_of_id": first_id,
+                                "duplicate_of_index": first_idx,
+                            },
+                        )
+                    )
+
+        return findings
+
+
+def _check_duplicates(records: list[NormalizedRecord]) -> list[Finding]:
+    tracker = _DuplicateTracker()
+    findings: list[Finding] = []
     for rec in records:
-        if not rec.is_catalog_book:
-            continue
-        norm_title = normalize_vietnamese_text(rec.title or "")
-        norm_author = normalize_vietnamese_text(rec.author or "")
-        if not norm_title or not norm_author:
-            continue
-        key = (norm_title, norm_author)
-        if key not in ta_first:
-            ta_first[key] = rec
-        else:
-            first = ta_first[key]
-            findings.append(
-                Finding(
-                    record_index=rec.record_index,
-                    record_id=rec.record_id,
-                    source_file=rec.source_file,
-                    schema=rec.schema,
-                    title=(rec.title or "").strip(),
-                    field="title+author",
-                    category="duplicates",
-                    rule="duplicate_title_author",
-                    subrule="normalized_title_author_collision",
-                    priority="accuracy",
-                    severity="medium",
-                    reason=f"Normalized title+author ('{norm_title}' / '{norm_author}') duplicates record '{first.record_id}' (index {first.record_index}).",
-                    value_preview=f"{rec.title} — {rec.author}",
-                    details={
-                        "normalized_title": norm_title,
-                        "normalized_author": norm_author,
-                        "duplicate_of_id": first.record_id,
-                        "duplicate_of_index": first.record_index,
-                    },
-                )
-            )
-
-    # 3. Duplicate normalized source_url.
-    url_first: dict[str, NormalizedRecord] = {}
-    for rec in records:
-        if not rec.source_url:
-            continue
-        norm_url = normalize_url_for_dedup(rec.source_url)
-        if not norm_url:
-            continue
-        if norm_url not in url_first:
-            url_first[norm_url] = rec
-        else:
-            first = url_first[norm_url]
-            findings.append(
-                Finding(
-                    record_index=rec.record_index,
-                    record_id=rec.record_id,
-                    source_file=rec.source_file,
-                    schema=rec.schema,
-                    title=(rec.title or "").strip(),
-                    field="source_url",
-                    category="duplicates",
-                    rule="duplicate_source_url",
-                    subrule="normalized_url_collision",
-                    priority="accuracy",
-                    severity="high",
-                    reason=f"Source URL '{norm_url}' duplicates record '{first.record_id}' (index {first.record_index}).",
-                    value_preview=rec.source_url,
-                    details={
-                        "normalized_url": norm_url,
-                        "duplicate_of_id": first.record_id,
-                        "duplicate_of_index": first.record_index,
-                    },
-                )
-            )
-
+        findings.extend(tracker.check_record(rec))
     return findings
 
 
@@ -2345,6 +3106,28 @@ def _infer_dataset_scope(
     )
 
 
+def _expand_input_paths(input_paths: list[Path]) -> list[tuple[Path, bool]]:
+    expanded: list[tuple[Path, bool]] = []
+    for raw_path in input_paths:
+        path = Path(raw_path)
+        if not path.exists():
+            raise FileNotFoundError(f"Input path does not exist: {path}")
+        if path.is_dir():
+            for child in sorted(path.rglob("*")):
+                if child.is_file() and child.suffix.lower() in (
+                    ".json",
+                    ".jsonl",
+                    ".ndjson",
+                    ".sqlite3",
+                    ".sqlite",
+                    ".db",
+                ):
+                    expanded.append((child, True))
+        else:
+            expanded.append((path, False))
+    return expanded
+
+
 def audit_inputs(
     input_paths: list[Path],
     *,
@@ -2356,17 +3139,89 @@ def audit_inputs(
     now = datetime.now(UTC)
     ref_year = current_year if current_year is not None else now.year
 
-    records, source_files, skipped_files, parse_findings = load_inputs(input_paths)
-    findings: list[Finding] = list(parse_findings)
+    expanded = _expand_input_paths(input_paths)
+    source_files: list[dict[str, Any]] = []
+    skipped_files: list[dict[str, str]] = []
+    findings: list[Finding] = []
+    dup_tracker = _DuplicateTracker()
+    schemas_counter: Counter[str] = Counter()
+    affected_keys: set[tuple[str, int, str]] = set()
+    total_records = 0
 
-    for rec in records:
-        findings.extend(_check_missing_fields(rec, current_year=ref_year))
-        findings.extend(_check_urls(rec))
-        findings.extend(_check_kind_classification(rec))
-        findings.extend(_check_encoding_and_entities(rec))
-        findings.extend(_check_speed_hygiene(rec))
+    def _audit_stream(record_iter: Iterator[NormalizedRecord]) -> int:
+        nonlocal total_records
+        file_count = 0
+        for rec in record_iter:
+            file_count += 1
+            total_records += 1
+            schemas_counter[rec.schema] += 1
+            before_len = len(findings)
+            findings.extend(_check_missing_fields(rec, current_year=ref_year))
+            findings.extend(_check_urls(rec))
+            findings.extend(_check_kind_classification(rec))
+            findings.extend(_check_encoding_and_entities(rec))
+            findings.extend(_check_speed_hygiene(rec))
+            findings.extend(dup_tracker.check_record(rec))
+            if len(findings) > before_len:
+                affected_keys.add((rec.source_file, rec.record_index, rec.record_id))
+        return file_count
 
-    findings.extend(_check_duplicates(records))
+    for file_path, from_dir in expanded:
+        label = _display_path(file_path)
+        suffix = file_path.suffix.lower()
+        sha256 = _file_sha256(file_path)
+
+        if suffix in (".sqlite3", ".sqlite", ".db"):
+            count = _audit_stream(_iter_sqlite_catalog(file_path, label))
+            source_files.append(
+                {
+                    "path": label,
+                    "schema": "sqlite_catalog",
+                    "records": count,
+                    "sha256": sha256,
+                }
+            )
+        elif suffix in (".jsonl", ".ndjson"):
+            file_parse_findings: list[Finding] = []
+            records, schema = load_jsonl_catalog(file_path, label, file_parse_findings)
+            findings.extend(file_parse_findings)
+            count = _audit_stream(iter(records))
+            source_files.append(
+                {
+                    "path": label,
+                    "schema": schema,
+                    "records": count,
+                    "sha256": sha256,
+                }
+            )
+        elif suffix == ".json":
+            file_parse_findings = []
+            records, schema, skip_reason = load_json_file(
+                file_path, label, file_parse_findings, from_directory_scan=from_dir
+            )
+            findings.extend(file_parse_findings)
+            if skip_reason is not None:
+                skipped_files.append(
+                    {"path": label, "schema": schema, "reason": skip_reason}
+                )
+            else:
+                count = _audit_stream(iter(records))
+                source_files.append(
+                    {
+                        "path": label,
+                        "schema": schema,
+                        "records": count,
+                        "sha256": sha256,
+                    }
+                )
+        else:
+            skipped_files.append(
+                {
+                    "path": label,
+                    "schema": "unsupported",
+                    "reason": f"Unsupported extension: {suffix}",
+                }
+            )
 
     # Deterministic ordering for reproducible reports and tests.
     findings.sort(
@@ -2381,13 +3236,6 @@ def audit_inputs(
     )
 
     elapsed_ms = round((time.perf_counter() - started) * 1000.0, 3)
-    total_records = len(records)
-    parsed_keys = {(r.source_file, r.record_index, r.record_id) for r in records}
-    affected_keys = {
-        (f.source_file, f.record_index, f.record_id)
-        for f in findings
-        if (f.source_file, f.record_index, f.record_id) in parsed_keys
-    }
     affected_records = len(affected_keys)
     clean_records = total_records - affected_records
     pass_rate_pct = (
@@ -2407,11 +3255,13 @@ def audit_inputs(
         "speed_hygiene": 0,
     }
     by_rule: Counter[str] = Counter()
+    by_subrule: Counter[str] = Counter()
     for item in findings:
         by_severity[item.severity] = by_severity.get(item.severity, 0) + 1
         by_priority[item.priority] = by_priority.get(item.priority, 0) + 1
         by_category[item.category] = by_category.get(item.category, 0) + 1
         by_rule[item.rule] += 1
+        by_subrule[f"{item.rule}:{item.subrule}"] += 1
 
     duplicate_bloat_keys = {
         (f.source_file, f.record_index, f.record_id)
@@ -2440,7 +3290,7 @@ def audit_inputs(
     )
 
     scope_label, scope_note = _infer_dataset_scope(input_paths, dataset_scope)
-    schemas_detected = dict(sorted(Counter(r.schema for r in records).items()))
+    schemas_detected = dict(sorted(schemas_counter.items()))
 
     return {
         "tool": TOOL_NAME,
@@ -2464,6 +3314,7 @@ def audit_inputs(
             "by_priority": by_priority,
             "by_category": by_category,
             "by_rule": dict(sorted(by_rule.items())),
+            "by_subrule": dict(sorted(by_subrule.items())),
             "schemas_detected": schemas_detected,
             "speed_metrics": {
                 "elapsed_ms": elapsed_ms,
