@@ -7,6 +7,71 @@ from .faq_bm25 import bm25
 from .rag_service import normalize, tokens
 
 
+# Each rule needs both a service and an action. Resolve the matching published
+# question at request time: IDs and row order vary across catalog imports.
+_SERVICE_GUIDES = (
+    ('library_rules', 'doc sach tai cho', 'doc xong|xem sach|doc sach', 'len gia|len ke|de sach|cat sach|tra lai ke'),
+    ('digital_library', 'toan van', 'dspace|thu vien so|tai lieu so', 'chi (?:thay|hien|xem duoc) (?:phan )?(?:mo ta|tom tat)|khong (?:xem|doc) duoc noi dung'),
+    ('digital_library', 'bo suu tap', 'dspace|thu vien so', 'theo (?:tung )?(?:khoa|don vi|chu de)|nhom chu de'),
+    ('opac', 'ban roi', 'xep gia|day ke|ma ke|vi tri sach', 'con (?:ban|quyen|cuon)|chua ai muon|kiem tra truoc'),
+    ('publishing', 'xuat ban', 'giao trinh|bai giang|ky yeu', 'xin phep in|xin giay phep|nghiem thu'),
+    ('opac', 'khong co ket qua', 'opac|opca', '0 ket qua|khong ra ket qua|khong tim thay ket qua'),
+    ('support', 'lien he thu vien', 'thu vien|lic', 'cong ho tro|dia chi (?:e ?mail|thu dien tu)'),
+    ('policy', 'muon sach trong bao lau', 'muon sach|muon ve nha', 'giu(?: toi da)? (?:bn|bnhieu|bao nhieu|may) ngay'),
+)
+
+# Compound requests that often have no punctuation separating the two tasks.
+_SERVICE_PAIRS = (
+    ('mang do an|banh|tra sua|thuc an', 'sut gay|thieu trang|mat trang|viet bay|sach bi rach',
+     ('library_rules', 'mang do an'), ('library_rules', 'rach truoc khi muon')),
+    ('dang cam|dang giu|dang muon', 'gia han|keo dai han',
+     ('opac', 'dang muon'), ('renewal', 'toi muon gia han')),
+    # A format question about a particular book belongs to the catalog.
+    (r'(?:loc|chon)(?: \w+){0,3} (?:sach in|ban giay|sach giay)', 'ban mem|tai lieu so|ebook|pdf online',
+     ('opac', 'sach truyen thong'), ('resources', 'tai lieu so va tai ebook')),
+    ('phong may|may tinh', 'liet phim|hu chuot|hong chuot|rut day|may bi hong',
+     ('computers', 'may tinh'), ('library_rules', 'may tinh thu vien')),
+    ('phong (?:rieng |hoc )?(?:cho )?nhom|phong thao luan', 'dong phuc|trang phuc',
+     ('support', 'phong hoc nhom'), ('policy', 'dong phuc')),
+    ('khoa luan|luan van', 'voer|hoc lieu mo|tai nguyen mo',
+     ('resources', 'thu vien so uth'), ('resources', 'hoc lieu mo')),
+    ('trinh giay to|trinh the|the gi', 'tap huan|lop huong dan',
+     ('library_rules', 'vao thu vien'), ('orientation', 'lop huong dan')),
+)
+
+
+def service_guides(q, get_rows):
+    """Resolve explicit service paraphrases, declining ambiguous or missing sources."""
+    def mentions(pattern):
+        return re.search(r'\b(?:' + pattern + r')\b', q)
+
+    targets = [(category, topic) for category, topic, service, action in _SERVICE_GUIDES
+               if mentions(service) and mentions(action)]
+    for first, second, left, right in _SERVICE_PAIRS:
+        if mentions(first) and mentions(second):
+            targets.extend((left, right))
+    if not targets or len(targets) > 2:
+        return []
+    rows = get_rows()
+    selected = []
+    for category, topic in targets:
+        candidates = [row for row in rows if row['category'] == category]
+        matches = [row for row in candidates if topic in normalize(row['question'])]
+        if not matches:
+            matches = [row for row in candidates
+                       if any(topic in normalize(alias) for alias in row.get('aliases', []))]
+        if len(matches) != 1:
+            return []
+        row = matches[0]
+        if row['status'] not in ('verified', 'reviewed_public', 'needs_confirmation') or not row.get('source_url'):
+            return []
+        if any(other['id'] != row['id'] and normalize(other['question']) == normalize(row['question'])
+               for other in rows):
+            return []
+        selected.append(row)
+    return selected
+
+
 def parts(query):
     split = re.split(
         r"[?;!\n]+|\s+(?:và nếu|đồng thời cho (?:em|tôi) hỏi|ngoài ra)\s+",
