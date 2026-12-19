@@ -90,6 +90,7 @@ def shared_snapshot(dsn, schema):
 
         def rows(name):
             with pg.cursor(name="source_rows") as cursor:
+                cursor.itersize = 1000
                 cursor.execute(
                     "SELECT payload FROM uth_sync.records WHERE entity=%s AND payload IS NOT NULL",
                     (name,),
@@ -155,6 +156,7 @@ def copy_table(pg, name, columns, rows, sequences):
             )
     count = expected.total()
     with pg.cursor(name="verified_rows") as cursor:
+        cursor.itersize = 1000
         cursor.execute(sql.SQL("SELECT {} FROM {}").format(fields, table))
         for row in cursor:
             key = digest(row)

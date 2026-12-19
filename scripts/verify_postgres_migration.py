@@ -171,6 +171,7 @@ def verify_postgres(target_dsn: str, *, sqlite_path: Path | None = None, shared_
                     fields = sql.SQL(",").join(map(sql.Identifier, columns))
                     extra = 0
                     with pg.cursor(name="verify_cursor") as cursor:
+                        cursor.itersize = 1000
                         cursor.execute(sql.SQL("SELECT {} FROM {}").format(fields, table))
                         for row in cursor:
                             key = digest(row)

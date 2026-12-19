@@ -2164,7 +2164,10 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
             and len(question) <= 600 and '://' not in question and not _OUTSIDE_TASK.search(intent_q)
             and not re.search(r'\b(?:gia han giup|gia han ho|dat phong giup|tim sach ve|goi y sach|qua han|tien phat|huy gia han|khong muon gia han)\b', intent_q)):
         from .multi_source import service_guides
-        guides = service_guides(intent_q, turn_published_rows, catalog_query=criteria['has_concrete'])
+        asks_bibliography = is_book_request(unquoted) and bool(
+            {'author', 'year', 'format', 'publisher', 'isbn'} & set(book_attributes(intent_q))
+        )
+        guides = service_guides(intent_q, turn_published_rows, catalog_query=criteria['has_concrete'] or asks_bibliography)
         # The two OPAC guides cover fields, Boolean operators and filters.
         advanced_search = len(guides) == 2 and all(g['category'] == 'opac' for g in guides)
         if guides and len(_guide_parts(question)) <= (3 if advanced_search else len(guides)):
