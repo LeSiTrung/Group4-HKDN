@@ -102,6 +102,100 @@ def test_local_qdrant_large_source_ids_widens_candidate_pool_when_top_192_domina
         index.close()
 
 
+def test_remote_qdrant_kind_filter_avoids_match_any_and_faq_reads_run_concurrently(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier, Event
+    from types import SimpleNamespace
+
+    monkeypatch.setenv('QDRANT_URL', 'http://qdrant.local:6333')
+    index = rag.VectorIndex(Settings(tmp_path))
+    index.model = _DeterministicEmbedder()
+    sources = [_book_row(i, text='DIGITALMATCH digital book') for i in range(1, 161)]
+    meta = {i: {'kind': 'digital', 'category': 'digital', 'source_url': f'https://example.org/{i}'} for i in range(1, 161)}
+    docs = rag.VectorDocuments(sources, metadata_by_id=meta)
+    captured = []
+
+    class _FakeRemoteClient:
+        _client = object()
+
+        def collection_exists(self, col):
+            return True
+
+        def query_points(self, col, **kwargs):
+            captured.append(kwargs.get('query_filter'))
+            row_id = 1
+            return SimpleNamespace(
+                points=[
+                    SimpleNamespace(
+                        id='p1',
+                        score=0.95,
+                        payload={
+                            'source_id': row_id,
+                            'row_hash': docs.row_hashes[row_id],
+                            'text': 'DIGITALMATCH digital book',
+                            'kind': 'digital',
+                        },
+                    )
+                ]
+            )
+
+        def close(self):
+            pass
+
+    try:
+        index.client = _FakeRemoteClient()
+        col = index._collection('books')
+        index.fingerprints[col] = docs.fingerprint
+        index._kind_payload_ready[col] = True
+        digital_ids = set(range(1, 161))
+
+        # Remote Qdrant with kind payload uses MatchValue(kind='digital'), never a 160/14k MatchAny list.
+        hits = index.search('query', docs, namespace='books', source_ids=digital_ids, ready_only=True, kind='digital')
+        assert hits and hits[0][0]['id'] == 1
+        assert len(captured) == 1 and captured[0] is not None
+        cond = captured[0].must[0]
+        assert cond.key == 'kind' and cond.match.value == 'digital'
+
+        # Legacy remote collection without kind payload still avoids large MatchAny (>128 IDs).
+        captured.clear()
+        index._kind_payload_ready[col] = False
+        hits_legacy = index.search('query', docs, namespace='books', source_ids=digital_ids, ready_only=True, kind='digital')
+        assert hits_legacy and hits_legacy[0][0]['id'] == 1
+        assert captured == [None]
+
+        # Warm FAQ searches (ready_only=False) share _read_access() concurrently without IndexBusy.
+        kcol = index._collection('knowledge')
+        kdocs = rag.VectorDocuments(sources[:2])
+        index.fingerprints[kcol] = kdocs.fingerprint
+        barrier = Barrier(4)
+        all_concurrent = Event()
+
+        def concurrent_query(c, **kwargs):
+            if barrier.wait(timeout=3) == 0:
+                all_concurrent.set()
+            return SimpleNamespace(
+                points=[
+                    SimpleNamespace(
+                        id='k1',
+                        score=0.95,
+                        payload={
+                            'source_id': 1,
+                            'row_hash': kdocs.row_hashes[1],
+                            'text': 'DIGITALMATCH digital book',
+                        },
+                    )
+                ]
+            )
+
+        index.client.query_points = concurrent_query
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(lambda _: index.search_chunks('query', kdocs, namespace='knowledge'), range(4)))
+        assert all_concurrent.is_set()
+        assert all(len(r) == 1 for r in results)
+    finally:
+        index.close()
+
+
 def test_normalize_catalog_and_fuzzy_expand_equivalence():
     assert catalog.normalize_catalog('  C++ & C# Programming 2026! ') == 'c++ c# programming 2026'
     assert catalog.normalize_catalog('Đào Huy Bích — Kỹ thuật điều khiển') == 'dao huy bich ky thuat dieu khien'

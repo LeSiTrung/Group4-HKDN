@@ -42,6 +42,8 @@ Lệnh dựng chỉ mục chủ động tải mô hình nhúng lần đầu. `DA
 | Nhóm | Biến và ý nghĩa |
 | --- | --- |
 | Dữ liệu | `DATA_DIR`: SQLite, chỉ mục vectơ và bộ nhớ đệm mô hình. Mặc định `backend/runtime` khi không cấu hình; `TTS_MODEL_DIR`: thư mục mô hình Piper dự phòng (mặc định `/opt/piper-voices` trong Docker, bỏ trống để tắt mô hình đóng gói) |
+| PostgreSQL 16 (tùy chọn) | `UTH_POSTGRES_URL` (schema `uth_library` ở phiên bản `0004_outbox`, để trống `UTH_DATABASE_URL`), `UTH_POSTGRES_POOL_MIN`/`UTH_POSTGRES_POOL_MAX` (`2`/`10`), `UTH_POSTGRES_PREPARE=false` (chỉ bật `true` ngoài transaction pooler), `UTH_NODE` (`laptop` \| `instabox` trong chế độ 2 máy); `UTH_DATABASE_URL` chỉ dùng cho chế độ HA `uth_sync` cũ |
+| Tìm kiếm lai & Outbox | `ENABLE_HYBRID_SEARCH=true` (đặt `false` để quay lui tức thời về tìm kiếm từ khóa), `ENABLE_OUTBOX_WORKER=true`, `QDRANT_USE_ALIASES=true`, `RAG_VECTOR_TOP_K=6`, `RRF_K=60`, `RRF_WEIGHT_LEXICAL`/`SEMANTIC`/`SYNONYM`/`FUZZY` |
 | Trình duyệt | `COOKIE_SECURE=true` trên HTTPS; `ALLOWED_ORIGINS=https://hostname-thuc-te`, không ký tự đại diện, không đường dẫn |
 | Mượn trả | `ENABLE_CIRCULATION=true` (mặc định bật mượn sách giấy trên toàn danh mục), `CIRCULATION_DEFAULT_COPIES=3`, `CIRCULATION_MAX_ACTIVE_LOANS=5`, `CIRCULATION_LOAN_DAYS=14`, `CIRCULATION_RENEW_DAYS=7`; `ENABLE_DEMO_RESERVATIONS=false` (chỉ bật nếu cần màn hình thư viện mẫu cũ) |
 | Truy xuất | `ENABLE_VECTORS`, `EMBEDDING_MODEL`, `EMBEDDING_EXPORT` (tùy chọn `onnx-parity.json` FP32 hoặc `onnx-int8-parity.json` INT8, hỗ trợ đường dẫn tương đối từ gốc dự án), `COMPACT_BOOK_CHUNKS` (`true` dùng `books_chunks_v2_*` gọn hơn), `RAG_FASTEMBED_THREADS`; `QDRANT_URL`/`QDRANT_API_KEY` trống dùng cục bộ |
@@ -82,6 +84,18 @@ Mạng proxy dùng `172.30.47.0/29`, IP Caddy là `172.30.47.2` và IP app là `
 Volume `runtime` giữ SQLite, Qdrant cục bộ và bộ nhớ đệm mô hình nhúng; `ollama` giữ LLM; `qdrant_data` giữ chỉ mục Qdrant độc lập khi bật nhóm cấu hình `qdrant`; `caddy_data`/`caddy_config` giữ TLS. `docker compose down` giữ volume. Không dùng `down -v`, `volume prune` hoặc xóa dữ liệu lúc chạy để cập nhật. Dữ liệu lúc chạy cục bộ trên Windows và volume Docker là hai kho độc lập; chuyển dữ liệu bằng quy trình sao lưu và khôi phục đã kiểm tra.
 
 Khi danh mục vượt 100.000 đoạn vectơ, có thể bật dịch vụ Qdrant độc lập trên mạng nội bộ `model` (không mở cổng công khai) bằng cách đặt `QDRANT_URL=http://qdrant:6333` trong `backend/.env` và chạy `docker compose --env-file backend/.env --profile qdrant up -d`. Cấu hình mặc định dùng Qdrant 1.20.0 cùng phiên bản với thư viện Python. Khi tạo bộ sưu tập mới trên Qdrant máy chủ, ứng dụng tự lập chỉ mục cho trường `source_id`. Nếu đang có volume từ phiên bản Qdrant cũ hơn, sao lưu và áp dụng lộ trình nâng cấp của Qdrant cho volume đó hoặc dựng lại chỉ mục trong volume mới từ SQLite.
+
+### Chế độ PostgreSQL 16 trực tiếp (`compose.postgres.yaml`)
+
+SQLite vẫn là mặc định cho máy đơn và phát triển cục bộ. Khi triển khai trực tiếp với PostgreSQL 16 (`uth_library`, đã nâng lên `0004_outbox`) cùng Qdrant độc lập, dùng tệp ghi đè `compose.postgres.yaml`:
+
+```bash
+docker compose --env-file backend/.env --profile qdrant -f compose.yaml -f compose.postgres.yaml up -d --build
+```
+
+- Nút sao lưu SQLite trong giao diện quản trị không áp dụng cho PostgreSQL; sao lưu bằng `pg_dump -Fc -n uth_library` và kiểm tra khôi phục bằng `pg_restore --exit-on-error`.
+- Để xuất ngược bản chụp SQLite v4 (đã loại bỏ `sessions`, `channel_tokens` và OTP `study_mail`), chạy `python /app/scripts/export_postgres_snapshot.py --output ...` trong container `app` hoặc từ máy chủ ứng dụng sau khi chặn ghi.
+- Chi tiết quy trình chuyển đổi từ `uth_sync`/SQLite, xác minh `verify_postgres_migration.py`, phân quyền vai trò và cấu hình HA hai máy nằm tại [deploy/cloudflare/HA.md](../deploy/cloudflare/HA.md#chế-độ-postgresql-trực-tiếp-uth_library-từ-19122026).
 
 ## Kiểm tra sau khởi động
 

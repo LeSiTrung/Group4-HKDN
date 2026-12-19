@@ -161,6 +161,7 @@ export default function App() {
 
   useEffect(() => {
     let ignore = false
+    if (route() === 'admin') void Admin.preload()
     api('/auth/me')
       .then(data => { if (!ignore) { resetApiSession(data.sessionMarker); setUser(data.user) } })
       .catch(err => { if (!ignore && err.status !== 401) setError(err.message) })
@@ -367,6 +368,7 @@ export default function App() {
 
   function preloadView(id) {
     if (id === 'catalog') void Catalog.preload()
+    else if (id === 'study') void Study.preload()
     else if (id === 'loans') void Loans.preload()
     else if (id === 'demo-library') void DemoLibrary.preload()
     else if (id === 'admin') void Admin.preload()

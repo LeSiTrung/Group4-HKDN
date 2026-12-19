@@ -1,3 +1,5 @@
+import sqlite3
+from contextlib import closing
 from datetime import timedelta
 
 from app.api.admin import faq_review, resource_snapshot
@@ -33,12 +35,12 @@ def test_review_counts_only_published_and_preserves_accents():
                                  (3, 'Hoi dap', 'url', None)]
     ]
 
-    class Store:
-        def execute(self, sql):
-            assert 'published=1' in sql
-            return rows
-
-    review = faq_review(Store())
+    with closing(sqlite3.connect(':memory:')) as db:
+        db.row_factory = sqlite3.Row
+        db.execute('CREATE TABLE knowledge(id,question,source_url,checked_at,valid_until,published INTEGER)')
+        db.executemany('INSERT INTO knowledge VALUES(:id,:question,:source_url,:checked_at,:valid_until,1)', rows)
+        db.execute("INSERT INTO knowledge VALUES(4,'Hỏi đáp','',NULL,NULL,0)")
+        review = faq_review(db)
     assert review['duplicate'] == review['missing_source'] == review['expired'] == 1
     assert review['stale'] == 2
     assert review['examples'][1]['duplicate_of'] == 1
