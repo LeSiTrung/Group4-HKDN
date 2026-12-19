@@ -26,7 +26,7 @@ from starlette.datastructures import Headers
 from starlette.middleware.gzip import GZipMiddleware
 
 from app.api.admin import crawl_job
-from app.api.admin import router as admin_router
+from app.api.admin import DashboardSnapshot, router as admin_router
 from app.api.auth import router as auth_router
 from app.api.catalog import router as catalog_router
 from app.api.channels import (
@@ -70,7 +70,8 @@ logger = logging.getLogger('app.main')
 
 
 class JsonLogFormatter(logging.Formatter):
-    _EXTRA_KEYS = ('request_id', 'method', 'path', 'status', 'latency_ms', 'error_type')
+    _EXTRA_KEYS = ('request_id', 'method', 'path', 'status', 'latency_ms', 'error_type',
+                   'snapshot_ms', 'audit_ms', 'node')
 
     def format(self, record: logging.LogRecord) -> str:
         payload = {
@@ -235,6 +236,9 @@ class ObservabilityMiddleware:
                         'path': path,
                         'status': status_code,
                         'latency_ms': latency_ms,
+                        'snapshot_ms': scope['state'].get('snapshot_ms'),
+                        'audit_ms': scope['state'].get('audit_ms'),
+                        'node': os.getenv('UTH_NODE') if path == '/api/admin/status' else None,
                     },
                 )
             REQUEST_ID_VAR.reset(token)
@@ -281,6 +285,7 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
         vectors = None
         warmup_task = None
         catalog_task = None
+        dashboard_task = None
         monitor = None
         outbox_task = None
         mail_task = None
@@ -472,6 +477,18 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
             if bool(postgres_url) and not testing and local_laptop_qdrant:
                 logger.info('outbox_worker_disabled_for_local_qdrant node=%s', node)
             outbox_task = asyncio.create_task(outbox_worker()) if outbox_enabled else None
+            if postgres_url:
+                app.state.dashboard_snapshot = DashboardSnapshot(app.state)
+                if not testing:
+                    async def refresh_dashboard():
+                        while True:
+                            try:
+                                await asyncio.to_thread(app.state.dashboard_snapshot.read, refresh=True)
+                            except Exception as exc:
+                                logger.warning('dashboard_refresh_failed', extra={'error_type': type(exc).__name__})
+                            await asyncio.sleep(30)
+
+                    dashboard_task = asyncio.create_task(refresh_dashboard())
             scheduled = not testing and (not node or node == 'instabox')
             mail_task = asyncio.create_task(mail_scheduler()) if scheduled and study_mail.configured() else None
             task = asyncio.create_task(scheduler()) if scheduled else None
@@ -481,7 +498,7 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
                 # A running SQLite read in a thread cannot be cancelled by asyncio.
                 if catalog_task is not None:
                     await catalog_task
-                for bg_task in (task, warmup_task, mail_task, outbox_task, monitor):
+                for bg_task in (task, warmup_task, mail_task, outbox_task, monitor, dashboard_task):
                     if bg_task:
                         bg_task.cancel()
                         with suppress(asyncio.CancelledError):

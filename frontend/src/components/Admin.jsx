@@ -115,6 +115,7 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
   const tab = requestedTab
   const [rowsState, setRowsState] = useState({ tab, data: null })
   const [version, setVersion] = useState(0)
+  const refreshStatus = useRef(false)
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
   const mutating = useRef(false)
@@ -233,7 +234,9 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
               ...(auditQuery.date_to ? { date_to: auditQuery.date_to } : {}),
             })}`
             : ''
-    api(`/admin/${tab}${params}`, { signal: controller.signal })
+    const query = tab === 'status' && refreshStatus.current ? '?refresh=true' : params
+    refreshStatus.current = false
+    api(`/admin/${tab}${query}`, { signal: controller.signal })
       .then(data => {
         if (ignore) return
         setRowsState({ tab, data })
@@ -513,7 +516,10 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
           <h2>{tabs.find(item => item.id === tab)?.label || 'Quản trị'}</h2>
           <div className="inline-actions">
             {tab === 'status' && <small className="subtle">Tự cập nhật mỗi phút khi đang xem</small>}
-            <button className="secondary" onClick={() => setVersion(current => current + 1)} disabled={loading || busy}><Icon name="refresh" size={16} />Làm mới</button>
+            <button className="secondary" onClick={() => {
+              refreshStatus.current = tab === 'status'
+              handleRefresh()
+            }} disabled={loading || busy}><Icon name="refresh" size={16} />Làm mới</button>
             {tab === 'knowledge' && (
               <>
                 {knowledge.length > 0 && (

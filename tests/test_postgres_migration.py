@@ -226,6 +226,29 @@ def test_staff_read_rechecks_session_account_and_role(direct_pair):
         assert exc.value.status_code == code
 
 
+def test_dashboard_snapshot_is_shared_but_audit_and_access_are_live(direct_pair):
+    a, b = direct_pair
+    state = a.app.state
+    with state.db() as db:
+        db.execute("UPDATE users SET role='admin' WHERE email=?", ("reader0@example.org",))
+    cache = state.dashboard_snapshot
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        snapshots = list(pool.map(lambda _: cache.read(), range(3)))
+    assert all(item is snapshots[0] for item in snapshots)
+    assert not snapshots[0][1]["audit"]
+    assert b.get("/api/admin/status").status_code == 403
+    with state.db() as db:
+        db.execute("INSERT INTO audit(actor_id,action,target) SELECT id,'fresh','demo' FROM users WHERE role='admin'")
+    response = a.get("/api/admin/status").json()
+    assert response["audit"][0]["action"] == "fresh"
+    assert cache.latest is snapshots[0]
+    assert a.get("/api/admin/status?refresh=true").status_code == 200
+    assert cache.latest is not snapshots[0]
+    with state.db() as db:
+        db.execute("UPDATE users SET role='reader' WHERE email=?", ("reader0@example.org",))
+    assert a.get("/api/admin/status").status_code == 403
+
+
 def test_postgres_api(direct_pair):
     a, b = direct_pair
     assert a.get("/api/admin/users").status_code == 403

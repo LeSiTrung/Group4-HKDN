@@ -337,6 +337,8 @@ describe('Audited bug fixes, Dark Theme, and Admin Dashboard', () => {
     expect(screen.getByText('Đã kích hoạt')).toBeTruthy()
     expect(screen.getByText('knowledge.update')).toBeTruthy()
     expect(screen.getByText('Xem dữ liệu kỹ thuật (JSON)')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Làm mới' }))
+    await waitFor(() => expect(fetch.mock.calls.some(([url]) => url === '/api/admin/status?refresh=true')).toBe(true))
   })
 
   it('displays Embedding INT8 ONNX, compact chunks, vector points, FTS5 rows, schema version, and inline AI check result', async () => {

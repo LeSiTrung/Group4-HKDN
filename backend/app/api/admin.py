@@ -7,6 +7,8 @@ import re
 import shutil
 import sqlite3
 import tempfile
+import threading
+import time
 from contextlib import closing, nullcontext, suppress
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path as FilePath
@@ -830,21 +832,75 @@ def runtime_sample(request: Request, user: AdminUser):
     }
 
 
+_RECENT_AUDIT = (
+    'SELECT a.*, u.name AS actor_name FROM audit a LEFT JOIN users u ON u.id=a.actor_id '
+    'ORDER BY a.id DESC LIMIT 30'
+)
+
+
+class DashboardSnapshot:
+    """One immutable-by-convention report per PostgreSQL app. Never cache audit or credentials."""
+
+    def __init__(self, state):
+        self.state = state
+        self.lock = threading.Lock()
+        self.latest = None
+
+    def read(self, *, refresh=False):
+        started = time.monotonic()
+        snapshot = self.latest
+        if snapshot and not refresh and started - snapshot[0] < 60:
+            return snapshot
+        with self.lock:
+            # Concurrent requests share a single refresh, including on cold start.
+            if self.latest and self.latest[0] >= started:
+                return self.latest
+            data = _build_status(self.state, self.state.store.connect(read_only=True), include_audit=False)
+            self.latest = (time.monotonic(), data)
+            return self.latest
+
+
 @router.get('/status', dependencies=[Depends(require_admin)])
-def status(request: Request, user: AdminUser):
-    with admin_database(request, user) as db:
+def status(request: Request, user: AdminUser, refresh: bool = False):
+    state = request.app.state
+    cache = getattr(state, 'dashboard_snapshot', None)
+    if cache is None or '_session_token_hash' not in user:
+        return _build_status(state, admin_database(request, user))
+
+    # require_admin checked the live session. Revalidate it after any wait for
+    # the report, in the same statement that reads the private audit log.
+    started = time.monotonic()
+    updated, data = cache.read(refresh=refresh)
+    audit_started = time.monotonic()
+    request.state.snapshot_ms = round((audit_started - started) * 1000, 2)
+    rows = state.store.query_all(
+        f"SELECT recent.* FROM users u JOIN sessions s ON s.user_id=u.id "
+        f"LEFT JOIN ({_RECENT_AUDIT}) recent ON TRUE "
+        "WHERE u.id=? AND u.active=TRUE AND u.role='admin' AND u.password_hash=? "
+        "AND s.token_hash=? AND s.expires_at>? ORDER BY recent.id DESC",
+        (user['id'], user['password_hash'], user['_session_token_hash'], int(time.time())),
+    )
+    request.state.audit_ms = round((time.monotonic() - audit_started) * 1000, 2)
+    if not rows:
+        raise HTTPException(403, 'Phiên quản trị không còn hợp lệ.')
+    return {
+        **data,
+        'audit': [dict(row) for row in rows if row['id'] is not None],
+        'snapshot_age_seconds': round(time.monotonic() - updated, 1),
+        'vectors': state.vectors.status(),
+        'retrieval': _retrieval_snapshot(state),
+        'runtime': {**data['runtime'], **state.metrics.snapshot(), 'chat': state.chat_metrics.snapshot()},
+    }
+
+
+def _build_status(state, connection, *, include_audit=True):
+    with connection as db:
         postgres = getattr(db, 'postgres', False)
         sources_len_expr = 'jsonb_array_length(sources)' if postgres else "json_array_length(coalesce(nullif(sources,''),'[]'))"
         today_utc = datetime.now(UTC).date()
         today_iso = today().isoformat()
 
-        # Queue independent reads before consuming any cursor. PostgreSQL sends
-        # them in one pipeline on the already authorized connection.
-        audit_query = db.execute(
-            'SELECT a.*, u.name AS actor_name '
-            'FROM audit a LEFT JOIN users u ON u.id=a.actor_id '
-            'ORDER BY a.id DESC LIMIT 30'
-        )
+        audit_query = db.execute(_RECENT_AUDIT) if include_audit else None
         books_query = db.execute(
             "SELECT count(*), count(*) FILTER (WHERE published=TRUE), count(*) FILTER (WHERE kind='books'), "
             "count(*) FILTER (WHERE kind='digital'), max(CASE WHEN published=TRUE THEN checked_at END) FROM books"
@@ -927,7 +983,7 @@ def status(request: Request, user: AdminUser):
         review_query = _faq_rows(db)
         expiring_report = _collect_expiring(db, days=14)
 
-        audit_rows = [dict(x) for x in audit_query]
+        audit_rows = [dict(x) for x in audit_query] if include_audit else []
         fts5_available = not postgres and any('FTS5' in row[0].upper() for row in db.execute('PRAGMA compile_options'))
         books_fts_rows = 0
         books_indexed = 0
@@ -936,7 +992,7 @@ def status(request: Request, user: AdminUser):
             from ..services.vector_outbox import cached_outbox_stats
             books_indexed = int(indexed_query.fetchone()[0])
             books_fts_rows = books_indexed
-            pg_outbox = cached_outbox_stats(request.app.state.store, db=db)
+            pg_outbox = cached_outbox_stats(state.store, db=db)
         elif fts5_available:
             try:
                 if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='books_fts'").fetchone():
@@ -1025,7 +1081,7 @@ def status(request: Request, user: AdminUser):
         demand = [dict(row) for row in demand_query]
         # Channel probes are read-only. Reuse the authorized dashboard connection.
         channels = channel_readiness(lambda: nullcontext(db))
-        store = request.app.state.store
+        store = state.store
         if postgres:
             database_info = {
                 **store.status(db=db),
@@ -1053,7 +1109,7 @@ def status(request: Request, user: AdminUser):
             'books': books_total,
         }
 
-    metrics = getattr(request.app.state, 'metrics', None)
+    metrics = getattr(state, 'metrics', None)
     runtime_stats = metrics.snapshot() if metrics is not None else {
         'uptime_seconds': 0.0,
         'requests_total': 0,
@@ -1065,14 +1121,14 @@ def status(request: Request, user: AdminUser):
         'sample_window': 0,
     }
     circuit = llm_service.circuit_state()
-    settings = request.app.state.settings
-    warmup_state = dict(getattr(request.app.state, 'llm_warmup', {'enabled': False, 'status': 'disabled'}))
+    settings = state.settings
+    warmup_state = dict(getattr(state, 'llm_warmup', {'enabled': False, 'status': 'disabled'}))
     return {
         'counts': counts,
         'drafts': pending,
         'database': database_info,
-        'retrieval': _retrieval_snapshot(request.app.state),
-        'vectors': request.app.state.vectors.status(),
+        'retrieval': _retrieval_snapshot(state),
+        'vectors': state.vectors.status(),
         'llm': {
             'provider': provider_name(),
             'model': os.getenv('LLM_MODEL', 'qwen3:1.7b'),
@@ -1094,11 +1150,11 @@ def status(request: Request, user: AdminUser):
         'library': {'configured': bool(os.getenv('LIBRARY_LOANS_URL') and os.getenv('LIBRARY_RENEW_URL'))},
         'channels': channels,
         'audit': audit_rows,
-        **({'ha': request.app.state.store.status()} if hasattr(request.app.state.store, 'cluster') else {}),
+        **({'ha': state.store.status()} if hasattr(state.store, 'cluster') else {}),
         'runtime': {
             **runtime_stats,
-            'chat': request.app.state.chat_metrics.snapshot(),
-            'catalog_warmup': getattr(request.app.state, 'catalog_warmup', 'disabled'),
+            'chat': state.chat_metrics.snapshot(),
+            'catalog_warmup': getattr(state, 'catalog_warmup', 'disabled'),
             'resources': resource_snapshot(settings.data_dir),
             'fts5_available': fts5_available,
             'books_fts_rows': books_fts_rows,
