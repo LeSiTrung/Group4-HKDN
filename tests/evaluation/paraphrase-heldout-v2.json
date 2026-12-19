@@ -1,0 +1,351 @@
+{
+  "schema_version": "1.0",
+  "dataset_id": "paraphrase-heldout-v2",
+  "created_on": "2026-12-19",
+  "language": "vi",
+  "purpose": "Held-out Vietnamese student paraphrase benchmark (n=24) completely separate from dev_canonical (20), frozen_paraphrase (13), and natural_paraphrase (15), authored strictly from the 44 seeded public FAQs before running Round 2 retrieval ablation to test generalization and confirm whether _rerank() causes ranking regressions on fresh paraphrases.",
+  "design_rules": {
+    "authored_before_ablation_run": true,
+    "circular_tuning_against_rerank": false,
+    "zero_overlap_with_round1_groups": [
+      "dev_canonical",
+      "frozen_paraphrase",
+      "natural_paraphrase"
+    ],
+    "corpus_faq_count": 44
+  },
+  "sub_type_counts": {
+    "single_colloquial": 10,
+    "multi_intent_compound": 8,
+    "unaccented_slang": 6
+  },
+  "cases": [
+    {
+      "id": "hv2-01",
+      "sub_type": "single_colloquial",
+      "query": "Hôm nay em quên đem thẻ sinh viên nên tính nhờ bạn đưa thẻ của nó để ra quầy lấy sách giùm, thư viện có cho làm vậy không ạ?",
+      "expected_faq_ids": [36],
+      "expected_question_prefixes": [
+        "Có được dùng thẻ của bạn để mượn sách không?"
+      ],
+      "expected_urls": [
+        "https://lic.ut.edu.vn/quy-dinh-muon-tra-tai-lieu/"
+      ],
+      "rationale": "Colloquial student scenario asking whether a friend's card can be used to borrow books at the desk (Dec-16 FAQ #36)."
+    },
+    {
+      "id": "hv2-02",
+      "sub_type": "single_colloquial",
+      "query": "Ngồi xem sách ngay trong thư viện xong rồi thì em tự nhét lại lên giá hay phải để vào chỗ nào khác ạ?",
+      "expected_faq_ids": [38],
+      "expected_question_prefixes": [
+        "Đọc sách tại chỗ xong để sách ở đâu?"
+      ],
+      "expected_urls": [
+        "https://lic.ut.edu.vn/noi-quy-thu-vien/"
+      ],
+      "rationale": "Colloquial paraphrase asking where to return on-site reading books instead of reshelving them oneself (Dec-16 FAQ #38)."
+    },
+    {
+      "id": "hv2-03",
+      "sub_type": "single_colloquial",
+      "query": "Em đi mưa lỡ làm ướt nhòe hết cuốn giáo trình đang mượn, giờ em tự ra nhà sách mua cuốn giống y chang đền lại luôn được không?",
+      "expected_faq_ids": [40],
+      "expected_question_prefixes": [
+        "Làm mất sách thư viện thì phải làm sao?"
+      ],
+      "expected_urls": [
+        "https://lic.ut.edu.vn/quy-dinh-muon-tra-tai-lieu/"
+      ],
+      "rationale": "Realistic damaged/wet borrowed textbook scenario testing compensation confirmation before buying a replacement (Dec-16 FAQ #40)."
+    },
+    {
+      "id": "hv2-04",
+      "sub_type": "single_colloquial",
+      "query": "Em muốn lập nick mới trên trang tài liệu số của trường thì có phải điền hòm thư đuôi ut.edu.vn không, rồi đặt mật khẩu bằng cách nào?",
+      "expected_faq_ids": [42],
+      "expected_question_prefixes": [
+        "Đăng ký tài khoản thư viện số UTH thế nào?"
+      ],
+      "expected_urls": [
+        "https://lic.ut.edu.vn/wp-content/uploads/2024/04/2024-Huong-dan-su-dung-Thu-vien-so-DSPACE.pdf#page=1"
+      ],
+      "rationale": "Colloquial paraphrase ('lập nick mới', 'hòm thư đuôi ut.edu.vn') for DSpace digital library registration (Dec-16 FAQ #42)."
+    },
+    {
+      "id": "hv2-05",
+      "sub_type": "single_colloquial",
+      "query": "Sao em bấm mở một bài khóa luận trên trang tài liệu số UTH mà chỉ thấy phần mô tả tóm tắt, không xem được nội dung chi tiết bên trong vậy ạ?",
+      "expected_faq_ids": [43],
+      "expected_question_prefixes": [
+        "Vì sao thư viện số chỉ hiện thông tin mà không đọc được toàn văn?"
+      ],
+      "expected_urls": [
+        "https://lic.ut.edu.vn/wp-content/uploads/2024/04/2024-Huong-dan-su-dung-Thu-vien-so-DSPACE.pdf#page=7"
+      ],
+      "rationale": "Synonym paraphrase ('phần mô tả tóm tắt', 'nội dung chi tiết') for DSpace full-text login requirement (Dec-16 FAQ #43)."
+    },
+    {
+      "id": "hv2-06",
+      "sub_type": "single_colloquial",
+      "query": "Em không nhớ tên tài liệu cụ thể, chỉ muốn lướt xem các tài liệu số được gom theo từng khoa hoặc từng nhóm chủ đề trên hệ thống DSpace thì bấm vào mục nào?",
+      "expected_faq_ids": [44],
+      "expected_question_prefixes": [
+        "Tìm tài liệu theo bộ sưu tập trên DSpace thế nào?"
+      ],
+      "expected_urls": [
+        "https://lic.ut.edu.vn/wp-content/uploads/2024/04/2024-Huong-dan-su-dung-Thu-vien-so-DSPACE.pdf#page=3"
+      ],
+      "rationale": "Natural paraphrase for browsing DSpace via 'Đơn vị & Bộ sưu tập' without knowing exact titles (Dec-16 FAQ #44)."
+    },
+    {
+      "id": "hv2-07",
+      "sub_type": "single_colloquial",
+      "query": "Nếu em đăng ký mượn sách bên Đại học Bách khoa qua diện liên kết thư viện thì mỗi đợt lấy tối đa mấy quyển, giữ được bao lâu và có tốn cước gửi hàng không?",
+      "expected_faq_ids": [34],
+      "expected_question_prefixes": [
+        "Mượn liên thư viện giữa UTH và Đại học Bách khoa được thực hiện thế nào?"
+      ],
+      "expected_urls": [
+        "https://lic.ut.edu.vn/wp-content/uploads/2025/08/2025.07.08_Chinhsachmuonlienthuvien.pdf"
+      ],
+      "rationale": "Colloquial paraphrase asking specific UTH-HCMUT interlibrary loan quota, duration, and shipping fee policy (FAQ #34)."
+    },
+    {
+      "id": "hv2-08",
+      "sub_type": "single_colloquial",
+      "query": "Làm sao để em check trước trên mạng xem đầu sách em cần hiện còn quyển nào chưa ai mượn và nằm ở dãy kệ mã số mấy?",
+      "expected_faq_ids": [7],
+      "expected_question_prefixes": [
+        "Xem sách còn bản rỗi và ký hiệu xếp giá ở đâu?"
+      ],
+      "expected_urls": [
+        "https://opacthuvien.ut.edu.vn/opac/"
+      ],
+      "rationale": "Colloquial OPAC lookup paraphrase for available copies ('bản rỗi') and call number/shelf location ('ký hiệu xếp giá') (FAQ #7)."
+    },
+    {
+      "id": "hv2-09",
+      "sub_type": "single_colloquial",
+      "query": "Nhóm giảng viên bên khoa em vừa nghiệm thu xong tập bài giảng, muốn nhờ phía thư viện đứng ra làm thủ tục xin phép in ấn phát hành chính thức thì có hỗ trợ không?",
+      "expected_faq_ids": [30],
+      "expected_question_prefixes": [
+        "Thư viện hỗ trợ xuất bản giáo trình và kỷ yếu hội thảo không?"
+      ],
+      "expected_urls": [
+        "https://lic.ut.edu.vn/dich-vu-thu-vien/xuat-ban-phat-hanh-tai-lieu/"
+      ],
+      "rationale": "Synonym paraphrase ('tập bài giảng', 'xin phép in ấn phát hành') for LIC textbook/proceedings publishing support (FAQ #30)."
+    },
+    {
+      "id": "hv2-10",
+      "sub_type": "single_colloquial",
+      "query": "Em học ở phân hiệu Tô Ký bên Quận 12, cho em hỏi phòng thư viện ở cơ sở đó nằm tại tầng mấy và tòa nhà nào vậy ạ?",
+      "expected_faq_ids": [33],
+      "expected_question_prefixes": [
+        "Thư viện UTH ở đâu?"
+      ],
+      "expected_urls": [
+        "https://lic.ut.edu.vn/"
+      ],
+      "rationale": "Branch-specific location question asking floor and building for the District 12 / Tô Ký library branch (FAQ #33)."
+    },
+    {
+      "id": "hv2-11",
+      "sub_type": "multi_intent_compound",
+      "query": "Vào khu vực ngồi đọc em có được xách theo ly trà sữa với hộp bánh ăn nhẹ không? Với lại lúc cầm sách ra quầy mượn mà thấy sẵn vài trang bị sứt gáy và viết bậy thì em cần báo trước hay kệ luôn?",
+      "expected_faq_ids": [37, 39],
+      "expected_question_prefixes": [
+        "Có được mang laptop vào phòng đọc không?",
+        "Phát hiện sách bị rách trước khi mượn thì làm gì?"
+      ],
+      "expected_urls": [
+        "https://lic.ut.edu.vn/noi-quy-thu-vien/"
+      ],
+      "rationale": "Compound question combining reading room food rules (FAQ #37) and pre-checkout inspection of torn/marked pages (FAQ #39)."
+    },
+    {
+      "id": "hv2-12",
+      "sub_type": "multi_intent_compound",
+      "query": "Em muốn tự tra xem mình đang cầm những cuốn sách nào của trường và ngày nào phải trả, rồi nếu sắp tới hạn mà chưa đọc kịp thì bấm gia hạn thêm thời gian ở chỗ nào?",
+      "expected_faq_ids": [9, 14],
+      "expected_question_prefixes": [
+        "Xem những sách tôi đang mượn ở đâu?",
+        "Tôi muốn gia hạn sách"
+      ],
+      "expected_urls": [
+        "https://opacthuvien.ut.edu.vn/opac/Upload/HDSD_TRACUU_OPAC.v1.1.pdf#page=12",
+        "https://lic.ut.edu.vn/dich-vu-thu-vien/ho-tro-nhanh/"
+      ],
+      "rationale": "Compound OPAC account question combining checking active loans/due dates (FAQ #9) and requesting loan renewal (FAQ #14)."
+    },
+    {
+      "id": "hv2-13",
+      "sub_type": "multi_intent_compound",
+      "query": "Trên hệ thống tra cứu của trường, nếu em chỉ muốn lọc riêng sách in bản giấy để ra kho lấy thì chọn mục gì, còn khi cần đọc bản mềm PDF online trên máy thì đổi sang loại nào?",
+      "expected_faq_ids": [2, 3],
+      "expected_question_prefixes": [
+        "Tìm sách truyền thống trên OPAC thế nào?",
+        "Tìm tài liệu số và tải ebook thế nào?"
+      ],
+      "expected_urls": [
+        "https://opacthuvien.ut.edu.vn/opac/Upload/HDSD_TRACUU_OPAC.v1.1.pdf#page=4",
+        "https://opacthuvien.ut.edu.vn/opac/"
+      ],
+      "rationale": "Compound OPAC filter question contrasting physical print books (FAQ #2) and full-text digital/ebook materials (FAQ #3)."
+    },
+    {
+      "id": "hv2-14",
+      "sub_type": "multi_intent_compound",
+      "query": "Em muốn vào phòng máy nối mạng của thư viện để làm bài tiểu luận thì lúc rời khỏi chỗ phải dọn dẹp thế nào, còn nếu đụng trúng máy bị liệt phím hay hư chuột thì em có được tự rút dây đổi qua máy kế bên không?",
+      "expected_faq_ids": [20, 41],
+      "expected_question_prefixes": [
+        "Tôi có thể sử dụng máy tính và Internet tại thư viện thế nào?",
+        "Máy tính thư viện bị hỏng thì báo ai?"
+      ],
+      "expected_urls": [
+        "https://lic.ut.edu.vn/dich-vu-thu-vien/su-dung-may-tinh-internet/",
+        "https://lic.ut.edu.vn/noi-quy-thu-vien/"
+      ],
+      "rationale": "Compound computer-room question combining checkout etiquette (FAQ #20) and reporting broken mouse/keyboard without DIY repair (FAQ #41)."
+    },
+    {
+      "id": "hv2-15",
+      "sub_type": "multi_intent_compound",
+      "query": "Chiều nay tụi em định tụ tập khoảng 5 bạn lên thư viện thảo luận bài tập lớn, không biết có đặt trước phòng riêng cho nhóm được không và sinh viên mặc áo thun thường không phải đồng phục trường có bị chặn ở cửa không?",
+      "expected_faq_ids": [26, 29],
+      "expected_question_prefixes": [
+        "Có thể đặt phòng học nhóm trong thư viện qua chatbot không?",
+        "Sinh viên đến thư viện có cần mặc đồng phục không?"
+      ],
+      "expected_urls": [
+        "https://lic.ut.edu.vn/dich-vu-thu-vien/hoc-tap-ca-nhan-hoc-nhom/",
+        "https://lic.ut.edu.vn/thong-bao-v-v-sinh-vien-mac-dong-phuc-cua-truong-khi-den-thu-vien/"
+      ],
+      "rationale": "Compound campus-visit question combining group study room booking (FAQ #26) and student uniform notice (FAQ #29)."
+    },
+    {
+      "id": "hv2-16",
+      "sub_type": "multi_intent_compound",
+      "query": "Em đang làm đồ án tốt nghiệp nên cần tham khảo mấy bài khóa luận của các anh chị khóa trước tại trường, sẵn cho em hỏi thư viện có tổng hợp link tra cứu luận án tiếng Việt hoặc học liệu mở trong nước như VOER không?",
+      "expected_faq_ids": [17, 23],
+      "expected_question_prefixes": [
+        "Tra cứu thư viện số UTH ở đâu?",
+        "Thư viện giới thiệu những nguồn học liệu mở tiếng Việt nào?"
+      ],
+      "expected_urls": [
+        "https://thuvienso.ut.edu.vn/home",
+        "https://lic.ut.edu.vn/tai-nguyen-thong-tin-thu-vien/nguon-tai-nguyen-mo/"
+      ],
+      "rationale": "Compound thesis-research question combining UTH DSpace theses lookup (FAQ #17) and Vietnamese open educational resources/VOER (FAQ #23)."
+    },
+    {
+      "id": "hv2-17",
+      "sub_type": "multi_intent_compound",
+      "query": "Em là tân sinh viên năm nhất chưa đi thư viện bao giờ, khi tới cổng cần trình giấy tờ gì để vào và nhà trường có mở buổi tập huấn chỉ cách khai thác tài nguyên cho khóa mới không ạ?",
+      "expected_faq_ids": [35, 31],
+      "expected_question_prefixes": [
+        "Vào thư viện UTH cần thẻ gì?",
+        "Thư viện có lớp hướng dẫn khai thác cơ sở dữ liệu cho sinh viên mới không?"
+      ],
+      "expected_urls": [
+        "https://lic.ut.edu.vn/noi-quy-thu-vien/",
+        "https://lic.ut.edu.vn/dich-vu-thu-vien/photo-scan-tai-lieu/"
+      ],
+      "rationale": "Compound freshman orientation question combining entry ID card rule (Dec-16 FAQ #35) and new-student database training classes (FAQ #31)."
+    },
+    {
+      "id": "hv2-18",
+      "sub_type": "multi_intent_compound",
+      "query": "Không rõ hôm nay lễ lộc thế này thì thư viện ở cơ sở em có mở cửa đón sinh viên không, nếu muốn gọi điện thoại hay gửi mail hỏi trực tiếp ban quản lý cho chắc lịch thì liên lạc qua số nào?",
+      "expected_faq_ids": [11, 32],
+      "expected_question_prefixes": [
+        "Thư viện mở cửa lúc mấy giờ hôm nay?",
+        "Liên hệ ở đâu để xác nhận giờ mở cửa của thư viện UTH?"
+      ],
+      "expected_urls": [
+        "https://lic.ut.edu.vn/thong-bao-ve-viec-mo-cua-phuc-vu-ban-doc-ngoai-gio/",
+        "https://lic.ut.edu.vn/lien-he/"
+      ],
+      "rationale": "Compound hours question combining today/holiday opening hours uncertainty (FAQ #11) and direct LIC contact phone/email to confirm hours (FAQ #32)."
+    },
+    {
+      "id": "hv2-19",
+      "sub_type": "unaccented_slang",
+      "query": "ad oi e muon xem huong dan xai giant ebook voi may csdl kh&cn viet nam cua tv thi vo muc nao coi zay?",
+      "expected_faq_ids": [22],
+      "expected_question_prefixes": [
+        "Tìm hướng dẫn sử dụng từng cơ sở dữ liệu thư viện ở đâu?"
+      ],
+      "expected_urls": [
+        "https://lic.ut.edu.vn/dich-vu-thu-vien/huong-dan-su-dung-tai-nguyen-thu-vien/"
+      ],
+      "rationale": "Unaccented student slang ('ad oi', 'xai', 'tv', 'zay') asking specifically for Giant ebook and Vietnam S&T database guides (FAQ #22)."
+    },
+    {
+      "id": "hv2-20",
+      "sub_type": "unaccented_slang",
+      "query": "e muon sach bi qua han tra may hom roi, cho hoi nop phat tre hen het bn tien 1 ngay zay ad?",
+      "expected_faq_ids": [12],
+      "expected_question_prefixes": [
+        "Phí quá hạn là bao nhiêu?"
+      ],
+      "expected_urls": [
+        "https://lic.ut.edu.vn/noi-quy-thu-vien/"
+      ],
+      "rationale": "Unaccented chat slang ('e', 'bn', 'zay ad') asking about overdue late fine rate per day (FAQ #12)."
+    },
+    {
+      "id": "hv2-21",
+      "sub_type": "unaccented_slang",
+      "query": "o nha dung wifi rieng vo proquest ko dc, co bat buoc phai len truong bat mang noi bo moi truy cap dc ko?",
+      "expected_faq_ids": [25],
+      "expected_question_prefixes": [
+        "Vì sao tôi có thể cần dùng mạng của trường để truy cập ProQuest?"
+      ],
+      "expected_urls": [
+        "https://lic.ut.edu.vn/thong-bao-ve-viec-khai-thac-cac-co-so-du-lieu/"
+      ],
+      "rationale": "Unaccented slang ('vo', 'ko dc') asking about accessing ProQuest off-campus vs via campus internal Wi-Fi/network (FAQ #25)."
+    },
+    {
+      "id": "hv2-22",
+      "sub_type": "unaccented_slang",
+      "query": "minh go ten sach len opca ma no bao 0 ket qua, zay la tv k co cuon do luon hay do go sai tu khoa?",
+      "expected_faq_ids": [6],
+      "expected_question_prefixes": [
+        "OPAC không có kết quả thì làm sao?"
+      ],
+      "expected_urls": [
+        "https://opacthuvien.ut.edu.vn/opac/"
+      ],
+      "rationale": "Unaccented typo/slang ('opca', 'zay la', 'tv', 'k co') asking about zero OPAC search results (FAQ #6)."
+    },
+    {
+      "id": "hv2-23",
+      "sub_type": "unaccented_slang",
+      "query": "sv dc muon sach giay dem ve nha giu toi da bnhieu ngay z, voi co tinh luon may ngay dat giu cho k?",
+      "expected_faq_ids": [13],
+      "expected_question_prefixes": [
+        "Có thể mượn sách trong bao lâu?"
+      ],
+      "expected_urls": [
+        "https://lic.ut.edu.vn/quy-dinh-muon-tra-tai-lieu/"
+      ],
+      "rationale": "Unaccented abbreviations ('sv', 'dc', 'bnhieu ngay z', 'k') asking borrowing duration and hold time distinction (FAQ #13)."
+    },
+    {
+      "id": "hv2-24",
+      "sub_type": "unaccented_slang",
+      "query": "cho e xin dia chi mail hay cong ho tro online cua thu vien uth de e nhan hoi chuyen tai khoan voi a",
+      "expected_faq_ids": [15],
+      "expected_question_prefixes": [
+        "Liên hệ thư viện để được hỗ trợ ở đâu?"
+      ],
+      "expected_urls": [
+        "https://lic.ut.edu.vn/dich-vu-thu-vien/ho-tro-nhanh/"
+      ],
+      "rationale": "Unaccented casual request for LIC support email and online help portal to inquire about an account (FAQ #15)."
+    }
+  ]
+}

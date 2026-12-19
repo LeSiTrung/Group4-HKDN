@@ -339,6 +339,76 @@ def test_related_guides_in_chat_api(library, question, status, evidence):
     assert reply['sources']
 
 
+@pytest.mark.parametrize(('message', 'topics', 'status'), [
+    ('Đọc xong em có nên tự cất sách lên kệ?', ['Đọc sách tại chỗ'], 'answered'),
+    ('OPAC tra không ra kết quả thì xử lý sao?', ['OPAC không có kết quả'], 'answered'),
+    ('Em cần xem danh sách đang mượn và cách gia hạn trên OPAC.',
+     ['Xem những sách', 'Tôi muốn gia hạn'], 'needs_confirmation'),
+    ('Dùng phòng máy mà hỏng chuột thì báo ở đâu?',
+     ['Tôi có thể sử dụng máy tính', 'Máy tính thư viện'], 'answered'),
+    ('Cho hỏi mượn sách giữ tối đa mấy ngày?', ['Có thể mượn sách'], 'needs_confirmation'),
+    ('Duyệt DSpace theo khoa thì vào đâu?', ['Tìm tài liệu theo bộ sưu tập'], 'answered'),
+    ('Có thể mang đồ ăn vào phòng đọc không? Sách bị rách trước khi mượn cần báo ai?',
+     ['Có được mang laptop', 'Phát hiện sách bị rách'], 'answered'),
+])
+def test_service_paraphrase_cites_each_guide(library, message, topics, status):
+    client, rows = library
+    reply = client.post('/api/chat', json={'message': message}).json()
+    assert reply['status'] == status, reply
+    expected = [next(r for r in rows if r['question'].startswith(t)) for t in topics]
+    assert {s['url'] for s in reply['sources']} == {r['source_url'] for r in expected}
+    for row in expected:
+        if row['status'] == 'reviewed_public':
+            opening = next((prefix for prefix, _ in FAQ_OPENINGS if row['answer'].startswith(prefix)), '')
+            assert row['answer'][len(opening):][:32] in reply['answer']
+
+
+@pytest.mark.parametrize('question', [
+    'Em trễ hạn trả 4 ngày, muốn biết phải nộp chính xác bao nhiêu tiền và lần sau được giữ sách tối đa mấy ngày. '
+    'Nếu hai trang quy định khác nhau thì bạn chọn giúp một mức để em chuẩn bị nhé.',
+    'Sách của em đã quá hạn. Cho em hỏi phí phạt và lần sau được mượn sách trong bao lâu?',
+])
+def test_overdue_fee_with_borrowing_term_preserves_both_uncertainties(library, question):
+    client, _ = library
+    reply = client.post('/api/chat', json={'message': question}).json()
+    assert reply['status'] == 'needs_confirmation', reply
+    assert {item['url'] for item in reply['sources']} == {
+        'https://lic.ut.edu.vn/noi-quy-thu-vien/',
+        'https://lic.ut.edu.vn/quy-dinh-muon-tra-tai-lieu/',
+    }
+    assert 'chưa thể khẳng định mức phí' in reply['answer']
+    assert 'thời hạn mượn' in reply['answer']
+    assert 'hạn trả trong tài khoản OPAC' in reply['answer']
+
+
+def test_service_guides_do_not_guess_missing_or_ambiguous_rows(library):
+    from app.services.multi_source import service_guides
+
+    _, rows = library
+    q = 'phong may bi hong chuot'
+    guides = service_guides(q, lambda: rows)
+    assert len(guides) == 2
+    assert not service_guides(q, lambda: guides[:1])
+    assert not service_guides(q, lambda: [*guides, dict(guides[1], id=999)])
+    assert not service_guides('em muon sua chuot o nha', lambda: rows)
+
+
+def test_paraphrase_v2_covers_expected_urls_without_citation_padding(library, monkeypatch):
+    client, rows = library
+    monkeypatch.setenv('ENABLE_VECTORS', 'false')
+    monkeypatch.setenv('LLM_PROVIDER', 'none')
+    cases = json.loads((Path(__file__).parent / 'evaluation/paraphrase-heldout-v2.json').read_text(encoding='utf8'))['cases']
+    published = {row['source_url'] for row in rows}
+    assert len(cases) == 24
+    for case in cases:
+        reply = client.post('/api/chat', json={'message': case['query']}).json()
+        actual = {ref['url'] for ref in reply['sources']}
+        expected = set(case['expected_urls'])
+        assert expected <= actual <= published, case['id']
+        assert len(actual - expected) <= 1, case['id']
+        assert reply['status'] in ('answered', 'needs_confirmation'), case['id']
+
+
 def test_lic_reader_questions_and_aliases(library):
     client, _ = library
     pack = Path(__file__).resolve().parents[1] / 'data/faq/public-library-2026-12-16.json'

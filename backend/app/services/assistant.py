@@ -639,6 +639,15 @@ def answer_library_hours(state, question, q, history, *, get_published_rows=None
     label = f'{WEEKDAY_LABELS[weekday]} {selected:%d/%m/%Y}'
     hours = WEEKDAY_HOURS[weekday]
     use_default = len(overrides) != len(campuses)
+    if (use_default and re.search(r'\b(?:ngay le|le loc|nghi le|tet)\b', q)
+            and re.search(r'\b(?:goi dien|lien lac|lien he|gui mail|email|hotline)\b', q)):
+        guides = [r for r in load_published() if r['category'] == 'hours_contact'
+                  and r['status'] in ('verified', 'reviewed_public')]
+        notices = [r for r in load_published() if r['category'] == 'hours']
+        if len(guides) == 1 and len(notices) == 1 and not overrides:
+            return result(f'Mình chưa có lịch ngoại lệ xác nhận giờ mở cửa ngày {selected:%d/%m/%Y}{location}. '
+                          'Lịch thường lệ có thể thay đổi vào ngày lễ.\n\n' + guides[0]['answer'],
+                          'needs_confirmation', [source(notices[0]), source(guides[0])])
     final_sources = [*(references if use_default else references[1:]), dir_source]
     if clock:
         uncertain = use_default and midday and weekday != 6
@@ -1904,6 +1913,10 @@ def _combined_faq(question, get_rows):
             selected.append(row)
     if len(selected) + len(missing) < 2 or all(row['status'] == 'needs_confirmation' for row in selected):
         return None
+    return _guide_reply(selected, missing)
+
+
+def _guide_reply(selected, missing=()):
     sections = []
     status = 'answered'
     for number, row in enumerate(selected, 1):
@@ -1912,6 +1925,12 @@ def _combined_faq(question, get_rows):
         if row['status'] == 'needs_confirmation':
             status = 'needs_confirmation'
             answer = 'Thư viện chưa xác nhận quy định hiện hành cho nội dung này. Bạn hãy hỏi thủ thư trước khi áp dụng.'
+            if row['category'] == 'renewal':
+                answer = 'Hãy xem các khoản mượn trên OPAC và hỏi thủ thư về điều kiện gia hạn. Chatbot chưa thực hiện gia hạn.'
+            elif row['category'] == 'policy' and 'muon sach' in normalize(row['question']):
+                answer = 'Hãy xem hạn trả trên OPAC. Thư viện cần xác nhận thời hạn mượn và cách tính ngày giữ chỗ.'
+            elif row['category'] == 'support' and 'phong hoc nhom' in normalize(row['question']):
+                answer = 'Chatbot chưa đặt phòng. Hãy liên hệ thư viện để xác nhận phòng trống và cách đăng ký.'
         sections.append(f"**{row['question']}**\n\n{answer}\n\n[Xem nguồn {number}]({url})")
     for position in missing:
         status = 'needs_confirmation'
@@ -2076,6 +2095,26 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         if fee_comparison:
             answer, sources = fee_comparison
             return result(answer, 'needs_confirmation', sources)
+        # Keep an unresolved fee and the next loan term together before
+        # an OPAC guide or a single-topic route can hide either question.
+        if (re.search(r'\b(?:qua han|tre han|tra (?:tre|cham))\b', intent_q)
+                and re.search(r'\b(?:tien|phi|phat|dong)\b', intent_q)
+                and re.search(r'\b(?:giu sach (?:toi da )?(?:may|bao nhieu) ngay|'
+                              r'muon (?:sach|tai lieu) (?:trong )?bao lau|thoi han muon)\b', intent_q)
+                and not re.search(r'\b(?:lien thu vien|mltv|sach mau|thu vien mau|mat sach|hu hong)\b',
+                                  intent_q)):
+            policy_rows = turn_published_rows()
+            topics = (
+                ('fees', 'phi qua han la bao nhieu'),
+                ('policy', 'co the muon sach trong bao lau'),
+            )
+            matching = [[row for row in policy_rows
+                         if row['category'] == category and normalize(row['question']) == question_key]
+                        for category, question_key in topics]
+            if all(len(rows) == 1 and rows[0]['status'] == 'needs_confirmation' for rows in matching):
+                references = [rows[0] for rows in matching]
+                return result('\n\n'.join(row['answer'] for row in references),
+                              'needs_confirmation', [source(row) for row in references])
         if (re.search(r'\b(?:tra (?:tre|cham)|qua han) \d+ ngay\b', intent_q)
                 and re.search(r'\b(?:chinh xac|cu the)\b', intent_q)
                 and re.search(r'\b(?:tien|phi|phat|dong)\b', intent_q)
@@ -2088,6 +2127,19 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
             )
     criteria = parse_book_criteria(original_question) if book_id is None else {'has_concrete': False}
     group_room_info = (book_id is None and _is_group_room_info_query(intent_q, history))
+    # An explicit lookup for a record carries bibliographic questions, not
+    # a generic print/digital service comparison.
+    asks_bibliography = is_book_request(unquoted) and bool(
+        {'author', 'year', 'format', 'publisher', 'isbn'} & set(book_attributes(intent_q))
+    )
+    if (not book_id and not raw_opac_id and not criteria['has_concrete'] and not asks_bibliography
+            and question == unquoted
+            and len(question) <= 600 and '://' not in question and not _OUTSIDE_TASK.search(intent_q)
+            and not re.search(r'\b(?:gia han giup|gia han ho|dat phong giup|tim sach ve|goi y sach|qua han|tien phat|huy gia han|khong muon gia han)\b', intent_q)):
+        from .multi_source import service_guides
+        guides = service_guides(intent_q, turn_published_rows)
+        if guides and len(_guide_parts(question)) <= len(guides):
+            return _guide_reply(guides)
     if not book_id and not raw_opac_id and not criteria['has_concrete'] and not group_room_info and question == unquoted:
         combined = _combined_faq(question, turn_published_rows)
         if combined:
@@ -2107,7 +2159,8 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
             and re.search(r'\b(?:nhan sach|gia han|tra sach|han tra)\b',intent_q)):
         return result('Mở Thư viện mẫu và đăng nhập để xem khoản mượn. Sau khi đăng ký, chọn “Nhận sách” để có hạn trả 7 ngày. '
                       'Bạn có thể gia hạn một lần thêm 7 ngày nếu chưa quá hạn, hoặc chọn “Trả sách” để trả bản mẫu.',mode='demo_reservation')
-    if re.search(r'\b(lien thu vien|mltv)\b',intent_q):
+    if (re.search(r'\b(lien thu vien|mltv)\b', intent_q)
+            or ('lien ket thu vien' in intent_q and re.search(r'\b(?:muon|tra sach|bach khoa)\b', intent_q))):
         return _answer_interlibrary(intent_q, turn_published_rows())
     circulation_reply = _try_circulation_assist(state, question, intent_q, unquoted, history, book_id, user)
     if circulation_reply is not None:
