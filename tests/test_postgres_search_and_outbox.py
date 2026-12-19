@@ -223,6 +223,23 @@ def test_postgres_vietnamese_search_matrix_and_gin_plans(pg_dsn, sample_sqlite):
         store.close()
 
 
+def test_blank_node_uses_standalone_postgres_heartbeat(pg_dsn, sample_sqlite, tmp_path, monkeypatch):
+    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
+    monkeypatch.setenv("UTH_NODE", "")
+    monkeypatch.setenv("UTH_POSTGRES_URL", pg_dsn)
+    monkeypatch.setenv("UTH_DATABASE_URL", "")
+    monkeypatch.setenv("UTH_DEFENSE_DEMO", "0")
+    monkeypatch.setenv("LLM_PROVIDER", "none")
+    monkeypatch.setenv("ENABLE_VECTORS", "false")
+    monkeypatch.setenv("CRAWL_INTERVAL_HOURS", "0")
+    monkeypatch.setenv("ENABLE_OUTBOX_WORKER", "false")
+    app = create_app(tmp_path / "standalone")
+    with TestClient(app):
+        app.state.store.heartbeat()
+        with app.state.db() as db:
+            assert db.execute("SELECT count(*) FROM runtime_nodes").fetchone()[0] == 0
+
+
 def test_cluster_header_telemetry_and_unavailable_health(pg_dsn, sample_sqlite, tmp_path, monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "none")
     monkeypatch.setenv("ENABLE_VECTORS", "false")

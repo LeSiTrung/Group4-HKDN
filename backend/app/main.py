@@ -253,7 +253,7 @@ def _published_knowledge_count(db) -> int:
 def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, postgres_url=None):
     postgres_url = postgres_url if testing else os.getenv('UTH_POSTGRES_URL')
     shared_url = shared_url if testing else os.getenv('UTH_DATABASE_URL')
-    node = node if testing else os.getenv('UTH_NODE')
+    node = (node if testing else os.getenv('UTH_NODE')) or None
     if os.getenv('UTH_DEFENSE_DEMO') == '1':
         shared_url = node = postgres_url = None
     if postgres_url and shared_url:
