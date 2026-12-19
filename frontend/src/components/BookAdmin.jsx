@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
 import { localTodayIso } from '../utils/download.js'
-import { displayDate, Empty, ErrorNotice, ExternalLink, Field, Icon, Modal, Notice } from './UI.jsx'
+import { displayDate, Empty, ErrorBoundary, ErrorNotice, ExternalLink, Field, Icon, Modal, Notice } from './UI.jsx'
 import IndexingReview from './IndexingReview.jsx'
-import ImportModal from './ImportModal.jsx'
+import { ImportModal } from '@adminViews'
 
 export default function BookAdmin({ rows, busy = false, error = '', modalError, clearModalError, query = { q: '', page: 1, published: 'all', kind: 'all' }, onQuery, onMutate, circulationEnabled = true }) {
   const [editing, setEditing] = useState(null)
@@ -180,15 +180,19 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
         />
       )}
       {importingFiles && (
-        <ImportModal
-          target="books"
-          busy={busy}
-          error={dialogError}
-          onClearError={clearModalError}
-          onMutate={onMutate}
-          onClose={() => setImportingFiles(false)}
-          onImported={res => setImportResult((res.imported || 0) + (res.updated || 0))}
-        />
+        <ErrorBoundary resetKey="book-import" onClose={() => setImportingFiles(false)}>
+          <Suspense fallback={<div className="loading-state" role="status">Đang tải công cụ…</div>}>
+            <ImportModal
+              target="books"
+              busy={busy}
+              error={dialogError}
+              onClearError={clearModalError}
+              onMutate={onMutate}
+              onClose={() => setImportingFiles(false)}
+              onImported={res => setImportResult((res.imported || 0) + (res.updated || 0))}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
       <Notice>Danh mục lưu bản ghi đã đối chiếu và nguồn gốc. Không nhập số lượng hay tình trạng lưu thông phỏng đoán. Bản ghi mới mặc định chưa xuất bản.</Notice>
       <div className="catalog-admin-toolbar">

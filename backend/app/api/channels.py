@@ -330,7 +330,7 @@ def _read_stored_token(db_factory, channel: str) -> dict | None:
         return None
     try:
         with db_factory() as connection:
-            exists = connection.execute(
+            exists = getattr(connection, 'postgres', False) or connection.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='channel_tokens'"
             ).fetchone()
             if not exists:
@@ -366,7 +366,8 @@ def _save_stored_token(
         return
     try:
         with db_factory() as connection:
-            _ensure_token_table(connection)
+            if not getattr(connection, 'postgres', False):
+                _ensure_token_table(connection)
             connection.execute('BEGIN IMMEDIATE')
             connection.execute(
                 'INSERT INTO channel_tokens(channel, access_token, refresh_token, expires_at, updated_at) '
@@ -442,7 +443,7 @@ def channel_event_stats(db_factory) -> dict:
         return stats
     try:
         with db_factory() as connection:
-            exists = connection.execute(
+            exists = getattr(connection, 'postgres', False) or connection.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='channel_events'"
             ).fetchone()
             if not exists:
@@ -580,10 +581,11 @@ def _sender_key(channel: str, recipient: str) -> str:
 def _ensure_events_table(connection, runtime: _ChannelRuntime | None) -> None:
     if runtime is not None and runtime.events_table_ready:
         return
-    connection.execute(
-        'CREATE TABLE IF NOT EXISTS channel_events ('
-        'event_key TEXT PRIMARY KEY, channel TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL)'
-    )
+    if not getattr(connection, 'postgres', False):
+        connection.execute(
+            'CREATE TABLE IF NOT EXISTS channel_events ('
+            'event_key TEXT PRIMARY KEY, channel TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL)'
+        )
     if runtime is not None:
         runtime.events_table_ready = True
 
@@ -600,7 +602,7 @@ def _claim(state_or_request, channel, recipient, message_id, *, initial_status: 
                     _ensure_events_table(connection, runtime)
                 connection.execute('BEGIN IMMEDIATE')
                 cursor = connection.execute(
-                    'INSERT OR IGNORE INTO channel_events(event_key,channel,status,created_at) VALUES (?,?,?,?)',
+                    'INSERT INTO channel_events(event_key,channel,status,created_at) VALUES (?,?,?,?) ON CONFLICT(event_key) DO NOTHING',
                     (event_key, channel, initial_status, now_ts),
                 )
             except sqlite3.OperationalError:
@@ -608,7 +610,7 @@ def _claim(state_or_request, channel, recipient, message_id, *, initial_status: 
                 _ensure_events_table(connection, runtime)
                 connection.execute('BEGIN IMMEDIATE')
                 cursor = connection.execute(
-                    'INSERT OR IGNORE INTO channel_events(event_key,channel,status,created_at) VALUES (?,?,?,?)',
+                    'INSERT INTO channel_events(event_key,channel,status,created_at) VALUES (?,?,?,?) ON CONFLICT(event_key) DO NOTHING',
                     (event_key, channel, initial_status, now_ts),
                 )
             claimed = cursor.rowcount == 1
@@ -634,7 +636,7 @@ def _claim_batch(state, channel: str, items: list[tuple[str, str]]) -> set[str]:
                 connection.execute('BEGIN IMMEDIATE')
                 for event_key, initial_status in items:
                     cursor = connection.execute(
-                        'INSERT OR IGNORE INTO channel_events(event_key,channel,status,created_at) VALUES (?,?,?,?)',
+                        'INSERT INTO channel_events(event_key,channel,status,created_at) VALUES (?,?,?,?) ON CONFLICT(event_key) DO NOTHING',
                         (event_key, channel, initial_status, now_ts),
                     )
                     if cursor.rowcount == 1:
@@ -646,7 +648,7 @@ def _claim_batch(state, channel: str, items: list[tuple[str, str]]) -> set[str]:
                 claimed.clear()
                 for event_key, initial_status in items:
                     cursor = connection.execute(
-                        'INSERT OR IGNORE INTO channel_events(event_key,channel,status,created_at) VALUES (?,?,?,?)',
+                        'INSERT INTO channel_events(event_key,channel,status,created_at) VALUES (?,?,?,?) ON CONFLICT(event_key) DO NOTHING',
                         (event_key, channel, initial_status, now_ts),
                     )
                     if cursor.rowcount == 1:

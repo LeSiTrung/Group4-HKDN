@@ -1,0 +1,25 @@
+# Direct PostgreSQL + Qdrant deployment override.
+# Usage:
+#   docker compose --env-file backend/.env --profile qdrant -f compose.yaml -f compose.postgres.yaml up -d --build
+# Ensure `scripts/migrate_to_postgres.py` has upgraded `uth_library` to `head` (0004_outbox) first.
+# Operational notes:
+# - In 2-node HA where laptop and Instabox run separate local Qdrant instances, only one node should keep
+#   ENABLE_OUTBOX_WORKER=true (set ENABLE_OUTBOX_WORKER=false on the other node) unless both share one remote QDRANT_URL.
+# - Set COMPACT_BOOK_CHUNKS=false during cutover if reusing an existing non-compact Qdrant book collection (136k chunks).
+services:
+  app:
+    environment:
+      UTH_NODE: ${UTH_NODE:-instabox}
+      UTH_POSTGRES_URL: ${UTH_POSTGRES_URL:?Set the direct PostgreSQL DSN}
+      UTH_DATABASE_URL: ""
+      UTH_DEFENSE_DEMO: "0"
+      UTH_POSTGRES_POOL_MIN: ${UTH_POSTGRES_POOL_MIN:-4}
+      UTH_POSTGRES_POOL_MAX: ${UTH_POSTGRES_POOL_MAX:-10}
+      ENABLE_HYBRID_SEARCH: ${ENABLE_HYBRID_SEARCH:-true}
+      ENABLE_OUTBOX_WORKER: ${ENABLE_OUTBOX_WORKER:-true}
+      QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
+      QDRANT_USE_ALIASES: ${QDRANT_USE_ALIASES:-true}
+      COMPACT_BOOK_CHUNKS: ${COMPACT_BOOK_CHUNKS:-true}
+      DATA_DIR: /var/lib/library/pg-${UTH_NODE:-instabox}
+      ALLOWED_ORIGINS: ${UTH_ALLOWED_ORIGINS:-https://junndung.tech}
+      COOKIE_SECURE: "true"

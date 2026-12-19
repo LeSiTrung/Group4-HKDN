@@ -11,10 +11,11 @@ import threading
 import time
 import uuid
 from collections import deque
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager, nullcontext, suppress
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -59,6 +60,7 @@ from app.services.knowledge import has_published_knowledge, published_rows, seed
 from app.services.llm_service import check_model, provider_name, warm_model
 from app.services.llm_service import close_client as close_llm_client
 from app.services.rag_service import VectorIndex
+from app.services.retrieval import RetrievalMetrics
 
 REQUEST_ID_VAR: ContextVar[str] = ContextVar('uth_request_id', default='-')
 _VALID_REQUEST_ID = re.compile(r'^[A-Za-z0-9._-]{1,64}$')
@@ -184,8 +186,11 @@ class ObservabilityMiddleware:
             if not provided_secret or not hmac.compare_digest(provided_secret, origin_secret):
                 return await JSONResponse({'detail': 'Forbidden'}, status_code=403, headers=_EARLY_ERROR_HEADERS)(scope, receive, send)
         expected = headers.get('x-uth-cluster')
-        if expected and expected != getattr(scope['app'].state.store, 'cluster', None):
-            return await JSONResponse({'detail': 'Wrong cluster'}, status_code=503, headers=_EARLY_ERROR_HEADERS)(scope, receive, send)
+        if expected:
+            store = getattr(scope['app'].state, 'store', None)
+            actual_cluster = getattr(store, 'cluster', None) or getattr(store, 'cluster_id', None)
+            if expected != actual_cluster:
+                return await JSONResponse({'detail': 'Wrong cluster'}, status_code=503, headers=_EARLY_ERROR_HEADERS)(scope, receive, send)
         incoming = headers.get('x-request-id', '').strip()
         request_id = incoming if _VALID_REQUEST_ID.fullmatch(incoming) else uuid.uuid4().hex[:16]
         scope.setdefault('state', {})['request_id'] = request_id
@@ -235,24 +240,28 @@ class ObservabilityMiddleware:
             REQUEST_ID_VAR.reset(token)
 
 
-def _published_knowledge_count(db_factory) -> int:
+def _published_knowledge_count(db) -> int:
     now = today().isoformat()
-    with db_factory() as db:
-        return db.execute(
-            'SELECT COUNT(*) FROM knowledge WHERE published=1 '
-            'AND (valid_from IS NULL OR valid_from<=?) '
-            'AND (valid_until IS NULL OR valid_until>=?)',
-            (now, now),
-        ).fetchone()[0]
+    return db.execute(
+        'SELECT COUNT(*) FROM knowledge WHERE published=TRUE '
+        'AND (valid_from IS NULL OR valid_from<=?) '
+        'AND (valid_until IS NULL OR valid_until>=?)',
+        (now, now),
+    ).fetchone()[0]
 
 
-def create_app(data_dir=None, testing=False, *, shared_url=None, node=None):
+def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, postgres_url=None):
+    postgres_url = postgres_url if testing else os.getenv('UTH_POSTGRES_URL')
     shared_url = shared_url if testing else os.getenv('UTH_DATABASE_URL')
     node = node if testing else os.getenv('UTH_NODE')
     if os.getenv('UTH_DEFENSE_DEMO') == '1':
-        shared_url = node = None
-    if node and not shared_url:
-        raise ValueError('UTH_NODE requires UTH_DATABASE_URL')
+        shared_url = node = postgres_url = None
+    if postgres_url and shared_url:
+        raise ValueError('Choose either UTH_POSTGRES_URL or UTH_DATABASE_URL')
+    if node and not (shared_url or postgres_url):
+        raise ValueError('UTH_NODE requires UTH_DATABASE_URL or UTH_POSTGRES_URL')
+    if postgres_url and node and node not in ('laptop', 'instabox'):
+        raise ValueError('Set UTH_NODE to laptop or instabox')
     configure_logging()
     settings = Settings.load(data_dir, testing)
     metrics = RuntimeMetrics()
@@ -273,15 +282,21 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None):
         warmup_task = None
         catalog_task = None
         monitor = None
+        outbox_task = None
         mail_task = None
         task = None
         try:
-            if shared_url:
-                from .database.shared import SharedStore
+            if postgres_url or shared_url:
                 from .services.shared_queue import SharedQueue
-                if not testing and (not settings.secure_cookies or 'https://junndung.tech' not in settings.origins):
+                if not testing and (node or shared_url) and (not settings.secure_cookies or 'https://junndung.tech' not in settings.origins):
                     raise ValueError('Shared mode requires secure cookies and the main site origin')
-                store = SharedStore(settings.data_dir, shared_url, node)
+                if postgres_url:
+                    from .database.postgres import PostgresStore
+                    store = PostgresStore(postgres_url, node=node)
+                    settings.data_dir.mkdir(parents=True, exist_ok=True)
+                else:
+                    from .database.shared import SharedStore
+                    store = SharedStore(settings.data_dir, shared_url, node)
                 import_queue = SharedQueue(store)
             else:
                 store = Store(settings.data_dir / 'library.sqlite3')
@@ -293,11 +308,13 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None):
             app.state.db = store.connect
             vectors = VectorIndex(settings)
             app.state.vectors = vectors
-            if shared_url:
+            if shared_url or postgres_url:
                 store.vectors = app.state.vectors
                 store.vectors.shared = True
+                if postgres_url:
+                    app.state.vectors.store = store
             app.state.answer = lambda text, history=None, book_id=None, user=None: answer_question(app.state, text, history, book_id=book_id, user=user)
-            if not shared_url:
+            if not shared_url and not postgres_url:
                 with store.connect() as db:
                     db.execute("UPDATE jobs SET status='failed',error='Tiến trình đã dừng trước khi hoàn tất; cần chạy lại tác vụ.' WHERE status IN ('queued','running')")
             if not testing and os.getenv('ENABLE_VECTORS', 'true').lower() == 'true':
@@ -356,7 +373,7 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None):
 
             def _enqueue_crawl_job(url: str) -> int:
                 with store.connect() as db:
-                    return db.execute('INSERT INTO jobs(url) VALUES (?)', (url,)).lastrowid
+                    return db.execute('INSERT INTO jobs(url) VALUES (?) RETURNING id', (url,)).fetchone()[0]
 
             async def scheduler():
                 roots = [x.strip() for x in os.getenv('CRAWL_SEEDS', '').split(',') if x.strip()]
@@ -411,15 +428,51 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None):
                     try:
                         await asyncio.to_thread(search_local, store.connect, 'logistics')
                         app.state.catalog_warmup = 'ready'
-                    except Exception as exc:
+                    except Exception as exc:  # noqa: BLE001 - isolate background catalog warmup failures
                         app.state.catalog_warmup = 'failed'
                         logger.warning('catalog_warmup_failed', extra={'error_type': type(exc).__name__})
 
                 app.state.catalog_warmup = 'warming'
                 catalog_task = asyncio.create_task(warm_catalog())
 
-            monitor = asyncio.create_task(heartbeat()) if shared_url else None
-            scheduled = not testing and (not shared_url or node == 'instabox')
+            async def outbox_worker():
+                from .services import vector_outbox
+                worker_id = f"{node or 'standalone'}:{uuid.uuid4().hex[:8]}"
+                poll_interval = 5.0
+                last_purge = time.monotonic()
+                while True:
+                    drained = False
+                    try:
+                        stats = await asyncio.to_thread(vector_outbox.process_once, store, vectors, worker_id, limit=32)
+                        drained = stats.get('claimed', 0) >= 32 and stats.get('succeeded', 0) > 0
+                        if time.monotonic() - last_purge >= 3600:
+                            await asyncio.to_thread(vector_outbox.purge_done, store, older_than_hours=24)
+                            last_purge = time.monotonic()
+                    except Unavailable:
+                        logger.warning('outbox_worker_store_unavailable', extra={'error_type': 'Unavailable'})
+                    except Exception as exc:  # noqa: BLE001
+                        logger.warning('outbox_worker_failed', extra={'error_type': type(exc).__name__})
+                    if not drained:
+                        await asyncio.sleep(poll_interval)
+
+            monitor = asyncio.create_task(heartbeat()) if shared_url or postgres_url else None
+            # Drain PostgreSQL outbox automatically only when Qdrant is shared or on a single/primary node,
+            # so multi-node embedded or laptop loopback Qdrant instances do not steal events from instabox.
+            qdrant_url = os.getenv('QDRANT_URL', '').strip()
+            qdrant_host = (urlsplit(qdrant_url).hostname or '').strip().lower() if qdrant_url else ''
+            local_laptop_qdrant = node == 'laptop' and qdrant_host in ('localhost', '127.0.0.1', '::1')
+            outbox_enabled = (
+                bool(postgres_url)
+                and not testing
+                and os.getenv('ENABLE_VECTORS', 'true').lower() == 'true'
+                and os.getenv('ENABLE_OUTBOX_WORKER', 'true').strip().lower() not in ('0', 'false', 'no')
+                and (bool(qdrant_url) or not node)
+                and not local_laptop_qdrant
+            )
+            if bool(postgres_url) and not testing and local_laptop_qdrant:
+                logger.info('outbox_worker_disabled_for_local_qdrant node=%s', node)
+            outbox_task = asyncio.create_task(outbox_worker()) if outbox_enabled else None
+            scheduled = not testing and (not node or node == 'instabox')
             mail_task = asyncio.create_task(mail_scheduler()) if scheduled and study_mail.configured() else None
             task = asyncio.create_task(scheduler()) if scheduled else None
             yield
@@ -428,7 +481,7 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None):
                 # A running SQLite read in a thread cannot be cancelled by asyncio.
                 if catalog_task is not None:
                     await catalog_task
-                for bg_task in (task, warmup_task, mail_task, monitor):
+                for bg_task in (task, warmup_task, mail_task, outbox_task, monitor):
                     if bg_task:
                         bg_task.cancel()
                         with suppress(asyncio.CancelledError):
@@ -442,7 +495,7 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None):
                 if active_vectors is not None:
                     with suppress(Exception):
                         await asyncio.to_thread(active_vectors.close)
-                if shared_url and store is not None:
+                if (shared_url or postgres_url) and store is not None:
                     with suppress(Exception):
                         store.close()
                 close_integration_client()
@@ -473,7 +526,7 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None):
             headers={'X-Request-Id': request_id, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'},
         )
 
-    if shared_url:
+    if shared_url or postgres_url:
         @app.exception_handler(Conflict)
         async def conflict(request, exc):
             return JSONResponse({'detail': 'Dữ liệu đã thay đổi. Tải lại trước khi lưu.'}, status_code=409)
@@ -486,7 +539,9 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None):
     app.state.settings = settings
     app.state.metrics = metrics
     app.state.chat_metrics = RuntimeMetrics()
+    app.state.retrieval_metrics = RetrievalMetrics()
     app.state.sync_manager = SyncManager()
+    app.state.outbox_reconcile_lock = threading.Lock()
     app.state.ready_lock = threading.Lock()
     app.state.ready_cache = {'ts': 0.0, 'provider': None, 'model_ready': None}
 
@@ -521,21 +576,23 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None):
     def health():
         database = True
         knowledge_count = 0
-        try:
-            knowledge_count = _published_knowledge_count(app.state.db)
-        except (OSError, sqlite3.Error, Conflict) as exc:
-            database = False
-            logger.warning('health_database_check_failed', extra={'error_type': type(exc).__name__})
         zalo_ok = False
-        if database:
-            try:
-                zalo_ok = zalo_configured(app.state.db)
-            except (OSError, sqlite3.Error, Conflict) as exc:
-                logger.warning('health_zalo_check_failed', extra={'error_type': type(exc).__name__})
+        try:
+            with app.state.db() as db:
+                knowledge_count = _published_knowledge_count(db)
+                try:
+                    zalo_ok = zalo_configured(lambda: nullcontext(db))
+                except (OSError, sqlite3.Error, Conflict, Unavailable) as exc:
+                    logger.warning('health_zalo_check_failed', extra={'error_type': type(exc).__name__})
+        except (OSError, sqlite3.Error, Conflict, Unavailable) as exc:
+            database = False
+            zalo_ok = False
+            logger.warning('health_database_check_failed', extra={'error_type': type(exc).__name__})
         payload = {
             'status': 'ok' if database else 'degraded',
             'version': '1.0.0',
             'database': database,
+            'database_engine': 'postgresql' if getattr(app.state.store, 'postgres', False) else 'sqlite',
             'knowledge_count': knowledge_count,
             'capabilities': {
                 **({'defense_demo': True} if os.getenv('UTH_DEFENSE_DEMO') == '1' else {}),
@@ -562,7 +619,7 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None):
         database = False
         try:
             database = has_published_knowledge(app.state.db)
-        except (OSError, sqlite3.Error, Conflict) as exc:
+        except (OSError, sqlite3.Error, Conflict, Unavailable) as exc:
             logger.warning('readiness_database_check_failed', extra={'error_type': type(exc).__name__})
         provider = provider_name()
         if provider == 'none':
@@ -594,6 +651,7 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None):
         available = database and model
         return JSONResponse(
             {**({'cluster': app.state.store.cluster, 'node': node} if shared_url else {}),
+             **({'cluster': app.state.store.cluster_id, 'node': node} if postgres_url and node else {}),
              'status': 'ready' if available else 'unavailable', 'checks': {'database': database, 'model': model}},
             status_code=200 if available else 503,
         )

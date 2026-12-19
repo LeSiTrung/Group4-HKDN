@@ -1,0 +1,298 @@
+import os
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from threading import Event
+from uuid import uuid4
+
+import psycopg
+import pytest
+from alembic import command
+from app.database.connection import Store
+from app.database.shared import initialize
+from app.services.knowledge import seed
+from fastapi.testclient import TestClient
+from psycopg.conninfo import make_conninfo
+from sqlalchemy.exc import ProgrammingError
+
+from scripts.migrate_to_postgres import migrate, migration_transaction
+
+
+@pytest.fixture
+def target():
+    if not os.getenv("UTH_TEST_PG"):
+        pytest.skip("Requires disposable PostgreSQL")
+    master = os.environ["UTH_TEST_PG"]
+    name = "migration_" + uuid4().hex
+    with psycopg.connect(master, autocommit=True) as pg:
+        pg.execute("CREATE DATABASE " + name)
+        try:
+            yield make_conninfo(master, dbname=name)
+        finally:
+            pg.execute("DROP DATABASE " + name + " WITH (FORCE)")
+
+
+@pytest.fixture
+def source(tmp_path):
+    store = Store(tmp_path / "library.sqlite3")
+    seed(store.connect, Path(__file__).resolve().parents[1] / "data/faq/library.json")
+    with store.connect() as db:
+        db.executescript("""
+            INSERT INTO users(id,email,name,password_hash) VALUES(5,'test@example.org','Đạt','test');
+            INSERT INTO conversations(id,user_id,title) VALUES(8,5,'Hỏi đáp');
+            INSERT INTO messages(conversation_id,role,content,sources)
+            VALUES(8,'assistant','Có sách','[{"url":"https://example.org"}]');
+            INSERT INTO books(id,title,source_url,checked_at,published)
+            VALUES(10,'Kỹ thuật ô tô','https://example.org','2026-12-01',1),
+                  (19,'Deleted','https://example.org/deleted','2026-12-01',0);
+            DELETE FROM books WHERE id=19;
+            INSERT INTO catalog_stock(book_id,total_copies) VALUES(10,1);
+            INSERT INTO catalog_loans(book_id,user_id,status) VALUES(10,5,'checked_out');
+            INSERT INTO meta VALUES('vector_sync:old','stale');
+        """)
+    return store
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_migration_preserves_data_and_refuses_overwrite(source, target, shared):
+    if shared:
+        initialize(target, source.path)
+        options = {"shared_dsn": target}
+    else:
+        options = {"sqlite_path": source.path}
+    counts = migrate(target, **options)
+    assert counts["knowledge"] > 0
+    assert counts["books"] == counts["catalog_loans"] == 1
+    with pytest.raises(ProgrammingError, match="uth_library"):
+        migrate(target, **options)
+    with psycopg.connect(target) as pg:
+        pg.execute("SET search_path TO uth_library")
+        assert pg.execute("SELECT sources FROM messages").fetchone()[0] == [
+            {"url": "https://example.org"}
+        ]
+        assert pg.execute("""
+            SELECT u.name,b.title,b.published,s.total_copies FROM catalog_loans l
+            JOIN users u ON u.id=l.user_id JOIN books b ON b.id=l.book_id
+            JOIN catalog_stock s ON s.book_id=l.book_id
+        """).fetchone() == ("Đạt", "Kỹ thuật ô tô", True, 1)
+        assert not pg.execute(
+            "SELECT 1 FROM meta WHERE key='vector_sync:old'"
+        ).fetchone()
+        assert pg.execute("""
+            INSERT INTO books(title,source_url,checked_at)
+            VALUES('Test','https://example.org/new','2026-12-01') RETURNING id
+        """).fetchone() == (20,)
+
+
+def test_bad_row_rolls_back_and_dry_run_is_repeatable(source, target):
+    with source.connect() as db:
+        db.execute("UPDATE messages SET sources='{}'")
+    with pytest.raises(ValueError, match="JSON array"):
+        migrate(target, sqlite_path=source.path)
+    with source.connect() as db:
+        db.execute("UPDATE messages SET sources='[]'")
+    preview = migrate(target, sqlite_path=source.path, dry_run=True)
+    assert migrate(target, sqlite_path=source.path) == preview
+
+
+def test_upgrade_existing_schema_and_rollback(target):
+    with migration_transaction(target, create=True, dry_run=False) as (config, pg):
+        command.upgrade(config, "0001_library")
+        pg.execute(
+            "INSERT INTO users(email,name,password_hash) VALUES ('a@example.org','Reader','hash')"
+        )
+        pg.execute("INSERT INTO sessions VALUES ('example',1,100)")
+    for dry_run in (True, False):
+        with migration_transaction(target, create=False, dry_run=dry_run) as (
+            config,
+            pg,
+        ):
+            assert pg.execute("SELECT version_num FROM alembic_version").fetchone() == (
+                "0001_library",
+            )
+            command.upgrade(config, "head")
+    from app.database.postgres import PostgresStore
+
+    store = PostgresStore(target)
+    try:
+        with pytest.raises(RuntimeError, match="cancel"), store.connect() as db:
+            db.execute("DELETE FROM sessions")
+            raise RuntimeError("cancel")
+        with store.connect() as db:
+            assert db.execute(
+                "SELECT token_hash,issued_order FROM sessions"
+            ).fetchone() == ("example", 1)
+    finally:
+        store.close()
+
+
+@pytest.fixture
+def direct_pair(source, target, tmp_path, monkeypatch):
+    from app.main import create_app
+
+    monkeypatch.setenv("LLM_PROVIDER", "none")
+    monkeypatch.setenv("ENABLE_VECTORS", "false")
+    monkeypatch.delenv("UTH_DEFENSE_DEMO", raising=False)
+    migrate(target, sqlite_path=source.path)
+    headers = {"X-Requested-With": "LibraryAssistant"}
+    apps = [
+        create_app(tmp_path / node, testing=True, postgres_url=target, node=node)
+        for node in ("instabox", "laptop")
+    ]
+    with (
+        TestClient(apps[0], headers=headers) as a,
+        TestClient(apps[1], headers=headers) as b,
+    ):
+        assert a.get("/health").json()["database"]
+        assert a.get("/ready").json()["cluster"] == b.get("/ready").json()["cluster"]
+        assert b.get("/ready").json()["node"] == "laptop"
+        for i, client in enumerate((a, b)):
+            account = {
+                "email": f"reader{i}@example.org",
+                "name": "Độc giả",
+                "password": "test-password-123",
+            }
+            response = client.post("/api/auth/register", json=account)
+            assert response.status_code == 201, response.text
+            assert client.post("/api/auth/register", json=account).status_code == 409
+            assert (
+                client.get("/api/auth/me").json()["user"]["email"] == account["email"]
+            )
+        yield a, b
+    assert all(app.state.store.pool.closed for app in apps)
+
+
+def test_postgres_last_copy_race(direct_pair):
+    a, b = direct_pair
+    with a.app.state.db() as db:
+        db.execute("UPDATE catalog_loans SET status='returned' WHERE book_id=10")
+    assert (
+        a.get("/api/catalog", params={"q": "ky thuat o to"}).json()["items"][0]["id"]
+        == 10
+    )
+    with ThreadPoolExecutor(2) as workers:
+        results = list(
+            workers.map(lambda c: c.post("/api/circulation/books/10/reserve"), (a, b))
+        )
+    assert sorted(r.status_code for r in results) == [201, 409]
+    winner = next(i for i, r in enumerate(results) if r.status_code == 201)
+    loan = results[winner].json()["loan"]["id"]
+    for action in ("checkout", "renew", "return"):
+        assert (a, b)[winner].post(
+            f"/api/circulation/loans/{loan}/{action}"
+        ).status_code == 200
+
+
+def test_postgres_mail_claim(direct_pair, monkeypatch):
+    from app.services import study_mail
+
+    sent = []
+    monkeypatch.setattr(study_mail, "configured", lambda: True)
+    monkeypatch.setattr(study_mail, "send", lambda *args: sent.append(args))
+    a, b = direct_pair
+    with a.app.state.db() as db:
+        db.execute("INSERT INTO study_mail(user_id,enabled) VALUES(5,TRUE)")
+        db.execute("INSERT INTO followed_topics VALUES(5,'ky thuat',0,'2026-01-01')")
+    with a.app.state.db() as db:
+        db.execute("SELECT * FROM study_mail WHERE user_id=5 FOR UPDATE")
+        study_mail.deliver(b.app.state.db)
+        assert not sent
+    study_mail.deliver(a.app.state.db)
+    study_mail.deliver(b.app.state.db)
+    assert len(sent) == 1 and "Kỹ thuật ô tô" in sent[0][2]
+
+
+def test_postgres_api(direct_pair):
+    a, b = direct_pair
+    assert a.get("/api/admin/users").status_code == 403
+    answer = a.post("/api/chat", json={"message": "Thư viện mở cửa lúc mấy giờ?"})
+    assert answer.status_code == 200, answer.text
+    cid = answer.json()["conversation_id"]
+    history = a.get(f"/api/conversations/{cid}").json()
+    assert history["messages"][-1]["sources"] == answer.json()["sources"]
+    assert b.get(f"/api/conversations/{cid}").status_code == 404
+    assert a.get("/api/conversations", params={"q": "thu vien"}).json()[0]["id"] == cid
+    assert a.get("/api/export").status_code == 200
+    with a.app.state.db() as db:
+        db.execute(
+            "UPDATE users SET role='admin' WHERE email=?", ("reader0@example.org",)
+        )
+    for route in (
+        "users",
+        "status",
+        "knowledge",
+        "books?q=ky",
+        "circulation/loans?q=test",
+        "feedback",
+        "gaps",
+        "audit?date_from=2025-01-01",
+        "sync",
+        "tasks",
+        "renewals",
+    ):
+        assert a.get("/api/admin/" + route).status_code == 200, route
+    for route in ("memory", "shelf", "study-updates"):
+        assert a.get("/api/" + route).status_code == 200, route
+    assert a.post("/api/admin/backup").status_code == 409
+    assert a.post("/api/auth/logout").status_code == 200
+    assert a.get("/api/auth/me").status_code == 401
+
+
+def test_postgres_preview_and_catalog_invalidation(direct_pair, monkeypatch):
+    from app.services.dspace_catalog import read_catalog_dspace_state
+
+    a, b = direct_pair
+    assert read_catalog_dspace_state(a.app.state.db) == ({}, {}, set())
+    resume = Event()
+
+    def parse(*args, **kwargs):
+        assert resume.wait(10)
+        return {"items": []}
+
+    monkeypatch.setattr(
+        "app.services.import_queue.parse_uploaded_files",
+        parse,
+    )
+    first, second = a.app.state.import_queue, b.app.state.import_queue
+    key = first.submit("owner", [("test.pdf", b"data")], target="knowledge")["id"]
+    future = first.jobs[key]["future"]
+    resume.set()
+    future.result(timeout=10)
+    second.recover()
+    assert second.access("owner", key, pdf=0) == b"data"
+    assert b.get("/api/catalog?q=postgresql").json()["total"] == 0
+    with a.app.state.db() as db:
+        db.execute("UPDATE users SET role='admin' WHERE email='reader0@example.org'")
+    book = {
+        "title": "PostgreSQL",
+        "source_url": "https://example.org/pg",
+        "checked_at": "2026-01-01",
+        "published": True,
+    }
+    created = a.post("/api/admin/books", json=book)
+    assert created.status_code == 201, created.text
+    assert b.get("/api/catalog?q=postgresql").json()["total"] == 1
+    assert a.delete(f"/api/admin/books/{created.json()['id']}").status_code == 200
+    assert b.get("/api/catalog?q=postgresql").json()["total"] == 0
+
+
+def test_undo_import_from_sqlite(source, target):
+    from app.database.postgres import PostgresStore
+    from app.services.editorial import remember_batch, undo_batch
+
+    with source.connect() as db:
+        db.execute(
+            "INSERT INTO books(title,source_url,checked_at) VALUES('Old','https://example.org/new','2026-01-01')"
+        )
+        old = dict(db.execute("SELECT * FROM books WHERE title='Old'").fetchone())
+        db.execute("UPDATE books SET title='New',published=1 WHERE id=?", (old["id"],))
+        remember_batch(db, "books", 5, {old["id"]: old})
+    migrate(target, sqlite_path=source.path)
+    store = PostgresStore(target)
+    try:
+        with store.connect() as db:
+            assert undo_batch(db, 1, {"role": "admin", "id": 5}) == "books"
+            assert db.execute(
+                "SELECT title,published FROM books WHERE id=?", (old["id"],)
+            ).fetchone() == ("Old", False)
+    finally:
+        store.close()

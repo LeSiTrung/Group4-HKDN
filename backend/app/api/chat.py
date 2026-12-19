@@ -13,8 +13,8 @@ from pydantic import BaseModel, Field, PrivateAttr, field_validator
 from ..database.shared import Conflict, Unavailable
 from ..services import dialog_memory
 from ..services.assistant import stage_callback
-from ..services.circulation import attach_circulation
-from .auth import OptionalUser, ensure_current_account
+from ..services.circulation import attach_circulation_from_factory
+from .auth import OptionalUser, ensure_current_account, read_database
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["chat"])
@@ -87,9 +87,9 @@ def _load_context(request: Request, payload: ChatRequest, user):
     if history and payload.history[-1].role == 'assistant' and payload.history[-1].summary:
         payload._summary = payload.history[-1].summary
     if user:
-        with request.app.state.db() as db:
+        with read_database(request) as db:
             db.execute('BEGIN')
-            ensure_current_account(db, user)
+            ensure_current_account(db, user, lock=False)
             if cid:
                 if not db.execute('SELECT id FROM conversations WHERE id=? AND user_id=?', (cid, user['id'])).fetchone():
                     raise HTTPException(404, 'Không tìm thấy hội thoại.')
@@ -160,13 +160,13 @@ def _persist_reply(request: Request, payload: ChatRequest, user, cid, last_messa
                 if conv_count >= MAX_CONVERSATIONS_PER_USER:
                     raise HTTPException(422, 'Bạn đã đạt giới hạn 200 cuộc trò chuyện. Hãy xóa bớt hội thoại cũ trước khi tạo mới.')
                 cid = db.execute(
-                    'INSERT INTO conversations(user_id,title) VALUES (?,?)',
+                    'INSERT INTO conversations(user_id,title) VALUES (?,?) RETURNING id',
                     (user['id'], payload.message.strip()[:80]),
-                ).lastrowid
+                ).fetchone()[0]
             db.execute("INSERT INTO messages(conversation_id,role,content) VALUES (?,'user',?)", (cid, payload.message))
             mid = db.execute(
                 "INSERT INTO messages(conversation_id,role,content,sources,status,mode,books,context_query,list_book_ids) "
-                "VALUES (?,'assistant',?,?,?,?,?,?,?)",
+                "VALUES (?,'assistant',?,?,?,?,?,?,?) RETURNING id",
                 (
                     cid,
                     result['answer'],
@@ -177,7 +177,7 @@ def _persist_reply(request: Request, payload: ChatRequest, user, cid, last_messa
                     result.get('context_query', ''),
                     json.dumps(result.get('list_book_ids', [])),
                 ),
-            ).lastrowid
+            ).fetchone()[0]
             db.execute("UPDATE conversations SET updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id=?", (cid,))
             db.execute('INSERT INTO conversation_summaries(conversation_id,summary) VALUES (?,?) '
                        'ON CONFLICT(conversation_id) DO UPDATE SET summary=excluded.summary',
@@ -208,7 +208,7 @@ def _run_answer(request: Request, payload: ChatRequest, history, user=None):
     profile = dialog_memory.Profile()
     if user and not payload.book_id:
         with request.app.state.db() as db:
-            ensure_current_account(db, user)
+            ensure_current_account(db, user, lock=False)
             profile = dialog_memory.profile_for(db, user['id'])
     result, question = (None, payload.message) if payload.book_id else dialog_memory.resolve(
         request.app.state, payload.message, history, payload._summary, profile)
@@ -224,16 +224,15 @@ def _run_answer(request: Request, payload: ChatRequest, history, user=None):
         and any('circulation' not in book for book in result['books'] if isinstance(book, dict))
     ):
         books_list = result['books']
-        with request.app.state.db() as db:
-            result = {
-                **result,
-                'books': attach_circulation(
-                    db,
-                    books_list,
-                    request.app.state.settings,
-                    user['id'] if user else None,
-                ),
-            }
+        result = {
+            **result,
+            'books': attach_circulation_from_factory(
+                request.app.state.db,
+                books_list,
+                request.app.state.settings,
+                user['id'] if user else None,
+            ),
+        }
     return result
 
 

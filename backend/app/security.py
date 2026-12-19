@@ -12,6 +12,7 @@ from threading import Lock
 from urllib.parse import parse_qs
 
 import anyio
+import psycopg
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 
@@ -195,15 +196,20 @@ class RequestGate:
             self._invalid_sessions.move_to_end(token_hash)
 
     def _verify_session_db(self, db_factory, token_hash: str) -> int | None:
+        query = (
+            'SELECT u.id FROM sessions s JOIN users u ON u.id=s.user_id '
+            'WHERE s.token_hash=? AND s.expires_at>? AND u.active=TRUE'
+        )
+        params = (token_hash, int(time.time()))
         try:
-            with db_factory() as db:
-                row = db.execute(
-                    'SELECT u.id FROM sessions s JOIN users u ON u.id=s.user_id '
-                    'WHERE s.token_hash=? AND s.expires_at>? AND u.active=1',
-                    (token_hash, int(time.time())),
-                ).fetchone()
+            store = getattr(db_factory, '__self__', None)
+            if getattr(store, 'postgres', False) and hasattr(store, 'query_one'):
+                row = store.query_one(query, params)
+            else:
+                with db_factory() as db:
+                    row = db.execute(query, params).fetchone()
             return int(row[0]) if row is not None else None
-        except (sqlite3.Error, Conflict, OSError):
+        except (sqlite3.Error, psycopg.Error, Conflict, OSError):
             return None
 
     async def _verified_session_bucket(self, scope, headers: Headers, now: float) -> str | None:

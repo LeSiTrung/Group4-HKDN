@@ -122,8 +122,8 @@ def review_feedback(
     # Drive from the compact feedback table and look up messages/conversations by INTEGER PRIMARY KEY.
     joined = (
         "FROM feedback f "
-        "CROSS JOIN messages m ON m.id=f.message_id "
-        "CROSS JOIN conversations c ON c.id=m.conversation_id "
+        "JOIN messages m ON m.id=f.message_id "
+        "JOIN conversations c ON c.id=m.conversation_id "
         "WHERE m.role='assistant' AND c.user_id=f.user_id"
     )
     filtered = joined + (' AND f.rating=?' if rating else '')
@@ -192,13 +192,13 @@ def review_knowledge_gaps(
     with staff_database(request, user) as db:
         summary_row = db.execute(
             'SELECT count(*) AS total, '
-            'coalesce(sum(g.message_id IS NULL),0) AS open, '
-            "coalesce(sum(g.resolution='resolved'),0) AS resolved, "
-            "coalesce(sum(g.resolution='dismissed'),0) AS dismissed, "
-            "coalesce(sum(g.message_id IS NULL AND m.status='not_found'),0) AS not_found, "
-            "coalesce(sum(g.message_id IS NULL AND m.status='needs_confirmation'),0) AS needs_confirmation, "
-            "coalesce(sum(g.message_id IS NULL AND m.status='clarify'),0) AS clarify, "
-            "coalesce(sum(g.message_id IS NULL AND m.mode='fallback'),0) AS fallback "
+            'count(*) FILTER (WHERE g.message_id IS NULL) AS open, '
+            "count(*) FILTER (WHERE g.resolution='resolved') AS resolved, "
+            "count(*) FILTER (WHERE g.resolution='dismissed') AS dismissed, "
+            "count(*) FILTER (WHERE g.message_id IS NULL AND m.status='not_found') AS not_found, "
+            "count(*) FILTER (WHERE g.message_id IS NULL AND m.status='needs_confirmation') AS needs_confirmation, "
+            "count(*) FILTER (WHERE g.message_id IS NULL AND m.status='clarify') AS clarify, "
+            "count(*) FILTER (WHERE g.message_id IS NULL AND m.mode='fallback') AS fallback "
             + base
         ).fetchone()
         summary = {
