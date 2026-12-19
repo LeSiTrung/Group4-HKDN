@@ -85,3 +85,91 @@ def test_semantic_candidates_revalidate_current_visibility_and_topic(state,chang
         return [(documents[0],.99)]
     state.vectors.search=search
     assert catalog.search_books(state,'python practical exercises')==[]
+
+
+def test_warm_single_token_http_lookup_skips_semantic_only_metadata_work(state, monkeypatch):
+    from app.api import library
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    # Keep search rows/circulation local; there is no real catalog or model here.
+    titles = [f"Python Practice Manual {i}" for i in range(251)]
+    with state.db() as db:
+        db.executemany(
+            """INSERT INTO books(title,kind,subjects,source_url,checked_at,published)
+               VALUES(?,'books','Programming',?,'2026-12-01',1)""",
+            [(title, f"https://example.invalid/catalog/{i}") for i, title in enumerate(titles)],
+        )
+
+    app = FastAPI()
+    app.include_router(library.router, prefix="/api")
+    app.state.db = state.db
+    app.state.settings = SimpleNamespace(testing=False, circulation=False)
+    app.state.vectors = SimpleNamespace(
+        prepare_books=lambda *_: pytest.fail("One lexical token must not start semantic retrieval")
+    )
+    modes = []
+    app.state.retrieval_metrics = SimpleNamespace(
+        record_catalog=lambda mode, degraded: modes.append((mode, degraded))
+    )
+    params = {"q": "Python", "source": "local", "field": "all", "page_size": 5}
+    with TestClient(app) as client:
+        cold = client.get("/api/catalog", params=params)
+        cold.raise_for_status()
+        expected = cold.json()
+
+        original = catalog._normalized_metadata
+        titles = set(titles)
+        scanned = []
+
+        def track(value):
+            if value in titles:
+                scanned.append(value)
+            return original(value)
+
+        monkeypatch.setattr(catalog, "_normalized_metadata", track)
+        original_isbn = catalog._extract_query_isbns
+        isbn_checks = []
+
+        def track_isbn(value):
+            isbn_checks.append(value)
+            return original_isbn(value)
+
+        monkeypatch.setattr(catalog, "_extract_query_isbns", track_isbn)
+        warm = client.get("/api/catalog", params=params)
+        warm.raise_for_status()
+
+    assert expected["source"] == "local"
+    assert expected["total"] == 251
+    assert len(expected["items"]) == 5
+    assert "semantic_status" not in expected
+    assert warm.json() == expected
+    assert modes == [("lexical", False), ("lexical", False)]
+    assert (len(scanned), len(isbn_checks)) == (0, 0)
+
+
+@pytest.mark.parametrize(
+    ("query", "titles", "expected_calls"),
+    [
+        ("applied topology", ["Applied Topology", "Applied Topology Methods"], 0),
+        ("978-0-306-40615-7 handbooks", ["Research Notebook", "Worked Examples"], 0),
+        ("applied topology", ["Applied Topology Methods"], 0),
+        ("applied topology", ["Applied Topology Methods", "Advanced Applied Topology"], 1),
+    ],
+    ids=("exact-title", "isbn", "unique-phrase", "eligible-hybrid"),
+)
+def test_semantics_still_respects_exact_match_guards(state, monkeypatch, query, titles, expected_calls):
+    rows = [{"id": index, "title": title} for index, title in enumerate(titles, 1)]
+    monkeypatch.setenv("ENABLE_HYBRID_SEARCH", "true")
+    monkeypatch.setattr(catalog, "_warehouse_topic_matches", lambda *_: None)
+    monkeypatch.setattr(catalog, "_search_phrase_fast", lambda *_: rows)
+    monkeypatch.setattr(catalog, "_bilingual_expansion_pairs", lambda *_: ([], set()))
+    calls = []
+    modes = []
+    state.vectors.prepare_books = lambda _: calls.append(True) or "preparing"
+    state.retrieval_metrics = SimpleNamespace(
+        record_catalog=lambda mode, degraded: modes.append((mode, degraded))
+    )
+    assert catalog.search_books_with_status(state, query) == (rows, None)
+    assert len(calls) == expected_calls
+    assert modes == [("lexical", bool(expected_calls))]

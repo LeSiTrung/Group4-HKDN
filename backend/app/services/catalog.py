@@ -1295,7 +1295,6 @@ def _search_books_with_status_inner(state,query,kind='all',field='all'):
             return warehouse_matches,None
     words=catalog_tokens(query)-_SEARCH_NOISE
     languages=_programming_languages(query) if field!='author' else set()
-    required=_required_terms(words)
     phrase_matched = False
     used_fuzzy = False
     if field=='all':
@@ -1346,9 +1345,6 @@ def _search_books_with_status_inner(state,query,kind='all',field='all'):
                     seen_syn.add(book['id'])
                     synonym_matched.append(book)
 
-    exact_title_hit = any(_normalized_metadata(book['title']) == normalized for book in matched)
-    exact_isbn_hit = bool(matched) and bool(_extract_query_isbns(normalized))
-    exact_unique_phrase_hit = phrase_matched and len(matched) == 1 and not synonym_matched
     hybrid_enabled = os.getenv('ENABLE_HYBRID_SEARCH', 'true').strip().lower() not in ('0', 'false', 'no')
     vectors = getattr(state, 'vectors', None)
     prepare_books = getattr(vectors, 'prepare_books', None) if vectors is not None else None
@@ -1358,9 +1354,11 @@ def _search_books_with_status_inner(state,query,kind='all',field='all'):
         and len(words) >= 2
         and not state.settings.testing
         and os.getenv('ENABLE_VECTORS', 'true').lower() == 'true'
-        and not exact_title_hit
-        and not exact_isbn_hit
-        and not exact_unique_phrase_hit
+        # Strong lexical hits veto semantic retrieval, not lexical results.
+        # Only inspect their titles/ISBN when the semantic branch is eligible.
+        and not (phrase_matched and len(matched) == 1 and not synonym_matched)
+        and not any(_normalized_metadata(book['title']) == normalized for book in matched)
+        and not (matched and _extract_query_isbns(normalized))
     )
     if not vectors_enabled:
         _record_catalog_retrieval(state, 'synonym' if (synonym_matched and not matched) else 'lexical' if (matched or synonym_matched) else 'none')
@@ -1411,6 +1409,7 @@ def _search_books_with_status_inner(state,query,kind='all',field='all'):
         return [],'unavailable'
 
     current_by_id = public_books_by_ids(state.db, [document['id'] for document, _ in hits])
+    required = _required_terms(words)
     evidence_words = words | synonym_tokens
     vector_results=[]
     for document,_ in hits:
