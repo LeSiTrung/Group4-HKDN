@@ -61,6 +61,9 @@ const AUDIT_ACTION_LABELS = {
   'sync.opac.cache_clear': 'Xóa bộ đệm tồn kho OPAC',
   'book.opac_import': 'Nhập danh mục OPAC (CLI)',
   'book.dspace_reconcile': 'Đối soát DSpace (CLI)',
+  'outbox.process': 'Xử lý hàng đợi Outbox',
+  'outbox.retry': 'Thử lại sự kiện Outbox lỗi',
+  'outbox.reconcile': 'Đối soát PostgreSQL với Qdrant',
 }
 
 const NAMESPACE_LABELS = {
@@ -391,14 +394,49 @@ function useRuntime(snapshot) {
   return sample?.snapshot === snapshot ? sample : null
 }
 
+function formatNodeLabel(name) {
+  if (name === 'laptop') return 'Laptop'
+  if (name === 'instabox') return 'Instabox'
+  return String(name || 'Node')
+}
+
 export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, circulationEnabled = true }) {
   const [backupBusy, setBackupBusy] = useState(false)
   const [backupError, setBackupError] = useState('')
   const [backupNotice, setBackupNotice] = useState('')
+  const [outboxBusy, setOutboxBusy] = useState('')
+  const [outboxError, setOutboxError] = useState('')
+  const [outboxNotice, setOutboxNotice] = useState('')
+  const [outboxOverride, setOutboxOverride] = useState(null)
+  const mounted = useRef(true)
+  const outboxPending = useRef(false)
+  const backupPending = useRef(false)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+
   const counts = rows?.counts
   const vectors = rows?.vectors
   const sample = useRuntime(rows?.runtime)
   const runtime = rows?.runtime && { ...rows.runtime, ...sample?.data }
+  const database = (sample?.data?.database && rows?.database)
+    ? { ...rows.database, ...sample.data.database }
+    : (sample?.data?.database || rows?.database)
+  const isPostgres = database?.engine === 'postgresql'
+  const runtimeOutboxNewer = Boolean(
+    outboxOverride
+    && sample?.time
+    && !sample?.stale
+    && sample?.data?.database?.outbox
+    && sample.time.getTime() > outboxOverride.at,
+  )
+  const outbox = (outboxOverride?.snapshot === rows && !runtimeOutboxNewer)
+    ? outboxOverride.data
+    : (database?.outbox || null)
+  const retrieval = sample?.data?.retrieval || rows?.retrieval || null
+  const schemaVersion = runtime?.schema_version ?? database?.schema_version
   const resources = runtime?.resources
   const gib = bytes => (bytes / 1073741824).toLocaleString('vi-VN', { maximumFractionDigits: 1 })
   const llm = rows?.llm
@@ -492,8 +530,22 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
     || (rows?.demo_reservations !== undefined && !circulation?.enabled)
 
   const healthItems = [
+    ...(isPostgres ? [{
+      label: 'Cơ sở dữ liệu PostgreSQL',
+      tone: database.healthy === false ? 'warning' : 'success',
+      status: database.healthy === false ? 'Gián đoạn' : 'Hoạt động',
+      detail: database.pool
+        ? `Pool ${database.pool.in_use}/${database.pool.size} (tối đa ${database.pool.max})${database.pool.waiting > 0 ? ` · ${database.pool.waiting} đang chờ` : ''}${database.latency?.sample_window > 0 ? ` · p95 ${database.latency.p95_ms} ms` : ''}`
+        : (database.search_engine || 'PostgreSQL FTS + GIN + pg_trgm'),
+    }] : []),
+    ...((database?.nodes || []).map(node => ({
+      label: formatNodeLabel(node.name) + (node.name === database.node ? ' · Đang phục vụ' : ''),
+      tone: node.online ? 'success' : 'warning',
+      status: node.online ? 'Đã kết nối' : 'Chưa có tín hiệu',
+      detail: node.age == null ? 'Chưa ghi nhận kết nối' : `Lần cuối cách đây ${node.age} giây · PostgreSQL trực tiếp`,
+    }))),
     ...(rows?.ha?.nodes || []).map(node => ({
-      label: (node.name === 'laptop' ? 'Laptop' : 'Instabox') + (node.name === rows.ha.node ? ' · Đang phục vụ' : ''),
+      label: formatNodeLabel(node.name) + (node.name === rows.ha.node ? ' · Đang phục vụ' : ''),
       tone: node.online && node.revision === rows.ha.revision ? 'success' : 'warning',
       status: node.online ? 'Đã kết nối' : 'Chưa có tín hiệu',
       detail: node.age == null ? 'Chưa ghi nhận kết nối' : `Lần cuối cách đây ${node.age} giây · Phiên bản dữ liệu ${node.revision}/${rows.ha.revision}`,
@@ -570,7 +622,44 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
   const expiring = overview?.expiring
   const expiringTotal = (expiring?.expired_total ?? 0) + (expiring?.expiring_total ?? 0)
 
+  async function handleOutboxAction(action) {
+    if (outboxPending.current) return
+    outboxPending.current = true
+    setOutboxBusy(action)
+    setOutboxError('')
+    setOutboxNotice('')
+    try {
+      const data = await api(`/admin/outbox/${action}`, { method: 'POST' })
+      if (!mounted.current) return
+      if (data?.outbox) setOutboxOverride({ snapshot: rows, at: Date.now(), data: data.outbox })
+      if (action === 'process') {
+        const s = data?.stats || {}
+        setOutboxNotice(`Đã xử lý ${s.claimed ?? 0} sự kiện Outbox (${s.succeeded ?? 0} thành công, ${s.deferred ?? 0} hoãn thử lại, ${s.failed ?? 0} lỗi).`)
+      } else if (action === 'retry') {
+        setOutboxNotice(`Đã đưa ${data?.requeued ?? 0} sự kiện lỗi trở lại hàng đợi chờ xử lý.`)
+      } else if (data?.report && typeof data.report === 'object') {
+        const entries = Object.values(data.report)
+        const enqueued = entries.reduce((sum, item) => sum + Number(item?.missing_enqueued ?? item?.missing ?? 0), 0)
+        const deleted = entries.reduce((sum, item) => sum + Number(item?.orphans_deleted ?? item?.orphans ?? 0), 0)
+        setOutboxNotice(
+          enqueued === 0 && deleted === 0
+            ? 'Đã đối soát PostgreSQL với Qdrant: không phát hiện sai lệch.'
+            : `Đã đối soát PostgreSQL với Qdrant: xếp hàng lại ${enqueued} mục thiếu, gỡ ${deleted} điểm dư thừa.`,
+        )
+      } else {
+        setOutboxNotice('Đã hoàn tất đối soát PostgreSQL với Qdrant.')
+      }
+    } catch (err) {
+      if (mounted.current) setOutboxError(err.message)
+    } finally {
+      outboxPending.current = false
+      if (mounted.current) setOutboxBusy('')
+    }
+  }
+
   async function handleDatabaseBackup() {
+    if (backupPending.current) return
+    backupPending.current = true
     setBackupBusy(true)
     setBackupError('')
     setBackupNotice('')
@@ -580,11 +669,13 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
         `uth-library-backup-${localTodayIso()}.sqlite3`,
         { method: 'POST' },
       )
+      if (!mounted.current) return
       setBackupNotice(`Đã tải bản sao lưu nhất quán (${filename}). Phiên đăng nhập hiện hành đã được loại bỏ khỏi tệp sao lưu.`)
     } catch (err) {
-      setBackupError(err.message)
+      if (mounted.current) setBackupError(err.message)
     } finally {
-      setBackupBusy(false)
+      backupPending.current = false
+      if (mounted.current) setBackupBusy(false)
     }
   }
 
@@ -684,6 +775,12 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
                   <dd>{Number(overview.chatbot.resolution_rate_pct).toFixed(1)}%</dd>
                 </div>
               )}
+              {overview.chatbot?.citation_rate_pct !== undefined && overview.chatbot?.citation_rate_pct !== null && (
+                <div>
+                  <dt>Tỷ lệ câu trả lời có nguồn</dt>
+                  <dd>{Number(overview.chatbot.citation_rate_pct).toFixed(1)}%</dd>
+                </div>
+              )}
               {overview.chatbot?.unresolved_messages !== undefined && (
                 <div>
                   <dt>Khoảng trống chưa xử lý</dt>
@@ -713,6 +810,30 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
             </section>}
             <BreakdownBars title="PHÂN BỐ THEO CHẾ ĐỘ XỬ LÝ" entries={overview.chatbot?.by_mode} labels={MODE_LABELS} />
             <BreakdownBars title="PHÂN BỐ THEO TRẠNG THÁI TRẢ LỜI" entries={overview.chatbot?.by_status} labels={STATUS_LABELS} />
+            {retrieval && (isPostgres || (retrieval.knowledge?.total ?? 0) > 0 || (retrieval.catalog?.total ?? 0) > 0) && (
+              <div className="breakdown-block">
+                <div className="inline-actions space-between">
+                  <span className="eyebrow">HYBRID SEARCH &amp; DỰ PHÒNG (PHIÊN HIỆN TẠI)</span>
+                  {retrieval.hybrid_enabled === false && <span className="badge warning">Hybrid: Tắt</span>}
+                </div>
+                <dl className="metric-pairs">
+                  <div>
+                    <dt>Tri thức (Hybrid / Tổng)</dt>
+                    <dd>
+                      {retrieval.knowledge?.hybrid ?? 0} / {retrieval.knowledge?.total ?? 0}
+                      {retrieval.knowledge?.degraded > 0 ? ` · ${retrieval.knowledge.degraded} dự phòng` : ''}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Danh mục (Hybrid / Tổng)</dt>
+                    <dd>
+                      {retrieval.catalog?.hybrid ?? 0} / {retrieval.catalog?.total ?? 0}
+                      {retrieval.catalog?.degraded > 0 ? ` · ${retrieval.catalog.degraded} dự phòng` : ''}
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+            )}
             {onNavigateTab && openGapCount > 0 && (
               <div className="inline-actions quick-jump-row">
                 <button type="button" className="secondary" onClick={() => onNavigateTab('gaps')}>
@@ -820,6 +941,11 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
                     </span>
                   )}
                   {vectors.model_file && <code className="model-file-pill">{vectors.model_file}</code>}
+                  {vectors.storage === 'server' && vectors.aliases && (
+                    <span className="badge" title="Alias Qdrant dùng cho chuyển đổi không gián đoạn">
+                      Alias: {vectors.aliases.books} / {vectors.aliases.knowledge}
+                    </span>
+                  )}
                 </div>
               </div>
               <dl className="metric-pairs">
@@ -852,15 +978,51 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
               {vectors.error && <p role="alert" className="destructive-text model-error-note">
                 Lỗi chỉ mục: {vectors.error}. {vectors.storage === 'server' && 'Kiểm tra kết nối Qdrant trước khi lập lại chỉ mục.'}
               </p>}
+              {outbox && (
+                <div className="breakdown-block" aria-busy={Boolean(outboxBusy)}>
+                  <div className="inline-actions space-between">
+                    <span className="eyebrow">HÀNG ĐỢI ĐỒNG BỘ (OUTBOX)</span>
+                    <span className={`badge ${outbox.failed > 0 ? 'warning' : outbox.pending > 0 ? 'info' : 'success'}`}>
+                      {outbox.failed > 0 ? `${outbox.failed} lỗi` : outbox.pending > 0 ? `${outbox.pending} chờ` : 'Đã đồng bộ'}
+                    </span>
+                  </div>
+                  <dl className="metric-pairs">
+                    <div><dt>Đang chờ</dt><dd>{Number(outbox.pending ?? 0).toLocaleString('vi-VN')}</dd></div>
+                    <div><dt>Đang xử lý</dt><dd>{Number(outbox.processing ?? 0).toLocaleString('vi-VN')}</dd></div>
+                    <div><dt>Lỗi</dt><dd className={outbox.failed > 0 ? 'destructive-text' : ''}>{Number(outbox.failed ?? 0).toLocaleString('vi-VN')}</dd></div>
+                    <div><dt>Hoàn tất</dt><dd>{Number(outbox.done ?? 0).toLocaleString('vi-VN')}</dd></div>
+                  </dl>
+                  {outbox.pending > 0 && Number(outbox.oldest_pending_seconds) > 0 && (
+                    <small className="subtle">Độ trễ sự kiện chờ lâu nhất: {formatUptime(Number(outbox.oldest_pending_seconds))}</small>
+                  )}
+                  <div className="inline-actions">
+                    <button type="button" className="secondary compact-action" disabled={busy || Boolean(outboxBusy)} onClick={() => handleOutboxAction('process')}>
+                      {outboxBusy === 'process' ? 'Đang xử lý…' : 'Xử lý ngay'}
+                    </button>
+                    {outbox.failed > 0 && (
+                      <button type="button" className="secondary compact-action" disabled={busy || Boolean(outboxBusy)} onClick={() => handleOutboxAction('retry')}>
+                        {outboxBusy === 'retry' ? 'Đang thử lại…' : 'Thử lại lỗi'}
+                      </button>
+                    )}
+                    <button type="button" className="secondary compact-action" disabled={busy || Boolean(outboxBusy)} onClick={() => handleOutboxAction('reconcile')}>
+                      {outboxBusy === 'reconcile' ? 'Đang đối soát…' : 'Đối soát Qdrant'}
+                    </button>
+                  </div>
+                  <ErrorNotice>{outboxError}</ErrorNotice>
+                  {outboxNotice && <small className="subtle" role="status" aria-atomic="true">{outboxNotice}</small>}
+                </div>
+              )}
             </article>
           )}
           {runtime && (
             <article className="panel showcase-card">
               <div className="inline-actions space-between showcase-head">
-                <h3>Tìm kiếm FTS5 & Cơ sở dữ liệu</h3>
+                <h3>{isPostgres ? 'Tìm kiếm FTS & PostgreSQL' : 'Tìm kiếm FTS5 & Cơ sở dữ liệu'}</h3>
                 <div className="inline-actions">
-                  <span className="badge info">SQLite FTS5</span>
-                  {runtime.fts5_available !== undefined && (
+                  <span className="badge info">{isPostgres ? 'PostgreSQL' : 'SQLite FTS5'}</span>
+                  {isPostgres ? (
+                    <span className="badge success">GIN + pg_trgm</span>
+                  ) : runtime.fts5_available !== undefined && (
                     <span className={`badge ${runtime.fts5_available ? 'success' : 'warning'}`}>
                       {runtime.fts5_available ? 'Đã kích hoạt' : 'Tắt'}
                     </span>
@@ -887,13 +1049,38 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
               </>}
               <dl className="metric-pairs">
                 <div>
-                  <dt>Sách lập chỉ mục FTS5</dt>
-                  <dd>{runtime.books_fts_rows !== undefined ? Number(runtime.books_fts_rows).toLocaleString('vi-VN') : '—'}</dd>
+                  <dt>{isPostgres ? 'Sách lập chỉ mục FTS' : 'Sách lập chỉ mục FTS5'}</dt>
+                  <dd>
+                    {isPostgres
+                      ? Number(database?.indexed_books ?? runtime.books_fts_rows ?? 0).toLocaleString('vi-VN')
+                      : (runtime.books_fts_rows !== undefined ? Number(runtime.books_fts_rows).toLocaleString('vi-VN') : '—')}
+                  </dd>
                 </div>
                 <div>
                   <dt>Phiên bản lược đồ DB</dt>
-                  <dd>{runtime.schema_version !== undefined ? `v${runtime.schema_version}` : '—'}</dd>
+                  <dd>
+                    {schemaVersion !== undefined
+                      ? (typeof schemaVersion === 'string' && schemaVersion.includes('_')
+                        ? schemaVersion
+                        : `v${schemaVersion}`)
+                      : '—'}
+                  </dd>
                 </div>
+                {isPostgres && database?.pool && (
+                  <div>
+                    <dt>Kết nối pool (đang dùng / tổng)</dt>
+                    <dd>
+                      {database.pool.in_use} / {database.pool.size} (tối đa {database.pool.max})
+                      {database.pool.waiting > 0 ? ` · ${database.pool.waiting} chờ` : ''}
+                    </dd>
+                  </div>
+                )}
+                {isPostgres && database?.latency && (
+                  <div>
+                    <dt>Độ trễ DB p50 / p95</dt>
+                    <dd>{Number(database.latency.p50_ms ?? 0).toFixed(1)} / {Number(database.latency.p95_ms ?? 0).toFixed(1)} ms</dd>
+                  </div>
+                )}
                 <div>
                   <dt>Thời gian chạy</dt>
                   <dd>{formatUptime(runtime.uptime_seconds)}</dd>
@@ -955,7 +1142,7 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
           <h3>Chỉ mục tìm kiếm</h3>
           <p className="subtle">Cập nhật chỉ mục sau khi kiểm duyệt nguồn. Mục chưa xuất bản hoặc hết hiệu lực không được dùng để trả lời.</p>
           <div className="inline-actions">
-            <button className="primary" disabled={busy} onClick={() => onReindex('knowledge')}>
+            <button type="button" className="primary" disabled={busy} onClick={() => onReindex('knowledge')}>
               <Icon name="refresh" size={18} />{busy ? 'Đang cập nhật…' : 'Cập nhật chỉ mục'}
             </button>
             <button type="button" className="secondary" disabled={busy} onClick={() => onReindex('books')}>
@@ -964,15 +1151,23 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
           </div>
         </div>
         <div className="panel stack backup-panel">
-          <h3>Sao lưu cơ sở dữ liệu (SQLite)</h3>
-          <p className="subtle">Tạo bản chụp nhất quán trực tuyến (loại bỏ phiên đăng nhập để bảo mật) và lưu về máy quản trị viên.</p>
-          <div className="inline-actions">
-            <button type="button" className="secondary" disabled={busy || backupBusy} onClick={handleDatabaseBackup}>
-              <Icon name="download" size={16} />{backupBusy ? 'Đang tạo bản sao lưu…' : 'Tải bản sao lưu (.sqlite3)'}
-            </button>
-          </div>
-          <ErrorNotice>{backupError}</ErrorNotice>
-          {backupNotice && <small className="subtle" role="status">{backupNotice}</small>}
+          <h3>{isPostgres ? 'Sao lưu cơ sở dữ liệu (PostgreSQL)' : 'Sao lưu cơ sở dữ liệu (SQLite)'}</h3>
+          {isPostgres ? (
+            <p className="subtle">
+              Chế độ PostgreSQL dùng <code>pg_dump -Fc -n uth_library</code> ngoài ứng dụng hoặc <code>scripts/export_postgres_snapshot.py</code> để xuất bản chụp SQLite dự phòng.
+            </p>
+          ) : (
+            <>
+              <p className="subtle">Tạo bản chụp nhất quán trực tuyến (loại bỏ phiên đăng nhập để bảo mật) và lưu về máy quản trị viên.</p>
+              <div className="inline-actions">
+                <button type="button" className="secondary" disabled={busy || backupBusy} onClick={handleDatabaseBackup}>
+                  <Icon name="download" size={16} />{backupBusy ? 'Đang tạo bản sao lưu…' : 'Tải bản sao lưu (.sqlite3)'}
+                </button>
+              </div>
+              <ErrorNotice>{backupError}</ErrorNotice>
+              {backupNotice && <small className="subtle" role="status" aria-atomic="true">{backupNotice}</small>}
+            </>
+          )}
         </div>
       </div>
       {audit.length > 0 && (

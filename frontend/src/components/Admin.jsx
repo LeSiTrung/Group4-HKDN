@@ -1,19 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, downloadApiFile } from '../services/chatApi.js'
 import { localTodayIso } from '../utils/download.js'
-import { displayDate, Empty, ErrorNotice, ExternalLink, Field, Icon, Modal, Notice, Status } from './UI.jsx'
-import Tasks from './Tasks.jsx'
+import { displayDate, Empty, ErrorBoundary, ErrorNotice, ExternalLink, Field, Icon, Modal, Notice, Status } from './UI.jsx'
+import {
+  Tasks, AuditAdmin, BookAdmin, CirculationAdmin, RenewalAdmin, FeedbackAdmin,
+  KnowledgeGapAdmin, Editorial, ImportModal, SyncAdmin, UsersAdmin,
+} from '@adminViews'
 import AdminOverview from './AdminOverview.jsx'
-import AuditAdmin from './AuditAdmin.jsx'
-import BookAdmin from './BookAdmin.jsx'
-import CirculationAdmin from './CirculationAdmin.jsx'
-import RenewalAdmin from './RenewalAdmin.jsx'
-import FeedbackAdmin from './FeedbackAdmin.jsx'
-import KnowledgeGapAdmin from './KnowledgeGapAdmin.jsx'
-import Editorial from './Editorial.jsx'
-import ImportModal from './ImportModal.jsx'
-import SyncAdmin from './SyncAdmin.jsx'
-import UsersAdmin from './UsersAdmin.jsx'
+
+const panelFallback = <div className="loading-state" role="status">Đang tải công cụ…</div>
 
 const tabs = [
   { id:'tasks', label:'Công việc & đối chiếu' },
@@ -525,8 +520,16 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
             <button className="secondary compact-action" onClick={() => { setSearch(''); setCategoryFilter('all'); setFilter('pending') }}>Chờ duyệt ({Array.isArray(rows) ? rows.filter(r => r.review_state === 'pending').length : 0})</button>
           </>}
         </div>}
-        {panel && <Editorial key={`${panel.kind}-${panel.row?.id ?? ''}`} panel={panel} isAdmin={isAdmin} userId={user?.id} mutate={mutate} busy={busy} error={modalError}
-          onClose={() => setPanel(null)} inspect={id => { const target = Array.isArray(rows) ? rows.find(r => r.id === id) : null; if (target) showPanel('versions', target) }} />}
+        {panel && (
+          <ErrorBoundary resetKey={`${panel.kind}-${panel.row?.id ?? ''}`} onClose={() => setPanel(null)}>
+            <Suspense fallback={panelFallback}>
+              <Editorial key={`${panel.kind}-${panel.row?.id ?? ''}`} panel={panel} isAdmin={isAdmin} userId={user?.id} mutate={mutate} busy={busy} error={modalError}
+                onClose={() => setPanel(null)} inspect={id => { const target = Array.isArray(rows) ? rows.find(r => r.id === id) : null; if (target) showPanel('versions', target) }} />
+            </Suspense>
+          </ErrorBoundary>
+        )}
+        <ErrorBoundary resetKey={`${tab}-${version}`}>
+        <Suspense fallback={panelFallback}>
         {tab === 'books' && <BookAdmin rows={rows} busy={busy || loading} error={error} modalError={modalError} clearModalError={clearModalError} query={bookQuery} onQuery={setBookQuery} onMutate={mutate} circulationEnabled={circulationEnabled} />}
         {tab === 'renewals' && <RenewalAdmin rows={rows} busy={busy} error={error} modalError={modalError} clearModalError={clearModalError} onMutate={mutate} />}
         {tab === 'feedback' && <FeedbackAdmin key={version} rows={rows} loading={loading} query={feedbackQuery} onQuery={setFeedbackQuery} onCreateKnowledge={createKnowledgeFromFeedback} />}
@@ -841,6 +844,8 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
           />
         )}
         {tab !== 'circulation' && !rows && !error && <div className="loading-state" role="status">Đang tải dữ liệu quản trị…</div>}
+        </Suspense>
+        </ErrorBoundary>
       </section>
       )}
       {editing && (
@@ -889,14 +894,18 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
         </Modal>
       )}
       {importingKnowledge && (
-        <ImportModal
-          target="knowledge" canPublish={isAdmin}
-          busy={busy}
-          error={modalError}
-          onClearError={clearModalError}
-          onMutate={mutate}
-          onClose={() => setImportingKnowledge(false)}
-        />
+        <ErrorBoundary resetKey="knowledge-import" onClose={() => setImportingKnowledge(false)}>
+          <Suspense fallback={panelFallback}>
+            <ImportModal
+              target="knowledge" canPublish={isAdmin}
+              busy={busy}
+              error={modalError}
+              onClearError={clearModalError}
+              onMutate={mutate}
+              onClose={() => setImportingKnowledge(false)}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
       {bulkDeletingKnowledge && (
         <Modal title={`Thu hồi ${activeSelectedKnowledge.length} mục tri thức đã chọn?`} onClose={() => { if (!busy) { setModalError(''); setBulkDeletingKnowledge(false) } }}>

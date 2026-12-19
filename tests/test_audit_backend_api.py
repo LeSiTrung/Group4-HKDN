@@ -177,6 +177,7 @@ def test_shared_store_refresh_retries_and_uses_transaction_on_fast_path(tmp_path
         db.execute('CREATE TABLE _ha_cursor(cluster TEXT PRIMARY KEY, revision INTEGER NOT NULL)')
         db.execute("INSERT INTO _ha_cursor VALUES('c1', 1)")
 
+    tx_modes = []
     tx_queries = []
     attempt = {'n': 0}
 
@@ -208,7 +209,8 @@ def test_shared_store_refresh_retries_and_uses_transaction_on_fast_path(tmp_path
             return FakeResult()
 
     @contextmanager
-    def fake_tx():
+    def fake_tx(*, batch_read=False):
+        tx_modes.append(batch_read)
         yield FakePg()
 
     store.transaction = fake_tx
@@ -217,9 +219,11 @@ def test_shared_store_refresh_retries_and_uses_transaction_on_fast_path(tmp_path
         assert rev == 5 and changed == set()
         assert attempt['n'] == 2
         # Fast-path hit MUST go through store.transaction() (which sets statement_timeout).
+        tx_modes.clear()
         tx_queries.clear()
         rev2, _ = store.refresh(db)
         assert rev2 == 5
+        assert tx_modes == [True]
         assert any(q.startswith('SELECT 1 FROM uth_sync.head') for q in tx_queries)
 
     # Exhausting all 4 attempts raises Conflict when cursor keeps advancing behind head.
@@ -239,7 +243,7 @@ def test_shared_store_refresh_retries_and_uses_transaction_on_fast_path(tmp_path
             return FakeResult()
 
     @contextmanager
-    def behind_tx():
+    def behind_tx(*, batch_read=False):
         yield AlwaysBehindPg()
 
     store.transaction = behind_tx

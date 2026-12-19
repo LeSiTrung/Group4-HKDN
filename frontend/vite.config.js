@@ -12,6 +12,10 @@ export default defineConfig(({ mode }) => ({
   resolve: {
     alias: {
       '@views': viewsPath(mode),
+      '@adminViews': fileURLToPath(new URL(
+        mode === 'test' ? './tests/eagerAdminViews.js' : './src/components/lazyAdminViews.js',
+        import.meta.url,
+      )),
     },
   },
   server: { proxy: { '/api': 'http://127.0.0.1:8000', '/health': 'http://127.0.0.1:8000' } },

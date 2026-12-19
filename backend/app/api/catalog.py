@@ -14,6 +14,7 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.responses import Response
+from psycopg.errors import UniqueViolation
 from pydantic import BaseModel, Field, model_validator
 
 from ..services.catalog import (
@@ -125,11 +126,21 @@ def list_books(
             params.append(kind)
         if published != 'all':
             clauses.append('b.published=?')
-            params.append(1 if published == 'published' else 0)
+            params.append(published == 'published')
         from_clause = 'FROM books b'
         if q:
             fts_expr = _admin_fts_expr(q)
-            if fts_expr:
+            if getattr(db, 'postgres', False):
+                folded = normalize_catalog(q)
+                if folded:
+                    from_clause = 'FROM books b JOIN book_search bs ON bs.book_id=b.id'
+                    escaped = folded.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+                    clauses.append("bs.admin_text LIKE ? ESCAPE '\\'")
+                    params.append(f'%{escaped}%')
+                else:
+                    clauses.append("strpos(lower(b.title || ' ' || b.author || ' ' || b.subjects), ?) > 0")
+                    params.append(q.lower())
+            elif fts_expr:
                 from_clause = 'FROM books b JOIN books_fts f ON f.rowid=b.id'
                 clauses.append('books_fts MATCH ?')
                 params.append(fts_expr)
@@ -177,7 +188,7 @@ def create_book(body:BookInput,request:Request,user:StaffUser):
         with staff_database(request,user,write=True) as db:
             row=save_book(db,body)
             audit(db,user['id'],'book.create',row['id'])
-    except sqlite3.IntegrityError:
+    except (sqlite3.IntegrityError, UniqueViolation):
         raise HTTPException(409,'Nguồn biểu ghi đã tồn tại; hãy sửa bản ghi hiện có.')
     request.app.state.vectors.invalidate_books()
     return row
@@ -191,14 +202,15 @@ class BookEdit(BookInput):
 def update_book(row_id:Annotated[int,Path(gt=0,le=9223372036854775807)],body:BookEdit,request:Request,user:StaffUser):
     try:
         with staff_database(request,user,write=True) as db:
-            current=db.execute('SELECT * FROM books WHERE id=?',(row_id,)).fetchone()
+            lock = ' FOR UPDATE' if getattr(db, 'postgres', False) else ''
+            current=db.execute('SELECT * FROM books WHERE id=?' + lock,(row_id,)).fetchone()
             if not current:
                 raise HTTPException(404,'Không tìm thấy biểu ghi.')
             if body.revision is not None and body.revision!=row_fingerprint(dict(current)):
                 raise HTTPException(409,'Biểu ghi đã thay đổi. Hãy đóng biểu mẫu, làm mới danh mục và mở lại để đối chiếu.')
             row=save_book(db,body,row_id)
             audit(db,user['id'],'book.update',row_id)
-    except sqlite3.IntegrityError:
+    except (sqlite3.IntegrityError, UniqueViolation):
         raise HTTPException(409,'Nguồn biểu ghi đã thuộc bản ghi khác.')
     request.app.state.vectors.invalidate_books()
     return row
@@ -308,7 +320,8 @@ def import_books_batch(body: ImportBooksBatch, request: Request, user: StaffUser
     with staff_database(request, user, write=True) as db:
         before = {}
         for book in body.items:
-            existing = db.execute('SELECT * FROM books WHERE source_url=?', (book.source_url,)).fetchone()
+            lock = ' FOR UPDATE' if getattr(db, 'postgres', False) else ''
+            existing = db.execute('SELECT * FROM books WHERE source_url=?' + lock, (book.source_url,)).fetchone()
             if body.duplicate_mode == 'update' and body.expected_versions is not None:
                 current = row_fingerprint(dict(existing)) if existing else None
                 if book.source_url not in body.expected_versions or body.expected_versions[book.source_url] != current:
@@ -344,12 +357,12 @@ def bulk_books_action(body: BulkBooksAction, request: Request, user: StaffUser):
     with staff_database(request, user, write=True) as db:
         if body.action == 'publish':
             affected = db.execute(
-                f'UPDATE books SET published=1 WHERE id IN ({placeholders})',
+                f'UPDATE books SET published=TRUE WHERE id IN ({placeholders})',
                 tuple(unique_ids),
             ).rowcount
         elif body.action == 'unpublish':
             affected = db.execute(
-                f'UPDATE books SET published=0 WHERE id IN ({placeholders})',
+                f'UPDATE books SET published=FALSE WHERE id IN ({placeholders})',
                 tuple(unique_ids),
             ).rowcount
         else:

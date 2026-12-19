@@ -79,6 +79,7 @@ jobs:
           cp -n backend/.env.example backend/.env
           SITE_DOMAIN=library.example.test docker compose --env-file backend/.env config -q
           SITE_DOMAIN=junndung.tech UTH_DATABASE_URL=postgresql://placeholder docker compose --env-file backend/.env -f compose.yaml -f compose.ha.yaml config -q
+          SITE_DOMAIN=junndung.tech UTH_POSTGRES_URL=postgresql://placeholder docker compose --env-file backend/.env --profile qdrant -f compose.yaml -f compose.postgres.yaml config -q
           SITE_DOMAIN=library.example.test docker compose --env-file backend/.env --profile qdrant config -q
           SITE_DOMAIN=library.example.test docker compose -f compose.yaml -f compose.gpu.yaml --env-file backend/.env config -q
           SITE_DOMAIN=library.example.test docker compose -f compose.yaml -f compose.local.yaml --env-file backend/.env config -q

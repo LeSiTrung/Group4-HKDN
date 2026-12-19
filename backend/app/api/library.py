@@ -11,13 +11,13 @@ from ..services.catalog import (
     search_books_with_status,
     smart_catalog_search,
 )
-from ..services.circulation import attach_circulation
+from ..services.circulation import attach_circulation_from_factory
 from ..services.integrations import (
     IntegrationError,
     library_loans,
     library_renew,
 )
-from .auth import CurrentUser, ensure_current_account
+from .auth import CurrentUser, ensure_current_account, read_database
 
 router = APIRouter(tags=['library'])
 logger = logging.getLogger('app.api.library')
@@ -82,8 +82,7 @@ def catalog(
     start = (page - 1) * page_size
     items = rows[start:start + page_size]
     if items and request.app.state.settings.circulation:
-        with request.app.state.db() as db:
-            items = attach_circulation(db, items, request.app.state.settings)
+        items = attach_circulation_from_factory(request.app.state.db, items, request.app.state.settings)
     return {
         'items': items, 'total': len(rows), 'page': page, 'page_size': page_size,
         'source': 'local',
@@ -104,13 +103,13 @@ class Renewal(LibraryAccess):
 
 @router.post('/library/loans')
 def loans(body: LibraryAccess, request: Request, user: CurrentUser):
-    with request.app.state.db() as db:
+    with read_database(request) as db:
         db.execute('BEGIN')
-        ensure_current_account(db, user)
+        ensure_current_account(db, user, lock=False)
     result = library_loans(body.access_token)
-    with request.app.state.db() as db:
+    with read_database(request) as db:
         db.execute('BEGIN')
-        ensure_current_account(db, user)
+        ensure_current_account(db, user, lock=False)
     return result
 
 
@@ -129,7 +128,11 @@ def renew(body: Renewal, request: Request, user: CurrentUser):
             raise HTTPException(409, 'Yêu cầu đã được ghi nhận. Cần đối soát trạng thái trước khi gửi lại.')
         if db.execute("SELECT 1 FROM renewals WHERE user_id=? AND loan_id=? AND state IN ('pending','uncertain')", (user['id'], body.loan_id)).fetchone():
             raise HTTPException(409, 'Có yêu cầu chưa xác định kết quả cho tài liệu này. Vui lòng liên hệ đối soát.')
-        db.execute("INSERT INTO renewals VALUES (?,?,?,'pending',NULL)", (body.idempotency_key, user['id'], body.loan_id))
+        claimed = db.execute(
+            "INSERT INTO renewals(idempotency_key,user_id,loan_id,state,result) VALUES (?,?,?,'pending',NULL) "
+            "ON CONFLICT(idempotency_key) DO NOTHING", (body.idempotency_key, user['id'], body.loan_id))
+        if not claimed.rowcount:
+            raise HTTPException(409, 'Mã yêu cầu đã được dùng cho giao dịch khác.')
     try:
         result = library_renew(body.access_token, body.loan_id, body.idempotency_key)
     except Exception as exc:

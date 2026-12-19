@@ -20,7 +20,7 @@ from pathlib import Path
 from time import monotonic
 from uuid import NAMESPACE_URL, uuid5
 
-from ..config import auto_fastembed_threads
+from ..config import auto_fastembed_threads, clamped_int
 
 logger = logging.getLogger(__name__)
 
@@ -260,11 +260,12 @@ def row_fingerprint(row):
 class VectorDocuments(Sequence):
     """Catalog documents projected once per SQLite revision and treated as read-only."""
 
-    def __init__(self, rows):
+    def __init__(self, rows, *, metadata_by_id=None):
         self._rows = tuple(rows)
         self.by_id = {row['id']: row for row in self._rows}
         self.row_hashes = {source_id: row_fingerprint(row) for source_id, row in self.by_id.items()}
         self.fingerprint = row_fingerprint(self.row_hashes)
+        self.metadata_by_id = metadata_by_id
 
     def __getitem__(self, index):
         return self._rows[index]
@@ -291,6 +292,7 @@ def _configured_fastembed_threads(settings):
 class VectorIndex:
     def __init__(self, settings):
         self.settings, self.lock = settings, threading.RLock()
+        self.store = None
         self.reader_state = threading.Condition()
         self.active_readers = 0
         self.client = self.model = None
@@ -299,6 +301,8 @@ class VectorIndex:
         self._vector_model = None
         self.fingerprint = None
         self.fingerprints = {}
+        self._kind_payload_ready = {}
+        self._indexes_ensured = set()
         self.namespaces = {}
         self.book_lock = threading.Lock()
         self.book_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='opac-index')
@@ -327,6 +331,105 @@ class VectorIndex:
         version = 'chunks_v2_' if namespace == 'books' and self._use_compact_books() else 'chunks_v1_'
         return namespace + '_' + version + hashlib.sha256(self.model_name.encode()).hexdigest()[:12]
 
+    def _alias(self, namespace):
+        if namespace not in ('knowledge', 'books'):
+            raise ValueError('Unsupported vector namespace')
+        return f'{namespace}_v2'
+
+    def _is_remote_client(self):
+        if not os.getenv('QDRANT_URL', '').strip() or self.client is None:
+            return False
+        inner = getattr(self.client, '_client', None)
+        return type(inner).__name__ != 'QdrantLocal'
+
+    def _use_aliases(self):
+        return self._is_remote_client() and os.getenv('QDRANT_USE_ALIASES', 'true').strip().lower() not in ('0', 'false', 'no')
+
+    def _build_payload(self, row, row_hash, number, text, namespace, *, meta=None, source_revision=0):
+        meta = meta or {}
+        return {
+            'source_id': row['id'],
+            'source_type': 'book' if namespace == 'books' else 'knowledge',
+            'chunk_index': number,
+            'chunk_no': number,
+            'row_hash': row_hash,
+            'content_hash': row_hash,
+            'title': str(row.get('question') or row.get('title') or '')[:300],
+            'category': str(meta.get('category') if meta.get('category') is not None else row.get('category') or ''),
+            'kind': str(meta.get('kind') if meta.get('kind') is not None else row.get('kind') or ('books' if namespace == 'books' else 'knowledge')),
+            'published': True,
+            'source_revision': int(source_revision),
+            'source_url': str(meta.get('source_url') if meta.get('source_url') is not None else row.get('source_url') or ''),
+            'text': text,
+        }
+
+    @staticmethod
+    def _payload_equivalent(existing_payload, target_payload):
+        if not isinstance(existing_payload, dict):
+            return False
+        if existing_payload == target_payload:
+            return True
+        if existing_payload.keys() != target_payload.keys():
+            return False
+        return all(
+            key == 'source_revision' or existing_payload[key] == target_payload[key]
+            for key in target_payload
+        )
+
+    def _ensure_payload_indexes(self, collection):
+        from qdrant_client.models import PayloadSchemaType
+
+        if not os.getenv('QDRANT_URL') or collection in self._indexes_ensured:
+            return
+        self.client.create_payload_index(
+            collection, field_name='source_id', field_schema=PayloadSchemaType.INTEGER, wait=True,
+        )
+        if not self._is_remote_client():
+            self._indexes_ensured.add(collection)
+            return
+        all_ok = True
+        for field_name, schema in (
+            ('source_type', PayloadSchemaType.KEYWORD),
+            ('category', PayloadSchemaType.KEYWORD),
+            ('kind', PayloadSchemaType.KEYWORD),
+            ('published', PayloadSchemaType.BOOL),
+        ):
+            try:
+                self.client.create_payload_index(
+                    collection, field_name=field_name, field_schema=schema, wait=True,
+                )
+            except Exception as exc:  # noqa: BLE001 - best-effort secondary payload index on remote Qdrant
+                all_ok = False
+                logger.warning('Could not create payload index %s on %s: %s', field_name, collection, type(exc).__name__)
+        if all_ok:
+            self._indexes_ensured.add(collection)
+
+    def _sync_alias(self, namespace, collection):
+        if not self._use_aliases():
+            return
+        alias = self._alias(namespace)
+        try:
+            from qdrant_client.models import (
+                CreateAlias,
+                CreateAliasOperation,
+                DeleteAlias,
+                DeleteAliasOperation,
+            )
+            current = self.client.get_aliases()
+            existing_target = next(
+                (entry.collection_name for entry in getattr(current, 'aliases', ()) if entry.alias_name == alias),
+                None,
+            )
+            if existing_target == collection:
+                return
+            ops = []
+            if existing_target is not None:
+                ops.append(DeleteAliasOperation(delete_alias=DeleteAlias(alias_name=alias)))
+            ops.append(CreateAliasOperation(create_alias=CreateAlias(collection_name=collection, alias_name=alias)))
+            self.client.update_collection_aliases(change_aliases_operations=ops)
+        except Exception as exc:  # noqa: BLE001 - alias updates must never abort an otherwise completed rebuild
+            logger.warning('Could not update alias %s -> %s: %s', alias, collection, type(exc).__name__)
+
     def _chunks_for(self, row, namespace):
         if namespace == 'books' and self._use_compact_books():
             return compact_book_chunks(row)
@@ -348,7 +451,35 @@ class VectorIndex:
         except sqlite3.Error:
             return None
 
-    def _read_persisted_sync(self, collection):
+    def _pg_store(self):
+        store = getattr(self, 'store', None)
+        return store if getattr(store, 'postgres', False) else None
+
+    def _read_persisted_sync(self, collection, namespace=None):
+        pg_store = self._pg_store()
+        if pg_store is not None:
+            try:
+                row = pg_store.query_one(
+                    'SELECT collection, corpus_hash, item_count, chunk_count, synced_revision '
+                    'FROM vector_sync_state WHERE collection=?',
+                    (collection,),
+                )
+                if row is None:
+                    return None
+                data = {
+                    'collection': row['collection'],
+                    'corpus_hash': row['corpus_hash'],
+                    'item_count': int(row['item_count']),
+                    'chunk_count': int(row['chunk_count']),
+                    'catalog_revision': int(row['synced_revision']) if namespace == 'books' else None,
+                }
+                if namespace == 'books':
+                    rev = pg_store.query_one('SELECT value FROM catalog_revision WHERE id=1')
+                    data['_current_catalog_revision'] = int(rev[0]) if rev is not None else None
+                return data
+            except Exception as exc:  # noqa: BLE001 - fall back to full scan if sync metadata unavailable
+                logger.warning('Could not read PostgreSQL vector sync state for %s: %s', collection, type(exc).__name__)
+                return None
         db_path = self._meta_db_path()
         if db_path is None:
             return None
@@ -366,6 +497,28 @@ class VectorIndex:
             return None
 
     def _write_persisted_sync(self, collection, fingerprint, item_count, chunk_count, namespace):
+        pg_store = self._pg_store()
+        if pg_store is not None:
+            try:
+                with pg_store.connect() as db:
+                    rev_row = db.execute(
+                        'SELECT value FROM catalog_revision WHERE id=1'
+                        if namespace == 'books'
+                        else 'SELECT value FROM knowledge_revision WHERE id=1'
+                    ).fetchone()
+                    synced_rev = int(rev_row[0]) if rev_row is not None else 0
+                    db.execute(
+                        'INSERT INTO vector_sync_state(namespace, collection, alias, corpus_hash, item_count, chunk_count, synced_revision, updated_at) '
+                        'VALUES (?, ?, ?, ?, ?, ?, ?, now()) '
+                        'ON CONFLICT (namespace) DO UPDATE SET '
+                        'collection=excluded.collection, alias=excluded.alias, corpus_hash=excluded.corpus_hash, '
+                        'item_count=excluded.item_count, chunk_count=excluded.chunk_count, '
+                        'synced_revision=excluded.synced_revision, updated_at=now()',
+                        (namespace, collection, self._alias(namespace), fingerprint, int(item_count), int(chunk_count), synced_rev),
+                    )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning('Could not persist PostgreSQL vector sync state for %s: %s', collection, type(exc).__name__)
+            return
         db_path = self._meta_db_path()
         if db_path is None:
             return
@@ -387,8 +540,19 @@ class VectorIndex:
             logger.warning('Could not persist vector sync metadata for %s: %s', collection, type(exc).__name__)
 
     def _clear_persisted_sync_collections(self, collections):
+        if not collections:
+            return
+        pg_store = self._pg_store()
+        if pg_store is not None:
+            try:
+                with pg_store.connect() as db:
+                    for col in collections:
+                        db.execute('DELETE FROM vector_sync_state WHERE collection=?', (col,))
+            except Exception as exc:  # noqa: BLE001 - best-effort sync metadata cleanup
+                logger.warning('Could not clear PostgreSQL vector sync state: %s', type(exc).__name__)
+            return
         db_path = self._meta_db_path()
-        if db_path is None or not collections:
+        if db_path is None:
             return
         try:
             with closing(sqlite3.connect(str(db_path), timeout=5)) as db:
@@ -403,7 +567,7 @@ class VectorIndex:
         self._clear_persisted_sync_collections(targets)
 
     def _try_persisted_fast_path(self, collection, fingerprint, item_count, namespace):
-        persisted = self._read_persisted_sync(collection)
+        persisted = self._read_persisted_sync(collection, namespace=namespace)
         if not persisted:
             return None
         if (persisted.get('collection') != collection
@@ -482,20 +646,69 @@ class VectorIndex:
         finally:
             self.lock.release()
 
-    def invalidate(self):
+    def invalidate(self, namespace=None):
         with self._write_access():
-            self.fingerprints.clear()
-            self.fingerprint = None
-            with self.book_lock:
-                self.knowledge_retry_at = 0
-            for status in self.namespaces.values():
-                status['ready'] = False
-            self._clear_persisted_sync()
+            if namespace is None:
+                self.fingerprints.clear()
+                self.fingerprint = None
+                with self.book_lock:
+                    self.knowledge_retry_at = 0
+                for status in self.namespaces.values():
+                    status['ready'] = False
+                self._clear_persisted_sync()
+                return
+            collection = self._collection(namespace)
+            self.fingerprints.pop(collection, None)
+            if namespace == 'knowledge':
+                with self.book_lock:
+                    self.knowledge_retry_at = 0
+            elif namespace == 'books':
+                with self.book_lock:
+                    self.book_revision += 1
+            if namespace in self.namespaces:
+                self.namespaces[namespace]['ready'] = False
+            if not self.fingerprints:
+                self.fingerprint = None
+            self._clear_persisted_sync(namespace)
 
     def invalidate_books(self):
         with self.book_lock:
             self.book_revision += 1
         self._clear_persisted_sync('books')
+
+    def is_namespace_synced(self, namespace):
+        collection = self._collection(namespace)
+        return collection in self.fingerprints or bool(self.namespaces.get(namespace, {}).get('ready'))
+
+    def sync_incremental(self, namespace, rows):
+        """Refresh in-memory fingerprint and persisted sync state after outbox drains cleanly."""
+        with self._write_access():
+            collection = self._collection(namespace)
+            self._init(model=False)
+            corpus = rows if isinstance(rows, VectorDocuments) else VectorDocuments(rows)
+            exists = self.client.collection_exists(collection)
+            if not exists:
+                if len(corpus) > 0:
+                    return False
+                points_count = 0
+            else:
+                info = self.client.get_collection(collection)
+                points_count = getattr(info, 'points_count', None)
+                if not isinstance(points_count, int):
+                    return False
+            self.fingerprints[collection] = corpus.fingerprint
+            self.fingerprint = corpus.fingerprint
+            self.error = None
+            self.namespaces[namespace] = {'sources': len(corpus), 'chunks': points_count, 'ready': True}
+            with self.book_lock:
+                if namespace == 'books':
+                    self.book_ready_revision = self.book_revision
+                    self.book_retry_at = 0
+                elif namespace == 'knowledge':
+                    self.knowledge_retry_at = 0
+            if exists or len(corpus) == 0:
+                self._write_persisted_sync(collection, corpus.fingerprint, len(corpus), points_count, namespace)
+            return True
 
     def _local_collections_root(self):
         if os.getenv('QDRANT_URL', '').strip():
@@ -628,10 +841,9 @@ class VectorIndex:
                 self.book_ready_revision = revision
                 self.book_retry_at = 0
 
-    def rebuild(self, rows, namespace='knowledge'):
+    def rebuild(self, rows, namespace='knowledge', *, metadata_by_id=None):
         from qdrant_client.models import (
             Distance,
-            PayloadSchemaType,
             PointIdsList,
             PointStruct,
             VectorParams,
@@ -641,6 +853,7 @@ class VectorIndex:
                 collection = self._collection(namespace)
                 self._init(model=False)
                 corpus = rows if isinstance(rows, VectorDocuments) else VectorDocuments(rows)
+                effective_meta = metadata_by_id if metadata_by_id is not None else getattr(corpus, 'metadata_by_id', None)
                 row_hashes, fingerprint = corpus.row_hashes, corpus.fingerprint
                 exists = self.client.collection_exists(collection)
                 if exists and fingerprint == self.fingerprints.get(collection):
@@ -657,10 +870,12 @@ class VectorIndex:
                 documents = {}
                 for row in rows:
                     row_hash = row_hashes[row['id']]
+                    meta = effective_meta.get(row['id']) if effective_meta else None
                     for number, text in enumerate(self._chunks_for(row, namespace)):
                         chunk_id = str(uuid5(NAMESPACE_URL, f'{collection}:{row["id"]}:{row_hash}:{number}'))
-                        documents[chunk_id] = {'source_id': row['id'], 'row_hash': row_hash,
-                                               'chunk_index': number, 'text': text}
+                        documents[chunk_id] = self._build_payload(
+                            row, row_hash, number, text, namespace, meta=meta, source_revision=0,
+                        )
                 existing, offset = {}, None
                 if exists:
                     while True:
@@ -673,7 +888,7 @@ class VectorIndex:
                         if offset is None:
                             break
                 changed = [(chunk_id, payload) for chunk_id, payload in documents.items()
-                           if existing.get(chunk_id) != payload]
+                           if not self._payload_equivalent(existing.get(chunk_id), payload)]
                 if changed:
                     self.namespaces[namespace] = {'sources': len(rows), 'chunks': len(documents) - len(changed),
                                                   'target_chunks': len(documents), 'ready': False}
@@ -693,9 +908,9 @@ class VectorIndex:
                         batch_vectors = [shared[text] if text in shared else by_text[text]
                                          for text in (payload['text'] for _, payload in batch)]
                         if not exists:
+                            self._indexes_ensured.discard(collection)
                             self.client.create_collection(collection, vectors_config=VectorParams(size=len(batch_vectors[0]), distance=Distance.COSINE))
-                            if os.getenv('QDRANT_URL'):
-                                self.client.create_payload_index(collection, field_name='source_id', field_schema=PayloadSchemaType.INTEGER)
+                            self._ensure_payload_indexes(collection)
                             exists = True
                         self.client.upsert(collection, points=[PointStruct(id=chunk_id, vector=vector.tolist(), payload=payload)
                                            for (chunk_id, payload), vector in zip(batch, batch_vectors)], wait=True)
@@ -709,6 +924,11 @@ class VectorIndex:
                     with self.book_lock:
                         self.knowledge_retry_at = 0
                 self.namespaces[namespace] = {'sources': len(rows), 'chunks': len(documents), 'ready': True}
+                if namespace == 'books' and exists:
+                    self._kind_payload_ready[collection] = True
+                if exists:
+                    self._ensure_payload_indexes(collection)
+                    self._sync_alias(namespace, collection)
                 if exists or not documents:
                     self._write_persisted_sync(collection, fingerprint, len(rows), len(documents), namespace)
                 return len(rows)
@@ -741,22 +961,233 @@ class VectorIndex:
                     self._query_vectors.popitem(last=False)
         return vector
 
-    def search_chunks(self, question, rows, namespace='knowledge', source_ids=None, *, ready_only=False):
+    def upsert_source(self, namespace, document, *, meta=None, source_revision=0):
+        """Incrementally replace all vector points for one published source."""
+        from qdrant_client.models import (
+            Distance,
+            FieldCondition,
+            Filter,
+            FilterSelector,
+            MatchValue,
+            PointStruct,
+            VectorParams,
+        )
+        source_id = document['id']
+        row_hash = row_fingerprint(document)
+        chunks = self._chunks_for(document, namespace)
+        with self._write_access():
+            collection = self._collection(namespace)
+            self._init(model=bool(chunks))
+            exists = self.client.collection_exists(collection)
+            points = []
+            if chunks:
+                vectors = list(self.model.embed(chunks))
+                if len(vectors) != len(chunks):
+                    raise ValueError('Incomplete embedding batch')
+                if not exists:
+                    self._indexes_ensured.discard(collection)
+                    self.client.create_collection(
+                        collection,
+                        vectors_config=VectorParams(size=len(vectors[0]), distance=Distance.COSINE),
+                    )
+                    self._ensure_payload_indexes(collection)
+                    self._sync_alias(namespace, collection)
+                    exists = True
+                for number, (text, vector) in enumerate(zip(chunks, vectors)):
+                    chunk_id = str(uuid5(NAMESPACE_URL, f'{collection}:{source_id}:{row_hash}:{number}'))
+                    payload = self._build_payload(
+                        document, row_hash, number, text, namespace, meta=meta, source_revision=source_revision,
+                    )
+                    points.append(PointStruct(id=chunk_id, vector=vector.tolist(), payload=payload))
+            if exists:
+                self.client.delete(
+                    collection,
+                    points_selector=FilterSelector(
+                        filter=Filter(must=[FieldCondition(key='source_id', match=MatchValue(value=source_id))])
+                    ),
+                    wait=True,
+                )
+            if points:
+                self.client.upsert(collection, points=points, wait=True)
+                if namespace == 'books':
+                    self._kind_payload_ready[collection] = True
+            self.fingerprints.pop(collection, None)
+            self._clear_persisted_sync(namespace)
+            return len(points)
+
+    def delete_source(self, namespace, source_id):
+        """Remove all vector points belonging to a withdrawn or deleted source."""
+        from qdrant_client.models import (
+            FieldCondition,
+            Filter,
+            FilterSelector,
+            MatchValue,
+        )
+        with self._write_access():
+            collection = self._collection(namespace)
+            self._init(model=False)
+            if not self.client.collection_exists(collection):
+                return
+            self.client.delete(
+                collection,
+                points_selector=FilterSelector(
+                    filter=Filter(must=[FieldCondition(key='source_id', match=MatchValue(value=source_id))])
+                ),
+                wait=True,
+            )
+            self.fingerprints.pop(collection, None)
+            self._clear_persisted_sync(namespace)
+
+    def collection_source_ids(self, namespace):
+        """Return the set of distinct source_id values currently stored in Qdrant."""
+        collection = self._collection(namespace)
+        if self.client is None:
+            with self._write_access():
+                self._init(model=False)
+        with self._read_access():
+            if self.client is None or not self.client.collection_exists(collection):
+                return set()
+            ids = set()
+            offset = None
+            while True:
+                page, offset = self.client.scroll(
+                    collection, offset=offset, limit=4096,
+                    with_payload=['source_id'], with_vectors=False,
+                )
+                for point in page:
+                    sid = (point.payload or {}).get('source_id')
+                    if isinstance(sid, int):
+                        ids.add(sid)
+                if offset is None:
+                    break
+            return ids
+
+    def _has_kind_payload(self, collection):
+        cached = self._kind_payload_ready.get(collection)
+        if cached is not None:
+            return cached
+        if not self._is_remote_client():
+            self._kind_payload_ready[collection] = False
+            return False
+        try:
+            sample, _ = self.client.scroll(collection, limit=1, with_payload=['kind'], with_vectors=False)
+            ready = bool(sample) and bool((sample[0].payload or {}).get('kind'))
+        except Exception:  # noqa: BLE001 - fall back safely if kind probe fails
+            ready = False
+        self._kind_payload_ready[collection] = ready
+        return ready
+
+    def _query_collection_chunks(self, question, corpus, namespace, collection, *, source_ids=None, kind=None, limit=None):
+        from qdrant_client.models import FieldCondition, Filter, MatchAny, MatchValue
+
+        vector = self._query_vector(question)
+        allowed_ids = None
+        if (
+            namespace == 'books'
+            and kind in ('books', 'digital')
+            and self._is_remote_client()
+            and self._has_kind_payload(collection)
+        ):
+            # Use indexed KEYWORD payload filter instead of serializing 14k+ IDs into MatchAny.
+            query_filter = Filter(must=[FieldCondition(key='kind', match=MatchValue(value=kind))])
+        elif source_ids is None:
+            query_filter = None
+        elif len(source_ids) > 128:
+            # Avoid huge MatchAny payload scans (local O(points*ids) and legacy remote 14k-ID JSON).
+            allowed_ids = source_ids if isinstance(source_ids, (set, frozenset)) else set(source_ids)
+            query_filter = None
+        else:
+            query_filter = Filter(must=[FieldCondition(key='source_id', match=MatchAny(any=list(source_ids)))])
+        top_k = clamped_int('RAG_VECTOR_TOP_K', 6, 1, 50) if limit is None else max(1, min(50, int(limit)))
+        query_options = {'query': vector, 'query_filter': query_filter, 'limit': top_k, 'score_threshold': 0.45}
+        if allowed_ids is not None:
+            by_source = {}
+            hits = []
+            for candidate_limit in (max(192, top_k * 16), 1024):
+                candidates = self.client.query_points(collection, **{**query_options, 'limit': candidate_limit}).points
+                if namespace == 'books':
+                    by_source.clear()
+                    for point in candidates:
+                        sid = (point.payload or {}).get('source_id')
+                        if sid in allowed_ids:
+                            by_source.setdefault(sid, point)
+                            if len(by_source) >= top_k:
+                                break
+                    hits = list(by_source.values())[:top_k]
+                else:
+                    hits = [point for point in candidates if (point.payload or {}).get('source_id') in allowed_ids][:top_k]
+                if len(hits) >= top_k or len(candidates) < candidate_limit:
+                    break
+        elif namespace == 'books':
+            # A slightly larger chunk pool usually gives top_k distinct sources in one query.
+            pool_limit = max(18, top_k * 3)
+            candidates = self.client.query_points(collection, **{**query_options, 'limit': pool_limit}).points
+            by_source = {}
+            for point in candidates:
+                by_source.setdefault((point.payload or {}).get('source_id'), point)
+            if len(by_source) < top_k and len(candidates) == pool_limit:
+                groups = self.client.query_points_groups(collection, group_by='source_id', group_size=1,
+                                                         **query_options).groups
+                hits = [group.hits[0] for group in groups if group.hits]
+            else:
+                hits = list(by_source.values())[:top_k]
+        else:
+            hits = self.client.query_points(collection, **query_options).points
+        matches = []
+        for hit in hits:
+            payload = hit.payload or {}
+            source_id = payload.get('source_id')
+            if source_id in corpus.by_id and payload.get('row_hash') == corpus.row_hashes[source_id]:
+                matches.append({'row': corpus.by_id[source_id], 'text': payload['text'],
+                                'score': float(hit.score), 'chunk_id': str(hit.id)})
+        return matches
+
+    def search_chunks(self, question, rows, namespace='knowledge', source_ids=None, *, ready_only=False, limit=None, kind=None):
         if len(question.encode('utf-8')) > 384:
             raise ValueError('Embedding query exceeds 384 UTF-8 bytes')
         if namespace == 'knowledge' and not ready_only and os.getenv('QDRANT_URL', '').strip() and not getattr(self.settings, 'testing', False):
             with self.book_lock:
                 if monotonic() < self.knowledge_retry_at:
                     raise IndexBusy('Vector index cooling down after previous error')
+        collection = self._collection(namespace)
+        corpus = rows if isinstance(rows, VectorDocuments) else VectorDocuments(rows)
+        # Fast-path under shared _read_access() when the index is already warm and matches
+        # the current fingerprint, avoiding exclusive write-lock serialization on FAQ searches.
+        if not ready_only:
+            with self._read_access():
+                if self.closing.is_set():
+                    raise IndexBusy('Vector index is shutting down')
+                if (
+                    self.client is not None
+                    and self.model is not None
+                    and corpus.fingerprint == self.fingerprints.get(collection)
+                ):
+                    if not rows or (source_ids is not None and not source_ids):
+                        return []
+                    try:
+                        matches = self._query_collection_chunks(
+                            question, corpus, namespace, collection,
+                            source_ids=source_ids, kind=kind, limit=limit,
+                        )
+                        self.error = None
+                        self.namespaces.setdefault(namespace, {'sources': len(corpus), 'chunks': 0})['ready'] = True
+                        return matches
+                    except IndexBusy:
+                        raise
+                    except Exception as exc:
+                        self.error = type(exc).__name__
+                        if namespace == 'knowledge' and os.getenv('QDRANT_URL', '').strip() and not getattr(self.settings, 'testing', False):
+                            with self.book_lock:
+                                self.knowledge_retry_at = monotonic() + 30
+                        self.namespaces.setdefault(namespace, {'sources': 0, 'chunks': 0})['ready'] = False
+                        raise
         access = self._read_access() if ready_only else self._write_access(blocking=False)
         with access:
             try:
-                from qdrant_client.models import FieldCondition, Filter, MatchAny
                 if self.closing.is_set():
                     raise IndexBusy('Vector index is shutting down')
-                corpus = rows if isinstance(rows, VectorDocuments) else VectorDocuments(rows)
                 if ready_only:
-                    if corpus.fingerprint != self.fingerprints.get(self._collection(namespace)):
+                    if corpus.fingerprint != self.fingerprints.get(collection):
                         self.namespaces.setdefault(namespace, {'sources': 0, 'chunks': 0})['ready'] = False
                         raise IndexBusy('Book metadata changed since indexing')
                 else:
@@ -768,58 +1199,10 @@ class VectorIndex:
                         raise IndexBusy('Vector index is still preparing')
                 else:
                     self._init()
-                vector = self._query_vector(question)
-                allowed_ids = None
-                if source_ids is None:
-                    query_filter = None
-                elif not os.getenv('QDRANT_URL') and len(source_ids) > 128:
-                    # Local Qdrant evaluates MatchAny linearly per point (O(points * ids));
-                    # post-filter vectorized top-k candidates with an O(1) set lookup instead.
-                    allowed_ids = source_ids if isinstance(source_ids, (set, frozenset)) else set(source_ids)
-                    query_filter = None
-                else:
-                    query_filter = Filter(must=[FieldCondition(key='source_id', match=MatchAny(any=list(source_ids)))])
-                collection = self._collection(namespace)
-                query_options = {'query': vector, 'query_filter': query_filter, 'limit': 6, 'score_threshold': 0.45}
-                if allowed_ids is not None:
-                    by_source = {}
-                    hits = []
-                    for candidate_limit in (192, 1024):
-                        candidates = self.client.query_points(collection, **{**query_options, 'limit': candidate_limit}).points
-                        if namespace == 'books':
-                            by_source.clear()
-                            for point in candidates:
-                                sid = (point.payload or {}).get('source_id')
-                                if sid in allowed_ids:
-                                    by_source.setdefault(sid, point)
-                                    if len(by_source) >= 6:
-                                        break
-                            hits = list(by_source.values())[:6]
-                        else:
-                            hits = [point for point in candidates if (point.payload or {}).get('source_id') in allowed_ids][:6]
-                        if len(hits) >= 6 or len(candidates) < candidate_limit:
-                            break
-                elif namespace == 'books':
-                    # A slightly larger chunk pool usually gives six sources in one query.
-                    candidates = self.client.query_points(collection, **{**query_options, 'limit': 18}).points
-                    by_source = {}
-                    for point in candidates:
-                        by_source.setdefault((point.payload or {}).get('source_id'), point)
-                    if len(by_source) < 6 and len(candidates) == 18:
-                        groups = self.client.query_points_groups(collection, group_by='source_id', group_size=1,
-                                                                 **query_options).groups
-                        hits = [group.hits[0] for group in groups if group.hits]
-                    else:
-                        hits = list(by_source.values())[:6]
-                else:
-                    hits = self.client.query_points(collection, **query_options).points
-                matches = []
-                for hit in hits:
-                    payload = hit.payload or {}
-                    source_id = payload.get('source_id')
-                    if source_id in corpus.by_id and payload.get('row_hash') == corpus.row_hashes[source_id]:
-                        matches.append({'row': corpus.by_id[source_id], 'text': payload['text'],
-                                        'score': float(hit.score), 'chunk_id': str(hit.id)})
+                matches = self._query_collection_chunks(
+                    question, corpus, namespace, collection,
+                    source_ids=source_ids, kind=kind, limit=limit,
+                )
                 if not ready_only:
                     self.error = None
                     self.namespaces[namespace]['ready'] = True
@@ -834,9 +1217,11 @@ class VectorIndex:
                 self.namespaces.setdefault(namespace, {'sources': 0, 'chunks': 0})['ready'] = False
                 raise
 
-    def search(self, question, rows, namespace='knowledge', source_ids=None, *, ready_only=False):
+    def search(self, question, rows, namespace='knowledge', source_ids=None, *, ready_only=False, limit=None, kind=None):
         results, seen = [], set()
-        for match in self.search_chunks(question, rows, namespace, source_ids=source_ids, ready_only=ready_only):
+        for match in self.search_chunks(
+            question, rows, namespace, source_ids=source_ids, ready_only=ready_only, limit=limit, kind=kind,
+        ):
             row = match['row']
             if row['id'] not in seen:
                 results.append((row, match['score']))
@@ -877,5 +1262,9 @@ class VectorIndex:
             'model_file': model_file,
             'compact_book_chunks': self._use_compact_books(),
             'error': self.error,
+            'aliases': {
+                'knowledge': self._alias('knowledge'),
+                'books': self._alias('books'),
+            },
             'namespaces': namespaces,
         }
