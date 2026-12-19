@@ -83,3 +83,42 @@ def test_polled_admin_resources_and_schedule_lifecycle(tmp_path, monkeypatch):
         assert "schedule." in csv.text
         backup = client.post("/api/admin/backup")
         assert backup.status_code == 200 and backup.content.startswith(b"SQLite format 3")
+
+
+def test_staff_reconciles_fixture_renewal_and_reads_attached_pdf(tmp_path, monkeypatch):
+    from io import BytesIO
+
+    from pypdf import PdfWriter
+
+    monkeypatch.setenv("ENABLE_VECTORS", "false")
+    monkeypatch.setenv("LLM_PROVIDER", "none")
+    app = create_app(tmp_path, testing=True)
+    with TestClient(app, headers={"X-Requested-With": "LibraryAssistant"}) as client:
+        assert client.post("/api/auth/register", json={
+            "name": "Fixture Staff", "email": "staff@example.test", "password": "Fixture-staff-password-6",
+        }).status_code == 201
+        with app.state.db() as db:
+            user = db.execute("SELECT id FROM users WHERE email='staff@example.test'").fetchone()[0]
+            db.execute("UPDATE users SET role='admin' WHERE id=?", (user,))
+            db.execute("INSERT INTO renewals(idempotency_key,user_id,loan_id,state) VALUES(?,?,?,'uncertain')",
+                       ("fixture-reconciliation-key", user, "fixture-loan"))
+        outcome = client.post("/api/admin/renewals/fixture-reconciliation-key/reconcile", json={
+            "state": "failed", "reference": "Fixture confirmation of failure", "confirmation": True,
+        })
+        assert outcome.status_code == 200 and outcome.json()["result"]["status"] == "failed"
+        with app.state.db() as db:
+            assert db.execute("SELECT state FROM renewals").fetchone()[0] == "failed"
+
+        pdf = BytesIO()
+        writer = PdfWriter()
+        writer.add_blank_page(200, 200)
+        writer.write(pdf)
+        raw = pdf.getvalue()
+        preview = client.post("/api/admin/knowledge/import/parse", files={"files": ("fixture.pdf", raw)},
+                              data={"background": "true", "enable_ocr": "false"})
+        assert preview.status_code == 200, preview.text
+        key = preview.json()["id"]
+        app.state.import_queue.jobs[key]["future"].result(timeout=15)
+        download = client.get(f"/api/admin/import-jobs/{key}/pdf/0")
+        assert download.status_code == 200 and download.content == raw
+        assert download.headers["cache-control"] == "no-store"

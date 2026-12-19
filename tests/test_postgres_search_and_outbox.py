@@ -652,3 +652,9 @@ def test_postgres_api_review_chat_and_study_snapshot(pg_dsn, sample_sqlite, tmp_
         assert "event: done" in stream.text
         history = client.get(f"/api/conversations/{chat_id}").json()
         assert len(history["messages"]) == 4
+
+        monkeypatch.setenv("ENABLE_VECTORS", "true")
+        app.state.vectors.model = _StubModel()
+        reconciliation = client.post("/api/admin/outbox/reconcile?namespace=books")
+        assert reconciliation.status_code == 200, reconciliation.text
+        assert reconciliation.json()["ok"]
