@@ -1,0 +1,395 @@
+{
+  "date": "2026-12-19",
+  "tests": {
+    "backend": 2270,
+    "frontend": 334,
+    "cloudflare": 21,
+    "postgres_after_fix": 23
+  },
+  "regression": {
+    "sqlite": {
+      "overall": {
+        "passed": 92,
+        "total": 92,
+        "rate_pct": 100.0
+      },
+      "citation_accuracy": {
+        "passed": 55,
+        "total": 55,
+        "rate_pct": 100.0
+      },
+      "abstention_safety": {
+        "passed": 36,
+        "total": 36,
+        "rate_pct": 100.0
+      },
+      "latency_ms": {
+        "min": 6.49,
+        "p50": 21.44,
+        "avg": 22.55,
+        "p95": 35.92,
+        "max": 115.1
+      }
+    },
+    "postgres": {
+      "overall": {
+        "passed": 92,
+        "total": 92,
+        "rate_pct": 100.0
+      },
+      "citation_accuracy": {
+        "passed": 55,
+        "total": 55,
+        "rate_pct": 100.0
+      },
+      "abstention_safety": {
+        "passed": 36,
+        "total": 36,
+        "rate_pct": 100.0
+      },
+      "latency_ms": {
+        "min": 3.67,
+        "p50": 10.66,
+        "avg": 12.94,
+        "p95": 21.92,
+        "max": 100.99
+      }
+    }
+  },
+  "load": {
+    "sqlite": [
+      {
+        "concurrency": 10,
+        "elapsed_seconds": 0.986,
+        "requests": 50,
+        "successful": 50,
+        "failed": 0,
+        "p50_ms": 175.33,
+        "p95_ms": 270.36,
+        "max_ms": 288.32,
+        "requests_per_second": 50.688,
+        "http_statuses": {
+          "200": 50
+        },
+        "modes": {
+          "faq": 17,
+          "catalog": 16
+        }
+      },
+      {
+        "concurrency": 50,
+        "elapsed_seconds": 1.508,
+        "requests": 50,
+        "successful": 50,
+        "failed": 0,
+        "p50_ms": 1183.88,
+        "p95_ms": 1446.43,
+        "max_ms": 1457.7,
+        "requests_per_second": 33.156,
+        "http_statuses": {
+          "200": 50
+        },
+        "modes": {
+          "faq": 17,
+          "catalog": 16
+        }
+      }
+    ],
+    "postgres": [
+      {
+        "concurrency": 10,
+        "elapsed_seconds": 0.412,
+        "requests": 50,
+        "successful": 50,
+        "failed": 0,
+        "p50_ms": 76.05,
+        "p95_ms": 121.85,
+        "max_ms": 134.61,
+        "requests_per_second": 121.502,
+        "http_statuses": {
+          "200": 50
+        },
+        "modes": {
+          "faq": 17,
+          "catalog": 16
+        }
+      },
+      {
+        "concurrency": 50,
+        "elapsed_seconds": 0.369,
+        "requests": 50,
+        "successful": 50,
+        "failed": 0,
+        "p50_ms": 214.06,
+        "p95_ms": 319.63,
+        "max_ms": 324.6,
+        "requests_per_second": 135.683,
+        "http_statuses": {
+          "200": 50
+        },
+        "modes": {
+          "faq": 17,
+          "catalog": 16
+        }
+      }
+    ]
+  },
+  "stream": {
+    "e2e_vectors_int8_no_llm": {
+      "paraphrase_heldout_v2": {
+        "n_queries": 24,
+        "n_runs": 1,
+        "citation_any_hit": {
+          "estimate": 0.416667,
+          "ci95_low": 0.208333,
+          "ci95_high": 0.625,
+          "std_error": 0.100698,
+          "n": 24,
+          "resamples": 5000,
+          "seed": 20342820
+        },
+        "citation_recall": {
+          "estimate": 0.395833,
+          "ci95_low": 0.208333,
+          "ci95_high": 0.583333,
+          "std_error": 0.097127,
+          "n": 24,
+          "resamples": 5000,
+          "seed": 20342826
+        },
+        "valid_corpus_https_rate": 1.0,
+        "by_mode": {
+          "faq": 23,
+          "catalog": 1
+        }
+      },
+      "all_pooled_with_v2": {
+        "n_queries": 72,
+        "n_runs": 1,
+        "citation_any_hit": {
+          "estimate": 0.791667,
+          "ci95_low": 0.694444,
+          "ci95_high": 0.875,
+          "std_error": 0.047766,
+          "n": 72,
+          "resamples": 5000,
+          "seed": 20342920
+        },
+        "citation_recall": {
+          "estimate": 0.759259,
+          "ci95_low": 0.664352,
+          "ci95_high": 0.847222,
+          "std_error": 0.047918,
+          "n": 72,
+          "resamples": 5000,
+          "seed": 20342926
+        },
+        "valid_corpus_https_rate": 1.0,
+        "by_mode": {
+          "faq": 71,
+          "catalog": 1
+        }
+      }
+    },
+    "e2e_vectors_int8_ollama_gpu": {
+      "paraphrase_heldout_v2": {
+        "n_queries": 24,
+        "n_runs": 1,
+        "citation_any_hit": {
+          "estimate": 0.416667,
+          "ci95_low": 0.208333,
+          "ci95_high": 0.625,
+          "std_error": 0.100906,
+          "n": 24,
+          "resamples": 5000,
+          "seed": 20344320
+        },
+        "citation_recall": {
+          "estimate": 0.395833,
+          "ci95_low": 0.208333,
+          "ci95_high": 0.583333,
+          "std_error": 0.098706,
+          "n": 24,
+          "resamples": 5000,
+          "seed": 20344326
+        },
+        "valid_corpus_https_rate": 1.0,
+        "by_mode": {
+          "faq": 22,
+          "rag": 1,
+          "catalog": 1
+        }
+      },
+      "all_pooled_with_v2": {
+        "n_queries": 72,
+        "n_runs": 1,
+        "citation_any_hit": {
+          "estimate": 0.791667,
+          "ci95_low": 0.694444,
+          "ci95_high": 0.888889,
+          "std_error": 0.048302,
+          "n": 72,
+          "resamples": 5000,
+          "seed": 20344420
+        },
+        "citation_recall": {
+          "estimate": 0.759259,
+          "ci95_low": 0.664352,
+          "ci95_high": 0.851852,
+          "std_error": 0.048043,
+          "n": 72,
+          "resamples": 5000,
+          "seed": 20344426
+        },
+        "valid_corpus_https_rate": 1.0,
+        "by_mode": {
+          "faq": 67,
+          "rag": 4,
+          "catalog": 1
+        }
+      }
+    }
+  },
+  "http": {
+    "faq_count": 44,
+    "vectors": {
+      "configured": true,
+      "storage": "server",
+      "ready": true,
+      "model": "local/uth-minilm-1c5bb25777d899157d6a1c7fcf339a153d53b14c0eee7f3e0b845295003a4893",
+      "local_export": true,
+      "quantization": "int8",
+      "model_file": "model_quantized.onnx",
+      "compact_book_chunks": true,
+      "error": null,
+      "aliases": {
+        "knowledge": "knowledge_v2",
+        "books": "books_v2"
+      },
+      "namespaces": {
+        "knowledge": {
+          "sources": 44,
+          "chunks": 228,
+          "ready": true
+        },
+        "books": {
+          "sources": 1,
+          "chunks": 1,
+          "ready": true
+        }
+      }
+    },
+    "warmup": {
+      "retrieving_ms": 66.0,
+      "answer_ms": 109.8,
+      "done_ms": 109.8,
+      "mode": "faq",
+      "status": "answered",
+      "sources": 1
+    },
+    "samples": [
+      {
+        "question": "Hướng dẫn tra cứu OPAC",
+        "run": 1,
+        "retrieving_ms": 5.4,
+        "answer_ms": 15.7,
+        "done_ms": 15.7,
+        "mode": "faq",
+        "status": "answered",
+        "sources": 1
+      },
+      {
+        "question": "Thư viện tổ chức lớp hướng dẫn sử dụng và khai thác cơ sở dữ liệu cho bạn đọc như thế nào?",
+        "run": 1,
+        "retrieving_ms": 3.9,
+        "generating_ms": 86.4,
+        "answer_ms": 1346.0,
+        "done_ms": 1346.0,
+        "mode": "rag",
+        "status": "answered",
+        "sources": 1
+      },
+      {
+        "question": "Em muốn xem lại các sách đang giữ và cách kéo dài thời hạn trả",
+        "run": 1,
+        "retrieving_ms": 4.2,
+        "answer_ms": 15.5,
+        "done_ms": 15.5,
+        "mode": "faq",
+        "status": "answered",
+        "sources": 1
+      },
+      {
+        "question": "Mức phạt quá hạn tài liệu bao nhiêu?",
+        "run": 1,
+        "retrieving_ms": 22.5,
+        "answer_ms": 32.1,
+        "done_ms": 32.1,
+        "mode": "faq",
+        "status": "needs_confirmation",
+        "sources": 1
+      },
+      {
+        "question": "Thư viện mở cửa lúc mấy giờ hôm nay?",
+        "run": 1,
+        "retrieving_ms": 7.2,
+        "answer_ms": 25.2,
+        "done_ms": 25.2,
+        "mode": "faq",
+        "status": "answered",
+        "sources": 2
+      },
+      {
+        "question": "Hướng dẫn tra cứu OPAC",
+        "run": 2,
+        "retrieving_ms": 3.8,
+        "answer_ms": 11.8,
+        "done_ms": 11.8,
+        "mode": "faq",
+        "status": "answered",
+        "sources": 1
+      },
+      {
+        "question": "Thư viện tổ chức lớp hướng dẫn sử dụng và khai thác cơ sở dữ liệu cho bạn đọc như thế nào?",
+        "run": 2,
+        "retrieving_ms": 4.6,
+        "generating_ms": 42.6,
+        "answer_ms": 171.0,
+        "done_ms": 171.0,
+        "mode": "rag",
+        "status": "answered",
+        "sources": 1
+      },
+      {
+        "question": "Em muốn xem lại các sách đang giữ và cách kéo dài thời hạn trả",
+        "run": 2,
+        "retrieving_ms": 4.3,
+        "answer_ms": 13.2,
+        "done_ms": 13.2,
+        "mode": "faq",
+        "status": "answered",
+        "sources": 1
+      },
+      {
+        "question": "Mức phạt quá hạn tài liệu bao nhiêu?",
+        "run": 2,
+        "retrieving_ms": 5.2,
+        "answer_ms": 12.4,
+        "done_ms": 12.4,
+        "mode": "faq",
+        "status": "needs_confirmation",
+        "sources": 1
+      },
+      {
+        "question": "Thư viện mở cửa lúc mấy giờ hôm nay?",
+        "run": 2,
+        "retrieving_ms": 5.2,
+        "answer_ms": 19.8,
+        "done_ms": 19.8,
+        "mode": "faq",
+        "status": "answered",
+        "sources": 2
+      }
+    ]
+  }
+}
