@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { api } from '../services/chatApi.js'
-import { report } from '../utils/report.js'
 import './study.css'
 
 function Compare({ a, b }) {
@@ -138,7 +137,8 @@ export default function Tasks({ data, user, busy, mutate }) {
         <div className="inline-actions">
           <button
             className="secondary"
-            onClick={() =>
+            onClick={async () => {
+              const { report } = await import('../utils/report.js')
               report(
                 [
                   ['Công việc', 'Phụ trách', 'Thời hạn', 'Kết luận'],
@@ -146,7 +146,7 @@ export default function Tasks({ data, user, busy, mutate }) {
                 ],
                 'cong-viec-uth',
               )
-            }
+            }}
           >
             Xuất Excel công việc
           </button>

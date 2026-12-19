@@ -342,10 +342,9 @@ function downloadStatusSnapshot(rows) {
   )
 }
 
-import { report } from '../utils/report.js'
-
-function exportReport(rows) {
+async function exportReport(rows) {
   const chat = rows.overview.chatbot
+  const { report } = await import('../utils/report.js')
   report([['Chỉ số','Giá trị'],['Người dùng',rows.counts?.users],['Sách',rows.counts?.books],
     ['Phản hồi tốt',chat.feedback_positive],['Phản hồi chưa tốt',chat.feedback_negative],
     ['Tỷ lệ dự phòng (%)',chat.fallback_rate_pct],['Tỷ lệ giải quyết (%)',chat.resolution_rate_pct],
@@ -1017,7 +1016,7 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
           <p className="subtle">Khả năng và trạng thái được trả về trực tiếp từ máy chủ.</p>
           <div className="inline-actions">
             {Array.isArray(overview?.chatbot?.daily_trend) && overview.chatbot.daily_trend.length > 0 && (
-              <><button type="button" className="secondary" onClick={()=>exportReport(rows)}>Báo cáo Excel</button>
+              <><button type="button" className="secondary" onClick={() => { void exportReport(rows) }}>Báo cáo Excel</button>
               <button type="button" className="secondary" onClick={()=>window.print()}>In / lưu PDF</button>
               <button type="button" className="secondary" onClick={() => downloadTrendCsv(rows)}>
                 <Icon name="download" size={15} />Xuất xu hướng (CSV)

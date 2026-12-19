@@ -1,6 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api, downloadApiFile } from '../services/chatApi.js'
-import { invalidRows, report } from '../utils/report.js'
 import { localTodayIso } from '../utils/download.js'
 import { Empty, ErrorNotice, Field, Icon, Modal, Notice } from './UI.jsx'
 
@@ -736,7 +735,7 @@ export default function ImportModal({
           )}
 
           <div className="inline-actions">
-            {stats.invalid>0 && <button type="button" className="secondary" onClick={()=>report(invalidRows(reviewItems),'muc-can-sua')}>Tải Excel các dòng lỗi</button>}
+            {stats.invalid>0 && <button type="button" className="secondary" onClick={async () => { const { invalidRows, report } = await import('../utils/report.js'); report(invalidRows(reviewItems), 'muc-can-sua') }}>Tải Excel các dòng lỗi</button>}
             <label>{isKnowledge?'Danh mục chung':'Tác giả chung'}<input maxLength={isKnowledge?50:200} value={batchValue} onChange={e=>setBatchValue(e.target.value)}/></label>
             <button type="button" className="secondary" disabled={!batchValue.trim()||!stats.selectedValid||activeBusy}
               onClick={() => updateItemField('selected', isKnowledge ? 'category' : 'author', batchValue.trim())}>Áp dụng cho mục đã chọn</button>

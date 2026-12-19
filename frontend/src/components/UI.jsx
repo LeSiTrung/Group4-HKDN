@@ -113,6 +113,7 @@ export function ExternalLink({ href, children, ...props }) {
   return url ? <a href={url} target="_blank" rel="noopener noreferrer" {...props}>{children}</a> : <span {...props}>{children}</span>
 }
 export function Modal({ title, onClose, className = '', children, overline, focusResetKey }) {
+  const titleId = useId()
   const ref = useRef(null)
   const pointerDownInside = useRef(false)
   const heading = useRef(null)
@@ -138,6 +139,10 @@ export function Modal({ title, onClose, className = '', children, overline, focu
     const node = ref.current
     const trigger = document.activeElement
     if (!node.open) node.showModal()
+    const autoFocusTarget = node.querySelector('[data-autofocus], [autofocus]')
+    if (autoFocusTarget && typeof autoFocusTarget.focus === 'function') {
+      autoFocusTarget.focus({ preventScroll: true })
+    }
     const viewport = window.visualViewport
     let frame
     function fitDialog() {
@@ -171,7 +176,7 @@ export function Modal({ title, onClose, className = '', children, overline, focu
     <dialog
       ref={ref}
       className={`modal ${className}`.trim()}
-      aria-label={title}
+      aria-labelledby={titleId}
       onCancel={event => { event.preventDefault(); onClose() }}
       onMouseDown={event => { pointerDownInside.current = event.target !== ref.current }}
       onClick={event => {
@@ -185,7 +190,7 @@ export function Modal({ title, onClose, className = '', children, overline, focu
       }}
     >
       <div className="modal-head">
-        {overline ? <div>{overline}<h2 ref={heading} tabIndex={-1}>{title}</h2></div> : <h2>{title}</h2>}
+        {overline ? <div>{overline}<h2 id={titleId} ref={heading} tabIndex={-1}>{title}</h2></div> : <h2 id={titleId} ref={heading} tabIndex={-1}>{title}</h2>}
         <button ref={closeButton} type="button" className="icon-button" aria-label="Đóng hộp thoại" onClick={onClose}><Icon name="close" /></button>
       </div>
       <div className="modal-body">{children}</div>

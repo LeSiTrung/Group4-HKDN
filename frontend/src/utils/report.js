@@ -1,17 +1,10 @@
 import { zipSync, strToU8 as encode } from 'fflate'
 import { downloadBlob } from './download.js'
+import { safeFormula } from './formula.js'
+
+export { safeFormula }
 
 const strToU8 = (value) => new Uint8Array(encode(value))
-
-export function safeFormula(value) {
-  const text = String(value ?? '').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '')
-  if (!text) return ''
-  const trimmed = text.replace(/^[ \t\r\n]+/, '')
-  if (/^[=+\-@\t\r\n]/.test(text) || /^[=+\-@]/.test(trimmed)) {
-    return "'" + text
-  }
-  return text
-}
 
 // Inline text cells keep identifiers, dates and user input literal.
 export function workbook(rows) {

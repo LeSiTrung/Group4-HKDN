@@ -474,7 +474,7 @@ export default function SyncAdmin({ rows, loading = false, onRefresh }) {
         </section>
       </div>
 
-      <section className="panel table-wrap">
+      <section className="panel table-wrap" aria-label="Lịch sử đồng bộ OPAC và DSpace gần đây" tabIndex={0}>
         <h3>Lịch sử đồng bộ OPAC / DSpace gần đây</h3>
         {history.length > 0 ? (
           <table>

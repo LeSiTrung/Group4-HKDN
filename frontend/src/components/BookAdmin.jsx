@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
 import { localTodayIso } from '../utils/download.js'
 import { displayDate, Empty, ErrorNotice, ExternalLink, Field, Icon, Modal, Notice } from './UI.jsx'
-import IndexingReview from './IndexingReview.jsx'
-import ImportModal from './ImportModal.jsx'
+import { ImportModal, IndexingReview } from '@views'
 
 export default function BookAdmin({ rows, busy = false, error = '', modalError, clearModalError, query = { q: '', page: 1, published: 'all', kind: 'all' }, onQuery, onMutate, circulationEnabled = true }) {
   const [editing, setEditing] = useState(null)
@@ -169,26 +168,30 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
   return (
     <>
       {indexing && (
-        <IndexingReview
-          key={indexing.id}
-          book={indexing}
-          busy={busy}
-          error={dialogError}
-          onClearError={clearModalError}
-          onMutate={onMutate}
-          onClose={() => { clearModalError?.(); setIndexing(null) }}
-        />
+        <Suspense fallback={null}>
+          <IndexingReview
+            key={indexing.id}
+            book={indexing}
+            busy={busy}
+            error={dialogError}
+            onClearError={clearModalError}
+            onMutate={onMutate}
+            onClose={() => { clearModalError?.(); setIndexing(null) }}
+          />
+        </Suspense>
       )}
       {importingFiles && (
-        <ImportModal
-          target="books"
-          busy={busy}
-          error={dialogError}
-          onClearError={clearModalError}
-          onMutate={onMutate}
-          onClose={() => setImportingFiles(false)}
-          onImported={res => setImportResult((res.imported || 0) + (res.updated || 0))}
-        />
+        <Suspense fallback={null}>
+          <ImportModal
+            target="books"
+            busy={busy}
+            error={dialogError}
+            onClearError={clearModalError}
+            onMutate={onMutate}
+            onClose={() => setImportingFiles(false)}
+            onImported={res => setImportResult((res.imported || 0) + (res.updated || 0))}
+          />
+        </Suspense>
       )}
       <Notice>Danh mục lưu bản ghi đã đối chiếu và nguồn gốc. Không nhập số lượng hay tình trạng lưu thông phỏng đoán. Bản ghi mới mặc định chưa xuất bản.</Notice>
       <div className="catalog-admin-toolbar">
@@ -218,7 +221,7 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
               {bulkMode ? 'Xong chọn nhiều' : 'Chọn nhiều'}
             </button>
           )}
-          <button type="button" className="secondary" disabled={busy} onClick={openFileImport}><Icon name="upload" size={16} />Nhập từ tệp</button>
+          <button type="button" className="secondary" disabled={busy} onMouseEnter={() => { void ImportModal.preload() }} onFocus={() => { void ImportModal.preload() }} onClick={openFileImport}><Icon name="upload" size={16} />Nhập từ tệp</button>
           <button type="button" className="secondary" disabled={busy} onClick={openImport}><Icon name="download" size={16} />Nhập JSON</button>
           <button type="button" className="primary" disabled={busy} onClick={() => openEdit({})}><Icon name="plus" size={16} />Thêm tài liệu</button>
         </div>
@@ -317,7 +320,7 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
                     Tồn kho
                   </button>
                 )}
-                <button className="secondary compact-action" aria-label={`Gợi ý biên mục ${book.title}`} onClick={() => openIndexing(book)} disabled={busy}>Gợi ý biên mục</button>
+                <button className="secondary compact-action" aria-label={`Gợi ý biên mục ${book.title}`} onMouseEnter={() => { void IndexingReview.preload() }} onFocus={() => { void IndexingReview.preload() }} onClick={() => openIndexing(book)} disabled={busy}>Gợi ý biên mục</button>
                 <button className="icon-button" aria-label={`Sửa tài liệu ${book.title}`} onClick={() => openEdit(book)} disabled={busy}><Icon name="edit" size={18} /></button>
                 <button className="icon-button destructive-text" aria-label={`Xóa tài liệu ${book.title}`} onClick={() => openRemove(book)} disabled={busy}><Icon name="trash" size={18} /></button>
               </div>

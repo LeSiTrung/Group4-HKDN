@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useId, useRef, useState } from 'react'
 import { api, quoteBookTitle } from '../services/chatApi.js'
 import { cleanBookDescription, displayDate, displayTime, ErrorNotice, ExternalLink, formatCirculationBadge, Icon, Status } from './UI.jsx'
 import GuideImage from './GuideImage.jsx'
@@ -43,15 +43,20 @@ const ChatMessage = memo(function ChatMessage({
   onOpenBook,
   onFollowUp,
   onRetry,
+  onInspectXRay,
+  onPreloadXRay,
+  isXRaySelected = false,
   circulationEnabled = false,
   onLogin,
   busy = false,
 }) {
+  const feedbackFormId = useId()
   const [feedback, setFeedback] = useState({ rating: item.feedback_rating, comment: item.feedback_comment || '' })
   const [draft, setDraft] = useState(null)
   const [error, setError] = useState('')
   const [ratingBusy, setRatingBusy] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [copyAnnouncement, setCopyAnnouncement] = useState('')
   const copyTimer = useRef(null)
   const ratingPending = useRef(false)
   const mounted = useRef(true)
@@ -106,9 +111,13 @@ const ChatMessage = memo(function ChatMessage({
       await copyText(item.content)
       if (!mounted.current) return
       setCopied(true)
+      setCopyAnnouncement('Đã sao chép câu trả lời vào bộ nhớ tạm.')
       clearTimeout(copyTimer.current)
       copyTimer.current = setTimeout(() => {
-        if (mounted.current) setCopied(false)
+        if (mounted.current) {
+          setCopied(false)
+          setCopyAnnouncement('')
+        }
       }, 2000)
     } catch {
       if (mounted.current) setError('Không sao chép được câu trả lời. Bạn có thể chọn văn bản trực tiếp.')
@@ -258,22 +267,36 @@ const ChatMessage = memo(function ChatMessage({
                 <Icon name="refresh" size={15} /> Thử lại
               </button>
             )}
+            {onInspectXRay && (
+              <button
+                className={`text-button ${isXRaySelected ? 'is-active' : ''}`}
+                type="button"
+                aria-pressed={Boolean(isXRaySelected)}
+                aria-label={isXRaySelected ? 'Đang xem RAG X-Ray của câu trả lời này' : 'Mở RAG X-Ray cho câu trả lời này'}
+                onMouseEnter={onPreloadXRay}
+                onFocus={onPreloadXRay}
+                onClick={event => onInspectXRay(item, event.currentTarget)}
+              >
+                <Icon name="eye" size={15} /> X-Ray
+              </button>
+            )}
             {user && item.id && (
               <span className="message-feedback-group">
                 <button type="button" className="icon-button" title="Câu trả lời hữu ích" aria-label="Câu trả lời hữu ích" aria-pressed={feedback.rating === 1} disabled={ratingBusy} onClick={() => rate(1)}>
                   <Icon name="thumb" size={15} />
                 </button>
-                <button type="button" className="icon-button" title="Câu trả lời chưa hữu ích" aria-label="Câu trả lời chưa hữu ích" aria-pressed={feedback.rating === -1} aria-expanded={draft !== null} disabled={ratingBusy} onClick={chooseNegativeRating}>
+                <button type="button" className="icon-button" title="Câu trả lời chưa hữu ích" aria-label="Câu trả lời chưa hữu ích" aria-pressed={feedback.rating === -1} aria-expanded={draft !== null} aria-controls={feedbackFormId} disabled={ratingBusy} onClick={chooseNegativeRating}>
                   <Icon name="thumb" size={15} style={{ transform: 'rotate(180deg)' }} />
                 </button>
                 {feedback.rating && <small role="status">Đã gửi đánh giá</small>}
               </span>
             )}
+            <span className="sr-only" aria-live="polite" aria-atomic="true">{copyAnnouncement}</span>
           </div>
         )}
         {speechControl}
         {draft !== null && (
-          <form className="feedback-form" onSubmit={event => { event.preventDefault(); if (!ratingBusy) void rate(-1, draft.trim()) }}>
+          <form id={feedbackFormId} className="feedback-form" onSubmit={event => { event.preventDefault(); if (!ratingBusy) void rate(-1, draft.trim()) }}>
             <label>Góp ý (tùy chọn)<textarea rows={2} maxLength={1000} value={draft} disabled={ratingBusy} onChange={event => setDraft(event.target.value)} /></label>
             <div className="form-actions">
               <button type="button" className="secondary" disabled={ratingBusy} onClick={() => { setDraft(null); setError('') }}>{feedback.rating === -1 ? 'Đóng' : 'Hủy'}</button>

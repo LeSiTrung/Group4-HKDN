@@ -53,6 +53,25 @@ function IntegratedCirculation({ user, onLogin }) {
   const mounted = useRef(true)
   const lastQuickQuery = useRef('')
   const quickAbort = useRef(null)
+  const filterTabRefs = useRef([])
+
+  function handleFilterTabKeyDown(event) {
+    const index = LOAN_FILTERS.findIndex(item => item.id === filter)
+    const next = event.key === 'ArrowRight'
+      ? (index + 1) % LOAN_FILTERS.length
+      : event.key === 'ArrowLeft'
+        ? (index + LOAN_FILTERS.length - 1) % LOAN_FILTERS.length
+        : event.key === 'Home'
+          ? 0
+          : event.key === 'End'
+            ? LOAN_FILTERS.length - 1
+            : null
+    if (next === null) return
+    event.preventDefault()
+    setFilter(LOAN_FILTERS[next].id)
+    setPage(1)
+    filterTabRefs.current[next]?.focus()
+  }
 
   useEffect(() => {
     mounted.current = true
@@ -161,11 +180,11 @@ function IntegratedCirculation({ user, onLogin }) {
         </div>
       ) : (
         <>
-          {summary.due_soon?.length > 0 && <aside className="panel due-reminder" role="status">
+          {summary.due_soon?.length > 0 && <div className="panel due-reminder" role="status">
             <strong>Có {summary.due_soon.length} sách đến hạn trong 3 ngày tới</strong>
             <ul>{summary.due_soon.map((book, i) => <li key={i}>{book.title} · {book.today ? 'Trả hôm nay' : displayDate(book.due_date)}</li>)}</ul>
             <small>Trả đúng hạn hoặc chọn gia hạn nếu đủ điều kiện.</small>
-          </aside>}
+          </div>}
           <div className="kpi-grid circulation-kpi-grid">
             <article className="panel kpi-card">
               <span className="kpi-label">Đã đăng ký</span>
@@ -227,7 +246,7 @@ function IntegratedCirculation({ user, onLogin }) {
                     const circBadge = !isDigital && circ ? formatCirculationBadge(circ, { showZeroTotal: true }) : null
                     return (
                       <article className="panel loan-card" key={book.id}>
-                        <div className="book-spine"><Icon name="book" size={22} /></div>
+                        <div className="book-spine" aria-hidden="true"><Icon name="book" size={22} /></div>
                         <div>
                           <div className="inline-actions">
                             <span className="badge">{isDigital ? 'Tài liệu trực tuyến' : 'Tài liệu giấy'}</span>
@@ -264,13 +283,17 @@ function IntegratedCirculation({ user, onLogin }) {
             )}
           </section>
 
-          <div className="inline-actions" role="tablist" aria-label="Lọc danh sách khoản mượn">
-            {LOAN_FILTERS.map(tabItem => (
+          <div className="inline-actions" role="tablist" aria-label="Lọc danh sách khoản mượn" onKeyDown={handleFilterTabKeyDown}>
+            {LOAN_FILTERS.map((tabItem, idx) => (
               <button
                 key={tabItem.id}
+                id={`loans-tab-${tabItem.id}`}
+                ref={el => { filterTabRefs.current[idx] = el }}
                 type="button"
                 role="tab"
+                tabIndex={filter === tabItem.id ? 0 : -1}
                 aria-selected={filter === tabItem.id}
+                aria-controls="loans-tabpanel"
                 className={filter === tabItem.id ? 'primary' : 'secondary'}
                 onClick={() => { setFilter(tabItem.id); setPage(1) }}
               >
@@ -281,6 +304,7 @@ function IntegratedCirculation({ user, onLogin }) {
 
           <ErrorNotice>{error}</ErrorNotice>
           {notice && <div className="notice success-notice" role="status"><Icon name="check" /><span>{notice}</span></div>}
+          <div id="loans-tabpanel" role="tabpanel" aria-labelledby={`loans-tab-${filter}`}>
           {!data && !error && <div className="loading-state" role="status">Đang tải danh sách sách của bạn…</div>}
 
           {data && (
@@ -313,7 +337,7 @@ function IntegratedCirculation({ user, onLogin }) {
                         : 'Đã hủy'
                 return (
                   <article className="panel loan-card" key={loan.id}>
-                    <div className="book-spine"><Icon name="book" size={24} /></div>
+                    <div className="book-spine" aria-hidden="true"><Icon name="book" size={24} /></div>
                     <div className="loan-card-body">
                       <div className="inline-actions">
                         <span className={`badge ${badgeTone}`}>{badgeText}</span>
@@ -378,10 +402,11 @@ function IntegratedCirculation({ user, onLogin }) {
           {pages > 1 && (
             <nav className="pagination" aria-label="Phân trang sách đang mượn">
               <button type="button" className="secondary" disabled={busy || page <= 1} onClick={() => setPage(p => Math.max(1, p - 1))}>Trang trước</button>
-              <span>Trang {page} / {pages}</span>
+              <span aria-live="polite">Trang {page} / {pages}</span>
               <button type="button" className="secondary" disabled={busy || page >= pages} onClick={() => setPage(p => Math.min(pages, p + 1))}>Trang sau</button>
             </nav>
           )}
+          </div>
         </>
       )}
 
@@ -552,7 +577,7 @@ export default function Loans({ user, onLogin, circulationEnabled = false, confi
                 const id = loan.loan_id ?? loan.id
                 return (
                   <article className="panel loan-card" key={id ?? index}>
-                    <div className="book-spine"><Icon name="book" size={25} /></div>
+                    <div className="book-spine" aria-hidden="true"><Icon name="book" size={25} /></div>
                     <div>
                       <h3>{loan.title || loan.book_title || 'Tài liệu đang mượn'}</h3>
                       <p>Hạn trả: {loan.due_date || loan.due_at || 'Chưa có dữ liệu'}{loan.author ? ` · ${loan.author}` : ''}</p>

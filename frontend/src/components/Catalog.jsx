@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
 import { cleanBookDescription, displayDate, Empty, ErrorNotice, ExternalLink, Field, formatCirculationBadge, Icon, Modal, Notice } from './UI.jsx'
-import BookDetails from './BookDetails.jsx'
+import { BookDetails } from '@views'
 import { subscribeBookmarks, clearBookmarks, getBookmarks, removeBookmark, toggleBookmark } from '../utils/bookmarks.js'
 import { formatCitation } from '../utils/citations.js'
 import { copyText } from '../utils/clipboard.js'
@@ -103,6 +103,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
   const [borrowBusy, setBorrowBusy] = useState(false)
   const [borrowNotice, setBorrowNotice] = useState('')
   const [borrowError, setBorrowError] = useState('')
+  const [liveStatus, setLiveStatus] = useState('')
 
   const searching = useRef(false)
   const borrowPending = useRef(false)
@@ -117,6 +118,8 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
     return () => {
       mounted.current = false
       abortRef.current?.abort()
+      abortRef.current = null
+      searching.current = false
       clearTimeout(copyTimer.current)
       unsubscribe()
     }
@@ -227,7 +230,11 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
     writeHash(params, page)
     try {
       const data = await api(`/catalog?${buildSearchParams(params, page)}`, { signal: controller.signal })
-      if (mounted.current && abortRef.current === controller) setResult(data)
+      if (mounted.current && abortRef.current === controller) {
+        setResult(data)
+        const count = data?.total ?? data?.items?.length ?? 0
+        setLiveStatus(`Tìm thấy ${Number(count).toLocaleString('vi-VN')} tài liệu cho "${params.q}".`)
+      }
     } catch (err) {
       if (mounted.current && abortRef.current === controller && !err.aborted) {
         setResult(null)
@@ -328,6 +335,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
       if (!mounted.current) return
       const key = item.id || item.title
       setCopiedId(key)
+      setLiveStatus(`Đã sao chép trích dẫn APA cho ${item.title}.`)
       clearTimeout(copyTimer.current)
       copyTimer.current = setTimeout(() => {
         if (mounted.current) setCopiedId(current => (current === key ? null : current))
@@ -353,6 +361,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
 
   return (
     <div className="content-page">
+      <div className="sr-only" aria-live="polite" aria-atomic="true">{liveStatus}</div>
       <div className="page-heading page-heading-row">
         <div>
           <h1>Tra cứu tài liệu</h1>
@@ -362,6 +371,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
           type="button"
           className="secondary saved-toggle"
           aria-expanded={showSaved}
+          aria-controls="catalog-saved-panel"
           onClick={() => setShowSaved(open => !open)}
         >
           <Icon name="bookmark" size={16} filled={bookmarks.length > 0} />
@@ -370,7 +380,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
       </div>
 
       {showSaved && (
-        <section className="panel saved-panel" aria-label="Tủ sách đã lưu">
+        <section id="catalog-saved-panel" className="panel saved-panel" aria-label="Tủ sách đã lưu">
           <div className="section-heading compact-heading">
             <h2>Tủ sách đã lưu ({bookmarks.length})</h2>
             {bookmarks.length > 0 && (
@@ -390,7 +400,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
                     <small className="subtle block">{item.author || 'Chưa có tác giả'}{item.year ? ` · ${item.year}` : ''}</small>
                   </div>
                   <div className="inline-actions">
-                    <button type="button" className="text-button" onClick={() => setDetailId(item.id)}>Chi tiết</button>
+                    <button type="button" className="text-button" onMouseEnter={() => { void BookDetails.preload() }} onFocus={() => { void BookDetails.preload() }} onClick={() => setDetailId(item.id)}>Chi tiết</button>
                     <button type="button" className="text-button" onClick={() => quickCopyCitation(item)}>
                       {copiedId === item.id ? 'Đã chép APA' : 'Trích dẫn APA'}
                     </button>
@@ -577,9 +587,13 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
                           </button>
                         )
                       )}
-                      {local && item.id && <button type="button" className="text-button" onClick={() => setDetailId(item.id)}>Xem chi tiết <Icon name="arrow" size={16} /></button>}
+                      {local && item.id && <button type="button" className="text-button" onMouseEnter={() => { void BookDetails.preload() }} onFocus={() => { void BookDetails.preload() }} onClick={() => setDetailId(item.id)}>Xem chi tiết <Icon name="arrow" size={16} /></button>}
                       {local && item.id && (
-                        <button type="button" className="text-button" aria-pressed={saved} onClick={() => setBookmarks(toggleBookmark(item).items)}>
+                        <button type="button" className="text-button" aria-pressed={saved} onClick={() => {
+                          const next = toggleBookmark(item)
+                          setBookmarks(next.items)
+                          setLiveStatus(next.saved ? `Đã lưu "${item.title}" vào tủ sách.` : `Đã bỏ lưu "${item.title}".`)
+                        }}>
                           <Icon name="bookmark" size={15} filled={saved} />{saved ? 'Đã lưu' : 'Lưu sách'}
                         </button>
                       )}
@@ -596,7 +610,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
           {pages > 1 && (
             <nav className="pagination" aria-label="Phân trang tài liệu">
               <button className="secondary" disabled={busy || page <= 1} onClick={() => search(submitted, page - 1, { keepResults: true })}>Trang trước</button>
-              <span>Trang {page} / {pages}</span>
+              <span aria-live="polite">Trang {page} / {pages}</span>
               <button className="secondary" disabled={busy || page >= pages} onClick={() => search(submitted, page + 1, { keepResults: true })}>Trang sau</button>
             </nav>
           )}
@@ -604,29 +618,31 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
         </>
       )}
       {detailId !== null && (
-        <BookDetails
-          id={detailId}
-          user={user}
-          circulationEnabled={circulationEnabled}
-          onLogin={onLogin}
-          onCirculationChanged={(bookId, payload) => {
-            if (payload?.circulation) {
-              setResult(current => current ? {
-                ...current,
-                items: (current.items || []).map(entry => (entry.id === bookId ? { ...entry, circulation: payload.circulation } : entry)),
-              } : current)
-              setUserLoans(current => {
-                const next = { ...current }
-                if (payload.circulation.user_loan) next[bookId] = payload.circulation.user_loan
-                else delete next[bookId]
-                return next
-              })
-            }
-          }}
-          onClose={() => setDetailId(null)}
-          onSelectBook={setDetailId}
-          onAskAssistant={onAskAssistant ? book => { setDetailId(null); onAskAssistant(book) } : undefined}
-        />
+        <Suspense fallback={null}>
+          <BookDetails
+            id={detailId}
+            user={user}
+            circulationEnabled={circulationEnabled}
+            onLogin={onLogin}
+            onCirculationChanged={(bookId, payload) => {
+              if (payload?.circulation) {
+                setResult(current => current ? {
+                  ...current,
+                  items: (current.items || []).map(entry => (entry.id === bookId ? { ...entry, circulation: payload.circulation } : entry)),
+                } : current)
+                setUserLoans(current => {
+                  const next = { ...current }
+                  if (payload.circulation.user_loan) next[bookId] = payload.circulation.user_loan
+                  else delete next[bookId]
+                  return next
+                })
+              }
+            }}
+            onClose={() => setDetailId(null)}
+            onSelectBook={setDetailId}
+            onAskAssistant={onAskAssistant ? book => { setDetailId(null); onAskAssistant(book) } : undefined}
+          />
+        </Suspense>
       )}
       {borrowTarget && (
         <Modal title="Xác nhận đăng ký mượn sách" onClose={() => { if (!borrowBusy) setBorrowTarget(null) }}>

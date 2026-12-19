@@ -57,7 +57,23 @@ function createRequestSignal(externalSignal, timeoutMs = 90000) {
   }
 }
 
-export async function api(path, { body, responseType, timeoutMs = 90000, ...options } = {}) {
+function extractResponseMeta(response, transport) {
+  const getHeader = name => {
+    try {
+      const value = response?.headers?.get?.(name)
+      return typeof value === 'string' && value.trim() ? value.trim() : null
+    } catch {
+      return null
+    }
+  }
+  return {
+    transport,
+    requestId: getHeader('x-request-id'),
+    serverTiming: getHeader('server-timing'),
+  }
+}
+
+export async function api(path, { body, responseType, timeoutMs = 90000, onMeta, ...options } = {}) {
   const version = sessionVersion
   const loadsIdentity = ['/auth/login', '/auth/register'].includes(path) || (path === '/auth/me' && (options.method || 'GET').toUpperCase() === 'GET')
   const publicResource = path === '/health' || path.startsWith('/catalog')
@@ -91,6 +107,7 @@ export async function api(path, { body, responseType, timeoutMs = 90000, ...opti
       throw buildError(data, response.status)
     }
     if (data === null && response.status !== 204) throw new Error('Máy chủ trả về dữ liệu không hợp lệ. Vui lòng thử lại.')
+    onMeta?.(extractResponseMeta(response, 'json'))
     if (loadsIdentity) return { ...data, sessionMarker: response.headers?.get('X-Library-Session') ?? null }
     if (version === sessionVersion && path === '/auth/password') {
       sessionMarker = response.headers?.get('X-Library-Session') ?? null
@@ -135,10 +152,11 @@ function buildChatBody(message, conversationId, guestHistory, bookId) {
   }
 }
 
-export const sendMessage = (message, conversationId, guestHistory, { signal, bookId } = {}) => api('/chat', {
+export const sendMessage = (message, conversationId, guestHistory, { signal, bookId, onMeta } = {}) => api('/chat', {
   method: 'POST',
   credentials: guestHistory === undefined ? 'include' : 'omit',
   signal,
+  onMeta,
   body: buildChatBody(message, conversationId, guestHistory, bookId),
 })
 
@@ -161,7 +179,7 @@ function parseSseFrames(buffer, onFrame) {
   return remaining
 }
 
-export async function streamChat(message, conversationId, guestHistory, { signal, onStatus, onDelta, bookId } = {}) {
+export async function streamChat(message, conversationId, guestHistory, { signal, onStatus, onDelta, onMeta, bookId } = {}) {
   const version = sessionVersion
   const credentials = guestHistory === undefined ? 'include' : 'omit'
   const bindSession = credentials !== 'omit'
@@ -193,11 +211,15 @@ export async function streamChat(message, conversationId, guestHistory, { signal
       if (!contentType.includes('text/event-stream') || !response.body?.getReader) {
         if (typeof response.json === 'function') {
           const direct = await response.json().catch(() => null)
-          if (direct && typeof direct.answer === 'string') return direct
+          if (direct && typeof direct.answer === 'string') {
+            onMeta?.(extractResponseMeta(response, 'json'))
+            return direct
+          }
         }
         fallback = true
       } else {
         streamStarted = true
+        const responseMeta = extractResponseMeta(response, 'sse')
         const reader = response.body.getReader()
         const decoder = new TextDecoder('utf-8')
         let buffer = ''
@@ -238,7 +260,10 @@ export async function streamChat(message, conversationId, guestHistory, { signal
           reader.releaseLock?.()
         }
         if (streamError) throw streamError
-        if (donePayload) return donePayload
+        if (donePayload) {
+          onMeta?.(responseMeta)
+          return donePayload
+        }
         const invalid = new Error('Máy chủ trả về dữ liệu không hợp lệ. Vui lòng thử lại.')
         invalid.noFallback = true
         throw invalid
@@ -258,6 +283,6 @@ export async function streamChat(message, conversationId, guestHistory, { signal
     if (streamStarted) throw new Error('Kết nối luồng phản hồi bị gián đoạn. Câu hỏi của bạn vẫn được giữ lại.')
     fallback = true
   } finally { req.cleanup() }
-  if (fallback) return sendMessage(message, conversationId, guestHistory, { signal, bookId })
+  if (fallback) return sendMessage(message, conversationId, guestHistory, { signal, bookId, onMeta })
   throw new Error('Yêu cầu chưa thực hiện được.')
 }

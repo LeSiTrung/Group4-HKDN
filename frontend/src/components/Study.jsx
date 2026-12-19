@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
 import { CITATION_STYLES, formatCitation } from '../utils/citations.js'
 import { downloadBlob } from '../utils/download.js'
 import { getBookmarks, subscribeBookmarks } from '../utils/bookmarks.js'
-import PrivateStudy from './PrivateStudy.jsx'
+import { PrivateStudy } from '@views'
 import './study.css'
 
 const sections = ['Tổng quan', 'Tủ sách', 'Nghiên cứu', 'Đọc tệp riêng']
@@ -54,6 +54,7 @@ export default function Study({ user, circulation, login, history, resume }) {
   const [bookParam, setBookParam] = useState(readBookParam)
   const [candidate, setCandidate] = useState(null)
   const [section, setSection] = useState(bookParam ? 1 : 0)
+  const [privateStudyVisited, setPrivateStudyVisited] = useState(false)
   const [shelf, setShelf] = useState(null)
   const [filter, setFilter] = useState('')
   const [style, setStyle] = useState('apa')
@@ -196,30 +197,39 @@ export default function Study({ user, circulation, login, history, resume }) {
         <h1>{user ? 'Chào ' + user.name : 'Góc học tập'}</h1>
         <p>Tìm nguồn, lưu tài liệu theo chủ đề và ôn tập ngay trên thiết bị.</p>
       </div>
-      <div className="inline-actions study-sections">
-        {sections.map((s, i) => (
+      <div className="study-sections">
+        <div className="inline-actions study-section-nav" role="group" aria-label="Mục trong Góc học tập">
+          {sections.map((s, i) => (
+            <button
+              key={s}
+              type="button"
+              className={section === i ? 'primary' : 'secondary'}
+              aria-pressed={section === i}
+              onMouseEnter={i === 3 ? () => { void PrivateStudy.preload() } : undefined}
+              onFocus={i === 3 ? () => { void PrivateStudy.preload() } : undefined}
+              onClick={() => {
+                if (i === 3) setPrivateStudyVisited(true)
+                setSection(i)
+                setError('')
+              }}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+        <div className="inline-actions study-display-controls" role="group" aria-label="Tùy chỉnh hiển thị">
           <button
-            key={s}
-            className={section === i ? 'primary' : 'secondary'}
-            aria-pressed={section === i}
-            onClick={() => {
-              setSection(i)
-              setError('')
-            }}
+            type="button"
+            className="text-button"
+            aria-pressed={font === 19}
+            onClick={() => setFont(font === 16 ? 19 : 16)}
           >
-            {s}
+            {font === 16 ? 'Chữ lớn' : 'Chữ chuẩn'}
           </button>
-        ))}
-        <button
-          className="text-button"
-          aria-pressed={font === 19}
-          onClick={() => setFont(font === 16 ? 19 : 16)}
-        >
-          {font === 16 ? 'Chữ lớn' : 'Chữ chuẩn'}
-        </button>
-        <button className="text-button" aria-pressed={contrast} onClick={() => setContrast(!contrast)}>
-          Tương phản cao
-        </button>
+          <button type="button" className="text-button" aria-pressed={contrast} onClick={() => setContrast(!contrast)}>
+            Tương phản cao
+          </button>
+        </div>
       </div>
       {error && <p role="alert">{error}</p>}
       {!user && section < 2 && (
@@ -419,6 +429,7 @@ export default function Study({ user, circulation, login, history, resume }) {
       )}
       {section === 1 && (
         <>
+          <h2 className="sr-only">Tủ sách của bạn</h2>
           {candidate && !entries.some((b) => b.id === candidate.id) && (
             <section className="panel">
               <h2>Xác nhận lưu tài liệu</h2>
@@ -522,7 +533,7 @@ export default function Study({ user, circulation, login, history, resume }) {
                 return (
                   rows.length > 0 && (
                     <div key={k}>
-                      <h3>{k === 'books' ? 'Sách in' : 'Tài liệu số'}</h3>
+                      <h4>{k === 'books' ? 'Sách in' : 'Tài liệu số'}</h4>
                       {list(rows)}
                     </div>
                   )
@@ -532,9 +543,13 @@ export default function Study({ user, circulation, login, history, resume }) {
           )}
         </section>
       )}
-      <div hidden={section !== 3}>
-        <PrivateStudy />
-      </div>
+      {privateStudyVisited && (
+        <div hidden={section !== 3}>
+          <Suspense fallback={<p role="status" className="study-wait">Đang tải trình đọc tệp riêng…</p>}>
+            <PrivateStudy />
+          </Suspense>
+        </div>
+      )}
     </div>
   )
 }

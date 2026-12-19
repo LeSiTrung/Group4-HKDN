@@ -25,6 +25,7 @@ export default function BookDetails({
   const [citeStyle, setCiteStyle] = useState('apa')
   const [copiedCite, setCopiedCite] = useState(false)
   const [saved, setSaved] = useState(() => isBookmarked(id))
+  const [liveStatus, setLiveStatus] = useState('')
   const copyTimer = useRef(null)
   const tabRefs = useRef([])
   const mounted = useRef(true)
@@ -47,7 +48,7 @@ export default function BookDetails({
     setCircBusy(false)
     clearTimeout(copyTimer.current)
     setBook(null); setCirculation(null); setCircError(''); setCircNotice('')
-    setError(''); setCopyError(''); setCopiedCite(false); setSaved(isBookmarked(id))
+    setError(''); setCopyError(''); setCopiedCite(false); setLiveStatus(''); setSaved(isBookmarked(id))
     api(`/catalog/${id}`, { signal: controller.signal })
       .then(data => {
         if (!ignore) {
@@ -113,6 +114,7 @@ export default function BookDetails({
       await copyText(citation.text)
       if (!mounted.current) return
       setCopiedCite(true)
+      setLiveStatus('Đã sao chép trích dẫn.')
       clearTimeout(copyTimer.current)
       copyTimer.current = setTimeout(() => {
         if (mounted.current) setCopiedCite(false)
@@ -168,6 +170,7 @@ export default function BookDetails({
 
   return (
     <Modal title="Chi tiết tài liệu" onClose={onClose} focusResetKey={id}>
+      <div className="sr-only" aria-live="polite" aria-atomic="true">{liveStatus}</div>
       <ErrorNotice>{error}</ErrorNotice>
       {!book && !error && <div className="loading-state" role="status">Đang mở thông tin tài liệu…</div>}
       {book && (
@@ -281,7 +284,11 @@ export default function BookDetails({
               type="button"
               className="secondary"
               aria-pressed={saved}
-              onClick={() => setSaved(toggleBookmark(book).saved)}
+              onClick={() => {
+                const nextSaved = toggleBookmark(book).saved
+                setSaved(nextSaved)
+                setLiveStatus(nextSaved ? 'Đã lưu tài liệu vào tủ sách.' : 'Đã bỏ lưu tài liệu khỏi tủ sách.')
+              }}
             >
               <Icon name="bookmark" size={16} filled={saved} />
               {saved ? 'Đã lưu vào tủ sách' : 'Lưu vào tủ sách'}

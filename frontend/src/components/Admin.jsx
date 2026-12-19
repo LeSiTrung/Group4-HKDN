@@ -1,19 +1,22 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, downloadApiFile } from '../services/chatApi.js'
 import { localTodayIso } from '../utils/download.js'
 import { displayDate, Empty, ErrorNotice, ExternalLink, Field, Icon, Modal, Notice, Status } from './UI.jsx'
-import Tasks from './Tasks.jsx'
-import AdminOverview from './AdminOverview.jsx'
-import AuditAdmin from './AuditAdmin.jsx'
-import BookAdmin from './BookAdmin.jsx'
-import CirculationAdmin from './CirculationAdmin.jsx'
-import RenewalAdmin from './RenewalAdmin.jsx'
-import FeedbackAdmin from './FeedbackAdmin.jsx'
-import KnowledgeGapAdmin from './KnowledgeGapAdmin.jsx'
-import Editorial from './Editorial.jsx'
-import ImportModal from './ImportModal.jsx'
-import SyncAdmin from './SyncAdmin.jsx'
-import UsersAdmin from './UsersAdmin.jsx'
+import {
+  AdminOverview,
+  AuditAdmin,
+  BookAdmin,
+  CirculationAdmin,
+  Editorial,
+  FeedbackAdmin,
+  ImportModal,
+  KnowledgeGapAdmin,
+  preloadAdminTab,
+  RenewalAdmin,
+  SyncAdmin,
+  Tasks,
+  UsersAdmin,
+} from '@views'
 
 const tabs = [
   { id:'tasks', label:'Công việc & đối chiếu' },
@@ -183,6 +186,10 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
     selectTab(visibleTabs[next].id)
     document.getElementById(`tab-${visibleTabs[next].id}`)?.focus()
   }
+
+  useEffect(() => {
+    if (!forbiddenTab) void preloadAdminTab(tab)
+  }, [tab, forbiddenTab])
 
   useEffect(() => {
     if (tab === 'circulation' || forbiddenTab) {
@@ -467,7 +474,17 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
       {!controlled && (
         <div className="admin-tabs" role="tablist" aria-label="Chức năng quản trị" onKeyDown={moveTab}>
           {visibleTabs.map(item => (
-            <button key={item.id} role="tab" id={`tab-${item.id}`} tabIndex={tab === item.id ? 0 : -1} aria-controls={`panel-${item.id}`} aria-selected={tab === item.id} onClick={() => selectTab(item.id)}>
+            <button
+              key={item.id}
+              role="tab"
+              id={`tab-${item.id}`}
+              tabIndex={tab === item.id ? 0 : -1}
+              aria-controls={`panel-${item.id}`}
+              aria-selected={tab === item.id}
+              onMouseEnter={() => { void preloadAdminTab(item.id) }}
+              onFocus={() => { void preloadAdminTab(item.id) }}
+              onClick={() => selectTab(item.id)}
+            >
               {item.label}
             </button>
           ))}
@@ -510,7 +527,7 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
                 <button type="button" className="secondary" onClick={handleExportKnowledge} disabled={busy || exportingKnowledge}>
                   <Icon name="download" size={16} />{exportingKnowledge ? 'Đang xuất…' : 'Xuất Excel'}
                 </button>
-                <button type="button" className="secondary" onClick={() => { setModalError(''); setImportingKnowledge(true) }} disabled={busy}>
+                <button type="button" className="secondary" onMouseEnter={() => { void ImportModal.preload() }} onFocus={() => { void ImportModal.preload() }} onClick={() => { setModalError(''); setImportingKnowledge(true) }} disabled={busy}>
                   <Icon name="upload" size={16} />Nhập từ tệp
                 </button>
                 <button className="primary" onClick={() => { setModalError(''); setEditing({}) }} disabled={busy}><Icon name="plus" size={16} />Thêm tri thức</button>
@@ -519,30 +536,36 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
           </div>
         </div>
         {['knowledge', 'books'].includes(tab) && <div className="inline-actions editorial-tools">
-          <button className="secondary compact-action" onClick={() => showPanel('imports')}>Lịch sử nhập liệu</button>
+          <button className="secondary compact-action" onMouseEnter={() => { void Editorial.preload() }} onFocus={() => { void Editorial.preload() }} onClick={() => showPanel('imports')}>Lịch sử nhập liệu</button>
           {tab === 'knowledge' && <>
-            <button className="secondary compact-action" onClick={() => showPanel('similar')}>Tìm câu hỏi trùng</button>
+            <button className="secondary compact-action" onMouseEnter={() => { void Editorial.preload() }} onFocus={() => { void Editorial.preload() }} onClick={() => showPanel('similar')}>Tìm câu hỏi trùng</button>
             <button className="secondary compact-action" onClick={() => { setSearch(''); setCategoryFilter('all'); setFilter('pending') }}>Chờ duyệt ({Array.isArray(rows) ? rows.filter(r => r.review_state === 'pending').length : 0})</button>
           </>}
         </div>}
-        {panel && <Editorial key={`${panel.kind}-${panel.row?.id ?? ''}`} panel={panel} isAdmin={isAdmin} userId={user?.id} mutate={mutate} busy={busy} error={modalError}
-          onClose={() => setPanel(null)} inspect={id => { const target = Array.isArray(rows) ? rows.find(r => r.id === id) : null; if (target) showPanel('versions', target) }} />}
-        {tab === 'books' && <BookAdmin rows={rows} busy={busy || loading} error={error} modalError={modalError} clearModalError={clearModalError} query={bookQuery} onQuery={setBookQuery} onMutate={mutate} circulationEnabled={circulationEnabled} />}
-        {tab === 'renewals' && <RenewalAdmin rows={rows} busy={busy} error={error} modalError={modalError} clearModalError={clearModalError} onMutate={mutate} />}
-        {tab === 'feedback' && <FeedbackAdmin key={version} rows={rows} loading={loading} query={feedbackQuery} onQuery={setFeedbackQuery} onCreateKnowledge={createKnowledgeFromFeedback} />}
-        {tab === 'gaps' && (
-          <KnowledgeGapAdmin key={version}
-            rows={rows}
-            loading={loading}
-            busy={busy}
-            query={gapQuery}
-            onQuery={setGapQuery}
-            onCreateKnowledge={item => createKnowledgeFromFeedback(item, { fromGap: true })}
-            onResolveGap={resolveGap}
-            onReopenGap={reopenGap}
-          />
+        {panel && (
+          <Suspense fallback={null}>
+            <Editorial key={`${panel.kind}-${panel.row?.id ?? ''}`} panel={panel} isAdmin={isAdmin} userId={user?.id} mutate={mutate} busy={busy} error={modalError}
+              onClose={() => setPanel(null)} inspect={id => { const target = Array.isArray(rows) ? rows.find(r => r.id === id) : null; if (target) showPanel('versions', target) }} />
+          </Suspense>
         )}
-        {tab === 'tasks' && <Tasks data={rows} user={user} busy={busy} mutate={mutate}/>}
+        <Suspense fallback={<div className="loading-state" role="status">Đang tải chức năng quản trị…</div>}>
+          {tab === 'books' && <BookAdmin rows={rows} busy={busy || loading} error={error} modalError={modalError} clearModalError={clearModalError} query={bookQuery} onQuery={setBookQuery} onMutate={mutate} circulationEnabled={circulationEnabled} />}
+          {tab === 'renewals' && <RenewalAdmin rows={rows} busy={busy} error={error} modalError={modalError} clearModalError={clearModalError} onMutate={mutate} />}
+          {tab === 'feedback' && <FeedbackAdmin key={version} rows={rows} loading={loading} query={feedbackQuery} onQuery={setFeedbackQuery} onCreateKnowledge={createKnowledgeFromFeedback} />}
+          {tab === 'gaps' && (
+            <KnowledgeGapAdmin key={version}
+              rows={rows}
+              loading={loading}
+              busy={busy}
+              query={gapQuery}
+              onQuery={setGapQuery}
+              onCreateKnowledge={item => createKnowledgeFromFeedback(item, { fromGap: true })}
+              onResolveGap={resolveGap}
+              onReopenGap={reopenGap}
+            />
+          )}
+          {tab === 'tasks' && <Tasks data={rows} user={user} busy={busy} mutate={mutate}/>}
+        </Suspense>
         {tab === 'knowledge' && (
           <>
             <Notice>Dữ liệu thu thập hoặc nhập từ tệp cần được đối chiếu trước khi xuất bản. Chính sách, phí và giờ phục vụ cần nguồn xác minh còn hiệu lực.</Notice>
@@ -635,8 +658,8 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
                       <small className="block subtle">Đối chiếu: {displayDate(row.checked_at)}{row.valid_until ? ` · Hết hiệu lực: ${displayDate(row.valid_until)}` : ''}</small>
                     </div>
                     <div className="inline-actions">
-                      <button className="text-button" onClick={() => showPanel('versions', row)}>Phiên bản</button>
-                      {!row.published && <button className="secondary compact-action" onClick={() => showPanel('review', row)}>
+                      <button className="text-button" onMouseEnter={() => { void Editorial.preload() }} onFocus={() => { void Editorial.preload() }} onClick={() => showPanel('versions', row)}>Phiên bản</button>
+                      {!row.published && <button className="secondary compact-action" onMouseEnter={() => { void Editorial.preload() }} onFocus={() => { void Editorial.preload() }} onClick={() => showPanel('review', row)}>
                         {row.review_state === 'pending' ? (isAdmin ? 'Kiểm duyệt' : 'Xem bản gửi') : 'Gửi duyệt'}
                       </button>}
                       {editable(row) && <>
@@ -798,48 +821,50 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
             )}
           </>
         )}
-        {tab === 'users' && Array.isArray(rows) && (
-          <UsersAdmin
-            rows={rows}
-            currentUser={user}
-            busy={busy}
-            modalError={modalError}
-            clearModalError={clearModalError}
-            onMutate={mutate}
-          />
-        )}
-        {tab === 'audit' && (
-          <AuditAdmin
-            rows={rows}
-            loading={loading}
-            query={auditQuery}
-            onQuery={setAuditQuery}
-          />
-        )}
-        {tab === 'sync' && rows && (
-          <SyncAdmin
-            rows={rows}
-            loading={loading}
-            onRefresh={handleRefresh}
-          />
-        )}
-        {tab === 'circulation' && circulationEnabled && <CirculationAdmin refreshVersion={version} />}
-        {tab === 'status' && rows && (
-          <AdminOverview
-            rows={rows}
-            busy={busy}
-            circulationEnabled={circulationEnabled}
-            onNavigateTab={selectTab}
-            onReindex={(namespace = 'knowledge') => mutate(
-              namespace === 'knowledge' ? 'reindex' : `reindex?namespace=${namespace}`,
-              {
-                message: namespace === 'books'
-                  ? 'Đã cập nhật chỉ mục ngữ nghĩa cho danh mục sách.'
-                  : 'Đã yêu cầu cập nhật chỉ mục. Xem trạng thái hệ thống để kiểm tra kết quả.',
-              },
-            )}
-          />
-        )}
+        <Suspense fallback={<div className="loading-state" role="status">Đang tải chức năng quản trị…</div>}>
+          {tab === 'users' && Array.isArray(rows) && (
+            <UsersAdmin
+              rows={rows}
+              currentUser={user}
+              busy={busy}
+              modalError={modalError}
+              clearModalError={clearModalError}
+              onMutate={mutate}
+            />
+          )}
+          {tab === 'audit' && (
+            <AuditAdmin
+              rows={rows}
+              loading={loading}
+              query={auditQuery}
+              onQuery={setAuditQuery}
+            />
+          )}
+          {tab === 'sync' && rows && (
+            <SyncAdmin
+              rows={rows}
+              loading={loading}
+              onRefresh={handleRefresh}
+            />
+          )}
+          {tab === 'circulation' && circulationEnabled && <CirculationAdmin refreshVersion={version} />}
+          {tab === 'status' && rows && (
+            <AdminOverview
+              rows={rows}
+              busy={busy}
+              circulationEnabled={circulationEnabled}
+              onNavigateTab={selectTab}
+              onReindex={(namespace = 'knowledge') => mutate(
+                namespace === 'knowledge' ? 'reindex' : `reindex?namespace=${namespace}`,
+                {
+                  message: namespace === 'books'
+                    ? 'Đã cập nhật chỉ mục ngữ nghĩa cho danh mục sách.'
+                    : 'Đã yêu cầu cập nhật chỉ mục. Xem trạng thái hệ thống để kiểm tra kết quả.',
+                },
+              )}
+            />
+          )}
+        </Suspense>
         {tab !== 'circulation' && !rows && !error && <div className="loading-state" role="status">Đang tải dữ liệu quản trị…</div>}
       </section>
       )}
@@ -889,14 +914,16 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
         </Modal>
       )}
       {importingKnowledge && (
-        <ImportModal
-          target="knowledge" canPublish={isAdmin}
-          busy={busy}
-          error={modalError}
-          onClearError={clearModalError}
-          onMutate={mutate}
-          onClose={() => setImportingKnowledge(false)}
-        />
+        <Suspense fallback={null}>
+          <ImportModal
+            target="knowledge" canPublish={isAdmin}
+            busy={busy}
+            error={modalError}
+            onClearError={clearModalError}
+            onMutate={mutate}
+            onClose={() => setImportingKnowledge(false)}
+          />
+        </Suspense>
       )}
       {bulkDeletingKnowledge && (
         <Modal title={`Thu hồi ${activeSelectedKnowledge.length} mục tri thức đã chọn?`} onClose={() => { if (!busy) { setModalError(''); setBulkDeletingKnowledge(false) } }}>

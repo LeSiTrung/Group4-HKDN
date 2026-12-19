@@ -1,10 +1,9 @@
 import Shortcuts from './components/Shortcuts.jsx'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, quoteBookTitle, resetApiSession } from './services/chatApi.js'
-import { AuthModal } from './components/AuthModal.jsx'
 import ChatWindow, { clearGuestSession } from './components/ChatWindow.jsx'
 import { Empty, ErrorBoundary, ErrorNotice, Icon, Modal } from './components/UI.jsx'
-import { Account, Admin, Catalog, DemoLibrary, Loans, Study } from '@views'
+import { Account, Admin, AuthModal, Catalog, DemoLibrary, Loans, preloadAdminTab, Study } from '@views'
 import { applyTheme, getStoredTheme, revealTheme } from './utils/theme.js'
 import uthLogo from './assets/uth-logo.png'
 const navigation = [
@@ -120,10 +119,12 @@ export default function App() {
   const [adminBadges, setAdminBadges] = useState({})
   const [themePref, setThemePref] = useState(getStoredTheme)
   const [isMobile, setIsMobile] = useState(() => Boolean(window.matchMedia?.('(max-width: 700px)')?.matches))
+  const [routeAnnouncement, setRouteAnnouncement] = useState('')
   const sidebar = useRef(null)
   const menuButton = useRef(null)
   const sessionVersion = useRef(0)
   const deletingPending = useRef(false)
+  const previousRouteKey = useRef(null)
 
   const checkHealth = useCallback((isMounted = () => true) => {
     return api('/health')
@@ -232,10 +233,12 @@ export default function App() {
       if (event.key === 'Escape') setDrawer(false)
       if (event.key === 'Tab') {
         const controls = [...(sidebar.current?.querySelectorAll('a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])') || [])]
+          .filter(el => !el.hidden && !el.closest('[hidden], [inert]') && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden')
         if (!controls.length) return
         const first = controls[0], last = controls.at(-1)
-        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
-        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
+        const outside = !controls.includes(document.activeElement)
+        if (event.shiftKey && (document.activeElement === first || outside)) { event.preventDefault(); last.focus() }
+        else if (!event.shiftKey && (document.activeElement === last || outside)) { event.preventDefault(); first.focus() }
       }
     }
     window.addEventListener('keydown', escape)
@@ -367,6 +370,7 @@ export default function App() {
 
   function preloadView(id) {
     if (id === 'catalog') void Catalog.preload()
+    else if (id === 'study') void Study.preload()
     else if (id === 'loans') void Loans.preload()
     else if (id === 'demo-library') void DemoLibrary.preload()
     else if (id === 'admin') void Admin.preload()
@@ -417,7 +421,12 @@ export default function App() {
       : isLibrarian
         ? `Thủ thư UTH · ${title}`
         : `Thư viện UTH · ${title}`
-  }, [isAdmin, isLibrarian, title])
+    const routeKey = `${view}:${isStaff ? effectiveAdminTab : ''}`
+    if (previousRouteKey.current !== null && previousRouteKey.current !== routeKey) {
+      setRouteAnnouncement(`Đã chuyển đến trang ${title}`)
+    }
+    previousRouteKey.current = routeKey
+  }, [isAdmin, isLibrarian, isStaff, title, view, effectiveAdminTab])
 
   const [matches, setMatches] = useState(null)
   useEffect(() => {
@@ -461,6 +470,7 @@ export default function App() {
 
   return (
     <div className={`app-shell ${isStaff ? 'is-admin-shell' : ''}`}>
+      <div className="sr-only" aria-live="polite" aria-atomic="true">{routeAnnouncement}</div>
       <a href="#main-content" className="skip-link" onClick={event => { event.preventDefault(); document.getElementById('main-content')?.focus() }}>Chuyển đến nội dung</a>
       {drawer && <button className="sidebar-backdrop" aria-label="Đóng điều hướng" onClick={() => setDrawer(false)} />}
       <aside ref={sidebar} id="app-navigation" className={`sidebar ${drawer ? 'is-open' : ''}`} inert={isMobile && !drawer} role={isMobile && drawer ? 'dialog' : undefined} aria-modal={isMobile && drawer ? 'true' : undefined} aria-label={isStaff ? 'Điều hướng quản trị dự án' : 'Điều hướng thư viện'}>
@@ -487,16 +497,17 @@ export default function App() {
                         key={item.id}
                         href={href}
                         onClick={event => { event.preventDefault(); navigateAdmin(item.id) }}
-                        onMouseEnter={() => preloadView('admin')}
-                        onFocus={() => preloadView('admin')}
+                        onMouseEnter={() => { preloadView('admin'); void preloadAdminTab(item.id) }}
+                        onFocus={() => { preloadView('admin'); void preloadAdminTab(item.id) }}
                         className="nav-link"
                         aria-current={current ? 'page' : undefined}
                       >
                         <Icon name={item.icon} size={18} />
                         <span className="nav-link-label">{item.title}</span>
                         {badgeCount > 0 && (
-                          <span className="nav-badge" aria-hidden="true">
-                            {badgeCount > 99 ? '99+' : badgeCount}
+                          <span className="nav-badge" title={`${badgeCount} mục cần xử lý`}>
+                            <span aria-hidden="true">{badgeCount > 99 ? '99+' : badgeCount}</span>
+                            <span className="sr-only"> ({badgeCount} mục cần xử lý)</span>
                           </span>
                         )}
                       </a>
@@ -598,7 +609,7 @@ export default function App() {
               <Icon className="sidebar-account-arrow" name="arrow" size={15} />
             </button>
           ) : (
-            <button className="sidebar-account sidebar-account--guest" title="Đăng nhập / Đăng ký" disabled={sessionLoading} onClick={() => { setDrawer(false); setAuth(true) }}>
+            <button className="sidebar-account sidebar-account--guest" title="Đăng nhập / Đăng ký" disabled={sessionLoading} onMouseEnter={() => { void AuthModal.preload() }} onFocus={() => { void AuthModal.preload() }} onClick={() => { setDrawer(false); setAuth(true) }}>
               <span className="small-avatar"><Icon name="user" size={16} /></span>
               <span className="sidebar-account-text"><strong>Đăng nhập / Đăng ký</strong></span>
               <Icon className="sidebar-account-arrow" name="arrow" size={15} />
@@ -613,7 +624,7 @@ export default function App() {
             <strong className="topbar-title">{isAdmin ? `Quản trị dự án · ${title}` : isLibrarian ? `Thủ thư · ${title}` : title}</strong>
           </div>
           <div className="inline-actions topbar-tools">
-            {!user && !sessionLoading && <button type="button" className="mobile-auth" aria-label="Mở đăng nhập" onClick={() => setAuth(true)}>
+            {!user && !sessionLoading && <button type="button" className="mobile-auth" aria-label="Mở đăng nhập" onMouseEnter={() => { void AuthModal.preload() }} onFocus={() => { void AuthModal.preload() }} onClick={() => setAuth(true)}>
               <Icon name="user" size={16} />Đăng nhập
             </button>}
             {isStaff && (
@@ -634,8 +645,8 @@ export default function App() {
             >
               <Icon name={themeInfo.icon} size={18} />
             </button>
-            <div className={`connection ${connected ? 'online' : ''}`} role="status" title={connected ? 'Đã kết nối dịch vụ thư viện' : 'Chưa kết nối được dịch vụ thư viện'}>
-              <span />{connected ? 'Đã kết nối' : 'Chưa kết nối'}
+            <div className={`connection ${connected ? 'online' : ''}`} role="status" aria-label={connected ? 'Đã kết nối dịch vụ thư viện' : 'Chưa kết nối được dịch vụ thư viện'} title={connected ? 'Đã kết nối dịch vụ thư viện' : 'Chưa kết nối được dịch vụ thư viện'}>
+              <span aria-hidden="true" />{connected ? 'Đã kết nối' : 'Chưa kết nối'}
             </div>
           </div>
         </header>
@@ -687,7 +698,7 @@ export default function App() {
               <Empty icon="shield" title={user ? 'Chỉ dành cho quản trị viên' : 'Vui lòng đăng nhập'}>
                 {user ? 'Tài khoản của bạn không có quyền truy cập trang này.' : 'Đăng nhập để mở không gian của bạn.'}
               </Empty>
-              {!user && <button className="primary center-button" onClick={() => setAuth(true)}>Đăng nhập</button>}
+              {!user && <button className="primary center-button" onMouseEnter={() => { void AuthModal.preload() }} onFocus={() => { void AuthModal.preload() }} onClick={() => setAuth(true)}>Đăng nhập</button>}
             </div>
           )}
         </main>
@@ -700,7 +711,11 @@ export default function App() {
           </a>)}
         </nav>}
       </div>
-      {auth && <AuthModal onClose={() => setAuth(false)} onSuccess={resetSession} />}
+      {auth && (
+        <Suspense fallback={null}>
+          <AuthModal onClose={() => setAuth(false)} onSuccess={resetSession} />
+        </Suspense>
+      )}
       {!isStaff && deleting && (
         <Modal title="Xóa cuộc trò chuyện?" onClose={() => { if (!busy) { setDeleting(null); setDeleteError('') } }}>
           <p><strong>{deleting.title}</strong></p>
