@@ -35,3 +35,13 @@ Lệnh cuối: `scripts/audit_api_fixture_routes.py` với whitelist kiểm ch�
 Windows clone trực tiếp team remote cho thấy `origin/main` là `391c74a`, không lệch lịch sử so với ứng viên đã kiểm `a3b3eb1`. Bản gốc phục vụ không thay đổi. Nhánh `uth-release-candidate-20261220` chỉ dành cho CI và review; không phải phê duyệt merge hoặc deploy.
 
 Lượt Windows cô lập: 46 smoke backend đạt (1 ngoài phạm vi), 25/25 frontend, Vite production 104 module, kiểm danh sách publish/diff chính sách đóng góp đều đạt. Cây mã runtime, tests và scripts không đổi từ `a3b3eb1`; commit này chỉ lưu đánh giá. Xem [biên bản release candidate](docs/validation/2026-12-20-release-candidate.md). Sau push, tra workflow Verify theo đúng SHA. Production vẫn chưa đạt: cổng p95 từng lượt, staging 24–72 giờ, diễn tập restore/rollback, Qdrant/AI tích hợp chưa xác minh.
+
+
+## Đợt Production Readiness tiếp nối 6742458
+
+Khôi phục cloud cấp mới từ GitHub + bundle runner Library xác minh; không ghi Windows checkout đang phục vụ, production, main, staging chưa xác minh, quyền/chi phí. App giữ mã đo `be638ed` và UI `de2001a` ở cây mã `4f02b0c1029da360678e33aac24efd308bdf89e1`.
+
+- Baseline 10/25/50, 5 cặp: 6742458 chỉ 1/5 ≤500, toàn bộ 3.000 HTTP thành công, không lệch JSON. Profile chạy riêng: 200 checkout/100 request; CPU handler p95 7,82 ms, checkout p95 129,59 ms, thời gian trong PG (trừ checkout) p95 108,02 ms; không coi p95 hiệu là phép đo khác.
+- Candidate measured `be638ed` 5/5 ở mức 50, p95 544,98→436,92 ms trung vị theo lượt; 3.000/3.000 cùng SHA JSON; 200→100 checkout/100. Giữ dữ liệu mới khi tồn kho và biểu ghi đổi; no TTL, có fallback.
+- Functional 478 fixture (OCR vie+eng thật, không skip) + 29 PostgreSQL tạm: **507** đạt, 3 ca ngoài phạm vi không chọn. Hợp nhất 116/116 route HTTP có test thành công. DB thử đã dừng. UI Edge build 104 module, fixture 9/9 trên 390/768/1440, 29 test nhắm đích; hai blob UI tương đương Windows. Restore/rollback synthetic PostgreSQL 16.16 đã chạy.
+- Tiếp: trên commit tài liệu thực hiện gate local lần cuối đúng SHA; Verify push đúng SHA và draft PR. Không đánh đồng local với staging hoặc soak 24h. Staging/PG/Qdrant/AI tương đương chưa xác minh; **NO-GO production**.
