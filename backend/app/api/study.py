@@ -128,6 +128,67 @@ def follow_topic(body: TopicChoice, request: Request, user: CurrentUser):
     return {"ok": True}
 
 
+def _topic_news(db, topics, day, normalize):
+    """Read two bounded feeds per group; never share a reader's news across requests."""
+    if not getattr(db, "postgres", False):
+        # SQLite is in-process: executing small indexed reads is cheaper than preparing
+        # the compound query in this backend. Keep its original per-topic recipe.
+        db.create_function("study_text", 1, normalize, deterministic=True)
+        news = []
+        for row in topics:
+            term = normalize(row["topic"])
+            if not term:
+                continue
+            for item in db.execute(
+                """SELECT title FROM books WHERE id>? AND published=TRUE
+                     AND instr(study_text(title),?)>0 ORDER BY id DESC LIMIT 3""",
+                (row["last_book"], term),
+            ):
+                news.append({"topic": row["topic"], "title": item["title"]})
+            for item in db.execute(
+                """SELECT title FROM knowledge WHERE published=TRUE AND checked_at>=?
+                    AND (valid_from IS NULL OR valid_from<=?) AND (valid_until IS NULL OR valid_until>=?)
+                    AND instr(study_text(title),?)>0 ORDER BY checked_at DESC LIMIT 3""",
+                (row["followed_on"], day, day, term),
+            ):
+                news.append({"topic": row["topic"], "title": item["title"], "knowledge": True})
+        return news
+
+    contains = "strpos(fold_catalog(title),?)>0"
+    terms = [(topic, normalized) for topic in topics if (normalized := normalize(topic["topic"]))]
+    news = []
+    # The normal account limit is ten. Bound the SQL shape even for legacy imports.
+    for start in range(0, len(terms), 10):
+        group = terms[start:start + 10]
+        books, guides, book_params, guide_params = [], [], [], []
+        for index, (row, term) in enumerate(group):
+            # Only internally enumerated integers enter SQL. All reader input is bound.
+            books.append(f"""SELECT {index} AS topic_ix, title, row_number() OVER () AS feed_position FROM (
+                SELECT title FROM books WHERE id>? AND published=TRUE
+                AND {contains} ORDER BY id DESC LIMIT 3) AS hits""")
+            book_params.extend((row["last_book"], term))
+            guides.append(f"""SELECT {index} AS topic_ix, title, row_number() OVER () AS feed_position FROM (
+                SELECT title FROM knowledge WHERE published=TRUE AND checked_at>=?
+                AND (valid_from IS NULL OR valid_from<=?) AND (valid_until IS NULL OR valid_until>=?)
+                AND {contains} ORDER BY checked_at DESC LIMIT 3) AS hits""")
+            guide_params.extend((row["followed_on"], day, day, term))
+        # Preserve each underlying SELECT's order, including equal checked_at values.
+        order = " ORDER BY topic_ix, feed_position"
+        book_rows = db.execute(" UNION ALL ".join(books) + order, tuple(book_params))
+        guide_rows = db.execute(" UNION ALL ".join(guides) + order, tuple(guide_params))
+        by_topic = [[] for _ in group]
+        for cursor, guide in ((book_rows, False), (guide_rows, True)):
+            for item in cursor:
+                index = item["topic_ix"]
+                entry = {"topic": group[index][0]["topic"], "title": item["title"]}
+                if guide:
+                    entry["knowledge"] = True
+                by_topic[index].append(entry)
+        for entries in by_topic:
+            news.extend(entries)
+    return news
+
+
 @router.get("/study-updates")
 def study_updates(request: Request, user: CurrentUser):
     from datetime import timedelta
@@ -144,31 +205,7 @@ def study_updates(request: Request, user: CurrentUser):
                 "SELECT * FROM followed_topics WHERE user_id=?", (user["id"],)
             )
         ]
-        news = []
-        if getattr(db, "postgres", False):
-            contains = "strpos(fold_catalog(title),?)>0"
-        else:
-            db.create_function("study_text", 1, normalize_catalog, deterministic=True)
-            contains = "instr(study_text(title),?)>0"
-        for row in topics:
-            term = normalize_catalog(row["topic"])
-            if not term:
-                continue
-            for item in db.execute(
-                f"""SELECT title FROM books WHERE id>? AND published=TRUE
-                     AND {contains} ORDER BY id DESC LIMIT 3""",
-                (row["last_book"], term),
-            ):
-                news.append({"topic": row["topic"], "title": item["title"]})
-            for item in db.execute(
-                f"""SELECT title FROM knowledge WHERE published=TRUE AND checked_at>=?
-                    AND (valid_from IS NULL OR valid_from<=?) AND (valid_until IS NULL OR valid_until>=?)
-                    AND {contains} ORDER BY checked_at DESC LIMIT 3""",
-                (row["followed_on"], day.isoformat(), day.isoformat(), term),
-            ):
-                news.append(
-                    {"topic": row["topic"], "title": item["title"], "knowledge": True}
-                )
+        news = _topic_news(db, topics, day.isoformat(), normalize_catalog)
         schedules = [
             dict(r)
             for r in db.execute(

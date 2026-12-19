@@ -575,3 +575,80 @@ def test_verify_and_export_roundtrip(pg_dsn, sample_sqlite, tmp_path):
         assert db.execute("SELECT count(*) FROM books_fts WHERE books_fts MATCH 'Python'").fetchone()[0] >= 1
         assert db.execute("SELECT challenge, issued, attempts FROM study_mail WHERE user_id=1").fetchone()[:] == (None, 0, 0)
         assert db.execute("SELECT seq FROM sqlite_sequence WHERE name='books'").fetchone()[0] >= 8
+
+
+def test_postgres_api_review_chat_and_study_snapshot(pg_dsn, sample_sqlite, tmp_path, monkeypatch):
+    from datetime import timedelta
+
+    from app.main import create_app
+    from app.services.knowledge import today
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("LLM_PROVIDER", "none")
+    monkeypatch.setenv("ENABLE_VECTORS", "false")
+    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
+    app = create_app(tmp_path / "api", testing=True, postgres_url=pg_dsn)
+    terms = [f"fixture topic {i}" for i in range(10)]
+    day = today().isoformat()
+    with TestClient(app, headers={"X-Requested-With": "LibraryAssistant"}) as client:
+        result = client.post("/api/auth/register", json={
+            "name": "Fixture Admin", "email": "staff@example.test", "password": "Test-account-3819",
+        })
+        assert result.status_code == 201
+        for topic in terms:
+            assert client.put("/api/topics", json={"topic": topic, "follow": True}).is_success
+        with app.state.db() as db:
+            uid = db.execute("SELECT id FROM users WHERE email=?", ("staff@example.test",)).fetchone()[0]
+            db.execute("UPDATE users SET role='admin' WHERE id=?", (uid,))
+            for index, topic in enumerate(terms):
+                for j in range(5):
+                    url = f"https://example.test/{index}/{j}"
+                    db.execute("INSERT INTO books(title,source_url,checked_at,published) VALUES(?,?,?,?)",
+                               (f"{topic} book {j}", url, day, j < 4))
+                    db.execute("""INSERT INTO knowledge(title,question,answer,category,source_url,source_title,
+                           checked_at,status,published,valid_until) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                               (f"{topic} guide {j}", "q", "a", "library", url, "Fixture guide", day, "verified",
+                                True, (today() - timedelta(days=1)).isoformat() if j == 4 else None))
+            cid = db.execute("INSERT INTO conversations(user_id,title) VALUES (?,?) RETURNING id",
+                             (uid, "Fixture feedback")).fetchone()[0]
+            db.execute("INSERT INTO messages(conversation_id,role,content) VALUES (?,'user',?)",
+                       (cid, "Fixture question"))
+            mid = db.execute("""INSERT INTO messages(conversation_id,role,content,status,mode,sources)
+                        VALUES (?,'assistant',?,'not_found','faq','[]') RETURNING id""",
+                             (cid, "Fixture response")).fetchone()[0]
+            db.execute("INSERT INTO feedback(user_id,message_id,rating) VALUES (?,?,-1)", (uid, mid))
+        updates = client.get("/api/study-updates")
+        assert updates.status_code == 200
+        actual = updates.json()
+        assert len(actual["topics"]) == 10
+        with app.state.db() as db:
+            # Independent oracle: original per-topic PostgreSQL statements in original order.
+            expected = []
+            for row in db.execute("SELECT * FROM followed_topics WHERE user_id=?", (uid,)).fetchall():
+                term = row["topic"]
+                for item in db.execute("""SELECT title FROM books WHERE id>? AND published=TRUE
+                         AND strpos(fold_catalog(title),?)>0 ORDER BY id DESC LIMIT 3""",
+                                       (row["last_book"], term)):
+                    expected.append({"topic": term, "title": item["title"]})
+                for item in db.execute("""SELECT title FROM knowledge WHERE published=TRUE AND checked_at>=?
+                         AND (valid_from IS NULL OR valid_from<=?) AND (valid_until IS NULL OR valid_until>=?)
+                         AND strpos(fold_catalog(title),?)>0 ORDER BY checked_at DESC LIMIT 3""",
+                                       (row["followed_on"], day, day, term)):
+                    expected.append({"topic": term, "title": item["title"], "knowledge": True})
+            assert len(expected) == 60
+            assert actual["news"] == expected
+            db.execute("UPDATE books SET published=FALSE WHERE title=?", ("fixture topic 0 book 3",))
+        fresh = client.get("/api/study-updates").json()["news"]
+        assert not any(row["title"] == "fixture topic 0 book 3" for row in fresh)
+        for path in ("/api/admin/feedback?rating=-1", "/api/admin/gaps?state=all&q=Fixture+question"):
+            page = client.get(path)
+            assert page.status_code == 200
+            assert page.json()["total"] == 1
+        body = client.post("/api/chat", json={"message": "Thư viện mở cửa lúc nào?"})
+        assert body.status_code == 200
+        chat_id = body.json()["conversation_id"]
+        stream = client.post("/api/chat/stream", json={"message": "Cơ sở 1 thì sao?", "conversation_id": chat_id})
+        assert stream.status_code == 200
+        assert "event: done" in stream.text
+        history = client.get(f"/api/conversations/{chat_id}").json()
+        assert len(history["messages"]) == 4
