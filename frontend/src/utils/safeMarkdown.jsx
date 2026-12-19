@@ -56,7 +56,7 @@ function pushText(nodes, value) {
   }
 }
 
-function renderInline(text, keyPrefix, depth = 0) {
+function renderInline(text, keyPrefix, depth = 0, linkedUrls) {
   if (!text) return null
   if (depth > 3) return text
   const pattern = INLINE_PATTERNS[depth]
@@ -79,6 +79,7 @@ function renderInline(text, keyPrefix, depth = 0) {
         pattern.lastIndex = matchEnd
         const href = safeUrl(parsedLink.rawUrl)
         if (href) {
+          linkedUrls?.add(href)
           nodes.push(<a key={key} href={href} target="_blank" rel="noopener noreferrer">{label}</a>)
         } else {
           pushText(nodes, text.slice(match.index, matchEnd))
@@ -87,13 +88,14 @@ function renderInline(text, keyPrefix, depth = 0) {
         pushText(nodes, match[0])
       }
     } else if (match[4]) {
-      nodes.push(<strong key={key}>{renderInline(match[5], `${key}-b`, depth + 1)}</strong>)
+      nodes.push(<strong key={key}>{renderInline(match[5], `${key}-b`, depth + 1, linkedUrls)}</strong>)
     } else if (match[6]) {
-      nodes.push(<em key={key}>{renderInline(match[7], `${key}-i`, depth + 1)}</em>)
+      nodes.push(<em key={key}>{renderInline(match[7], `${key}-i`, depth + 1, linkedUrls)}</em>)
     } else if (match[8]) {
       const [cleanUrl, trailing] = trimTrailingPunctuation(match[8])
       const href = safeUrl(cleanUrl)
       if (href) {
+        linkedUrls?.add(href)
         nodes.push(<Fragment key={key}><a href={href} target="_blank" rel="noopener noreferrer">{cleanUrl}</a>{trailing}</Fragment>)
       } else {
         pushText(nodes, match[0])
@@ -105,7 +107,8 @@ function renderInline(text, keyPrefix, depth = 0) {
   return nodes.length === 1 && typeof nodes[0] === 'string' ? nodes[0] : nodes
 }
 
-export const SafeMarkdown = memo(function SafeMarkdown({ text }) {
+// A caller can collect only the URLs actually rendered as links (never code or unsafe text).
+export function renderSafeMarkdown(text, linkedUrls) {
   const source = String(text ?? '').replace(/\r\n?/g, '\n')
   if (!source) return null
   if (!HAS_MARKDOWN_RE.test(source)) return source
@@ -138,7 +141,7 @@ export const SafeMarkdown = memo(function SafeMarkdown({ text }) {
     }
     const headingMatch = line.match(HEADING_RE)
     if (headingMatch) {
-      blocks.push(<h4 key={`h-${i}`} className="md-heading">{renderInline(headingMatch[2], `h-${i}`)}</h4>)
+      blocks.push(<h4 key={`h-${i}`} className="md-heading">{renderInline(headingMatch[2], `h-${i}`, 0, linkedUrls)}</h4>)
       i++
       continue
     }
@@ -147,7 +150,7 @@ export const SafeMarkdown = memo(function SafeMarkdown({ text }) {
       const start = i
       while (i < lines.length && UL_RE.test(lines[i])) {
         const content = lines[i].replace(UL_RE, '')
-        items.push(<li key={`ul-${i}`}>{renderInline(content, `ul-${i}`)}</li>)
+        items.push(<li key={`ul-${i}`}>{renderInline(content, `ul-${i}`, 0, linkedUrls)}</li>)
         i++
       }
       blocks.push(<ul key={`ul-b-${start}`} className="md-list">{items}</ul>)
@@ -158,7 +161,7 @@ export const SafeMarkdown = memo(function SafeMarkdown({ text }) {
       const start = i
       while (i < lines.length && OL_RE.test(lines[i])) {
         const content = lines[i].replace(OL_RE, '')
-        items.push(<li key={`ol-${i}`}>{renderInline(content, `ol-${i}`)}</li>)
+        items.push(<li key={`ol-${i}`}>{renderInline(content, `ol-${i}`, 0, linkedUrls)}</li>)
         i++
       }
       blocks.push(<ol key={`ol-b-${start}`} className="md-list">{items}</ol>)
@@ -186,7 +189,7 @@ export const SafeMarkdown = memo(function SafeMarkdown({ text }) {
         {paraLines.map((pLine, idx) => (
           <Fragment key={`pl-${start}-${idx}`}>
             {idx > 0 && '\n'}
-            {renderInline(pLine, `p-${start}-${idx}`)}
+            {renderInline(pLine, `p-${start}-${idx}`, 0, linkedUrls)}
           </Fragment>
         ))}
       </p>,
@@ -194,4 +197,8 @@ export const SafeMarkdown = memo(function SafeMarkdown({ text }) {
   }
 
   return blocks
+}
+
+export const SafeMarkdown = memo(function SafeMarkdown({ text }) {
+  return renderSafeMarkdown(text)
 })
