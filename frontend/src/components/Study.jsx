@@ -224,7 +224,7 @@ export default function Study({ user, circulation, login, history, resume }) {
             aria-pressed={font === 19}
             onClick={() => setFont(font === 16 ? 19 : 16)}
           >
-            {font === 16 ? 'Chữ lớn' : 'Chữ chuẩn'}
+            Chữ lớn
           </button>
           <button type="button" className="text-button" aria-pressed={contrast} onClick={() => setContrast(!contrast)}>
             Tương phản cao

@@ -1,17 +1,27 @@
 import json
 import logging
 import os
+from collections import OrderedDict
+from threading import Lock
 from typing import Annotated, Literal
+from weakref import WeakKeyDictionary
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from ..services.catalog import (
+    catalog_revision_snapshot,
     filter_and_sort_books,
     search_books_with_status,
     smart_catalog_search,
 )
-from ..services.circulation import attach_circulation_from_factory
+from ..services.circulation import (
+    attach_available_stock,
+    attach_circulation_from_factory,
+    attach_prefetched_public_inventory,
+    print_catalog_ids,
+    read_catalog_revision_and_inventory,
+)
 from ..services.integrations import (
     IntegrationError,
     library_loans,
@@ -21,6 +31,36 @@ from .auth import CurrentUser, ensure_current_account, read_database
 
 router = APIRouter(tags=['library'])
 logger = logging.getLogger('app.api.library')
+
+# These bounded hints hold only public integer IDs, never a response, revision, or stock.
+# Hash collisions are harmless: current search results must match the hint before use.
+_CATALOG_PAGE_HINT_LIMIT = 128
+_CATALOG_PAGE_HINTS = WeakKeyDictionary()
+_CATALOG_PAGE_HINTS_LOCK = Lock()
+
+
+def _lookup_page_hint(store, key):
+    with _CATALOG_PAGE_HINTS_LOCK:
+        hints = _CATALOG_PAGE_HINTS.get(store)
+        if hints is None or key not in hints:
+            return ()
+        hints.move_to_end(key)
+        return hints[key]
+
+
+def _remember_page_hint(store, key, ids):
+    with _CATALOG_PAGE_HINTS_LOCK:
+        if not ids:
+            hints = _CATALOG_PAGE_HINTS.get(store)
+            if hints is not None:
+                hints.pop(key, None)
+            return
+        hints = _CATALOG_PAGE_HINTS.setdefault(store, OrderedDict())
+        hints[key] = ids
+        hints.move_to_end(key)
+        if len(hints) > _CATALOG_PAGE_HINT_LIMIT:
+            hints.popitem(last=False)
+
 
 
 @router.get('/catalog')
@@ -44,7 +84,7 @@ def catalog(
     available: bool = False,
     rerank: bool = False,
 ):
-    from ..services.advanced_search import filter_records
+    from ..services.advanced_search import filter_records_with_stock
     from ..services.advanced_search import rerank as rank_results
     filters = {'language': language, 'campus': campus, 'material': material, 'author': author,
                    'publisher': publisher, 'subject': subject, 'available': available}
@@ -56,10 +96,28 @@ def catalog(
         raise HTTPException(422, 'Khoảng năm xuất bản không hợp lệ.')
     if source == 'opac':
         raise HTTPException(422, 'Website chỉ hỗ trợ tìm trong danh mục đã công bố.')
+    state = request.app.state
+    pg_store = getattr(state.db, '__self__', None)
+    hint_key = None
+    prefetched = None
+    hinted_ids = ()
+    if (field == 'all' and not advanced and sort == 'relevance'
+            and year_from is None and year_to is None and kind != 'digital'
+            and state.settings.circulation and getattr(pg_store, 'postgres', False)
+            and hasattr(pg_store, 'transaction')):
+        hint_key = hash((q, kind, page, page_size))
+        hinted_ids = _lookup_page_hint(pg_store, hint_key)
+        if hinted_ids:
+            prefetched = read_catalog_revision_and_inventory(pg_store, hinted_ids)
     if field == 'smart':
-        rows, metadata = smart_catalog_search(request.app.state, q, kind)
+        rows, metadata = smart_catalog_search(state, q, kind)
     else:
-        rows, status = search_books_with_status(request.app.state, q, kind, field)
+        if prefetched is None:
+            rows, status = search_books_with_status(state, q, kind, field)
+        else:
+            revision, _ = prefetched
+            with catalog_revision_snapshot(state.db, revision):
+                rows, status = search_books_with_status(state, q, kind, field)
         metadata = {'semantic_status': status} if status else {}
     if rerank and field == 'all':
         from ..services.study import variants
@@ -72,17 +130,28 @@ def catalog(
                     seen.add(row['id'])
     if sort != 'relevance' or year_from is not None or year_to is not None:
         rows = filter_and_sort_books(rows, sort=sort, year_from=year_from, year_to=year_to)
+    stock = None
     if advanced:
         if any(filters.values()):
-            rows = filter_records(request.app.state, rows, filters)
+            rows, stock = filter_records_with_stock(request.app.state, rows, filters)
         if rerank and sort == 'relevance':
             rows = rank_results(metadata.get('interpretation', {}).get('query') or q, rows)
         metadata['filters_applied'] = True
     page = min(page, max(1, (len(rows) + page_size - 1) // page_size))
     start = (page - 1) * page_size
     items = rows[start:start + page_size]
-    if items and request.app.state.settings.circulation:
-        items = attach_circulation_from_factory(request.app.state.db, items, request.app.state.settings)
+    if items and stock is not None:
+        items = attach_available_stock(items, state.settings, stock)
+    elif hint_key is not None:
+        actual_ids = print_catalog_ids(items)
+        if prefetched is not None and actual_ids == hinted_ids:
+            items = attach_prefetched_public_inventory(items, state.settings, actual_ids, prefetched[1])
+        elif items:
+            # The revision, ordering or current pagination can have changed. Never use mismatched rows.
+            items = attach_circulation_from_factory(state.db, items, state.settings)
+        _remember_page_hint(pg_store, hint_key, actual_ids)
+    elif items and state.settings.circulation:
+        items = attach_circulation_from_factory(state.db, items, state.settings)
     return {
         'items': items, 'total': len(rows), 'page': page, 'page_size': page_size,
         'source': 'local',

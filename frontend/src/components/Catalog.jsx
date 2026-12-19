@@ -94,6 +94,8 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
   const [result, setResult] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [pageError, setPageError] = useState('')
+  const [pageMove, setPageMove] = useState(null)
   const [detailId, setDetailId] = useState(null)
   const [bookmarks, setBookmarks] = useState(() => getBookmarks())
   const [showSaved, setShowSaved] = useState(false)
@@ -111,6 +113,18 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
   const copyTimer = useRef(null)
   const lastHashRef = useRef(persistHash ? location.hash : '')
   const mounted = useRef(true)
+  const resultsHeading = useRef(null)
+
+  useEffect(() => {
+    const heading = resultsHeading.current
+    if (!pageMove || !heading) return
+    // Only move readers still at the pager. Do not steal focus from a filter,
+    // result link, or dialog the reader chose while the request was in flight.
+    const focused = document.activeElement
+    if (focused !== pageMove.trigger && focused !== document.body) return
+    heading.focus({ preventScroll: true })
+    heading.scrollIntoView?.({ behavior: 'instant', block: 'start' })
+  }, [pageMove])
 
   useEffect(() => {
     mounted.current = true
@@ -172,7 +186,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
   useEffect(() => {
     if (!initialHash) return
     const { page, ...rest } = initialHash
-    void search(rest, page, { keepResults: false })
+    void search(rest, page)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -183,19 +197,21 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
       lastHashRef.current = location.hash
       const parsed = parseCatalogHash()
       abortRef.current?.abort()
+      abortRef.current = null
       searching.current = false
       if (!parsed) {
         setFilters({})
         setBusy(false)
         setQuery(''); setField('all'); setKind('all'); setSort('relevance'); setYearFrom(''); setYearTo('')
         setSubmitted(null); setResult(null); setError('')
+        setPageError(''); setPageMove(null)
         return
       }
       const { page: nextPage, ...rest } = parsed
       setQuery(rest.q); setField(rest.field); setKind(rest.kind)
       setFilters(advancedValues(rest))
       setSort(rest.sort || 'relevance'); setYearFrom(rest.year_from || ''); setYearTo(rest.year_to || '')
-      void search(rest, nextPage, { keepResults: false })
+      void search(rest, nextPage)
     }
     window.addEventListener('hashchange', onHashChange)
     return () => window.removeEventListener('hashchange', onHashChange)
@@ -219,26 +235,37 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
     }
   }
 
-  async function search(params, page = 1, { keepResults = false } = {}) {
+  async function search(params, page = 1, { pageTrigger = null } = {}) {
     if (searching.current) return
     searching.current = true
     const controller = new AbortController()
     abortRef.current = controller
     setSubmitted(params)
     setBusy(true); setError('')
-    if (!keepResults) setResult(null)
-    writeHash(params, page)
+    setPageError(''); setPageMove(null)
+    if (!pageTrigger) {
+      setResult(null)
+      writeHash(params, page)
+    }
     try {
       const data = await api(`/catalog?${buildSearchParams(params, page)}`, { signal: controller.signal })
       if (mounted.current && abortRef.current === controller) {
         setResult(data)
+        if (pageTrigger) {
+          writeHash(params, data?.page || page)
+          setPageMove({ trigger: pageTrigger })
+        }
         const count = data?.total ?? data?.items?.length ?? 0
         setLiveStatus(`Tìm thấy ${Number(count).toLocaleString('vi-VN')} tài liệu cho "${params.q}".`)
       }
     } catch (err) {
       if (mounted.current && abortRef.current === controller && !err.aborted) {
-        setResult(null)
-        setError(err.message)
+        if (pageTrigger) {
+          setPageError(`Không tải được trang ${page}. ${err.message}`)
+        } else {
+          setResult(null)
+          setError(err.message)
+        }
       }
     } finally {
       if (abortRef.current === controller) {
@@ -321,6 +348,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
     }
     setBusy(false)
     setSubmitted(null); setResult(null); setError('')
+    setPageError(''); setPageMove(null)
     if (persistHash) {
       lastHashRef.current = '#catalog'
       try { history.replaceState(null, '', '#catalog') } catch { /* ignore */ }
@@ -520,7 +548,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
             </div>
           )}
           <div className="section-heading">
-            <h2>{semanticMessage && !total ? 'Danh mục đã đối chiếu' : `${Number(total).toLocaleString('vi-VN')} tài liệu · Danh mục đã đối chiếu`}</h2>
+            <h2 className="catalog-results-heading" ref={resultsHeading} tabIndex={-1}>{semanticMessage && !total ? 'Danh mục đã đối chiếu' : `${Number(total).toLocaleString('vi-VN')} tài liệu · Danh mục đã đối chiếu`}</h2>
           </div>
           {semanticMessage && !total && (
             <div role="status">
@@ -612,11 +640,12 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
           </div>
           {pages > 1 && (
             <nav className="pagination" aria-label="Phân trang tài liệu">
-              <button className="secondary" disabled={busy || page <= 1} onClick={() => search(submitted, page - 1, { keepResults: true })}>Trang trước</button>
+              <button type="button" className="secondary" disabled={page <= 1} aria-disabled={busy || undefined} onClick={event => search(submitted, page - 1, { pageTrigger: event.currentTarget })}>Trang trước</button>
               <span aria-live="polite">Trang {page} / {pages}</span>
-              <button className="secondary" disabled={busy || page >= pages} onClick={() => search(submitted, page + 1, { keepResults: true })}>Trang sau</button>
+              <button type="button" className="secondary" disabled={page >= pages} aria-disabled={busy || undefined} onClick={event => search(submitted, page + 1, { pageTrigger: event.currentTarget })}>Trang sau</button>
             </nav>
           )}
+          <ErrorNotice>{pageError}</ErrorNotice>
           <p className="subtle">Tình trạng còn sách có thể thay đổi. Hãy kiểm tra trên mục lục hoặc liên hệ thư viện trước khi đến.</p>
         </>
       )}

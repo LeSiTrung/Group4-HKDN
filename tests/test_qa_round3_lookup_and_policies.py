@@ -352,3 +352,56 @@ def test_criteria_parser_stays_fast_on_adversarial_input():
     assert catalog.extract_opac_item_id(payload) is None
     assert catalog.extract_edition_year_followup(payload) is None
     assert time.perf_counter() - started < 0.1
+
+
+@pytest.mark.parametrize(('message', 'expected_id', 'expected_year'), [
+    ('Mình hỏi đúng bản 2001, không phải bản 2008', '8542', '2001'),
+    ('ban 2001, khong phai ban 2008, xin nxb', '8542', '2001'),
+    ('Không phải bản 2008, mình hỏi đúng bản 2001', '8542', '2001'),
+    ('Mình hỏi đúng bản 2008, không phải bản 2001', '1106', '2008'),
+    ('ban 2008, khong phai ban 2001, xin nxb', '1106', '2008'),
+    ('Bản 2001 chứ không phải bản 2008', '8542', '2001'),
+    ('ban 2001 chu khong phai ban 2008', '8542', '2001'),
+    ('Đổi sang bản 2001 chứ đừng lấy bản 2008', '8542', '2001'),
+    ('Không phải bản 2008 mà là bản 2001', '8542', '2001'),
+    ('khong phai ban 2001 ma la ban 2008', '1106', '2008'),
+])
+def test_followup_edition_honors_an_explicitly_rejected_year(qa_client, message, expected_id, expected_year):
+    lookup = 'Chẩn đoán và bảo dưỡng kỹ thuật ô tô của Ngô Hắc Hùng'
+    choices = qa_client.post('/api/chat', json={'message': lookup}).json()
+    assert choices['status'] == 'clarify'
+    assert {catalog.book_opac_id(book) for book in choices['books']} == {'1106', '8542'}
+    payload = {'message': message, 'history': _append_turn([], lookup, choices)}
+
+    response = qa_client.post('/api/chat', json=payload)
+    assert response.status_code == 200
+    reply = response.json()
+    assert (reply['status'], reply['mode']) == ('answered', 'catalog'), reply
+    assert [catalog.book_opac_id(book) for book in reply['books']] == [expected_id], reply
+    assert reply['books'][0]['year'] == expected_year
+    assert 'intItemId=' + expected_id in reply['answer']
+    other_id = '1106' if expected_id == '8542' else '8542'
+    assert 'intItemId=' + other_id not in reply['answer']
+    expected_url = f'https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId={expected_id}'
+    assert [source['url'] for source in reply['sources']] == [expected_url]
+
+    stream = qa_client.post('/api/chat/stream', json=payload)
+    assert stream.status_code == 200
+    done = [json.loads(block[len('event: done\ndata: '):]) for block in stream.text.split('\n\n')
+            if block.startswith('event: done\ndata: ')]
+    assert len(done) == 1
+    for key in ('answer', 'status', 'mode', 'books', 'sources'):
+        assert done[0][key] == reply[key]
+
+
+@pytest.mark.parametrize('message', ['Không phải bản 2008.', 'khong phai ban 2008'])
+def test_followup_rejection_alone_does_not_select_the_rejected_year(qa_client, message):
+    lookup = 'Chẩn đoán và bảo dưỡng kỹ thuật ô tô của Ngô Hắc Hùng'
+    choices = qa_client.post('/api/chat', json={'message': lookup}).json()
+    assert choices['status'] == 'clarify'
+    reply = qa_client.post('/api/chat', json={
+        'message': message, 'history': _append_turn([], lookup, choices),
+    }).json()
+    if reply['status'] == 'answered':
+        assert all(book['year'] != '2008' for book in reply['books']), reply
+        assert all('intItemId=1106' not in source['url'] for source in reply['sources']), reply

@@ -136,7 +136,11 @@ def review_feedback(
                 'count(CASE WHEN f.rating=-1 THEN 1 END) AS negative ' + joined
             ).fetchone()
         )
-        total = db.execute('SELECT count(*) ' + filtered, params).fetchone()[0]
+        # Both backends restrict ratings to -1 or 1. Reuse the summary for this same snapshot.
+        if rating is None:
+            total = summary['positive'] + summary['negative']
+        else:
+            total = summary['positive' if rating == '1' else 'negative']
         rows = (
             []
             if (page - 1) * page_size >= total
@@ -187,7 +191,10 @@ def review_knowledge_gaps(
         like_term = f'%{escaped}%'
         clauses.append(f"({_PRECEDING_USER_SQL} LIKE ? ESCAPE '\\' OR m.content LIKE ? ESCAPE '\\')")
         params.extend([like_term, like_term])
-    filtered = base + ((' AND ' + ' AND '.join(clauses)) if clauses else '')
+    condition = ' AND '.join(clauses)
+    filtered = base + (' AND ' + condition if condition else '')
+    # Use the same bound predicates for the paginated count and the item query.
+    page_count = f'count(*) FILTER (WHERE {condition})' if condition else 'count(*)'
 
     with staff_database(request, user) as db:
         summary_row = db.execute(
@@ -198,14 +205,15 @@ def review_knowledge_gaps(
             "count(*) FILTER (WHERE g.message_id IS NULL AND m.status='not_found') AS not_found, "
             "count(*) FILTER (WHERE g.message_id IS NULL AND m.status='needs_confirmation') AS needs_confirmation, "
             "count(*) FILTER (WHERE g.message_id IS NULL AND m.status='clarify') AS clarify, "
-            "count(*) FILTER (WHERE g.message_id IS NULL AND m.mode='fallback') AS fallback "
-            + base
+            "count(*) FILTER (WHERE g.message_id IS NULL AND m.mode='fallback') AS fallback, "
+            + page_count + ' AS filtered_total ' + base,
+            tuple(params),
         ).fetchone()
         summary = {
             key: int(summary_row[key])
             for key in ('total', 'open', 'resolved', 'dismissed', 'not_found', 'needs_confirmation', 'clarify', 'fallback')
         }
-        total = int(db.execute('SELECT count(*) ' + filtered, tuple(params)).fetchone()[0])
+        total = int(summary_row['filtered_total'])
         rows = (
             []
             if (page - 1) * page_size >= total
