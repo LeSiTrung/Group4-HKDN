@@ -353,6 +353,49 @@ def attach_available_stock(books, settings, available):
     return _apply_circulation(books, settings, stocks, counts, {}, ids)
 
 
+def print_catalog_ids(books):
+    return tuple(dict.fromkeys(
+        b['id'] for b in books if isinstance(b.get('id'), int) and b.get('kind', 'books') != 'digital'
+    ))
+
+
+def _select_pg_inventory(pg, print_ids):
+    ids = list(print_ids)
+    stock = pg.execute('SELECT book_id, total_copies FROM catalog_stock WHERE book_id = ANY(%s)', (ids,))
+    loans = pg.execute(
+        "SELECT book_id, COUNT(*) FILTER (WHERE status IN ('reserved','checked_out')) AS total "
+        "FROM catalog_loans WHERE book_id = ANY(%s) GROUP BY book_id",
+        (ids,),
+    )
+    return stock, loans
+
+
+def _attach_pg_inventory(books, settings, print_ids, rows, own):
+    stock, loans = rows
+    overrides = {row['book_id']: row['total_copies'] for row in stock}
+    managed = set(overrides)
+    default_copies = _default_copies(settings)
+    stocks = {book_id: overrides.get(book_id, default_copies) for book_id in print_ids}
+    counts = {}
+    for row in loans:
+        managed.add(row['book_id'])
+        if row['total']:
+            counts[row['book_id']] = row['total']
+    return _apply_circulation(books, settings, stocks, counts, own, managed)
+
+
+def read_catalog_revision_and_inventory(store, print_ids):
+    """One advisory read batch of current data; the caller validates IDs after normal search."""
+    with store.transaction(batch_read=True) as pg:
+        revision = pg.execute('SELECT value FROM catalog_revision WHERE id=1')
+        stock, loans = _select_pg_inventory(pg, print_ids)
+    return revision.fetchone()[0], (stock.fetchall(), loans.fetchall())
+
+
+def attach_prefetched_public_inventory(books, settings, print_ids, rows):
+    return _attach_pg_inventory(books, settings, print_ids, rows, {})
+
+
 def attach_circulation_from_factory(
     db_factory,
     books: list[dict],
@@ -362,46 +405,30 @@ def attach_circulation_from_factory(
     """Attach circulation in a single pipelined round trip on PostgreSQL."""
     if not books:
         return books
-    print_ids = list(dict.fromkeys(b['id'] for b in books if isinstance(b.get('id'), int) and b.get('kind', 'books') != 'digital'))
+    print_ids = print_catalog_ids(books)
     if not print_ids:
         return _apply_circulation(books, settings, {}, {}, {}, set())
     store = getattr(db_factory, '__self__', None)
     if getattr(store, 'postgres', False) and hasattr(store, 'transaction'):
         current_day = today()
-        default_copies = _default_copies(settings)
         with store.transaction(batch_read=True) as pg:
-            stock_cur = pg.execute(
-                'SELECT book_id, total_copies FROM catalog_stock WHERE book_id = ANY(%s)',
-                (print_ids,),
-            )
-            loan_cur = pg.execute(
-                "SELECT book_id, COUNT(*) FILTER (WHERE status IN ('reserved','checked_out')) AS total "
-                "FROM catalog_loans WHERE book_id = ANY(%s) GROUP BY book_id",
-                (print_ids,),
-            )
+            stock, loans = _select_pg_inventory(pg, print_ids)
             own_cur = (
                 pg.execute(
                     "SELECT * FROM catalog_loans WHERE user_id = %s AND book_id = ANY(%s) "
                     "AND status IN ('reserved','checked_out') ORDER BY id DESC",
-                    (user_id, print_ids),
+                    (user_id, list(print_ids)),
                 )
                 if user_id
                 else None
             )
-        overrides = {row['book_id']: row['total_copies'] for row in stock_cur.fetchall()}
-        managed_ids = set(overrides)
-        stocks = {book_id: overrides.get(book_id, default_copies) for book_id in print_ids}
-        counts = {}
-        for row in loan_cur.fetchall():
-            managed_ids.add(row['book_id'])
-            if row['total']:
-                counts[row['book_id']] = row['total']
+        rows = (stock.fetchall(), loans.fetchall())
         own = {}
         if own_cur is not None:
             for row in own_cur.fetchall():
                 if row['book_id'] not in own:
                     own[row['book_id']] = format_loan(row, current_day)
-        return _apply_circulation(books, settings, stocks, counts, own, managed_ids)
+        return _attach_pg_inventory(books, settings, print_ids, rows, own)
     with db_factory() as db:
         return attach_circulation(db, books, settings, user_id)
 

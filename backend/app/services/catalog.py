@@ -6,6 +6,7 @@ import os
 import re
 import sqlite3
 import unicodedata
+from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import date
 from difflib import SequenceMatcher
@@ -333,6 +334,16 @@ _ISBN_PREFIXED_10 = re.compile(
     r'\bisbn(?:[- ]?(?:10|13))?[:\s-]*([0-9](?:[0-9]|[- ]+[0-9]){8}[- ]*[0-9x])(?![0-9a-z])'
 )
 _ISBN_10_OR_13 = re.compile(r'^[0-9]{9}[0-9x]$|^97[89][0-9]{10}$')
+
+
+@contextmanager
+def catalog_revision_snapshot(db_factory, revision):
+    """Use a fresh revision already obtained by this request; never keep it between requests."""
+    token = _REQUEST_CATALOG_REVISION.set((db_factory, revision))
+    try:
+        yield
+    finally:
+        _REQUEST_CATALOG_REVISION.reset(token)
 
 
 def _get_catalog_revision(db_factory):

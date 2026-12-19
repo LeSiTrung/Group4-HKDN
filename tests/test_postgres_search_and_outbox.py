@@ -737,3 +737,76 @@ def test_postgres_public_inventory_budget_and_parity(pg_dsn, sample_sqlite, monk
             assert after["total"] == data["total"] - 1
     finally:
         store.close()
+
+
+def test_postgres_warm_catalog_compacts_checkout_without_stale_stock_or_page(
+    pg_dsn, sample_sqlite, monkeypatch,
+):
+    from app.api import library
+    from app.services import circulation
+    from fastapi import FastAPI
+
+    monkeypatch.setenv("ENABLE_VECTORS", "false")
+    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
+    store = PostgresStore(pg_dsn)
+    try:
+        with store.connect() as db:
+            db.execute("""INSERT INTO books(id,title,kind,source_url,checked_at,published)
+                        VALUES(3000000000,'Python phụ trợ','books','https://example.test/py-more','2026-12-01',TRUE)""")
+        app = FastAPI()
+        app.state.db = store.connect
+        app.state.settings = SimpleNamespace(testing=True, circulation=True, circulation_default_copies=3)
+        app.include_router(library.router, prefix="/api")
+        args = {"q": "Python", "source": "local", "page_size": 1}
+        with TestClient(app) as client:
+            cold = client.get("/api/catalog", params=args)
+            assert cold.status_code == 200
+            expected = cold.json()
+            original = expected["items"][0]
+            before = store.metrics.snapshot()["queries_total"]
+            warm = client.get("/api/catalog", params=args)
+            assert warm.json() == expected
+            assert store.metrics.snapshot()["queries_total"] - before == 1
+            # Circulation-only writes do not increment catalog revision.
+            with store.connect() as db:
+                revision = db.execute("SELECT value FROM catalog_revision WHERE id=1").fetchone()[0]
+                db.execute("INSERT INTO catalog_stock(book_id,total_copies) VALUES(?,0) "
+                           "ON CONFLICT (book_id) DO UPDATE SET total_copies=0", (original["id"],))
+                assert db.execute("SELECT value FROM catalog_revision WHERE id=1").fetchone()[0] == revision
+            fresh = client.get("/api/catalog", params=args).json()
+            assert fresh["items"][0]["circulation"]["available"] == 0
+            # Publication changes revision and can replace the page with an entirely different ID.
+            with store.connect() as db:
+                db.execute("UPDATE books SET published=FALSE WHERE id=?", (original["id"],))
+            switched = client.get("/api/catalog", params=args).json()
+            replacement = switched["items"][0]
+            assert replacement["id"] != original["id"]
+            assert switched["total"] == expected["total"] - 1
+            with store.connect() as db:
+                oracle = circulation.build_book_circulation(db, replacement, app.state.settings)
+            assert replacement["circulation"] == oracle and oracle["available"] > 0
+            before = store.metrics.snapshot()["queries_total"]
+            assert client.get("/api/catalog", params=args).json() == switched
+            assert store.metrics.snapshot()["queries_total"] - before == 1
+    finally:
+        store.close()
+
+
+def test_catalog_page_hints_are_bounded_and_store_local():
+    from app.api.library import (
+        _CATALOG_PAGE_HINT_LIMIT,
+        _lookup_page_hint,
+        _remember_page_hint,
+    )
+
+    class StoreIdentity:
+        pass
+
+    first, second = StoreIdentity(), StoreIdentity()
+    for key in range(_CATALOG_PAGE_HINT_LIMIT + 1):
+        _remember_page_hint(first, key, (key + 1,))
+    assert _lookup_page_hint(first, 0) == ()
+    assert _lookup_page_hint(first, 1) == (2,)
+    assert _lookup_page_hint(second, 1) == ()
+    _remember_page_hint(first, 1, ())
+    assert _lookup_page_hint(first, 1) == ()
