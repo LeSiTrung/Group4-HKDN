@@ -13,3 +13,18 @@
 | API-P2-1 | Checkpoint lệnh chạy, dữ liệu, SHA hoặc giới hạn | **Đạt**: báo cáo, ma trận và gói Git. Không chứa DSN hoặc tài khoản thật. |
 
 Phiên cuối chạy `scripts/audit_api_fixture_routes.py` với bộ ca chức năng cho phép; PostgreSQL 16.16 TCP loopback đã dừng. Lệnh Git kiểm `git diff --check` và `git status --short --branch`. Không có công việc nền hay benchmark đang chạy. Tiếp từ API-P1-4 và thử OCR `vie` tại môi trường riêng khi điều kiện đủ. Không chạy Codex CLI.
+
+
+## Tiếp tục: cho tải lớn, tồn kho và OCR
+
+HEAD mã đã kiểm `53e0e2494d451c790d18c7aeae95e7ab8414eecc`; commit tài liệu chỉ thêm chứng cứ. Không sửa máy phục vụ hoặc bản Codex. [Báo cáo](docs/validation/2026-12-20-stability-round.md), [A/B](docs/validation/UTH-Do-HTTP-AB-391c74a-ae737ee.md), [ma trận](docs/validation/api-route-matrix.csv).
+
+| Mã | Tiêu chí | Trạng thái |
+| --- | --- | --- |
+| API-P0-1 / API-P0-2 | Từng API có quan sát thành công và migration hồi quy | **Đạt fixture**: 116/116; 478 chức năng + 27 PostgreSQL/Shared; 0 skip, 3 ngoài phạm vi. PostgreSQL 16.16 loopback dừng. |
+| API-P0-3 | Hai ca OCR vie bỏ qua trước được thực thi với ngôn ngữ thật | **Đạt fixture** 2/2 trong 478 test, `REQUIRE_VIE_OCR=1`; còn kiểm tài liệu được phép ở staging. |
+| API-P1-4 | Cổng tra cứu mặc định mọi lượt p95 ≤500 ms, 50 khách | **Chưa đạt trên cloud**: bản `ae737ee` 2/4 lượt; 1.600/1.600 HTTP 200, SHA giống. Chưa phải phép đo staging và không dùng tải hỗn hợp thay cổng. |
+| API-P1-5 | Tránh đọc lặp dữ liệu tồn kho, không làm sai lượng có sẵn | **Đạt cục bộ** `43bbda4`: PostgreSQL 8→1 câu SQL tồn kho/2→1 giao dịch lọc + trang; SQLite 8→3 và chi tiết 4→2. Không thay độ mới, quyền hay bài tra cứu mặc định. |
+| API-P2-2 | Đổi trang đúng focus và giữ kết quả khi lỗi | **Đạt cục bộ** `53e0e24`: 338/338 Vitest, build 104 module, Edge 390/1366 qua fixture. |
+
+Lệnh cuối: `scripts/audit_api_fixture_routes.py` với whitelist kiểm chức năng, `REQUIRE_VIE_OCR=1`; nhóm mô phỏng PostgreSQL + migration/Shared; full frontend Vitest, Vite build, Edge loopback của đúng mã. Ruff/Git diff sạch. Không còn tiến trình test hoặc PostgreSQL đang chạy trong cửa sổ này. Tiếp: tách máy phát tải và staging, đo giới hạn p95 và soak theo API-P1-4; không tự giảm ngưỡng hoặc phát hành.
