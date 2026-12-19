@@ -67,6 +67,7 @@ from .llm_service import (
 )
 from .overdue_comparison import compare_published_overdue_fees
 from .rag_service import keyword_search, normalize, tokens
+from .reader_id_guidance import reader_card_guidance
 from .recommendations import is_recommendation_request, recommend_books
 from .retrieval import expand_library_terms, retrieve_knowledge
 
@@ -2117,6 +2118,11 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
             'Bạn hãy đặt câu hỏi trực tiếp về tra cứu tài liệu, mượn/trả hoặc dịch vụ thư viện.',
             'not_found',
         )
+    if not book_id and not raw_opac_id and not _OUTSIDE_TASK.search(intent_q):
+        card_guide = reader_card_guidance(original_question, history, is_courtesy=is_courtesy)
+        if card_guide:
+            answer, status, sources = card_guide
+            return result(answer, status, sources)
     if re.search(r'\b(?:study|meeting|group) room\b', intent_q) and re.search(r'\b(?:cost|price|fee|fees|charge|how much)\b', intent_q):
         return result('I cannot verify the room booking fee. Please confirm it with the library.', 'needs_confirmation')
     if re.search(r'\b(?:confirm|process|approve)\b', intent_q) and re.search(r'\b(?:renewal|renew)\b', intent_q):
