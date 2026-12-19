@@ -1,9 +1,9 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, downloadApiFile } from '../services/chatApi.js'
 import { localTodayIso } from '../utils/download.js'
-import { displayDate, Empty, ErrorNotice, ExternalLink, Field, Icon, Modal, Notice, Status } from './UI.jsx'
+import { displayDate, Empty, ErrorBoundary, ErrorNotice, ExternalLink, Field, Icon, Modal, Notice, Status } from './UI.jsx'
+import { AdminOverview, preloadAdminTab } from '@views'
 import {
-  AdminOverview,
   AuditAdmin,
   BookAdmin,
   CirculationAdmin,
@@ -11,12 +11,13 @@ import {
   FeedbackAdmin,
   ImportModal,
   KnowledgeGapAdmin,
-  preloadAdminTab,
   RenewalAdmin,
   SyncAdmin,
   Tasks,
   UsersAdmin,
-} from '@views'
+} from '@adminViews'
+
+const panelFallback = <div className="loading-state" role="status">Đang tải công cụ…</div>
 
 const tabs = [
   { id:'tasks', label:'Công việc & đối chiếu' },
@@ -543,12 +544,15 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
           </>}
         </div>}
         {panel && (
-          <Suspense fallback={null}>
-            <Editorial key={`${panel.kind}-${panel.row?.id ?? ''}`} panel={panel} isAdmin={isAdmin} userId={user?.id} mutate={mutate} busy={busy} error={modalError}
-              onClose={() => setPanel(null)} inspect={id => { const target = Array.isArray(rows) ? rows.find(r => r.id === id) : null; if (target) showPanel('versions', target) }} />
-          </Suspense>
+          <ErrorBoundary resetKey={`${panel.kind}-${panel.row?.id ?? ''}`} onClose={() => setPanel(null)}>
+            <Suspense fallback={panelFallback}>
+              <Editorial key={`${panel.kind}-${panel.row?.id ?? ''}`} panel={panel} isAdmin={isAdmin} userId={user?.id} mutate={mutate} busy={busy} error={modalError}
+                onClose={() => setPanel(null)} inspect={id => { const target = Array.isArray(rows) ? rows.find(r => r.id === id) : null; if (target) showPanel('versions', target) }} />
+            </Suspense>
+          </ErrorBoundary>
         )}
-        <Suspense fallback={<div className="loading-state" role="status">Đang tải chức năng quản trị…</div>}>
+        <ErrorBoundary resetKey={`${tab}-${version}`}>
+        <Suspense fallback={panelFallback}>
           {tab === 'books' && <BookAdmin rows={rows} busy={busy || loading} error={error} modalError={modalError} clearModalError={clearModalError} query={bookQuery} onQuery={setBookQuery} onMutate={mutate} circulationEnabled={circulationEnabled} />}
           {tab === 'renewals' && <RenewalAdmin rows={rows} busy={busy} error={error} modalError={modalError} clearModalError={clearModalError} onMutate={mutate} />}
           {tab === 'feedback' && <FeedbackAdmin key={version} rows={rows} loading={loading} query={feedbackQuery} onQuery={setFeedbackQuery} onCreateKnowledge={createKnowledgeFromFeedback} />}
@@ -565,7 +569,6 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
             />
           )}
           {tab === 'tasks' && <Tasks data={rows} user={user} busy={busy} mutate={mutate}/>}
-        </Suspense>
         {tab === 'knowledge' && (
           <>
             <Notice>Dữ liệu thu thập hoặc nhập từ tệp cần được đối chiếu trước khi xuất bản. Chính sách, phí và giờ phục vụ cần nguồn xác minh còn hiệu lực.</Notice>
@@ -654,7 +657,7 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
                       {row.review_state === 'pending' && <span className="badge info">Chờ duyệt</span>}
                       {row.review_state === 'returned' && <p className="destructive-text">Trả lại · {row.review_note}</p>}
                       {row.answer && <p className="subtle clamp-2">{row.answer}</p>}
-                      <ExternalLink className="text-button" href={row.source_url}><Icon name="link" size={14} />{row.source_title || 'Nguồn tham khảo'}</ExternalLink>
+                      <ExternalLink className="text-button" href={row.source_url} fallback={<span className="subtle">{row.source_title || 'Nguồn tham khảo'}</span>}><Icon name="link" size={14} />{row.source_title || 'Nguồn tham khảo'}</ExternalLink>
                       <small className="block subtle">Đối chiếu: {displayDate(row.checked_at)}{row.valid_until ? ` · Hết hiệu lực: ${displayDate(row.valid_until)}` : ''}</small>
                     </div>
                     <div className="inline-actions">
@@ -795,7 +798,7 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
                       <h3>{branchName} · {weekdays[row.weekday] || row.weekday}</h3>
                       <p>{row.closed ? 'Nghỉ phục vụ cả ngày' : `${row.opens} – ${row.closes}`} · {displayDate(row.valid_from)} đến {displayDate(row.valid_until)}</p>
                       <small>{row.note} · Xác minh: {row.verified_by}</small>
-                      <ExternalLink className="text-button" href={row.source_url}>{row.source_title || 'Nguồn lịch phục vụ'}<Icon name="link" size={14} /></ExternalLink>
+                      <ExternalLink className="text-button" href={row.source_url} fallback={<span className="subtle">{row.source_title || 'Nguồn lịch phục vụ'}</span>}>{row.source_title || 'Nguồn lịch phục vụ'}<Icon name="link" size={14} /></ExternalLink>
                     </div>
                     <div className="inline-actions">
                       <button
@@ -821,7 +824,6 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
             )}
           </>
         )}
-        <Suspense fallback={<div className="loading-state" role="status">Đang tải chức năng quản trị…</div>}>
           {tab === 'users' && Array.isArray(rows) && (
             <UsersAdmin
               rows={rows}
@@ -864,8 +866,9 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
               )}
             />
           )}
+          {tab !== 'circulation' && !rows && !error && <div className="loading-state" role="status">Đang tải dữ liệu quản trị…</div>}
         </Suspense>
-        {tab !== 'circulation' && !rows && !error && <div className="loading-state" role="status">Đang tải dữ liệu quản trị…</div>}
+        </ErrorBoundary>
       </section>
       )}
       {editing && (
@@ -914,16 +917,18 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
         </Modal>
       )}
       {importingKnowledge && (
-        <Suspense fallback={null}>
-          <ImportModal
-            target="knowledge" canPublish={isAdmin}
-            busy={busy}
-            error={modalError}
-            onClearError={clearModalError}
-            onMutate={mutate}
-            onClose={() => setImportingKnowledge(false)}
-          />
-        </Suspense>
+        <ErrorBoundary resetKey="knowledge-import" onClose={() => setImportingKnowledge(false)}>
+          <Suspense fallback={panelFallback}>
+            <ImportModal
+              target="knowledge" canPublish={isAdmin}
+              busy={busy}
+              error={modalError}
+              onClearError={clearModalError}
+              onMutate={mutate}
+              onClose={() => setImportingKnowledge(false)}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
       {bulkDeletingKnowledge && (
         <Modal title={`Thu hồi ${activeSelectedKnowledge.length} mục tri thức đã chọn?`} onClose={() => { if (!busy) { setModalError(''); setBulkDeletingKnowledge(false) } }}>

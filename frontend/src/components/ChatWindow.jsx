@@ -3,10 +3,9 @@ import { api, quoteBookTitle, sendMessage, streamChat } from '../services/chatAp
 import ChatInput from './ChatInput.jsx'
 import ChatMessage from './ChatMessage.jsx'
 import { ErrorBoundary, ErrorNotice, Icon, Notice } from './UI.jsx'
-import { BookDetails, RagXRayPanel } from '@views'
+import { BookDetails } from '@views'
 import { SafeMarkdown } from '../utils/safeMarkdown.jsx'
 import readingRoom from '../assets/reading-room.webp'
-import './chatXRayTrigger.css'
 
 export const GUEST_CHAT_STORAGE_KEY = 'uth_guest_chat_v1'
 
@@ -33,11 +32,7 @@ function loadGuestSession() {
     const parsed = JSON.parse(raw)
     if (!parsed || !Array.isArray(parsed.messages)) return null
     return {
-      messages: parsed.messages
-        .filter(item => item && ['user', 'assistant'].includes(item.role) && typeof item.content === 'string')
-        .map(item => (item._xray && typeof item._xray === 'object'
-          ? { ...item, _xray: { ...item._xray, origin: 'history' } }
-          : item)),
+      messages: parsed.messages.filter(item => item && ['user', 'assistant'].includes(item.role) && typeof item.content === 'string'),
       suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions.filter(item => typeof item === 'string') : [],
     }
   } catch {
@@ -83,10 +78,6 @@ export default function ChatWindow({
   const [detailBookId, setDetailBookId] = useState(null)
   const [showScrollBottom, setShowScrollBottom] = useState(false)
   const [announcement, setAnnouncement] = useState('')
-  const [xrayOpen, setXrayOpen] = useState(false)
-  const [selectedXRayKey, setSelectedXRayKey] = useState(null)
-  const [liveStages, setLiveStages] = useState([])
-  const [isXRayOverlay, setIsXRayOverlay] = useState(() => Boolean(window.matchMedia?.('(max-width: 1023px)')?.matches))
 
   const activeId = useRef(conversationId)
   const inputRef = useRef(null)
@@ -100,38 +91,8 @@ export default function ChatWindow({
   const sending = useRef(false)
   const conversationVersion = useRef(0)
   const lastConsumedPrompt = useRef(null)
-  const xrayToggleRef = useRef(null)
-  const xrayReturnFocusRef = useRef(null)
-  const shouldRestoreXRayFocus = useRef(false)
-  const wasXRayOpen = useRef(false)
   const messagesRef = useRef(messages)
   messagesRef.current = messages
-
-  useEffect(() => {
-    const media = window.matchMedia?.('(max-width: 1023px)')
-    if (!media) return
-    setIsXRayOverlay(Boolean(media.matches))
-    const onChange = event => setIsXRayOverlay(Boolean(event.matches))
-    media.addEventListener?.('change', onChange)
-    return () => media.removeEventListener?.('change', onChange)
-  }, [])
-
-  useEffect(() => {
-    if (xrayOpen) {
-      wasXRayOpen.current = true
-      return
-    }
-    if (wasXRayOpen.current) {
-      wasXRayOpen.current = false
-      if (shouldRestoreXRayFocus.current) {
-        shouldRestoreXRayFocus.current = false
-        const target = xrayReturnFocusRef.current
-        if (target && target.isConnected && typeof target.focus === 'function') {
-          target.focus()
-        }
-      }
-    }
-  }, [xrayOpen])
 
   const stopVoice = useCallback(() => {
     const active = recognition.current
@@ -186,8 +147,6 @@ export default function ChatWindow({
     setBusy(false)
     setStreamStatus('')
     setStreamText('')
-    setLiveStages([])
-    setSelectedXRayKey(null)
     setHistoryLoading(Boolean(user && conversationId))
     nearBottom.current = true
     setShowScrollBottom(false)
@@ -244,26 +203,11 @@ export default function ChatWindow({
     sending.current = true
     nearBottom.current = true
     setShowScrollBottom(false)
-    setBusy(true); setError(''); setSuggestions([]); setStreamStatus(''); setStreamText(''); setLiveStages([])
+    setBusy(true); setError(''); setSuggestions([]); setStreamStatus(''); setStreamText('')
     setMessages(current => [...current, turn])
     inputRef.current?.clear()
     const controller = new AbortController()
     requestAbort.current = controller
-    const collectedStages = []
-    let responseMeta = null
-    const recordStage = payload => {
-      if (!payload || typeof payload !== 'object') return
-      const stage = typeof payload.stage === 'string' ? payload.stage.trim() : ''
-      const label = typeof payload.label === 'string' ? payload.label.trim() : ''
-      if (!stage && !label) return
-      const last = collectedStages.at(-1)
-      if (last && last.stage === (stage || 'status') && last.label === label) return
-      const entry = { stage: stage || 'status', label }
-      collectedStages.push(entry)
-      if (mounted.current && version === conversationVersion.current) {
-        setLiveStages([...collectedStages])
-      }
-    }
     try {
       const history = user ? undefined : previousMessages
         .filter(item => ['user', 'assistant'].includes(item.role))
@@ -286,9 +230,7 @@ export default function ChatWindow({
         ? await streamChat(question, activeId.current, history, {
             signal: controller.signal,
             bookId: targetBookId,
-            onMeta: meta => { responseMeta = meta },
             onStatus: payload => {
-              recordStage(payload)
               if (mounted.current && version === conversationVersion.current && payload?.label) {
                 setStreamStatus(payload.label)
               }
@@ -299,22 +241,14 @@ export default function ChatWindow({
               }
             },
           })
-        : await sendMessage(question, activeId.current, history, {
-            signal: controller.signal,
-            bookId: targetBookId,
-            onMeta: meta => { responseMeta = meta },
-          })
+        : await sendMessage(question, activeId.current, history, { signal: controller.signal, bookId: targetBookId })
 
       if (!mounted.current || version !== conversationVersion.current) return
       activeId.current = result.conversation_id
-      const apiLatencyMs = typeof result.latency_ms === 'number' && Number.isFinite(result.latency_ms) && result.latency_ms >= 0
-        ? result.latency_ms
-        : null
       const reply = {
         role: 'assistant',
         content: result.answer,
         id: result.message_id,
-        conversation_id: result.conversation_id ?? null,
         sources: result.sources,
         status: result.status,
         mode: result.mode,
@@ -323,19 +257,8 @@ export default function ChatWindow({
         summary: result.summary,
         circulation_action: result.circulation_action || null,
         created_at: new Date().toISOString(),
-        _xray: {
-          origin: 'live',
-          transport: responseMeta?.transport || (streaming ? 'sse' : 'json'),
-          requestId: responseMeta?.requestId || null,
-          serverTiming: responseMeta?.serverTiming || null,
-          apiLatencyMs,
-          stages: collectedStages,
-          suggestions: Array.isArray(result.suggestions) ? result.suggestions : [],
-          conversationId: result.conversation_id ?? null,
-        },
       }
       setMessages(current => [...current, reply])
-      setSelectedXRayKey(null)
       setSuggestions(result.suggestions || [])
       setAnnouncement(`Trợ lý Thư viện đã trả lời: ${String(result.answer || '').slice(0, 140)}`)
       onCreated?.(result.conversation_id)
@@ -369,7 +292,6 @@ export default function ChatWindow({
         setBusy(false)
         setStreamStatus('')
         setStreamText('')
-        setLiveStages([])
       }
     }
   }, [historyLoading, onCreated, stopVoice, streaming, user])
@@ -493,60 +415,6 @@ export default function ChatWindow({
     end.current?.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth', block: 'end' })
   }
 
-  const assistantEntries = useMemo(() => {
-    const entries = []
-    let lastUserPrompt = ''
-    for (let idx = 0; idx < messages.length; idx++) {
-      const item = messages[idx]
-      if (item.role === 'user') {
-        lastUserPrompt = item.content || ''
-      } else if (item.role === 'assistant') {
-        entries.push({
-          key: item.id ? `id-${item.id}` : `idx-${idx}`,
-          index: idx,
-          turnNumber: entries.length + 1,
-          item,
-          promptText: lastUserPrompt,
-        })
-      }
-    }
-    return entries
-  }, [messages])
-
-  const effectiveXRayKey = useMemo(() => {
-    if (!assistantEntries.length) return null
-    if (selectedXRayKey && assistantEntries.some(entry => entry.key === selectedXRayKey)) {
-      return selectedXRayKey
-    }
-    return assistantEntries.at(-1)?.key ?? null
-  }, [assistantEntries, selectedXRayKey])
-
-  const toggleXRay = useCallback(() => {
-    setXrayOpen(current => {
-      const next = !current
-      if (next) xrayReturnFocusRef.current = xrayToggleRef.current
-      else shouldRestoreXRayFocus.current = false
-      return next
-    })
-  }, [])
-
-  const closeXRay = useCallback((restoreFocus = true) => {
-    shouldRestoreXRayFocus.current = Boolean(restoreFocus)
-    setXrayOpen(false)
-  }, [])
-
-  const preloadXRay = useCallback(() => {
-    void RagXRayPanel.preload?.()
-  }, [])
-
-  const handleInspectXRay = useCallback((targetItem, triggerElement) => {
-    const idx = messagesRef.current.indexOf(targetItem)
-    const key = targetItem?.id ? `id-${targetItem.id}` : (idx >= 0 ? `idx-${idx}` : null)
-    xrayReturnFocusRef.current = triggerElement || xrayToggleRef.current
-    setSelectedXRayKey(key)
-    setXrayOpen(true)
-  }, [])
-
   const lastAssistantIndex = (() => {
     for (let idx = messages.length - 1; idx >= 0; idx--) {
       if (messages[idx].role === 'assistant') return idx
@@ -570,28 +438,8 @@ export default function ChatWindow({
     <section className="chat-workspace" aria-label="Trợ lý thư viện">
       {(historyLoading || messages.length > 0) && <h1 className="sr-only">Trợ lý thư viện</h1>}
       <div className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</div>
-      <div className="chat-utility-bar">
-        <button
-          ref={xrayToggleRef}
-          type="button"
-          className="xray-toggle"
-          aria-expanded={xrayOpen}
-          aria-controls="rag-xray-panel"
-          onMouseEnter={preloadXRay}
-          onFocus={preloadXRay}
-          onClick={toggleXRay}
-        >
-          <Icon name="eye" size={16} />
-          <span>RAG X-Ray</span>
-          {assistantEntries.length > 0 && (
-            <span className="xray-toggle-meta">{assistantEntries.length}</span>
-          )}
-        </button>
-      </div>
-      <div className="chat-body-layout">
-        <div className="chat-main-column" inert={xrayOpen && isXRayOverlay}>
-          <div className="chat-scroll-wrap">
-            <div className="chat-scroll" ref={scrollRef} onScroll={handleScroll}>
+      <div className="chat-scroll-wrap">
+        <div className="chat-scroll" ref={scrollRef} onScroll={handleScroll}>
         {historyLoading ? (
           <div className="loading-state" role="status">Đang mở cuộc trò chuyện…</div>
         ) : messages.length === 0 ? (
@@ -622,7 +470,6 @@ export default function ChatWindow({
             {messages.map((item, index) => {
               const playback = speechView?.item === item ? speechView : null
               const isLastAssistant = index === lastAssistantIndex
-              const msgKey = item.id ? `id-${item.id}` : `idx-${index}`
               return (
                 <ChatMessage
                   item={item}
@@ -631,9 +478,6 @@ export default function ChatWindow({
                   onOpenBook={setDetailBookId}
                   onFollowUp={send}
                   onRetry={isLastAssistant && lastRetryPrompt ? retryLastPrompt : undefined}
-                  onInspectXRay={item.role === 'assistant' ? handleInspectXRay : undefined}
-                  onPreloadXRay={item.role === 'assistant' ? preloadXRay : undefined}
-                  isXRaySelected={xrayOpen && effectiveXRayKey === msgKey}
                   circulationEnabled={circulationEnabled}
                   onLogin={onLogin}
                   busy={busy}
@@ -688,53 +532,35 @@ export default function ChatWindow({
           <span>Cuộn xuống cuối</span>
         </button>
       )}
+      </div>
+      <div className="chat-bottom">
+        <ErrorNotice>{error}</ErrorNotice>
+        {listening && <Notice>Đang nghe tiếng Việt… Nhấn dừng khi hoàn tất. Lời nói được chuyển thành chữ trước khi gửi; dịch vụ giọng nói phụ thuộc trình duyệt.</Notice>}
+        {suggestions.length > 0 && (
+          <div className="suggestions">
+            {suggestions.map((text, index) => (
+              <button key={`${text}-${index}`} onClick={() => send(text)} disabled={busy}>
+                {text}<Icon name="arrow" size={14} />
+              </button>
+            ))}
           </div>
-          <div className="chat-bottom">
-            <ErrorNotice>{error}</ErrorNotice>
-            {listening && <Notice>Đang nghe tiếng Việt… Nhấn dừng khi hoàn tất. Lời nói được chuyển thành chữ trước khi gửi; dịch vụ giọng nói phụ thuộc trình duyệt.</Notice>}
-            {suggestions.length > 0 && (
-              <div className="suggestions">
-                {suggestions.map((text, index) => (
-                  <button key={`${text}-${index}`} onClick={() => send(text)} disabled={busy}>
-                    {text}<Icon name="arrow" size={14} />
-                  </button>
-                ))}
-              </div>
-            )}
-            <ChatInput key={draftKey} draftKey={draftKey}
-              ref={inputRef}
-              onSend={send}
-              onStop={stopGeneration}
-              canStop={busy}
-              busy={busy || historyLoading}
-              onVoice={voice}
-              listening={listening}
-            />
-            <p className="composer-note">
-              {user
-                ? 'Lịch sử được lưu trong tài khoản.'
-                : persistGuest
-                  ? 'Phiên khách được lưu tạm trong tab hiện tại và xóa khi đóng tab hoặc tạo hội thoại mới.'
-                  : 'Phiên khách chỉ lưu trò chuyện khi trang này còn mở.'}
-            </p>
-          </div>
-        </div>
-        {xrayOpen && (
-          <ErrorBoundary onClose={() => closeXRay(true)}>
-            <Suspense fallback={null}>
-              <RagXRayPanel
-                open={xrayOpen}
-                isOverlay={isXRayOverlay}
-                assistantEntries={assistantEntries}
-                selectedKey={effectiveXRayKey}
-                onSelectKey={setSelectedXRayKey}
-                onClose={closeXRay}
-                busy={busy}
-                liveStages={liveStages}
-              />
-            </Suspense>
-          </ErrorBoundary>
         )}
+        <ChatInput key={draftKey} draftKey={draftKey}
+          ref={inputRef}
+          onSend={send}
+          onStop={stopGeneration}
+          canStop={busy}
+          busy={busy || historyLoading}
+          onVoice={voice}
+          listening={listening}
+        />
+        <p className="composer-note">
+          {user
+            ? 'Lịch sử được lưu trong tài khoản.'
+            : persistGuest
+              ? 'Phiên khách được lưu tạm trong tab hiện tại và xóa khi đóng tab hoặc tạo hội thoại mới.'
+              : 'Phiên khách chỉ lưu trò chuyện khi trang này còn mở.'}
+        </p>
       </div>
       {detailBookId !== null && (
         <ErrorBoundary resetKey={detailBookId} onClose={() => setDetailBookId(null)}>

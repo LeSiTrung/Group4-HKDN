@@ -49,7 +49,6 @@ export const Study = lazyWithPreload(() => import('./Study.jsx'))
 export const AuthModal = lazyWithPreload(() => import('./AuthModal.jsx').then(mod => ({ default: mod.AuthModal })))
 export const BookDetails = lazyWithPreload(() => import('./BookDetails.jsx'))
 export const PrivateStudy = lazyWithPreload(() => import('./PrivateStudy.jsx'))
-export const RagXRayPanel = lazyWithPreload(() => import('./RagXRayPanel.jsx'))
 
 export const AdminOverview = lazyWithPreload(() => import('./AdminOverview.jsx'))
 export const ImportModal = lazyWithPreload(() => import('./ImportModal.jsx'))

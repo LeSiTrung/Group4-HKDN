@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api } from '../services/chatApi.js'
+import { api, pickSafeUrl } from '../services/chatApi.js'
 import { displayDate, Empty, ErrorNotice, ExternalLink, Field, formatCirculationBadge, Icon, Modal, Notice, Status } from './UI.jsx'
 
 function createIdempotencyKey() {
@@ -157,7 +157,7 @@ function IntegratedCirculation({ user, onLogin }) {
     }
   }
 
-  const summary = data?.summary || { reserved: 0, checked_out: 0, active: 0, overdue: 0, returned: 0, max_active_loans: 5, loan_days: 14, renew_days: 7 }
+  const summary = data?.summary || null
   const items = data?.items || []
   const total = data?.total || 0
   const pages = Math.max(1, Math.ceil(total / (data?.page_size || 20)))
@@ -180,33 +180,37 @@ function IntegratedCirculation({ user, onLogin }) {
         </div>
       ) : (
         <>
-          {summary.due_soon?.length > 0 && <div className="panel due-reminder" role="status">
+          {summary?.due_soon?.length > 0 && <div className="panel due-reminder" role="status">
             <strong>Có {summary.due_soon.length} sách đến hạn trong 3 ngày tới</strong>
             <ul>{summary.due_soon.map((book, i) => <li key={i}>{book.title} · {book.today ? 'Trả hôm nay' : displayDate(book.due_date)}</li>)}</ul>
             <small>Trả đúng hạn hoặc chọn gia hạn nếu đủ điều kiện.</small>
           </div>}
-          <div className="kpi-grid circulation-kpi-grid">
-            <article className="panel kpi-card">
-              <span className="kpi-label">Đã đăng ký</span>
-              <strong className="kpi-value">{summary.reserved}</strong>
-              <small className="subtle">Chờ nhận sách</small>
-            </article>
-            <article className="panel kpi-card">
-              <span className="kpi-label">Đang mượn</span>
-              <strong className="kpi-value">{summary.checked_out}</strong>
-              <small className="subtle">Hạn {summary.loan_days} ngày / lượt</small>
-            </article>
-            <article className="panel kpi-card">
-              <span className="kpi-label">Quá hạn</span>
-              <strong className={`kpi-value ${summary.overdue > 0 ? 'destructive-text' : ''}`}>{summary.overdue}</strong>
-              <small className="subtle">{summary.overdue > 0 ? 'Cần trả sớm' : 'Đúng hạn'}</small>
-            </article>
-            <article className="panel kpi-card">
-              <span className="kpi-label">Hạn mức tài khoản</span>
-              <strong className="kpi-value">{summary.active} / {summary.max_active_loans}</strong>
-              <small className="subtle">Gia hạn 1 lần (+{summary.renew_days} ngày)</small>
-            </article>
-          </div>
+          {summary && (
+            <div className="kpi-grid circulation-kpi-grid">
+              <article className="panel kpi-card">
+                <span className="kpi-label">Đã đăng ký</span>
+                <strong className="kpi-value">{summary.reserved ?? '—'}</strong>
+                <small className="subtle">Chờ nhận sách</small>
+              </article>
+              <article className="panel kpi-card">
+                <span className="kpi-label">Đang mượn</span>
+                <strong className="kpi-value">{summary.checked_out ?? '—'}</strong>
+                <small className="subtle">{summary.loan_days != null ? `Hạn ${summary.loan_days} ngày / lượt` : 'Theo quy định thư viện'}</small>
+              </article>
+              <article className="panel kpi-card">
+                <span className="kpi-label">Quá hạn</span>
+                <strong className={`kpi-value ${(summary.overdue ?? 0) > 0 ? 'destructive-text' : ''}`}>{summary.overdue ?? '—'}</strong>
+                <small className="subtle">{summary.overdue == null ? 'Chưa có dữ liệu' : summary.overdue > 0 ? 'Cần trả sớm' : 'Đúng hạn'}</small>
+              </article>
+              <article className="panel kpi-card">
+                <span className="kpi-label">Hạn mức tài khoản</span>
+                <strong className="kpi-value">
+                  {summary.active ?? '—'}{summary.max_active_loans != null ? ` / ${summary.max_active_loans}` : ''}
+                </strong>
+                <small className="subtle">{summary.renew_days != null ? `Gia hạn 1 lần (+${summary.renew_days} ngày)` : 'Gia hạn theo quy định'}</small>
+              </article>
+            </div>
+          )}
 
           <section className="panel stack" aria-label="Tìm sách để đăng ký mượn">
             <div className="section-heading compact-heading">
@@ -242,6 +246,7 @@ function IntegratedCirculation({ user, onLogin }) {
                 <div className="results-list">
                   {quickResults.items.map(book => {
                     const isDigital = book.kind === 'digital'
+                    const safeBookUrl = pickSafeUrl(book.url, book.source_url)
                     const circ = book.circulation
                     const circBadge = !isDigital && circ ? formatCirculationBadge(circ, { showZeroTotal: true }) : null
                     return (
@@ -261,9 +266,13 @@ function IntegratedCirculation({ user, onLogin }) {
                         </div>
                         <div className="inline-actions">
                           {isDigital ? (
-                            <ExternalLink className="primary" href={book.url || book.source_url}>
-                              Đọc trực tuyến <Icon name="link" size={15} />
-                            </ExternalLink>
+                            safeBookUrl ? (
+                              <ExternalLink className="primary" href={safeBookUrl}>
+                                Đọc trực tuyến <Icon name="link" size={15} />
+                              </ExternalLink>
+                            ) : (
+                              <span className="subtle">Chưa có liên kết trực tuyến</span>
+                            )
                           ) : (
                             <button
                               type="button"

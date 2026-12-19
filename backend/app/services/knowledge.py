@@ -1,5 +1,7 @@
 import json
+import re
 from datetime import date, datetime
+from functools import lru_cache
 from typing import Literal
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
@@ -78,8 +80,8 @@ def insert_knowledge(db, body, row_id=None):
         values[k] = json.dumps(values[k], ensure_ascii=False)
     if row_id is None:
         columns = ','.join(values)
-        cursor = db.execute(f"INSERT INTO knowledge({columns}) VALUES ({','.join('?' for _ in values)})", tuple(values.values()))
-        row_id = cursor.lastrowid
+        cursor = db.execute(f"INSERT INTO knowledge({columns}) VALUES ({','.join('?' for _ in values)}) RETURNING id", tuple(values.values()))
+        row_id = cursor.fetchone()[0]
     else:
         db.execute(f"UPDATE knowledge SET {','.join(k+'=?' for k in values)},updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id=?", (*values.values(), row_id))
     row = db.execute('SELECT * FROM knowledge WHERE id=?', (row_id,)).fetchone()
@@ -88,13 +90,23 @@ def insert_knowledge(db, body, row_id=None):
     return decode_row(row)
 
 
-_PUBLISHED_NOW = 'FROM knowledge WHERE published=1 AND (valid_from IS NULL OR valid_from<=?) AND (valid_until IS NULL OR valid_until>=?)'
+_PUBLISHED_NOW = 'FROM knowledge WHERE published=TRUE AND (valid_from IS NULL OR valid_from<=?) AND (valid_until IS NULL OR valid_until>=?)'
+
+
+def _clone_knowledge_row(row):
+    copied = dict(row)
+    copied['aliases'] = list(copied['aliases'])
+    copied['keywords'] = list(copied['keywords'])
+    return copied
 
 
 def has_published_knowledge(db_factory):
     now = today().isoformat()
+    store = getattr(db_factory, '__self__', None)
+    if getattr(store, 'postgres', False) and hasattr(store, 'query_one'):
+        return store.query_one(f'SELECT 1 {_PUBLISHED_NOW} LIMIT 1', (now, now)) is not None
     with db_factory() as db:
-        return db.execute(f'SELECT 1 {_PUBLISHED_NOW} LIMIT 1', (now,now)).fetchone() is not None
+        return db.execute(f'SELECT 1 {_PUBLISHED_NOW} LIMIT 1', (now, now)).fetchone() is not None
 
 
 def current_records(db, *, ids=None):
@@ -110,10 +122,91 @@ def current_records(db, *, ids=None):
     return db.execute(query + ' ORDER BY id', tuple(params)).fetchall()
 
 
+@lru_cache(maxsize=8)
+def _published_rows_cached(db_factory, day_iso, revision):
+    store = getattr(db_factory, '__self__', None)
+    if getattr(store, 'postgres', False) and hasattr(store, 'query_all'):
+        rows = store.query_all(f'SELECT * {_PUBLISHED_NOW} ORDER BY id', (day_iso, day_iso))
+    else:
+        with db_factory() as db:
+            rows = current_records(db)
+    return tuple(decode_row(x) for x in rows)
+
+
 def published_rows(db_factory, *, ids=None):
+    store = getattr(db_factory, '__self__', None)
+    if getattr(store, 'postgres', False) and hasattr(store, 'query_one'):
+        day_iso = today().isoformat()
+        if ids is None:
+            rev_row = store.query_one('SELECT value FROM knowledge_revision WHERE id=1')
+            revision = rev_row[0] if rev_row is not None else 0
+            try:
+                cached = _published_rows_cached(db_factory, day_iso, revision)
+                return [_clone_knowledge_row(row) for row in cached]
+            except TypeError:
+                pass
+        else:
+            selected = tuple(dict.fromkeys(ids))
+            if not selected:
+                return []
+            placeholders = ','.join('?' for _ in selected)
+            rows = store.query_all(
+                f'SELECT * {_PUBLISHED_NOW} AND id IN ({placeholders}) ORDER BY id',
+                (day_iso, day_iso, *selected),
+            )
+            return [decode_row(x) for x in rows]
     with db_factory() as db:
         rows = current_records(db, ids=ids)
     return [decode_row(x) for x in rows]
+
+
+def search_knowledge_postgres(db, query, *, limit=50):
+    """Ranked PostgreSQL FTS + pg_trgm candidate search over active published knowledge."""
+    from .rag_service import normalize
+
+    cleaned = normalize(query)
+    lexemes = sorted(set(re.findall(r'[a-z0-9]+', cleaned)))
+    if not lexemes:
+        return []
+    now = today().isoformat()
+    tsq = ' | '.join(lexemes)
+    typo_terms = sorted(w for w in lexemes if len(w) >= 4)[:6]
+    if typo_terms:
+        db.execute("SET LOCAL pg_trgm.word_similarity_threshold = 0.35")
+    predicates = ['ks.search_vector @@ q']
+    params = [tsq]
+    for word in typo_terms:
+        predicates.append('catalog_similar(ks.search_text, ?)')
+        params.append(word)
+    sim_expr = (
+        'GREATEST(' + ', '.join('catalog_word_similarity(ks.search_text, ?)' for _ in typo_terms) + ')'
+        if typo_terms
+        else '0.0'
+    )
+    params.extend(typo_terms)
+    params.extend((now, now, int(limit)))
+    rows = db.execute(
+        f"""
+        WITH query AS (SELECT to_tsquery('simple', ?) AS q)
+        SELECT k.*,
+               (ts_rank('{{0.1, 0.35, 0.5, 1.0}}', ks.search_vector, q) + {sim_expr} * 0.25) AS pg_rank
+        FROM knowledge_search ks
+        JOIN knowledge k ON k.id = ks.knowledge_id, query
+        WHERE ks.published
+          AND ({' OR '.join(predicates)})
+          AND (k.valid_from IS NULL OR k.valid_from <= ?)
+          AND (k.valid_until IS NULL OR k.valid_until >= ?)
+        ORDER BY pg_rank DESC, k.id
+        LIMIT ?
+        """,
+        tuple(params),
+    ).fetchall()
+    results = []
+    for row in rows:
+        data = dict(row)
+        rank = float(data.pop('pg_rank'))
+        results.append((decode_row(data), rank))
+    return results
 
 
 def seed(db_factory, seed_path):

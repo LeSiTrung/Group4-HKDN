@@ -31,6 +31,7 @@ WORKDIR /app/backend
 COPY backend/app ./app
 COPY data/faq /app/data/faq
 COPY scripts/ha.py /app/scripts/ha.py
+COPY scripts/export_postgres_snapshot.py /app/scripts/export_postgres_snapshot.py
 COPY scripts/restore.py /app/scripts/restore.py
 COPY scripts/collect_opac.py /app/scripts/collect_opac.py
 COPY scripts/collect_dspace.py /app/scripts/collect_dspace.py

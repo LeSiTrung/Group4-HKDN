@@ -7,6 +7,7 @@ import sys
 import tempfile
 import threading
 import time
+from contextlib import ExitStack
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,9 +16,10 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--postgres', action='store_true', help='Use disposable PostgreSQL via UTH_TEST_PG')
     args = parser.parse_args()
     os.environ.update(
-        PYTHON_DOTENV_DISABLED='1', UTH_DATABASE_URL='', UTH_NODE='', ENABLE_VECTORS='false',
+        PYTHON_DOTENV_DISABLED='1', UTH_DATABASE_URL='', UTH_POSTGRES_URL='', UTH_NODE='', ENABLE_VECTORS='false',
         LLM_PROVIDER='none', CRAWL_INTERVAL_HOURS='0', ENABLE_CIRCULATION_OPAC_SYNC='false',
         QDRANT_URL='', UTH_ORIGIN_SECRET='', UTH_DEFENSE_DEMO='0',
     )
@@ -26,12 +28,16 @@ def main():
     from app.main import create_app
     from app.services.catalog import BookInput, save_book
 
-    with tempfile.TemporaryDirectory() as directory, socket.socket() as sock:
+    with tempfile.TemporaryDirectory() as directory, socket.socket() as sock, ExitStack() as stack:
         sock.bind(('127.0.0.1', 0))
         port = sock.getsockname()[1]
         url = f'http://127.0.0.1:{port}'
         os.environ['ALLOWED_ORIGINS'] = url
-        app = create_app(directory, testing=True)
+        dsn = None
+        if args.postgres:
+            from _postgres_test import postgres_fixture
+            dsn = stack.enter_context(postgres_fixture(directory))
+        app = create_app(directory, testing=True, postgres_url=dsn)
         server = uvicorn.Server(uvicorn.Config(app, host='127.0.0.1', port=port, access_log=False))
         worker = threading.Thread(target=server.run, kwargs={'sockets': [sock]})
         worker.start()

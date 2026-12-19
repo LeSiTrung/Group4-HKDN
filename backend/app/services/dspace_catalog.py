@@ -232,6 +232,10 @@ def import_books(db_factory, books, *, snapshot_hashes=None):
 
 def read_catalog_dspace_state(db_path):
     """Read DSpace catalog rows, sync state, and operator-edit audit IDs strictly read-only."""
+    if callable(db_path):
+        with db_path() as db:
+            db.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
+            return _dspace_rows(db, {'books', 'book_dspace_sync', 'audit'})
     path = Path(db_path)
     if not path.is_file():
         return {}, {}, set()
@@ -239,25 +243,29 @@ def read_catalog_dspace_state(db_path):
     with closing(sqlite3.connect(uri, uri=True, timeout=5)) as db:
         db.row_factory = sqlite3.Row
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        if 'books' not in tables:
-            return {}, {}, set()
-        catalog_by_url = {}
-        for row in db.execute('SELECT * FROM books WHERE source_url LIKE ? ORDER BY id', (DSPACE_URL_PREFIX + '%',)):
+        return _dspace_rows(db, tables)
+
+
+def _dspace_rows(db, tables):
+    if 'books' not in tables:
+        return {}, {}, set()
+    catalog_by_url = {}
+    for row in db.execute('SELECT * FROM books WHERE source_url LIKE ? ORDER BY id', (DSPACE_URL_PREFIX + '%',)):
+        if is_dspace_url(row['source_url']):
+            catalog_by_url[row['source_url']] = dict(row)
+    sync_by_url = {}
+    if 'book_dspace_sync' in tables:
+        for row in db.execute('SELECT * FROM book_dspace_sync'):
             if is_dspace_url(row['source_url']):
-                catalog_by_url[row['source_url']] = dict(row)
-        sync_by_url = {}
-        if 'book_dspace_sync' in tables:
-            for row in db.execute('SELECT * FROM book_dspace_sync'):
-                if is_dspace_url(row['source_url']):
-                    sync_by_url[row['source_url']] = dict(row)
-        edited_book_ids = set()
-        if 'audit' in tables:
-            placeholders = ','.join('?' for _ in _OPERATOR_EDIT_ACTIONS)
-            for row in db.execute(f'SELECT target FROM audit WHERE action IN ({placeholders})', _OPERATOR_EDIT_ACTIONS):
-                raw_target = str(row['target'] or '').strip()
-                if raw_target.isdigit():
-                    edited_book_ids.add(int(raw_target))
-        return catalog_by_url, sync_by_url, edited_book_ids
+                sync_by_url[row['source_url']] = dict(row)
+    edited_book_ids = set()
+    if 'audit' in tables:
+        placeholders = ','.join('?' for _ in _OPERATOR_EDIT_ACTIONS)
+        for row in db.execute(f'SELECT target FROM audit WHERE action IN ({placeholders})', _OPERATOR_EDIT_ACTIONS):
+            raw_target = str(row['target'] or '').strip()
+            if raw_target.isdigit():
+                edited_book_ids.add(int(raw_target))
+    return catalog_by_url, sync_by_url, edited_book_ids
 
 
 def _read_optional_json(path):
@@ -572,6 +580,8 @@ def apply_reconciliation(db_factory, plan):
 
     with db_factory() as db:
         db.execute('BEGIN IMMEDIATE')
+        if getattr(db, 'postgres', False):
+            db.execute('LOCK TABLE books, book_dspace_sync IN SHARE ROW EXCLUSIVE MODE')
         placeholders = ','.join('?' for _ in _OPERATOR_EDIT_ACTIONS)
         edited_ids = {
             int(str(row['target']).strip())
@@ -581,7 +591,7 @@ def apply_reconciliation(db_factory, plan):
 
         for item in actions['withdraw']:
             cur = db.execute(
-                'UPDATE books SET published=0 WHERE id=? AND source_url=? AND published=1',
+                'UPDATE books SET published=FALSE WHERE id=? AND source_url=? AND published=TRUE',
                 (item['book_id'], item['source_url']),
             )
             if cur.rowcount:

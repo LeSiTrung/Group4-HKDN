@@ -1,5 +1,5 @@
 import { memo, useEffect, useId, useRef, useState } from 'react'
-import { api, quoteBookTitle } from '../services/chatApi.js'
+import { api, pickSafeUrl, quoteBookTitle } from '../services/chatApi.js'
 import { cleanBookDescription, displayDate, displayTime, ErrorNotice, ExternalLink, formatCirculationBadge, Icon, Status } from './UI.jsx'
 import GuideImage from './GuideImage.jsx'
 import CirculationActionCard from './CirculationActionCard.jsx'
@@ -43,9 +43,6 @@ const ChatMessage = memo(function ChatMessage({
   onOpenBook,
   onFollowUp,
   onRetry,
-  onInspectXRay,
-  onPreloadXRay,
-  isXRaySelected = false,
   circulationEnabled = false,
   onLogin,
   busy = false,
@@ -146,7 +143,7 @@ const ChatMessage = memo(function ChatMessage({
           <CirculationActionCard action={item.circulation_action} user={user} onLogin={onLogin} />
         )}
         {assistant && item.mode === 'demo_reservation' && <p className="guide-note"><a href="#demo-library">Mở Thư viện mẫu</a></p>}
-        {assistant && item.mode === 'faq' && item.status === 'answered' && [...new Set((item.sources || []).map(source => source.url))].map((url, index) => <GuideImage key={url || index} sourceUrl={url} />)}
+        {assistant && item.mode === 'faq' && item.status === 'answered' && [...new Set((item.sources || []).map(source => source?.url).filter(Boolean))].map((url, index) => <GuideImage key={url || index} sourceUrl={url} />)}
         {item.books?.length > 0 && (
           <div className={`chat-books ${item.books.length === 1 ? 'chat-books--single' : ''}`}>
             {!circulationEnabled && (
@@ -163,7 +160,8 @@ const ChatMessage = memo(function ChatMessage({
               const showSummaryChip = Boolean(onFollowUp && book.has_summary !== false && !isSummaryReply)
               const showAvailChip = Boolean(onFollowUp && !isDigital)
               const showBorrowChip = Boolean(circulationEnabled && onFollowUp && book.id && !isDigital && item.circulation_action?.book_id !== book.id)
-              const showReadOnline = Boolean(circulationEnabled && isDigital && (book.url || book.source_url) && item.circulation_action?.book_id !== book.id)
+              const safeBookUrl = pickSafeUrl(book.url, book.source_url)
+              const showReadOnline = Boolean(circulationEnabled && isDigital && safeBookUrl && item.circulation_action?.book_id !== book.id)
               const hasPrimaryActions = Boolean(book.id || showBorrowChip || showReadOnline)
               const hasFollowupChips = Boolean(showSummaryChip || showAvailChip)
               return (
@@ -171,7 +169,7 @@ const ChatMessage = memo(function ChatMessage({
                   <div className="chat-book-head">
                     <div className="chat-book-title-wrap">
                       <span className="chat-book-icon" aria-hidden="true"><Icon name="book" size={16} /></span>
-                      <ExternalLink className="chat-book-title" href={book.url || book.source_url}><strong>{book.title}</strong></ExternalLink>
+                      <ExternalLink className="chat-book-title" href={safeBookUrl}><strong>{book.title}</strong></ExternalLink>
                     </div>
                     {(book.kind || circBadge) && (
                       <div className="chat-book-badges">
@@ -197,7 +195,7 @@ const ChatMessage = memo(function ChatMessage({
                       {hasPrimaryActions && (
                         <div className="inline-actions chat-book-actions">
                           {showReadOnline && (
-                            <ExternalLink className="primary compact-action" href={book.url || book.source_url}>
+                            <ExternalLink className="primary compact-action" href={safeBookUrl}>
                               Đọc trực tuyến <Icon name="link" size={14} />
                             </ExternalLink>
                           )}
@@ -265,19 +263,6 @@ const ChatMessage = memo(function ChatMessage({
             {onRetry && (
               <button className="text-button" type="button" disabled={busy} onClick={onRetry}>
                 <Icon name="refresh" size={15} /> Thử lại
-              </button>
-            )}
-            {onInspectXRay && (
-              <button
-                className={`text-button ${isXRaySelected ? 'is-active' : ''}`}
-                type="button"
-                aria-pressed={Boolean(isXRaySelected)}
-                aria-label={isXRaySelected ? 'Đang xem RAG X-Ray của câu trả lời này' : 'Mở RAG X-Ray cho câu trả lời này'}
-                onMouseEnter={onPreloadXRay}
-                onFocus={onPreloadXRay}
-                onClick={event => onInspectXRay(item, event.currentTarget)}
-              >
-                <Icon name="eye" size={15} /> X-Ray
               </button>
             )}
             {user && item.id && (

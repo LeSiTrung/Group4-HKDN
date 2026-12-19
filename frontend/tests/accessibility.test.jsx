@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import App from '../src/App.jsx'
+import ChatWindow from '../src/components/ChatWindow.jsx'
+import ChatMessage from '../src/components/ChatMessage.jsx'
+import ChatInput from '../src/components/ChatInput.jsx'
 import Shortcuts from '../src/components/Shortcuts.jsx'
 import { Modal } from '../src/components/UI.jsx'
 import Loans from '../src/components/Loans.jsx'
@@ -266,5 +269,104 @@ describe('Accessibility regressions (Phase 2A)', () => {
     const announcer = screen.getByText('Đã chuyển đến trang Tra cứu tài liệu')
     expect(announcer.getAttribute('aria-live')).toBe('polite')
     expect(announcer.getAttribute('role')).toBeNull()
+  })
+})
+
+describe('#chat accessibility fixes', () => {
+  it('renders sr-only h1 and role="log" on active messages, and respects prefers-reduced-motion in scrollToBottom', async () => {
+    const reducedMedia = vi.fn(query => ({
+      matches: query === '(prefers-reduced-motion: reduce)',
+      addEventListener() {},
+      removeEventListener() {},
+    }))
+    vi.stubGlobal('matchMedia', reducedMedia)
+    fetch.mockResolvedValueOnce(jsonResp({
+      answer: 'Câu trả lời cho bài kiểm tra a11y.',
+      mode: 'faq',
+      status: 'answered',
+      sources: [],
+      books: [],
+      suggestions: [],
+    }))
+
+    const { container } = render(<ChatWindow user={null} streaming={false} />)
+    fireEvent.change(screen.getByLabelText('Câu hỏi của bạn'), { target: { value: 'Kiểm tra h1 và reduced motion' } })
+    fireEvent.submit(screen.getByRole('form', { name: 'Gửi câu hỏi' }))
+    await screen.findByText('Câu trả lời cho bài kiểm tra a11y.')
+
+    const headings = screen.getAllByRole('heading', { level: 1 })
+    expect(headings).toHaveLength(1)
+    expect(headings[0].textContent).toBe('Trợ lý thư viện')
+    expect(headings[0].className).toContain('sr-only')
+
+    const log = screen.getByRole('log', { name: 'Lịch sử hội thoại' })
+    expect(log).toBeTruthy()
+
+    const scrollNode = container.querySelector('.chat-scroll')
+    Object.defineProperty(scrollNode, 'scrollHeight', { value: 1200, configurable: true })
+    Object.defineProperty(scrollNode, 'clientHeight', { value: 400, configurable: true })
+    Object.defineProperty(scrollNode, 'scrollTop', { value: 100, configurable: true })
+    fireEvent.scroll(scrollNode)
+
+    Element.prototype.scrollIntoView.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: 'Cuộn xuống cuối' }))
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ behavior: 'auto', block: 'end' })
+  })
+
+  it('wires aria-controls on negative feedback toggle and announces copy politely without role="status"', async () => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: vi.fn().mockResolvedValue(undefined) },
+    })
+
+    const { container } = render(
+      <ChatMessage
+        item={{ id: 55, role: 'assistant', content: 'Nội dung để sao chép.', mode: 'faq', status: 'answered', sources: [], books: [] }}
+        user={{ id: 1, name: 'SV' }}
+        onSpeak={() => {}}
+      />,
+    )
+
+    const thumbsDown = screen.getByRole('button', { name: 'Câu trả lời chưa hữu ích' })
+    const formId = thumbsDown.getAttribute('aria-controls')
+    expect(formId).toBeTruthy()
+    expect(thumbsDown.getAttribute('aria-expanded')).toBe('false')
+
+    fireEvent.click(thumbsDown)
+    expect(thumbsDown.getAttribute('aria-expanded')).toBe('true')
+    const form = document.getElementById(formId)
+    expect(form?.tagName).toBe('FORM')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sao chép' }))
+    await waitFor(() => {
+      const liveRegion = container.querySelector('.message-actions [aria-live="polite"]')
+      expect(liveRegion?.textContent).toContain('Đã sao chép câu trả lời')
+    })
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('reactively updates ChatInput placeholder and enterKeyHint when viewport media queries change', () => {
+    const listeners = {}
+    const states = { '(max-width: 700px)': false, '(pointer: coarse)': false }
+    vi.stubGlobal('matchMedia', vi.fn(query => ({
+      get matches() { return Boolean(states[query]) },
+      addEventListener: (_evt, cb) => { listeners[query] = cb },
+      removeEventListener: () => { delete listeners[query] },
+    })))
+
+    render(<ChatInput onSend={() => {}} busy={false} />)
+    const textarea = screen.getByLabelText('Câu hỏi của bạn')
+    expect(textarea.getAttribute('placeholder')).toContain('nhấn / để nhập nhanh')
+    expect(textarea.getAttribute('enterkeyhint')).toBe('send')
+
+    act(() => {
+      states['(max-width: 700px)'] = true
+      states['(pointer: coarse)'] = true
+      listeners['(max-width: 700px)']?.({ matches: true })
+      listeners['(pointer: coarse)']?.({ matches: true })
+    })
+
+    expect(textarea.getAttribute('placeholder')).toBe('Hỏi trợ lý thư viện…')
+    expect(textarea.getAttribute('enterkeyhint')).toBe('enter')
   })
 })

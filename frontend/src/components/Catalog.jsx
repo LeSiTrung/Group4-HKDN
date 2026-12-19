@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
-import { api } from '../services/chatApi.js'
+import { api, pickSafeUrl } from '../services/chatApi.js'
 import { cleanBookDescription, displayDate, Empty, ErrorNotice, ExternalLink, Field, formatCirculationBadge, Icon, Modal, Notice } from './UI.jsx'
 import { BookDetails } from '@views'
 import { subscribeBookmarks, clearBookmarks, getBookmarks, removeBookmark, toggleBookmark } from '../utils/bookmarks.js'
@@ -534,6 +534,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
               const saved = item.id ? savedIds.has(String(item.id)) : false
               const copyKey = item.id || item.title
               const isDigital = item.kind === 'digital'
+              const safeBookUrl = pickSafeUrl(item.url, item.source_url)
               const circ = item.circulation
               const circBadge = circulationEnabled && local && !isDigital && circ ? formatCirculationBadge(circ) : null
               const activeLoan = item.id ? (userLoans[item.id] || circ?.user_loan || null) : null
@@ -542,7 +543,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
                   <div className="book-cover" aria-hidden="true"><Icon name="book" size={25} /></div>
                   <div className="catalog-detail">
                     <div className="catalog-card-head">
-                      <h3><ExternalLink href={item.url || item.source_url}>{item.title}</ExternalLink></h3>
+                      <h3><ExternalLink href={safeBookUrl}>{item.title}</ExternalLink></h3>
                       <div className="inline-actions">
                         {item.kind && <span className="badge">{isDigital ? 'Tài liệu số' : 'Sách in'}</span>}
                         {circBadge && (
@@ -562,9 +563,9 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
                     {item.marc_match && <small className="subtle block">{item.marc_match === 'subjects' ? 'Khớp chủ đề OPAC' : 'Khớp mô tả nội dung OPAC'} · {displayDate(item.marc?.checked_at)}</small>}
                     {item.checked_at && <small className="subtle block">Đối chiếu: {displayDate(item.checked_at)}</small>}
                     <div className="inline-actions catalog-actions">
-                      {user && local && item.id && <a className="text-button" href={'#study?book='+item.id}>Lưu vào tủ sách</a>}
-                      {circulationEnabled && local && item.id && isDigital && (
-                        <ExternalLink className="primary compact-action" href={item.url || item.source_url}>
+                      {user && local && item.id && <a className="text-button" href={'#study?book=' + encodeURIComponent(item.id)}>Lưu vào tủ sách</a>}
+                      {circulationEnabled && local && item.id && isDigital && safeBookUrl && (
+                        <ExternalLink className="primary compact-action" href={safeBookUrl}>
                           Đọc trực tuyến <Icon name="link" size={15} />
                         </ExternalLink>
                       )}
@@ -600,7 +601,9 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
                       <button type="button" className="text-button" onClick={() => quickCopyCitation(item)}>
                         <Icon name={copiedId === copyKey ? 'check' : 'quote'} size={15} />{copiedId === copyKey ? 'Đã chép APA' : 'Trích dẫn'}
                       </button>
-                      <ExternalLink className="text-button" href={item.url || item.source_url}>Xem thông tin gốc <Icon name="link" size={16} /></ExternalLink>
+                      {safeBookUrl && (
+                        <ExternalLink className="text-button" href={safeBookUrl}>Xem thông tin gốc <Icon name="link" size={16} /></ExternalLink>
+                      )}
                     </div>
                   </div>
                 </article>

@@ -209,21 +209,7 @@ def build_book_circulation(
     }
 
 
-def attach_circulation(
-    db,
-    books: list[dict],
-    settings,
-    user_id: int | None = None,
-) -> list[dict]:
-    """Attach batch-fetched circulation availability to a list of catalog book dicts."""
-    if not books:
-        return books
-    print_ids = [b['id'] for b in books if isinstance(b.get('id'), int) and b.get('kind', 'books') != 'digital']
-    current_day = today()
-    stocks = _stock_map(db, print_ids, _default_copies(settings))
-    counts = _active_counts(db, print_ids)
-    own = _user_active_loans_map(db, print_ids, user_id, current_day)
-    managed_ids = locally_managed_book_ids(db, print_ids)
+def _apply_circulation(books, settings, stocks, counts, own, managed_ids):
     enriched = []
     for book in books:
         item = dict(book)
@@ -265,6 +251,110 @@ def attach_circulation(
             }
         enriched.append(item)
     return enriched
+
+
+def attach_circulation(
+    db,
+    books: list[dict],
+    settings,
+    user_id: int | None = None,
+) -> list[dict]:
+    """Attach batch-fetched circulation availability to a list of catalog book dicts."""
+    if not books:
+        return books
+    print_ids = list(dict.fromkeys(b['id'] for b in books if isinstance(b.get('id'), int) and b.get('kind', 'books') != 'digital'))
+    current_day = today()
+    default_copies = _default_copies(settings)
+    stocks: dict[int, int] = {}
+    counts: dict[int, int] = {}
+    own: dict[int, dict] = {}
+    managed_ids: set[int] = set()
+    if print_ids:
+        placeholders = ','.join('?' for _ in print_ids)
+        id_params = tuple(print_ids)
+        stock_cur = db.execute(
+            f'SELECT book_id, total_copies FROM catalog_stock WHERE book_id IN ({placeholders})',
+            id_params,
+        )
+        loan_cur = db.execute(
+            f"SELECT book_id, COUNT(*) FILTER (WHERE status IN ('reserved','checked_out')) AS total "
+            f"FROM catalog_loans WHERE book_id IN ({placeholders}) GROUP BY book_id",
+            id_params,
+        )
+        own_cur = (
+            db.execute(
+                f"SELECT * FROM catalog_loans WHERE user_id=? AND book_id IN ({placeholders}) "
+                "AND status IN ('reserved','checked_out') ORDER BY id DESC",
+                (user_id, *print_ids),
+            )
+            if user_id
+            else None
+        )
+        overrides = {row['book_id']: row['total_copies'] for row in stock_cur.fetchall()}
+        managed_ids.update(overrides)
+        stocks = {book_id: overrides.get(book_id, default_copies) for book_id in print_ids}
+        for row in loan_cur.fetchall():
+            managed_ids.add(row['book_id'])
+            if row['total']:
+                counts[row['book_id']] = row['total']
+        if own_cur is not None:
+            for row in own_cur.fetchall():
+                if row['book_id'] not in own:
+                    own[row['book_id']] = format_loan(row, current_day)
+    return _apply_circulation(books, settings, stocks, counts, own, managed_ids)
+
+
+def attach_circulation_from_factory(
+    db_factory,
+    books: list[dict],
+    settings,
+    user_id: int | None = None,
+) -> list[dict]:
+    """Attach circulation in a single pipelined round trip on PostgreSQL."""
+    if not books:
+        return books
+    print_ids = list(dict.fromkeys(b['id'] for b in books if isinstance(b.get('id'), int) and b.get('kind', 'books') != 'digital'))
+    if not print_ids:
+        return _apply_circulation(books, settings, {}, {}, {}, set())
+    store = getattr(db_factory, '__self__', None)
+    if getattr(store, 'postgres', False) and hasattr(store, 'transaction'):
+        current_day = today()
+        default_copies = _default_copies(settings)
+        with store.transaction(batch_read=True) as pg:
+            stock_cur = pg.execute(
+                'SELECT book_id, total_copies FROM catalog_stock WHERE book_id = ANY(%s)',
+                (print_ids,),
+            )
+            loan_cur = pg.execute(
+                "SELECT book_id, COUNT(*) FILTER (WHERE status IN ('reserved','checked_out')) AS total "
+                "FROM catalog_loans WHERE book_id = ANY(%s) GROUP BY book_id",
+                (print_ids,),
+            )
+            own_cur = (
+                pg.execute(
+                    "SELECT * FROM catalog_loans WHERE user_id = %s AND book_id = ANY(%s) "
+                    "AND status IN ('reserved','checked_out') ORDER BY id DESC",
+                    (user_id, print_ids),
+                )
+                if user_id
+                else None
+            )
+        overrides = {row['book_id']: row['total_copies'] for row in stock_cur.fetchall()}
+        managed_ids = set(overrides)
+        stocks = {book_id: overrides.get(book_id, default_copies) for book_id in print_ids}
+        counts = {}
+        for row in loan_cur.fetchall():
+            managed_ids.add(row['book_id'])
+            if row['total']:
+                counts[row['book_id']] = row['total']
+        own = {}
+        if own_cur is not None:
+            for row in own_cur.fetchall():
+                if row['book_id'] not in own:
+                    own[row['book_id']] = format_loan(row, current_day)
+        return _apply_circulation(books, settings, stocks, counts, own, managed_ids)
+    with db_factory() as db:
+        return attach_circulation(db, books, settings, user_id)
 
 
 def user_summary(db, user_id: int, settings) -> dict:
@@ -349,8 +439,9 @@ def list_user_loans(
 
 
 def _fetch_book(db, book_id: int) -> dict | None:
+    lock = ' FOR UPDATE' if getattr(db, 'postgres', False) else ''
     row = db.execute(
-        'SELECT id, title, author, year, kind, source_url, checked_at, published FROM books WHERE id=?',
+        'SELECT id, title, author, year, kind, source_url, checked_at, published FROM books WHERE id=?' + lock,
         (book_id,),
     ).fetchone()
     return dict(row) if row else None
@@ -408,14 +499,14 @@ def reserve_book(
     # Persist the website allocation at first reservation.
     if not managed:
         db.execute(
-            'INSERT OR IGNORE INTO catalog_stock(book_id, total_copies) VALUES (?, ?)',
+            'INSERT INTO catalog_stock(book_id, total_copies) VALUES (?, ?) ON CONFLICT(book_id) DO NOTHING',
             (book_id, local_total),
         )
 
     loan_id = db.execute(
-        "INSERT INTO catalog_loans(book_id, user_id, status) VALUES (?, ?, 'reserved')",
+        "INSERT INTO catalog_loans(book_id, user_id, status) VALUES (?, ?, 'reserved') RETURNING id",
         (book_id, user_id),
-    ).lastrowid
+    ).fetchone()[0]
     db.execute(
         'INSERT INTO audit(actor_id, action, target) VALUES (?, ?, ?)',
         (user_id, 'circulation.reserve', f'loan:{loan_id}:book:{book_id}'),
@@ -448,7 +539,7 @@ def transition_loan(
         'FROM catalog_loans l '
         'JOIN books b ON b.id=l.book_id '
         'JOIN users u ON u.id=l.user_id '
-        'WHERE l.id=?',
+        'WHERE l.id=?' + (' FOR UPDATE OF l' if getattr(db, 'postgres', False) else ''),
         (loan_id,),
     ).fetchone()
     if row is None or (not as_admin and row['user_id'] != actor_id):
@@ -487,7 +578,7 @@ def transition_loan(
             raise HTTPException(409, 'Khoản mượn đã gia hạn trước đó hoặc đã quá hạn nên không thể gia hạn thêm.')
         new_due = (current_due + timedelta(days=_renew_days(settings))).isoformat()
         db.execute(
-            'UPDATE catalog_loans SET due_date=?, renewed=1 WHERE id=?',
+            'UPDATE catalog_loans SET due_date=?, renewed=TRUE WHERE id=?',
             (new_due, loan_id),
         )
     elif action == 'return':
@@ -550,8 +641,11 @@ def list_admin_loans(
 
     needle = q.strip()
     if needle:
-        db.create_function('casefold', 1, str.casefold, deterministic=True)
-        clauses.append("instr(casefold(b.title || ' ' || b.author || ' ' || u.name || ' ' || u.email), ?) > 0")
+        if getattr(db, 'postgres', False):
+            clauses.append("strpos(lower(b.title || ' ' || b.author || ' ' || u.name || ' ' || u.email), ?) > 0")
+        else:
+            db.create_function('casefold', 1, str.casefold, deterministic=True)
+            clauses.append("instr(casefold(b.title || ' ' || b.author || ' ' || u.name || ' ' || u.email), ?) > 0")
         params.append(needle.casefold())
 
     where = (' WHERE ' + ' AND '.join(clauses)) if clauses else ''

@@ -1,3 +1,5 @@
+import { pickSafeUrl, safeUrl } from '../services/chatApi.js'
+
 export const BOOKMARKS_STORAGE_KEY = 'uth_library_bookmarks_v1'
 const BOOKMARKS_EVENT = 'uth-bookmarks-changed'
 
@@ -19,7 +21,11 @@ export function getBookmarks() {
     const raw = window.localStorage.getItem(BOOKMARKS_STORAGE_KEY)
     if (!raw) return []
     const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed.filter(item => item && item.id && item.title) : []
+    return Array.isArray(parsed)
+      ? parsed
+          .filter(item => item && item.id && item.title)
+          .map(item => ({ ...item, url: safeUrl(item.url) || '' }))
+      : []
   } catch {
     return []
   }
@@ -56,7 +62,7 @@ export function toggleBookmark(book) {
     author: book.author || '',
     year: book.year || '',
     kind: book.kind || 'books',
-    url: book.url || book.source_url || '',
+    url: pickSafeUrl(book.url, book.source_url) || '',
     checked_at: book.checked_at || '',
     savedAt: new Date().toISOString(),
   }

@@ -108,9 +108,18 @@ export const Notice = ({ children }) => <div className="notice"><Icon name="info
 export function Empty({ icon = 'book', title, children }) {
   return <div className="empty"><div className="empty-icon"><Icon name={icon} size={30} /></div><h3>{title}</h3><p>{children}</p></div>
 }
-export function ExternalLink({ href, children, ...props }) {
+const INTERACTIVE_LINK_CLASSES = new Set(['primary', 'secondary', 'text-button', 'compact-action'])
+
+export function ExternalLink({ href, children, fallback, className, target: _target, rel: _rel, ...props }) {
   const url = safeUrl(href)
-  return url ? <a href={url} target="_blank" rel="noopener noreferrer" {...props}>{children}</a> : <span {...props}>{children}</span>
+  if (!url) {
+    if (fallback !== undefined) return fallback
+    const inertClass = className
+      ? className.split(/\s+/).filter(token => token && !INTERACTIVE_LINK_CLASSES.has(token)).join(' ')
+      : ''
+    return <span {...props} className={inertClass || undefined}>{children}</span>
+  }
+  return <a {...props} className={className} href={url} target="_blank" rel="noopener noreferrer">{children}</a>
 }
 export function Modal({ title, onClose, className = '', children, overline, focusResetKey }) {
   const titleId = useId()

@@ -1,7 +1,31 @@
 import { Fragment } from 'react'
 import { safeUrl } from '../services/chatApi.js'
 
-const INLINE_SOURCE = '(`[^`\\n]+`)|(\\[([^\\[\\]\\n]+)\\]\\(([^)\\s]+)\\))|(\\*\\*([^*\\n]+(?:\\*[^*\\n]+)*)\\*\\*)|((?<![\\w*])\\*([^*\\n]+)\\*(?![\\w*]))|(https?:\\/\\/[^\\s<>"\'\\]]+)'
+const INLINE_SOURCE = '(`[^`\\n]+`)|(\\[([^\\[\\]\\n]+)\\]\\()|(\\*\\*([^*\\n]+(?:\\*[^*\\n]+)*)\\*\\*)|((?<![\\w*])\\*([^*\\n]+)\\*(?![\\w*]))|([hH][tT][tT][pP][sS]?:\\/\\/[^\\s<>"\'\\]“”‘’«»]+)'
+const MAX_LINK_PAREN_DEPTH = 8
+const MAX_LINK_URL_LENGTH = 4096
+
+function readMarkdownLinkUrl(text, openParenIndex) {
+  let depth = 1
+  const limit = Math.min(text.length, openParenIndex + 1 + MAX_LINK_URL_LENGTH)
+  for (let i = openParenIndex + 1; i < limit; i++) {
+    const ch = text[i]
+    if (ch === '\n' || ch === '\r' || ch === ' ' || ch === '\t' || ch === '<' || ch === '>' || ch === '"' || ch === "'") {
+      return null
+    }
+    if (ch === '(') {
+      depth++
+      if (depth > MAX_LINK_PAREN_DEPTH) return null
+    } else if (ch === ')') {
+      depth--
+      if (depth === 0) {
+        const rawUrl = text.slice(openParenIndex + 1, i)
+        return rawUrl ? { rawUrl, closeIndex: i } : null
+      }
+    }
+  }
+  return null
+}
 
 function trimTrailingPunctuation(raw) {
   let url = raw
@@ -14,6 +38,15 @@ function trimTrailingPunctuation(raw) {
   return [url, trailing]
 }
 
+function pushText(nodes, value) {
+  if (!value) return
+  if (nodes.length > 0 && typeof nodes[nodes.length - 1] === 'string') {
+    nodes[nodes.length - 1] += value
+  } else {
+    nodes.push(value)
+  }
+}
+
 function renderInline(text, keyPrefix, depth = 0) {
   if (!text) return null
   if (depth > 3) return text
@@ -23,40 +56,47 @@ function renderInline(text, keyPrefix, depth = 0) {
   let part = 0
   let match
   while ((match = pattern.exec(text)) !== null) {
-    const matchEnd = pattern.lastIndex
-    if (match.index > lastIndex) nodes.push(text.slice(lastIndex, match.index))
+    let matchEnd = pattern.lastIndex
+    if (match.index > lastIndex) pushText(nodes, text.slice(lastIndex, match.index))
     const key = `${keyPrefix}-${part++}`
     if (match[1]) {
       nodes.push(<code key={key} className="md-code">{match[1].slice(1, -1)}</code>)
     } else if (match[2]) {
       const label = match[3]
-      const href = safeUrl(match[4])
-      if (href) {
-        nodes.push(<a key={key} href={href} target="_blank" rel="noopener noreferrer">{label}</a>)
+      const parsedLink = readMarkdownLinkUrl(text, matchEnd - 1)
+      if (parsedLink) {
+        matchEnd = parsedLink.closeIndex + 1
+        pattern.lastIndex = matchEnd
+        const href = safeUrl(parsedLink.rawUrl)
+        if (href) {
+          nodes.push(<a key={key} href={href} target="_blank" rel="noopener noreferrer">{label}</a>)
+        } else {
+          pushText(nodes, text.slice(match.index, matchEnd))
+        }
       } else {
-        nodes.push(match[0])
+        pushText(nodes, match[0])
       }
-    } else if (match[5]) {
-      nodes.push(<strong key={key}>{renderInline(match[6], `${key}-b`, depth + 1)}</strong>)
-    } else if (match[7]) {
-      nodes.push(<em key={key}>{renderInline(match[8], `${key}-i`, depth + 1)}</em>)
-    } else if (match[9]) {
-      const [cleanUrl, trailing] = trimTrailingPunctuation(match[9])
+    } else if (match[4]) {
+      nodes.push(<strong key={key}>{renderInline(match[5], `${key}-b`, depth + 1)}</strong>)
+    } else if (match[6]) {
+      nodes.push(<em key={key}>{renderInline(match[7], `${key}-i`, depth + 1)}</em>)
+    } else if (match[8]) {
+      const [cleanUrl, trailing] = trimTrailingPunctuation(match[8])
       const href = safeUrl(cleanUrl)
       if (href) {
         nodes.push(<Fragment key={key}><a href={href} target="_blank" rel="noopener noreferrer">{cleanUrl}</a>{trailing}</Fragment>)
       } else {
-        nodes.push(match[0])
+        pushText(nodes, match[0])
       }
     }
     lastIndex = matchEnd
   }
-  if (lastIndex < text.length) nodes.push(text.slice(lastIndex))
+  if (lastIndex < text.length) pushText(nodes, text.slice(lastIndex))
   return nodes.length === 1 && typeof nodes[0] === 'string' ? nodes[0] : nodes
 }
 
 function hasMarkdownSyntax(text) {
-  return /(?:^|\n)\s*(?:```|#{1,4}[^\S\n]+\S|[-*•]\s+|\d+\.\s+)|`[^`\n]+`|\*\*[^*\n]+(?:\*[^*\n]+)*\*\*|(?<![\w*])\*[^*\n]+\*(?![\w*])|\[[^\[\]\n]+\]\([^)\s]+\)|https?:\/\//.test(text)
+  return /(?:^|\n)\s*(?:```|#{1,4}[^\S\n]+\S|[-*•]\s+|\d+\.\s+)|`[^`\n]+`|\*\*[^*\n]+(?:\*[^*\n]+)*\*\*|(?<![\w*])\*[^*\n]+\*(?![\w*])|\[[^[\]\n]+\]\(|[hH][tT][tT][pP][sS]?:\/\//.test(text)
 }
 
 export function SafeMarkdown({ text }) {

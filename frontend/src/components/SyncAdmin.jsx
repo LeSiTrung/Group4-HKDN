@@ -330,7 +330,7 @@ export default function SyncAdmin({ rows, loading = false, onRefresh }) {
                     {dspaceReport.new.map((item, idx) => (
                       <li key={item.source_url || idx}>
                         <strong>{item.title || item.source_url}</strong>
-                        {item.source_url && <ExternalLink className="text-button" href={item.source_url}>Xem nguồn</ExternalLink>}
+                        {item.source_url && <ExternalLink className="text-button" href={item.source_url} fallback={null}>Xem nguồn</ExternalLink>}
                       </li>
                     ))}
                   </ul>

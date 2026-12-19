@@ -8,7 +8,6 @@ import StudyView from '../src/components/Study.jsx'
 import { AuthModal as AuthModalView } from '../src/components/AuthModal.jsx'
 import BookDetailsView from '../src/components/BookDetails.jsx'
 import PrivateStudyView from '../src/components/PrivateStudy.jsx'
-import RagXRayPanelView from '../src/components/RagXRayPanel.jsx'
 import AdminOverviewView from '../src/components/AdminOverview.jsx'
 import ImportModalView from '../src/components/ImportModal.jsx'
 import SyncAdminView from '../src/components/SyncAdmin.jsx'
@@ -41,7 +40,6 @@ export const Study = eagerView(() => StudyView)
 export const AuthModal = eagerView(() => AuthModalView)
 export const BookDetails = eagerView(() => BookDetailsView)
 export const PrivateStudy = eagerView(() => PrivateStudyView)
-export const RagXRayPanel = eagerView(() => RagXRayPanelView)
 
 export const AdminOverview = eagerView(() => AdminOverviewView)
 export const ImportModal = eagerView(() => ImportModalView)

@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from ..services import study_mail
 from ..services.knowledge import today
-from .auth import CurrentUser, ensure_current_account
+from .auth import CurrentUser, ensure_current_account, read_database
 
 router = APIRouter(tags=["study"])
 
@@ -30,9 +30,9 @@ def recommendations(request: Request, user: CurrentUser, field: str):
 
     if field not in FIELDS:
         raise HTTPException(422, "Hãy chọn ngành trong danh sách.")
-    with request.app.state.db() as db:
+    with read_database(request) as db:
         db.execute("BEGIN")
-        ensure_current_account(db, user)
+        ensure_current_account(db, user, lock=False)
         interests = [
             r[0]
             for r in db.execute(
@@ -47,12 +47,17 @@ def recommendations(request: Request, user: CurrentUser, field: str):
             "{title subjects} : (" + " OR ".join(f'"{word}"' for word, _ in terms) + ")"
         )
         ranked = []
-        for row in db.execute(
-            """SELECT id,title,author,year,kind,subjects FROM books b
-            WHERE b.id IN (
+        if getattr(db, "postgres", False):
+            predicate = "catalog_terms(title || ' ' || subjects) && ?::text[]"
+            match = [token for phrase, _ in terms for token in phrase.split()]
+        else:
+            predicate = """b.id IN (
                 SELECT rowid FROM books_fts WHERE books_fts MATCH ?
                 UNION ALL SELECT id FROM books WHERE instr(title,'_') OR instr(subjects,'_')
-            ) AND published=1 AND NOT EXISTS (
+            )"""
+        for row in db.execute(
+            f"""SELECT id,title,author,year,kind,subjects FROM books b
+            WHERE {predicate} AND published=TRUE AND NOT EXISTS (
                 SELECT 1 FROM study_shelf s WHERE s.user_id=? AND s.book_id=b.id
             )""",
             (match, user["id"]),
@@ -113,7 +118,7 @@ def follow_topic(body: TopicChoice, request: Request, user: CurrentUser):
             ):
                 raise HTTPException(422, "Bạn đã theo dõi 10 chủ đề.")
             db.execute(
-                "INSERT OR IGNORE INTO followed_topics SELECT ?,?,coalesce(max(id),0),? FROM books",
+                "INSERT INTO followed_topics SELECT ?,?,coalesce(max(id),0),? FROM books WHERE TRUE ON CONFLICT(user_id,topic) DO NOTHING",
                 (uid, title, today().isoformat()),
             )
         else:
@@ -130,9 +135,9 @@ def study_updates(request: Request, user: CurrentUser):
     from ..services.catalog import normalize_catalog
 
     day = today()
-    with request.app.state.db() as db:
+    with read_database(request) as db:
         db.execute("BEGIN")
-        ensure_current_account(db, user)
+        ensure_current_account(db, user, lock=False)
         topics = [
             dict(r)
             for r in db.execute(
@@ -140,21 +145,25 @@ def study_updates(request: Request, user: CurrentUser):
             )
         ]
         news = []
-        db.create_function("study_text", 1, normalize_catalog, deterministic=True)
+        if getattr(db, "postgres", False):
+            contains = "strpos(fold_catalog(title),?)>0"
+        else:
+            db.create_function("study_text", 1, normalize_catalog, deterministic=True)
+            contains = "instr(study_text(title),?)>0"
         for row in topics:
             term = normalize_catalog(row["topic"])
             if not term:
                 continue
             for item in db.execute(
-                """SELECT title FROM books WHERE id>? AND published=1
-                     AND instr(study_text(title),?) ORDER BY id DESC LIMIT 3""",
+                f"""SELECT title FROM books WHERE id>? AND published=TRUE
+                     AND {contains} ORDER BY id DESC LIMIT 3""",
                 (row["last_book"], term),
             ):
                 news.append({"topic": row["topic"], "title": item["title"]})
             for item in db.execute(
-                """SELECT title FROM knowledge WHERE published=1 AND checked_at>=?
+                f"""SELECT title FROM knowledge WHERE published=TRUE AND checked_at>=?
                     AND (valid_from IS NULL OR valid_from<=?) AND (valid_until IS NULL OR valid_until>=?)
-                    AND instr(study_text(title),?) ORDER BY checked_at DESC LIMIT 3""",
+                    AND {contains} ORDER BY checked_at DESC LIMIT 3""",
                 (row["followed_on"], day.isoformat(), day.isoformat(), term),
             ):
                 news.append(
@@ -164,7 +173,7 @@ def study_updates(request: Request, user: CurrentUser):
             dict(r)
             for r in db.execute(
                 """SELECT branch,weekday,valid_from,valid_until,note FROM schedules
-                    WHERE closed=1 AND valid_until>=? AND valid_from<=? ORDER BY valid_from LIMIT 10""",
+                    WHERE closed=TRUE AND valid_until>=? AND valid_from<=? ORDER BY valid_from LIMIT 10""",
                 (day.isoformat(), (day + timedelta(days=7)).isoformat()),
             )
         ]
@@ -176,7 +185,7 @@ def study_updates(request: Request, user: CurrentUser):
                 dict(r)
                 for r in db.execute(
                     """SELECT b.id,b.title,b.kind,b.source_url FROM study_shelf s JOIN books b ON s.book_id=b.id
-                   JOIN catalog_stock c ON c.book_id=b.id WHERE s.user_id=? AND b.published=1 AND b.kind='books'""",
+                   JOIN catalog_stock c ON c.book_id=b.id WHERE s.user_id=? AND b.published=TRUE AND b.kind='books'""",
                     (user["id"],),
                 )
             ]
@@ -190,7 +199,7 @@ def study_updates(request: Request, user: CurrentUser):
             "fields": list(FIELDS),
             "mail_enabled": bool(
                 db.execute(
-                    "SELECT 1 FROM study_mail WHERE user_id=? AND enabled=1",
+                    "SELECT 1 FROM study_mail WHERE user_id=? AND enabled=TRUE",
                     (user["id"],),
                 ).fetchone()
             ),
@@ -216,7 +225,7 @@ def mail_choice(body: MailChoice, request: Request, user: CurrentUser):
         ensure_current_account(db, user)
         if body.action == "disable":
             db.execute(
-                "UPDATE study_mail SET enabled=0,challenge=NULL WHERE user_id=?", (uid,)
+                "UPDATE study_mail SET enabled=FALSE,challenge=NULL WHERE user_id=?", (uid,)
             )
             return {"enabled": False}
         if not study_mail.configured():
@@ -233,7 +242,7 @@ def mail_choice(body: MailChoice, request: Request, user: CurrentUser):
             salt = f"{uid}:{row['issued']}"
             if secrets.compare_digest(row["challenge"], study_mail.digest(body.code, salt)):
                 db.execute(
-                    """UPDATE study_mail SET enabled=1,challenge=NULL,cursor=(SELECT coalesce(max(id),0) FROM books)
+                    """UPDATE study_mail SET enabled=TRUE,challenge=NULL,cursor=(SELECT coalesce(max(id),0) FROM books)
                     WHERE user_id=?""",
                     (uid,),
                 )
@@ -283,12 +292,13 @@ class ShelfEntry(BaseModel):
 
 
 def shelf_rows(db, uid):
+    order = "issued_order" if getattr(db, "postgres", False) else "rowid"
     return [
         dict(r)
         for r in db.execute(
-            """SELECT b.id,b.title,b.author,b.year,b.kind,b.source_url,s.collection,s.note
+            f"""SELECT b.id,b.title,b.author,b.year,b.kind,b.source_url,s.collection,s.note
            FROM study_shelf s JOIN books b ON b.id=s.book_id
-           WHERE s.user_id=? AND b.published=1 ORDER BY s.rowid DESC""",
+           WHERE s.user_id=? AND b.published=TRUE ORDER BY s.{order} DESC""",
             (uid,),
         )
     ]
@@ -296,9 +306,9 @@ def shelf_rows(db, uid):
 
 @router.get("/shelf")
 def shelf(request: Request, user: CurrentUser):
-    with request.app.state.db() as db:
+    with read_database(request) as db:
         db.execute("BEGIN")
-        ensure_current_account(db, user)
+        ensure_current_account(db, user, lock=False)
         return shelf_rows(db, user["id"])
 
 
@@ -316,7 +326,7 @@ def save_entry(
         if not body.collection.strip():
             raise HTTPException(422, "Hãy nhập tên bộ sưu tập.")
         if not db.execute(
-            "SELECT 1 FROM books WHERE id=? AND published=1", (book_id,)
+            "SELECT 1 FROM books WHERE id=? AND published=TRUE", (book_id,)
         ).fetchone():
             raise HTTPException(404, "Tài liệu không còn công khai.")
         if (
@@ -328,7 +338,7 @@ def save_entry(
         ):
             raise HTTPException(422, "Tủ sách đã đủ 200 mục.")
         db.execute(
-            """INSERT INTO study_shelf VALUES(?,?,?,?) ON CONFLICT(user_id,book_id)
+            """INSERT INTO study_shelf(user_id,book_id,collection,note) VALUES(?,?,?,?) ON CONFLICT(user_id,book_id)
                       DO UPDATE SET collection=excluded.collection,note=excluded.note""",
             (uid, book_id, body.collection.strip(), body.note.strip()),
         )

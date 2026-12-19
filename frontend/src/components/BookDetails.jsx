@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api } from '../services/chatApi.js'
+import { api, pickSafeUrl } from '../services/chatApi.js'
 import { cleanBookDescription, displayDate, ErrorNotice, ExternalLink, formatCirculationBadge, Icon, Modal, Notice } from './UI.jsx'
 import { CITATION_STYLES, formatCitation } from '../utils/citations.js'
 import { subscribeBookmarks, isBookmarked, toggleBookmark } from '../utils/bookmarks.js'
@@ -162,6 +162,7 @@ export default function BookDetails({
   }
 
   const isDigital = book?.kind === 'digital'
+  const safeBookUrl = pickSafeUrl(book?.url, book?.source_url)
   const activeCirc = circulation || book?.circulation || null
   const circBadge = circulationEnabled && !isDigital && activeCirc
     ? formatCirculationBadge(activeCirc, { showZeroTotal: true })
@@ -194,9 +195,13 @@ export default function BookDetails({
               {isDigital ? (
                 <div className="circulation-panel-row">
                   <p className="subtle">Tài liệu trực tuyến — mở liên kết để đọc online ngay, không cần đăng ký mượn bản giấy.</p>
-                  <ExternalLink className="primary" href={book.url || book.source_url}>
-                    Đọc trực tuyến <Icon name="link" size={16} />
-                  </ExternalLink>
+                  {safeBookUrl ? (
+                    <ExternalLink className="primary" href={safeBookUrl}>
+                      Đọc trực tuyến <Icon name="link" size={16} />
+                    </ExternalLink>
+                  ) : (
+                    <span className="subtle">Liên kết đọc trực tuyến chưa khả dụng.</span>
+                  )}
                 </div>
               ) : (
                 <div className="stack">
@@ -277,9 +282,11 @@ export default function BookDetails({
             </section>
           )}
           <div className="inline-actions book-detail-actions">
-            <ExternalLink className="secondary" href={book.url || book.source_url}>
-              Xem thông tin tại nguồn <Icon name="link" size={16} />
-            </ExternalLink>
+            {safeBookUrl && (
+              <ExternalLink className="secondary" href={safeBookUrl}>
+                Xem thông tin tại nguồn <Icon name="link" size={16} />
+              </ExternalLink>
+            )}
             <button
               type="button"
               className="secondary"
@@ -341,7 +348,7 @@ export default function BookDetails({
                 <article className="related-book" key={item.id || index}>
                   <Icon name="book" size={19} />
                   <div className="related-book-body">
-                    <ExternalLink href={item.url || item.source_url}><strong>{item.title}</strong></ExternalLink>
+                    <ExternalLink href={pickSafeUrl(item.url, item.source_url)}><strong>{item.title}</strong></ExternalLink>
                     <small>{item.author || 'Chưa có tác giả'}{item.year ? ` · ${item.year}` : ''}</small>
                     <small>Đối chiếu: {displayDate(item.checked_at)}</small>
                     {onSelectBook && item.id && (

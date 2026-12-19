@@ -14,6 +14,7 @@ export default function KnowledgeGapAdmin({
 }) {
   const [searchInput, setSearchInput] = useState(query.q || '')
   const pages = rows ? Math.max(1, Math.ceil(rows.total / rows.page_size)) : 1
+  const hasSummary = Boolean(rows?.summary)
   const summary = rows?.summary || {
     total: 0,
     open: 0,
@@ -114,9 +115,9 @@ export default function KnowledgeGapAdmin({
             disabled={loading}
             onChange={event => onQuery({ ...query, state: event.target.value, page: 1 })}
           >
-            <option value="open">Chưa xử lý ({openCount})</option>
-            <option value="resolved">Đã xử lý / Bỏ qua ({resolvedCount})</option>
-            <option value="all">Tất cả ({summary.total})</option>
+            <option value="open">Chưa xử lý{hasSummary ? ` (${openCount})` : ''}</option>
+            <option value="resolved">Đã xử lý / Bỏ qua{hasSummary ? ` (${resolvedCount})` : ''}</option>
+            <option value="all">Tất cả{hasSummary ? ` (${summary.total})` : ''}</option>
           </select>
         </Field>
         <Field label="Lọc loại khoảng trống">
@@ -126,11 +127,11 @@ export default function KnowledgeGapAdmin({
             disabled={loading}
             onChange={event => onQuery({ ...query, kind: event.target.value, page: 1 })}
           >
-            <option value="all">Tất cả loại ({openCount})</option>
-            <option value="not_found">Chưa đủ thông tin ({summary.not_found})</option>
-            <option value="needs_confirmation">Cần xác nhận ({summary.needs_confirmation})</option>
-            <option value="clarify">Cần làm rõ ({summary.clarify})</option>
-            <option value="fallback">Dự phòng AI ({summary.fallback})</option>
+            <option value="all">Tất cả loại{hasSummary ? ` (${openCount})` : ''}</option>
+            <option value="not_found">Chưa đủ thông tin{hasSummary ? ` (${summary.not_found})` : ''}</option>
+            <option value="needs_confirmation">Cần xác nhận{hasSummary ? ` (${summary.needs_confirmation})` : ''}</option>
+            <option value="clarify">Cần làm rõ{hasSummary ? ` (${summary.clarify})` : ''}</option>
+            <option value="fallback">Dự phòng AI{hasSummary ? ` (${summary.fallback})` : ''}</option>
           </select>
         </Field>
         <button type="submit" className="secondary fit" disabled={loading}>Lọc</button>

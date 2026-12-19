@@ -162,6 +162,7 @@ export default function App() {
 
   useEffect(() => {
     let ignore = false
+    if (route() === 'admin') void Admin.preload()
     api('/auth/me')
       .then(data => { if (!ignore) { resetApiSession(data.sessionMarker); setUser(data.user) } })
       .catch(err => { if (!ignore && err.status !== 401) setError(err.message) })

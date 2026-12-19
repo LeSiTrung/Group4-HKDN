@@ -57,23 +57,7 @@ function createRequestSignal(externalSignal, timeoutMs = 90000) {
   }
 }
 
-function extractResponseMeta(response, transport) {
-  const getHeader = name => {
-    try {
-      const value = response?.headers?.get?.(name)
-      return typeof value === 'string' && value.trim() ? value.trim() : null
-    } catch {
-      return null
-    }
-  }
-  return {
-    transport,
-    requestId: getHeader('x-request-id'),
-    serverTiming: getHeader('server-timing'),
-  }
-}
-
-export async function api(path, { body, responseType, timeoutMs = 90000, onMeta, ...options } = {}) {
+export async function api(path, { body, responseType, timeoutMs = 90000, ...options } = {}) {
   const version = sessionVersion
   const loadsIdentity = ['/auth/login', '/auth/register'].includes(path) || (path === '/auth/me' && (options.method || 'GET').toUpperCase() === 'GET')
   const publicResource = path === '/health' || path.startsWith('/catalog')
@@ -107,7 +91,6 @@ export async function api(path, { body, responseType, timeoutMs = 90000, onMeta,
       throw buildError(data, response.status)
     }
     if (data === null && response.status !== 204) throw new Error('Máy chủ trả về dữ liệu không hợp lệ. Vui lòng thử lại.')
-    onMeta?.(extractResponseMeta(response, 'json'))
     if (loadsIdentity) return { ...data, sessionMarker: response.headers?.get('X-Library-Session') ?? null }
     if (version === sessionVersion && path === '/auth/password') {
       sessionMarker = response.headers?.get('X-Library-Session') ?? null
@@ -131,16 +114,36 @@ export async function api(path, { body, responseType, timeoutMs = 90000, onMeta,
 export async function downloadApiFile(path, fallbackFilename, options = {}) {
   const { blob, disposition } = await api(path, { ...options, responseType: 'blob' })
   const match = /filename="?([^";]+)"?/i.exec(disposition || '')
-  const filename = match?.[1] || fallbackFilename
+  const rawName = (match?.[1] || '').replace(/[\u0000-\u001f\u007f]/g, '').split(/[/\\]/).pop()?.trim()
+  const filename = rawName && rawName !== '.' && rawName !== '..' ? rawName : fallbackFilename
   downloadBlob(blob, filename)
   return filename
 }
 
+const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/
+
 export function safeUrl(value) {
+  if (typeof value !== 'string' || !value || CONTROL_CHAR_RE.test(value)) return undefined
+  const trimmed = value.trim()
+  if (!trimmed || !/^https:\/\/[^/\\]/i.test(trimmed)) return undefined
+  const authority = trimmed.slice(8).split(/[/?#]/, 1)[0]
+  if (!authority || authority.includes('@') || authority.includes('\\')) return undefined
   try {
-    const url = new URL(value)
-    return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : undefined
-  } catch { return undefined }
+    const url = new URL(trimmed)
+    return url.protocol === 'https:' && Boolean(url.hostname) && !url.username && !url.password
+      ? url.href
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export function pickSafeUrl(...values) {
+  for (const value of values) {
+    const safe = safeUrl(value)
+    if (safe) return safe
+  }
+  return undefined
 }
 
 function buildChatBody(message, conversationId, guestHistory, bookId) {
@@ -152,11 +155,10 @@ function buildChatBody(message, conversationId, guestHistory, bookId) {
   }
 }
 
-export const sendMessage = (message, conversationId, guestHistory, { signal, bookId, onMeta } = {}) => api('/chat', {
+export const sendMessage = (message, conversationId, guestHistory, { signal, bookId } = {}) => api('/chat', {
   method: 'POST',
   credentials: guestHistory === undefined ? 'include' : 'omit',
   signal,
-  onMeta,
   body: buildChatBody(message, conversationId, guestHistory, bookId),
 })
 
@@ -179,7 +181,7 @@ function parseSseFrames(buffer, onFrame) {
   return remaining
 }
 
-export async function streamChat(message, conversationId, guestHistory, { signal, onStatus, onDelta, onMeta, bookId } = {}) {
+export async function streamChat(message, conversationId, guestHistory, { signal, onStatus, onDelta, bookId } = {}) {
   const version = sessionVersion
   const credentials = guestHistory === undefined ? 'include' : 'omit'
   const bindSession = credentials !== 'omit'
@@ -211,15 +213,11 @@ export async function streamChat(message, conversationId, guestHistory, { signal
       if (!contentType.includes('text/event-stream') || !response.body?.getReader) {
         if (typeof response.json === 'function') {
           const direct = await response.json().catch(() => null)
-          if (direct && typeof direct.answer === 'string') {
-            onMeta?.(extractResponseMeta(response, 'json'))
-            return direct
-          }
+          if (direct && typeof direct.answer === 'string') return direct
         }
         fallback = true
       } else {
         streamStarted = true
-        const responseMeta = extractResponseMeta(response, 'sse')
         const reader = response.body.getReader()
         const decoder = new TextDecoder('utf-8')
         let buffer = ''
@@ -260,10 +258,7 @@ export async function streamChat(message, conversationId, guestHistory, { signal
           reader.releaseLock?.()
         }
         if (streamError) throw streamError
-        if (donePayload) {
-          onMeta?.(responseMeta)
-          return donePayload
-        }
+        if (donePayload) return donePayload
         const invalid = new Error('Máy chủ trả về dữ liệu không hợp lệ. Vui lòng thử lại.')
         invalid.noFallback = true
         throw invalid
@@ -283,6 +278,6 @@ export async function streamChat(message, conversationId, guestHistory, { signal
     if (streamStarted) throw new Error('Kết nối luồng phản hồi bị gián đoạn. Câu hỏi của bạn vẫn được giữ lại.')
     fallback = true
   } finally { req.cleanup() }
-  if (fallback) return sendMessage(message, conversationId, guestHistory, { signal, bookId, onMeta })
+  if (fallback) return sendMessage(message, conversationId, guestHistory, { signal, bookId })
   throw new Error('Yêu cầu chưa thực hiện được.')
 }

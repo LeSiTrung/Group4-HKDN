@@ -1,8 +1,9 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
-import { api } from '../services/chatApi.js'
+import { api, pickSafeUrl } from '../services/chatApi.js'
 import { localTodayIso } from '../utils/download.js'
-import { displayDate, Empty, ErrorNotice, ExternalLink, Field, Icon, Modal, Notice } from './UI.jsx'
-import { ImportModal, IndexingReview } from '@views'
+import { displayDate, Empty, ErrorBoundary, ErrorNotice, ExternalLink, Field, Icon, Modal, Notice } from './UI.jsx'
+import { IndexingReview } from '@views'
+import { ImportModal } from '@adminViews'
 
 export default function BookAdmin({ rows, busy = false, error = '', modalError, clearModalError, query = { q: '', page: 1, published: 'all', kind: 'all' }, onQuery, onMutate, circulationEnabled = true }) {
   const [editing, setEditing] = useState(null)
@@ -168,30 +169,34 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
   return (
     <>
       {indexing && (
-        <Suspense fallback={null}>
-          <IndexingReview
-            key={indexing.id}
-            book={indexing}
-            busy={busy}
-            error={dialogError}
-            onClearError={clearModalError}
-            onMutate={onMutate}
-            onClose={() => { clearModalError?.(); setIndexing(null) }}
-          />
-        </Suspense>
+        <ErrorBoundary resetKey={`book-indexing-${indexing.id}`} onClose={() => { clearModalError?.(); setIndexing(null) }}>
+          <Suspense fallback={<div className="loading-state" role="status">Đang tải công cụ…</div>}>
+            <IndexingReview
+              key={indexing.id}
+              book={indexing}
+              busy={busy}
+              error={dialogError}
+              onClearError={clearModalError}
+              onMutate={onMutate}
+              onClose={() => { clearModalError?.(); setIndexing(null) }}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
       {importingFiles && (
-        <Suspense fallback={null}>
-          <ImportModal
-            target="books"
-            busy={busy}
-            error={dialogError}
-            onClearError={clearModalError}
-            onMutate={onMutate}
-            onClose={() => setImportingFiles(false)}
-            onImported={res => setImportResult((res.imported || 0) + (res.updated || 0))}
-          />
-        </Suspense>
+        <ErrorBoundary resetKey="book-import" onClose={() => setImportingFiles(false)}>
+          <Suspense fallback={<div className="loading-state" role="status">Đang tải công cụ…</div>}>
+            <ImportModal
+              target="books"
+              busy={busy}
+              error={dialogError}
+              onClearError={clearModalError}
+              onMutate={onMutate}
+              onClose={() => setImportingFiles(false)}
+              onImported={res => setImportResult((res.imported || 0) + (res.updated || 0))}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
       <Notice>Danh mục lưu bản ghi đã đối chiếu và nguồn gốc. Không nhập số lượng hay tình trạng lưu thông phỏng đoán. Bản ghi mới mặc định chưa xuất bản.</Notice>
       <div className="catalog-admin-toolbar">
@@ -294,7 +299,7 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
                 <h3>{book.title}</h3>
                 <p>{book.author || 'Chưa có tác giả'}{book.year ? ` · ${book.year}` : ''}</p>
                 {book.subjects && <p>Chủ đề: {book.subjects}</p>}
-                <ExternalLink className="text-button" href={book.source_url || book.url}><Icon name="link" size={14} />Biểu ghi / nguồn gốc</ExternalLink>
+                <ExternalLink className="text-button" href={pickSafeUrl(book.source_url, book.url)} fallback={null}><Icon name="link" size={14} />Biểu ghi / nguồn gốc</ExternalLink>
                 <small className="block subtle">Đối chiếu: {displayDate(book.checked_at)}</small>
               </div>
               <div className="inline-actions">

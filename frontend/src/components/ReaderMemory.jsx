@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
-import { ErrorNotice, Field } from './UI.jsx'
+import { ErrorNotice, Field, Modal } from './UI.jsx'
 
 const fields = [
   ['goal', 'Mục tiêu học tập'],
@@ -13,6 +13,7 @@ export default function ReaderMemory() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [confirmClear, setConfirmClear] = useState(false)
   const pending = useRef(false)
   const abortRef = useRef(null)
 
@@ -88,11 +89,47 @@ export default function ReaderMemory() {
           <p>Thử hỏi “Tìm sách theo ngành của tôi”, “Mã đề tài của tôi là gì?” hoặc “Tìm sách cho đề tài số 2”.</p>
           <div className="inline-actions">
             <button className="primary" disabled={busy}>{data.enabled ? 'Lưu thay đổi' : 'Bật và lưu trí nhớ'}</button>
-            {data.enabled && <button className="secondary" type="button" disabled={busy} onClick={() => {
-              if (window.confirm('Tắt và xóa toàn bộ thông tin trong hồ sơ trí nhớ cá nhân?')) request({ enabled: false })
-            }}>Tắt và xóa trí nhớ</button>}
+            {data.enabled && (
+              <button
+                className="secondary"
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirmClear(true)}
+              >
+                Tắt và xóa trí nhớ
+              </button>
+            )}
           </div>
         </form>
+      )}
+      {confirmClear && (
+        <Modal
+          title="Tắt và xóa trí nhớ cá nhân?"
+          onClose={() => { if (!busy) setConfirmClear(false) }}
+        >
+          <p>Tắt và xóa toàn bộ thông tin trong hồ sơ trí nhớ cá nhân? Lịch sử trò chuyện vẫn được giữ nguyên.</p>
+          <div className="form-actions">
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => setConfirmClear(false)}
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              className="danger"
+              disabled={busy}
+              onClick={() => {
+                setConfirmClear(false)
+                void request({ enabled: false })
+              }}
+            >
+              Xác nhận tắt và xóa
+            </button>
+          </div>
+        </Modal>
       )}
     </section>
   )

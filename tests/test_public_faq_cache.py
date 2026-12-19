@@ -1,10 +1,12 @@
-﻿from app.services.assistant import _reader_faq, _public_reply
+﻿from app.services.assistant import _public_reply, _reader_faq
 
 
 def test_reader_faq_cache_rechecks_publication_edits_and_isolates_results():
-    rows = [dict(question='Thẻ thư viện', aliases=[], category='library_rules',
-                 status='verified', published=True, answer='A', source_title='Rules',
-                 source_url='https://example.org', checked_at='2026-12-01')]
+    rows = [{
+        'question': 'Thẻ thư viện', 'aliases': [], 'category': 'library_rules',
+        'status': 'verified', 'published': True, 'answer': 'A', 'source_title': 'Rules',
+        'source_url': 'https://example.org', 'checked_at': '2026-12-01',
+    }]
 
     def ask():
         return _reader_faq('the thu vien', lambda: rows)
@@ -22,6 +24,7 @@ def test_reader_faq_cache_rechecks_publication_edits_and_isolates_results():
 
 def test_catalog_warmup_runs_without_blocking_startup(monkeypatch, tmp_path):
     import threading
+
     from app.main import create_app
     from app.services import catalog
     from fastapi.testclient import TestClient

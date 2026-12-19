@@ -65,7 +65,7 @@ export default function IndexingReview({ book, busy, error, onClearError, onMuta
       {preview && (
         <form className="stack" onSubmit={approve}>
           <div className="inline-actions space-between">
-            <ExternalLink href={preview.source_url}>Đối chiếu nguồn</ExternalLink>
+            <ExternalLink href={preview.source_url} fallback={null}>Đối chiếu nguồn</ExternalLink>
             {allFields.length > 1 && (
               <button type="button" className="text-button" disabled={busy} onClick={toggleAll}>
                 {allSelected ? 'Bỏ chọn tất cả' : 'Chọn tất cả'}

@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from ..services.dialog_memory import Profile, profile_for
 from ..services.knowledge import today
 from ..services.rag_service import normalize
-from .auth import CurrentUser, ensure_current_account, public_user
+from .auth import CurrentUser, ensure_current_account, public_user, read_database
 from .study import shelf_rows
 
 router = APIRouter(tags=['history'])
@@ -36,13 +36,20 @@ def conversation(db, user_id, row):
 
 @router.get('/conversations')
 def conversations(request: Request, user: CurrentUser, q: Annotated[str, Query(max_length=120)] = ''):
-    with request.app.state.db() as db:
+    with read_database(request) as db:
         db.execute('BEGIN')
-        ensure_current_account(db, user)
+        ensure_current_account(db, user, lock=False)
         if q.strip():
             needle = normalize(q)
             if not needle:
                 return []
+            if getattr(db, 'postgres', False):
+                return [dict(row) for row in db.execute(
+                    """SELECT id,title,created_at,updated_at FROM conversations c
+                    WHERE c.user_id=? AND (strpos(fold_catalog(c.title),?)>0 OR EXISTS (
+                        SELECT 1 FROM messages m WHERE m.conversation_id=c.id
+                        AND strpos(fold_catalog(substr(m.content,1,16000)),?)>0))
+                    ORDER BY updated_at DESC,id DESC LIMIT 200""", (user['id'], needle, needle))]
             db.create_function('fold_text', 1, normalize, deterministic=True)
             return [dict(row) for row in db.execute(
                 """SELECT id,title,created_at,updated_at FROM conversations c
@@ -60,9 +67,9 @@ def conversations(request: Request, user: CurrentUser, q: Annotated[str, Query(m
 
 @router.get('/conversations/{conversation_id}')
 def get_conversation(conversation_id: Annotated[int, Path(gt=0, le=9223372036854775807)], request: Request, user: CurrentUser):
-    with request.app.state.db() as db:
+    with read_database(request) as db:
         db.execute('BEGIN')
-        ensure_current_account(db, user)
+        ensure_current_account(db, user, lock=False)
         row = db.execute('SELECT * FROM conversations WHERE id=? AND user_id=?', (conversation_id, user['id'])).fetchone()
         if not row:
             raise HTTPException(404, 'Không tìm thấy hội thoại.')
@@ -82,11 +89,18 @@ def remove_conversation(conversation_id: Annotated[int, Path(gt=0, le=9223372036
 @router.get('/memory')
 def get_memory(request: Request, user: CurrentUser):
     with request.app.state.db() as db:
-        ensure_current_account(db, user)
+        ensure_current_account(db, user, lock=False)
         profile = profile_for(db, user['id'])
-        return {**profile.public_fields(), 'favorites': [dict(row) for row in db.execute(
-            'SELECT id,title FROM books WHERE published=1 AND id IN (SELECT value FROM json_each(?))',
-            (json.dumps(profile.favorite_ids),))]}
+        return {**profile.public_fields(), 'favorites': _favorites(db, profile.favorite_ids)}
+
+
+def _favorites(db, ids):
+    if not ids:
+        return []
+    marks = ','.join('?' for _ in ids)
+    return [dict(row) for row in db.execute(
+        f'SELECT id,title FROM books WHERE published=TRUE AND id IN ({marks})', tuple(ids)
+    )]
 
 
 @router.post('/memory/books/{row_id}')
@@ -97,7 +111,7 @@ def pin_book(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)], request
         profile = profile_for(db,user['id'])
         if not profile.enabled:
             raise HTTPException(409,'Hãy bật trí nhớ cá nhân trong Tài khoản trước khi ghim sách.')
-        if not db.execute('SELECT 1 FROM books WHERE id=? AND published=1',(row_id,)).fetchone():
+        if not db.execute('SELECT 1 FROM books WHERE id=? AND published=TRUE',(row_id,)).fetchone():
             raise HTTPException(404,'Không tìm thấy sách đang công bố.')
         if row_id not in profile.favorite_ids:
             if len(profile.favorite_ids)>=20:
@@ -121,10 +135,7 @@ def save_memory(body: Profile, request: Request, user: CurrentUser):
             body.favorite_ids = profile_for(db,user['id']).favorite_ids
         elif body.favorite_ids:
             body.favorite_ids = list(dict.fromkeys(body.favorite_ids))
-            count = db.execute(
-                'SELECT count(*) FROM books WHERE published=1 AND id IN (SELECT value FROM json_each(?))',
-                (json.dumps(body.favorite_ids),),
-            ).fetchone()[0]
+            count = len(_favorites(db, body.favorite_ids))
             if count != len(body.favorite_ids):
                 raise HTTPException(422, 'Có sách không còn công bố. Hãy tải lại danh sách trước khi lưu.')
         db.execute('INSERT INTO reader_memory(user_id,profile) VALUES (?,?) '
@@ -135,9 +146,9 @@ def save_memory(body: Profile, request: Request, user: CurrentUser):
 
 @router.get('/export')
 def export(request: Request, user: CurrentUser):
-    with request.app.state.db() as db:
+    with read_database(request) as db:
         db.execute('BEGIN')
-        ensure_current_account(db, user)
+        ensure_current_account(db, user, lock=False)
         rows = db.execute('SELECT * FROM conversations WHERE user_id=? ORDER BY id', (user['id'],)).fetchall()
         by_conversation = {row['id']: [] for row in rows}
         if by_conversation:

@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { api, downloadApiFile } from '../services/chatApi.js'
+import { api, downloadApiFile, safeUrl } from '../services/chatApi.js'
 import { localTodayIso } from '../utils/download.js'
 import { Empty, ErrorNotice, Field, Icon, Modal, Notice } from './UI.jsx'
 
@@ -29,9 +29,11 @@ function formatBytes(bytes) {
 }
 
 function isValidHttpsUrl(value) {
+  const safe = safeUrl(value)
+  if (!safe) return false
   try {
-    const parsed = new URL(String(value || '').trim())
-    return parsed.protocol === 'https:' && Boolean(parsed.hostname) && !parsed.username && !parsed.password && (!parsed.port || parsed.port === '443')
+    const parsed = new URL(safe)
+    return !parsed.port || parsed.port === '443'
   } catch {
     return false
   }
@@ -68,16 +70,18 @@ function validatePreviewData(target, data) {
 function PdfOriginal({ file, origin }) {
   const [url, setUrl] = useState('')
   useEffect(() => {
-    if (!file || !URL.createObjectURL) return
+    if (!(file instanceof Blob) || !URL.createObjectURL) return
     const href = URL.createObjectURL(new Blob([file], { type: 'application/pdf' }))
+    if (typeof href !== 'string' || !href.startsWith('blob:')) return
     setUrl(href)
     return () => URL.revokeObjectURL(href)
   }, [file])
-  const page = origin?.match(/Trang (\d+)/)?.[1] || 1
-  if (!url) return null
-  const src = url + '#page=' + page
+  const parsedPage = Number.parseInt(typeof origin === 'string' ? origin.match(/Trang (\d+)/)?.[1] : '', 10)
+  const page = Number.isSafeInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1
+  if (!url || !url.startsWith('blob:')) return null
+  const src = `${url}#page=${page}`
   return <aside className="original-pdf">
-    <a href={src} target="_blank" rel="noreferrer">Mở PDF gốc · Trang {page}</a>
+    <a href={src} target="_blank" rel="noopener noreferrer">Mở PDF gốc · Trang {page}</a>
     <iframe title="Đối chiếu PDF gốc" src={src} />
   </aside>
 }

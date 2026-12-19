@@ -110,7 +110,7 @@ export function AuthModal({ onClose, onSuccess }) {
         {error && <div className="notice error" ref={notice} role="alert" tabIndex={-1}>
           <Icon name="info" /><div><strong>{error.message}</strong>
             {error.status === 401 && <span>Kiểm tra lại email hoặc dùng biểu tượng mắt để xem mật khẩu.</span>}
-            {error.status === 403 && <a href="https://junndung.tech/#chat">Mở trang chính của thư viện</a>}
+            {error.status === 403 && <a href="https://junndung.tech/#chat" rel="noopener noreferrer">Mở trang chính của thư viện</a>}
           </div>
         </div>}
         <button className="primary full-width auth-submit" disabled={busy}>

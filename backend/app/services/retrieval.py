@@ -2,11 +2,14 @@
 import hashlib
 import logging
 import math
+import os
 import re
+import threading
 from collections import Counter
 from functools import lru_cache
 
-from .catalog import normalize_catalog
+from .catalog import _rrf_float, normalize_catalog
+from .faq_bm25 import bm25
 from .rag_service import (
     chunk_text,
     keyword_search,
@@ -94,6 +97,23 @@ def _answer_terms(text):
     return frozenset(tokens(text))
 
 
+@lru_cache(maxsize=8)
+def _cached_bm25(snapshot):
+    rows = [
+        {'id': rid, 'question': q, 'aliases': list(aliases), 'keywords': list(keywords), 'answer': ans}
+        for rid, q, aliases, keywords, ans in snapshot
+    ]
+    return bm25(rows)
+
+
+def _bm25_rank(question, rows):
+    snapshot = tuple(
+        (r['id'], r['question'], tuple(r['aliases']), tuple(r['keywords']), r['answer'])
+        for r in rows
+    )
+    return _cached_bm25(snapshot)(question)
+
+
 def _rerank(question, ranked, rows):
     """BM25 on FAQ metadata and phrase overlap, restricted to accepted candidates."""
     if len(ranked) < 2 or ranked[0][1] >= 1:
@@ -134,6 +154,64 @@ logger = logging.getLogger(__name__)
 _DEFAULT_CHUNK_TEXT = chunk_text
 
 
+def hybrid_search_enabled() -> bool:
+    return os.getenv('ENABLE_HYBRID_SEARCH', 'true').strip().lower() not in ('0', 'false', 'no')
+
+
+class RetrievalMetrics:
+    """Thread-safe in-process counters for hybrid retrieval vs fallback ratios."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self.knowledge = Counter()
+        self.catalog = Counter()
+
+    def record_knowledge(self, method: str, *, degraded: bool = False) -> None:
+        with self._lock:
+            self.knowledge['total'] += 1
+            self.knowledge[method or 'none'] += 1
+            if degraded:
+                self.knowledge['degraded'] += 1
+
+    def record_catalog(self, method: str, *, degraded: bool = False) -> None:
+        with self._lock:
+            self.catalog['total'] += 1
+            self.catalog[method or 'none'] += 1
+            if degraded:
+                self.catalog['degraded'] += 1
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            k_total = self.knowledge['total']
+            c_total = self.catalog['total']
+            k_hybrid = self.knowledge['hybrid']
+            c_hybrid = self.catalog['hybrid']
+            return {
+                'hybrid_enabled': hybrid_search_enabled(),
+                'knowledge': {
+                    'total': k_total,
+                    'hybrid': k_hybrid,
+                    'semantic': self.knowledge['semantic'],
+                    'keyword': self.knowledge['keyword'],
+                    'none': self.knowledge['none'],
+                    'degraded': self.knowledge['degraded'],
+                    'hybrid_rate_pct': round((k_hybrid / k_total) * 100.0, 1) if k_total else None,
+                    'degraded_rate_pct': round((self.knowledge['degraded'] / k_total) * 100.0, 1) if k_total else None,
+                },
+                'catalog': {
+                    'total': c_total,
+                    'hybrid': c_hybrid,
+                    'semantic': self.catalog['semantic'],
+                    'synonym': self.catalog['synonym'],
+                    'lexical': self.catalog['lexical'],
+                    'none': self.catalog['none'],
+                    'degraded': self.catalog['degraded'],
+                    'hybrid_rate_pct': round((c_hybrid / c_total) * 100.0, 1) if c_total else None,
+                    'degraded_rate_pct': round((self.catalog['degraded'] / c_total) * 100.0, 1) if c_total else None,
+                },
+            }
+
+
 def retrieve_knowledge(question, rows, vectors=None, *, index_rows=None):
     question = expand_library_terms(question)
     ranked = keyword_search(question, rows)
@@ -151,6 +229,7 @@ def retrieve_knowledge(question, rows, vectors=None, *, index_rows=None):
         terms = missing & frequency.keys()
         weights = {token: 1 + math.log((len(rows) + 1) / (frequency[token] + 1)) for token in terms}
         total = sum(weights.values()) or 1
+        supp_cap = min(0.84, ranked[0][1] - 0.01) if ranked else 0.84
         for row in rows:
             row_id = row['id']
             matched = terms & content[row_id]
@@ -160,19 +239,28 @@ def retrieve_knowledge(question, rows, vectors=None, *, index_rows=None):
                 body = sum(weights[token] for token in terms & answers[row_id]) / total
                 if intent == 0 and len(specific) < 3 and body < 0.75:
                     continue
-                score = min(0.84, 0.2 + intent * 0.5 + body * 0.4)
+                score = min(supp_cap, 0.2 + intent * 0.5 + body * 0.4)
                 if score >= 0.45:
                     lexical[row_id] = (row, score)
+        if not lexical and len(query_tokens) >= 6:
+            # Long natural paraphrase with no tight lexical hit: gate BM25 candidates by
+            # >=3 specific domain tokens and >=1 metadata token to preserve abstention safety.
+            for pos, row_id in enumerate(_bm25_rank(question, rows)[:5]):
+                matched = terms & content[row_id]
+                specific = matched - _SUPPLEMENT_GENERIC
+                if len(specific) >= 3 and len(terms & metadata[row_id]) >= 1:
+                    lexical[row_id] = (current[row_id], round(0.55 - pos * 0.03, 4))
         ranked = sorted(lexical.values(), key=lambda pair: (-pair[1], pair[0]['id']))
     try:
         query_fits = len(question.encode('utf-8')) <= 384
     except UnicodeEncodeError:
         query_fits = False
-    semantic, degraded = [], bool(vectors is not None and not strong and not query_fits)
-    if vectors is not None and not strong and query_fits:
+    effective_vectors = vectors if (vectors is not None and hybrid_search_enabled()) else None
+    semantic, degraded = [], bool(effective_vectors is not None and not strong and not query_fits)
+    if effective_vectors is not None and not strong and query_fits:
         try:
-            hits = (vectors.search_chunks(question, rows) if index_rows is None else
-                    vectors.search_chunks(question, index_rows, source_ids=set(current)))
+            hits = (effective_vectors.search_chunks(question, rows) if index_rows is None else
+                    effective_vectors.search_chunks(question, index_rows, source_ids=set(current)))
             for hit in hits:
                 row = current.get(hit['row']['id'])
                 if row is not None and row == hit['row']:
@@ -192,15 +280,27 @@ def retrieve_knowledge(question, rows, vectors=None, *, index_rows=None):
         # Metadata hits may rank a source, but only its actual answer is evidence.
         if hit['text'] in row['answer']:
             semantic_excerpts.setdefault(row['id'], []).append(hit['text'])
+    lexical_count = len(ranked)
+    semantic_count = len(semantic_rows)
     method = 'hybrid' if ranked and semantic_rows else 'semantic' if semantic_rows else 'keyword' if ranked else 'none'
     if semantic_rows:
+        rrf_k = max(1.0, _rrf_float('RRF_K', 60.0))
+        w_lex = _rrf_float('RRF_WEIGHT_LEXICAL', 1.0)
+        w_sem = _rrf_float('RRF_WEIGHT_SEMANTIC', 0.85)
         fused, scores = {}, {}
-        for channel in (ranked, list(semantic_rows.values())):
+        for channel, weight in ((ranked, w_lex), (list(semantic_rows.values()), w_sem)):
+            if weight <= 0:
+                continue
             for rank, (row, score) in enumerate(channel, 1):
-                fused[row['id']] = fused.get(row['id'], 0) + 1 / (60 + rank)
-                scores[row['id']] = max(scores.get(row['id'], 0), score)
-        ranked = [(current[row_id], scores[row_id]) for row_id in sorted(fused, key=lambda row_id: (-fused[row_id], row_id))]
-    if not strong and (not semantic_rows or len(semantic_rows) > 1):
+                fused[row['id']] = fused.get(row['id'], 0.0) + weight / (rrf_k + rank)
+                scores[row['id']] = max(scores.get(row['id'], 0.0), score)
+        best_fused = max(fused.values())
+        ceiling = max(scores.values())
+        ranked = [
+            (current[row_id], round(ceiling * (fused[row_id] / best_fused), 6))
+            for row_id in sorted(fused, key=lambda row_id: (-fused[row_id], row_id))
+        ]
+    if not strong and not semantic_rows:
         ranked = _rerank(question, ranked, rows)
     evidence = []
     chunker = chunk_text if chunk_text is not _DEFAULT_CHUNK_TEXT else sentence_aware_chunks
@@ -222,4 +322,10 @@ def retrieve_knowledge(question, rows, vectors=None, *, index_rows=None):
                              'chunk_id': hashlib.sha256(f"{row['id']}:{text}".encode()).hexdigest()})
             if len(seen) == 2:
                 break
-    return {'ranked': ranked, 'evidence': evidence, 'method': method, 'degraded': degraded}
+    return {
+        'ranked': ranked,
+        'evidence': evidence,
+        'method': method,
+        'degraded': degraded,
+        'channels': {'lexical': lexical_count, 'semantic': semantic_count},
+    }

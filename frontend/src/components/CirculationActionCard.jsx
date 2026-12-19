@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api } from '../services/chatApi.js'
+import { api, safeUrl } from '../services/chatApi.js'
 import { displayDate, ErrorNotice, ExternalLink, formatCirculationBadge, Icon } from './UI.jsx'
 
 export default function CirculationActionCard({ action, user, onLogin }) {
@@ -93,6 +93,7 @@ export default function CirculationActionCard({ action, user, onLogin }) {
   }
 
   if (effectiveType === 'read_online') {
+    const readOnlineUrl = safeUrl(state.read_online_url)
     return (
       <div className="chat-circulation-card">
         <div className="chat-circulation-head">
@@ -100,9 +101,13 @@ export default function CirculationActionCard({ action, user, onLogin }) {
           <strong>{state.title}</strong>
         </div>
         <div className="inline-actions">
-          <ExternalLink className="primary compact-action" href={state.read_online_url}>
-            Đọc trực tuyến <Icon name="link" size={15} />
-          </ExternalLink>
+          {readOnlineUrl ? (
+            <ExternalLink className="primary compact-action" href={readOnlineUrl}>
+              Đọc trực tuyến <Icon name="link" size={15} />
+            </ExternalLink>
+          ) : (
+            <span className="subtle">Liên kết đọc trực tuyến chưa khả dụng.</span>
+          )}
         </div>
       </div>
     )

@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, HTTPException, Path, Request
 
 from ..services.knowledge import today
-from .auth import CurrentUser, ensure_current_account
+from .auth import CurrentUser, ensure_current_account, read_database
 
 router = APIRouter(prefix='/demo/reservations', tags=['demo library'])
 SAMPLE_BOOKS = {
@@ -34,9 +34,9 @@ def inventory(db, user_id):
 
 @router.get('')
 def list_reservations(request: Request, user: CurrentUser):
-    with request.app.state.db() as db:
+    with read_database(request) as db:
         db.execute('BEGIN')
-        ensure_current_account(db, user)
+        ensure_current_account(db, user, lock=False)
         return inventory(db, user['id'])
 
 
@@ -47,6 +47,8 @@ def reserve(book_id: BookId, request: Request, user: CurrentUser):
     with request.app.state.db() as db:
         db.execute('BEGIN IMMEDIATE')
         ensure_current_account(db, user)
+        if getattr(db, 'postgres', False):
+            db.execute('SELECT pg_advisory_xact_lock(1, ?)', (book_id,))
         snapshot = inventory(db, user['id'])
         book = next(book for book in snapshot['books'] if book['id'] == book_id)
         if book['reserved']:
@@ -88,7 +90,7 @@ def circulate(book_id: BookId, action: Literal['checkout','renew','return'], req
             due_date=date.fromisoformat(row['due_date'])
             if row['renewed'] or due_date<today():
                 raise HTTPException(409,'Khoản mượn mẫu đã gia hạn hoặc đã quá hạn.')
-            db.execute('UPDATE demo_reservations SET due_date=?,renewed=1 WHERE book_id=? AND user_id=?',
+            db.execute('UPDATE demo_reservations SET due_date=?,renewed=TRUE WHERE book_id=? AND user_id=?',
                        ((due_date+timedelta(days=7)).isoformat(),*key))
         else:
             db.execute('DELETE FROM demo_reservations WHERE book_id=? AND user_id=?',key)

@@ -362,14 +362,14 @@ export default function Study({ user, circulation, login, history, resume }) {
             {updates?.available?.map((title, i) => (
               <p key={i}>Sách đã lưu còn bản theo kho nội bộ · {title}</p>
             ))}
-            {updates?.schedules.map((s, i) => (
+            {(updates?.schedules || []).map((s, i) => (
               <p key={i}>
                 Lịch nghỉ · {s.branch} ·{' '}
                 {['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ Nhật'][s.weekday]} ·{' '}
                 {s.valid_from} – {s.valid_until} {s.note}
               </p>
             ))}
-            {updates?.news.map((n, i) => (
+            {(updates?.news || []).map((n, i) => (
               <p key={i}>
                 {n.knowledge ? 'Tri thức cập nhật' : 'Tài liệu mới'} · {n.topic} · {n.title}
               </p>
@@ -394,7 +394,7 @@ export default function Study({ user, circulation, login, history, resume }) {
                 <button disabled={busy} className="secondary">
                   Theo dõi
                 </button>
-                {updates.topics.map((t) => (
+                {(updates.topics || []).map((t) => (
                   <div className="inline-actions" key={t}>
                     <a href={'#catalog?q=' + encodeURIComponent(t) + '&sort=year_desc'}>{t}</a>
                     <button
@@ -470,7 +470,7 @@ export default function Study({ user, circulation, login, history, resume }) {
               Xuất {shown.length} trích dẫn
             </button>
           </div>
-          {!shown.length && <p>Chọn “Nghiên cứu” để tìm và lưu tài liệu.</p>}
+          {(!user || shelf !== null) && !shown.length && <p>Chọn “Nghiên cứu” để tìm và lưu tài liệu.</p>}
           {shown.map((b, i) => (
             <div key={b.id} className="panel">
               <ShelfEntry book={b} save={save} busy={busy} />
