@@ -385,11 +385,37 @@ def _attach_pg_inventory(books, settings, print_ids, rows, own):
 
 
 def read_catalog_revision_and_inventory(store, print_ids):
-    """One advisory read batch of current data; the caller validates IDs after normal search."""
+    """One statement snapshot of revision and public inventory; callers validate current IDs."""
+    ids = list(print_ids)
     with store.transaction(batch_read=True) as pg:
-        revision = pg.execute('SELECT value FROM catalog_revision WHERE id=1')
-        stock, loans = _select_pg_inventory(pg, print_ids)
-    return revision.fetchone()[0], (stock.fetchall(), loans.fetchall())
+        current = pg.execute(
+            """
+            WITH managed AS (
+              SELECT book_id, MAX(copies) AS total_copies, SUM(active) AS active
+              FROM (
+                SELECT book_id, total_copies AS copies, 0::bigint AS active
+                FROM catalog_stock WHERE book_id = ANY(%s::bigint[])
+                UNION ALL
+                SELECT book_id, NULL AS copies,
+                       COUNT(*) FILTER (WHERE status IN ('reserved','checked_out')) AS active
+                FROM catalog_loans WHERE book_id = ANY(%s::bigint[]) GROUP BY book_id
+              ) AS facts GROUP BY book_id
+            )
+            SELECT r.value AS revision, m.book_id, m.total_copies, m.active
+            FROM catalog_revision AS r LEFT JOIN managed AS m ON TRUE WHERE r.id=1
+            """,
+            (ids, ids),
+        )
+    rows = current.fetchall()
+    stock = []
+    managed = []
+    for row in rows:
+        book_id = row['book_id']
+        if book_id is not None:
+            if row['total_copies'] is not None:
+                stock.append({'book_id': book_id, 'total_copies': row['total_copies']})
+            managed.append({'book_id': book_id, 'total': int(row['active'])})
+    return rows[0]['revision'], (stock, managed)
 
 
 def attach_prefetched_public_inventory(books, settings, print_ids, rows):

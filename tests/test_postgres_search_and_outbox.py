@@ -742,6 +742,8 @@ def test_postgres_public_inventory_budget_and_parity(pg_dsn, sample_sqlite, monk
 def test_postgres_warm_catalog_compacts_checkout_without_stale_stock_or_page(
     pg_dsn, sample_sqlite, monkeypatch,
 ):
+    from contextlib import contextmanager
+
     from app.api import library
     from app.services import circulation
     from fastapi import FastAPI
@@ -764,7 +766,24 @@ def test_postgres_warm_catalog_compacts_checkout_without_stale_stock_or_page(
             expected = cold.json()
             original = expected["items"][0]
             before = store.metrics.snapshot()["queries_total"]
-            warm = client.get("/api/catalog", params=args)
+            original_tx = store._transaction
+            statements = []
+
+            @contextmanager
+            def traced(**kwargs):
+                with original_tx(**kwargs) as (pg, pipe):
+                    class Counted:
+                        def execute(self, sql, *args, **kw):
+                            if any(table in sql for table in ("catalog_revision", "catalog_stock", "catalog_loans")):
+                                statements.append(sql)
+                            return pg.execute(sql, *args, **kw)
+
+                    yield Counted(), pipe
+
+            with monkeypatch.context() as changes:
+                changes.setattr(store, "_transaction", traced)
+                warm = client.get("/api/catalog", params=args)
+            assert len(statements) == 1
             assert warm.json() == expected
             assert store.metrics.snapshot()["queries_total"] - before == 1
             # Circulation-only writes do not increment catalog revision.
