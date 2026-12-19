@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
 import { downloadBlob } from '../utils/download.js'
+import { firstInitial } from '../utils/text.js'
 import ReaderMemory from './ReaderMemory.jsx'
 import { ErrorNotice, Field, Icon, Modal, Notice } from './UI.jsx'
 export { AuthModal } from './AuthModal.jsx'
@@ -116,7 +117,7 @@ export default function Account({ user, onLogout, onDeleted, health }) {
       <div className="account-grid">
         <section className="panel">
           <div className="profile-header">
-            <div className="profile-avatar">{(user.name || user.email || '?').trim().slice(0, 1).toUpperCase() || '?'}</div>
+            <div className="profile-avatar">{firstInitial(user.name || user.email)}</div>
             <div>
               <h2>{user.name}</h2>
               <p>{user.email}</p>

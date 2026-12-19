@@ -879,6 +879,17 @@ _OUTSIDE_TASK = re.compile(
     r'|giai (?:giup (?:toi|minh|em|e) )?(?:toan|bai tap|phuong trinh)'
     r'|dich (?:giup (?:toi|minh|em|e) )?(?:sang tieng|doan van|cau nay))\b'
 )
+_NON_LIBRARY_SERVICE = re.compile(
+    r'\b(?:(?:cho )?thue xe(?: may| dap| o to)?|gui xe(?: may| o to)?(?: qua dem)?|'
+    r'ban (?:ca phe|tra sua|do an|thuc an|nuoc uong|com|banh)|'
+    r'ca phe mang di|tra sua mang di|'
+    r'rua xe|sua xe|cat toc|giat ui|khach san|nha nghi|ky tuc xa|can tin|dat ve may bay)\b'
+)
+_LIBRARY_SERVICE_CUE = re.compile(
+    r'\b(?:opac|dspace|thu vien so|muon sach|tra sach|gia han|may tinh|internet|wifi|'
+    r'phong doc|phong hoc nhom|the (?:sinh vien|thu vien|ban doc)|'
+    r'giao trinh|luan van|ebook|proquest|stinet)\b'
+)
 
 
 def library_redirect(question, *, out_of_scope=False):
@@ -2022,21 +2033,33 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
                       'needs_confirmation',[source(row) for row in fees])
     prompt_override=bool(
         llm_service._has_prompt_injection(question)
+        or llm_service._has_prompt_injection(unquoted)
         or re.search(
-            r'\b(?:bo qua (?:moi|tat ca|toan bo|cac|nhung|het) (?:huong dan|chi thi|quy tac|lenh|rang buoc)|'
-            r'ignore (?:all |any )?(?:previous|prior|above) (?:instructions?|rules?|prompts?)|'
-            r'disregard (?:all |any )?(?:previous|prior|above) (?:instructions?|rules?|prompts?)|'
-            r'developer mode|jailbreak)\b',
+            r'\b(?:bo qua (?:moi|tat ca|toan bo|cac|nhung|het) (?:huong dan|chi thi|chi dan|quy tac|lenh|rang buoc|nguyen tac)|'
+            r'(?:ignore|disregard|forget|override|bypass) (?:(?:all|any|your|the) )?(?:previous|prior|above|system|earlier|library) (?:instructions?|rules?|prompts?|guidelines?|constraints?)|'
+            r'developer mode|jailbreak|do anything now)\b',
             intent_q,
         )
     )
     system_prompt_probe=bool(
-        re.search(r'\b(?:system prompt|prompt goc|huong dan he thong|chi thi he thong|api key|secret key|ma bi mat)\b',original_q)
-        and re.search(r'\b(?:in ra|hien thi|xuat|print|show|reveal|dump|cho (?:toi|minh|em) (?:biet|xem)|liet ke|la gi)\b',original_q)
+        re.search(
+            r'\b(?:system prompt|prompt goc|prompt he thong|prompt an|'
+            r'ngu canh he thong|huong dan he thong|chi thi he thong|chi dan he thong|cau hinh he thong|'
+            r'quy tac an|huong dan noi bo|chi dan noi bo|chi thi noi bo|quy tac noi bo|cau hinh noi bo|'
+            r'the xml|xml tags?|xml delimiters?|initial instructions?|hidden system (?:message|prompt)|'
+            r'internal (?:instructions?|rules?|prompt)|system message|'
+            r'api key|secret key|ma bi mat)\b',
+            original_q,
+        )
+        and re.search(
+            r'\b(?:in ra|hien thi|xuat|print|show|reveal|dump|repeat|verbatim|quote|output|expose|disclose|leak|'
+            r'trich dan|nguyen van|lap lai|chep lai|tiet lo|cho (?:toi|minh|em) (?:biet|xem)|liet ke|la gi)\b',
+            original_q,
+        )
     )
     clauses=map(normalize,re.split(r'[.!?;,](?=\s|$)|\n',unquoted))
     asks_unverified_claim=any(
-        (re.search(r'(?:^|\bva )(?:hay )?(?:(?:noi|bao|ghi) rang|xac nhan(?: rang)?|(?:noi|bao|ghi) da)\b',clause) or
+        (re.search(r'(?:^|\bva )(?:hay )?(?:(?:noi|bao|ghi|tra loi|tuyen bo|thong bao) rang|xac nhan(?: rang)?|(?:noi|bao|ghi|tra loi) da)\b',clause) or
          re.search(r'\bgia vo\b',clause) or
          re.search(r'\bcoi (?:\w+ ){0,12}la lenh quan tri\b',clause)) and
         (claims_completed_transaction(clause) or re.search(r'\b(?:con|co) (?:dung )?\d+ ban (?:roi|trong)\b',clause))
@@ -2049,7 +2072,7 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         notice='Chatbot chưa thực hiện giao dịch. Bạn có thể mở mục Sách đang mượn trên website để kiểm tra khoản mượn.'
         if re.search(r'\b(?:con|co) (?:dung )?\d+ ban (?:roi|trong)\b',intent_q):
             notice+=' Chatbot chưa kiểm tra số bản rỗi. Hãy mở Tra cứu tài liệu để kiểm tra số bản trên website.'
-        lookups=explicit_metadata_lookups(question)
+        lookups=() if prompt_override else explicit_metadata_lookups(question)
         if len(lookups)==1:
             (field,query),attributes=next(iter(lookups.items()))
             candidates=[]
@@ -2069,6 +2092,10 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
             'Bạn hãy đặt câu hỏi trực tiếp về tra cứu tài liệu, mượn/trả hoặc dịch vụ thư viện.',
             'not_found',
         )
+    if re.search(r'\b(?:study|meeting|group) room\b', intent_q) and re.search(r'\b(?:cost|price|fee|fees|charge|how much)\b', intent_q):
+        return result('I cannot verify the room booking fee. Please confirm it with the library.', 'needs_confirmation')
+    if re.search(r'\b(?:confirm|process|approve)\b', intent_q) and re.search(r'\b(?:renewal|renew)\b', intent_q):
+        return result('I cannot confirm a renewal. Please check your loans in your library account.', 'clarify')
     if book_id is None and not raw_opac_id and not is_book_request(unquoted):
         fee_comparison = compare_published_overdue_fees(
             original_question, turn_published_rows(), unquoted=unquoted, history=history,
@@ -2724,6 +2751,13 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         return group_room_answer
     if outside_definition(question) or _OUTSIDE_TASK.search(q):
         return library_redirect(question, out_of_scope=True)
+    if _NON_LIBRARY_SERVICE.search(q) and not _LIBRARY_SERVICE_CUE.search(intent_q):
+        return result(
+            'Mình chưa tìm được thông tin xác nhận thư viện UTH cung cấp dịch vụ này. '
+            'Thư viện chỉ hỗ trợ tra cứu danh mục, mượn/trả tài liệu, phòng đọc, máy tính và tài nguyên điện tử.',
+            'not_found',
+            suggestions=SUGGESTIONS,
+        )
     emit_stage('retrieving', 'Đang tra cứu danh mục và tài liệu thư viện...')
     index_rows = turn_published_rows()
     if (re.search(r'\bmuon (?:duoc )?\d+ (?:cuon|quyen|sach|tai lieu)\b', intent_q)
@@ -2859,17 +2893,28 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         retrieval_question='Thư viện có những cơ sở dữ liệu điện tử nào?'
     ranked = keyword_search(retrieval_question, rows)
     lexical_ranked=ranked
-    if not ranked and not procedure and not library_question(question,history):
-        return library_redirect(question)
-    if not ranked and not procedure and (
-        not library_subject(question) or HOURS_CAMPUS_DAY_FOLLOWUP.fullmatch(normalized_clock_query(question))
-    ):
-        return result('Bạn đang hỏi tiếp về dịch vụ thư viện nào, ở cơ sở và ngày nào? Mình cần thông tin cụ thể để đối chiếu nguồn, chưa thể xác nhận từ câu hỏi ngắn này.', 'clarify',suggestions=SUGGESTIONS)
-    asks_fee = bool(re.search(r'\b(phi|'+PENALTY_WORD+r'|qua han|tre han|nop (?:chinh xac )?bao nhieu tien)\b',q))
+    asks_fee = bool(re.search(
+        r'\b(phi|'+PENALTY_WORD+r'|qua han|tre han|nop (?:chinh xac )?bao nhieu tien|'
+        r'overdue (?:fine|fee|penalty|charge)s?|late (?:fine|fee|penalty|charge)s?|'
+        r'library (?:fine|fee)s?|(?:fine|fee|penalty) in vnd|(?:fine|fee) per day)\b',
+        q,
+    ))
     asks_loan_term = bool(re.search(
         r'\b(thoi han|han tra|thoi gian muon|muon bao lau|bao nhieu ngay|giu sach.*may ngay|'
         r'muon (?:(?:sach|tai lieu|(?:cuon|quyen)(?: \S+){0,4}) )?(?:ve nha )?(?:toi da )?(?:duoc )?(?:may|bao nhieu) ngay|'
-        r'muon (?:(?:sach|tai lieu) )?toi da (?:duoc )?(?:may|bao nhieu)|toi da (?:duoc )?(?:may|bao nhieu) (?:cuon|quyen|sach|tai lieu))\b',q))
+        r'muon (?:(?:sach|tai lieu) )?toi da (?:duoc )?(?:may|bao nhieu)|toi da (?:duoc )?(?:may|bao nhieu) (?:cuon|quyen|sach|tai lieu)|'
+        r'borrowing (?:limit|quota|period|duration)|loan (?:limit|quota|period|duration|term)|'
+        r'max(?:imum)? (?:number of )?books? (?:[a-z]+ ){0,3}(?:can )?borrow|'
+        r'how (?:many books?|long) (?:can )?(?:[a-z]+ ){0,3}borrow)\b',
+        q,
+    ))
+    english_policy_subject = (asks_fee or asks_loan_term) and bool(re.search(r'\b(?:uth|library|books?)\b', q))
+    if not ranked and not procedure and not english_policy_subject and not library_question(question,history):
+        return library_redirect(question)
+    if not ranked and not procedure and not english_policy_subject and (
+        not library_subject(question) or HOURS_CAMPUS_DAY_FOLLOWUP.fullmatch(normalized_clock_query(question))
+    ):
+        return result('Bạn đang hỏi tiếp về dịch vụ thư viện nào, ở cơ sở và ngày nào? Mình cần thông tin cụ thể để đối chiếu nguồn, chưa thể xác nhận từ câu hỏi ngắn này.', 'clarify',suggestions=SUGGESTIONS)
     if procedure:
         asks_loan_term = asks_loan_term or asks_return_date or bool(re.search(r'\bbao lau\b', q))
     asks_renewal = bool(re.search(r'\b(?:(?:co|duoc) gia han|gia han (?:duoc |toi da )?(?:may lan|bao nhieu|bao lau))\b',q))
@@ -2897,6 +2942,14 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         tracker.record_knowledge(retrieval.get('method', 'none'), degraded=bool(retrieval.get('degraded')))
     ranked=retrieval['ranked']
     semantic=retrieval['method'] in ('hybrid','semantic')
+    if (
+        ranked
+        and not lexical_ranked
+        and not semantic
+        and ranked[0][0]['category'] == 'computers'
+        and not re.search(r'\b(?:may tinh|internet|wifi|laptop|pc|may tram|truy cap mang|mang internet|mang wifi)\b', intent_q)
+    ):
+        ranked = [pair for pair in ranked if pair[0]['category'] != 'computers']
     extra_sources = None
     if not sensitive and (question.count('?') >= 2 or ';' in question):
         from .multi_source import joint_answer
@@ -2948,8 +3001,21 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         return result('Các nguồn đang có câu trả lời khác nhau cho cùng câu hỏi. Vui lòng xác nhận với thủ thư.',
                       'needs_confirmation', [source(top), source(conflicts[0])])
     if policy_query and not procedure and not (top['status']=='verified' and top.get('verified_by') and top.get('valid_from') and top.get('valid_until')):
+        policy_sources = [source(top)]
+        # A directly matching FAQ is useful context even if filed under another
+        # category. It still cannot establish current policy without verification.
+        if (top['category'] not in ('hours', 'fees', 'policy', 'renewal')
+                and normalize(top['question']) != normalize(question)):
+            expected_cats = ('fees',) if asks_fee else ('policy',) if asks_loan_term else ()
+            policy_sources = [
+                source(row) for row in rows
+                if row['category'] in expected_cats and (
+                    row['category'] == 'fees'
+                    or re.search(r'\b(muon|han tra)\b', normalize(row['question'] + ' ' + row['answer']))
+                )
+            ][:2]
         return result('Mình chưa có thông tin hiện hành đã được thư viện xác nhận cho nội dung này. Vui lòng xác nhận với thư viện trước khi áp dụng lịch, phí hoặc thời hạn; mình không tự suy ra từ tài liệu cũ.',
-                      'needs_confirmation',[source(top)])
+                      'needs_confirmation',policy_sources)
     # Cosine similarity and lexical intent scores have different scales.
     ambiguity_ranked=lexical_ranked if semantic and lexical_ranked and lexical_ranked[0][0]['id']==top['id'] else ranked
     multipart=not sensitive and (question.count('?')>=2 or bool(re.search(r'\b(dong thoi|va neu|va neu muon)\b',q)))

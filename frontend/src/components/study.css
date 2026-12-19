@@ -48,6 +48,13 @@
 .study button {
   justify-self: start;
 }
+.study-sections {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
 .study-stats,
 .study-grid {
   display: grid;
@@ -109,7 +116,7 @@
   }
 }
 
-.study :focus-visible { outline: 3px solid #125dc5; outline-offset: 3px; }
+.study :focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
 .study.study-contrast, .study.study-contrast :is(.panel, article, input, select, textarea, button, summary, .study-entry) {
   color: #111 !important;
   background: #fff !important;

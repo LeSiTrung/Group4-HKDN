@@ -13,6 +13,18 @@ def document(row_id=1, **changes):
                 source_title='LIC', checked_at='2026-10-28', **changes)
 
 
+def test_reviewed_followup_guide_keeps_primary_match_and_respects_review_status():
+    from app.services.retrieval import retrieve_knowledge
+
+    query = 'Em quên mật khẩu OPAC thì liên hệ bên nào để hỗ trợ?'
+    primary = dict(document(1), category='support', question='Quên mật khẩu OPAC thì làm sao?', aliases=[query])
+    guide = dict(document(2), category='support', question='Liên hệ thư viện ở đâu?')
+    rows = [primary, guide]
+    assert [row['id'] for row, _ in retrieve_knowledge(query, rows)['ranked']] == [1, 2]
+    guide['status'] = 'needs_confirmation'
+    assert [row['id'] for row, _ in retrieve_knowledge(query, rows)['ranked']] == [1]
+
+
 def test_cached_lexical_features_follow_current_content_and_scope():
     from app.services.retrieval import retrieve_knowledge
 

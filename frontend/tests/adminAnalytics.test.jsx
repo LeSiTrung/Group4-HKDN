@@ -126,6 +126,15 @@ afterEach(() => {
 })
 
 describe('Admin Analytics & Knowledge Gaps Queue', () => {
+  it('reports memory exhaustion separately from Qdrant connection failures', async () => {
+    const vectors = { ...statusPayload.vectors, storage: 'server', ready: false, error: 'MemoryError' }
+    vi.stubGlobal('fetch', vi.fn(async url => jsonResponse(url.includes('/admin/status') ? { ...statusPayload, vectors } : [])))
+    render(<Admin user={{ id: 1, role: 'admin' }} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Hệ thống' }))
+    expect(await screen.findByText(/Không đủ bộ nhớ/)).toBeTruthy()
+    expect(screen.queryByText(/Kiểm tra kết nối Qdrant/)).toBeNull()
+  })
+
   it('distinguishes an unavailable Qdrant server from an index still warming up', async () => {
     const vectors = { ...statusPayload.vectors, storage: 'server', ready: false, error: 'ConnectError',
       namespaces: { books: { ready: false, chunks: 0, sources: 0 } } }

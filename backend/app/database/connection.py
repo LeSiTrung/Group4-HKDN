@@ -20,10 +20,150 @@ def _sql_fold(expr):
     return f"replace(replace(COALESCE({expr},''),'đ','d'),'Đ','d')"
 
 
+_SQL_ISBN_BLOB = (
+    "COALESCE(b.title,'')||' '||COALESCE(b.subjects,'')||' '||COALESCE(b.description,'')||' '"
+    "||COALESCE(m.subjects,'')||' '||COALESCE(m.summary,'')"
+)
+
+
+def _sql_extract_isbns(blob_expr):
+    """Pure SQLite SQL expression extracting space-separated normalized ISBN-13/ISBN-10 tokens."""
+    return f"""(
+ CASE
+  WHEN instr(lower({blob_expr}),'978')=0
+   AND instr(lower({blob_expr}),'979')=0
+   AND instr(lower({blob_expr}),'isbn')=0
+  THEN ''
+  ELSE COALESCE((
+   WITH RECURSIVE
+    src(txt) AS (
+     SELECT lower({blob_expr})
+    ),
+    hits(rest, kind, prev) AS (
+     SELECT
+      CASE
+       WHEN instr(txt,'978')>0 AND (instr(txt,'979')=0 OR instr(txt,'978')<=instr(txt,'979')) AND (instr(txt,'isbn')=0 OR instr(txt,'978')<=instr(txt,'isbn'))
+        THEN substr(txt, instr(txt,'978'))
+       WHEN instr(txt,'979')>0 AND (instr(txt,'isbn')=0 OR instr(txt,'979')<=instr(txt,'isbn'))
+        THEN substr(txt, instr(txt,'979'))
+       WHEN instr(txt,'isbn')>0
+        THEN substr(txt, instr(txt,'isbn'))
+       ELSE ''
+      END,
+      CASE
+       WHEN instr(txt,'978')>0 AND (instr(txt,'979')=0 OR instr(txt,'978')<=instr(txt,'979')) AND (instr(txt,'isbn')=0 OR instr(txt,'978')<=instr(txt,'isbn'))
+        THEN '13'
+       WHEN instr(txt,'979')>0 AND (instr(txt,'isbn')=0 OR instr(txt,'979')<=instr(txt,'isbn'))
+        THEN '13'
+       WHEN instr(txt,'isbn')>0
+        THEN 'isbn'
+       ELSE ''
+      END,
+      CASE
+       WHEN instr(txt,'978')>1 AND (instr(txt,'979')=0 OR instr(txt,'978')<=instr(txt,'979')) AND (instr(txt,'isbn')=0 OR instr(txt,'978')<=instr(txt,'isbn'))
+        THEN substr(txt, instr(txt,'978')-1, 1)
+       WHEN instr(txt,'979')>1 AND (instr(txt,'isbn')=0 OR instr(txt,'979')<=instr(txt,'isbn'))
+        THEN substr(txt, instr(txt,'979')-1, 1)
+       ELSE ''
+      END
+     FROM src
+     UNION ALL
+     SELECT
+      CASE
+       WHEN instr(substr(rest,4),'978')>0 AND (instr(substr(rest,4),'979')=0 OR instr(substr(rest,4),'978')<=instr(substr(rest,4),'979')) AND (instr(substr(rest,4),'isbn')=0 OR instr(substr(rest,4),'978')<=instr(substr(rest,4),'isbn'))
+        THEN substr(substr(rest,4), instr(substr(rest,4),'978'))
+       WHEN instr(substr(rest,4),'979')>0 AND (instr(substr(rest,4),'isbn')=0 OR instr(substr(rest,4),'979')<=instr(substr(rest,4),'isbn'))
+        THEN substr(substr(rest,4), instr(substr(rest,4),'979'))
+       WHEN instr(substr(rest,4),'isbn')>0
+        THEN substr(substr(rest,4), instr(substr(rest,4),'isbn'))
+       ELSE ''
+      END,
+      CASE
+       WHEN instr(substr(rest,4),'978')>0 AND (instr(substr(rest,4),'979')=0 OR instr(substr(rest,4),'978')<=instr(substr(rest,4),'979')) AND (instr(substr(rest,4),'isbn')=0 OR instr(substr(rest,4),'978')<=instr(substr(rest,4),'isbn'))
+        THEN '13'
+       WHEN instr(substr(rest,4),'979')>0 AND (instr(substr(rest,4),'isbn')=0 OR instr(substr(rest,4),'979')<=instr(substr(rest,4),'isbn'))
+        THEN '13'
+       WHEN instr(substr(rest,4),'isbn')>0
+        THEN 'isbn'
+       ELSE ''
+      END,
+      CASE
+       WHEN instr(substr(rest,4),'978')>0 AND (instr(substr(rest,4),'979')=0 OR instr(substr(rest,4),'978')<=instr(substr(rest,4),'979')) AND (instr(substr(rest,4),'isbn')=0 OR instr(substr(rest,4),'978')<=instr(substr(rest,4),'isbn'))
+        THEN substr(rest, 2 + instr(substr(rest,4),'978'), 1)
+       WHEN instr(substr(rest,4),'979')>0 AND (instr(substr(rest,4),'isbn')=0 OR instr(substr(rest,4),'979')<=instr(substr(rest,4),'isbn'))
+        THEN substr(rest, 2 + instr(substr(rest,4),'979'), 1)
+       ELSE ''
+      END
+     FROM hits
+     WHERE kind != '' AND (instr(substr(rest,4),'978')>0 OR instr(substr(rest,4),'979')>0 OR instr(substr(rest,4),'isbn')>0)
+    ),
+    seeds(kind, seg) AS (
+     SELECT
+      kind,
+      CASE
+       WHEN kind = '13' THEN substr(rest, 1, 26)
+       ELSE substr(
+        CASE
+         WHEN substr(ltrim(substr(rest, 5), ' :'), 1, 3) IN ('-10', '-13')
+          THEN ltrim(substr(ltrim(substr(rest, 5), ' :'), 4), ' :-')
+         WHEN substr(ltrim(substr(rest, 5), ' :'), 1, 2) IN ('10', '13')
+          AND substr(ltrim(substr(rest, 5), ' :'), 3, 1) IN (':', ' ', '-')
+          THEN ltrim(substr(ltrim(substr(rest, 5), ' :'), 3), ' :-')
+         ELSE ltrim(substr(rest, 5), ' :-')
+        END,
+        1, 26
+       )
+      END
+     FROM hits
+     WHERE kind != ''
+       AND (kind = 'isbn' OR prev = '' OR prev NOT GLOB '[0-9]')
+    ),
+    scan(kind, seg, i, acc, done) AS (
+     SELECT kind, seg, 1, '', 0 FROM seeds
+     UNION ALL
+     SELECT
+      kind,
+      seg,
+      i + 1,
+      CASE
+       WHEN substr(seg, i, 1) GLOB '[0-9]' THEN acc || substr(seg, i, 1)
+       WHEN substr(seg, i, 1) = 'x' AND length(acc) = 9 AND kind = 'isbn' THEN acc || 'x'
+       ELSE acc
+      END,
+      CASE
+       WHEN i > length(seg) THEN 1
+       WHEN substr(seg, i, 1) GLOB '[0-9]' THEN 0
+       WHEN substr(seg, i, 1) = 'x' AND length(acc) = 9 AND kind = 'isbn' THEN 1
+       WHEN substr(seg, i, 1) IN ('-', ' ') AND length(acc) > 0
+        AND (length(acc) < 10 OR (length(acc) < 13 AND substr(acc, 1, 3) IN ('978', '979'))) THEN 0
+       ELSE 1
+      END
+     FROM scan
+     WHERE done = 0 AND i <= 26 AND length(acc) <= 14
+    ),
+    valid(code) AS (
+     SELECT DISTINCT acc FROM scan
+     WHERE done = 1 AND (
+      (length(acc) = 13 AND acc GLOB '97[89][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]')
+      OR (kind = 'isbn' AND length(acc) = 10 AND acc GLOB '[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9x]'
+          AND CASE
+           WHEN substr(acc, 10, 1) = 'x' THEN (i > length(seg) OR substr(seg, i, 1) NOT GLOB '[0-9a-z]')
+           ELSE (i - 1 > length(seg) OR substr(seg, i - 1, 1) NOT GLOB '[0-9a-z]')
+          END)
+     )
+    )
+   SELECT group_concat(code, ' ') FROM valid
+  ), '')
+ END
+)"""
+
+
+_SQL_ISBN_EXPR = _sql_extract_isbns(_SQL_ISBN_BLOB)
+
 _BOOKS_FTS_SELECT = (
     f"SELECT b.id,{_sql_fold('b.title')},{_sql_fold('b.author')},"
     f"{_sql_fold('b.subjects')},{_sql_fold('b.description')},"
-    f"{_sql_fold('m.subjects')},{_sql_fold('m.summary')},'',COALESCE(b.year,'') "
+    f"{_sql_fold('m.subjects')},{_sql_fold('m.summary')},{_SQL_ISBN_EXPR},COALESCE(b.year,'') "
     "FROM books b LEFT JOIN book_marc m ON m.book_id=b.id AND m.source_url=b.source_url"
 )
 
@@ -172,50 +312,96 @@ AFTER {event} ON {table}
 BEGIN UPDATE catalog_revision SET value=value+1 WHERE id=1; END;
 """
 
-SCHEMA += f"""
-CREATE TRIGGER IF NOT EXISTS books_fts_books_insert
+_BOOKS_FTS_TRIGGERS = (
+    (
+        'books_fts_books_insert',
+        f"""CREATE TRIGGER IF NOT EXISTS books_fts_books_insert
 AFTER INSERT ON books
 BEGIN
  DELETE FROM books_fts WHERE rowid=NEW.id;
  INSERT INTO books_fts(rowid,title,author,subjects,description,marc_subjects,marc_summary,isbn,year)
  {_BOOKS_FTS_SELECT} WHERE b.id=NEW.id;
-END;
-CREATE TRIGGER IF NOT EXISTS books_fts_books_update
+END""",
+    ),
+    (
+        'books_fts_books_update',
+        f"""CREATE TRIGGER IF NOT EXISTS books_fts_books_update
 AFTER UPDATE ON books
 BEGIN
  DELETE FROM books_fts WHERE rowid=OLD.id;
  DELETE FROM books_fts WHERE rowid=NEW.id;
  INSERT INTO books_fts(rowid,title,author,subjects,description,marc_subjects,marc_summary,isbn,year)
  {_BOOKS_FTS_SELECT} WHERE b.id=NEW.id;
-END;
-CREATE TRIGGER IF NOT EXISTS books_fts_books_delete
+END""",
+    ),
+    (
+        'books_fts_books_delete',
+        """CREATE TRIGGER IF NOT EXISTS books_fts_books_delete
 AFTER DELETE ON books
 BEGIN
  DELETE FROM books_fts WHERE rowid=OLD.id;
-END;
-CREATE TRIGGER IF NOT EXISTS books_fts_marc_insert
+END""",
+    ),
+    (
+        'books_fts_marc_insert',
+        f"""CREATE TRIGGER IF NOT EXISTS books_fts_marc_insert
 AFTER INSERT ON book_marc
 BEGIN
  DELETE FROM books_fts WHERE rowid=NEW.book_id;
  INSERT INTO books_fts(rowid,title,author,subjects,description,marc_subjects,marc_summary,isbn,year)
  {_BOOKS_FTS_SELECT} WHERE b.id=NEW.book_id;
-END;
-CREATE TRIGGER IF NOT EXISTS books_fts_marc_update
+END""",
+    ),
+    (
+        'books_fts_marc_update',
+        f"""CREATE TRIGGER IF NOT EXISTS books_fts_marc_update
 AFTER UPDATE ON book_marc
 BEGIN
  DELETE FROM books_fts WHERE rowid=OLD.book_id;
  DELETE FROM books_fts WHERE rowid=NEW.book_id;
  INSERT INTO books_fts(rowid,title,author,subjects,description,marc_subjects,marc_summary,isbn,year)
  {_BOOKS_FTS_SELECT} WHERE b.id IN (OLD.book_id,NEW.book_id);
-END;
-CREATE TRIGGER IF NOT EXISTS books_fts_marc_delete
+END""",
+    ),
+    (
+        'books_fts_marc_delete',
+        f"""CREATE TRIGGER IF NOT EXISTS books_fts_marc_delete
 AFTER DELETE ON book_marc
 BEGIN
  DELETE FROM books_fts WHERE rowid=OLD.book_id;
  INSERT INTO books_fts(rowid,title,author,subjects,description,marc_subjects,marc_summary,isbn,year)
  {_BOOKS_FTS_SELECT} WHERE b.id=OLD.book_id;
-END;
-"""
+END""",
+    ),
+)
+
+SCHEMA += '\n' + ';\n'.join(ddl for _, ddl in _BOOKS_FTS_TRIGGERS) + ';\n'
+
+
+def _books_fts_triggers_stale(db):
+    row = db.execute(
+        "SELECT sql FROM sqlite_schema WHERE type='trigger' AND name='books_fts_books_insert'"
+    ).fetchone()
+    if row is None or not row[0]:
+        return False
+    return "'978'" not in row[0]
+
+
+def _books_fts_missing_isbn(db):
+    return (
+        db.execute(
+            'SELECT 1 FROM books b '
+            'LEFT JOIN book_marc m ON m.book_id=b.id AND m.source_url=b.source_url '
+            'JOIN books_fts f ON f.rowid=b.id '
+            "WHERE f.isbn='' "
+            f"AND (instr(lower({_SQL_ISBN_BLOB}),'978')>0 "
+            f"OR instr(lower({_SQL_ISBN_BLOB}),'979')>0 "
+            f"OR instr(lower({_SQL_ISBN_BLOB}),'isbn')>0) "
+            f"AND {_SQL_ISBN_EXPR} != '' "
+            'LIMIT 1'
+        ).fetchone()
+        is not None
+    )
 
 
 def rebuild_books_fts(db):
@@ -252,10 +438,15 @@ class Store:
             current_version = db.execute('PRAGMA user_version').fetchone()[0]
             if current_version > SCHEMA_VERSION:
                 raise RuntimeError('Database was created by a newer application; refusing to downgrade it.')
+            stale_fts_triggers = _books_fts_triggers_stale(db)
             db.executescript(SCHEMA)
             # Rebuilding parent tables must not cascade-delete messages or feedback.
             db.execute('PRAGMA foreign_keys=OFF')
             db.execute('BEGIN IMMEDIATE')
+            if stale_fts_triggers:
+                for trigger_name, ddl in _BOOKS_FTS_TRIGGERS:
+                    db.execute(f'DROP TRIGGER IF EXISTS {trigger_name}')
+                    db.execute(ddl)
             columns={x[1] for x in db.execute('PRAGMA table_info(messages)')}
             if 'books' not in columns:
                 db.execute("ALTER TABLE messages ADD COLUMN books TEXT NOT NULL DEFAULT '[]'")
@@ -270,9 +461,14 @@ class Store:
                 db.execute('ALTER TABLE demo_reservations ADD COLUMN renewed INTEGER NOT NULL DEFAULT 0')
             if current_version < 3:
                 migrate_history_ids(db)
+            has_books = db.execute('SELECT 1 FROM books LIMIT 1').fetchone() is not None
             needs_fts = current_version < 4 or (
-                db.execute('SELECT 1 FROM books LIMIT 1').fetchone() is not None
-                and db.execute('SELECT 1 FROM books_fts LIMIT 1').fetchone() is None
+                has_books
+                and (
+                    stale_fts_triggers
+                    or db.execute('SELECT 1 FROM books_fts LIMIT 1').fetchone() is None
+                    or _books_fts_missing_isbn(db)
+                )
             )
             if needs_fts:
                 rebuild_books_fts(db)

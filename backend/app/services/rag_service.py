@@ -841,6 +841,20 @@ class VectorIndex:
                 self.book_ready_revision = revision
                 self.book_retry_at = 0
 
+    def _embed_batch(self, texts):
+        """Retry smaller ONNX inputs only after releasing the failed batch's traceback."""
+        try:
+            vectors = list(self.model.embed(texts))
+        except MemoryError:
+            if len(texts) <= 1:
+                raise
+        else:
+            if len(vectors) != len(texts):
+                raise ValueError('Incomplete embedding batch')
+            return vectors
+        middle = len(texts) // 2
+        return self._embed_batch(texts[:middle]) + self._embed_batch(texts[middle:])
+
     def rebuild(self, rows, namespace='knowledge', *, metadata_by_id=None):
         from qdrant_client.models import (
             Distance,
@@ -876,33 +890,54 @@ class VectorIndex:
                         documents[chunk_id] = self._build_payload(
                             row, row_hash, number, text, namespace, meta=meta, source_revision=0,
                         )
-                existing, offset = {}, None
+                total = len(documents)
+                obsolete, offset = [], None
                 if exists:
+                    from qdrant_client.models import OverwritePayloadOperation, SetPayload
+                    remote = self._is_remote_client()
+                    self.namespaces[namespace] = {'sources': len(rows), 'chunks': 0,
+                                                  'target_chunks': total, 'ready': False}
                     while True:
                         if self.closing.is_set():
                             raise RuntimeError('Index is shutting down')
-                        # Local Qdrant sorts the full ID set for each scroll page.
-                        page, offset = self.client.scroll(collection, offset=offset, limit=4096,
+                        # Compare one page at a time. Local Qdrant sorts all IDs per page.
+                        page, offset = self.client.scroll(collection, offset=offset, limit=256 if remote else 4096,
                                                           with_payload=True, with_vectors=False)
-                        existing.update((str(point.id), point.payload) for point in page)
+                        updates = []
+                        for point in page:
+                            key = str(point.id)
+                            target = documents.get(key)
+                            if target is None:
+                                obsolete.append(point.id)
+                            elif self._payload_equivalent(point.payload, target):
+                                del documents[key]
+                            elif (remote and namespace == 'books' and point.payload
+                                  and point.payload.keys() == {'source_id', 'row_hash', 'chunk_index', 'text'}
+                                  and all(target[k] == v for k, v in point.payload.items())):
+                                # Same model collection, deterministic ID, source and text.
+                                # Upgrade legacy metadata without running ONNX again.
+                                updates.append(OverwritePayloadOperation(
+                                    overwrite_payload=SetPayload(payload=target, points=[point.id])))
+                                del documents[key]
+                        for start in range(0, len(updates), 64):
+                            self.client.batch_update_points(collection, update_operations=updates[start:start + 64], wait=True)
+                        self.namespaces[namespace]['chunks'] = total - len(documents)
                         if offset is None:
                             break
-                changed = [(chunk_id, payload) for chunk_id, payload in documents.items()
-                           if not self._payload_equivalent(existing.get(chunk_id), payload)]
+                changed = list(documents.items())
                 if changed:
-                    self.namespaces[namespace] = {'sources': len(rows), 'chunks': len(documents) - len(changed),
-                                                  'target_chunks': len(documents), 'ready': False}
+                    self.namespaces[namespace] = {'sources': len(rows), 'chunks': total - len(changed),
+                                                  'target_chunks': total, 'ready': False}
                     self._init()
                     counts = Counter(payload['text'] for _, payload in changed)
-                    shared = {}
-                    for start in range(0, len(changed), 64):
+                    shared = OrderedDict()
+                    batch_size = 16 if namespace == "books" else 64
+                    for start in range(0, len(changed), batch_size):
                         if self.closing.is_set():
                             raise RuntimeError('Index is shutting down')
-                        batch = changed[start:start + 64]
+                        batch = changed[start:start + batch_size]
                         texts = list(dict.fromkeys(payload['text'] for _, payload in batch if payload['text'] not in shared))
-                        vectors = list(self.model.embed(texts)) if texts else []
-                        if len(vectors) != len(texts):
-                            raise ValueError('Incomplete embedding batch')
+                        vectors = self._embed_batch(texts) if texts else []
                         by_text = dict(zip(texts, vectors))
                         shared.update((text, vector) for text, vector in by_text.items() if counts[text] > 1)
                         batch_vectors = [shared[text] if text in shared else by_text[text]
@@ -915,22 +950,23 @@ class VectorIndex:
                         self.client.upsert(collection, points=[PointStruct(id=chunk_id, vector=vector.tolist(), payload=payload)
                                            for (chunk_id, payload), vector in zip(batch, batch_vectors)], wait=True)
                         self.namespaces[namespace]['chunks'] += len(batch)
-                obsolete = list(existing.keys() - documents.keys())
-                if obsolete:
-                    self.client.delete(collection, points_selector=PointIdsList(points=obsolete), wait=True)
+                        while len(shared) > 512:
+                            shared.popitem(last=False)
+                for start in range(0, len(obsolete), 512):
+                    self.client.delete(collection, points_selector=PointIdsList(points=obsolete[start:start + 512]), wait=True)
                 self.fingerprints[collection] = fingerprint
                 self.fingerprint, self.error = fingerprint, None
                 if namespace == 'knowledge':
                     with self.book_lock:
                         self.knowledge_retry_at = 0
-                self.namespaces[namespace] = {'sources': len(rows), 'chunks': len(documents), 'ready': True}
+                self.namespaces[namespace] = {'sources': len(rows), 'chunks': total, 'ready': True}
                 if namespace == 'books' and exists:
                     self._kind_payload_ready[collection] = True
                 if exists:
                     self._ensure_payload_indexes(collection)
                     self._sync_alias(namespace, collection)
-                if exists or not documents:
-                    self._write_persisted_sync(collection, fingerprint, len(rows), len(documents), namespace)
+                if exists or not total:
+                    self._write_persisted_sync(collection, fingerprint, len(rows), total, namespace)
                 return len(rows)
             except Exception as exc:
                 self.error = type(exc).__name__
@@ -981,9 +1017,7 @@ class VectorIndex:
             exists = self.client.collection_exists(collection)
             points = []
             if chunks:
-                vectors = list(self.model.embed(chunks))
-                if len(vectors) != len(chunks):
-                    raise ValueError('Incomplete embedding batch')
+                vectors = self._embed_batch(chunks)
                 if not exists:
                     self._indexes_ensured.discard(collection)
                     self.client.create_collection(

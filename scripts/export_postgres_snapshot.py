@@ -120,13 +120,19 @@ def export_snapshot(source_dsn: str, output_path: Path, *, include_sessions: boo
                 counts[name] = written
 
                 if "id" in columns:
-                    seq_name = pg.execute(
-                        "SELECT pg_get_serial_sequence(%s, 'id')", (f"uth_library.{name}",)
-                    ).fetchone()[0]
+                    seq_row = pg.execute(
+                        "SELECT n.nspname, c.relname FROM pg_class c "
+                        "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                        "WHERE c.oid = pg_get_serial_sequence(%s, 'id')::regclass",
+                        (f"uth_library.{name}",),
+                    ).fetchone()
                     max_id = out.execute(f'SELECT coalesce(max(id), 0) FROM "{name}"').fetchone()[0]
                     pg_seq = 0
-                    if seq_name:
-                        last_val, is_called = pg.execute("SELECT last_value, is_called FROM " + seq_name).fetchone()
+                    if seq_row:
+                        seq_ident = sql.Identifier(seq_row[0], seq_row[1])
+                        last_val, is_called = pg.execute(
+                            sql.SQL("SELECT last_value, is_called FROM {}").format(seq_ident)
+                        ).fetchone()
                         pg_seq = int(last_val) if is_called else 0
                     final_seq = max(int(max_id), pg_seq)
                     if final_seq > 0:

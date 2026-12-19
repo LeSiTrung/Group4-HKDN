@@ -1,11 +1,11 @@
 import Shortcuts from './components/Shortcuts.jsx'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, quoteBookTitle, resetApiSession } from './services/chatApi.js'
-import { AuthModal } from './components/AuthModal.jsx'
 import ChatWindow, { clearGuestSession } from './components/ChatWindow.jsx'
 import { Empty, ErrorBoundary, ErrorNotice, Icon, Modal } from './components/UI.jsx'
-import { Account, Admin, Catalog, DemoLibrary, Loans, Study } from '@views'
+import { Account, Admin, AuthModal, Catalog, DemoLibrary, Loans, preloadAdminTab, Study } from '@views'
 import { applyTheme, getStoredTheme, revealTheme } from './utils/theme.js'
+import { firstInitial } from './utils/text.js'
 import uthLogo from './assets/uth-logo.png'
 const navigation = [
   { id: 'chat', title: 'Trợ lý thư viện', short: 'Trợ lý', icon: 'chat' },
@@ -120,10 +120,12 @@ export default function App() {
   const [adminBadges, setAdminBadges] = useState({})
   const [themePref, setThemePref] = useState(getStoredTheme)
   const [isMobile, setIsMobile] = useState(() => Boolean(window.matchMedia?.('(max-width: 700px)')?.matches))
+  const [routeAnnouncement, setRouteAnnouncement] = useState('')
   const sidebar = useRef(null)
   const menuButton = useRef(null)
   const sessionVersion = useRef(0)
   const deletingPending = useRef(false)
+  const previousRouteKey = useRef(null)
 
   const checkHealth = useCallback((isMounted = () => true) => {
     return api('/health')
@@ -233,10 +235,12 @@ export default function App() {
       if (event.key === 'Escape') setDrawer(false)
       if (event.key === 'Tab') {
         const controls = [...(sidebar.current?.querySelectorAll('a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])') || [])]
+          .filter(el => !el.hidden && !el.closest('[hidden], [inert]') && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden')
         if (!controls.length) return
         const first = controls[0], last = controls.at(-1)
-        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
-        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
+        const outside = !controls.includes(document.activeElement)
+        if (event.shiftKey && (document.activeElement === first || outside)) { event.preventDefault(); last.focus() }
+        else if (!event.shiftKey && (document.activeElement === last || outside)) { event.preventDefault(); first.focus() }
       }
     }
     window.addEventListener('keydown', escape)
@@ -291,9 +295,12 @@ export default function App() {
 
   function resetSession(nextUser = null, marker = null) {
     try {
-      for (const key of Object.keys(sessionStorage)) {
-        if (key.startsWith('uth-draft:')) sessionStorage.removeItem(key)
+      const draftKeys = []
+      for (let i = 0; i < sessionStorage.length; i++) {
+        const key = sessionStorage.key(i)
+        if (key && key.startsWith('uth-draft:')) draftKeys.push(key)
       }
+      for (const key of draftKeys) sessionStorage.removeItem(key)
     } catch { /* Optional session storage. */ }
     sessionVersion.current++
     deletingPending.current = false
@@ -313,6 +320,8 @@ export default function App() {
     setHistorySearch('')
     setHistoryError('')
     setHistoryLoading(false)
+    setMatches(null)
+    setReminder(null)
     setAdminBadges({})
     if (isStaffRole(nextUser?.role)) {
       const nextTab = resolvePortalTabForRole(adminSectionFromHash(), nextUser.role)
@@ -419,7 +428,12 @@ export default function App() {
       : isLibrarian
         ? `Thủ thư UTH · ${title}`
         : `Thư viện UTH · ${title}`
-  }, [isAdmin, isLibrarian, title])
+    const routeKey = `${view}:${isStaff ? effectiveAdminTab : ''}`
+    if (previousRouteKey.current !== null && previousRouteKey.current !== routeKey) {
+      setRouteAnnouncement(`Đã chuyển đến trang ${title}`)
+    }
+    previousRouteKey.current = routeKey
+  }, [isAdmin, isLibrarian, isStaff, title, view, effectiveAdminTab])
 
   const [matches, setMatches] = useState(null)
   useEffect(() => {
@@ -456,6 +470,7 @@ export default function App() {
   }, [])
 
   const consumePrompt = useCallback(() => setPendingPrompt(null), [])
+  const openAuthModal = useCallback(() => setAuth(true), [])
   const handleChatCreated = useCallback(id => {
     setActiveId(id)
     if (user) setHistoryVersion(current => current + 1)
@@ -463,6 +478,7 @@ export default function App() {
 
   return (
     <div className={`app-shell ${isStaff ? 'is-admin-shell' : ''}`}>
+      <div className="sr-only" aria-live="polite" aria-atomic="true">{routeAnnouncement}</div>
       <a href="#main-content" className="skip-link" onClick={event => { event.preventDefault(); document.getElementById('main-content')?.focus() }}>Chuyển đến nội dung</a>
       {drawer && <button className="sidebar-backdrop" aria-label="Đóng điều hướng" onClick={() => setDrawer(false)} />}
       <aside ref={sidebar} id="app-navigation" className={`sidebar ${drawer ? 'is-open' : ''}`} inert={isMobile && !drawer} role={isMobile && drawer ? 'dialog' : undefined} aria-modal={isMobile && drawer ? 'true' : undefined} aria-label={isStaff ? 'Điều hướng quản trị dự án' : 'Điều hướng thư viện'}>
@@ -489,16 +505,17 @@ export default function App() {
                         key={item.id}
                         href={href}
                         onClick={event => { event.preventDefault(); navigateAdmin(item.id) }}
-                        onMouseEnter={() => preloadView('admin')}
-                        onFocus={() => preloadView('admin')}
+                        onMouseEnter={() => { preloadView('admin'); void preloadAdminTab(item.id) }}
+                        onFocus={() => { preloadView('admin'); void preloadAdminTab(item.id) }}
                         className="nav-link"
                         aria-current={current ? 'page' : undefined}
                       >
                         <Icon name={item.icon} size={18} />
                         <span className="nav-link-label">{item.title}</span>
                         {badgeCount > 0 && (
-                          <span className="nav-badge" aria-hidden="true">
-                            {badgeCount > 99 ? '99+' : badgeCount}
+                          <span className="nav-badge" title={`${badgeCount} mục cần xử lý`}>
+                            <span aria-hidden="true">{badgeCount > 99 ? '99+' : badgeCount}</span>
+                            <span className="sr-only"> ({badgeCount} mục cần xử lý)</span>
                           </span>
                         )}
                       </a>
@@ -595,12 +612,12 @@ export default function App() {
               onFocus={() => preloadView('account')}
               onClick={() => navigate('account')}
             >
-              <span className="small-avatar">{(user.name || user.email || '?').trim().slice(0, 1).toUpperCase() || '?'}</span>
+              <span className="small-avatar">{firstInitial(user.name || user.email)}</span>
               <span className="sidebar-account-text"><strong>{user.name}</strong><small>{isAdmin ? 'Quản trị viên' : isLibrarian ? 'Thủ thư' : 'Tài khoản bạn đọc'}</small></span>
               <Icon className="sidebar-account-arrow" name="arrow" size={15} />
             </button>
           ) : (
-            <button className="sidebar-account sidebar-account--guest" title="Đăng nhập / Đăng ký" disabled={sessionLoading} onClick={() => { setDrawer(false); setAuth(true) }}>
+            <button className="sidebar-account sidebar-account--guest" title="Đăng nhập / Đăng ký" disabled={sessionLoading} onMouseEnter={() => { void AuthModal.preload() }} onFocus={() => { void AuthModal.preload() }} onClick={() => { setDrawer(false); setAuth(true) }}>
               <span className="small-avatar"><Icon name="user" size={16} /></span>
               <span className="sidebar-account-text"><strong>Đăng nhập / Đăng ký</strong></span>
               <Icon className="sidebar-account-arrow" name="arrow" size={15} />
@@ -615,7 +632,7 @@ export default function App() {
             <strong className="topbar-title">{isAdmin ? `Quản trị dự án · ${title}` : isLibrarian ? `Thủ thư · ${title}` : title}</strong>
           </div>
           <div className="inline-actions topbar-tools">
-            {!user && !sessionLoading && <button type="button" className="mobile-auth" aria-label="Mở đăng nhập" onClick={() => setAuth(true)}>
+            {!user && !sessionLoading && <button type="button" className="mobile-auth" aria-label="Mở đăng nhập" onMouseEnter={() => { void AuthModal.preload() }} onFocus={() => { void AuthModal.preload() }} onClick={() => setAuth(true)}>
               <Icon name="user" size={16} />Đăng nhập
             </button>}
             {isStaff && (
@@ -636,8 +653,8 @@ export default function App() {
             >
               <Icon name={themeInfo.icon} size={18} />
             </button>
-            <div className={`connection ${connected ? 'online' : ''}`} role="status" title={connected ? 'Đã kết nối dịch vụ thư viện' : 'Chưa kết nối được dịch vụ thư viện'}>
-              <span />{connected ? 'Đã kết nối' : 'Chưa kết nối'}
+            <div className={`connection ${connected ? 'online' : ''}`} role="status" aria-label={connected ? 'Đã kết nối dịch vụ thư viện' : 'Chưa kết nối được dịch vụ thư viện'} title={connected ? 'Đã kết nối dịch vụ thư viện' : 'Chưa kết nối được dịch vụ thư viện'}>
+              <span aria-hidden="true" />{connected ? 'Đã kết nối' : 'Chưa kết nối'}
             </div>
           </div>
         </header>
@@ -666,7 +683,7 @@ export default function App() {
                   conversationId={openedId}
                   persistGuest={import.meta.env.MODE !== 'test'}
                   circulationEnabled={circulationEnabled}
-                  onLogin={() => setAuth(true)}
+                  onLogin={openAuthModal}
                   pendingPrompt={pendingPrompt}
                   onConsumePrompt={consumePrompt}
                   onCreated={handleChatCreated}
@@ -676,12 +693,12 @@ export default function App() {
           )}
           <ErrorBoundary resetKey={`${view}-${effectiveAdminTab}-${user?.id || 'guest'}`}>
             <Suspense fallback={<div className="loading-state" role="status">Đang tải trang…</div>}>
-              {!isStaff && view === 'study' && !sessionLoading && <Study key={user?.id || 'guest'} user={user} history={history} resume={openChat} circulation={circulationEnabled} login={()=>setAuth(true)} />}
-              {!isStaff && view === 'catalog' && <Catalog key={user?.id || 'guest'} persistHash user={user} circulationEnabled={circulationEnabled} onLogin={() => setAuth(true)} onAskAssistant={handleAskAssistantFromBook} />}
-              {!isStaff && view === 'loans' && !sessionLoading && <Loans key={user?.id || 'guest'} user={user} circulationEnabled={circulationEnabled} configured={Boolean(health?.capabilities?.library_loans_configured)} renewalConfigured={Boolean(health?.capabilities?.library_configured)} demoEnabled={demoEnabled} onLogin={() => setAuth(true)} />}
-              {!isStaff && view === demoLink.id && <DemoLibrary key={user?.id || 'guest'} enabled={health ? Boolean(demoEnabled) : undefined} user={user} sessionLoading={sessionLoading} onLogin={() => setAuth(true)} />}
-              {view === 'account' && user && <Account user={user} health={health} onLogout={() => logout().catch(() => {})} onDeleted={() => { resetSession(); navigate('chat') }} />}
-              {view === 'admin' && isStaff && <Admin user={user} activeTab={effectiveAdminTab} onTabChange={navigateAdmin} onStatusSummary={setAdminBadges} circulationEnabled={circulationEnabled} />}
+              {!isStaff && view === 'study' && !sessionLoading && <Study key={user?.id || 'guest'} user={user} history={history} resume={openChat} circulation={circulationEnabled} login={openAuthModal} />}
+              {!isStaff && view === 'catalog' && <Catalog key={user?.id || 'guest'} persistHash user={user} circulationEnabled={circulationEnabled} onLogin={openAuthModal} onAskAssistant={handleAskAssistantFromBook} />}
+              {!isStaff && view === 'loans' && !sessionLoading && <Loans key={user?.id || 'guest'} user={user} circulationEnabled={circulationEnabled} configured={Boolean(health?.capabilities?.library_loans_configured)} renewalConfigured={Boolean(health?.capabilities?.library_configured)} demoEnabled={demoEnabled} onLogin={openAuthModal} />}
+              {!isStaff && view === demoLink.id && <DemoLibrary key={user?.id || 'guest'} enabled={health ? Boolean(demoEnabled) : undefined} user={user} sessionLoading={sessionLoading} onLogin={openAuthModal} />}
+              {view === 'account' && user && <Account key={user.id} user={user} health={health} onLogout={() => logout().catch(() => {})} onDeleted={() => { resetSession(); navigate('chat') }} />}
+              {view === 'admin' && isStaff && <Admin key={user.id} user={user} activeTab={effectiveAdminTab} onTabChange={navigateAdmin} onStatusSummary={setAdminBadges} circulationEnabled={circulationEnabled} />}
             </Suspense>
           </ErrorBoundary>
           {(!sessionLoading && ['account', 'admin'].includes(view) && (!user || (view === 'admin' && !isStaff))) && (
@@ -689,7 +706,7 @@ export default function App() {
               <Empty icon="shield" title={user ? 'Chỉ dành cho quản trị viên' : 'Vui lòng đăng nhập'}>
                 {user ? 'Tài khoản của bạn không có quyền truy cập trang này.' : 'Đăng nhập để mở không gian của bạn.'}
               </Empty>
-              {!user && <button className="primary center-button" onClick={() => setAuth(true)}>Đăng nhập</button>}
+              {!user && <button className="primary center-button" onMouseEnter={() => { void AuthModal.preload() }} onFocus={() => { void AuthModal.preload() }} onClick={() => setAuth(true)}>Đăng nhập</button>}
             </div>
           )}
         </main>
@@ -702,7 +719,11 @@ export default function App() {
           </a>)}
         </nav>}
       </div>
-      {auth && <AuthModal onClose={() => setAuth(false)} onSuccess={resetSession} />}
+      {auth && (
+        <Suspense fallback={null}>
+          <AuthModal onClose={() => setAuth(false)} onSuccess={resetSession} />
+        </Suspense>
+      )}
       {!isStaff && deleting && (
         <Modal title="Xóa cuộc trò chuyện?" onClose={() => { if (!busy) { setDeleting(null); setDeleteError('') } }}>
           <p><strong>{deleting.title}</strong></p>

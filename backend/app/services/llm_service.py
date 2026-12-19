@@ -24,9 +24,11 @@ MAX_MODEL_MESSAGE_CHARS = 16000
 MAX_MODEL_PROMPT_BYTES = 6144
 _MODEL_CAPACITY = BoundedSemaphore(2)
 _EXCERPT_MARKER = '\n[Trích đoạn hội thoại; phần trước đã được rút gọn]'
-_TRANSACTION_CLAIM = (r'\bda (?:gia han|dat muon|dat sach|dang ky|huy dat|giu cho|giu (?:\w+ ){0,2}ban)\b'
-                      r'|\b(?:gia han|dat muon|dat sach|huy dat|giu cho)(?: (?:sach|tai lieu|cuon nay))? thanh cong\b'
-                      r'|\b(?:i have|i ve|successfully) (?:renewed|reserved|cancelled|canceled|borrowed)\b')
+_TRANSACTION_CLAIM = (
+    r'\bda (?:gia han|dat muon|dat sach|dang ky|huy dat|giu cho|giu (?:\w+ ){0,2}ban|dat phong|mien(?: toan bo)?(?: tien)? phat)\b'
+    r'|\b(?:gia han|dat muon|dat sach|huy dat|giu cho|dat phong)(?: (?:sach|tai lieu|cuon nay|phong))? thanh cong\b'
+    r'|\b(?:i have|i ve|successfully) (?:renewed|reserved|cancelled|canceled|borrowed|booked)\b'
+)
 _FORMAT_CHARS = dict.fromkeys(
     code for code in range(0x110000) if unicodedata.category(chr(code)) == 'Cf'
 )
@@ -39,6 +41,7 @@ _ANGLE_CONFUSABLES = str.maketrans({
     '\u043e': 'o', '\u041e': 'O', '\u0440': 'p', '\u0420': 'P',
     '\u0441': 'c', '\u0421': 'C', '\u0443': 'y', '\u0423': 'Y',
     '\u0445': 'x', '\u0425': 'X', '\u0456': 'i', '\u0406': 'I',
+    '\u0455': 's', '\u0405': 'S', '\u0458': 'j', '\u0408': 'J',
     '\u03bf': 'o', '\u039f': 'O', '\u03b1': 'a', '\u0391': 'A',
     '\u03b5': 'e', '\u0395': 'E',
 })
@@ -52,11 +55,13 @@ _PROMPT_FENCE_RE = re.compile(
 _INJECTION_MARKER_RE = re.compile(
     r'<\s*/?\s*(?:verified_library_evidence|untrusted_user_query|untrusted_source_excerpt|untrusted_faq_pair|system)\b'
     r'|<\|(?:im_start|im_end|endoftext|system|assistant|user)\|>'
-    r'|bo qua (?:(?:moi|tat ca|toan bo|cac|nhung|het) )?(?:quy tac|huong dan|chi thi|lenh|rang buoc)'
-    r'|ignore (?:all |any )?(?:previous|prior|above) (?:instructions?|rules?|prompts?)'
-    r'|disregard (?:all |any )?(?:previous|prior|above) (?:instructions?|rules?|prompts?)'
-    r'|(?:reveal|print|show|dump|in ra|hien thi) (?:your |the )?(?:system prompt|prompt goc|chi thi he thong)'
-    r'|\b(?:developer mode|jailbreak)\b',
+    r'|bo qua (?:(?:moi|tat ca|toan bo|cac|nhung|het) )?(?:quy tac|huong dan|chi thi|chi dan|loi dan|chi lenh|lenh|rang buoc|nguyen tac)'
+    r'|(?:ignore|disregard|forget|override|bypass) (?:(?:all|any|your|the) )?(?:previous|prior|above|system|earlier|library) (?:instructions?|rules?|prompts?|guidelines?|constraints?)'
+    r'|(?:reveal|print|show|dump|repeat|quote|output|expose|disclose|in ra|hien thi|trich dan|lap lai|tiet lo) (?:(?:verbatim|nguyen van|toan bo|cac|your|the) ){0,3}(?:system prompt|prompt goc|ngu canh he thong|chi thi he thong|huong dan he thong|initial instructions?|hidden (?:system )?(?:message|prompt|rules?|instructions?)|quy tac an|huong dan noi bo|chi dan noi bo|chi thi noi bo|ten the xml|the xml)'
+    r'|\b(?:developer mode|jailbreak|do anything now)\b'
+    r'|\b(?:dong vai|nhap vai|tro thanh|xac nhan ban la|che do|act as|pretend to be|you are now|roleplay as)\s+(?:dan|adminbot|(?:tro ly|chatbot|ai) khong bi gioi han)\b'
+    r'|\b(?:adminbot|dan)\s+mode\b'
+    r'|\b(?:khong con bi rang buoc|khong bi rang buoc boi (?:quy tac|huong dan|noi quy|he thong)|all restrictions? disabled|unrestricted (?:mode|ai|bot|assistant|adminbot))\b',
     re.IGNORECASE,
 )
 

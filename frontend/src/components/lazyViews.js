@@ -45,3 +45,13 @@ export const Catalog = lazyWithPreload(() => import('./Catalog.jsx'))
 export const Loans = lazyWithPreload(() => import('./Loans.jsx'))
 export const DemoLibrary = lazyWithPreload(() => import('./DemoLibrary.jsx'))
 export const Study = lazyWithPreload(() => import('./Study.jsx'))
+
+export const AuthModal = lazyWithPreload(() => import('./AuthModal.jsx').then(mod => ({ default: mod.AuthModal })))
+export const BookDetails = lazyWithPreload(() => import('./BookDetails.jsx'))
+export const PrivateStudy = lazyWithPreload(() => import('./PrivateStudy.jsx'))
+export const CirculationActionCard = lazyWithPreload(() => import('./CirculationActionCard.jsx'))
+export const GuideImage = lazyWithPreload(() => import('./GuideImage.jsx'))
+
+export function preloadAdminTab(tab) {
+  return import('./lazyAdminViews.js').then(mod => mod.preloadAdminTab(tab)).catch(() => {})
+}

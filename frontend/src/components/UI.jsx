@@ -108,11 +108,21 @@ export const Notice = ({ children }) => <div className="notice"><Icon name="info
 export function Empty({ icon = 'book', title, children }) {
   return <div className="empty"><div className="empty-icon"><Icon name={icon} size={30} /></div><h3>{title}</h3><p>{children}</p></div>
 }
-export function ExternalLink({ href, children, ...props }) {
+const INTERACTIVE_LINK_CLASSES = new Set(['primary', 'secondary', 'text-button', 'compact-action'])
+
+export function ExternalLink({ href, children, fallback, className, target: _target, rel: _rel, ...props }) {
   const url = safeUrl(href)
-  return url ? <a href={url} target="_blank" rel="noopener noreferrer" {...props}>{children}</a> : <span {...props}>{children}</span>
+  if (!url) {
+    if (fallback !== undefined) return fallback
+    const inertClass = className
+      ? className.split(/\s+/).filter(token => token && !INTERACTIVE_LINK_CLASSES.has(token)).join(' ')
+      : ''
+    return <span {...props} className={inertClass || undefined}>{children}</span>
+  }
+  return <a {...props} className={className} href={url} target="_blank" rel="noopener noreferrer">{children}</a>
 }
 export function Modal({ title, onClose, className = '', children, overline, focusResetKey }) {
+  const titleId = useId()
   const ref = useRef(null)
   const pointerDownInside = useRef(false)
   const heading = useRef(null)
@@ -138,6 +148,10 @@ export function Modal({ title, onClose, className = '', children, overline, focu
     const node = ref.current
     const trigger = document.activeElement
     if (!node.open) node.showModal()
+    const autoFocusTarget = node.querySelector('[data-autofocus], [autofocus]')
+    if (autoFocusTarget && typeof autoFocusTarget.focus === 'function') {
+      autoFocusTarget.focus({ preventScroll: true })
+    }
     const viewport = window.visualViewport
     let frame
     function fitDialog() {
@@ -171,7 +185,7 @@ export function Modal({ title, onClose, className = '', children, overline, focu
     <dialog
       ref={ref}
       className={`modal ${className}`.trim()}
-      aria-label={title}
+      aria-labelledby={titleId}
       onCancel={event => { event.preventDefault(); onClose() }}
       onMouseDown={event => { pointerDownInside.current = event.target !== ref.current }}
       onClick={event => {
@@ -185,7 +199,7 @@ export function Modal({ title, onClose, className = '', children, overline, focu
       }}
     >
       <div className="modal-head">
-        {overline ? <div>{overline}<h2 ref={heading} tabIndex={-1}>{title}</h2></div> : <h2>{title}</h2>}
+        {overline ? <div>{overline}<h2 id={titleId} ref={heading} tabIndex={-1}>{title}</h2></div> : <h2 id={titleId} ref={heading} tabIndex={-1}>{title}</h2>}
         <button ref={closeButton} type="button" className="icon-button" aria-label="Đóng hộp thoại" onClick={onClose}><Icon name="close" /></button>
       </div>
       <div className="modal-body">{children}</div>
@@ -199,10 +213,10 @@ export function Field({ label, children, hint }) {
 export function Status({ value }) {
   if (value === 'closed') return <span className="badge warning">Nghỉ phục vụ cả ngày</span>
   if (value === 'succeeded') return <span className="badge success">Đã xác nhận thành công</span>
-  const labels = { answered: 'Đã có câu trả lời', clarify: 'Cần làm rõ', not_found: 'Chưa đủ thông tin', out_of_scope: 'Ngoài phạm vi hỗ trợ', catalog_not_found: 'Không tìm thấy tài liệu', record_summary: 'Mô tả từ biểu ghi', verified: 'Đã xác minh', reviewed_public: 'Nguồn công khai đã duyệt', needs_confirmation: 'Cần xác nhận', draft: 'Bản nháp', fallback: 'Tra cứu dự phòng', faq: 'Kho tri thức', rag: 'AI có nguồn', catalog: 'Tra cứu danh mục', catalog_ai: 'AI tìm tài liệu', circulation: 'Mượn trả tài liệu', reserved: 'Đã đăng ký', checked_out: 'Đang mượn', returned: 'Đã trả', cancelled: 'Đã hủy', demo_reservation: 'Thư viện mẫu', confirmed: 'Đã xác nhận', renewed: 'Đã gia hạn theo phản hồi thư viện', pending: 'Chờ đối soát', uncertain: 'Chờ đối soát', failed: 'Thất bại', completed: 'Hoàn tất', done: 'Hoàn tất', running: 'Đang chạy', queued: 'Đang chờ' }
-  return <span className={`badge ${['verified', 'confirmed', 'renewed', 'done', 'completed', 'checked_out', 'returned'].includes(value) ? 'success' : ['needs_confirmation', 'pending', 'uncertain', 'failed', 'not_found', 'catalog_not_found', 'reserved'].includes(value) ? 'warning' : ''}`}>{labels[value] || value || 'Chưa có trạng thái'}</span>
+  const labels = { answered: 'Đã có câu trả lời', clarify: 'Cần làm rõ', not_found: 'Chưa đủ thông tin', out_of_scope: 'Ngoài phạm vi hỗ trợ', catalog_not_found: 'Không tìm thấy tài liệu', record_summary: 'Mô tả từ biểu ghi', stopped: 'Đã dừng giữa chừng', interrupted: 'Phản hồi bị gián đoạn', verified: 'Đã xác minh', reviewed_public: 'Nguồn công khai đã duyệt', needs_confirmation: 'Cần xác nhận', draft: 'Bản nháp', fallback: 'Tra cứu dự phòng', faq: 'Kho tri thức', rag: 'AI có nguồn', catalog: 'Tra cứu danh mục', catalog_ai: 'AI tìm tài liệu', circulation: 'Mượn trả tài liệu', reserved: 'Đã đăng ký', checked_out: 'Đang mượn', returned: 'Đã trả', cancelled: 'Đã hủy', demo_reservation: 'Thư viện mẫu', confirmed: 'Đã xác nhận', renewed: 'Đã gia hạn theo phản hồi thư viện', pending: 'Chờ đối soát', uncertain: 'Chờ đối soát', failed: 'Thất bại', completed: 'Hoàn tất', done: 'Hoàn tất', running: 'Đang chạy', queued: 'Đang chờ' }
+  return <span className={`badge ${['verified', 'confirmed', 'renewed', 'done', 'completed', 'checked_out', 'returned'].includes(value) ? 'success' : ['needs_confirmation', 'pending', 'uncertain', 'failed', 'not_found', 'catalog_not_found', 'reserved', 'stopped', 'interrupted'].includes(value) ? 'warning' : ''}`}>{labels[value] || value || 'Chưa có trạng thái'}</span>
 }
-const SNAPSHOT_DISCLAIMER_RE = /(?:^|\s+)(?:Metadata được đọc trực tiếp từ bản ghi|Đây là bản chụp thông tin thư mục)[^.\n]*(?:\.|$)/gi
+const SNAPSHOT_DISCLAIMER_RE = /(?:^|\s+)(?:Metadata được đọc trực tiếp từ bản ghi|Đây là bản chụp thông tin thư mục)[^\n]*?(?:\.(?=\s|$)|$)/gi
 
 export function cleanBookDescription(text) {
   if (!text) return ''

@@ -40,6 +40,27 @@ def test_vector_status_reports_storage_without_exposing_url(tmp_path, monkeypatc
     assert 'private-host' not in str(index.status())
 
 
+def test_embedding_retries_smaller_batches_in_order_and_stops_at_one(tmp_path, monkeypatch):
+    index = index_at(tmp_path)
+    embed = index.model.embed
+
+    def limited(texts):
+        if len(texts) > 2 or 'too large' in texts:
+            raise MemoryError
+        return embed(texts)
+
+    monkeypatch.setattr(index.model, 'embed', limited)
+    try:
+        texts = ['first', 'TAILMARKER', 'third', 'fourth', 'fifth']
+        vectors = index._embed_batch(texts)
+        assert index.model.documents == texts
+        assert [v.tolist() for v in vectors] == [Embedding.vector(t).tolist() for t in texts]
+        with pytest.raises(MemoryError):
+            index._embed_batch(['too large'])
+    finally:
+        index.close()
+
+
 def test_large_rebuild_bounds_each_embedding_and_upsert_batch(tmp_path,monkeypatch):
     index=index_at(tmp_path)
     embed=index.model.embed
@@ -722,5 +743,31 @@ def test_prune_legacy_collections_reclaims_local_and_orphan_folders(tmp_path, mo
         assert (collections_dir / index._collection('knowledge')).is_dir()
         assert (collections_dir / index._collection('books')).is_dir()
         assert (collections_dir / 'foreign_registered').is_dir()
+    finally:
+        index.close()
+
+
+def test_remote_book_rebuild_upgrades_only_unchanged_legacy_vectors(tmp_path, monkeypatch):
+    index = index_at(tmp_path)
+    sources = [row(i, answer=f"Source {i}") for i in range(90)]
+    try:
+        index.rebuild(sources, "books")
+        collection = index._collection("books")
+        for point in points(index, "books"):
+            legacy = {key: point.payload[key] for key in ("source_id", "row_hash", "chunk_index", "text")}
+            index.client.overwrite_payload(collection, legacy, points=[point.id])
+        index.invalidate()
+        index.model.documents.clear()
+        monkeypatch.setattr(index, "_is_remote_client", lambda: True)
+        monkeypatch.setattr(index, "_sync_alias", lambda *args: None)
+        index.rebuild(sources, "books")
+        assert not index.model.documents
+        upgraded = points(index, "books")
+        assert all(point.payload["published"] for point in upgraded)
+        assert index.status()["namespaces"]["books"]["chunks"] == len(upgraded)
+        index.client.set_payload(collection, {"text": "stale"}, points=[upgraded[0].id])
+        index.invalidate()
+        index.rebuild(sources, "books")
+        assert index.model.documents == [upgraded[0].payload["text"]]
     finally:
         index.close()

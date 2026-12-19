@@ -66,7 +66,7 @@ export default function RenewalAdmin({ rows, busy = false, error = '', modalErro
         </div>
       )}
       {rows && (filteredRows.length ? (
-        <div className="panel table-wrap">
+        <div className="panel table-wrap" role="region" aria-label="Bảng yêu cầu gia hạn và trạng thái đối soát" tabIndex={0}>
           <table>
             <caption className="sr-only">Yêu cầu gia hạn và trạng thái đối soát</caption>
             <thead><tr><th scope="col">Yêu cầu</th><th scope="col">Bạn đọc / khoản mượn</th><th scope="col">Kết quả</th><th scope="col">Thao tác</th></tr></thead>

@@ -1,13 +1,12 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api, quoteBookTitle, sendMessage, streamChat } from '../services/chatApi.js'
+import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { api, pickSafeUrl, quoteBookTitle, safeUrl, sendMessage, streamChat } from '../services/chatApi.js'
 import ChatInput from './ChatInput.jsx'
 import ChatMessage from './ChatMessage.jsx'
 import { ErrorBoundary, ErrorNotice, Icon, Notice } from './UI.jsx'
-import { lazyWithPreload } from './lazyViews.js'
+import { BookDetails } from '@views'
 import { SafeMarkdown } from '../utils/safeMarkdown.jsx'
+import { safeTruncate } from '../utils/text.js'
 import readingRoom from '../assets/reading-room.webp'
-
-const BookDetails = lazyWithPreload(() => import('./BookDetails.jsx'))
 
 export const GUEST_CHAT_STORAGE_KEY = 'uth_guest_chat_v1'
 
@@ -27,20 +26,165 @@ const waitingLabels = [
   'Đang tổng hợp câu trả lời từ nguồn thư viện, vui lòng đợi thêm giây lát…',
 ]
 
+function sanitizeGuestBook(book) {
+  if (!book || typeof book !== 'object' || typeof book.title !== 'string' || !book.title.trim()) return null
+  const safeBookUrl = pickSafeUrl(book.url, book.source_url) || ''
+  return {
+    ...(Number.isSafeInteger(book.id) && book.id > 0 ? { id: book.id } : {}),
+    title: book.title,
+    ...(typeof book.author === 'string' ? { author: book.author } : {}),
+    ...(typeof book.year === 'string' || typeof book.year === 'number' ? { year: book.year } : {}),
+    ...(typeof book.kind === 'string' ? { kind: book.kind } : {}),
+    ...(typeof book.description === 'string' ? { description: book.description } : {}),
+    ...(typeof book.recommendation_reason === 'string' ? { recommendation_reason: book.recommendation_reason } : {}),
+    ...(typeof book.checked_at === 'string' ? { checked_at: book.checked_at } : {}),
+    ...(typeof book.has_summary === 'boolean' ? { has_summary: book.has_summary } : {}),
+    ...(book.circulation && typeof book.circulation === 'object' ? { circulation: book.circulation } : {}),
+    ...(safeBookUrl ? { url: safeBookUrl } : {}),
+  }
+}
+
+function sanitizeGuestMessage(item) {
+  if (!item || typeof item !== 'object' || !['user', 'assistant'].includes(item.role) || typeof item.content !== 'string') {
+    return null
+  }
+  const clean = { role: item.role, content: item.content }
+  if (typeof item.id === 'number' || typeof item.id === 'string') clean.id = item.id
+  if (typeof item.status === 'string') clean.status = item.status
+  if (typeof item.mode === 'string') clean.mode = item.mode
+  if (typeof item.summary === 'string') clean.summary = item.summary
+  if (typeof item.created_at === 'string') clean.created_at = item.created_at
+  if (item.incomplete === true) clean.incomplete = true
+  if (Number.isSafeInteger(item.book_id) && item.book_id > 0) clean.book_id = item.book_id
+  if (Array.isArray(item.list_book_ids)) {
+    const ids = item.list_book_ids.filter(id => Number.isSafeInteger(id) && id > 0)
+    if (ids.length) clean.list_book_ids = ids
+  }
+  if (Array.isArray(item.sources)) {
+    clean.sources = item.sources
+      .filter(src => src && typeof src === 'object')
+      .map(src => ({
+        ...(typeof src.title === 'string' ? { title: src.title } : {}),
+        ...(safeUrl(src.url) ? { url: safeUrl(src.url) } : {}),
+      }))
+      .filter(src => src.title || src.url)
+  }
+  if (Array.isArray(item.books)) {
+    const books = item.books.map(sanitizeGuestBook).filter(Boolean)
+    if (books.length) clean.books = books
+  }
+  return clean
+}
+
 function loadGuestSession() {
   try {
     const raw = window.sessionStorage.getItem(GUEST_CHAT_STORAGE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw)
-    if (!parsed || !Array.isArray(parsed.messages)) return null
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.messages)) {
+      try { window.sessionStorage.removeItem(GUEST_CHAT_STORAGE_KEY) } catch { /* ignore */ }
+      return null
+    }
     return {
-      messages: parsed.messages.filter(item => item && ['user', 'assistant'].includes(item.role) && typeof item.content === 'string'),
+      messages: parsed.messages.map(sanitizeGuestMessage).filter(Boolean),
       suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions.filter(item => typeof item === 'string') : [],
     }
   } catch {
+    try { window.sessionStorage.removeItem(GUEST_CHAT_STORAGE_KEY) } catch { /* ignore */ }
     return null
   }
 }
+
+function createStreamStore() {
+  let state = { text: '', status: '' }
+  let pendingText = ''
+  let flushedFirst = false
+  let rafId = null
+  const listeners = new Set()
+
+  const emit = () => {
+    for (const listener of listeners) listener(state)
+  }
+
+  return {
+    getState: () => state,
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    setStatus(label) {
+      if (state.status === label) return
+      state = { ...state, status: label }
+      emit()
+    },
+    appendDelta(chunk) {
+      pendingText += chunk
+      if (!flushedFirst || typeof window.requestAnimationFrame !== 'function') {
+        flushedFirst = true
+        state = { ...state, text: pendingText }
+        emit()
+        return
+      }
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(() => {
+          rafId = null
+          if (state.text !== pendingText) {
+            state = { ...state, text: pendingText }
+            emit()
+          }
+        })
+      }
+    },
+    reset() {
+      if (rafId !== null && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(rafId)
+      }
+      rafId = null
+      pendingText = ''
+      flushedFirst = false
+      if (state.text || state.status) {
+        state = { text: '', status: '' }
+        emit()
+      }
+    },
+  }
+}
+
+const StreamPreview = memo(function StreamPreview({ store, busy, waitStage, scrollRef, nearBottom }) {
+  const [stream, setStream] = useState(() => store.getState())
+  useEffect(() => {
+    setStream(store.getState())
+    return store.subscribe(setStream)
+  }, [store])
+
+  useEffect(() => {
+    if (busy && nearBottom.current && scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight
+    }
+  }, [busy, stream.text, scrollRef, nearBottom])
+
+  if (!busy) return null
+  return (
+    <>
+      {stream.text && (
+        <article className="message assistant streaming-preview">
+          <div className="avatar" aria-hidden="true"><Icon name="book" size={19} /></div>
+          <div className="message-main">
+            <div className="message-meta"><strong>Trợ lý Thư viện</strong></div>
+            <div className="message-content"><SafeMarkdown text={stream.text} /></div>
+          </div>
+        </article>
+      )}
+      <div className="typing" role="status">
+        <svg className="reading-book" aria-hidden="true" width="24" height="20" viewBox="0 0 24 20">
+          <path d="M12 5Q8 2 2 3V16Q8 15 12 18Q16 15 22 16V3Q16 2 12 5V18" />
+          <path className="turning-page" d="M12 5Q16 2 22 3V16Q16 15 12 18Z" />
+        </svg>
+        <span className="typing-label">{stream.text ? 'Đang lưu hội thoại…' : stream.status || waitingLabels[waitStage]}</span>
+      </div>
+    </>
+  )
+})
 
 export function clearGuestSession() {
   try {
@@ -70,8 +214,6 @@ export default function ChatWindow({
   const [messages, setMessages] = useState(() => initialGuest?.messages || [])
   const [busy, setBusy] = useState(false)
   const [waitStage, setWaitStage] = useState(0)
-  const [streamStatus, setStreamStatus] = useState('')
-  const [streamText, setStreamText] = useState('')
   const [historyLoading, setHistoryLoading] = useState(Boolean(user && conversationId))
   const [error, setError] = useState('')
   const [suggestions, setSuggestions] = useState(() => initialGuest?.suggestions || [])
@@ -80,6 +222,7 @@ export default function ChatWindow({
   const [detailBookId, setDetailBookId] = useState(null)
   const [showScrollBottom, setShowScrollBottom] = useState(false)
   const [announcement, setAnnouncement] = useState('')
+  const streamStore = useMemo(() => createStreamStore(), [])
 
   const activeId = useRef(conversationId)
   const inputRef = useRef(null)
@@ -128,10 +271,11 @@ export default function ChatWindow({
     return () => {
       mounted.current = false
       requestAbort.current?.abort()
+      streamStore.reset()
       stopVoice()
       clearSpeech()
     }
-  }, [stopVoice])
+  }, [stopVoice, streamStore])
 
   useEffect(() => {
     const version = ++conversationVersion.current
@@ -139,6 +283,7 @@ export default function ChatWindow({
     sending.current = false
     requestAbort.current?.abort()
     requestAbort.current = null
+    streamStore.reset()
     stopVoice()
     stopSpeech()
     const restored = !user && !conversationId && persistGuest ? loadGuestSession() : null
@@ -147,8 +292,6 @@ export default function ChatWindow({
     setSuggestions(restored?.suggestions || [])
     setError('')
     setBusy(false)
-    setStreamStatus('')
-    setStreamText('')
     setHistoryLoading(Boolean(user && conversationId))
     nearBottom.current = true
     setShowScrollBottom(false)
@@ -176,9 +319,13 @@ export default function ChatWindow({
 
   useEffect(() => {
     if (nearBottom.current) {
-      end.current?.scrollIntoView({ behavior: 'instant', block: 'end' })
+      if (scrollRef.current) {
+        scrollRef.current.scrollTop = scrollRef.current.scrollHeight
+      } else {
+        end.current?.scrollIntoView({ behavior: 'instant', block: 'end' })
+      }
     }
-  }, [messages, busy, streamText])
+  }, [messages, busy])
 
   useEffect(() => {
     if (!busy) { setWaitStage(0); return }
@@ -205,11 +352,13 @@ export default function ChatWindow({
     sending.current = true
     nearBottom.current = true
     setShowScrollBottom(false)
-    setBusy(true); setError(''); setSuggestions([]); setStreamStatus(''); setStreamText('')
+    streamStore.reset()
+    setBusy(true); setError(''); setSuggestions([])
     setMessages(current => [...current, turn])
     inputRef.current?.clear()
     const controller = new AbortController()
     requestAbort.current = controller
+    let streamedContent = ''
     try {
       const history = user ? undefined : previousMessages
         .filter(item => ['user', 'assistant'].includes(item.role))
@@ -218,7 +367,7 @@ export default function ChatWindow({
           role: item.role,
           ...(item === previousMessages.at(-1) && item.summary ? { summary: item.summary } : {}),
           content: item.content.length > 2000
-            ? `${item.content.slice(0, 2000 - contextExcerptMarker.length)}${contextExcerptMarker}`
+            ? `${safeTruncate(item.content, 2000 - contextExcerptMarker.length, { wordBoundary: true })}${contextExcerptMarker}`
             : item.content,
           ...(item.role === 'assistant' && item.books?.length
             ? { book_ids: item.books.filter(book => Number.isSafeInteger(book.id) && book.id > 0).slice(0, 5).map(book => book.id) }
@@ -234,18 +383,20 @@ export default function ChatWindow({
             bookId: targetBookId,
             onStatus: payload => {
               if (mounted.current && version === conversationVersion.current && payload?.label) {
-                setStreamStatus(payload.label)
+                streamStore.setStatus(payload.label)
               }
             },
             onDelta: chunk => {
               if (mounted.current && version === conversationVersion.current && chunk) {
-                setStreamText(current => current + chunk)
+                streamedContent += chunk
+                streamStore.appendDelta(chunk)
               }
             },
           })
         : await sendMessage(question, activeId.current, history, { signal: controller.signal, bookId: targetBookId })
 
       if (!mounted.current || version !== conversationVersion.current) return
+      streamStore.reset()
       activeId.current = result.conversation_id
       const reply = {
         role: 'assistant',
@@ -262,14 +413,27 @@ export default function ChatWindow({
       }
       setMessages(current => [...current, reply])
       setSuggestions(result.suggestions || [])
-      setAnnouncement(`Trợ lý Thư viện đã trả lời: ${String(result.answer || '').slice(0, 140)}`)
+      setAnnouncement(`Trợ lý Thư viện đã trả lời: ${safeTruncate(String(result.answer || ''), 140, { wordBoundary: true })}`)
       onCreated?.(result.conversation_id)
     } catch (err) {
       if (mounted.current && version === conversationVersion.current) {
-        setMessages(current => current.filter(item => item !== turn))
+        streamStore.reset()
+        const hasPartial = streamedContent.trim().length > 0
+        if (hasPartial) {
+          const partialReply = {
+            role: 'assistant',
+            content: streamedContent,
+            status: err.aborted ? 'stopped' : 'interrupted',
+            incomplete: true,
+            created_at: new Date().toISOString(),
+          }
+          setMessages(current => [...current, partialReply])
+        } else {
+          setMessages(current => current.filter(item => item !== turn))
+        }
         if (err.aborted) {
           inputRef.current?.restoreIfEmpty(question)
-          setAnnouncement('Đã dừng câu trả lời.')
+          setAnnouncement(hasPartial ? 'Đã dừng câu trả lời. Phần nội dung đã nhận vẫn được giữ lại.' : 'Đã dừng câu trả lời.')
         } else {
           setError(err.message)
           inputRef.current?.restoreIfEmpty(question)
@@ -291,12 +455,11 @@ export default function ChatWindow({
       if (requestAbort.current === controller) requestAbort.current = null
       if (mounted.current && version === conversationVersion.current) {
         sending.current = false
+        streamStore.reset()
         setBusy(false)
-        setStreamStatus('')
-        setStreamText('')
       }
     }
-  }, [historyLoading, onCreated, stopVoice, streaming, user])
+  }, [historyLoading, onCreated, stopVoice, streamStore, streaming, user])
 
   useEffect(() => {
     if (!pendingPrompt?.text || historyLoading || busy) return
@@ -413,22 +576,27 @@ export default function ChatWindow({
   function scrollToBottom() {
     nearBottom.current = true
     setShowScrollBottom(false)
-    end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+    const prefersReducedMotion = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)
+    end.current?.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth', block: 'end' })
   }
 
-  const lastAssistantIndex = (() => {
+  const { lastAssistantIndex, lastRetryPrompt } = useMemo(() => {
+    let assistantIdx = -1
     for (let idx = messages.length - 1; idx >= 0; idx--) {
-      if (messages[idx].role === 'assistant') return idx
+      if (messages[idx].role === 'assistant') {
+        assistantIdx = idx
+        break
+      }
     }
-    return -1
-  })()
-
-  const lastRetryPrompt = (() => {
-    for (let idx = lastAssistantIndex - 1; idx >= 0; idx--) {
-      if (messages[idx].role === 'user') return messages[idx]
+    let retryPrompt = null
+    for (let idx = assistantIdx - 1; idx >= 0; idx--) {
+      if (messages[idx].role === 'user') {
+        retryPrompt = messages[idx]
+        break
+      }
     }
-    return null
-  })()
+    return { lastAssistantIndex: assistantIdx, lastRetryPrompt: retryPrompt }
+  }, [messages])
 
   const retryLastPrompt = useCallback(() => {
     if (busy || !lastRetryPrompt) return
@@ -437,6 +605,7 @@ export default function ChatWindow({
 
   return (
     <section className="chat-workspace" aria-label="Trợ lý thư viện">
+      {(historyLoading || messages.length > 0) && <h1 className="sr-only">Trợ lý thư viện</h1>}
       <div className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</div>
       <div className="chat-scroll-wrap">
         <div className="chat-scroll" ref={scrollRef} onScroll={handleScroll}>
@@ -466,7 +635,7 @@ export default function ChatWindow({
             </div>
           </div>
         ) : (
-          <div className="messages">
+          <div className="messages" role="log" aria-label="Lịch sử hội thoại">
             {messages.map((item, index) => {
               const playback = speechView?.item === item ? speechView : null
               const isLastAssistant = index === lastAssistantIndex
@@ -504,24 +673,13 @@ export default function ChatWindow({
                 />
               )
             })}
-            {busy && streamText && (
-              <article className="message assistant streaming-preview">
-                <div className="avatar" aria-hidden="true"><Icon name="book" size={19} /></div>
-                <div className="message-main">
-                  <div className="message-meta"><strong>Trợ lý Thư viện</strong></div>
-                  <div className="message-content"><SafeMarkdown text={streamText} /></div>
-                </div>
-              </article>
-            )}
-            {busy && (
-              <div className="typing" role="status">
-                <svg className="reading-book" aria-hidden="true" width="24" height="20" viewBox="0 0 24 20">
-                  <path d="M12 5Q8 2 2 3V16Q8 15 12 18Q16 15 22 16V3Q16 2 12 5V18" />
-                  <path className="turning-page" d="M12 5Q16 2 22 3V16Q16 15 12 18Z" />
-                </svg>
-                <span className="typing-label">{streamText ? 'Đang lưu hội thoại…' : streamStatus || waitingLabels[waitStage]}</span>
-              </div>
-            )}
+            <StreamPreview
+              store={streamStore}
+              busy={busy}
+              waitStage={waitStage}
+              scrollRef={scrollRef}
+              nearBottom={nearBottom}
+            />
             <div ref={end} />
           </div>
         )}

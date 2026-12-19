@@ -227,7 +227,7 @@ function AIDiagnostics({ busy }) {
                   return <li key={item.id}>
                     <strong>{item.question}</strong>
                     <p>{rank < 0 ? 'Ngoài nhóm nguồn được chọn' : 'Hệ thống chọn ở vị trí ' + (rank + 1)}</p>
-                    <ExternalLink href={item.source_url}>Xem nguồn #{item.id}</ExternalLink>
+                    <ExternalLink href={item.source_url} fallback={<span className="subtle">Nguồn #{item.id}</span>}>Xem nguồn #{item.id}</ExternalLink>
                   </li>
                 })}</ol>
                 <h4>Nguồn hệ thống chọn bên dưới</h4>
@@ -248,7 +248,7 @@ function AIDiagnostics({ busy }) {
                 <h4>{source.question}</h4>
                 <small className="block subtle">Đối chiếu: {displayDate(source.checked_at)} · Điểm truy xuất: {source.score}</small>
                 {(source.excerpts || []).map((excerpt, index) => <p key={index}>{excerpt}</p>)}
-                <ExternalLink className="text-button" href={source.source_url}>Nguồn: {source.question}</ExternalLink>
+                <ExternalLink className="text-button" href={source.source_url} fallback={<span className="subtle">Nguồn: {source.question}</span>}>Nguồn: {source.question}</ExternalLink>
               </article>
             )) : <Empty title="Không có nguồn phù hợp">Thử diễn đạt khác hoặc kiểm tra nội dung đã xuất bản.</Empty>}
           </div>
@@ -345,10 +345,9 @@ function downloadStatusSnapshot(rows) {
   )
 }
 
-import { report } from '../utils/report.js'
-
-function exportReport(rows) {
+async function exportReport(rows) {
   const chat = rows.overview.chatbot
+  const { report } = await import('../utils/report.js')
   report([['Chỉ số','Giá trị'],['Người dùng',rows.counts?.users],['Sách',rows.counts?.books],
     ['Phản hồi tốt',chat.feedback_positive],['Phản hồi chưa tốt',chat.feedback_negative],
     ['Tỷ lệ dự phòng (%)',chat.fallback_rate_pct],['Tỷ lệ giải quyết (%)',chat.resolution_rate_pct],
@@ -976,7 +975,9 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
                 </div>
               )}
               {vectors.error && <p role="alert" className="destructive-text model-error-note">
-                Lỗi chỉ mục: {vectors.error}. {vectors.storage === 'server' && 'Kiểm tra kết nối Qdrant trước khi lập lại chỉ mục.'}
+                Lỗi chỉ mục: {vectors.error}. {vectors.error === 'MemoryError'
+                  ? 'Không đủ bộ nhớ khi xử lý chỉ mục. Kiểm tra RAM và bộ nhớ ảo trước khi thử lại.'
+                  : vectors.storage === 'server' && 'Kiểm tra kết nối Qdrant trước khi lập lại chỉ mục.'}
               </p>}
               {outbox && (
                 <div className="breakdown-block" aria-busy={Boolean(outboxBusy)}>
@@ -1212,7 +1213,7 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
           <p className="subtle">Khả năng và trạng thái được trả về trực tiếp từ máy chủ.</p>
           <div className="inline-actions">
             {Array.isArray(overview?.chatbot?.daily_trend) && overview.chatbot.daily_trend.length > 0 && (
-              <><button type="button" className="secondary" onClick={()=>exportReport(rows)}>Báo cáo Excel</button>
+              <><button type="button" className="secondary" onClick={() => { void exportReport(rows) }}>Báo cáo Excel</button>
               <button type="button" className="secondary" onClick={()=>window.print()}>In / lưu PDF</button>
               <button type="button" className="secondary" onClick={() => downloadTrendCsv(rows)}>
                 <Icon name="download" size={15} />Xuất xu hướng (CSV)

@@ -102,7 +102,7 @@ _BILINGUAL_SYNONYMS = (
     ('information security', ('an toan thong tin',)),
 )
 
-_FTS_BM25_WEIGHTS = '5.0, 3.0, 2.5, 1.0, 2.5, 1.5, 1.0, 1.0'
+_FTS_BM25_WEIGHTS = '5.0, 3.0, 2.5, 1.0, 2.5, 1.5, 4.0, 1.0'
 _GENERIC_SUBJECT_TAGS = {
     'tieng viet', 'tieng anh', 'khoa luan', 'khoa luan tot nghiep', 'luan van',
     'luan van thac sy', 'luan van thac si', 'luan van tot nghiep', 'luan an',
@@ -329,6 +329,9 @@ _FTS_COLUMN_WEIGHT = {
 }
 _FTS_COL_PREFIX = re.compile(r'^(?:\{([^}]+)\}|([a-z_]+))\s*:\s*(.*)$', re.DOTALL)
 _ISBN_HYPHENATED = re.compile(r'(?:^|[^0-9])(97[89](?:[0-9]|[- ]+[0-9]){10})(?![0-9])')
+_ISBN_PREFIXED_10 = re.compile(
+    r'\bisbn(?:[- ]?(?:10|13))?[:\s-]*([0-9](?:[0-9]|[- ]+[0-9]){8}[- ]*[0-9x])(?![0-9a-z])'
+)
 _ISBN_10_OR_13 = re.compile(r'^[0-9]{9}[0-9x]$|^97[89][0-9]{10}$')
 
 
@@ -351,6 +354,10 @@ def _extract_query_isbns(text):
     for match in _ISBN_HYPHENATED.finditer(lowered):
         digits = re.sub(r'[^0-9]', '', match.group(1))
         if len(digits) == 13 and digits not in found:
+            found.append(digits)
+    for match in _ISBN_PREFIXED_10.finditer(lowered):
+        digits = re.sub(r'[^0-9x]', '', match.group(1))
+        if len(digits) == 10 and _ISBN_10_OR_13.fullmatch(digits) and digits not in found:
             found.append(digits)
     for token in re.findall(r'[0-9][0-9-]{8,16}[0-9x]', lowered):
         digits = token.replace('-', '')
@@ -542,7 +549,7 @@ def _postgres_candidates(db, terms, kind, limit=None, *, fuzzy=False, tsquery=No
 
 
 def _fts_fetch(db_factory, match_expr, kind='all', *, limit=None, order_bm25=False, include_underscore=False, extra_isbns=()):
-    if not match_expr:
+    if not match_expr and not extra_isbns:
         return []
     store = getattr(db_factory, '__self__', None)
     if getattr(store, 'postgres', False) and hasattr(store, 'query_all'):
@@ -562,12 +569,18 @@ def _fts_fetch(db_factory, match_expr, kind='all', *, limit=None, order_bm25=Fal
             _SingleRead(), terms, kind, limit,
             tsquery=tsquery, weights=weights, special=special, isbns=merged_isbns,
         )
+    sqlite_match = match_expr
+    if extra_isbns:
+        isbn_group = _fts_group(extra_isbns)
+        if isbn_group:
+            isbn_clause = f'isbn : {isbn_group}'
+            sqlite_match = f'({match_expr}) OR ({isbn_clause})' if match_expr else isbn_clause
     sub = (
         'SELECT books_fts.rowid AS id FROM books_fts '
         'JOIN books b ON b.id = books_fts.rowid '
         'WHERE books_fts MATCH ? AND b.published = 1'
     )
-    params = [match_expr]
+    params = [sqlite_match]
     if kind != 'all':
         sub += ' AND b.kind = ?'
         params.append(kind)
@@ -724,15 +737,16 @@ def _fts_search_rows(db_factory, revision, normalized, words, languages, kind, f
                 if focused:
                     return tuple(focused)
 
+    query_isbns = tuple(_extract_query_isbns(normalized))
+
     if not fuzzy:
         match_expr = ' AND '.join(_fts_quote(w) for w in sorted(words))
-        rows = fetch(db_factory, match_expr, kind, extra_isbns=_extract_query_isbns(normalized))
+        rows = fetch(db_factory, match_expr, kind, extra_isbns=query_isbns)
         return tuple(_rank_keyword_rows(rows, normalized, words, languages, fuzzy=False))
 
     if getattr(getattr(db_factory, '__self__', None), 'postgres', False):
-        isbns = _extract_query_isbns(normalized)
         with db_factory() as db:
-            rows = _postgres_candidates(db, words, kind, fuzzy=True, isbns=isbns)
+            rows = _postgres_candidates(db, words, kind, fuzzy=True, isbns=query_isbns)
         return tuple(_rank_keyword_rows(rows, normalized, words, languages, fuzzy=True))
 
     # Fuzzy mode: expand query terms using compact SQLite fts5vocab, then fetch minimal candidates.
@@ -754,23 +768,23 @@ def _fts_search_rows(db_factory, revision, normalized, words, languages, kind, f
 
     if len(words) == 1:
         match_expr = group_exprs[0]
-        rows = fetch(db_factory, match_expr, kind)
+        rows = fetch(db_factory, match_expr, kind, extra_isbns=query_isbns)
     elif min_hits == len(words):
         match_expr = ' AND '.join(group_exprs)
-        rows = fetch(db_factory, match_expr, kind)
+        rows = fetch(db_factory, match_expr, kind, extra_isbns=query_isbns)
     elif len(words) <= 4:
         combos = ['(' + ' AND '.join(combo) + ')' for combo in combinations(group_exprs, min_hits)]
         match_expr = ' OR '.join(combos)
         if req_prefix:
             match_expr = f'{req_prefix} AND ({match_expr})'
-        rows = fetch(db_factory, match_expr, kind, limit=1500, order_bm25=True)
+        rows = fetch(db_factory, match_expr, kind, limit=1500, order_bm25=True, extra_isbns=query_isbns)
     else:
         exact_expr = ' AND '.join(_fts_quote(w) for w in sorted(words))
-        exact_rows = fetch(db_factory, exact_expr, kind)
+        exact_rows = fetch(db_factory, exact_expr, kind, extra_isbns=query_isbns)
         or_expr = ' OR '.join(group_exprs)
         if req_prefix:
             or_expr = f'{req_prefix} AND ({or_expr})'
-        broad_rows = fetch(db_factory, or_expr, kind, limit=800, order_bm25=True)
+        broad_rows = fetch(db_factory, or_expr, kind, limit=800, order_bm25=True, extra_isbns=query_isbns)
         seen_ids = set()
         rows = []
         for row in (*exact_rows, *broad_rows):
@@ -1322,6 +1336,7 @@ def _search_books_with_status_inner(state,query,kind='all',field='all'):
                     synonym_matched.append(book)
 
     exact_title_hit = any(_normalized_metadata(book['title']) == normalized for book in matched)
+    exact_isbn_hit = bool(matched) and bool(_extract_query_isbns(normalized))
     exact_unique_phrase_hit = phrase_matched and len(matched) == 1 and not synonym_matched
     hybrid_enabled = os.getenv('ENABLE_HYBRID_SEARCH', 'true').strip().lower() not in ('0', 'false', 'no')
     vectors = getattr(state, 'vectors', None)
@@ -1333,6 +1348,7 @@ def _search_books_with_status_inner(state,query,kind='all',field='all'):
         and not state.settings.testing
         and os.getenv('ENABLE_VECTORS', 'true').lower() == 'true'
         and not exact_title_hit
+        and not exact_isbn_hit
         and not exact_unique_phrase_hit
     )
     if not vectors_enabled:

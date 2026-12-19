@@ -32,9 +32,9 @@ export default function Shortcuts({ staff }) {
   return (
     <>
       {wait > 0 && (
-        <aside className="notice">
+        <div className="notice" role="alert">
           Dịch vụ tạm nghỉ. Thử lại sau {wait} giây. Yêu cầu sẽ không tự gửi lại.
-        </aside>
+        </div>
       )}
       {open && !staff && (
         <Modal title="Tìm nhanh" onClose={() => setOpen(false)}>
@@ -50,7 +50,7 @@ export default function Shortcuts({ staff }) {
           >
             <label>
               Tên sách, tác giả hoặc từ khóa
-              <input autoFocus name="term" required maxLength={200} />
+              <input autoFocus data-autofocus="" name="term" required maxLength={200} />
             </label>
             <button className="primary">Tra cứu</button>
           </form>

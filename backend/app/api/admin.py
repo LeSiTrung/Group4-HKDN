@@ -589,10 +589,10 @@ def retry_outbox(
     namespace: Literal['all', 'knowledge', 'books'] = Query(default='all'),
 ):
     store = getattr(request.app.state, 'store', None)
-    if not getattr(store, 'postgres', False):
-        raise HTTPException(409, 'Hàng đợi đồng bộ Outbox chỉ áp dụng cho chế độ PostgreSQL.')
-    from ..services import vector_outbox
     with admin_database(request, user, write=True) as db:
+        if not getattr(store, 'postgres', False):
+            raise HTTPException(409, 'Hàng đợi đồng bộ Outbox chỉ áp dụng cho chế độ PostgreSQL.')
+        from ..services import vector_outbox
         requeued = vector_outbox.retry_failed(db, namespace=None if namespace == 'all' else namespace)
         if requeued:
             audit(db, user['id'], 'outbox.retry', f'{namespace}:{requeued}')
@@ -816,9 +816,9 @@ def runtime_sample(request: Request, user: AdminUser):
     state = request.app.state
     store = getattr(state, 'store', None)
     database = {'engine': 'sqlite', 'healthy': True}
-    if getattr(store, 'postgres', False):
-        from ..services.vector_outbox import cached_outbox_stats
-        with admin_database(request, user) as db:
+    with admin_database(request, user) as db:
+        if getattr(store, 'postgres', False):
+            from ..services.vector_outbox import cached_outbox_stats
             database = {**store.status(db=db), 'outbox': cached_outbox_stats(store, db=db)}
     return {
         **state.metrics.snapshot(),
@@ -1441,9 +1441,9 @@ def user_state(
     request: Request,
     user: AdminUser,
 ):
-    if user_id == user['id']:
-        raise HTTPException(409, 'Không thể tự khóa hoặc đổi vai trò tài khoản quản trị của chính mình.')
     with admin_database(request, user, write=True) as db:
+        if user_id == user['id']:
+            raise HTTPException(409, 'Không thể tự khóa hoặc đổi vai trò tài khoản quản trị của chính mình.')
         lock = ' FOR UPDATE' if getattr(db, 'postgres', False) else ''
         target = db.execute('SELECT id, email, name, role, active, created_at FROM users WHERE id=?' + lock, (user_id,)).fetchone()
         if not target:

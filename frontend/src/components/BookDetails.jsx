@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api } from '../services/chatApi.js'
+import { api, pickSafeUrl } from '../services/chatApi.js'
 import { cleanBookDescription, displayDate, ErrorNotice, ExternalLink, formatCirculationBadge, Icon, Modal, Notice } from './UI.jsx'
 import { CITATION_STYLES, formatCitation } from '../utils/citations.js'
 import { subscribeBookmarks, isBookmarked, toggleBookmark } from '../utils/bookmarks.js'
@@ -25,6 +25,7 @@ export default function BookDetails({
   const [citeStyle, setCiteStyle] = useState('apa')
   const [copiedCite, setCopiedCite] = useState(false)
   const [saved, setSaved] = useState(() => isBookmarked(id))
+  const [liveStatus, setLiveStatus] = useState('')
   const copyTimer = useRef(null)
   const tabRefs = useRef([])
   const mounted = useRef(true)
@@ -47,7 +48,7 @@ export default function BookDetails({
     setCircBusy(false)
     clearTimeout(copyTimer.current)
     setBook(null); setCirculation(null); setCircError(''); setCircNotice('')
-    setError(''); setCopyError(''); setCopiedCite(false); setSaved(isBookmarked(id))
+    setError(''); setCopyError(''); setCopiedCite(false); setLiveStatus(''); setSaved(isBookmarked(id))
     api(`/catalog/${id}`, { signal: controller.signal })
       .then(data => {
         if (!ignore) {
@@ -113,6 +114,7 @@ export default function BookDetails({
       await copyText(citation.text)
       if (!mounted.current) return
       setCopiedCite(true)
+      setLiveStatus('Đã sao chép trích dẫn.')
       clearTimeout(copyTimer.current)
       copyTimer.current = setTimeout(() => {
         if (mounted.current) setCopiedCite(false)
@@ -160,6 +162,7 @@ export default function BookDetails({
   }
 
   const isDigital = book?.kind === 'digital'
+  const safeBookUrl = pickSafeUrl(book?.url, book?.source_url)
   const activeCirc = circulation || book?.circulation || null
   const circBadge = circulationEnabled && !isDigital && activeCirc
     ? formatCirculationBadge(activeCirc, { showZeroTotal: true })
@@ -168,6 +171,7 @@ export default function BookDetails({
 
   return (
     <Modal title="Chi tiết tài liệu" onClose={onClose} focusResetKey={id}>
+      <div className="sr-only" aria-live="polite" aria-atomic="true">{liveStatus}</div>
       <ErrorNotice>{error}</ErrorNotice>
       {!book && !error && <div className="loading-state" role="status">Đang mở thông tin tài liệu…</div>}
       {book && (
@@ -191,9 +195,13 @@ export default function BookDetails({
               {isDigital ? (
                 <div className="circulation-panel-row">
                   <p className="subtle">Tài liệu trực tuyến — mở liên kết để đọc online ngay, không cần đăng ký mượn bản giấy.</p>
-                  <ExternalLink className="primary" href={book.url || book.source_url}>
-                    Đọc trực tuyến <Icon name="link" size={16} />
-                  </ExternalLink>
+                  {safeBookUrl ? (
+                    <ExternalLink className="primary" href={safeBookUrl}>
+                      Đọc trực tuyến <Icon name="link" size={16} />
+                    </ExternalLink>
+                  ) : (
+                    <span className="subtle">Liên kết đọc trực tuyến chưa khả dụng.</span>
+                  )}
                 </div>
               ) : (
                 <div className="stack">
@@ -274,14 +282,20 @@ export default function BookDetails({
             </section>
           )}
           <div className="inline-actions book-detail-actions">
-            <ExternalLink className="secondary" href={book.url || book.source_url}>
-              Xem thông tin tại nguồn <Icon name="link" size={16} />
-            </ExternalLink>
+            {safeBookUrl && (
+              <ExternalLink className="secondary" href={safeBookUrl}>
+                Xem thông tin tại nguồn <Icon name="link" size={16} />
+              </ExternalLink>
+            )}
             <button
               type="button"
               className="secondary"
               aria-pressed={saved}
-              onClick={() => setSaved(toggleBookmark(book).saved)}
+              onClick={() => {
+                const nextSaved = toggleBookmark(book).saved
+                setSaved(nextSaved)
+                setLiveStatus(nextSaved ? 'Đã lưu tài liệu vào tủ sách.' : 'Đã bỏ lưu tài liệu khỏi tủ sách.')
+              }}
             >
               <Icon name="bookmark" size={16} filled={saved} />
               {saved ? 'Đã lưu vào tủ sách' : 'Lưu vào tủ sách'}
@@ -334,7 +348,7 @@ export default function BookDetails({
                 <article className="related-book" key={item.id || index}>
                   <Icon name="book" size={19} />
                   <div className="related-book-body">
-                    <ExternalLink href={item.url || item.source_url}><strong>{item.title}</strong></ExternalLink>
+                    <ExternalLink href={pickSafeUrl(item.url, item.source_url)}><strong>{item.title}</strong></ExternalLink>
                     <small>{item.author || 'Chưa có tác giả'}{item.year ? ` · ${item.year}` : ''}</small>
                     <small>Đối chiếu: {displayDate(item.checked_at)}</small>
                     {onSelectBook && item.id && (

@@ -1,6 +1,7 @@
 """PostgreSQL Transactional Outbox worker and reconciliation for Qdrant vectors."""
 
 import logging
+import re
 import threading
 import time
 from contextlib import suppress
@@ -20,6 +21,17 @@ logger = logging.getLogger(__name__)
 _OUTBOX_CACHE_LOCK = threading.Lock()
 _OUTBOX_CACHE: dict[int, tuple[float, dict]] = {}
 _OUTBOX_CACHE_TTL_SECONDS = 5.0
+_SAFE_ERROR_NAME_RE = re.compile(r'^[A-Za-z][A-Za-z0-9_.-]{0,79}$')
+
+
+def _sanitize_error_name(error_name: object) -> str:
+    if isinstance(error_name, BaseException):
+        candidate = type(error_name).__name__
+    else:
+        candidate = str(error_name or '').strip()
+    if _SAFE_ERROR_NAME_RE.fullmatch(candidate):
+        return candidate
+    return 'OutboxError'
 
 
 def invalidate_outbox_cache(store=None) -> None:
@@ -98,6 +110,7 @@ def mark_failed(store, event_id: int, source_revision: int, worker: str, error_n
     exhausted = int(attempts) >= int(max_attempts)
     next_status = 'failed' if exhausted else 'pending'
     backoff_seconds = 0 if exhausted else min(600, 15 * (2 ** max(0, int(attempts) - 1)))
+    safe_error = _sanitize_error_name(error_name)
     with store.connect() as db:
         cur = db.execute(
             """
@@ -109,7 +122,7 @@ def mark_failed(store, event_id: int, source_revision: int, worker: str, error_n
                 updated_at = now()
             WHERE id = ? AND source_revision = ? AND worker = ? AND status = 'processing'
             """,
-            (next_status, int(backoff_seconds), str(error_name)[:160], int(event_id), int(source_revision), str(worker)),
+            (next_status, int(backoff_seconds), safe_error, int(event_id), int(source_revision), str(worker)),
         )
         return cur.rowcount == 1
 

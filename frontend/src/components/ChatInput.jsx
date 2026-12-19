@@ -1,9 +1,25 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { forwardRef, memo, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { Icon } from './UI.jsx'
 
-const ChatInput = forwardRef(function ChatInput({ draftKey, onSend, onStop, busy, canStop = false, onVoice, listening }, ref) {
+const ChatInput = memo(forwardRef(function ChatInput({ draftKey, onSend, onStop, busy, canStop = false, onVoice, listening }, ref) {
   const [value, setValue] = useState('')
+  const [isMobileViewport, setIsMobileViewport] = useState(() => Boolean(window.matchMedia?.('(max-width: 700px)')?.matches))
+  const [isCoarsePointer, setIsCoarsePointer] = useState(() => Boolean(window.matchMedia?.('(pointer: coarse)')?.matches))
   const textareaRef = useRef(null)
+  useEffect(() => {
+    const mobileMedia = window.matchMedia?.('(max-width: 700px)')
+    const coarseMedia = window.matchMedia?.('(pointer: coarse)')
+    const syncMobile = event => setIsMobileViewport(Boolean(event.matches))
+    const syncCoarse = event => setIsCoarsePointer(Boolean(event.matches))
+    if (mobileMedia) setIsMobileViewport(Boolean(mobileMedia.matches))
+    if (coarseMedia) setIsCoarsePointer(Boolean(coarseMedia.matches))
+    mobileMedia?.addEventListener?.('change', syncMobile)
+    coarseMedia?.addEventListener?.('change', syncCoarse)
+    return () => {
+      mobileMedia?.removeEventListener?.('change', syncMobile)
+      coarseMedia?.removeEventListener?.('change', syncCoarse)
+    }
+  }, [])
   useEffect(() => {
     if (!draftKey) return
     try {
@@ -67,10 +83,10 @@ const ChatInput = forwardRef(function ChatInput({ draftKey, onSend, onStop, busy
         rows={1}
         value={value}
         onChange={event => setValue(event.target.value)}
-        placeholder={window.matchMedia?.('(max-width: 700px)')?.matches ? 'Hỏi trợ lý thư viện…' : 'Hỏi trợ lý về tài liệu, dịch vụ thư viện… (nhấn / để nhập nhanh)'}
-        enterKeyHint={window.matchMedia?.('(pointer: coarse)')?.matches ? 'enter' : 'send'}
+        placeholder={isMobileViewport ? 'Hỏi trợ lý thư viện…' : 'Hỏi trợ lý về tài liệu, dịch vụ thư viện… (nhấn / để nhập nhanh)'}
+        enterKeyHint={isCoarsePointer ? 'enter' : 'send'}
         onKeyDown={event => {
-          if (window.matchMedia?.('(pointer: coarse)')?.matches) return
+          if (isCoarsePointer) return
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
             event.preventDefault()
             submitText()
@@ -104,6 +120,6 @@ const ChatInput = forwardRef(function ChatInput({ draftKey, onSend, onStop, busy
       </div>
     </form>
   )
-})
+}))
 
 export default ChatInput

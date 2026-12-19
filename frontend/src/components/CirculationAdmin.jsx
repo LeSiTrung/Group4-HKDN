@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
 import { downloadBlob } from '../utils/download.js'
-import { safeFormula } from '../utils/report.js'
+import { safeFormula } from '../utils/formula.js'
 import { displayDate, Empty, ErrorNotice, Field, Icon, Modal } from './UI.jsx'
 
 const STATUS_FILTERS = [
@@ -149,6 +149,7 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
       <div className="kpi-grid circulation-kpi-grid">
         <button
           type="button"
+          aria-pressed={statusFilter === 'reserved'}
           className={`panel kpi-card kpi-interactive ${statusFilter === 'reserved' ? 'is-selected-kpi' : ''}`}
           onClick={() => { setStatusFilter(statusFilter === 'reserved' ? 'all' : 'reserved'); setPage(1) }}
         >
@@ -158,6 +159,7 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
         </button>
         <button
           type="button"
+          aria-pressed={statusFilter === 'checked_out'}
           className={`panel kpi-card kpi-interactive ${statusFilter === 'checked_out' ? 'is-selected-kpi' : ''}`}
           onClick={() => { setStatusFilter(statusFilter === 'checked_out' ? 'all' : 'checked_out'); setPage(1) }}
         >
@@ -167,6 +169,7 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
         </button>
         <button
           type="button"
+          aria-pressed={statusFilter === 'overdue'}
           className={`panel kpi-card kpi-interactive ${summary.overdue > 0 ? 'kpi-warn' : ''} ${statusFilter === 'overdue' ? 'is-selected-kpi' : ''}`}
           onClick={() => { setStatusFilter(statusFilter === 'overdue' ? 'all' : 'overdue'); setPage(1) }}
         >
@@ -176,6 +179,7 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
         </button>
         <button
           type="button"
+          aria-pressed={statusFilter === 'returned'}
           className={`panel kpi-card kpi-interactive ${statusFilter === 'returned' ? 'is-selected-kpi' : ''}`}
           onClick={() => { setStatusFilter(statusFilter === 'returned' ? 'all' : 'returned'); setPage(1) }}
         >
@@ -226,6 +230,7 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
           <button
             key={filter.id}
             type="button"
+            aria-pressed={statusFilter === filter.id}
             className={statusFilter === filter.id ? 'primary' : 'secondary'}
             onClick={() => { setStatusFilter(filter.id); setPage(1) }}
           >
@@ -326,7 +331,7 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
       {pages > 1 && (
         <nav className="pagination" aria-label="Phân trang mượn trả">
           <button type="button" className="secondary" disabled={busy || page <= 1} onClick={() => setPage(p => Math.max(1, p - 1))}>Trang trước</button>
-          <span>Trang {page} / {pages}</span>
+          <span aria-live="polite">Trang {page} / {pages}</span>
           <button type="button" className="secondary" disabled={busy || page >= pages} onClick={() => setPage(p => Math.min(pages, p + 1))}>Trang sau</button>
         </nav>
       )}

@@ -135,7 +135,7 @@ export default function UsersAdmin({ rows, currentUser, busy = false, modalError
       <details className="panel rbac-matrix-disclosure">
         <summary>Xem ma trận phân quyền (Quản trị viên · Thủ thư · Bạn đọc)</summary>
         <p className="subtle">Mọi thay đổi vai trò hoặc khóa tài khoản đều tự động thu hồi phiên đăng nhập hiện có và ghi vào Nhật ký kiểm duyệt.</p>
-        <div className="table-wrap rbac-matrix-wrap">
+        <div className="table-wrap rbac-matrix-wrap" role="region" aria-label="Ma trận phân quyền theo vai trò" tabIndex={0}>
           <table>
             <caption className="sr-only">Ma trận phân quyền theo vai trò</caption>
             <thead>
@@ -195,7 +195,7 @@ export default function UsersAdmin({ rows, currentUser, busy = false, modalError
         </button>
       </div>
 
-      <div className="panel table-wrap">
+      <div className="panel table-wrap" role="region" aria-label="Danh sách tài khoản người dùng" tabIndex={0}>
         <table>
           <caption className="sr-only">Danh sách tài khoản người dùng</caption>
           <thead>

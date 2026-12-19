@@ -42,7 +42,7 @@ Lệnh dựng chỉ mục chủ động tải mô hình nhúng lần đầu. `DA
 | Nhóm | Biến và ý nghĩa |
 | --- | --- |
 | Dữ liệu | `DATA_DIR`: SQLite, chỉ mục vectơ và bộ nhớ đệm mô hình. Mặc định `backend/runtime` khi không cấu hình; `TTS_MODEL_DIR`: thư mục mô hình Piper dự phòng (mặc định `/opt/piper-voices` trong Docker, bỏ trống để tắt mô hình đóng gói) |
-| PostgreSQL 16 (tùy chọn) | `UTH_POSTGRES_URL` (schema `uth_library` ở phiên bản `0004_outbox`, để trống `UTH_DATABASE_URL`), `UTH_POSTGRES_POOL_MIN`/`UTH_POSTGRES_POOL_MAX` (`2`/`10`), `UTH_POSTGRES_PREPARE=false` (chỉ bật `true` ngoài transaction pooler), `UTH_NODE` (`laptop` \| `instabox` trong chế độ 2 máy); `UTH_DATABASE_URL` chỉ dùng cho chế độ HA `uth_sync` cũ |
+| PostgreSQL 16 (tùy chọn) | `UTH_POSTGRES_URL` (schema `uth_library` ở phiên bản `0005_isbn`, để trống `UTH_DATABASE_URL`), `UTH_POSTGRES_POOL_MIN`/`UTH_POSTGRES_POOL_MAX` (`2`/`10`), `UTH_POSTGRES_PREPARE=false` (chỉ bật `true` ngoài transaction pooler), `UTH_NODE` (`laptop` \| `instabox` trong chế độ 2 máy); `UTH_DATABASE_URL` chỉ dùng cho chế độ HA `uth_sync` cũ |
 | Tìm kiếm lai & Outbox | `ENABLE_HYBRID_SEARCH=true` (đặt `false` để quay lui tức thời về tìm kiếm từ khóa), `ENABLE_OUTBOX_WORKER=true`, `QDRANT_USE_ALIASES=true`, `RAG_VECTOR_TOP_K=6`, `RRF_K=60`, `RRF_WEIGHT_LEXICAL`/`SEMANTIC`/`SYNONYM`/`FUZZY` |
 | Trình duyệt | `COOKIE_SECURE=true` trên HTTPS; `ALLOWED_ORIGINS=https://hostname-thuc-te`, không ký tự đại diện, không đường dẫn |
 | Mượn trả | `ENABLE_CIRCULATION=true` (mặc định bật mượn sách giấy trên toàn danh mục), `CIRCULATION_DEFAULT_COPIES=3`, `CIRCULATION_MAX_ACTIVE_LOANS=5`, `CIRCULATION_LOAN_DAYS=14`, `CIRCULATION_RENEW_DAYS=7`; `ENABLE_DEMO_RESERVATIONS=false` (chỉ bật nếu cần màn hình thư viện mẫu cũ) |
@@ -87,7 +87,7 @@ Khi danh mục vượt 100.000 đoạn vectơ, có thể bật dịch vụ Qdran
 
 ### Chế độ PostgreSQL 16 trực tiếp (`compose.postgres.yaml`)
 
-SQLite vẫn là mặc định cho máy đơn và phát triển cục bộ. Khi triển khai trực tiếp với PostgreSQL 16 (`uth_library`, đã nâng lên `0004_outbox`) cùng Qdrant độc lập, dùng tệp ghi đè `compose.postgres.yaml`:
+SQLite vẫn là mặc định cho máy đơn và phát triển cục bộ. Khi triển khai trực tiếp với PostgreSQL 16 (`uth_library`, đã nâng lên `0005_isbn`) cùng Qdrant độc lập, dùng tệp ghi đè `compose.postgres.yaml`:
 
 ```bash
 docker compose --env-file backend/.env --profile qdrant -f compose.yaml -f compose.postgres.yaml up -d --build

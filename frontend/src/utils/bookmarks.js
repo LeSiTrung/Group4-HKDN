@@ -1,3 +1,5 @@
+import { pickSafeUrl, safeUrl } from '../services/chatApi.js'
+
 export const BOOKMARKS_STORAGE_KEY = 'uth_library_bookmarks_v1'
 const BOOKMARKS_EVENT = 'uth-bookmarks-changed'
 
@@ -19,8 +21,31 @@ export function getBookmarks() {
     const raw = window.localStorage.getItem(BOOKMARKS_STORAGE_KEY)
     if (!raw) return []
     const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed.filter(item => item && item.id && item.title) : []
+    if (!Array.isArray(parsed)) {
+      try { window.localStorage.removeItem(BOOKMARKS_STORAGE_KEY) } catch { /* ignore */ }
+      return []
+    }
+    return parsed
+      .filter(item => (
+        item
+        && typeof item === 'object'
+        && (typeof item.id === 'string' || typeof item.id === 'number')
+        && String(item.id).trim() !== ''
+        && typeof item.title === 'string'
+        && item.title.trim() !== ''
+      ))
+      .map(item => ({
+        id: item.id,
+        title: item.title,
+        author: typeof item.author === 'string' ? item.author : '',
+        year: typeof item.year === 'string' || typeof item.year === 'number' ? String(item.year) : '',
+        kind: typeof item.kind === 'string' ? item.kind : 'books',
+        url: safeUrl(item.url) || '',
+        checked_at: typeof item.checked_at === 'string' ? item.checked_at : '',
+        savedAt: typeof item.savedAt === 'string' ? item.savedAt : '',
+      }))
   } catch {
+    try { window.localStorage.removeItem(BOOKMARKS_STORAGE_KEY) } catch { /* ignore */ }
     return []
   }
 }
@@ -56,7 +81,7 @@ export function toggleBookmark(book) {
     author: book.author || '',
     year: book.year || '',
     kind: book.kind || 'books',
-    url: book.url || book.source_url || '',
+    url: pickSafeUrl(book.url, book.source_url) || '',
     checked_at: book.checked_at || '',
     savedAt: new Date().toISOString(),
   }

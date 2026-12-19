@@ -1,5 +1,3 @@
-import { downloadBlob } from '../utils/download.js'
-
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
 let sessionVersion = 0
 let sessionMarker = null
@@ -114,16 +112,37 @@ export async function api(path, { body, responseType, timeoutMs = 90000, ...opti
 export async function downloadApiFile(path, fallbackFilename, options = {}) {
   const { blob, disposition } = await api(path, { ...options, responseType: 'blob' })
   const match = /filename="?([^";]+)"?/i.exec(disposition || '')
-  const filename = match?.[1] || fallbackFilename
+  const rawName = (match?.[1] || '').replace(/[\u0000-\u001f\u007f]/g, '').split(/[/\\]/).pop()?.trim()
+  const filename = rawName && rawName !== '.' && rawName !== '..' ? rawName : fallbackFilename
+  const { downloadBlob } = await import('../utils/download.js')
   downloadBlob(blob, filename)
   return filename
 }
 
+const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/
+
 export function safeUrl(value) {
+  if (typeof value !== 'string' || !value || CONTROL_CHAR_RE.test(value)) return undefined
+  const trimmed = value.trim().normalize('NFC')
+  if (!trimmed || CONTROL_CHAR_RE.test(trimmed) || !/^https:\/\/[^/\\]/i.test(trimmed)) return undefined
+  const authority = trimmed.slice(8).split(/[/?#]/, 1)[0]
+  if (!authority || authority.includes('@') || authority.includes('\\')) return undefined
   try {
-    const url = new URL(value)
-    return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : undefined
-  } catch { return undefined }
+    const url = new URL(trimmed)
+    return url.protocol === 'https:' && Boolean(url.hostname) && !url.username && !url.password
+      ? url.href
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export function pickSafeUrl(...values) {
+  for (const value of values) {
+    const safe = safeUrl(value)
+    if (safe) return safe
+  }
+  return undefined
 }
 
 function buildChatBody(message, conversationId, guestHistory, bookId) {
@@ -205,14 +224,43 @@ export async function streamChat(message, conversationId, guestHistory, { signal
         let streamError = null
         let streamClosed = false
         const handleFrame = (eventName, rawData) => {
+          if (streamError || donePayload) return
           let parsed = null
-          try { parsed = JSON.parse(rawData) } catch { parsed = { text: rawData } }
-          if (eventName === 'status') onStatus?.(parsed)
-          else if (eventName === 'delta') onDelta?.(typeof parsed === 'string' ? parsed : parsed?.text || '')
-          else if (eventName === 'done') donePayload = parsed
-          else if (eventName === 'error') {
-            if (parsed?.status === 401 && version === sessionVersion && bindSession) window.dispatchEvent(new Event('library-session-expired'))
-            streamError = buildError(parsed, parsed?.status || 500)
+          let validJson = false
+          try {
+            parsed = JSON.parse(rawData)
+            validJson = true
+          } catch {
+            validJson = false
+          }
+          if (eventName === 'status') {
+            if (validJson && parsed && typeof parsed === 'object') onStatus?.(parsed)
+          } else if (eventName === 'delta') {
+            const text = validJson
+              ? (typeof parsed === 'string' ? parsed : (parsed && typeof parsed === 'object' && typeof parsed.text === 'string' ? parsed.text : null))
+              : null
+            if (text === null) {
+              const invalid = new Error('Máy chủ trả về dữ liệu luồng không hợp lệ. Vui lòng thử lại.')
+              invalid.noFallback = true
+              streamError = invalid
+              return
+            }
+            if (text) onDelta?.(text)
+          } else if (eventName === 'done') {
+            if (!validJson || !parsed || typeof parsed !== 'object' || typeof parsed.answer !== 'string') {
+              const invalid = new Error('Máy chủ trả về dữ liệu không hợp lệ. Vui lòng thử lại.')
+              invalid.noFallback = true
+              streamError = invalid
+              return
+            }
+            donePayload = parsed
+          } else if (eventName === 'error') {
+            if (validJson && parsed && typeof parsed === 'object') {
+              if (parsed.status === 401 && version === sessionVersion && bindSession) window.dispatchEvent(new Event('library-session-expired'))
+              streamError = buildError(parsed, parsed.status || 500)
+            } else {
+              streamError = buildError({ detail: rawData?.trim() || 'Yêu cầu chưa thực hiện được.' }, 500)
+            }
           }
         }
         try {

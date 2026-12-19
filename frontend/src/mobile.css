@@ -41,6 +41,7 @@
   .sidebar .nav-link, .sidebar .history-open { min-height: 44px; }
   .topbar { background: var(--surface); }
   .app-shell.is-admin-shell .connection { font-size: 0; padding: 4px; gap: 0; }
+  .app-shell.is-admin-shell .connection:not(.online) > span { background: transparent; border: 2px solid currentColor; width: 8px; height: 8px; }
   .mobile-admin-jump { padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--surface); }
   .mobile-admin-jump select { color: var(--primary); background-color: var(--soft); border-color: var(--soft-border); font-weight: 600; }
   .app-shell :is(input, textarea, select):not([type=checkbox],[type=radio]) { font-size: max(16px, 1em); }
@@ -63,8 +64,10 @@
   .loan-card-actions > button, .loan-connect-actions > button { flex: 1 1 120px; }
   .study.content-page { gap: 14px; }
   .study .page-heading { margin-bottom: 0; }
-  .study .study-sections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .study .study-sections { display: grid; gap: 8px; }
+  .study .study-section-nav, .study .study-display-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .study .study-sections button { width: 100%; justify-content: center; padding-inline: 4px; font-size: .875em; }
+  .study a { display: inline-flex; align-items: center; min-height: 44px; padding-block: 6px; }
   .study .study-stats { gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .study .study-stats button { padding: 12px; font-size: .875em; border-radius: 12px; }
   .study .study-stats strong { font-size: 1.35em; }
@@ -96,6 +99,7 @@
   .composer .send-button, .composer .stop-button { width: 44px; height: 44px; padding: 0; border-radius: 14px; }
   .composer-note { margin-top: 5px; font-size: 12px; opacity: 1; }
   .chat-bottom:focus-within .composer-note { display: none; }
+  .chat-workspace :is(.compact-action, .chat-book-link, .chip-button, .suggestions button, .scroll-bottom-btn) { min-height: 44px; }
   .message-content { font-size: 16px; overflow-wrap: anywhere; }
   .modal[open], .modal.import-modal[open], .modal.auth-modal[open] {
     --gutter: max(10px, env(safe-area-inset-top), env(safe-area-inset-bottom));
@@ -108,7 +112,8 @@
   .modal-body { padding-inline: 16px; }
   .modal-body .form-actions > button { flex: 1 1 115px; }
   .modal-body .inline-actions { flex-wrap: wrap; }
-  .modal-body :is(.secondary,.primary,.text-button) { min-height: 44px; }
+  .modal-body :is(.secondary,.primary,.text-button,.citation-tab) { min-height: 44px; }
+  .modal-body .related-book a { display: inline-flex; align-items: center; min-height: 44px; padding-block: 6px; }
   .auth-modal .modal-body { padding: 4px 20px 12px; }
   .auth-modal .modal-head { padding: 20px 20px 4px; }
   .auth-modal .modal-head h2 { font-size: clamp(20px, 5.8vw, 24px); }

@@ -10,6 +10,7 @@ from functools import lru_cache
 
 from .catalog import _rrf_float, normalize_catalog
 from .faq_bm25 import bm25
+from .multi_source import related_guide
 from .rag_service import (
     chunk_text,
     keyword_search,
@@ -56,6 +57,13 @@ _SUPPLEMENT_GENERIC = frozenset({
     'em', 'cac', 'cung', 'ma', 'roi', 'voi', 'bang', 'phai', 'se',
     'khi', 'truoc', 'sau', 'vao', 'ra', 'tu', 'do', 'cho', 'dich', 'vu',
     'mien', 'phi',
+})
+# Closed-class Vietnamese function/discourse words that must not dominate rerank BM25 or body-only boosts.
+_RERANK_FUNCTION_WORDS = frozenset({
+    'a', 'bi', 'cac', 'chi', 'chua', 'con', 'cung', 'da', 'de', 'do',
+    'em', 'gi', 'hay', 'hoac', 'khi', 'lai', 'ma', 'nen', 'neu', 'nha',
+    'nhe', 'nhi', 'o', 'phai', 'ra', 'roi', 'sao', 'sau', 'se', 'thi',
+    'trong', 'truoc', 'tu', 'vao', 'vay', 'vi', 'voi',
 })
 
 
@@ -115,34 +123,55 @@ def _bm25_rank(question, rows):
 
 
 def _rerank(question, ranked, rows):
-    """BM25 on FAQ metadata and phrase overlap, restricted to accepted candidates."""
+    """Calibrated metadata BM25, phrase overlap, and rare body-only resource boost."""
     if len(ranked) < 2 or ranked[0][1] >= 1:
         return ranked
-    query = tokens(question)
-    if len(query) < 2:
+    raw_query = tokens(question)
+    if len(raw_query) < 2:
         return ranked
+    specific_query = raw_query - _RERANK_FUNCTION_WORDS
+    query = specific_query if len(specific_query) >= 2 else raw_query
+
     documents = {r['id']: _words(r) for r in rows}
     frequency = Counter(word for doc in documents.values() for word in query.intersection(doc))
     average = sum(map(len, documents.values())) / len(documents) or 1
     weights = {w: math.log(1 + (len(rows) - frequency[w] + 0.5) / (frequency[w] + 0.5)) for w in query}
+    weight_total = sum(weights.values()) or 1.0
     words = normalize(question).split()
     phrases = set(zip(words, words[1:], words[2:], strict=False))
     long_phrases = set(zip(words, words[1:], words[2:], words[3:], strict=False))
-    body_only = {w for w in query if not frequency[w]}
+
+    # Only rare non-function terms absent from all metadata can identify a named resource in a passage.
+    body_candidates = {w for w in specific_query if not frequency[w] and len(w) >= 3}
+    rare_body = set()
+    answer_terms = {}
+    if body_candidates:
+        answer_terms = {r['id']: _answer_terms(r['answer']) for r in rows}
+        answer_freq = Counter(w for terms in answer_terms.values() for w in body_candidates.intersection(terms))
+        max_rare_df = max(1, len(rows) // 10)
+        rare_body = {w for w in body_candidates if 1 <= answer_freq[w] <= max_rare_df}
 
     def relevance(pair):
         row, original = pair
         doc = documents[row['id']]
         counts = Counter(doc)
         penalty = 1.2 * (0.25 + 0.75 * len(doc) / average)
-        bm25 = sum(weight * counts[w] * 2.2 / (counts[w] + penalty) for w, weight in weights.items())
+        bm25_score = sum(weight * counts[w] * 2.2 / (counts[w] + penalty) for w, weight in weights.items())
         canonical = normalize(row['question']).split()
         overlap = len(phrases.intersection(zip(canonical, canonical[1:], canonical[2:], strict=False)))
         precise = bool(long_phrases.intersection(zip(canonical, canonical[1:], canonical[2:], canonical[3:], strict=False)))
-        # Terms absent from all metadata can still identify a named resource in a passage.
-        body_match = len(body_only.intersection(_answer_terms(row['answer']))) if body_only else 0
-        return (original + 0.36 * bm25 / sum(weights.values()) + 0.15 * min(4, overlap)
-                + 0.18 * precise + 0.16 * min(2, body_match))
+        if rare_body:
+            matched_body = rare_body.intersection(answer_terms[row['id']])
+            body_ratio = sum(weights[w] for w in matched_body) / weight_total
+        else:
+            body_ratio = 0.0
+        return (
+            original
+            + 0.36 * bm25_score / weight_total
+            + 0.08 * min(3, overlap)
+            + 0.10 * precise
+            + 0.40 * body_ratio
+        )
 
     ordered = sorted(((row, relevance((row, score))) for row, score in ranked), key=lambda p: p[1], reverse=True)
     # Do not promote a weak match into the strong FAQ band due to BM25 units.
@@ -302,6 +331,13 @@ def retrieve_knowledge(question, rows, vectors=None, *, index_rows=None):
         ]
     if not strong and not semantic_rows:
         ranked = _rerank(question, ranked, rows)
+    # A reviewed troubleshooting guide can supplement the first two matches,
+    # but must never become the primary answer or create a confidence tie.
+    if ranked and len(query_tokens) >= 6 and all('category' in row and 'status' in row for row in rows):
+        guide = related_guide(question, rows, [row for row, _ in ranked[:2]])
+        if guide and guide['id'] not in {row['id'] for row, _ in ranked}:
+            score = ranked[2][1] if len(ranked) > 2 else min(0.4, ranked[-1][1] * 0.5)
+            ranked.insert(2, (guide, score))
     evidence = []
     chunker = chunk_text if chunk_text is not _DEFAULT_CHUNK_TEXT else sentence_aware_chunks
     for row, _ in ranked[:3]:

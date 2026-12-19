@@ -14,6 +14,7 @@ export default function KnowledgeGapAdmin({
 }) {
   const [searchInput, setSearchInput] = useState(query.q || '')
   const pages = rows ? Math.max(1, Math.ceil(rows.total / rows.page_size)) : 1
+  const hasSummary = Boolean(rows?.summary)
   const summary = rows?.summary || {
     total: 0,
     open: 0,
@@ -46,18 +47,22 @@ export default function KnowledgeGapAdmin({
       <Notice>Hiển thị các lượt chatbot chưa trả lời dứt điểm, cần xác nhận hoặc dùng chế độ dự phòng cùng câu hỏi liền trước để bổ sung kho tri thức. Không kèm thông tin tài khoản hay toàn bộ hội thoại.</Notice>
       {rows && (
         <section className="gap-summary-grid" aria-label="Tổng hợp khoảng trống tri thức">
-          {summaryItems.map(entry => (
+          {summaryItems.map(entry => {
+            const active = query.kind === entry.key && (query.state || 'open') === 'open'
+            return (
             <button
               type="button"
               key={entry.key}
-              className={`panel gap-summary-card ${query.kind === entry.key && (query.state || 'open') === 'open' ? 'is-active' : ''}`}
+              aria-pressed={active}
+              className={`panel gap-summary-card ${active ? 'is-active' : ''}`}
               disabled={loading || busy}
               onClick={() => onQuery({ ...query, state: 'open', kind: entry.key, page: 1 })}
             >
               <span className="kpi-label">{entry.label}</span>
               <strong className="gap-summary-value">{Number(entry.value ?? 0).toLocaleString('vi-VN')}</strong>
             </button>
-          ))}
+            )
+          })}
         </section>
       )}
       {topQuestions.length > 0 && (
@@ -91,7 +96,7 @@ export default function KnowledgeGapAdmin({
           </div>
         </section>
       )}
-      <form className="filter-row" onSubmit={submitSearch}>
+      <form className="filter-row gap-filter-row" onSubmit={submitSearch}>
         <label className="input-with-icon">
           <Icon name="search" />
           <input
@@ -110,9 +115,9 @@ export default function KnowledgeGapAdmin({
             disabled={loading}
             onChange={event => onQuery({ ...query, state: event.target.value, page: 1 })}
           >
-            <option value="open">Chưa xử lý ({openCount})</option>
-            <option value="resolved">Đã xử lý / Bỏ qua ({resolvedCount})</option>
-            <option value="all">Tất cả ({summary.total})</option>
+            <option value="open">Chưa xử lý{hasSummary ? ` (${openCount})` : ''}</option>
+            <option value="resolved">Đã xử lý / Bỏ qua{hasSummary ? ` (${resolvedCount})` : ''}</option>
+            <option value="all">Tất cả{hasSummary ? ` (${summary.total})` : ''}</option>
           </select>
         </Field>
         <Field label="Lọc loại khoảng trống">
@@ -122,11 +127,11 @@ export default function KnowledgeGapAdmin({
             disabled={loading}
             onChange={event => onQuery({ ...query, kind: event.target.value, page: 1 })}
           >
-            <option value="all">Tất cả loại ({openCount})</option>
-            <option value="not_found">Chưa đủ thông tin ({summary.not_found})</option>
-            <option value="needs_confirmation">Cần xác nhận ({summary.needs_confirmation})</option>
-            <option value="clarify">Cần làm rõ ({summary.clarify})</option>
-            <option value="fallback">Dự phòng AI ({summary.fallback})</option>
+            <option value="all">Tất cả loại{hasSummary ? ` (${openCount})` : ''}</option>
+            <option value="not_found">Chưa đủ thông tin{hasSummary ? ` (${summary.not_found})` : ''}</option>
+            <option value="needs_confirmation">Cần xác nhận{hasSummary ? ` (${summary.needs_confirmation})` : ''}</option>
+            <option value="clarify">Cần làm rõ{hasSummary ? ` (${summary.clarify})` : ''}</option>
+            <option value="fallback">Dự phòng AI{hasSummary ? ` (${summary.fallback})` : ''}</option>
           </select>
         </Field>
         <button type="submit" className="secondary fit" disabled={loading}>Lọc</button>
@@ -213,7 +218,7 @@ export default function KnowledgeGapAdmin({
       )}
       <nav className="inline-actions pagination" aria-label="Phân trang khoảng trống tri thức">
         <button className="secondary" disabled={loading || query.page <= 1} onClick={() => onQuery({ ...query, page: query.page - 1 })}>Trang trước</button>
-        <span>Trang {query.page}{rows ? ` / ${pages}` : ''}</span>
+        <span aria-live="polite">Trang {query.page}{rows ? ` / ${pages}` : ''}</span>
         <button className="secondary" disabled={loading || !rows || query.page >= pages} onClick={() => onQuery({ ...query, page: query.page + 1 })}>Trang sau</button>
       </nav>
     </>

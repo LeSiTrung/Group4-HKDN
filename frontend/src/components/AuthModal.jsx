@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
-import { Icon, Modal } from './UI.jsx'
+import { ExternalLink, Icon, Modal } from './UI.jsx'
 
 function AuthField({ label, name, icon, error, hint, secret, ...props }) {
   const id = useId()
@@ -110,7 +110,7 @@ export function AuthModal({ onClose, onSuccess }) {
         {error && <div className="notice error" ref={notice} role="alert" tabIndex={-1}>
           <Icon name="info" /><div><strong>{error.message}</strong>
             {error.status === 401 && <span>Kiểm tra lại email hoặc dùng biểu tượng mắt để xem mật khẩu.</span>}
-            {error.status === 403 && <a href="https://junndung.tech/#chat">Mở trang chính của thư viện</a>}
+            {error.status === 403 && <ExternalLink href="https://junndung.tech/#chat">Mở trang chính của thư viện</ExternalLink>}
           </div>
         </div>}
         <button className="primary full-width auth-submit" disabled={busy}>

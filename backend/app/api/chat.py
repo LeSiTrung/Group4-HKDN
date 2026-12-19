@@ -11,7 +11,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, PrivateAttr, field_validator
 
 from ..database.shared import Conflict, Unavailable
-from ..services import dialog_memory
+from ..services import dialog_memory, llm_service
 from ..services.assistant import stage_callback
 from ..services.circulation import attach_circulation_from_factory
 from .auth import OptionalUser, ensure_current_account, read_database
@@ -25,12 +25,25 @@ MAX_HISTORY_CONTENT_CHARS = 65536
 MAX_CHAT_MESSAGE_CHARS = 262144
 
 
+def _validate_utf8_text(value: str) -> str:
+    try:
+        value.encode('utf-8')
+    except UnicodeEncodeError as exc:
+        raise ValueError('Nội dung chứa ký tự Unicode không hợp lệ.') from exc
+    return value
+
+
 class HistoryTurn(BaseModel):
     summary: dialog_memory.Summary | None = None
     role: Literal['user', 'assistant']
     content: str = Field(max_length=MAX_HISTORY_CONTENT_CHARS)
     book_ids: list[BookId] = Field(default_factory=list, max_length=5)
     list_book_ids: list[BookId] = Field(default_factory=list, max_length=5)
+
+    @field_validator('content')
+    @classmethod
+    def valid_utf8(cls, value: str) -> str:
+        return _validate_utf8_text(value)
 
 
 class ChatRequest(BaseModel):
@@ -43,6 +56,7 @@ class ChatRequest(BaseModel):
     @field_validator('message')
     @classmethod
     def nonblank(cls, value):
+        _validate_utf8_text(value)
         if not value.strip():
             raise ValueError('Vui lòng nhập câu hỏi.')
         return value
@@ -83,9 +97,21 @@ def _check_user_quota(db, user_id: int, cid: int | None, added_chars: int) -> No
 def _load_context(request: Request, payload: ChatRequest, user):
     cid = payload.conversation_id
     last_message_id = None
-    history = [] if user else [turn.model_dump(exclude_defaults=True, exclude={'summary'}) for turn in payload.history]
-    if history and payload.history[-1].role == 'assistant' and payload.history[-1].summary:
-        payload._summary = payload.history[-1].summary
+    if user:
+        history = []
+    else:
+        history = [
+            turn.model_dump(exclude_defaults=True, exclude={'summary'})
+            for turn in payload.history
+            if not llm_service._has_prompt_injection(turn.content)
+        ]
+        if (
+            payload.history
+            and payload.history[-1].role == 'assistant'
+            and payload.history[-1].summary
+            and not llm_service._has_prompt_injection(payload.history[-1].content)
+        ):
+            payload._summary = payload.history[-1].summary
     if user:
         with read_database(request) as db:
             db.execute('BEGIN')
@@ -210,11 +236,13 @@ def _run_answer(request: Request, payload: ChatRequest, history, user=None):
         with request.app.state.db() as db:
             ensure_current_account(db, user, lock=False)
             profile = dialog_memory.profile_for(db, user['id'])
-    result, question = (None, payload.message) if payload.book_id else dialog_memory.resolve(
+    is_injected = llm_service._has_prompt_injection(payload.message)
+    result, question = (None, payload.message) if (payload.book_id or is_injected) else dialog_memory.resolve(
         request.app.state, payload.message, history, payload._summary, profile)
     if result is None:
         result = answer_fn(question, history, **kwargs)
-    dialog_memory.update(payload._summary, question, result)
+    if not is_injected:
+        dialog_memory.update(payload._summary, question, result)
     if not user:
         result = {**result, 'summary': payload._summary}
     if (

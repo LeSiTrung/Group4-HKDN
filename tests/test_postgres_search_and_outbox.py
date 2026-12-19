@@ -102,7 +102,10 @@ def test_migration_upgrade_downgrade_and_search_triggers(pg_dsn, sample_sqlite):
         assert pg.execute("SELECT version_num FROM alembic_version").fetchone() == (EXPECTED_REVISION,)
         command.downgrade(config, "0002_runtime")
         assert pg.execute("SELECT version_num FROM alembic_version").fetchone() == ("0002_runtime",)
+        command.upgrade(config, "0004_outbox")
+        pg.execute("UPDATE books SET subjects='ISBN-10: 0-306-40615-2' WHERE id=2")
         command.upgrade(config, "head")
+        assert pg.execute("SELECT isbns FROM book_search WHERE book_id=2").fetchone()[0] == ['0306406152']
         assert pg.execute("SELECT version_num FROM alembic_version").fetchone() == (EXPECTED_REVISION,)
 
     store = PostgresStore(pg_dsn)

@@ -1,12 +1,14 @@
-import { memo, useEffect, useRef, useState } from 'react'
-import { api, quoteBookTitle } from '../services/chatApi.js'
+import { memo, Suspense, useEffect, useId, useRef, useState } from 'react'
+import { api, pickSafeUrl, quoteBookTitle } from '../services/chatApi.js'
 import { cleanBookDescription, displayDate, displayTime, ErrorNotice, ExternalLink, formatCirculationBadge, Icon, Status } from './UI.jsx'
-import GuideImage from './GuideImage.jsx'
-import CirculationActionCard from './CirculationActionCard.jsx'
+import { CirculationActionCard, GuideImage } from '@views'
 import PinBook from './PinBook.jsx'
 import { SafeMarkdown } from '../utils/safeMarkdown.jsx'
 import { getBookmarks, isBookmarked, subscribeBookmarks, toggleBookmark } from '../utils/bookmarks.js'
 import { copyText } from '../utils/clipboard.js'
+
+const GUIDE_PDF_PREFIX = 'https://opacthuvien.ut.edu.vn/opac/Upload/HDSD_TRACUU_OPAC.v1.1.pdf#page='
+const GUIDE_IMAGE_URLS = new Set([`${GUIDE_PDF_PREFIX}3`, `${GUIDE_PDF_PREFIX}4`, `${GUIDE_PDF_PREFIX}6`])
 
 
 function resolveMessageStatus(item) {
@@ -47,11 +49,13 @@ const ChatMessage = memo(function ChatMessage({
   onLogin,
   busy = false,
 }) {
+  const feedbackFormId = useId()
   const [feedback, setFeedback] = useState({ rating: item.feedback_rating, comment: item.feedback_comment || '' })
   const [draft, setDraft] = useState(null)
   const [error, setError] = useState('')
   const [ratingBusy, setRatingBusy] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [copyAnnouncement, setCopyAnnouncement] = useState('')
   const copyTimer = useRef(null)
   const ratingPending = useRef(false)
   const mounted = useRef(true)
@@ -106,9 +110,13 @@ const ChatMessage = memo(function ChatMessage({
       await copyText(item.content)
       if (!mounted.current) return
       setCopied(true)
+      setCopyAnnouncement('Đã sao chép câu trả lời vào bộ nhớ tạm.')
       clearTimeout(copyTimer.current)
       copyTimer.current = setTimeout(() => {
-        if (mounted.current) setCopied(false)
+        if (mounted.current) {
+          setCopied(false)
+          setCopyAnnouncement('')
+        }
       }, 2000)
     } catch {
       if (mounted.current) setError('Không sao chép được câu trả lời. Bạn có thể chọn văn bản trực tiếp.')
@@ -134,10 +142,16 @@ const ChatMessage = memo(function ChatMessage({
           {assistant ? <SafeMarkdown text={item.content || ''} /> : item.content}
         </div>
         {assistant && item.circulation_action && (
-          <CirculationActionCard action={item.circulation_action} user={user} onLogin={onLogin} />
+          <Suspense fallback={null}>
+            <CirculationActionCard action={item.circulation_action} user={user} onLogin={onLogin} />
+          </Suspense>
         )}
         {assistant && item.mode === 'demo_reservation' && <p className="guide-note"><a href="#demo-library">Mở Thư viện mẫu</a></p>}
-        {assistant && item.mode === 'faq' && item.status === 'answered' && [...new Set((item.sources || []).map(source => source.url))].map((url, index) => <GuideImage key={url || index} sourceUrl={url} />)}
+        {assistant && item.mode === 'faq' && item.status === 'answered' && [...new Set((item.sources || []).map(source => source?.url).filter(url => GUIDE_IMAGE_URLS.has(url)))].map(url => (
+          <Suspense key={url} fallback={null}>
+            <GuideImage sourceUrl={url} />
+          </Suspense>
+        ))}
         {item.books?.length > 0 && (
           <div className={`chat-books ${item.books.length === 1 ? 'chat-books--single' : ''}`}>
             {!circulationEnabled && (
@@ -154,7 +168,8 @@ const ChatMessage = memo(function ChatMessage({
               const showSummaryChip = Boolean(onFollowUp && book.has_summary !== false && !isSummaryReply)
               const showAvailChip = Boolean(onFollowUp && !isDigital)
               const showBorrowChip = Boolean(circulationEnabled && onFollowUp && book.id && !isDigital && item.circulation_action?.book_id !== book.id)
-              const showReadOnline = Boolean(circulationEnabled && isDigital && (book.url || book.source_url) && item.circulation_action?.book_id !== book.id)
+              const safeBookUrl = pickSafeUrl(book.url, book.source_url)
+              const showReadOnline = Boolean(circulationEnabled && isDigital && safeBookUrl && item.circulation_action?.book_id !== book.id)
               const hasPrimaryActions = Boolean(book.id || showBorrowChip || showReadOnline)
               const hasFollowupChips = Boolean(showSummaryChip || showAvailChip)
               return (
@@ -162,7 +177,7 @@ const ChatMessage = memo(function ChatMessage({
                   <div className="chat-book-head">
                     <div className="chat-book-title-wrap">
                       <span className="chat-book-icon" aria-hidden="true"><Icon name="book" size={16} /></span>
-                      <ExternalLink className="chat-book-title" href={book.url || book.source_url}><strong>{book.title}</strong></ExternalLink>
+                      <ExternalLink className="chat-book-title" href={safeBookUrl}><strong>{book.title}</strong></ExternalLink>
                     </div>
                     {(book.kind || circBadge) && (
                       <div className="chat-book-badges">
@@ -188,7 +203,7 @@ const ChatMessage = memo(function ChatMessage({
                       {hasPrimaryActions && (
                         <div className="inline-actions chat-book-actions">
                           {showReadOnline && (
-                            <ExternalLink className="primary compact-action" href={book.url || book.source_url}>
+                            <ExternalLink className="primary compact-action" href={safeBookUrl}>
                               Đọc trực tuyến <Icon name="link" size={14} />
                             </ExternalLink>
                           )}
@@ -263,17 +278,18 @@ const ChatMessage = memo(function ChatMessage({
                 <button type="button" className="icon-button" title="Câu trả lời hữu ích" aria-label="Câu trả lời hữu ích" aria-pressed={feedback.rating === 1} disabled={ratingBusy} onClick={() => rate(1)}>
                   <Icon name="thumb" size={15} />
                 </button>
-                <button type="button" className="icon-button" title="Câu trả lời chưa hữu ích" aria-label="Câu trả lời chưa hữu ích" aria-pressed={feedback.rating === -1} aria-expanded={draft !== null} disabled={ratingBusy} onClick={chooseNegativeRating}>
+                <button type="button" className="icon-button" title="Câu trả lời chưa hữu ích" aria-label="Câu trả lời chưa hữu ích" aria-pressed={feedback.rating === -1} aria-expanded={draft !== null} aria-controls={feedbackFormId} disabled={ratingBusy} onClick={chooseNegativeRating}>
                   <Icon name="thumb" size={15} style={{ transform: 'rotate(180deg)' }} />
                 </button>
                 {feedback.rating && <small role="status">Đã gửi đánh giá</small>}
               </span>
             )}
+            <span className="sr-only" aria-live="polite" aria-atomic="true">{copyAnnouncement}</span>
           </div>
         )}
         {speechControl}
         {draft !== null && (
-          <form className="feedback-form" onSubmit={event => { event.preventDefault(); if (!ratingBusy) void rate(-1, draft.trim()) }}>
+          <form id={feedbackFormId} className="feedback-form" onSubmit={event => { event.preventDefault(); if (!ratingBusy) void rate(-1, draft.trim()) }}>
             <label>Góp ý (tùy chọn)<textarea rows={2} maxLength={1000} value={draft} disabled={ratingBusy} onChange={event => setDraft(event.target.value)} /></label>
             <div className="form-actions">
               <button type="button" className="secondary" disabled={ratingBusy} onClick={() => { setDraft(null); setError('') }}>{feedback.rating === -1 ? 'Đóng' : 'Hủy'}</button>

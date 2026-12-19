@@ -330,7 +330,7 @@ export default function SyncAdmin({ rows, loading = false, onRefresh }) {
                     {dspaceReport.new.map((item, idx) => (
                       <li key={item.source_url || idx}>
                         <strong>{item.title || item.source_url}</strong>
-                        {item.source_url && <ExternalLink className="text-button" href={item.source_url}>Xem nguồn</ExternalLink>}
+                        {item.source_url && <ExternalLink className="text-button" href={item.source_url} fallback={null}>Xem nguồn</ExternalLink>}
                       </li>
                     ))}
                   </ul>
@@ -474,7 +474,7 @@ export default function SyncAdmin({ rows, loading = false, onRefresh }) {
         </section>
       </div>
 
-      <section className="panel table-wrap">
+      <section className="panel table-wrap" aria-label="Lịch sử đồng bộ OPAC và DSpace gần đây" tabIndex={0}>
         <h3>Lịch sử đồng bộ OPAC / DSpace gần đây</h3>
         {history.length > 0 ? (
           <table>

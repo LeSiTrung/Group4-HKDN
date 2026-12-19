@@ -123,13 +123,17 @@ def verify_postgres(target_dsn: str, *, sqlite_path: Path | None = None, shared_
             count = int(pg.execute(sql.SQL("SELECT count(*) FROM {}").format(table)).fetchone()[0])
             report["tables"][name] = {"postgres_rows": count}
             if "id" in columns:
-                seq_name = pg.execute(
-                    "SELECT pg_get_serial_sequence(%s, 'id')", (f"uth_library.{name}",)
-                ).fetchone()[0]
+                seq_row = pg.execute(
+                    "SELECT n.nspname, c.relname FROM pg_class c "
+                    "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                    "WHERE c.oid = pg_get_serial_sequence(%s, 'id')::regclass",
+                    (f"uth_library.{name}",),
+                ).fetchone()
                 max_id = int(pg.execute(sql.SQL("SELECT coalesce(max(id), 0) FROM {}").format(table)).fetchone()[0])
-                if seq_name:
+                if seq_row:
+                    seq_ident = sql.Identifier(seq_row[0], seq_row[1])
                     last_val, is_called = pg.execute(
-                        "SELECT last_value, is_called FROM " + seq_name
+                        sql.SQL("SELECT last_value, is_called FROM {}").format(seq_ident)
                     ).fetchone()
                     effective = int(last_val) if is_called else 0
                     if effective < max_id:

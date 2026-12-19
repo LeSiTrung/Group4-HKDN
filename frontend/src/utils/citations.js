@@ -1,4 +1,4 @@
-import { safeUrl } from '../services/chatApi.js'
+import { pickSafeUrl } from '../services/chatApi.js'
 
 export const CITATION_STYLES = [
   { id: 'apa', label: 'APA 7' },
@@ -10,13 +10,14 @@ export const CITATION_STYLES = [
 function parseAuthors(raw) {
   if (!raw || typeof raw !== 'string') return []
   return raw
+    .normalize('NFC')
     .split(/[;|]/)
-    .map(part => part.trim())
+    .map(part => part.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim())
     .filter(Boolean)
 }
 
 function cleanYear(raw) {
-  const match = String(raw || '').match(/\b(1[89]\d{2}|20\d{2})\b/)
+  const match = String(raw || '').match(/(?<!\d)(1[89]\d{2}|20\d{2})(?!\d)/)
   return match ? match[1] : ''
 }
 
@@ -33,7 +34,7 @@ function asciiSlug(value) {
 
 function escapeBibtex(value) {
   return String(value || '')
-    .replace(/[\r\n]+/g, ' ')
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
     .replace(/[{}]/g, '')
     .replace(/\\/g, '\\textbackslash{}')
     .replace(/([%#$&_])/g, '\\$1')
@@ -44,7 +45,7 @@ function escapeBibtex(value) {
 
 function escapeBibtexUrl(value) {
   return String(value || '')
-    .replace(/[\r\n\s]+/g, '')
+    .replace(/[\u0000-\u001f\u007f\s]+/g, '')
     .replace(/\\/g, '%5C')
     .replace(/\{/g, '%7B')
     .replace(/\}/g, '%7D')
@@ -52,11 +53,15 @@ function escapeBibtexUrl(value) {
 }
 
 export function formatCitation(book, style = 'apa') {
-  const title = (book?.title || 'Tài liệu thư viện UTH').trim()
+  const rawTitle = typeof book?.title === 'string'
+    ? book.title.normalize('NFC').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()
+    : ''
+  const title = rawTitle || 'Chưa rõ nhan đề'
   const authors = parseAuthors(book?.author)
   const year = cleanYear(book?.year)
-  const url = safeUrl(book?.url || book?.source_url)
+  const url = pickSafeUrl(book?.url, book?.source_url)
   const missingFields = []
+  if (!rawTitle) missingFields.push('nhan đề')
   if (!authors.length) missingFields.push('tác giả')
   if (!year) missingFields.push('năm xuất bản')
 
@@ -72,21 +77,21 @@ export function formatCitation(book, style = 'apa') {
   }
 
   if (style === 'ris') {
-    const clean = s => String(s || '').replace(/[\r\n]+/g, ' ').trim()
-    const lines = [book?.kind === 'digital' ? 'TY  - GEN' : 'TY  - BOOK', 'TI  - ' + clean(title),
+    const clean = s => String(s || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()
+    const lines = [book?.kind === 'digital' ? 'TY  - GEN' : 'TY  - BOOK', rawTitle && 'TI  - ' + clean(rawTitle),
       ...authors.map(a => 'AU  - ' + clean(a)), year && 'PY  - ' + year, url && 'UR  - ' + clean(url), 'ER  - ']
     return { text: lines.filter(Boolean).join('\r\n'), missingFields }
   }
   if (style === 'bibtex') {
     const entryType = book?.kind === 'digital' ? 'misc' : 'book'
-    const keyBase = authors.length ? asciiSlug(authors[0].split(/\s+/).at(-1)) : asciiSlug(title)
+    const keyBase = authors.length ? asciiSlug(authors[0].split(/\s+/).at(-1)) : asciiSlug(rawTitle)
     const safeId = book?.id !== undefined && book?.id !== null
       ? String(book.id).replace(/[^a-zA-Z0-9_-]/g, '')
       : ''
     const citeKey = `${keyBase}${year || 'nd'}${safeId ? `_${safeId}` : ''}`
     const fields = []
     if (authors.length) fields.push(`  author = {${escapeBibtex(authors.join(' and '))}}`)
-    fields.push(`  title = {${escapeBibtex(title)}}`)
+    if (rawTitle) fields.push(`  title = {${escapeBibtex(rawTitle)}}`)
     if (year) fields.push(`  year = {${year}}`)
     fields.push(`  howpublished = {Thư viện Trường Đại học Giao thông Vận tải TP.HCM (UTH)}`)
     if (url) fields.push(`  url = {${escapeBibtexUrl(url)}}`)
