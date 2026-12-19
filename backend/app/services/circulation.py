@@ -304,6 +304,55 @@ def attach_circulation(
     return _apply_circulation(books, settings, stocks, counts, own, managed_ids)
 
 
+def public_available_stock(db_factory, books, settings):
+    """Read only managed print availability in this request (no patron data)."""
+    ids = list(dict.fromkeys(book['id'] for book in books
+                            if book.get('kind') == 'books' and isinstance(book.get('id'), int)))
+    if not ids:
+        return {}
+    default = _default_copies(settings)
+    available = {}
+
+    def statement(predicate, bind):
+        return (
+            f"SELECT book_id, COALESCE(MAX(copies), {bind}) AS total_copies, SUM(active) AS active "
+            "FROM (SELECT book_id, total_copies AS copies, 0 AS active FROM catalog_stock "
+            f"WHERE book_id {predicate} UNION ALL SELECT book_id, NULL AS copies, "
+            "COUNT(*) FILTER (WHERE status IN ('reserved','checked_out')) AS active "
+            f"FROM catalog_loans WHERE book_id {predicate} GROUP BY book_id) AS managed "
+            "GROUP BY book_id"
+        )
+
+    def collect(rows):
+        for row in rows:
+            total, active = int(row['total_copies']), int(row['active'])
+            if total > active:
+                available[row['book_id']] = (total, active)
+
+    store = getattr(db_factory, '__self__', None)
+    if getattr(store, 'postgres', False) and hasattr(store, 'transaction'):
+        # One statement observes both sources. Preserve BIGINT book identifiers.
+        with store.transaction(batch_read=True) as pg:
+            cursor = pg.execute(statement("= ANY(%s::bigint[])", "%s"), (default, ids, ids))
+        collect(cursor.fetchall())
+    else:
+        # One checkout / projection refresh with a bounded number of SQLite binds.
+        with db_factory() as db:
+            for start in range(0, len(ids), 200):
+                chunk = ids[start:start + 200]
+                marks = ",".join("?" for _ in chunk)
+                collect(db.execute(statement(f"IN ({marks})", "?"), (default, *chunk, *chunk)))
+    return available
+
+
+def attach_available_stock(books, settings, available):
+    """Decorate a filtered page with the same observations that admitted its rows."""
+    ids = {book['id'] for book in books}
+    stocks = {key: available[key][0] for key in ids}
+    counts = {key: available[key][1] for key in ids}
+    return _apply_circulation(books, settings, stocks, counts, {}, ids)
+
+
 def attach_circulation_from_factory(
     db_factory,
     books: list[dict],

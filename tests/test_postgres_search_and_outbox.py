@@ -658,3 +658,82 @@ def test_postgres_api_review_chat_and_study_snapshot(pg_dsn, sample_sqlite, tmp_
         reconciliation = client.post("/api/admin/outbox/reconcile?namespace=books")
         assert reconciliation.status_code == 200, reconciliation.text
         assert reconciliation.json()["ok"]
+
+
+def test_postgres_public_inventory_budget_and_parity(pg_dsn, sample_sqlite, monkeypatch):
+    from contextlib import contextmanager
+
+    from app.api import library
+    from app.services import circulation
+    from fastapi import FastAPI
+
+    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
+    store = PostgresStore(pg_dsn)
+    try:
+        with store.connect() as db:
+            db.execute("""INSERT INTO books(id,title,kind,source_url,checked_at,published)
+                SELECT id,'Fixture ' || id,'books','https://example.test/load/' || id,'2026-01-01',TRUE
+                FROM generate_series(1000,1402) AS id
+                UNION ALL
+                SELECT 3000000000,'Large ID','books','https://example.test/large','2026-01-01',TRUE""")
+            db.execute("""INSERT INTO catalog_stock(book_id,total_copies)
+                SELECT id,CASE WHEN id=1000 THEN 0 ELSE 2 END FROM books
+                WHERE id>=1000 AND id NOT IN (1001,1002,1003)""")
+            db.execute("""INSERT INTO catalog_loans(book_id,user_id,status)
+                VALUES (1001,1,'returned'),(1003,1,'reserved'),(1004,1,'checked_out')""")
+        ids = [*range(1000, 1403), 3_000_000_000]
+        rows = [{"id": n, "title": f"Fixture {n}", "kind": "books"} for n in ids]
+        rows.append({"id": 3, "title": "Online", "kind": "digital", "url": "https://example.test/online"})
+        app = FastAPI()
+        app.state.db = store.connect
+        app.state.settings = SimpleNamespace(circulation=True, circulation_default_copies=3)
+        app.include_router(library.router, prefix="/api")
+        monkeypatch.setattr(library, "search_books_with_status", lambda *_: (list(rows), None))
+        legacy = circulation.attach_circulation_from_factory(store.connect, rows, app.state.settings)
+        expected = [b for b in legacy if b["kind"] == "books"
+                    and b["circulation"]["available"] and not b["circulation"]["stock_default"]]
+        def count():
+            return store.metrics.snapshot()["queries_total"]
+
+        @contextmanager
+        def traced_stock_statements(owner):
+            original = owner._transaction
+            statements = []
+
+            class Capture:
+                def __init__(self, cursor):
+                    self.cursor = cursor
+
+                def execute(self, sql, *args, **kwargs):
+                    if "catalog_stock" in sql or "catalog_loans" in sql:
+                        statements.append(sql)
+                    return self.cursor.execute(sql, *args, **kwargs)
+
+                def __getattr__(self, name):
+                    return getattr(self.cursor, name)
+
+            @contextmanager
+            def wrapped(**kwargs):
+                with original(**kwargs) as (pg, pipe):
+                    yield Capture(pg), pipe
+
+            with monkeypatch.context() as changes:
+                changes.setattr(owner, "_transaction", wrapped)
+                yield statements
+
+        with TestClient(app) as client, traced_stock_statements(store) as statements:
+            before = count()
+            request = {"q": "Fixture", "available": True, "page_size": 10, "page": 2}
+            response = client.get("/api/catalog", params=request)
+            assert response.status_code == 200
+            data = response.json()
+            assert (data["total"], data["items"]) == (len(expected), expected[10:20])
+            assert (count() - before, len(statements)) == (1, 1)  # inventory-only transaction and SQL
+            last = client.get("/api/catalog", params={**request, "page": 99999}).json()
+            assert last["items"][-1]["id"] == 3_000_000_000
+            with store.connect() as db:
+                db.execute("UPDATE catalog_stock SET total_copies=0 WHERE book_id=3000000000")
+            after = client.get("/api/catalog", params=request).json()
+            assert after["total"] == data["total"] - 1
+    finally:
+        store.close()

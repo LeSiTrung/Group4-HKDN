@@ -11,7 +11,10 @@ from ..services.catalog import (
     search_books_with_status,
     smart_catalog_search,
 )
-from ..services.circulation import attach_circulation_from_factory
+from ..services.circulation import (
+    attach_available_stock,
+    attach_circulation_from_factory,
+)
 from ..services.integrations import (
     IntegrationError,
     library_loans,
@@ -44,7 +47,7 @@ def catalog(
     available: bool = False,
     rerank: bool = False,
 ):
-    from ..services.advanced_search import filter_records
+    from ..services.advanced_search import filter_records_with_stock
     from ..services.advanced_search import rerank as rank_results
     filters = {'language': language, 'campus': campus, 'material': material, 'author': author,
                    'publisher': publisher, 'subject': subject, 'available': available}
@@ -72,16 +75,19 @@ def catalog(
                     seen.add(row['id'])
     if sort != 'relevance' or year_from is not None or year_to is not None:
         rows = filter_and_sort_books(rows, sort=sort, year_from=year_from, year_to=year_to)
+    stock = None
     if advanced:
         if any(filters.values()):
-            rows = filter_records(request.app.state, rows, filters)
+            rows, stock = filter_records_with_stock(request.app.state, rows, filters)
         if rerank and sort == 'relevance':
             rows = rank_results(metadata.get('interpretation', {}).get('query') or q, rows)
         metadata['filters_applied'] = True
     page = min(page, max(1, (len(rows) + page_size - 1) // page_size))
     start = (page - 1) * page_size
     items = rows[start:start + page_size]
-    if items and request.app.state.settings.circulation:
+    if items and stock is not None:
+        items = attach_available_stock(items, request.app.state.settings, stock)
+    elif items and request.app.state.settings.circulation:
         items = attach_circulation_from_factory(request.app.state.db, items, request.app.state.settings)
     return {
         'items': items, 'total': len(rows), 'page': page, 'page_size': page_size,

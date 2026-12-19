@@ -26,7 +26,7 @@ from ..services.catalog import (
     save_book,
 )
 from ..services.catalog_indexing import indexing_preview
-from ..services.circulation import build_book_circulation
+from ..services.circulation import attach_circulation_from_factory
 from ..services.document_import import (
     DocumentImportError,
     build_books_template_xlsx,
@@ -385,8 +385,8 @@ def detail(row_id:Annotated[int,Path(gt=0,le=9223372036854775807)],request:Reque
     related=find_related_books(request.app.state.db,row,limit=3)
     extra = {}
     if getattr(request.app.state.settings, 'circulation', False):
-        with request.app.state.db() as db:
-            extra['circulation'] = build_book_circulation(
-                db, row, request.app.state.settings
-            )
+        # Public inventory uses the same compact managed/active reads as catalogue cards.
+        extra['circulation'] = attach_circulation_from_factory(
+            request.app.state.db, [row], request.app.state.settings
+        )[0]['circulation']
     return {**row,**extra,'related':related,'warning':'Thông tin có nguồn và ngày đối chiếu. Hãy kiểm tra tình trạng còn sách tại thư viện trước khi đến.'}
