@@ -2,7 +2,30 @@
 
 Worker ở chế độ `auto` ưu tiên `uth.junndung.tech` (Tunnel → `http://127.0.0.1:18092`). Máy thứ hai là Instabox. Chế độ `--laptop` cũ chỉ dành cho demo riêng, dùng cookie khác.
 
-## Vận hành sau khi chuyển đổi ngày 16/12/2026
+## Production từ ngày 20/12/2026
+
+Hai máy chạy ứng dụng `f59e36f` và kết nối trực tiếp tới PostgreSQL 17.12
+trên Supabase, schema `uth_library`, revision `0005_isbn`. Kiểm tra
+[`/health`](https://junndung.tech/health) có `database_engine=postgresql`
+và [`/ready`](https://junndung.tech/ready) có `status=ready`. Cả hai máy
+phải báo cùng cluster với Worker. Qdrant dùng chỉ mục riêng trên từng máy.
+
+- Laptop chạy tác vụ `UTH Library HA Laptop` với `-Managed -DirectPostgres`.
+  DSN runtime nằm trong `postgres.dpapi` của tài khoản triển khai.
+- Instabox dùng ảnh `uth-library:f59e36f`, cấu hình riêng trong
+  `compose.instabox.yaml`, bật outbox. Laptop tắt outbox. Instabox có thể
+  tự tạm dừng do giới hạn gói dịch vụ.
+- Đã đối chiếu 50.400 hàng trên 30 bảng với nguồn HA revision 31.
+  Chỉ mục sách và FAQ không có sai lệch. Không có lỗi tồn kho hoặc
+  sequence. Sau chuyển đổi, cả hai máy ghi heartbeat mới.
+- Kho cũ `uth_sync` đã chặn ghi dữ liệu nghiệp vụ với vai trò runtime.
+  Bản sao lưu trước chuyển đổi được mã hóa bằng DPAPI của người triển khai.
+  Kho cũ không nhận thay đổi mới. Khi quay lui phải chặn ghi và đối soát
+  dữ liệu phát sinh trên PostgreSQL trước khi chuyển lưu lượng.
+- Không dùng cấu hình SQLite cũ để khởi động lại production. Cần duy trì
+  sao lưu định kỳ riêng cho schema đang hoạt động.
+
+## Lịch sử vận hành ngày 16/12/2026 trước khi chuyển sang PostgreSQL trực tiếp
 
 - Mở [trạng thái website](https://junndung.tech/ready) để xem trường `node`. Hai giá trị hợp lệ là `laptop` và `instabox`. Kiểm tra thêm tín hiệu và phiên bản dữ liệu của cả hai máy trong trang quản trị. Không chạy lại lệnh `init`.
 - Windows chạy tác vụ `UTH Library HA Laptop` khi tài khoản triển khai đăng nhập. Cloudflared khởi động tự động. Nếu cần bật lại ứng dụng đã dừng, chạy `Start-ScheduledTask -TaskName 'UTH Library HA Laptop'`. Tránh mở thêm demo trên cổng 18092. Khi Windows ngủ hoặc mất Internet, laptop ngừng nhận yêu cầu.
@@ -38,7 +61,7 @@ Hai máy chia sẻ tài khoản, phiên, hội thoại, mượn trả, danh mụ
 
 Khi chuyển từ kho JSON `uth_sync` sang PostgreSQL quan hệ trực tiếp + Qdrant:
 
-1. **Chuẩn bị & di trú:** Dừng ghi trên cả hai máy. Chạy từ môi trường ảo Python của kho đã cài `backend/requirements-dev.txt` (vì `scripts/migrate_to_postgres.py` và `scripts/verify_postgres_migration.py` cần `alembic` và `SQLAlchemy`, không đóng gói trong ảnh runtime `Dockerfile`). Dùng tài khoản quản trị PostgreSQL (`UTH_MIGRATION_TARGET`, có quyền tạo schema `uth_library` và bật extension `pg_trgm`) chạy snapshot nhất quán từ `uth_sync` (`python scripts/migrate_to_postgres.py --shared --dry-run` rồi bỏ `--dry-run`) hoặc từ SQLite (`--sqlite`). Với schema đã có, chạy `--upgrade --dry-run` rồi `--upgrade` lên `0004_outbox`. Cấp cho vai trò runtime (`UTH_POSTGRES_URL`) quyền tối thiểu cần thiết trên schema `uth_library` (bảng, sequence, hàm) và quyền `USAGE` trên schema chứa `pg_trgm`.
+1. **Chuẩn bị & di trú:** Dừng ghi trên cả hai máy. Chạy từ môi trường ảo Python của kho đã cài `backend/requirements-dev.txt` (vì `scripts/migrate_to_postgres.py` và `scripts/verify_postgres_migration.py` cần `alembic` và `SQLAlchemy`, không đóng gói trong ảnh runtime `Dockerfile`). Dùng tài khoản quản trị PostgreSQL (`UTH_MIGRATION_TARGET`, có quyền tạo schema `uth_library` và bật extension `pg_trgm`) chạy snapshot nhất quán từ `uth_sync` (`python scripts/migrate_to_postgres.py --shared --dry-run` rồi bỏ `--dry-run`) hoặc từ SQLite (`--sqlite`). Với schema đã có, chạy `--upgrade --dry-run` rồi `--upgrade` lên `0005_isbn`. Cấp cho vai trò runtime (`UTH_POSTGRES_URL`) quyền tối thiểu cần thiết trên schema `uth_library` (bảng, sequence, hàm) và quyền `USAGE` trên schema chứa `pg_trgm`.
 2. **Xác minh trước mở ghi:** Chạy `python scripts/verify_postgres_migration.py --shared --output tmp/verify.json` (hoặc `--sqlite`). Chỉ tiếp tục khi `"ok": true`, `search_drift` bằng `0` cho cả `books` và `knowledge`, `overbooked_books` rỗng và `sequence_issues` rỗng.
 3. **Cấu hình hai máy:** Đặt `UTH_POSTGRES_URL` (TLS `sslmode=verify-full`), để trống `UTH_DATABASE_URL`, giữ `UTH_NODE=instabox` / `laptop`, `COOKIE_SECURE=true`, `ALLOWED_ORIGINS` đúng tên miền HTTPS, và `UTH_DEFENSE_DEMO=0`.
    - **Instabox:** Có thể dùng `compose.postgres.yaml` kết hợp `--profile qdrant` khi triển khai Docker Compose. Nếu đang tái sử dụng bộ sưu tập Qdrant không nén hiện có (136.512 đoạn sách), đặt `COMPACT_BOOK_CHUNKS=false` để tránh dựng lại toàn bộ chỉ mục ngay lúc chuyển đổi.
