@@ -11,7 +11,11 @@ import re
 import sqlite3
 import threading
 import time
-from collections import OrderedDict
+import weakref
+from collections import OrderedDict, deque
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 import anyio
 import httpx
@@ -19,12 +23,25 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse
 
 from ..database.shared import Conflict
+from ..services import dialog_memory
 from ..services.http_client import ClientPool
 
 router = APIRouter(tags=['channels'])
 logger = logging.getLogger('app.api.channels')
+
 MAX_BODY = 262144
 MAX_REPLY_CHARS = 2000
+MAX_EVENTS_PER_REQUEST = 20
+MAX_EVENT_AGE_SECONDS = 300
+MAX_FUTURE_SKEW_SECONDS = 30
+REPLAY_CACHE_TTL_SECONDS = float(MAX_EVENT_AGE_SECONDS + MAX_FUTURE_SKEW_SECONDS)
+MAX_REPLAY_ENTRIES = 8192
+MAX_TRACKED_SENDERS = 4096
+SENDER_RATE_LIMIT = 12
+GLOBAL_RATE_LIMIT = 120
+RATE_LIMIT_WINDOW_SECONDS = 60.0
+MAX_CONCURRENT_ANSWERS = 4
+_LOCK_STRIPES = 64
 
 MESSENGER_REQUIRED_ENV = (
     'MESSENGER_APP_SECRET',
@@ -40,10 +57,22 @@ ZALO_WEBHOOK_REQUIRED_ENV = (
 )
 ZALO_OAUTH_URL = 'https://oauth.zaloapp.com/v4/oa/access_token'
 _ZALO_EXPIRED_ERRORS = frozenset({-216, -124})
-_ZALO_SIGNATURE = re.compile(r'^[0-9a-fA-F]{64}$')
+_ZALO_TOKEN_CACHE_TTL_SECONDS = 30.0
+_ZALO_TOKEN_NEG_CACHE_TTL_SECONDS = 15.0
+
+_MESSENGER_SIGNATURE_RE = re.compile(r'^sha256=([0-9a-fA-F]{64})$')
+_ZALO_SIGNATURE_RE = re.compile(r'^(?:mac=)?([0-9a-fA-F]{64})$')
+_CHALLENGE_RE = re.compile(r'^[A-Za-z0-9._-]{1,200}$')
+_ASCII_DIGITS_RE = re.compile(r'^[0-9]{1,20}$')
+_TIMESTAMP_STR_RE = re.compile(r'^[0-9]{10,16}$')
 _ZALO_VERIFIER_NAME_RE = re.compile(r'^zalo_verifier[A-Za-z0-9_-]{4,128}\.html$')
 _ZALO_VERIFIER_TOKEN_RE = re.compile(r'^[A-Za-z0-9_-]{8,256}$')
-_HTTPS_URL_RE = re.compile(r'https://[^\s]{1,380}')
+_INLINE_URL_RE = re.compile(r'https://[^\s)>\]]{1,512}')
+_MARKDOWN_HTTPS_LINK_RE = re.compile(r'\[([^\]\n]{1,200})\]\((https://[^\s)]{1,512})\)')
+_MARKDOWN_BOLD_RE = re.compile(r'\*\*([^*\n]+?)\*\*')
+_SENTENCE_END_RE = re.compile(r'[.!?](?=\s|$)')
+_CONTROL_AND_ZW_RE = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b-\u200d\ufeff]')
+
 _ZALO_NON_TEXT_EVENTS = frozenset({
     'user_send_image',
     'user_send_file',
@@ -77,16 +106,178 @@ _RESET_REPLY = (
     'Mình đã làm mới cuộc trò chuyện. '
     'Bạn cần tra cứu tài liệu hay hỏi thông tin gì về Thư viện UTH?'
 )
+_RATE_LIMIT_REPLY = (
+    'Bạn gửi tin nhắn hơi nhanh. Vui lòng chờ một lát rồi thử lại nhé!'
+)
 
 _CHANNEL_SESSIONS_MAX = 512
 _CHANNEL_SESSION_TTL = 1800.0
-_CHANNEL_HISTORY_MAX_TURNS = 6
+_CHANNEL_HISTORY_MAX_TURNS = 12
+_EMPTY_PROFILE = dialog_memory.Profile()
 
 _pool = ClientPool()
 _client = _pool.borrow
 _zalo_token_lock = threading.Lock()
-_session_lock = threading.Lock()
-_channel_sessions: OrderedDict[tuple[int, str], tuple[float, list[dict]]] = OrderedDict()
+_runtime_lock = threading.Lock()
+
+
+@dataclass
+class _SessionEntry:
+    expires_at: float
+    turns: list[dict]
+    summary: dialog_memory.Summary
+
+
+@dataclass
+class _ValidatedEvent:
+    recipient: str
+    message_id: str
+    event_key: str
+    sender_key: str
+    kind: str  # 'direct' | 'reset' | 'text'
+    clean_text: str = ''
+    direct_reply: str | None = None
+    clear_session: bool = False
+    initial_status: str = 'uncertain'
+
+
+class _ChannelRuntime:
+    """Isolated per-app runtime state for replay protection, rate limiting, sessions, and caches."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.payload_replays: OrderedDict[tuple[str, str], float] = OrderedDict()
+        self.claimed_events: OrderedDict[str, float] = OrderedDict()
+        self.sender_hits: OrderedDict[str, tuple[deque[float], float]] = OrderedDict()
+        self.global_hits: deque[float] = deque()
+        self.sessions: OrderedDict[str, _SessionEntry] = OrderedDict()
+        self.sender_locks: tuple[threading.Lock, ...] = tuple(threading.Lock() for _ in range(_LOCK_STRIPES))
+        self.answer_semaphore = threading.BoundedSemaphore(MAX_CONCURRENT_ANSWERS)
+        self.events_table_ready = False
+        self.zalo_token_cache: tuple[float, dict | None] | None = None
+        self.answer_sig_cache: tuple[object, bool] | None = None
+
+    def clear(self) -> None:
+        with self.lock:
+            self.payload_replays.clear()
+            self.claimed_events.clear()
+            self.sender_hits.clear()
+            self.global_hits.clear()
+            self.sessions.clear()
+            self.events_table_ready = False
+            self.zalo_token_cache = None
+            self.answer_sig_cache = None
+
+    def sender_lock(self, sender_key: str) -> threading.Lock:
+        return self.sender_locks[int(sender_key[:8], 16) % _LOCK_STRIPES]
+
+    def is_payload_replayed(self, channel: str, body_hash: str) -> bool:
+        key = (channel, body_hash)
+        now = time.monotonic()
+        with self.lock:
+            expires = self.payload_replays.get(key)
+            if expires is None:
+                return False
+            if expires <= now:
+                self.payload_replays.pop(key, None)
+                return False
+            self.payload_replays.move_to_end(key)
+            return True
+
+    def mark_payload_seen(self, channel: str, body_hash: str) -> bool:
+        """Atomically record a verified payload hash; return False if already seen within TTL."""
+        key = (channel, body_hash)
+        now = time.monotonic()
+        with self.lock:
+            expires = self.payload_replays.get(key)
+            if expires is not None and expires > now:
+                self.payload_replays.move_to_end(key)
+                return False
+            while len(self.payload_replays) >= MAX_REPLAY_ENTRIES and key not in self.payload_replays:
+                self.payload_replays.popitem(last=False)
+            self.payload_replays[key] = now + REPLAY_CACHE_TTL_SECONDS
+            self.payload_replays.move_to_end(key)
+            return True
+
+    def is_event_claimed(self, event_key: str) -> bool:
+        now = time.monotonic()
+        with self.lock:
+            expires = self.claimed_events.get(event_key)
+            if expires is None:
+                return False
+            if expires <= now:
+                self.claimed_events.pop(event_key, None)
+                return False
+            self.claimed_events.move_to_end(event_key)
+            return True
+
+    def mark_events_claimed(self, event_keys: list[str]) -> None:
+        if not event_keys:
+            return
+        expires = time.monotonic() + REPLAY_CACHE_TTL_SECONDS
+        with self.lock:
+            for key in event_keys:
+                while len(self.claimed_events) >= MAX_REPLAY_ENTRIES and key not in self.claimed_events:
+                    self.claimed_events.popitem(last=False)
+                self.claimed_events[key] = expires
+                self.claimed_events.move_to_end(key)
+
+    def check_rate_limit(self, sender_key: str) -> str:
+        """Check per-sender and global sliding-window caps; returns 'allow', 'sender_notify', or 'drop'."""
+        now = time.monotonic()
+        cutoff = now - RATE_LIMIT_WINDOW_SECONDS
+        with self.lock:
+            while self.global_hits and self.global_hits[0] <= cutoff:
+                self.global_hits.popleft()
+            if len(self.global_hits) >= GLOBAL_RATE_LIMIT:
+                return 'drop'
+
+            entry = self.sender_hits.get(sender_key)
+            if entry is None:
+                timestamps: deque[float] = deque()
+                notified_until = 0.0
+            else:
+                timestamps, notified_until = entry
+                while timestamps and timestamps[0] <= cutoff:
+                    timestamps.popleft()
+
+            if len(timestamps) >= SENDER_RATE_LIMIT:
+                should_notify = now >= notified_until
+                new_notified_until = (now + RATE_LIMIT_WINDOW_SECONDS) if should_notify else notified_until
+                self.sender_hits[sender_key] = (timestamps, new_notified_until)
+                self.sender_hits.move_to_end(sender_key)
+                return 'sender_notify' if should_notify else 'drop'
+
+            if entry is None:
+                while len(self.sender_hits) >= MAX_TRACKED_SENDERS:
+                    self.sender_hits.popitem(last=False)
+            timestamps.append(now)
+            self.sender_hits[sender_key] = (timestamps, notified_until)
+            self.sender_hits.move_to_end(sender_key)
+            self.global_hits.append(now)
+            return 'allow'
+
+
+_fallback_runtime = _ChannelRuntime()
+_runtimes: weakref.WeakSet[_ChannelRuntime] = weakref.WeakSet()
+
+
+def _get_runtime(state) -> _ChannelRuntime:
+    if state is None:
+        return _fallback_runtime
+    runtime = getattr(state, '_channel_runtime', None)
+    if runtime is not None:
+        return runtime
+    with _runtime_lock:
+        runtime = getattr(state, '_channel_runtime', None)
+        if runtime is None:
+            runtime = _ChannelRuntime()
+            try:
+                state._channel_runtime = runtime
+            except AttributeError:
+                return _fallback_runtime
+            _runtimes.add(runtime)
+        return runtime
 
 
 def close_client() -> None:
@@ -95,8 +286,11 @@ def close_client() -> None:
 
 
 def clear_sessions() -> None:
-    with _session_lock:
-        _channel_sessions.clear()
+    _fallback_runtime.clear()
+    with _runtime_lock:
+        active = list(_runtimes)
+    for runtime in active:
+        runtime.clear()
 
 
 def _env(name: str) -> str:
@@ -108,6 +302,18 @@ def _config(*names):
     if not all(values):
         raise HTTPException(503, 'Kênh nhắn tin chưa được cấu hình đầy đủ.')
     return values
+
+
+def _safe_header_token(value: str) -> str:
+    if not value or not value.isascii() or '\r' in value or '\n' in value:
+        raise ValueError('Invalid channel token')
+    return value
+
+
+def _safe_error_code(value) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    return None
 
 
 def _ensure_token_table(connection) -> None:
@@ -139,6 +345,16 @@ def _read_stored_token(db_factory, channel: str) -> dict | None:
         return None
 
 
+def _invalidate_zalo_token_caches() -> None:
+    with _fallback_runtime.lock:
+        _fallback_runtime.zalo_token_cache = None
+    with _runtime_lock:
+        active = list(_runtimes)
+    for runtime in active:
+        with runtime.lock:
+            runtime.zalo_token_cache = None
+
+
 def _save_stored_token(
     db_factory,
     channel: str,
@@ -164,6 +380,9 @@ def _save_stored_token(
             )
     except (sqlite3.Error, Conflict, OSError) as exc:
         logger.warning('channel_token_persist_failed', extra={'error_type': type(exc).__name__})
+    finally:
+        if channel == 'zalo':
+            _invalidate_zalo_token_caches()
 
 
 def messenger_missing_env() -> list[str]:
@@ -183,12 +402,16 @@ def zalo_auto_refresh_configured(db_factory=None) -> bool:
     return bool(stored and stored.get('refresh_token'))
 
 
-def _has_zalo_token_source(db_factory=None) -> bool:
+def _has_zalo_env_token_source() -> bool:
     if _env('ZALO_ACCESS_TOKEN'):
         return True
-    has_oauth_app = bool(_env('ZALO_APP_ID') and _env('ZALO_APP_SECRET_KEY'))
-    if has_oauth_app and _env('ZALO_REFRESH_TOKEN'):
+    return bool(_env('ZALO_APP_ID') and _env('ZALO_APP_SECRET_KEY') and _env('ZALO_REFRESH_TOKEN'))
+
+
+def _has_zalo_token_source(db_factory=None) -> bool:
+    if _has_zalo_env_token_source():
         return True
+    has_oauth_app = bool(_env('ZALO_APP_ID') and _env('ZALO_APP_SECRET_KEY'))
     stored = _read_stored_token(db_factory, 'zalo')
     if not stored:
         return False
@@ -273,7 +496,18 @@ def render_zalo_verifier(filename: str) -> str | None:
     return None
 
 
-async def _body(request):
+def _check_content_length(request: Request) -> None:
+    content_length = request.headers.get('content-length')
+    if content_length is not None:
+        try:
+            if int(content_length) > MAX_BODY:
+                raise HTTPException(413, 'Webhook vượt giới hạn dung lượng.')
+        except ValueError:
+            pass
+
+
+async def _body(request: Request) -> bytes:
+    _check_content_length(request)
     body = bytearray()
     async for chunk in request.stream():
         body.extend(chunk)
@@ -282,7 +516,7 @@ async def _body(request):
     return bytes(body)
 
 
-def _json(raw):
+def _json(raw: bytes) -> dict:
     try:
         value = json.loads(raw)
         if not isinstance(value, dict):
@@ -292,11 +526,40 @@ def _json(raw):
         raise HTTPException(400, 'Webhook JSON không hợp lệ.') from None
 
 
-def _fresh(timestamp):
-    try:
-        return abs(time.time() - int(timestamp) / 1000) <= 48 * 3600
-    except (TypeError, ValueError, OverflowError):
+def _fresh(timestamp) -> bool:
+    """Validate millisecond webhook timestamps strictly against past age and future clock skew."""
+    if isinstance(timestamp, bool):
         return False
+    if isinstance(timestamp, int):
+        ts_ms = timestamp
+    elif isinstance(timestamp, str):
+        if not _TIMESTAMP_STR_RE.fullmatch(timestamp):
+            return False
+        ts_ms = int(timestamp)
+    else:
+        return False
+    if ts_ms <= 0:
+        return False
+    age = time.time() - (ts_ms / 1000.0)
+    return -MAX_FUTURE_SKEW_SECONDS <= age <= MAX_EVENT_AGE_SECONDS
+
+
+def _extract_id(value) -> str | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        text = str(value)
+    elif isinstance(value, str):
+        text = value
+    else:
+        return None
+    if not text.strip() or len(text) > 200:
+        return None
+    try:
+        text.encode('utf-8')
+    except UnicodeEncodeError:
+        return None
+    return text
 
 
 def _resolve_state(state_or_request):
@@ -304,61 +567,157 @@ def _resolve_state(state_or_request):
     return app.state if app is not None else state_or_request
 
 
-def _claim(state_or_request, channel, recipient, message_id):
+def _event_key(channel: str, recipient: str, message_id: str) -> str:
+    canonical = json.dumps([channel, recipient, message_id], separators=(',', ':'), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode('utf-8')).hexdigest()
+
+
+def _sender_key(channel: str, recipient: str) -> str:
+    canonical = json.dumps(['sender', channel, recipient], separators=(',', ':'), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode('utf-8')).hexdigest()
+
+
+def _ensure_events_table(connection, runtime: _ChannelRuntime | None) -> None:
+    if runtime is not None and runtime.events_table_ready:
+        return
+    connection.execute(
+        'CREATE TABLE IF NOT EXISTS channel_events ('
+        'event_key TEXT PRIMARY KEY, channel TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL)'
+    )
+    if runtime is not None:
+        runtime.events_table_ready = True
+
+
+def _claim(state_or_request, channel, recipient, message_id, *, initial_status: str = 'uncertain'):
     state = _resolve_state(state_or_request)
-    event_key = hashlib.sha256(f'{channel}:{recipient}:{message_id}'.encode()).hexdigest()
-    with state.db() as connection:
-        connection.execute('CREATE TABLE IF NOT EXISTS channel_events (event_key TEXT PRIMARY KEY, channel TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL)')
-        connection.execute('BEGIN IMMEDIATE')
-        cursor = connection.execute('INSERT OR IGNORE INTO channel_events(event_key,channel,status,created_at) VALUES (?,?,?,?)', (event_key, channel, 'processing', int(time.time())))
-        claimed = cursor.rowcount == 1
+    runtime = _get_runtime(state)
+    event_key = _event_key(channel, recipient, message_id)
+    now_ts = int(time.time())
+    try:
+        with state.db() as connection:
+            try:
+                if not runtime.events_table_ready:
+                    _ensure_events_table(connection, runtime)
+                connection.execute('BEGIN IMMEDIATE')
+                cursor = connection.execute(
+                    'INSERT OR IGNORE INTO channel_events(event_key,channel,status,created_at) VALUES (?,?,?,?)',
+                    (event_key, channel, initial_status, now_ts),
+                )
+            except sqlite3.OperationalError:
+                runtime.events_table_ready = False
+                _ensure_events_table(connection, runtime)
+                connection.execute('BEGIN IMMEDIATE')
+                cursor = connection.execute(
+                    'INSERT OR IGNORE INTO channel_events(event_key,channel,status,created_at) VALUES (?,?,?,?)',
+                    (event_key, channel, initial_status, now_ts),
+                )
+            claimed = cursor.rowcount == 1
+    except (sqlite3.Error, Conflict, OSError) as exc:
+        logger.warning('channel_claim_failed', extra={'error_type': type(exc).__name__})
+        return None
+    runtime.mark_events_claimed([event_key])
     return event_key if claimed else None
+
+
+def _claim_batch(state, channel: str, items: list[tuple[str, str]]) -> set[str]:
+    """Claim multiple (event_key, initial_status) rows in a single DB transaction."""
+    if not items:
+        return set()
+    runtime = _get_runtime(state)
+    now_ts = int(time.time())
+    claimed: set[str] = set()
+    try:
+        with state.db() as connection:
+            try:
+                if not runtime.events_table_ready:
+                    _ensure_events_table(connection, runtime)
+                connection.execute('BEGIN IMMEDIATE')
+                for event_key, initial_status in items:
+                    cursor = connection.execute(
+                        'INSERT OR IGNORE INTO channel_events(event_key,channel,status,created_at) VALUES (?,?,?,?)',
+                        (event_key, channel, initial_status, now_ts),
+                    )
+                    if cursor.rowcount == 1:
+                        claimed.add(event_key)
+            except sqlite3.OperationalError:
+                runtime.events_table_ready = False
+                _ensure_events_table(connection, runtime)
+                connection.execute('BEGIN IMMEDIATE')
+                claimed.clear()
+                for event_key, initial_status in items:
+                    cursor = connection.execute(
+                        'INSERT OR IGNORE INTO channel_events(event_key,channel,status,created_at) VALUES (?,?,?,?)',
+                        (event_key, channel, initial_status, now_ts),
+                    )
+                    if cursor.rowcount == 1:
+                        claimed.add(event_key)
+    except (sqlite3.Error, Conflict, OSError) as exc:
+        logger.warning('channel_claim_failed', extra={'error_type': type(exc).__name__})
+        return set()
+    runtime.mark_events_claimed([event_key for event_key, _ in items])
+    return claimed
 
 
 def _status(state_or_request, event_key, state_value):
     state = _resolve_state(state_or_request)
-    with state.db() as connection:
-        connection.execute('UPDATE channel_events SET status=? WHERE event_key=?', (state_value, event_key))
+    try:
+        with state.db() as connection:
+            connection.execute('UPDATE channel_events SET status=? WHERE event_key=?', (state_value, event_key))
+    except (sqlite3.Error, Conflict, OSError) as exc:
+        logger.warning('channel_status_update_failed', extra={'error_type': type(exc).__name__})
 
 
-def _session_key(state, channel: str, recipient: str) -> tuple[int, str]:
-    digest = hashlib.sha256(f'session:{channel}:{recipient}'.encode()).hexdigest()
-    return (id(state), digest)
+def _get_session(state, channel: str, recipient: str) -> tuple[list[dict], dialog_memory.Summary]:
+    runtime = _get_runtime(state)
+    key = _sender_key(channel, recipient)
+    now = time.monotonic()
+    with runtime.lock:
+        entry = runtime.sessions.get(key)
+        if entry is None:
+            return [], dialog_memory.Summary()
+        if entry.expires_at <= now:
+            runtime.sessions.pop(key, None)
+            return [], dialog_memory.Summary()
+        runtime.sessions.move_to_end(key)
+        return [dict(turn) for turn in entry.turns], entry.summary.model_copy(deep=True)
 
 
 def _get_session_history(state, channel: str, recipient: str) -> list[dict]:
-    key = _session_key(state, channel, recipient)
-    now = time.monotonic()
-    with _session_lock:
-        entry = _channel_sessions.get(key)
-        if entry is None:
-            return []
-        expires_at, turns = entry
-        if expires_at <= now:
-            _channel_sessions.pop(key, None)
-            return []
-        _channel_sessions.move_to_end(key)
-        return [dict(turn) for turn in turns]
+    history, _ = _get_session(state, channel, recipient)
+    return history
 
 
 def _clear_session(state, channel: str, recipient: str) -> None:
-    key = _session_key(state, channel, recipient)
-    with _session_lock:
-        _channel_sessions.pop(key, None)
+    runtime = _get_runtime(state)
+    key = _sender_key(channel, recipient)
+    with runtime.lock:
+        runtime.sessions.pop(key, None)
 
 
-def _append_session_turn(state, channel: str, recipient: str, user_text: str, result: dict) -> None:
-    key = _session_key(state, channel, recipient)
+def _append_session_turn(
+    state,
+    channel: str,
+    recipient: str,
+    user_text: str,
+    result: dict,
+    *,
+    summary: dialog_memory.Summary | None = None,
+) -> None:
+    runtime = _get_runtime(state)
+    key = _sender_key(channel, recipient)
     now = time.monotonic()
     books = result.get('books') if isinstance(result.get('books'), list) else []
     book_ids = [
         book['id']
         for book in books[:5]
-        if isinstance(book, dict) and isinstance(book.get('id'), int)
+        if isinstance(book, dict)
+        and isinstance(book.get('id'), int)
+        and not isinstance(book.get('id'), bool)
+        and book['id'] > 0
     ]
     list_book_ids = [
         item for item in (result.get('list_book_ids') or [])[:5]
-        if isinstance(item, int)
+        if isinstance(item, int) and not isinstance(item, bool) and item > 0
     ]
     assistant_turn: dict = {'role': 'assistant', 'content': str(result.get('answer') or '')[:1500]}
     if book_ids:
@@ -368,21 +727,57 @@ def _append_session_turn(state, channel: str, recipient: str, user_text: str, re
     context_query = result.get('context_query')
     if isinstance(context_query, str) and context_query.strip():
         assistant_turn['context_query'] = context_query.strip()[:300]
-    with _session_lock:
-        entry = _channel_sessions.get(key)
-        turns = list(entry[1]) if (entry is not None and entry[0] > now) else []
+    with runtime.lock:
+        entry = runtime.sessions.get(key)
+        if entry is not None and entry.expires_at > now:
+            turns = list(entry.turns)
+            active_summary = summary if summary is not None else entry.summary
+        else:
+            turns = []
+            active_summary = summary if summary is not None else dialog_memory.Summary()
         turns.append({'role': 'user', 'content': user_text[:1000]})
         turns.append(assistant_turn)
         turns = turns[-_CHANNEL_HISTORY_MAX_TURNS:]
-        while len(_channel_sessions) >= _CHANNEL_SESSIONS_MAX and key not in _channel_sessions:
-            _channel_sessions.popitem(last=False)
-        _channel_sessions[key] = (now + _CHANNEL_SESSION_TTL, turns)
-        _channel_sessions.move_to_end(key)
+        while len(runtime.sessions) >= _CHANNEL_SESSIONS_MAX and key not in runtime.sessions:
+            runtime.sessions.popitem(last=False)
+        runtime.sessions[key] = _SessionEntry(
+            expires_at=now + _CHANNEL_SESSION_TTL,
+            turns=turns,
+            summary=active_summary,
+        )
+        runtime.sessions.move_to_end(key)
+
+
+def _read_cached_zalo_token(state, db_factory) -> dict | None:
+    if not callable(db_factory):
+        return None
+    runtime = _get_runtime(state)
+    now = time.monotonic()
+    with runtime.lock:
+        cached = runtime.zalo_token_cache
+        if cached is not None and now < cached[0]:
+            return dict(cached[1]) if cached[1] is not None else None
+    stored = _read_stored_token(db_factory, 'zalo')
+    if stored and stored.get('access_token'):
+        expires_at = int(stored.get('expires_at') or 0)
+        ttl = _ZALO_TOKEN_CACHE_TTL_SECONDS
+        if expires_at > 0:
+            remaining = (expires_at - 300) - time.time()
+            ttl = max(0.0, min(ttl, remaining))
+        if ttl > 0:
+            with runtime.lock:
+                runtime.zalo_token_cache = (time.monotonic() + ttl, dict(stored))
+        return stored
+    # Only cache negative lookup briefly when env fallback exists so DB writes aren't missed on cold setup.
+    if _env('ZALO_ACCESS_TOKEN'):
+        with runtime.lock:
+            runtime.zalo_token_cache = (time.monotonic() + _ZALO_TOKEN_NEG_CACHE_TTL_SECONDS, None)
+    return stored
 
 
 def _resolve_zalo_token(state) -> tuple[str, bool]:
     db_factory = getattr(state, 'db', None) if state is not None else None
-    stored = _read_stored_token(db_factory, 'zalo')
+    stored = _read_cached_zalo_token(state, db_factory)
     if stored and stored.get('access_token'):
         expires_at = int(stored.get('expires_at') or 0)
         needs_refresh = expires_at > 0 and time.time() >= (expires_at - 300)
@@ -401,6 +796,10 @@ def _refresh_zalo_token(state, client: httpx.Client, *, failed_token: str | None
             expires_at = int(stored.get('expires_at') or 0)
             still_valid = expires_at == 0 or time.time() < (expires_at - 300)
             if still_valid and stored['access_token'] != failed_token:
+                if state is not None:
+                    runtime = _get_runtime(state)
+                    with runtime.lock:
+                        runtime.zalo_token_cache = (time.monotonic() + _ZALO_TOKEN_CACHE_TTL_SECONDS, dict(stored))
                 return str(stored['access_token'])
         app_id = _env('ZALO_APP_ID')
         app_secret = _env('ZALO_APP_SECRET_KEY')
@@ -412,10 +811,11 @@ def _refresh_zalo_token(state, client: httpx.Client, *, failed_token: str | None
         if not (app_id and app_secret and refresh_token):
             return None
         try:
+            safe_secret = _safe_header_token(app_secret)
             response = client.post(
                 ZALO_OAUTH_URL,
                 headers={
-                    'secret_key': app_secret,
+                    'secret_key': safe_secret,
                     'Content-Type': 'application/x-www-form-urlencoded',
                 },
                 data={
@@ -429,7 +829,7 @@ def _refresh_zalo_token(state, client: httpx.Client, *, failed_token: str | None
             logger.warning('zalo_token_refresh_failed', extra={'error_type': type(exc).__name__})
             return None
         if response.status_code != 200 or not isinstance(data, dict) or not isinstance(data.get('access_token'), str) or not data['access_token'].strip():
-            err_code = data.get('error') if isinstance(data, dict) else None
+            err_code = _safe_error_code(data.get('error')) if isinstance(data, dict) else None
             logger.warning(
                 'zalo_token_refresh_rejected',
                 extra={'error_type': f'http_{response.status_code}_err_{err_code}'},
@@ -443,6 +843,18 @@ def _refresh_zalo_token(state, client: httpx.Client, *, failed_token: str | None
             expires_in = 90000
         expires_at = int(time.time()) + max(60, expires_in)
         _save_stored_token(db_factory, 'zalo', new_access, new_refresh, expires_at)
+        if state is not None:
+            runtime = _get_runtime(state)
+            with runtime.lock:
+                runtime.zalo_token_cache = (
+                    time.monotonic() + _ZALO_TOKEN_CACHE_TTL_SECONDS,
+                    {
+                        'access_token': new_access,
+                        'refresh_token': new_refresh,
+                        'expires_at': expires_at,
+                        'updated_at': int(time.time()),
+                    },
+                )
         logger.info('zalo_token_refreshed')
         return new_access
 
@@ -460,17 +872,18 @@ def _deliver(channel: str, recipient: str, answer: str, *, state=None) -> str:
             token, page, version = _config('MESSENGER_PAGE_ACCESS_TOKEN', 'MESSENGER_PAGE_ID', 'MESSENGER_GRAPH_VERSION')
             if not re.fullmatch(r'v\d+\.\d+', version) or not re.fullmatch(r'[A-Za-z0-9_-]+', page):
                 raise ValueError('Invalid channel configuration')
+            safe_token = _safe_header_token(token)
             response = client.post(
                 f'https://graph.facebook.com/{version}/{page}/messages',
-                headers={'Authorization': 'Bearer ' + token},
+                headers={'Authorization': 'Bearer ' + safe_token},
                 json={'recipient': {'id': recipient}, 'messaging_type': 'RESPONSE', 'message': {'text': answer[:MAX_REPLY_CHARS]}},
             )
             data = _safe_json_body(response)
             if response.status_code == 200 and isinstance(data, dict) and isinstance(data.get('message_id'), str) and bool(data['message_id']):
                 return 'sent'
             err_obj = data.get('error') if isinstance(data, dict) and isinstance(data.get('error'), dict) else {}
-            err_code = err_obj.get('code')
-            err_subcode = err_obj.get('error_subcode')
+            err_code = _safe_error_code(err_obj.get('code'))
+            err_subcode = _safe_error_code(err_obj.get('error_subcode'))
             logger.warning(
                 'channel_send_rejected',
                 extra={'error_type': f'messenger_http_{response.status_code}_code_{err_code}_sub_{err_subcode}'},
@@ -486,9 +899,10 @@ def _deliver(channel: str, recipient: str, answer: str, *, state=None) -> str:
             raise HTTPException(503, 'Kênh nhắn tin chưa được cấu hình đầy đủ.')
 
         def _post_zalo(active_token: str) -> tuple[httpx.Response, object]:
+            safe_token = _safe_header_token(active_token)
             resp = client.post(
                 'https://openapi.zalo.me/v3.0/oa/message/cs',
-                headers={'access_token': active_token},
+                headers={'access_token': safe_token},
                 json={'recipient': {'user_id': recipient}, 'message': {'text': answer[:MAX_REPLY_CHARS]}},
             )
             return resp, _safe_json_body(resp)
@@ -497,35 +911,109 @@ def _deliver(channel: str, recipient: str, answer: str, *, state=None) -> str:
         if response.status_code == 200 and isinstance(data, dict) and data.get('error') == 0 and isinstance(data.get('data'), dict) and bool(data['data'].get('message_id')):
             return 'sent'
 
-        err_code = data.get('error') if isinstance(data, dict) else None
+        err_code = _safe_error_code(data.get('error')) if isinstance(data, dict) else None
         if response.status_code == 401 or err_code in _ZALO_EXPIRED_ERRORS:
+            _invalidate_zalo_token_caches()
             refreshed = _refresh_zalo_token(state, client, failed_token=token)
             if refreshed:
                 response, data = _post_zalo(refreshed)
                 if response.status_code == 200 and isinstance(data, dict) and data.get('error') == 0 and isinstance(data.get('data'), dict) and bool(data['data'].get('message_id')):
                     return 'sent'
-                err_code = data.get('error') if isinstance(data, dict) else None
+                err_code = _safe_error_code(data.get('error')) if isinstance(data, dict) else None
 
         logger.warning(
             'channel_send_rejected',
             extra={'error_type': f'zalo_http_{response.status_code}_err_{err_code}'},
         )
-        if 400 <= response.status_code < 500 or (isinstance(data, dict) and isinstance(err_code, int) and err_code != 0):
+        if 400 <= response.status_code < 500 or (isinstance(data, dict) and err_code is not None and err_code != 0):
             return 'failed'
         return 'uncertain'
 
 
 def _valid_https_url(url) -> str:
-    if isinstance(url, str):
-        candidate = url.strip()
-        if _HTTPS_URL_RE.fullmatch(candidate):
-            return candidate
-    return ''
+    if not isinstance(url, str):
+        return ''
+    candidate = url.strip()
+    if not candidate or len(candidate) > 512 or any(ch.isspace() or ord(ch) < 32 for ch in candidate):
+        return ''
+    try:
+        parsed = urlsplit(candidate)
+    except ValueError:
+        return ''
+    if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password:
+        return ''
+    if '.' not in parsed.hostname:
+        return ''
+    return candidate
+
+
+def _sanitize_user_text(text: str) -> str:
+    cleaned = _CONTROL_AND_ZW_RE.sub('', text)
+    return cleaned.strip()
+
+
+def _clean_channel_text(answer) -> str:
+    text = str(answer or '').strip()
+    if not text:
+        return ''
+
+    def _replace_md_link(match: re.Match) -> str:
+        label = match.group(1).strip()
+        url = _valid_https_url(match.group(2))
+        if not url:
+            return label
+        return f'{label}: {url}' if label else url
+
+    text = _MARKDOWN_HTTPS_LINK_RE.sub(_replace_md_link, text)
+    text = _MARKDOWN_BOLD_RE.sub(r'\1', text)
+    text = re.sub(r'\n{3,}', '\n\n', text)
+    return text.strip()
+
+
+def _truncate_clean(text: str, max_len: int) -> str:
+    """Truncate text within max_len without slicing mid-word or mid-URL."""
+    text = text.strip()
+    if max_len <= 0:
+        return ''
+    if len(text) <= max_len:
+        return text
+    if max_len <= 3:
+        return text[:max_len]
+
+    limit = max_len - 1  # reserve space for trailing ellipsis
+    for match in _INLINE_URL_RE.finditer(text):
+        if match.start() < limit < match.end():
+            limit = match.start()
+            break
+
+    candidate = text[:limit]
+    min_keep = max(1, int(limit * 0.6))
+    cut = -1
+    for sep in ('\n\n', '\n'):
+        pos = candidate.rfind(sep)
+        if pos >= min_keep:
+            cut = pos
+            break
+    if cut == -1:
+        for match in _SENTENCE_END_RE.finditer(candidate):
+            if match.end() >= min_keep:
+                cut = match.end()
+    if cut == -1:
+        pos = candidate.rfind(' ')
+        if pos >= min_keep:
+            cut = pos
+
+    clipped = (candidate[:cut] if cut != -1 else candidate).rstrip(' \t\r\n,;:-—')
+    if not clipped:
+        clipped = text[:limit].rstrip()
+    if clipped.endswith(('.', '!', '?', '…')):
+        return clipped
+    return clipped + '…'
 
 
 def _format_book_entry(index: int, book: dict) -> tuple[str, str]:
-    title = str(book.get('title') or '').strip()[:140]
-    author = str(book.get('author') or '').strip()[:80]
+    title = _truncate_clean(str(book.get('title') or ''), 140)
+    author = _truncate_clean(str(book.get('author') or ''), 80)
     year = str(book.get('year') or '').strip()[:16]
     kind_label = 'Tài liệu số' if book.get('kind') == 'digital' else 'Sách in'
     url = _valid_https_url(book.get('url') or book.get('source_url') or '')
@@ -540,8 +1028,21 @@ def _format_book_entry(index: int, book: dict) -> tuple[str, str]:
     return header, ''
 
 
+def _collect_source_links(sources, *, exclude: set[str] | None = None, limit: int = 3) -> list[str]:
+    seen = set(exclude or ())
+    links: list[str] = []
+    for source in sources or []:
+        url = _valid_https_url(source.get('url', '') if isinstance(source, dict) else '')
+        if url and url not in seen:
+            seen.add(url)
+            links.append(url)
+        if len(links) >= limit:
+            break
+    return links
+
+
 def _channel_reply(answer, sources, books=None):
-    answer_text = str(answer or '').strip()
+    answer_text = _clean_channel_text(answer)
     valid_books = [
         book for book in (books or [])
         if isinstance(book, dict) and isinstance(book.get('title'), str) and book['title'].strip()
@@ -552,60 +1053,180 @@ def _channel_reply(answer, sources, books=None):
     )
 
     if should_list_books:
-        included_urls: set[str] = set()
-        book_blocks: list[str] = []
-        base = answer_text[:900].rstrip()
-        used_len = len(base)
-        for index, book in enumerate(valid_books, start=1):
-            entry, url = _format_book_entry(index, book)
-            separator = '\n\n' if not book_blocks else '\n'
-            if used_len + len(separator) + len(entry) > MAX_REPLY_CHARS:
-                break
-            book_blocks.append(entry)
-            used_len += len(separator) + len(entry)
-            if url:
-                included_urls.add(url)
-        body = f'{base}\n\n' + '\n'.join(book_blocks) if book_blocks else answer_text[:MAX_REPLY_CHARS]
-        extra_links = []
-        for source in sources or []:
-            url = _valid_https_url(source.get('url', '') if isinstance(source, dict) else '')
-            if url and url not in included_urls and url not in extra_links and url not in body:
-                extra_links.append(url)
-            if len(extra_links) == 3:
-                break
-        if extra_links:
+        formatted_entries = [_format_book_entry(index, book) for index, book in enumerate(valid_books, start=1)]
+        all_book_urls = {url for _, url in formatted_entries if url}
+        extra_links = _collect_source_links(sources, exclude=all_book_urls, limit=3)
+        references = ('\n\nNguồn thư viện:\n' + '\n'.join(extra_links)) if extra_links else ''
+        while references and len(references) > MAX_REPLY_CHARS // 2 and len(extra_links) > 1:
+            extra_links.pop()
             references = '\n\nNguồn thư viện:\n' + '\n'.join(extra_links)
-            if len(body) + len(references) <= MAX_REPLY_CHARS:
-                return body + references
-        return body[:MAX_REPLY_CHARS]
 
-    links = []
-    for source in sources or []:
-        url = _valid_https_url(source.get('url', '') if isinstance(source, dict) else '')
-        if url and url not in links:
-            links.append(url)
-        if len(links) == 3:
-            break
+        min_intro = min(len(answer_text), 240)
+        selected_blocks: list[str] = []
+        used_books_len = 0
+        max_books_budget = max(0, MAX_REPLY_CHARS - len(references) - (min_intro + 2 if min_intro else 0))
+        for entry, _ in formatted_entries:
+            sep_len = 1 if selected_blocks else 0
+            if used_books_len + sep_len + len(entry) <= max_books_budget:
+                selected_blocks.append(entry)
+                used_books_len += sep_len + len(entry)
+            else:
+                break
+
+        if not selected_blocks:
+            # Always preserve citations cleanly even if a single book card cannot fit alongside the intro.
+            answer_budget = max(0, MAX_REPLY_CHARS - len(references))
+            intro = _truncate_clean(answer_text, answer_budget)
+            remaining_links = [url for url in extra_links if url not in intro]
+            final_refs = ('\n\nNguồn thư viện:\n' + '\n'.join(remaining_links)) if remaining_links else ''
+            return intro + final_refs
+
+        books_section = '\n'.join(selected_blocks)
+        intro_budget = MAX_REPLY_CHARS - len(references) - len(books_section) - 2
+        if intro_budget <= 0:
+            body = books_section[:MAX_REPLY_CHARS - len(references)]
+            return body + references
+        intro = _truncate_clean(answer_text, intro_budget)
+        remaining_links = [url for url in extra_links if url not in intro]
+        final_refs = ('\n\nNguồn thư viện:\n' + '\n'.join(remaining_links)) if remaining_links else ''
+        return f'{intro}\n\n{books_section}{final_refs}' if intro else f'{books_section}{final_refs}'
+
+    links = _collect_source_links(sources, limit=3)
+    if valid_books and len(links) < 3:
+        single_url = _valid_https_url(valid_books[0].get('url') or valid_books[0].get('source_url') or '')
+        if single_url and single_url not in links:
+            links.append(single_url)
     if not links:
-        return answer_text[:MAX_REPLY_CHARS]
+        return _truncate_clean(answer_text, MAX_REPLY_CHARS)
     references = '\n\nNguồn thư viện:\n' + '\n'.join(links)
-    return answer_text[:MAX_REPLY_CHARS - len(references)].rstrip() + references
+    while len(references) >= MAX_REPLY_CHARS and len(links) > 1:
+        links.pop()
+        references = '\n\nNguồn thư viện:\n' + '\n'.join(links)
+    answer_budget = max(0, MAX_REPLY_CHARS - len(references))
+    if answer_budget <= 0:
+        return references.lstrip()[:MAX_REPLY_CHARS]
+    intro = _truncate_clean(answer_text, answer_budget).rstrip()
+    if len(answer_text) <= answer_budget:
+        # Avoid duplicating a single-book URL that is already intact in the full untruncated answer.
+        deduped = [url for url in links if url not in intro]
+        if not deduped:
+            return intro
+        if len(deduped) < len(links):
+            references = '\n\nNguồn thư viện:\n' + '\n'.join(deduped)
+    return intro + references
+
+
+def _answer_accepts_history(state) -> bool:
+    answer_fn = getattr(state, 'answer', None)
+    if not callable(answer_fn):
+        return False
+    runtime = _get_runtime(state)
+    cached = runtime.answer_sig_cache
+    if cached is not None and cached[0] is answer_fn:
+        return cached[1]
+    try:
+        params = inspect.signature(answer_fn).parameters
+        accepts = 'history' in params or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+        )
+    except (TypeError, ValueError):
+        accepts = False
+    runtime.answer_sig_cache = (answer_fn, accepts)
+    return accepts
+
+
+def _supports_dialog_memory(state) -> bool:
+    return (
+        hasattr(state, 'settings')
+        and hasattr(state, 'vectors')
+        and callable(getattr(state, 'db', None))
+        and _answer_accepts_history(state)
+    )
 
 
 def _call_answer(state, text: str, history: list[dict]):
     answer_fn = state.answer
-    try:
-        params = inspect.signature(answer_fn).parameters
-    except (TypeError, ValueError):
-        params = {}
-    if 'history' in params:
+    if _answer_accepts_history(state):
         return answer_fn(text, history=history)
     return answer_fn(text)
 
 
+def _handle_claimed_event(state, runtime: _ChannelRuntime, channel: str, ev: _ValidatedEvent) -> int:
+    with runtime.sender_lock(ev.sender_key):
+        if ev.kind == 'direct':
+            if ev.clear_session:
+                _clear_session(state, channel, ev.recipient)
+            try:
+                delivery = _deliver(channel, ev.recipient, (ev.direct_reply or '')[:MAX_REPLY_CHARS], state=state)
+                if delivery != 'uncertain':
+                    _status(state, ev.event_key, delivery)
+                return int(delivery == 'sent')
+            except Exception as exc:  # noqa: BLE001 - isolate delivery failure & prevent traceback secret leaks
+                logger.warning('channel_send_failed', extra={'error_type': type(exc).__name__})
+                return 0
+
+        if ev.kind == 'reset':
+            _clear_session(state, channel, ev.recipient)
+            try:
+                delivery = _deliver(channel, ev.recipient, _RESET_REPLY, state=state)
+                if delivery != 'uncertain':
+                    _status(state, ev.event_key, delivery)
+                return int(delivery == 'sent')
+            except Exception as exc:  # noqa: BLE001 - isolate delivery failure & prevent traceback secret leaks
+                logger.warning('channel_send_failed', extra={'error_type': type(exc).__name__})
+                return 0
+
+        session_history, session_summary = _get_session(state, channel, ev.recipient)
+        use_dialog_memory = _supports_dialog_memory(state)
+        effective_question = ev.clean_text
+        try:
+            with runtime.answer_semaphore:
+                resolved = None
+                if use_dialog_memory:
+                    resolved, effective_question = dialog_memory.resolve(
+                        state, ev.clean_text, session_history, session_summary, _EMPTY_PROFILE,
+                    )
+                if resolved is not None:
+                    result = resolved
+                else:
+                    result = _call_answer(state, effective_question, session_history)
+            answer = result.get('answer') if isinstance(result, dict) else None
+            if not isinstance(answer, str) or not answer.strip():
+                _status(state, ev.event_key, 'failed')
+                return 0
+        except Exception as exc:  # noqa: BLE001 - isolate per-message assistant failure in webhook loop
+            logger.warning('channel_answer_failed', extra={'error_type': type(exc).__name__})
+            _status(state, ev.event_key, 'failed')
+            return 0
+
+        # Row is already persisted as 'uncertain' at claim time so a crash/timeout
+        # before or during delivery can never trigger an automatic duplicate send.
+        try:
+            formatted = _channel_reply(answer, result.get('sources') or [], result.get('books') or [])
+            delivery = _deliver(channel, ev.recipient, formatted, state=state)
+            if delivery != 'uncertain':
+                _status(state, ev.event_key, delivery)
+            if delivery == 'sent':
+                if use_dialog_memory:
+                    dialog_memory.update(session_summary, effective_question, result)
+                _append_session_turn(
+                    state, channel, ev.recipient, ev.clean_text, result, summary=session_summary,
+                )
+                return 1
+            return 0
+        except Exception as exc:  # noqa: BLE001 - isolate delivery failure & prevent traceback secret leaks
+            logger.warning('channel_send_failed', extra={'error_type': type(exc).__name__})
+            return 0
+
+
 def _process(state_or_request, channel, events):
     state = _resolve_state(state_or_request)
-    processed = 0
+    runtime = _get_runtime(state)
+    allowed: list[_ValidatedEvent] = []
+    notify_recipients: list[str] = []
+    seen_in_batch: set[str] = set()
+    rate_limited_count = 0
+
     for item in events:
         if len(item) == 4:
             recipient, message_id, text, direct_reply = item
@@ -614,70 +1235,118 @@ def _process(state_or_request, channel, events):
             direct_reply = None
 
         if direct_reply is not None:
-            if not all(isinstance(value, str) and value.strip() for value in (recipient, message_id, direct_reply)) or len(recipient) > 200 or len(message_id) > 300:
+            if (
+                not all(isinstance(value, str) and value.strip() for value in (recipient, message_id, direct_reply))
+                or len(recipient) > 200
+                or len(message_id) > 300
+            ):
                 continue
             try:
                 for value in (recipient, message_id, direct_reply):
                     value.encode('utf-8')
             except UnicodeEncodeError:
                 continue
-            event_key = _claim(state, channel, recipient, message_id)
-            if event_key is None:
+            ev_key = _event_key(channel, recipient, message_id)
+            if ev_key in seen_in_batch or runtime.is_event_claimed(ev_key):
                 continue
-            _status(state, event_key, 'uncertain')
-            try:
-                delivery = _deliver(channel, recipient, direct_reply[:MAX_REPLY_CHARS], state=state)
-                _status(state, event_key, delivery)
-                processed += int(delivery == 'sent')
-            except (httpx.HTTPError, ValueError, HTTPException) as exc:
-                logger.warning('channel_send_failed', extra={'error_type': type(exc).__name__})
+            seen_in_batch.add(ev_key)
+            s_key = _sender_key(channel, recipient)
+            decision = runtime.check_rate_limit(s_key)
+            if decision != 'allow':
+                rate_limited_count += 1
+                if decision == 'sender_notify':
+                    notify_recipients.append(recipient)
+                continue
+            allowed.append(_ValidatedEvent(
+                recipient=recipient,
+                message_id=message_id,
+                event_key=ev_key,
+                sender_key=s_key,
+                kind='direct',
+                direct_reply=direct_reply,
+                clear_session=(direct_reply == _WELCOME_REPLY),
+                initial_status='uncertain',
+            ))
             continue
 
-        if not all(isinstance(value, str) and value.strip() for value in (recipient, message_id, text)) or len(recipient) > 200 or len(message_id) > 300 or len(text) > 4000:
+        if (
+            not all(isinstance(value, str) and value.strip() for value in (recipient, message_id, text))
+            or len(recipient) > 200
+            or len(message_id) > 300
+            or len(text) > 4000
+        ):
             continue
         try:
             for value in (recipient, message_id, text):
                 value.encode('utf-8')
         except UnicodeEncodeError:
             continue
-        event_key = _claim(state, channel, recipient, message_id)
-        if event_key is None:
+        clean_text = _sanitize_user_text(text)
+        if not clean_text:
             continue
-        clean_text = text.strip()
-        if clean_text.lower() in _RESET_COMMANDS:
-            _clear_session(state, channel, recipient)
-            _status(state, event_key, 'uncertain')
-            try:
-                delivery = _deliver(channel, recipient, _RESET_REPLY, state=state)
-                _status(state, event_key, delivery)
-                processed += int(delivery == 'sent')
-            except (httpx.HTTPError, ValueError, HTTPException) as exc:
-                logger.warning('channel_send_failed', extra={'error_type': type(exc).__name__})
+        ev_key = _event_key(channel, recipient, message_id)
+        if ev_key in seen_in_batch or runtime.is_event_claimed(ev_key):
             continue
+        seen_in_batch.add(ev_key)
+        s_key = _sender_key(channel, recipient)
+        decision = runtime.check_rate_limit(s_key)
+        if decision != 'allow':
+            rate_limited_count += 1
+            if decision == 'sender_notify':
+                notify_recipients.append(recipient)
+            continue
+        is_reset = clean_text.lower() in _RESET_COMMANDS
+        allowed.append(_ValidatedEvent(
+            recipient=recipient,
+            message_id=message_id,
+            event_key=ev_key,
+            sender_key=s_key,
+            kind='reset' if is_reset else 'text',
+            clean_text=clean_text,
+            initial_status='uncertain',
+        ))
 
-        session_history = _get_session_history(state, channel, recipient)
+    if rate_limited_count:
+        logger.warning('channel_rate_limited', extra={'error_type': f'{channel}_rate_limited'})
+
+    for recipient in notify_recipients:
         try:
-            result = _call_answer(state, clean_text, session_history)
-            answer = result.get('answer') if isinstance(result, dict) else None
-            if not isinstance(answer, str) or not answer.strip():
-                _status(state, event_key, 'failed')
-                continue
-        except Exception as exc:  # noqa: BLE001 - isolate per-message assistant failure in webhook loop
-            logger.warning('channel_answer_failed', extra={'error_type': type(exc).__name__})
-            _status(state, event_key, 'failed')
-            continue
-        # Mark before the network call: a crash/timeout must never trigger an automatic duplicate send.
-        _status(state, event_key, 'uncertain')
-        try:
-            formatted = _channel_reply(answer, result.get('sources') or [], result.get('books') or [])
-            delivery = _deliver(channel, recipient, formatted, state=state)
-            _status(state, event_key, delivery)
-            if delivery == 'sent':
-                processed += 1
-                _append_session_turn(state, channel, recipient, clean_text, result)
-        except (httpx.HTTPError, ValueError, HTTPException) as exc:
+            _deliver(channel, recipient, _RATE_LIMIT_REPLY, state=state)
+        except Exception as exc:  # noqa: BLE001 - best-effort notice must never leak or abort batch
             logger.warning('channel_send_failed', extra={'error_type': type(exc).__name__})
-            continue
+
+    if not allowed:
+        return {'status': 'received', 'processed': 0}
+
+    if len(allowed) == 1:
+        ev = allowed[0]
+        claimed_key = _claim(state, channel, ev.recipient, ev.message_id, initial_status=ev.initial_status)
+        if claimed_key is None:
+            return {'status': 'received', 'processed': 0}
+        ev.event_key = claimed_key
+        processed = _handle_claimed_event(state, runtime, channel, ev)
+        return {'status': 'received', 'processed': processed}
+
+    claimed_keys = _claim_batch(state, channel, [(ev.event_key, ev.initial_status) for ev in allowed])
+    claimed_events = [ev for ev in allowed if ev.event_key in claimed_keys]
+    if not claimed_events:
+        return {'status': 'received', 'processed': 0}
+
+    # Group by sender to preserve per-sender turn order while executing distinct senders concurrently.
+    sender_groups: OrderedDict[str, list[_ValidatedEvent]] = OrderedDict()
+    for ev in claimed_events:
+        sender_groups.setdefault(ev.sender_key, []).append(ev)
+
+    if len(sender_groups) == 1:
+        processed = sum(_handle_claimed_event(state, runtime, channel, ev) for ev in claimed_events)
+        return {'status': 'received', 'processed': processed}
+
+    def _run_sender_group(group: list[_ValidatedEvent]) -> int:
+        return sum(_handle_claimed_event(state, runtime, channel, ev) for ev in group)
+
+    workers = min(len(sender_groups), MAX_CONCURRENT_ANSWERS)
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        processed = sum(executor.map(_run_sender_group, sender_groups.values()))
     return {'status': 'received', 'processed': processed}
 
 
@@ -688,7 +1357,7 @@ def messenger_verify(request: Request):
     if query.get('hub.mode') != 'subscribe' or not hmac.compare_digest(query.get('hub.verify_token', '').encode(), expected.encode()):
         raise HTTPException(403, 'Xác minh webhook thất bại.')
     challenge = query.get('hub.challenge', '')
-    if not challenge or len(challenge) > 200:
+    if not _CHALLENGE_RE.fullmatch(challenge):
         raise HTTPException(400, 'Challenge không hợp lệ.')
     return challenge
 
@@ -696,54 +1365,74 @@ def messenger_verify(request: Request):
 @router.post('/webhooks/messenger')
 async def messenger_webhook(request: Request, background_tasks: BackgroundTasks):
     secret, page, _, _ = _config('MESSENGER_APP_SECRET', 'MESSENGER_PAGE_ID', 'MESSENGER_PAGE_ACCESS_TOKEN', 'MESSENGER_GRAPH_VERSION')
-    raw = await _body(request)
-    expected = 'sha256=' + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(request.headers.get('x-hub-signature-256', '').encode(), expected.encode()):
+    _check_content_length(request)
+    sig_match = _MESSENGER_SIGNATURE_RE.fullmatch(request.headers.get('x-hub-signature-256', ''))
+    if not sig_match:
         raise HTTPException(403, 'Chữ ký webhook không hợp lệ.')
+    raw = await _body(request)
+    expected = hmac.new(secret.encode('utf-8'), raw, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig_match.group(1).lower().encode('ascii'), expected.encode('ascii')):
+        raise HTTPException(403, 'Chữ ký webhook không hợp lệ.')
+    runtime = _get_runtime(request.app.state)
+    body_hash = hashlib.sha256(raw).hexdigest()
+    if runtime.is_payload_replayed('messenger', body_hash):
+        return {'status': 'received'}
     payload = _json(raw)
     if payload.get('object') != 'page' or not isinstance(payload.get('entry'), list):
         raise HTTPException(400, 'Sự kiện Messenger không hợp lệ.')
+    if not runtime.mark_payload_seen('messenger', body_hash):
+        return {'status': 'received'}
     events = []
-    for entry in payload['entry'][:100]:
-        if not isinstance(entry, dict) or str(entry.get('id')) != page or not isinstance(entry.get('messaging'), list):
+    for entry in payload['entry'][:MAX_EVENTS_PER_REQUEST]:
+        if len(events) >= MAX_EVENTS_PER_REQUEST:
+            break
+        if not isinstance(entry, dict) or _extract_id(entry.get('id')) != page or not isinstance(entry.get('messaging'), list):
             continue
-        for event in entry['messaging'][:100]:
+        for event in entry['messaging'][:MAX_EVENTS_PER_REQUEST]:
+            if len(events) >= MAX_EVENTS_PER_REQUEST:
+                break
             if not isinstance(event, dict):
                 continue
             sender, target = event.get('sender'), event.get('recipient')
-            if not isinstance(sender, dict) or not isinstance(target, dict) or str(target.get('id')) != page or not _fresh(event.get('timestamp')):
+            if not isinstance(sender, dict) or not isinstance(target, dict):
+                continue
+            sender_id = _extract_id(sender.get('id'))
+            target_id = _extract_id(target.get('id'))
+            if sender_id is None or target_id != page or sender_id == page or not _fresh(event.get('timestamp')):
                 continue
             message = event.get('message')
             if isinstance(message, dict):
                 if message.get('is_echo'):
                     continue
                 if 'text' in message:
-                    events.append((sender.get('id'), message.get('mid'), message.get('text')))
+                    events.append((sender_id, message.get('mid'), message.get('text')))
                 elif isinstance(message.get('attachments'), list) and message['attachments']:
-                    events.append((sender.get('id'), message.get('mid'), None, _NON_TEXT_REPLY))
+                    events.append((sender_id, message.get('mid'), None, _NON_TEXT_REPLY))
                 continue
             postback = event.get('postback')
             if isinstance(postback, dict):
                 postback_payload = str(postback.get('payload') or '').strip()
-                postback_mid = postback.get('mid') or f"postback:{event.get('timestamp')}:{postback_payload[:64]}"
+                payload_hash = hashlib.sha256(postback_payload.encode('utf-8', 'ignore')).hexdigest()[:24]
+                postback_mid = postback.get('mid') or f"postback:{event.get('timestamp')}:{payload_hash}"
                 if postback_payload.upper() in ('GET_STARTED', 'START', 'WELCOME') or not postback.get('title'):
-                    events.append((sender.get('id'), postback_mid, None, _WELCOME_REPLY))
+                    events.append((sender_id, postback_mid, None, _WELCOME_REPLY))
                 else:
-                    events.append((sender.get('id'), postback_mid, str(postback.get('title'))))
+                    events.append((sender_id, postback_mid, str(postback.get('title'))))
     if events:
         # shortcut: in-process delivery is for pilot use, use a durable queue before unattended deployment.
-        background_tasks.add_task(_process, request.app.state, 'messenger', events[:100])
+        background_tasks.add_task(_process, request.app.state, 'messenger', events)
     return {'status': 'received'}
 
 
 @router.post('/webhooks/zalo')
 async def zalo_webhook(request: Request, background_tasks: BackgroundTasks):
     app_id, secret, oa_id = _config('ZALO_APP_ID', 'ZALO_OA_SECRET_KEY', 'ZALO_OA_ID')
-    raw = await _body(request)
+    _check_content_length(request)
     # Verify signature before touching the database or distinguishing malformed JSON from bad MACs.
-    signature = request.headers.get('x-zevent-signature', '').removeprefix('mac=')
-    if not _ZALO_SIGNATURE.fullmatch(signature):
+    sig_match = _ZALO_SIGNATURE_RE.fullmatch(request.headers.get('x-zevent-signature', ''))
+    if not sig_match:
         raise HTTPException(403, 'Chữ ký webhook không hợp lệ.')
+    raw = await _body(request)
     try:
         payload = json.loads(raw)
     except (ValueError, UnicodeError, RecursionError):
@@ -754,26 +1443,37 @@ async def zalo_webhook(request: Request, background_tasks: BackgroundTasks):
     if isinstance(stamp, bool) or not isinstance(stamp, (str, int)):
         raise HTTPException(403, 'Chữ ký webhook không hợp lệ.')
     stamp_raw = stamp if isinstance(stamp, str) else str(stamp)
-    if not stamp_raw or len(stamp_raw) > 32 or not stamp_raw.isascii():
+    if not _ASCII_DIGITS_RE.fullmatch(stamp_raw):
         raise HTTPException(403, 'Chữ ký webhook không hợp lệ.')
-    expected = hashlib.sha256(app_id.encode() + raw + stamp_raw.encode('ascii') + secret.encode()).hexdigest()
-    if not hmac.compare_digest(signature.lower().encode(), expected.encode()):
+    expected = hashlib.sha256(app_id.encode('utf-8') + raw + stamp_raw.encode('ascii') + secret.encode('utf-8')).hexdigest()
+    if not hmac.compare_digest(sig_match.group(1).lower().encode('ascii'), expected.encode('ascii')):
         raise HTTPException(403, 'Chữ ký webhook không hợp lệ.')
-    if str(payload.get('app_id')) != app_id or not _fresh(stamp):
+    payload_app_id = _extract_id(payload.get('app_id'))
+    if payload_app_id is None or not hmac.compare_digest(payload_app_id.encode('utf-8'), app_id.encode('utf-8')) or not _fresh(stamp):
         raise HTTPException(403, 'Sự kiện Zalo không hợp lệ hoặc đã hết hạn.')
-    db_factory = getattr(request.app.state, 'db', None)
-    if not await anyio.to_thread.run_sync(_has_zalo_token_source, db_factory):
-        raise HTTPException(503, 'Kênh nhắn tin chưa được cấu hình đầy đủ.')
+    runtime = _get_runtime(request.app.state)
+    body_hash = hashlib.sha256(raw).hexdigest()
+    if runtime.is_payload_replayed('zalo', body_hash):
+        return {'status': 'received'}
+    if not _has_zalo_env_token_source():
+        db_factory = getattr(request.app.state, 'db', None)
+        if not await anyio.to_thread.run_sync(_has_zalo_token_source, db_factory):
+            raise HTTPException(503, 'Kênh nhắn tin chưa được cấu hình đầy đủ.')
+    if not runtime.mark_payload_seen('zalo', body_hash):
+        return {'status': 'received'}
     event_name = payload.get('event_name')
     message, sender, target = payload.get('message'), payload.get('sender'), payload.get('recipient')
-    if isinstance(message, dict) and isinstance(sender, dict) and isinstance(target, dict) and str(target.get('id')) == oa_id:
-        if event_name == 'user_send_text':
-            event = (sender.get('id'), message.get('msg_id'), message.get('text'))
-            # shortcut: in-process delivery is for pilot use, use a durable queue before unattended deployment.
-            background_tasks.add_task(_process, request.app.state, 'zalo', [event])
-        elif event_name in _ZALO_NON_TEXT_EVENTS:
-            event = (sender.get('id'), message.get('msg_id'), None, _NON_TEXT_REPLY)
-            background_tasks.add_task(_process, request.app.state, 'zalo', [event])
+    if isinstance(message, dict) and isinstance(sender, dict) and isinstance(target, dict):
+        sender_id = _extract_id(sender.get('id'))
+        target_id = _extract_id(target.get('id'))
+        if sender_id is not None and target_id == oa_id and sender_id != oa_id:
+            if event_name == 'user_send_text':
+                event = (sender_id, message.get('msg_id'), message.get('text'))
+                # shortcut: in-process delivery is for pilot use, use a durable queue before unattended deployment.
+                background_tasks.add_task(_process, request.app.state, 'zalo', [event])
+            elif event_name in _ZALO_NON_TEXT_EVENTS:
+                event = (sender_id, message.get('msg_id'), None, _NON_TEXT_REPLY)
+                background_tasks.add_task(_process, request.app.state, 'zalo', [event])
     return {'status': 'received'}
 
 

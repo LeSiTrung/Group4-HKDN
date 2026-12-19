@@ -711,3 +711,485 @@ def test_zalo_site_verifier_route_requires_exact_configured_filename(tmp_path, m
         assert 'zalo-platform-site-verification' in ok.text
         assert 'token_verify_12345678' in ok.text
         assert client.get('/zalo_verifierOTHER999.html').status_code == 404
+
+
+def test_messenger_signature_strict_format_case_insensitive_hex_and_challenge_validation(webhook):
+    client, answers, sends = webhook
+    for bad_challenge in ('<script>alert(1)</script>', 'abc\r\nX-Inject: 1', 'has space', '', 'a' * 201):
+        res = client.get(
+            '/api/webhooks/messenger',
+            params={'hub.mode': 'subscribe', 'hub.verify_token': 'verify', 'hub.challenge': bad_challenge},
+        )
+        assert res.status_code == 400
+    ok_verify = client.get(
+        '/api/webhooks/messenger',
+        params={'hub.mode': 'subscribe', 'hub.verify_token': 'verify', 'hub.challenge': 'challenge_ok-123.v1'},
+    )
+    assert ok_verify.status_code == 200 and ok_verify.text == 'challenge_ok-123.v1'
+
+    raw = messenger_body()
+    valid_hex = hmac.new(b'test-secret', raw, hashlib.sha256).hexdigest()
+    for bad_sig in ('', valid_hex, 'sha1=' + valid_hex, 'sha256=' + valid_hex[:63], 'sha256=' + valid_hex + ' ', 'sha256=' + 'z' * 64):
+        assert client.post('/api/webhooks/messenger', content=raw, headers={'x-hub-signature-256': bad_sig}).status_code == 403
+    assert not answers and not sends
+
+    # Uppercase hex digest with valid sha256= prefix is accepted.
+    assert client.post('/api/webhooks/messenger', content=raw, headers={'x-hub-signature-256': 'sha256=' + valid_hex.upper()}).status_code == 200
+    assert answers == ['Tra cứu'] and len(sends) == 1
+
+
+def test_channel_fresh_timestamp_tight_window_rejects_stale_future_and_malformed(webhook):
+    client, answers, sends = webhook
+    now_ms = int(time.time() * 1000)
+
+    assert channels._fresh(now_ms)
+    assert channels._fresh(now_ms - 4 * 60 * 1000)
+    assert channels._fresh(str(now_ms - 60 * 1000))
+    assert channels._fresh(now_ms + 10 * 1000)
+
+    arabic_digits = str(now_ms).translate(str.maketrans('0123456789', '٠١٢٣٤٥٦٧٨٩'))
+    for bad_ts in (
+        now_ms - (channels.MAX_EVENT_AGE_SECONDS + 30) * 1000,
+        now_ms - 47 * 3600 * 1000,
+        now_ms + (channels.MAX_FUTURE_SKEW_SECONDS + 15) * 1000,
+        now_ms + 47 * 3600 * 1000,
+        True,
+        False,
+        float(now_ms),
+        f' {now_ms} ',
+        f'+{now_ms}',
+        arabic_digits,
+        int(time.time()),  # seconds instead of milliseconds
+        0,
+        -1,
+        None,
+    ):
+        assert not channels._fresh(bad_ts), f'unexpectedly accepted timestamp: {bad_ts!r}'
+
+    # Messenger silently ignores stale (>5m) and future (>30s) events.
+    for ts_val, mid in ((now_ms - 400_000, 'stale-m'), (now_ms + 60_000, 'future-m')):
+        raw = json.dumps({
+            'object': 'page',
+            'entry': [{'id': 'page', 'messaging': [{
+                'sender': {'id': 'reader'}, 'recipient': {'id': 'page'},
+                'timestamp': ts_val, 'message': {'mid': mid, 'text': 'Tra cứu'},
+            }]}],
+        }).encode()
+        sig = 'sha256=' + hmac.new(b'test-secret', raw, hashlib.sha256).hexdigest()
+        assert client.post('/api/webhooks/messenger', content=raw, headers={'x-hub-signature-256': sig}).status_code == 200
+    assert not answers and not sends
+
+    # Zalo returns 403 for stale (>5m), future (>30s), padded, or non-ASCII-digit timestamps.
+    for ts_val in (str(now_ms - 400_000), str(now_ms + 60_000), f' {now_ms} ', arabic_digits):
+        raw = json.dumps({
+            'app_id': 'app', 'event_name': 'user_send_text', 'timestamp': ts_val,
+            'sender': {'id': 'reader'}, 'recipient': {'id': 'oa'},
+            'message': {'msg_id': 'z-bad-ts', 'text': 'Sách'},
+        }).encode()
+        sig = hashlib.sha256(b'app' + raw + ts_val.encode('utf-8') + b'zalo-secret').hexdigest()
+        assert client.post('/api/webhooks/zalo', content=raw, headers={'x-zevent-signature': 'mac=' + sig}).status_code == 403
+    assert not answers and not sends
+
+
+def test_channel_self_sender_loop_and_zalo_app_id_validation(webhook):
+    client, answers, sends = webhook
+    now_ms = int(time.time() * 1000)
+
+    # Messenger sender.id == page without is_echo must never trigger a self-loop reply.
+    msgr_self = json.dumps({
+        'object': 'page',
+        'entry': [{'id': 'page', 'messaging': [{
+            'sender': {'id': 'page'}, 'recipient': {'id': 'page'},
+            'timestamp': now_ms, 'message': {'mid': 'self-m', 'text': 'Echo without flag'},
+        }]}],
+    }).encode()
+    msgr_sig = 'sha256=' + hmac.new(b'test-secret', msgr_self, hashlib.sha256).hexdigest()
+    assert client.post('/api/webhooks/messenger', content=msgr_self, headers={'x-hub-signature-256': msgr_sig}).status_code == 200
+
+    # Zalo sender.id == oa must never trigger a self-loop reply.
+    stamp = str(now_ms)
+    zalo_self = json.dumps({
+        'app_id': 'app', 'event_name': 'user_send_text', 'timestamp': stamp,
+        'sender': {'id': 'oa'}, 'recipient': {'id': 'oa'},
+        'message': {'msg_id': 'self-z', 'text': 'Self echo'},
+    }).encode()
+    zalo_sig = hashlib.sha256(b'app' + zalo_self + stamp.encode() + b'zalo-secret').hexdigest()
+    assert client.post('/api/webhooks/zalo', content=zalo_self, headers={'x-zevent-signature': 'mac=' + zalo_sig}).status_code == 200
+
+    # Zalo bool/wrong app_id and double mac= prefix are rejected with 403.
+    zalo_bad_app = json.dumps({
+        'app_id': True, 'event_name': 'user_send_text', 'timestamp': stamp,
+        'sender': {'id': 'reader'}, 'recipient': {'id': 'oa'},
+        'message': {'msg_id': 'bad-app', 'text': 'Hi'},
+    }).encode()
+    zalo_bad_sig = hashlib.sha256(b'app' + zalo_bad_app + stamp.encode() + b'zalo-secret').hexdigest()
+    assert client.post('/api/webhooks/zalo', content=zalo_bad_app, headers={'x-zevent-signature': 'mac=' + zalo_bad_sig}).status_code == 403
+    assert client.post('/api/webhooks/zalo', content=zalo_self, headers={'x-zevent-signature': 'mac=mac=' + zalo_sig}).status_code == 403
+    assert not answers and not sends
+
+
+def test_channel_replay_cache_blocks_duplicate_payloads_and_cross_envelope_mids_without_db_writes(webhook):
+    client, answers, sends = webhook
+    db_calls = []
+    orig_db = client.app.state.db
+
+    @contextmanager
+    def counted_db():
+        db_calls.append(1)
+        with orig_db() as conn:
+            yield conn
+
+    client.app.state.db = counted_db
+    raw = messenger_body()
+    sig = 'sha256=' + hmac.new(b'test-secret', raw, hashlib.sha256).hexdigest()
+
+    assert client.post('/api/webhooks/messenger', content=raw, headers={'x-hub-signature-256': sig}).status_code == 200
+    calls_after_first = len(db_calls)
+    assert calls_after_first == 2  # single claim ('uncertain') + final status ('sent')
+
+    # Replaying identical signed payload 5 times must hit O(1) replay cache with 0 DB calls.
+    for _ in range(5):
+        assert client.post('/api/webhooks/messenger', content=raw, headers={'x-hub-signature-256': sig}).status_code == 200
+    assert len(db_calls) == calls_after_first
+
+    # Re-wrapping the same mid inside a different payload envelope hits memory event cache with 0 DB calls.
+    rewrapped = json.dumps({
+        'object': 'page',
+        'entry': [{'id': 'page', 'messaging': [{
+            'sender': {'id': 'reader'}, 'recipient': {'id': 'page'},
+            'timestamp': int(time.time() * 1000) + 1,
+            'message': {'mid': 'incoming-1', 'text': 'Tra cứu'},
+        }]}],
+    }).encode()
+    sig2 = 'sha256=' + hmac.new(b'test-secret', rewrapped, hashlib.sha256).hexdigest()
+    assert client.post('/api/webhooks/messenger', content=rewrapped, headers={'x-hub-signature-256': sig2}).status_code == 200
+    assert len(db_calls) == calls_after_first
+    assert len(answers) == 1 and len(sends) == 1
+
+
+def test_channel_per_sender_and_global_rate_limits_and_batch_cap(webhook, monkeypatch):
+    client, answers, sends = webhook
+    now_ms = int(time.time() * 1000)
+
+    # 1. Per-request batch cap: 30 distinct events in one Messenger POST -> capped at MAX_EVENTS_PER_REQUEST.
+    batch_events = [
+        {
+            'sender': {'id': f'batch-user-{i}'}, 'recipient': {'id': 'page'},
+            'timestamp': now_ms, 'message': {'mid': f'b-mid-{i}', 'text': f'Hỏi {i}'},
+        }
+        for i in range(30)
+    ]
+    raw_batch = json.dumps({'object': 'page', 'entry': [{'id': 'page', 'messaging': batch_events}]}).encode()
+    sig_batch = 'sha256=' + hmac.new(b'test-secret', raw_batch, hashlib.sha256).hexdigest()
+    assert client.post('/api/webhooks/messenger', content=raw_batch, headers={'x-hub-signature-256': sig_batch}).status_code == 200
+    assert len(answers) == channels.MAX_EVENTS_PER_REQUEST
+    assert len(sends) == channels.MAX_EVENTS_PER_REQUEST
+
+    # 2. Per-sender sliding-window rate limit: 16 messages from 1 sender -> 12 answered + 1 polite notice, rest dropped.
+    answers.clear()
+    sends.clear()
+    for i in range(16):
+        raw = json.dumps({
+            'object': 'page',
+            'entry': [{'id': 'page', 'messaging': [{
+                'sender': {'id': 'spam-sender'}, 'recipient': {'id': 'page'},
+                'timestamp': now_ms, 'message': {'mid': f'spam-{i}', 'text': f'Tin {i}'},
+            }]}],
+        }).encode()
+        sig = 'sha256=' + hmac.new(b'test-secret', raw, hashlib.sha256).hexdigest()
+        assert client.post('/api/webhooks/messenger', content=raw, headers={'x-hub-signature-256': sig}).status_code == 200
+    assert len(answers) == channels.SENDER_RATE_LIMIT
+    assert len(sends) == channels.SENDER_RATE_LIMIT + 1
+    assert 'hơi nhanh' in json.loads(sends[-1].content)['message']['text']
+
+    # 3. Global rate limit protects LLM even when attacker rotates sender IDs.
+    channels.clear_sessions()
+    answers.clear()
+    sends.clear()
+    monkeypatch.setattr(channels, 'GLOBAL_RATE_LIMIT', 5)
+    for i in range(10):
+        raw = json.dumps({
+            'object': 'page',
+            'entry': [{'id': 'page', 'messaging': [{
+                'sender': {'id': f'rotated-sender-{i}'}, 'recipient': {'id': 'page'},
+                'timestamp': now_ms, 'message': {'mid': f'rot-{i}', 'text': f'Câu {i}'},
+            }]}],
+        }).encode()
+        sig = 'sha256=' + hmac.new(b'test-secret', raw, hashlib.sha256).hexdigest()
+        assert client.post('/api/webhooks/messenger', content=raw, headers={'x-hub-signature-256': sig}).status_code == 200
+    assert len(answers) == 5 and len(sends) == 5
+
+
+def test_channel_logs_and_errors_never_leak_tokens_secrets_or_exception_messages(webhook, monkeypatch, caplog):
+    import logging
+
+    client, _, _ = webhook
+    secrets = (
+        'MSGR-APP-SECRET-DO-NOT-LEAK-991',
+        'MSGR-PAGE-TOKEN-DO-NOT-LEAK-992',
+        'ZALO-OA-SECRET-DO-NOT-LEAK-993',
+        'ZALO-ACCESS-TOKEN-DO-NOT-LEAK-994',
+        'ZALO-OAUTH-SECRET-DO-NOT-LEAK-995',
+        'ZALO-REFRESH-TOKEN-DO-NOT-LEAK-996',
+        'INTERNAL-TRACE-SECRET-997',
+    )
+    monkeypatch.setenv('MESSENGER_APP_SECRET', secrets[0])
+    monkeypatch.setenv('MESSENGER_PAGE_ACCESS_TOKEN', secrets[1])
+    monkeypatch.setenv('ZALO_OA_SECRET_KEY', secrets[2])
+    monkeypatch.setenv('ZALO_ACCESS_TOKEN', secrets[3])
+    monkeypatch.setenv('ZALO_APP_SECRET_KEY', secrets[4])
+    monkeypatch.setenv('ZALO_REFRESH_TOKEN', secrets[5])
+
+    def leaky_upstream(request):
+        if request.url.host == 'oauth.zaloapp.com':
+            return httpx.Response(400, json={'error': f'bad secret {secrets[4]} {secrets[5]}'})
+        if request.url.host == 'graph.facebook.com':
+            return httpx.Response(400, json={'error': {'code': f'leak {secrets[1]}', 'error_subcode': 'sub', 'message': secrets[1]}})
+        raise httpx.ReadTimeout(f'timeout carrying {secrets[3]}')
+
+    monkeypatch.setattr(channels, '_client', lambda: httpx.Client(transport=httpx.MockTransport(leaky_upstream)))
+
+    with caplog.at_level(logging.DEBUG, logger='app.api.channels'):
+        # 1. Bad signature 403
+        raw = messenger_body()
+        r403 = client.post('/api/webhooks/messenger', content=raw, headers={'x-hub-signature-256': 'sha256=' + '0' * 64})
+        assert r403.status_code == 403
+
+        # 2. Messenger 400 with secret in error JSON
+        sig = 'sha256=' + hmac.new(secrets[0].encode(), raw, hashlib.sha256).hexdigest()
+        assert client.post('/api/webhooks/messenger', content=raw, headers={'x-hub-signature-256': sig}).status_code == 200
+
+        # 3. Zalo timeout carrying token in exception message
+        stamp = str(int(time.time() * 1000))
+        zraw = json.dumps({
+            'app_id': 'app', 'event_name': 'user_send_text', 'timestamp': stamp,
+            'sender': {'id': 'r-leak'}, 'recipient': {'id': 'oa'},
+            'message': {'msg_id': 'z-leak-1', 'text': 'Hỏi giờ'},
+        }).encode()
+        zsig = hashlib.sha256(b'app' + zraw + stamp.encode() + secrets[2].encode()).hexdigest()
+        assert client.post('/api/webhooks/zalo', content=zraw, headers={'x-zevent-signature': 'mac=' + zsig}).status_code == 200
+
+        # 4. Assistant raising exception containing secret
+        client.app.state.answer = lambda text: (_ for _ in ()).throw(RuntimeError(secrets[6]))
+        raw2 = json.dumps({
+            'object': 'page',
+            'entry': [{'id': 'page', 'messaging': [{
+                'sender': {'id': 'r-leak-2'}, 'recipient': {'id': 'page'},
+                'timestamp': int(time.time() * 1000), 'message': {'mid': 'm-leak-2', 'text': 'Hỏi'},
+            }]}],
+        }).encode()
+        sig2 = 'sha256=' + hmac.new(secrets[0].encode(), raw2, hashlib.sha256).hexdigest()
+        assert client.post('/api/webhooks/messenger', content=raw2, headers={'x-hub-signature-256': sig2}).status_code == 200
+
+    combined_logs = ' '.join(
+        f"{rec.getMessage()} {getattr(rec, 'error_type', '')}" for rec in caplog.records
+    ) + ' ' + r403.text
+    for secret in secrets:
+        assert secret not in combined_logs
+
+
+def test_channel_reply_preserves_citations_avoids_mid_word_and_mid_url_cuts_and_cleans_markdown():
+    # 1. Book list + long intro + extra source links: preserves all citations & avoids mid-word truncation.
+    long_ans = ('Quy định mượn trả tài liệu tại Thư viện UTH yêu cầu sinh viên xuất trình thẻ sinh viên hợp lệ. ' * 25).strip()
+    books = [
+        {
+            'id': i,
+            'title': f'Giáo trình Kỹ thuật và Quản trị Logistics hiện đại chuyên sâu tập {i}',
+            'author': 'TS. Nguyễn Văn Mẫu',
+            'year': str(2020 + i),
+            'kind': 'books' if i % 2 else 'digital',
+            'url': f'https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId={1000 + i}',
+        }
+        for i in range(1, 6)
+    ]
+    extra_sources = [
+        {'url': 'https://lic.ut.edu.vn/quy-dinh-muon-tra-tai-lieu/'},
+        {'url': 'https://opacthuvien.ut.edu.vn/opac/Upload/HDSD_TRACUU_OPAC.v1.1.pdf#page=3'},
+    ]
+    reply = channels._channel_reply(long_ans, extra_sources, books)
+    assert len(reply) <= 2000
+    for src in extra_sources:
+        assert src['url'] in reply
+    first_para = reply.split('\n\n', 1)[0]
+    assert first_para.endswith(('.', '!', '?', '…'))
+
+    # 2. Single book mentioned in answer with empty sources still preserves OPAC detail URL.
+    single_book = [{
+        'id': 1967,
+        'title': '10 năm Olympic cơ học',
+        'author': 'Đào Huy Bích',
+        'year': '1998',
+        'kind': 'books',
+        'url': 'https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=1967',
+    }]
+    single_reply = channels._channel_reply('Cuốn 10 năm Olympic cơ học do Đào Huy Bích biên soạn năm 1998.', [], single_book)
+    assert 'https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=1967' in single_reply
+
+    # 3. Inline HTTPS URL near truncation boundary is never sliced in half.
+    inline_url = 'https://opacthuvien.ut.edu.vn/opac/Upload/HDSD_TRACUU_OPAC.v1.1.pdf#page=12'
+    near_limit = ('A' * 1920) + ' xem ' + inline_url + ' để biết thêm.'
+    sliced_reply = channels._channel_reply(near_limit, [{'url': 'https://lic.ut.edu.vn/'}])
+    assert len(sliced_reply) <= 2000
+    assert ('https://opacthuvien.ut.edu.vn/' not in sliced_reply) or (inline_url in sliced_reply)
+    assert sliced_reply.endswith('\nNguồn thư viện:\nhttps://lic.ut.edu.vn/')
+
+    # 4. Markdown bold & links converted cleanly for plain-text chat; unsafe URLs rejected.
+    md_reply = channels._channel_reply(
+        '**Hướng dẫn tra cứu**\n\nXem [Nguồn 1](https://lic.ut.edu.vn/huong-dan/) ngay.',
+        [
+            {'url': 'http://insecure.example/'},
+            {'url': 'https://user:pass@evil.example/'},
+            {'url': 'https://localhost/internal'},
+            {'url': 'https://lic.ut.edu.vn/huong-dan/'},
+        ],
+    )
+    assert '**' not in md_reply and '](' not in md_reply
+    assert 'https://lic.ut.edu.vn/huong-dan/' in md_reply
+    assert 'insecure.example' not in md_reply and 'evil.example' not in md_reply and 'localhost' not in md_reply
+
+
+def test_channel_real_rag_faq_and_dialog_memory_multi_turn_accuracy(tmp_path, monkeypatch):
+    from unittest.mock import patch
+
+    from app.main import create_app
+
+    monkeypatch.setenv('LLM_PROVIDER', 'none')
+    monkeypatch.setenv('ENABLE_VECTORS', 'false')
+    for key, val in {
+        'MESSENGER_APP_SECRET': 'rag-msgr-secret',
+        'MESSENGER_VERIFY_TOKEN': 'rag-verify',
+        'MESSENGER_PAGE_ID': 'rag-page',
+        'MESSENGER_PAGE_ACCESS_TOKEN': 'rag-page-token',
+        'MESSENGER_GRAPH_VERSION': 'v27.0',
+        'ZALO_APP_ID': 'rag-app',
+        'ZALO_OA_ID': 'rag-oa',
+        'ZALO_OA_SECRET_KEY': 'rag-zalo-secret',
+        'ZALO_ACCESS_TOKEN': 'rag-zalo-token',
+    }.items():
+        monkeypatch.setenv(key, val)
+
+    sent_texts = []
+
+    def handler(request):
+        sent_texts.append(json.loads(request.content)['message']['text'])
+        if request.url.host == 'graph.facebook.com':
+            return httpx.Response(200, json={'message_id': f'm-{len(sent_texts)}', 'recipient_id': 'u'})
+        return httpx.Response(200, json={'error': 0, 'data': {'message_id': f'z-{len(sent_texts)}'}})
+
+    monkeypatch.setattr(channels, '_client', lambda: httpx.Client(transport=httpx.MockTransport(handler)))
+
+    with (
+        patch('app.services.opac_availability._fetch', side_effect=service.IntegrationError('Offline')),
+        TestClient(create_app(tmp_path, testing=True)) as client,
+    ):
+        now_ms = int(time.time() * 1000)
+
+        def ask_zalo(sender, mid, text):
+            stamp = str(now_ms)
+            raw = json.dumps({
+                'app_id': 'rag-app', 'event_name': 'user_send_text', 'timestamp': stamp,
+                'sender': {'id': sender}, 'recipient': {'id': 'rag-oa'},
+                'message': {'msg_id': mid, 'text': text},
+            }).encode()
+            sig = hashlib.sha256(b'rag-app' + raw + stamp.encode() + b'rag-zalo-secret').hexdigest()
+            res = client.post('/api/webhooks/zalo', content=raw, headers={'x-zevent-signature': 'mac=' + sig})
+            assert res.status_code == 200
+            return sent_texts[-1]
+
+        # 1. Campus hours + "ở đó" follow-up via dialog_memory (including zero-width char sanitization)
+        r1 = ask_zalo('reader-hours', 'h-1', '\u200bGiờ mở cửa hôm nay cơ sở 1')
+        assert 'https://' in r1 and 'cơ sở 1' in r1.lower()
+        r2 = ask_zalo('reader-hours', 'h-2', 'Ở đó thứ bảy có mở không?')
+        assert '08:30' in r2 and '16:30' in r2 and 'https://' in r2
+
+        # 2. Book search -> unrelated turn -> shelf return + recap via dialog_memory
+        r3 = ask_zalo('reader-books', 'b-1', 'Tìm sách Olympic cơ học')
+        assert '10 năm Olympic cơ học' in r3 and 'https://' in r3
+        ask_zalo('reader-books', 'b-2', 'Thư viện mở cửa lúc mấy giờ?')
+        r4 = ask_zalo('reader-books', 'b-3', 'Quay lại cuốn lúc đầu, tác giả là ai?')
+        assert 'Đào Huy Bích' in r4 and 'https://' in r4
+        r5 = ask_zalo('reader-books', 'b-4', 'Tóm tắt cuộc trò chuyện')
+        assert 'Olympic' in r5
+
+        # 3. Advanced year-filtered search via dialog_memory
+        r6 = ask_zalo('reader-adv', 'a-1', 'Tìm sách Olympic cơ học xuất bản từ năm 1995 đến 2000')
+        assert '10 năm Olympic cơ học' in r6 and 'https://' in r6
+
+        # 4. Messenger GET_STARTED postback clears stale session context
+        def ask_messenger(sender, mid, *, text=None, postback=None):
+            ev = {'sender': {'id': sender}, 'recipient': {'id': 'rag-page'}, 'timestamp': now_ms}
+            if postback is not None:
+                ev['postback'] = postback
+            else:
+                ev['message'] = {'mid': mid, 'text': text}
+            raw = json.dumps({'object': 'page', 'entry': [{'id': 'rag-page', 'messaging': [ev]}]}).encode()
+            sig = 'sha256=' + hmac.new(b'rag-msgr-secret', raw, hashlib.sha256).hexdigest()
+            res = client.post('/api/webhooks/messenger', content=raw, headers={'x-hub-signature-256': sig})
+            assert res.status_code == 200
+            return sent_texts[-1]
+
+        ask_messenger('reader-gs', 'gs-1', text='Tìm sách Olympic cơ học')
+        welcome = ask_messenger('reader-gs', 'gs-2', postback={'mid': 'pb-gs', 'payload': 'GET_STARTED', 'title': 'Bắt đầu'})
+        assert 'Trợ lý Thư viện UTH' in welcome
+        after_gs = ask_messenger('reader-gs', 'gs-3', text='Tóm tắt cuộc trò chuyện')
+        assert 'Chưa có sách' in after_gs
+
+
+def test_channel_batch_runs_distinct_senders_concurrently_while_preserving_per_sender_order(webhook):
+    import threading
+
+    client, _, sends = webhook
+    now_ms = int(time.time() * 1000)
+
+    db_calls = []
+    orig_db = client.app.state.db
+
+    @contextmanager
+    def counted_db():
+        db_calls.append(1)
+        with orig_db() as conn:
+            yield conn
+
+    client.app.state.db = counted_db
+
+    lock = threading.Lock()
+    active = {'now': 0, 'max': 0}
+    sender_a_order = []
+    two_active = threading.Event()
+
+    def concurrent_answer(text, history=None):
+        with lock:
+            active['now'] += 1
+            active['max'] = max(active['max'], active['now'])
+            if active['now'] >= 2:
+                two_active.set()
+            if text.startswith('A-'):
+                sender_a_order.append((text, len(history or [])))
+        try:
+            if not text.startswith('A-'):
+                two_active.wait(timeout=1.0)
+            else:
+                time.sleep(0.02)
+            return {'answer': f'OK {text}', 'sources': [{'url': 'https://lic.ut.edu.vn/'}]}
+        finally:
+            with lock:
+                active['now'] -= 1
+
+    client.app.state.answer = concurrent_answer
+    batch = [
+        {'sender': {'id': 'sender-A'}, 'recipient': {'id': 'page'}, 'timestamp': now_ms, 'message': {'mid': 'c-a1', 'text': 'A-1'}},
+        {'sender': {'id': 'sender-B'}, 'recipient': {'id': 'page'}, 'timestamp': now_ms, 'message': {'mid': 'c-b1', 'text': 'B-1'}},
+        {'sender': {'id': 'sender-C'}, 'recipient': {'id': 'page'}, 'timestamp': now_ms, 'message': {'mid': 'c-c1', 'text': 'C-1'}},
+        {'sender': {'id': 'sender-A'}, 'recipient': {'id': 'page'}, 'timestamp': now_ms, 'message': {'mid': 'c-a2', 'text': 'A-2'}},
+    ]
+    raw = json.dumps({'object': 'page', 'entry': [{'id': 'page', 'messaging': batch}]}).encode()
+    sig = 'sha256=' + hmac.new(b'test-secret', raw, hashlib.sha256).hexdigest()
+    assert client.post('/api/webhooks/messenger', content=raw, headers={'x-hub-signature-256': sig}).status_code == 200
+
+    assert len(sends) == 4
+    # Distinct senders actually overlapped concurrently.
+    assert active['max'] >= 2
+    # Same sender's messages ran strictly in order, and turn 2 saw turn 1 in history.
+    assert sender_a_order == [('A-1', 0), ('A-2', 2)]
+    # 1 batch claim + 4 final status updates = 5 DB calls (down from 12 in the old 3-calls/msg serial design).
+    assert len(db_calls) == 5
