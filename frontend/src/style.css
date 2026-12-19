@@ -589,6 +589,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--primary); }
 
 .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 26px 0 16px; flex-wrap: wrap; }
 .section-heading h2 { font-size: 16px; margin: 0; }
+.catalog-results-heading { scroll-margin-top: calc(var(--topbar-height) + 12px); }
 .catalog-card { display: flex; gap: 16px; }
 .book-cover { width: 52px; height: 62px; border-radius: 5px 10px 10px 5px; display: grid; place-items: center; background: var(--soft); color: var(--primary); flex-shrink: 0; box-shadow: inset 4px 0 color-mix(in srgb, var(--primary) 16%, transparent); }
 .catalog-detail { flex: 1; min-width: 0; }
@@ -601,6 +602,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--primary); }
 .catalog-description { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .pagination { display: flex; gap: 14px; align-items: center; justify-content: center; margin: 22px 0; flex-wrap: wrap; }
 .pagination > span { color: var(--muted); font-size: 13px; }
+.pagination button[aria-disabled="true"] { opacity: .55; cursor: default; }
 
 .catalog-admin-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
 .admin-search-form { flex: 1; min-width: min(100%, 260px); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
