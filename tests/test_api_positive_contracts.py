@@ -67,7 +67,7 @@ def test_polled_admin_resources_and_schedule_lifecycle(tmp_path, monkeypatch):
         monkeypatch.setattr(admin, "crawl_job", lambda _state, job, url, cap: callbacks.append((job, url, cap)))
         link = "https://example.invalid/library"
         queued = client.post("/api/admin/crawl", json={"url": link, "max_pages": 1})
-        assert queued.status_code == 200 and callbacks == [(queued.json()["job_id"], link, 1)]
+        assert queued.status_code == 202 and callbacks == [(queued.json()["job_id"], link, 1)]
         assert client.get("/api/admin/jobs").status_code == 200
         knowledge = client.post("/api/admin/knowledge", json={
             "title": "Fixture draft", "question": "A fixture question?", "answer": "A fixture answer.",
