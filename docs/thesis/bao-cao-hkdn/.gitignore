@@ -1,0 +1,22 @@
+# Track D7 HKDN thesis sources, figures, and compiled deliverables;
+# keep LaTeX auxiliary/log files and Office lock files ignored.
+/*
+!/.gitignore
+!/Bao-cao-HKDN-Nhom4-UTH.docx
+!/README.md
+!/main.tex
+!/main.pdf
+!/references.tex
+
+!/chapters/
+/chapters/*
+!/chapters/*.tex
+
+!/diagrams/
+/diagrams/*
+!/diagrams/*.mmd
+
+!/images/
+/images/*
+!/images/README.md
+!/images/*.png

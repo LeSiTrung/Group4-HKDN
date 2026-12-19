@@ -1,0 +1,177 @@
+%==============================================================================
+% CHƯƠNG 4: TRIỂN KHAI HỆ THỐNG, TỐI ƯU HÓA VÀ PHƯƠNG PHÁP KIỂM THỬ
+%==============================================================================
+\chapter{TRIỂN KHAI HỆ THỐNG, TỐI ƯU HÓA VÀ PHƯƠNG PHÁP KIỂM THỬ}
+\label{chap:trien-khai-kiem-thu}
+
+Trên cơ sở bản thiết kế kiến trúc và lược đồ dữ liệu ở Chương~\ref{chap:phan-tich-thiet-ke}, chương này trình bày quá trình hiện thực hóa các phân hệ cốt lõi, cách nhóm phát hiện và giải quyết các nút thắt hiệu năng thực tế trên tập 27.969 biểu ghi của LIC UTH, quy trình đối soát gia tăng DSpace và di trú không sai lệch sang PostgreSQL~16, giao diện thực tế của sản phẩm phía bạn đọc và phía quản trị, cũng như chiến lược kiểm thử tự động sáu tầng.
+
+\section{Hiện thực hóa lõi hội thoại đa lượt, bộ nhớ tự nguyện và luồng SSE}
+
+Lõi trợ lý hội thoại duy trì mạch ngữ cảnh liên tục tối đa 6 lượt đối với phiên khách vãng lai và 20 lượt lưu trữ bền vững kèm bản tóm tắt hội thoại dài đối với bạn đọc đăng nhập. Trong thực tế sử dụng, sinh viên thường hỏi nối tiếp rất ngắn gọn -- chẳng hạn sau khi hỏi giờ mở cửa Cơ sở~2 An Khánh lại hỏi tiếp \emph{``Thế còn Cơ sở~3 vào thứ Bảy thì sao?''} hoặc sau khi nhận danh sách ba cuốn sách logistics lại hỏi \emph{``Cuốn thứ hai của tác giả nào, xuất bản năm mấy?''}. Bộ theo dõi trạng thái hội thoại lưu giữ tường minh cơ sở đang xét, ngày mục tiêu và danh sách mã tài liệu vừa hiển thị để giải quyết chính xác các đại từ quy chiếu, đồng thời xóa sạch ngữ cảnh cũ ngay khi người dùng đặt một nhan đề mới trong dấu ngoặc kép nhằm tránh rò rỉ thuộc tính giữa hai đầu sách khác nhau.
+
+Bên cạnh ngữ cảnh ngắn hạn trong phiên, hệ thống bổ sung tính năng \textbf{Bộ nhớ bạn đọc tự nguyện} (\emph{Opt-in Reader Memory}): sinh viên có thể chủ động ghim ngành học, chủ đề quan tâm hoặc đầu sách đang làm đồ án vào hồ sơ cá nhân để trợ lý ưu tiên gợi ý sát nhu cầu ở các cuộc trò chuyện sau, và có toàn quyền xem, bật/tắt hoặc xóa sạch bất kỳ lúc nào. Ở khâu xử lý ngôn ngữ chuyên ngành, bộ tách từ phân biệt chính xác các ký hiệu dễ gây nhiễu như \texttt{C}, \texttt{C++} và \texttt{C\#} (tránh nhầm chữ cái ``C'' trong mã hiệu tàu biển hay công thức hóa học thành ngôn ngữ lập trình C), đồng thời làm sạch các ghi chú biên mục nội bộ trong trường tóm tắt MARC21 trước khi hiển thị mà không làm thay đổi mã băm đồng bộ vectơ. Hình~\ref{fig:seq-sse-circ} minh họa trình tự phối hợp đồng bộ giữa trình duyệt, cổng bảo vệ yêu cầu, luồng sự kiện SSE và giao dịch mượn sách giấy.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  actor/.style={rectangle, draw=uthnavy, thick, rounded corners=3pt, fill=uthlight, text width=2.55cm, align=center, minimum height=0.86cm, font=\scriptsize\bfseries},
+  phase/.style={rectangle, draw=uthblue!60, fill=uthlight, rounded corners=2pt, font=\scriptsize\bfseries\color{uthblue}, inner xsep=6pt, inner ysep=2.5pt, anchor=west},
+  msg/.style={-{Stealth[length=2mm]}, thick, color=uthnavy},
+  ret/.style={-{Stealth[length=2mm]}, dashed, thick, color=uthgreen},
+  warn/.style={-{Stealth[length=2mm]}, dashed, thick, color=uthwarn},
+  lbl/.style={font=\scriptsize, fill=white, inner xsep=3.5pt, inner ysep=1.8pt, rounded corners=1.5pt, align=center}
+]
+\node[actor] (u) at (0,0) {Trình duyệt\\(React 19 SPA)};
+\node[actor] (g) at (3.85,0) {Cổng bảo mật\\(RequestGate)};
+\node[actor] (a) at (7.70,0) {Dịch vụ API\\(SSE / Lưu thông)};
+\node[actor] (d) at (11.75,0) {CSDL Quan hệ /\\Qdrant / Ollama};
+\node[actor] (o) at (15.60,0) {OPAC Công khai\\(Chỉ đọc)};
+
+\begin{scope}[on background layer]
+  \foreach \x in {0, 3.85, 7.70, 11.75, 15.60} {
+    \draw[dashed, color=uthgray!75] (\x,-0.48) -- (\x,-10.35);
+  }
+\end{scope}
+
+% Pha 1
+\node[phase] at (-1.3,-1.05) {Pha 1: Hỏi đáp thời gian thực (SSE) và khóa lạc quan đa tab};
+\draw[msg] (0,-1.85) -- node[above, yshift=2pt, lbl]{1. Gửi câu hỏi + mã phiên tab} (3.85,-1.85);
+\draw[msg] (3.85,-2.80) -- node[above, yshift=2pt, lbl]{2. Xác thực CSRF, cỡ gói, tần suất} (7.70,-2.80);
+\draw[ret] (7.70,-3.60) -- node[above, yshift=2pt, lbl]{3. Sự kiện trạng thái SSE (\texttt{status})} (0,-3.60);
+\draw[msg] (7.70,-4.45) -- node[above, yshift=2pt, lbl]{4. Truy xuất lai RRF + chọn câu + hậu kiểm} (11.75,-4.45);
+\draw[ret] (11.75,-5.40) -- node[above, yshift=2pt, lbl]{5. Ghi nguyên tử (HTTP 409 nếu xung đột tab)} (7.70,-5.40);
+\draw[ret] (7.70,-6.20) -- node[above, yshift=2pt, lbl]{6. Sự kiện hoàn tất (\texttt{done}) kèm nguồn \& thẻ sách} (0,-6.20);
+
+% Pha 2
+\node[phase] at (-1.3,-7.00) {Pha 2: Đăng ký mượn sách giấy có đồng bộ OPAC ngoài khóa ghi};
+\draw[msg] (0,-7.80) -- node[above, yshift=2pt, lbl]{7. Xác nhận đặt mượn sách giấy} (7.70,-7.80);
+\draw[warn] (7.70,-8.55) -- node[above, yshift=2pt, lbl]{8. Đọc bản chụp số bản rỗi (nếu chưa có kho cục bộ)} (15.60,-8.55);
+\draw[msg] (7.70,-9.50) -- node[above, yshift=2pt, lbl]{9. Giao dịch ghi ACID (kiểm hạn mức, trừ 1 bản)} (11.75,-9.50);
+\draw[ret] (7.70,-10.20) -- node[above, yshift=2pt, lbl]{10. Trả mã khoản mượn (HTTP 201) + tồn kho mới} (0,-10.20);
+\end{tikzpicture}%
+}
+\caption{Sơ đồ trình tự tương tác giữa giao diện web, lớp bảo mật, luồng SSE và lưu thông sách giấy}
+\label{fig:seq-sse-circ}
+\end{figure}
+
+\section{Không gian Góc học tập cá nhân, gợi ý theo ngành và OCR riêng tư}
+
+Để hỗ trợ sinh viên xuyên suốt quá trình làm tiểu luận và đồ án môn học chứ không dừng ở bước tìm tên sách, hệ thống triển khai không gian \textbf{Góc học tập} gồm bốn năng lực gắn kết chặt chẽ:
+\begin{itemize}
+  \item \textbf{Gợi ý tài liệu theo sáu nhóm ngành đào tạo của UTH}: bao phủ \emph{Công nghệ thông tin}, \emph{Logistics}, \emph{Kinh tế vận tải}, \emph{Kỹ thuật ô tô}, \emph{Xây dựng} và \emph{Hàng hải}. Ở phiên bản đầu, mỗi lượt chọn ngành phải quét và chuẩn hóa toàn bộ sách công khai chưa lưu trong tủ cá nhân, tốn trung vị 907~ms. Nhóm đã tái cấu trúc truy vấn bằng cách lọc ứng viên sơ bộ qua chỉ mục toàn văn \texttt{books\_fts} (kết hợp nhánh phụ bảo toàn các nhan đề chứa dấu gạch dưới \texttt{\_} vốn được bộ tách từ xử lý khác khoảng trắng) hoặc mảng từ khóa \texttt{GIN} trên PostgreSQL trước khi chấm điểm khớp cụm từ và chủ đề đang theo dõi. Cải tiến này giữ nguyên 100\% thứ tự và danh sách 6 cuốn gợi ý đầu cho cả sáu ngành nhưng rút thời gian trung vị xuống còn \textbf{302~ms} (nhanh hơn $3,0\times$).
+  \item \textbf{Tủ sách học tập và theo dõi chủ đề sách mới}: bạn đọc phân loại sách theo trạng thái (\emph{Đã lưu}, \emph{Đang đọc}), ghi chú trọng tâm từng chương và theo dõi các chủ đề chuyên ngành ngay trên trang học tập; khi đơn vị vận hành cấu hình máy chủ gửi thư SMTP, hệ thống hỗ trợ xác thực mã OTP một lần để gửi bản tin sách mới tối đa một thư mỗi ngày (mặc định tắt gửi thư ngoài khi chưa cấu hình SMTP).
+  \item \textbf{Đọc tài liệu riêng tư và nhận dạng OCR tiếng Việt ngoại tuyến}: sinh viên có thể mở tệp PDF hoặc ảnh chụp trang giáo trình ngay trên thiết bị, trích xuất văn bản tiếng Việt bằng mô hình Tesseract~\cite{smith2007tesseract} chạy cục bộ mà không tải tệp cá nhân lên dịch vụ đám mây ngoài, đồng thời sinh bộ câu hỏi tự ôn tập bám sát cấu trúc khái niệm mà không sao chép nguyên văn đoạn nguồn.
+  \item \textbf{Hỗ trợ khả năng tiếp cận (\emph{Accessibility})}: tích hợp chế độ chữ lớn, chế độ tương phản cao, điều hướng phím tắt nhanh và giọng đọc tiếng Việt ngoại tuyến Piper TTS~\cite{piper-caddy-cloudflare} có bộ đệm WAV LRU trong bộ nhớ (16 mục / 8~MiB).
+\end{itemize}
+
+\section{Tối ưu hóa mô hình nhúng INT8 ONNX, lọc Qdrant và làm ấm GPU}
+
+Khi đưa hệ thống từ dữ liệu mẫu sang quy mô thực tế 27.969 biểu ghi công khai (74.378 đoạn vectơ sách gọn và 160 đoạn vectơ tri thức), ba bài toán hiệu năng lớn đã xuất hiện và được giải quyết triệt để bằng thực nghiệm kỹ thuật:
+\begin{enumerate}
+  \item \textbf{Tinh chỉnh tương phản và lượng tử hóa động INT8 ONNX}: tập huấn luyện giám sát yếu được tổng hợp từ 28.003 biểu ghi công khai với nguyên tắc chia tách nghiêm ngặt theo nhóm tài liệu gốc để ngăn rò rỉ dữ liệu kiểm tra. Sau khi huấn luyện với hàm mất mát $\mathcal{L}_{\mathrm{MNR}}$, trọng số được xuất sang ONNX và lượng tử hóa động INT8, kết hợp chiến lược \emph{phân đoạn sách gọn} gộp nhan đề, chủ đề và tóm tắt thành 1--2 đoạn giàu ngữ cảnh thay vì tách vụn từng trường ngắn.
+  \item \textbf{Khắc phục nghẽn lọc danh sách lớn trên Qdrant cục bộ ($>620\times$)}: khi người dùng lọc ngữ nghĩa riêng cho nhóm tài liệu số (hơn 13.000 mã định danh nguồn), chế độ Qdrant nhúng cục bộ thực hiện đối chiếu tuyến tính danh sách lọc trên từng điểm dữ liệu ($\approx 9,71 \times 10^8$ phép so sánh), khiến truy vấn bị treo quá 160~giây. Nhóm đã thay thế bằng thuật toán \textbf{hậu lọc tập băm $O(1)$}: hễ tập mã lọc vượt 128 phần tử trên Qdrant cục bộ, bộ truy xuất lấy trực tiếp các ứng viên gần nhất bằng phép nhân ma trận vectơ hóa (cửa sổ đầu 192, tự động mở rộng lên 1.024 nếu chưa đủ kết quả sau lọc) rồi kiểm tra tư cách thành viên trong bộ nhớ bằng bảng băm Python, kéo độ trễ xuống chỉ còn \textbf{257,09~ms}. Song song đó, ở tầng danh mục, bộ lọc thuộc tính cục bộ (\texttt{filter\_records}) cũng được tối ưu chỉ mục trong bộ nhớ giúp thời gian lọc theo chủ đề giảm từ 266,10~ms xuống \textbf{4,09~ms} ($65,1\times$).
+  \item \textbf{Làm ấm 1-token JSON và bền hóa bộ đệm biên dịch CUDA trên GPU ($20,0\times$)}: trong container gắn GPU RTX~3060 (6~GB VRAM), lượt gọi đầu tiên sau khi tạo lại container phải nạp mô hình \texttt{qwen3:1.7b} và biên dịch JIT nhân tính toán CUDA PTX mất tới 121~giây, vượt ngưỡng cắt 60~giây của yêu cầu hội thoại. Hệ thống khắc phục bằng tác vụ làm ấm nền gửi sẵn lời nhắc hệ thống RAG ($\sim 193$~token) kèm lược đồ ngữ pháp JSON nhưng giới hạn sinh đúng 1~token với ngân sách chờ khởi động riêng 180~giây, đồng thời gắn ổ lưu trữ bền vững cho thư mục bộ đệm biên dịch CUDA của Ollama.
+\end{enumerate}
+
+\section{Đồng bộ danh mục đa nguồn và di trú PostgreSQL không sai lệch}
+
+\subsection{Nhập liệu OPAC/MARC21 và lịch đối soát gia tăng DSpace}
+
+Quy trình tích hợp dữ liệu thư mục thực hiện kiểm tra khô mã băm SHA-256, xác thực giao thức HTTPS và chuẩn hóa độ dài trường trước khi mở giao dịch ghi; nhờ vậy đã nạp sạch 22.401 biểu ghi OPAC công khai (0 lỗi) và làm giàu 22.334 bản ghi MARC21 (22.334 trường chủ đề, 11.725 bản tóm tắt; ghi nhận minh bạch 64 biểu ghi thiếu MARC tại nguồn và 3 biểu ghi rỗng). Đối với kho tài nguyên số DSpace~\cite{uth-thu-vien-so}, bộ điều phối làm mới hằng ngày (mặc định 03:15 sáng trên cả Windows Task Scheduler và Linux systemd/cron) đọc dấu thời gian cập nhật trên sơ đồ trang công khai để chỉ tải lại các tài liệu thực sự biến động, kiểm định các ngưỡng an toàn trước khi ghi (số mục rút về nháp $\le 10$ và $\le 2\%$, tỷ lệ hiện diện sơ đồ trang $\ge 85\%$, mục cách ly $\le 25$), tự động xoay vòng 14 bản sao lưu nóng gần nhất và xuất mã thoát chuẩn hóa phục vụ giám sát tự động (Bảng~\ref{tab:dspace-exits}).
+
+\begin{table}[H]
+\centering
+\caption{Bảng mã trạng thái thoát chuẩn hóa của quy trình làm mới gia tăng DSpace}
+\label{tab:dspace-exits}
+\small
+\begin{tabularx}{\textwidth}{C{1.3cm} L{4.2cm} Y}
+\toprule
+\textbf{Mã} & \textbf{Trạng thái quyết định} & \textbf{Ý nghĩa vận hành và quy trình ứng phó tự động} \\
+\midrule
+0 & Hoàn tất / Không biến động & Đồng bộ thành công hoặc phát hiện 100\% bản ghi không đổi (tự bỏ qua bước ghi và sao lưu dư thừa). \\
+3 & Tạm dừng chờ thủ thư duyệt & Số biểu ghi bị rút xuất bản hoặc cách ly vượt ngưỡng an toàn; giữ nguyên cơ sở dữ liệu để rà soát thủ công. \\
+4 & Thoát an toàn do bận khóa & Đang có một tiến trình thu thập hoặc đối soát khác giữ khóa độc quyền; hủy lượt chạy không gây xung đột. \\
+5 & Hủy do sự cố nguồn từ xa & Máy chủ thư viện số trả lỗi HTTP hoặc thiếu hụt dữ liệu; bảo toàn nguyên trạng dữ liệu hiện hành. \\
+6 & Hủy do lỗi sao lưu trước ghi & Không tạo được bản sao lưu nóng hoặc kiểm tra toàn vẹn thất bại; chặn tuyệt đối thao tác cập nhật. \\
+7 & Lỗi giao dịch hoặc chỉ mục & Ghi nhật ký cấu trúc chi tiết và kích hoạt hướng dẫn khôi phục từ bản sao lưu hợp lệ gần nhất. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Quy trình di trú, kiểm định không sai lệch và quay lui PostgreSQL 16}
+
+Để nâng cấp từ mô hình SQLite đơn nút hoặc kho đồng bộ JSON trung gian sang kiến trúc PostgreSQL~16 quan hệ trực tiếp (\texttt{uth\_library}), nhóm xây dựng bộ công cụ di trú và đối soát ba bước nghiêm ngặt: (1)~chạy thử không ghi (\texttt{--dry-run}) rồi chuyển đổi toàn bộ 30 bảng ứng dụng trong một giao dịch duy nhất (tự động hoàn tác toàn bộ lược đồ nếu bất kỳ bảng nào lệch số dòng hoặc kiểu dữ liệu); (2)~chạy trình kiểm định độc lập xác nhận đồng thời bốn điều kiện gồm không lệch kết quả tìm kiếm trên cả sách và tri thức (\texttt{search\_drift = 0}), không có sách vượt tồn kho, chuỗi khóa tự tăng đồng bộ và phiên bản lược đồ khớp \texttt{0004\_outbox}; và (3)~duy trì khả năng xuất ngược bản chụp SQLite v4 sạch (đã loại bỏ phiên đăng nhập, khóa kênh và mã OTP tạm, đồng thời dựng lại đầy đủ \texttt{books\_fts}) để sẵn sàng quay lui an toàn trong mọi tình huống vận hành.
+
+\section{Giao diện thực tế dự án và Cổng quản trị 13 phân hệ}
+
+Hình~\ref{fig:ui-reader} trình bày giao diện sản phẩm thực tế phía bạn đọc đã hoàn thiện trên dữ liệu danh mục thật của UTH. Ở khung bên trái, khi sinh viên yêu cầu gợi ý giáo trình chuyên ngành, trợ lý phản hồi tức thời qua luồng SSE kèm các thẻ sách in biên mục đầy đủ chỉ số phân loại thập phân Dewey (DDC), lý do gợi ý minh bạch và các nút thao tác trực tiếp (\emph{Đăng ký mượn}, \emph{Ghim vào trí nhớ}, \emph{Lưu sách}). Ở khung bên phải, phân hệ \emph{Góc học tập} tổng hợp trực quan số lượng tài liệu đã lưu, đang đọc, đang mượn và gợi ý chính xác các khóa luận, giáo trình khớp ngành học lẫn chủ đề bạn đọc đang theo dõi.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{images/ui-reader-workspace.png}
+\caption{Giao diện thực tế phía bạn đọc của hệ thống Trợ lý Thư viện UTH trên tập 27.969 biểu ghi công khai}
+\label{fig:ui-reader}
+\end{figure}
+
+Ở phía vận hành nội bộ, Cổng quản trị được thiết kế tách biệt gồm \textbf{13 phân hệ} chia làm ba cụm nghiệp vụ: \emph{Giám sát dự án} (Tổng quan \& Hệ thống, Phản hồi chatbot, Khoảng trống tri thức, Thu thập dữ liệu, Đồng bộ OPAC / DSpace, Nhật ký kiểm duyệt), \emph{Quản trị nội dung} (Công việc \& đối chiếu, Kho tri thức, Danh mục tài liệu, Lịch phục vụ) và \emph{Vận hành \& Tài khoản} (Quản lý mượn trả, Tài khoản người dùng, Yêu cầu gia hạn). Nhằm tối ưu tốc độ chuyển trang cho cán bộ thư viện, các phân hệ con và hộp thoại nhập tệp lớn được tách thành gói tải lười (\emph{lazy-loaded chunks}) nạp song song với bước xác thực phiên, giúp giảm kích thước gói JavaScript chính của trang quản trị từ 203,69~kB xuống còn \textbf{80,72~kB} (nén gzip từ 51,51~kB xuống \textbf{22,21~kB}, tiết kiệm 60,4\%).
+
+Cơ chế cải thiện chất lượng AI liên tục được hiện thực hóa qua vòng lặp khép kín bảo vệ quyền riêng tư tại Hình~\ref{fig:gap-loop} và giao diện quản trị thực tế tại Hình~\ref{fig:ui-admin}. Bất kỳ câu hỏi nào mà trợ lý chưa đủ căn cứ trả lời dứt điểm đều được gom nhóm ẩn danh (0~PII) vào danh sách ưu tiên để thủ thư mở biểu mẫu tạo nhanh bản nháp FAQ hoặc phiếu công việc đối chiếu; ngay khi mục tri thức mới được phê duyệt xuất bản, hệ thống tự động đóng khoảng trống tương ứng, đẩy sự kiện cập nhật chỉ mục vào hàng đợi và lưu vết kiểm toán đầy đủ.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  node distance=0.85cm,
+  box/.style={rectangle, draw=uthnavy, thick, rounded corners=4pt, fill=uthlight, text width=2.88cm, align=center, minimum height=1.35cm, font=\footnotesize},
+  ok/.style={rectangle, draw=uthgreen, very thick, rounded corners=4pt, fill=uthmint, text width=2.88cm, align=center, minimum height=1.12cm, font=\footnotesize},
+  arrow/.style={-{Stealth[length=2.1mm]}, thick, color=uthnavy}
+]
+\node[box] (s1) {\textbf{1. Bạn đọc đặt câu hỏi}\\Thiếu nguồn / Cần\\xác nhận / Dự phòng};
+\node[box, right=of s1] (s2) {\textbf{2. Hàng đợi Gaps}\\Ẩn danh hoàn toàn\\Xếp hạng câu hỏi lặp};
+\node[box, right=of s2] (s3) {\textbf{3. Biên tập \& Rà soát}\\Tạo nháp FAQ / Việc,\\lưu lịch sử phiên bản};
+\node[box, right=of s3] (s4) {\textbf{4. Xuất bản \& Đóng}\\Liên kết mã tri thức,\\đẩy \texttt{vector\_outbox}};
+\node[ok, below=0.75cm of s2, xshift=1.88cm, text width=6.3cm] (s5) {\textbf{5. Lượt hỏi tiếp theo được giải đáp bám nguồn HTTPS}\\(hoặc đánh dấu bỏ qua câu ngoài phạm vi, lưu nhật ký kiểm toán)};
+
+\draw[arrow] (s1) -- (s2);
+\draw[arrow] (s2) -- (s3);
+\draw[arrow] (s3) -- (s4);
+\draw[arrow] (s4.south) |- (s5.east);
+\draw[arrow] (s5.west) -| (s1.south);
+\end{tikzpicture}%
+}
+\caption{Vòng lặp khép kín phát hiện, biên tập và xử lý khoảng trống tri thức không lộ PII}
+\label{fig:gap-loop}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{images/ui-admin-portal.png}
+\caption{Giao diện thực tế Cổng quản trị 13 phân hệ hiển thị 27.969 đầu sách, 44 mục tri thức và hàng đợi Khoảng trống}
+\label{fig:ui-admin}
+\end{figure}
+
+\section{Đóng gói container đa cấu hình và chiến lược kiểm thử sáu tầng}
+
+Hệ thống đóng gói bằng ảnh Docker đa giai đoạn tối giản chạy quyền thấp (\texttt{UID 10001}) và cung cấp năm cấu hình triển khai linh hoạt đã xác thực tự động: cấu hình chuẩn HTTPS tự động qua Caddy~v2, biến thể tăng tốc GPU NVIDIA cho Ollama, biến thể thử nghiệm HTTP cục bộ, cấu hình tách máy chủ Qdrant độc lập và cấu hình sẵn sàng cao kết nối trực tiếp PostgreSQL~16 (Bảng~\ref{tab:docker-services}).
+
+\begin{table}[htbp]
+\centering
+\caption{Kiến trúc các dịch vụ triển khai container, phân vùng mạng và cơ chế cô lập an ninh}
+\label{tab:docker-services}
+\small
+\begin{tabularx}{\textwidth}{L{2.5cm} L{3.0cm} L{3.1cm} Y}
+\toprule
+\textbf{Thành phần} & \textbf{Nền tảng chạy} & \textbf{Phân vùng mạng} & \textbf{Vai trò vận hành và biện pháp cô lập bảo mật} \\
+\midrule
+Biên HA \& Proxy & Cloudflare Worker + Caddy~v2 & Mạng biên công khai (80 / 443) & Điều phối dự phòng theo \texttt{/ready} và mã cụm, tự động cấp chứng chỉ TLS~1.3, ẩn thông tin máy chủ và tắt nhật ký truy cập chứa PII. \\
+Ứng dụng chính & Python~3.11 + Bản dựng React~19 & Mạng proxy + Mạng nội bộ & Chạy không đặc quyền (\texttt{UID 10001}), tước toàn bộ quyền hạt nhân Linux, chỉ tin tiêu đề chuyển tiếp từ địa chỉ proxy nội bộ cố định. \\
+Lưu trữ quan hệ & SQLite WAL hoặc PostgreSQL~16 & Ổ đĩa gắn nội bộ / TLS \texttt{verify-full} & Đảm bảo giao dịch ACID, kiểm tra chứng chỉ số máy chủ cơ sở dữ liệu từ xa và tách tài khoản chạy ứng dụng tối thiểu quyền. \\
+Suy luận LLM & Ollama (v0.40, \texttt{qwen3:1.7b}) & Mạng mô hình cô lập (không mở ra ngoài) & Xử lý tổng hợp chọn câu cục bộ; gắn vùng lưu trữ bền vững cho trọng số mô hình và bộ đệm nhân CUDA PTX. \\
+Máy chủ vectơ & Qdrant (v1.20) & Mạng mô hình cô lập & Phục vụ tìm kiếm HNSW đa luồng và đồng bộ lô từ \texttt{vector\_outbox} kèm khóa xác thực nội bộ. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Toàn bộ chu trình phát triển được bảo vệ bởi quy trình tích hợp liên tục sáu tầng tự động: (1)~kiểm tra quy ước đóng góp, chặn tệp nhị phân/cơ sở dữ liệu lọt vào kho mã và phân tích tĩnh Ruff đạt 0 lỗi; (2)~chạy 1.983 ca kiểm thử máy chủ Pytest trên cả SQLite và dịch vụ PostgreSQL~16 cô lập kèm Tesseract tiếng Việt; (3)~chạy 21 ca kiểm thử hợp đồng định tuyến Cloudflare Worker và 295 ca kiểm thử thành phần giao diện Vitest rồi dựng gói sản xuất Vite~8; (4)~thực thi kiểm định hội thoại ngoại tuyến (49 ca), bảng điểm chất lượng mở rộng (92 ca) và đối sánh truy xuất đa nguồn; (5)~tự kiểm tra quy trình sao lưu -- khôi phục dữ liệu cùng toàn bộ 5 biến thể cấu hình Docker Compose; và (6)~khởi chạy container thực tế để kiểm thử khói đầu--cuối trên trình duyệt không giao diện ở cả kích thước di động và máy tính bàn.

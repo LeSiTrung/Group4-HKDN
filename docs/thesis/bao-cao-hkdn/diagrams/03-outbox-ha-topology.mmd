@@ -1,0 +1,27 @@
+%% Editable Mermaid Source — Hình 3.3: Kiến trúc Transactional Vector Outbox & HA Failover
+flowchart TB
+    subgraph Edge["Biên mạng Cloudflare (junndung.tech)"]
+        W["Cloudflare Worker<br/>Thăm dò /ready + khớp X-UTH-Cluster<br/>Chỉ thử lại GET/HEAD, bảo toàn POST/PUT/DELETE"]
+    end
+
+    subgraph Nodes["Cụm Ứng dụng Chủ động – Dự phòng"]
+        N1["Nút Chính (laptop · uth.junndung.tech)<br/>FastAPI + Cloudflare Tunnel"]
+        N2["Nút Dự phòng (instabox · Cloud Container)<br/>FastAPI + Lịch tự động thu thập & gửi thư"]
+    end
+
+    subgraph PG["PostgreSQL 16 Trực tiếp (Schema uth_library · rev 0004_outbox)"]
+        TX["Giao dịch ACID trên books / knowledge<br/>+ Trigger tăng catalog_revision & ghi vector_outbox"]
+        OB["Bảng hàng đợi vector_outbox<br/>FOR UPDATE SKIP LOCKED · Lease 60s · source_revision"]
+        RN["Bảng hiện diện runtime_nodes<br/>Heartbeat mỗi 10s (quá 35s đánh dấu mất tín hiệu)"]
+    end
+
+    subgraph Vec["Dịch vụ Tìm kiếm Ngữ nghĩa"]
+        QD[("Qdrant Server Dùng chung<br/>Cập nhật alias nguyên tử · Tự hạ cấp về FTS khi sự cố")]
+    end
+
+    W -->|Ưu tiên khi sẵn sàng| N1
+    W -.->|Tự động chuyển khi N1 mất kết nối| N2
+    N1 & N2 --> TX
+    N1 & N2 --> RN
+    TX --> OB
+    OB -->|Worker rút lô 32 sự kiện| QD
