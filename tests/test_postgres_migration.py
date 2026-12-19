@@ -201,6 +201,31 @@ def test_postgres_mail_claim(direct_pair, monkeypatch):
     assert len(sent) == 1 and "Kỹ thuật ô tô" in sent[0][2]
 
 
+def test_staff_read_rechecks_session_account_and_role(direct_pair):
+    from types import SimpleNamespace
+
+    from app.api.auth import staff_database
+    from fastapi import HTTPException
+
+    a, _ = direct_pair
+    request = SimpleNamespace(app=a.app)
+    with a.app.state.db() as db:
+        user = dict(db.execute(
+            "SELECT u.id, u.password_hash, s.token_hash AS _session_token_hash "
+            "FROM users u JOIN sessions s ON u.id=s.user_id WHERE u.email=?",
+            ("reader0@example.org",),
+        ).fetchone())
+    for changes, code in [
+        ({"role": "admin"}, 403),
+        ({"_session_token_hash": "expired"}, 401),
+        ({"password_hash": "changed"}, 409),
+    ]:
+        with pytest.raises(HTTPException) as exc:
+            with staff_database(request, {**user, **changes}):
+                pytest.fail("stale account granted access")
+        assert exc.value.status_code == code
+
+
 def test_postgres_api(direct_pair):
     a, b = direct_pair
     assert a.get("/api/admin/users").status_code == 403

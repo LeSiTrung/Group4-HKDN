@@ -103,40 +103,32 @@ def _csv_safe(value):
 def _collect_expiring(db, *, days: int = 14) -> dict:
     today_str = today().isoformat()
     cutoff_str = (today() + timedelta(days=days)).isoformat()
-    knowledge_expired = [
-        dict(row)
-        for row in db.execute(
-            'SELECT id, title, category, status, valid_until FROM knowledge '
-            'WHERE published=TRUE AND valid_until IS NOT NULL AND valid_until < ? '
-            'ORDER BY valid_until ASC LIMIT 50',
-            (today_str,),
-        )
-    ]
-    knowledge_expiring = [
-        dict(row)
-        for row in db.execute(
-            'SELECT id, title, category, status, valid_until FROM knowledge '
-            'WHERE published=TRUE AND valid_until IS NOT NULL AND valid_until >= ? AND valid_until <= ? '
-            'ORDER BY valid_until ASC LIMIT 50',
-            (today_str, cutoff_str),
-        )
-    ]
-    schedules_expired = [
-        dict(row)
-        for row in db.execute(
-            'SELECT id, branch, weekday, valid_from, valid_until, note, closed FROM schedules '
-            'WHERE valid_until < ? ORDER BY valid_until ASC LIMIT 50',
-            (today_str,),
-        )
-    ]
-    schedules_expiring = [
-        dict(row)
-        for row in db.execute(
-            'SELECT id, branch, weekday, valid_from, valid_until, note, closed FROM schedules '
-            'WHERE valid_until >= ? AND valid_until <= ? ORDER BY valid_until ASC LIMIT 50',
-            (today_str, cutoff_str),
-        )
-    ]
+    expired_faq_query = db.execute(
+        'SELECT id, title, category, status, valid_until FROM knowledge '
+        'WHERE published=TRUE AND valid_until IS NOT NULL AND valid_until < ? '
+        'ORDER BY valid_until ASC LIMIT 50',
+        (today_str,),
+    )
+    expiring_faq_query = db.execute(
+        'SELECT id, title, category, status, valid_until FROM knowledge '
+        'WHERE published=TRUE AND valid_until IS NOT NULL AND valid_until >= ? AND valid_until <= ? '
+        'ORDER BY valid_until ASC LIMIT 50',
+        (today_str, cutoff_str),
+    )
+    expired_schedule_query = db.execute(
+        'SELECT id, branch, weekday, valid_from, valid_until, note, closed FROM schedules '
+        'WHERE valid_until < ? ORDER BY valid_until ASC LIMIT 50',
+        (today_str,),
+    )
+    expiring_schedule_query = db.execute(
+        'SELECT id, branch, weekday, valid_from, valid_until, note, closed FROM schedules '
+        'WHERE valid_until >= ? AND valid_until <= ? ORDER BY valid_until ASC LIMIT 50',
+        (today_str, cutoff_str),
+    )
+    knowledge_expired = [dict(row) for row in expired_faq_query]
+    knowledge_expiring = [dict(row) for row in expiring_faq_query]
+    schedules_expired = [dict(row) for row in expired_schedule_query]
+    schedules_expiring = [dict(row) for row in expiring_schedule_query]
     return {
         'window_days': days,
         'summary': {
@@ -755,16 +747,24 @@ def jobs(request: Request, user: AdminUser):
         return [dict(x) for x in db.execute('SELECT * FROM jobs ORDER BY id DESC LIMIT 100')]
 
 
+def _faq_rows(db):
+    return db.execute(
+        'SELECT id,question,source_url,checked_at,valid_until FROM knowledge WHERE published=TRUE ORDER BY id'
+    )
+
+
 def faq_review(db):
+    return _review_rows(_faq_rows(db))
+
+
+def _review_rows(rows):
     """Flag published questions for human review without changing publication."""
     seen = {}
     flags = {'duplicate': 0, 'missing_source': 0, 'stale': 0, 'expired': 0}
     examples = []
     day = today()
     cutoff = (day - timedelta(days=365)).isoformat()
-    for row in db.execute(
-        'SELECT id,question,source_url,checked_at,valid_until FROM knowledge WHERE published=TRUE ORDER BY id'
-    ):
+    for row in rows:
         key, _ = knowledge_key(row['question'], '')
         reasons = []
         if key in seen:
@@ -833,22 +833,108 @@ def runtime_sample(request: Request, user: AdminUser):
 @router.get('/status', dependencies=[Depends(require_admin)])
 def status(request: Request, user: AdminUser):
     with admin_database(request, user) as db:
-        audit_rows = [
-            dict(x)
-            for x in db.execute(
-                'SELECT a.*, u.name AS actor_name '
-                'FROM audit a LEFT JOIN users u ON u.id=a.actor_id '
-                'ORDER BY a.id DESC LIMIT 30'
-            )
-        ]
         postgres = getattr(db, 'postgres', False)
+        sources_len_expr = 'jsonb_array_length(sources)' if postgres else "json_array_length(coalesce(nullif(sources,''),'[]'))"
+        today_utc = datetime.now(UTC).date()
+        today_iso = today().isoformat()
+
+        # Queue independent reads before consuming any cursor. PostgreSQL sends
+        # them in one pipeline on the already authorized connection.
+        audit_query = db.execute(
+            'SELECT a.*, u.name AS actor_name '
+            'FROM audit a LEFT JOIN users u ON u.id=a.actor_id '
+            'ORDER BY a.id DESC LIMIT 30'
+        )
+        books_query = db.execute(
+            "SELECT count(*), count(*) FILTER (WHERE published=TRUE), count(*) FILTER (WHERE kind='books'), "
+            "count(*) FILTER (WHERE kind='digital'), max(CASE WHEN published=TRUE THEN checked_at END) FROM books"
+        )
+        marc_query = db.execute(
+            'SELECT count(*) FROM book_marc m JOIN books b ON m.book_id=b.id AND m.source_url=b.source_url'
+        )
+        knowledge_query = db.execute(
+            'SELECT count(*), count(*) FILTER (WHERE published=TRUE), count(*) FILTER (WHERE published=FALSE) FROM knowledge'
+        )
+        statuses_query = db.execute(
+            "SELECT coalesce(nullif(status,''),'unknown') AS status_key, count(*) FROM knowledge GROUP BY status_key"
+        )
+        conversations_query = db.execute('SELECT count(*) FROM conversations')
+        messages_query = db.execute(
+            "SELECT count(*), count(*) FILTER (WHERE role='assistant'), "
+            "count(*) FILTER (WHERE role='assistant' AND created_at >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 day')), "
+            "count(*) FILTER (WHERE role='assistant' AND created_at >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-7 days')), "
+            "count(*) FILTER (WHERE role='assistant' AND coalesce(nullif(status,''),'answered')='answered' AND coalesce(nullif(mode,''),'faq')!='fallback'), "
+            "count(*) FILTER (WHERE role='assistant' AND (status IN ('not_found','needs_confirmation','clarify') OR mode='fallback')), "
+            "count(*) FILTER (WHERE role='assistant' AND mode='fallback'), "
+            "count(*) FILTER (WHERE role='assistant' AND coalesce(nullif(status,''),'answered')='answered'), "
+            f"count(*) FILTER (WHERE role='assistant' AND coalesce(nullif(status,''),'answered')='answered' AND {sources_len_expr} > 0) "
+            'FROM messages'
+        )
+        trend_query = db.execute(
+            "SELECT substr(CAST(created_at AS TEXT), 1, 10) AS day, "
+            'count(*) AS total, '
+            "count(*) FILTER (WHERE coalesce(nullif(status,''),'answered')='answered' AND coalesce(nullif(mode,''),'faq')!='fallback') AS resolved, "
+            "count(*) FILTER (WHERE status IN ('not_found','needs_confirmation','clarify') OR mode='fallback') AS unresolved "
+            "FROM messages WHERE role='assistant' AND substr(CAST(created_at AS TEXT), 1, 10) >= ? "
+            'GROUP BY day ORDER BY day ASC',
+            ((today_utc - timedelta(days=13)).isoformat(),),
+        )
+        modes_query = db.execute(
+            "SELECT coalesce(nullif(mode,''),'faq') AS mode_key, count(*) "
+            "FROM messages WHERE role='assistant' GROUP BY mode_key ORDER BY count(*) DESC"
+        )
+        outcomes_query = db.execute(
+            "SELECT coalesce(nullif(status,''),'answered') AS status_key, count(*) "
+            "FROM messages WHERE role='assistant' GROUP BY status_key ORDER BY count(*) DESC"
+        )
+        gaps_query = db.execute(
+            'SELECT count(*) FROM messages m '
+            'INNER JOIN conversations c ON c.id=m.conversation_id '
+            'LEFT JOIN gap_resolutions g ON g.message_id=m.id '
+            f'WHERE ({_GAP_PREDICATE}) AND g.message_id IS NULL'
+        )
+        feedback_query = db.execute(
+            'SELECT count(*), count(*) FILTER (WHERE rating=1), count(*) FILTER (WHERE rating=-1) FROM feedback'
+        )
+        users_query = db.execute(
+            "SELECT count(*), count(*) FILTER (WHERE active=TRUE), count(*) FILTER (WHERE role='admin'), count(*) FILTER (WHERE role='librarian') FROM users"
+        )
+        sessions_query = db.execute(
+            "SELECT count(*) FROM sessions WHERE expires_at > CAST(strftime('%s','now') AS INTEGER)"
+        )
+        jobs_query = db.execute(
+            "SELECT count(*), count(*) FILTER (WHERE status IN ('queued','running')), count(*) FILTER (WHERE status='failed') FROM jobs"
+        )
+        schedules_query = db.execute('SELECT count(*) FROM schedules')
+        renewals_query = db.execute(
+            "SELECT count(*), count(*) FILTER (WHERE state IN ('pending','uncertain')) FROM renewals"
+        )
+        circulation_query = db.execute(
+            "SELECT count(*) FILTER (WHERE status='reserved'), "
+            "count(*) FILTER (WHERE status='checked_out'), "
+            "count(*) FILTER (WHERE status='checked_out' AND due_date IS NOT NULL AND due_date < ?) "
+            'FROM catalog_loans',
+            (today_iso,),
+        )
+        demand_query = db.execute("""
+            SELECT b.title, count(DISTINCT s.user_id) AS readers FROM study_shelf s
+            JOIN books b ON b.id=s.book_id WHERE b.published=TRUE
+            GROUP BY b.id HAVING count(DISTINCT s.user_id)>=3
+            ORDER BY readers DESC,b.id LIMIT 8""")
+        if postgres:
+            indexed_query = db.execute('SELECT count(*) FROM book_search WHERE published=TRUE')
+            version_query = db.execute('SELECT version_num FROM alembic_version')
+        review_query = _faq_rows(db)
+        expiring_report = _collect_expiring(db, days=14)
+
+        audit_rows = [dict(x) for x in audit_query]
         fts5_available = not postgres and any('FTS5' in row[0].upper() for row in db.execute('PRAGMA compile_options'))
         books_fts_rows = 0
         books_indexed = 0
         pg_outbox = None
         if postgres:
             from ..services.vector_outbox import cached_outbox_stats
-            books_indexed = int(db.execute('SELECT count(*) FROM book_search WHERE published=TRUE').fetchone()[0])
+            books_indexed = int(indexed_query.fetchone()[0])
             books_fts_rows = books_indexed
             pg_outbox = cached_outbox_stats(request.app.state.store, db=db)
         elif fts5_available:
@@ -859,49 +945,26 @@ def status(request: Request, user: AdminUser):
             except sqlite3.Error:
                 books_fts_rows = 0
         try:
-            schema_version = db.execute('SELECT version_num FROM alembic_version').fetchone()[0] if postgres else int(db.execute('PRAGMA user_version').fetchone()[0])
+            schema_version = version_query.fetchone()[0] if postgres else int(db.execute('PRAGMA user_version').fetchone()[0])
         except (sqlite3.Error, TypeError, ValueError):
             schema_version = 0
 
         # Project monitoring aggregates (counts only; no reader PII or private chat content)
-        book_stats = db.execute(
-            "SELECT count(*), count(*) FILTER (WHERE published=TRUE), count(*) FILTER (WHERE kind='books'), "
-            "count(*) FILTER (WHERE kind='digital'), max(CASE WHEN published=TRUE THEN checked_at END) FROM books"
-        ).fetchone()
+        book_stats = books_query.fetchone()
         books_total, books_published, books_print, books_digital, books_latest_checked = (
             int(book_stats[0]), int(book_stats[1]), int(book_stats[2]), int(book_stats[3]), book_stats[4],
         )
-        books_marc = int(db.execute(
-            'SELECT count(*) FROM book_marc m JOIN books b ON m.book_id=b.id AND m.source_url=b.source_url'
-        ).fetchone()[0])
+        books_marc = int(marc_query.fetchone()[0])
 
-        knowledge_stats = db.execute(
-            'SELECT count(*), count(*) FILTER (WHERE published=TRUE), count(*) FILTER (WHERE published=FALSE) FROM knowledge'
-        ).fetchone()
+        knowledge_stats = knowledge_query.fetchone()
         knowledge_total, knowledge_published, pending = (
             int(knowledge_stats[0]), int(knowledge_stats[1]), int(knowledge_stats[2]),
         )
-        review = faq_review(db)
-        knowledge_statuses = {
-            row[0]: int(row[1])
-            for row in db.execute(
-                "SELECT coalesce(nullif(status,''),'unknown') AS status_key, count(*) FROM knowledge GROUP BY status_key"
-            )
-        }
+        review = _review_rows(review_query)
+        knowledge_statuses = {row[0]: int(row[1]) for row in statuses_query}
 
-        conversations_total = int(db.execute('SELECT count(*) FROM conversations').fetchone()[0])
-        sources_len_expr = 'jsonb_array_length(sources)' if postgres else "json_array_length(coalesce(nullif(sources,''),'[]'))"
-        msg_stats = db.execute(
-            "SELECT count(*), count(*) FILTER (WHERE role='assistant'), "
-            "count(*) FILTER (WHERE role='assistant' AND created_at >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 day')), "
-            "count(*) FILTER (WHERE role='assistant' AND created_at >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-7 days')), "
-            "count(*) FILTER (WHERE role='assistant' AND coalesce(nullif(status,''),'answered')='answered' AND coalesce(nullif(mode,''),'faq')!='fallback'), "
-            "count(*) FILTER (WHERE role='assistant' AND (status IN ('not_found','needs_confirmation','clarify') OR mode='fallback')), "
-            "count(*) FILTER (WHERE role='assistant' AND mode='fallback'), "
-            "count(*) FILTER (WHERE role='assistant' AND coalesce(nullif(status,''),'answered')='answered'), "
-            f"count(*) FILTER (WHERE role='assistant' AND coalesce(nullif(status,''),'answered')='answered' AND {sources_len_expr} > 0) "
-            'FROM messages'
-        ).fetchone()
+        conversations_total = int(conversations_query.fetchone()[0])
+        msg_stats = messages_query.fetchone()
         (
             messages_total,
             assistant_messages,
@@ -916,19 +979,10 @@ def status(request: Request, user: AdminUser):
         resolution_rate_pct = round((resolved_messages / assistant_messages) * 100.0, 1) if assistant_messages else None
         fallback_rate_pct = round((fallback_messages / assistant_messages) * 100.0, 1) if assistant_messages else None
         citation_rate_pct = round((cited_messages / answered_messages) * 100.0, 1) if answered_messages else None
-        today_utc = datetime.now(UTC).date()
         trend_days = [(today_utc - timedelta(days=offset)).isoformat() for offset in range(6, -1, -1)]
         trend_by_day = {
             row[0]: {'total': int(row[1]), 'resolved': int(row[2]), 'unresolved': int(row[3])}
-            for row in db.execute(
-                "SELECT substr(CAST(created_at AS TEXT), 1, 10) AS day, "
-                'count(*) AS total, '
-                "count(*) FILTER (WHERE coalesce(nullif(status,''),'answered')='answered' AND coalesce(nullif(mode,''),'faq')!='fallback') AS resolved, "
-                "count(*) FILTER (WHERE status IN ('not_found','needs_confirmation','clarify') OR mode='fallback') AS unresolved "
-                "FROM messages WHERE role='assistant' AND substr(CAST(created_at AS TEXT), 1, 10) >= ? "
-                'GROUP BY day ORDER BY day ASC',
-                ((today_utc - timedelta(days=13)).isoformat(),),
-            )
+            for row in trend_query
         }
         daily_trend = [
             {
@@ -946,68 +1000,29 @@ def status(request: Request, user: AdminUser):
             return {'total': total, 'resolved': resolved, 'rate': round(100 * resolved / total, 1) if total else None}
 
         weekly_quality = {'current': period_stats(daily_trend), 'previous': period_stats(previous)}
-        by_mode = {
-            row[0]: int(row[1])
-            for row in db.execute(
-                "SELECT coalesce(nullif(mode,''),'faq') AS mode_key, count(*) "
-                "FROM messages WHERE role='assistant' GROUP BY mode_key ORDER BY count(*) DESC"
-            )
-        }
-        by_status = {
-            row[0]: int(row[1])
-            for row in db.execute(
-                "SELECT coalesce(nullif(status,''),'answered') AS status_key, count(*) "
-                "FROM messages WHERE role='assistant' GROUP BY status_key ORDER BY count(*) DESC"
-            )
-        }
-        open_gaps = int(db.execute(
-            'SELECT count(*) FROM messages m '
-            'INNER JOIN conversations c ON c.id=m.conversation_id '
-            'LEFT JOIN gap_resolutions g ON g.message_id=m.id '
-            f'WHERE ({_GAP_PREDICATE}) AND g.message_id IS NULL'
-        ).fetchone()[0])
-        fb_stats = db.execute(
-            'SELECT count(*), count(*) FILTER (WHERE rating=1), count(*) FILTER (WHERE rating=-1) FROM feedback'
-        ).fetchone()
+        by_mode = {row[0]: int(row[1]) for row in modes_query}
+        by_status = {row[0]: int(row[1]) for row in outcomes_query}
+        open_gaps = int(gaps_query.fetchone()[0])
+        fb_stats = feedback_query.fetchone()
         feedback_total, feedback_positive, feedback_negative = (
             int(fb_stats[0]), int(fb_stats[1]), int(fb_stats[2]),
         )
 
-        user_stats = db.execute(
-            "SELECT count(*), count(*) FILTER (WHERE active=TRUE), count(*) FILTER (WHERE role='admin'), count(*) FILTER (WHERE role='librarian') FROM users"
-        ).fetchone()
+        user_stats = users_query.fetchone()
         users_total, users_active, admins_count, librarians_count = (
             int(user_stats[0]), int(user_stats[1]), int(user_stats[2]), int(user_stats[3]),
         )
-        active_sessions = int(db.execute(
-            "SELECT count(*) FROM sessions WHERE expires_at > CAST(strftime('%s','now') AS INTEGER)"
-        ).fetchone()[0])
-        job_stats = db.execute(
-            "SELECT count(*), count(*) FILTER (WHERE status IN ('queued','running')), count(*) FILTER (WHERE status='failed') FROM jobs"
-        ).fetchone()
+        active_sessions = int(sessions_query.fetchone()[0])
+        job_stats = jobs_query.fetchone()
         jobs_total, jobs_running, jobs_failed = int(job_stats[0]), int(job_stats[1]), int(job_stats[2])
-        schedules_count = int(db.execute('SELECT count(*) FROM schedules').fetchone()[0])
-        renewal_stats = db.execute(
-            "SELECT count(*), count(*) FILTER (WHERE state IN ('pending','uncertain')) FROM renewals"
-        ).fetchone()
+        schedules_count = int(schedules_query.fetchone()[0])
+        renewal_stats = renewals_query.fetchone()
         renewals_total, renewals_pending = int(renewal_stats[0]), int(renewal_stats[1])
-        today_iso = today().isoformat()
-        circ_stats = db.execute(
-            "SELECT count(*) FILTER (WHERE status='reserved'), "
-            "count(*) FILTER (WHERE status='checked_out'), "
-            "count(*) FILTER (WHERE status='checked_out' AND due_date IS NOT NULL AND due_date < ?) "
-            'FROM catalog_loans',
-            (today_iso,),
-        ).fetchone()
+        circ_stats = circulation_query.fetchone()
         circulation_reserved, circulation_checked_out, circulation_overdue = (
             int(circ_stats[0]), int(circ_stats[1]), int(circ_stats[2]),
         )
-        expiring_report = _collect_expiring(db, days=14)
-        demand = [dict(row) for row in db.execute("""
-            SELECT b.title, count(DISTINCT s.user_id) AS readers FROM study_shelf s
-            JOIN books b ON b.id=s.book_id WHERE b.published=TRUE
-            GROUP BY b.id HAVING count(DISTINCT s.user_id)>=3
-            ORDER BY readers DESC,b.id LIMIT 8""")]
+        demand = [dict(row) for row in demand_query]
         # Channel probes are read-only. Reuse the authorized dashboard connection.
         channels = channel_readiness(lambda: nullcontext(db))
         store = request.app.state.store

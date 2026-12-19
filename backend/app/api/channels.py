@@ -561,11 +561,12 @@ def channel_event_stats(db_factory) -> dict:
 
 
 def channel_readiness(db_factory=None) -> dict:
+    missing = zalo_missing_env(db_factory)
     return {
         'messenger': messenger_configured(),
-        'zalo': zalo_configured(db_factory),
+        'zalo': not missing,
         'messenger_missing': messenger_missing_env(),
-        'zalo_missing': zalo_missing_env(db_factory),
+        'zalo_missing': missing,
         'zalo_auto_refresh': zalo_auto_refresh_configured(db_factory),
         'events': channel_event_stats(db_factory),
     }

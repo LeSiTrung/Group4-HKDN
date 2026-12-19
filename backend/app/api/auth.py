@@ -163,12 +163,26 @@ def staff_database(request, user, *, write=False, roles=('admin', 'librarian')):
     db_ctx = request.app.state.db() if write else read_database(request)
     with db_ctx as db:
         db.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
-        if write or ensure_current_account is not _DEFAULT_ENSURE_CURRENT_ACCOUNT:
-            ensure_current_account(db, user)
+        if (not write and getattr(db, 'postgres', False) and '_session_token_hash' in user
+                and ensure_current_account is _DEFAULT_ENSURE_CURRENT_ACCOUNT):
+            # Recheck account, session and role against the same PostgreSQL snapshot.
+            row = db.execute(
+                'SELECT u.role, EXISTS (SELECT 1 FROM sessions s WHERE s.user_id=u.id '
+                'AND s.token_hash=? AND s.expires_at>?) AS session_valid '
+                'FROM users u WHERE u.id=? AND u.password_hash=? AND u.active=TRUE',
+                (user['_session_token_hash'], int(time.time()), user['id'], user['password_hash']),
+            ).fetchone()
+            if not row:
+                raise HTTPException(409, 'Tài khoản đã thay đổi trong khi xử lý. Vui lòng đăng nhập lại.')
+            if not row['session_valid']:
+                raise expired_session(secure=bool(user.get('_secure_cookies', False)))
         else:
-            ensure_current_account(db, user, lock=False)
-        row = db.execute(f'SELECT role FROM users WHERE id=? AND role IN ({placeholders})', (user['id'], *allowed)).fetchone()
-        if not row:
+            if write or ensure_current_account is not _DEFAULT_ENSURE_CURRENT_ACCOUNT:
+                ensure_current_account(db, user)
+            else:
+                ensure_current_account(db, user, lock=False)
+            row = db.execute(f'SELECT role FROM users WHERE id=? AND role IN ({placeholders})', (user['id'], *allowed)).fetchone()
+        if not row or row['role'] not in allowed:
             message = (
                 'Chỉ quản trị viên được thực hiện thao tác này.'
                 if allowed == ('admin',)
