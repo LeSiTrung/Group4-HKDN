@@ -73,7 +73,7 @@ def _card_intent(q, *, library_entry=False):
     return None
 
 
-def _recent_card_intent(history, is_courtesy):
+def _recent_card_intent(history, is_courtesy, selection_for):
     # Carry the subject through a short clarification, never across a new topic.
     for turn in reversed((history or [])[-8:]):
         if turn['role'] != 'user':
@@ -81,6 +81,11 @@ def _recent_card_intent(history, is_courtesy):
         q = normalize(turn['content'])
         if is_courtesy(q):
             continue
+        # History retains the original utterance, including any excluded topic.
+        selection = selection_for(turn['content'], q) if selection_for else None
+        if selection:
+            text, topic = selection
+            return _card_intent(normalize(text)) if topic == 'card' else None
         return _card_intent(q)
     return None
 
@@ -89,7 +94,7 @@ def _sources(*refs):
     return [{'title': title, 'url': url, 'checked_at': '2026-12-20'} for title, url in refs]
 
 
-def reader_card_guidance(question, history, *, is_courtesy, library_entry=False):
+def reader_card_guidance(question, history, *, is_courtesy, library_entry=False, selection_for=None):
     if len(question) > 600 or '://' in question:
         return None
     q = normalize(question)
@@ -100,7 +105,7 @@ def reader_card_guidance(question, history, *, is_courtesy, library_entry=False)
     )
     if not intent and len(q) <= 150 and not _UNRELATED.search(q):
         if _CONTACT.search(q) and _CONTACT_WHERE.search(q):
-            previous = _recent_card_intent(history, is_courtesy)
+            previous = _recent_card_intent(history, is_courtesy, selection_for)
             if previous == 'vneid':
                 return (
                     'Để biết quầy có nhận VNeID thay thẻ hay không, bạn cần hỏi trực tiếp. ' + support,
@@ -113,10 +118,10 @@ def reader_card_guidance(question, history, *, is_courtesy, library_entry=False)
                     'chọn mục Công tác Thông tin – Thư viện, rồi chọn Trang cá nhân GV/Sinh viên trên cổng.'
                 )
                 return help_text, 'answered', _sources(_CARD_GUIDE, _HELP)
-        if _VNEID_FOLLOWUP.fullmatch(q) and _recent_card_intent(history, is_courtesy):
+        if _VNEID_FOLLOWUP.fullmatch(q) and _recent_card_intent(history, is_courtesy, selection_for):
             intent = 'vneid'
         elif (_APP_LIMITATION_FOLLOWUP.fullmatch(q)
-              and _recent_card_intent(history, is_courtesy) == 'app'):
+              and _recent_card_intent(history, is_courtesy, selection_for) == 'app'):
             intent = 'app'
 
     app_card = (

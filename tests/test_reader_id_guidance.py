@@ -245,3 +245,35 @@ def test_not_having_vneid_is_not_an_explicit_topic_exclusion(client):
     assert reply['status'] == 'needs_confirmation', reply
     assert 'VNeID' in reply['answer']
     assert {ref['url'] for ref in reply['sources']} == {STUDENT_CARD, LOAN_RULE, QUICK_HELP}
+
+@pytest.mark.parametrize("signed_in", [False, True])
+def test_contact_after_selecting_vneid_keeps_only_requested_context(client, signed_in):
+    question = "Em không hỏi giờ mở cửa, chỉ hỏi dùng VNeID thay thẻ vào thư viện UTH được không?"
+    if signed_in:
+        assert client.post("/api/auth/register", json={
+            "name": "Fixture", "email": "selected@example.test", "password": "test-only-reader-pass",
+        }).status_code == 201
+    first = client.post("/api/chat", json={"message": question}).json()
+    followup = {"message": "Vậy hỏi ở đâu để xác nhận?"}
+    if signed_in:
+        followup["conversation_id"] = first["conversation_id"]
+    else:
+        followup["history"] = [
+            {"role": "user", "content": question},
+            {"role": "assistant", "content": first["answer"]},
+        ]
+    response = client.post("/api/chat/stream", json=followup)
+    frame = next(f for f in response.text.split("\n\n") if f.startswith("event: done"))
+    reply = json.loads(frame.split("data: ", 1)[1])
+    assert reply["status"] == "needs_confirmation", reply
+    assert SUPPORT in reply["answer"] and "VNeID" in reply["answer"]
+    assert {s["url"] for s in reply["sources"]} == {LOAN_RULE, QUICK_HELP}
+
+
+def test_contact_after_selecting_hours_does_not_revive_excluded_card(client):
+    question = "Không hỏi VNeID, chỉ hỏi thư viện Tô Ký có mở cửa ngày 01/01/2027 không?"
+    reply = client.post("/api/chat", json={
+        "message": "Vậy hỏi ở đâu để xác nhận?",
+        "history": [{"role": "user", "content": question}],
+    }).json()
+    assert "VNeID" not in reply["answer"]

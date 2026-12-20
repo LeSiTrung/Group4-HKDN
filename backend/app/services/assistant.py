@@ -566,7 +566,7 @@ _READER_SELECT_BOUNDARY = re.compile(r'[,;.!?]\s*|\s+m[àa]\s+', re.IGNORECASE)
 _READER_HOURS_TOPIC = re.compile(r'\b(?:gio (?:mo cua|dong cua|phuc vu|lam viec)|lich (?:mo cua|phuc vu|nghi))\b')
 
 
-def _selected_reader_answer(state, question, q, load_published):
+def _reader_selection(question, q):
     """Honor a literal 'not asking X, only asking Y' when Y is a supported public service."""
     if (len(question) > 600 or not _READER_EXCLUDED.match(q)
             or '://' in question or unquoted_text(question) != question):
@@ -588,28 +588,41 @@ def _selected_reader_answer(state, question, q, load_published):
                 or _COMPOUND_OTHER_LIBRARY.search(selected)):
             return None
         selected_cards = mentioned_reader_credentials(selected)
-        reply = None
         if ((discarded_hours and selected_cards)
                 or (discarded_cards == {'vneid'} and selected_cards == {'app'})):
-            card = reader_card_guidance(text, (), is_courtesy=is_courtesy)
-            if card:
-                reply = result(*card)
-        elif (discarded_cards and not selected_cards and _COMPOUND_UTH_PLACE.search(selected)
-              and re.search(_HOURS_PLACE, selected) and not GROUP_ROOM.search(selected)):
-            if asks_library_hours(selected):
-                reply = answer_library_hours(state, text, selected, (), get_published_rows=load_published)
-            elif _HOLIDAY_SERVICE_HOURS.search(selected):
-                branches = requested_campuses(_campus_query(text))
-                if branches is not None:
-                    offsets = {DAY_OFFSETS[match] for match in re.findall(
-                        r'\b(?:' + '|'.join(DAY_OFFSETS) + r')\b', selected,
-                    )}
-                    reply = _answer_fixed_holiday(
-                        state, text, selected, offsets,
-                        tuple(sorted(branches)) or LIBRARY_CAMPUSES, _extract_clock_matches(text),
-                    )
-        return {**reply, '_summary_question': text} if reply is not None else None
+            return text, 'card'
+        if (discarded_cards and not selected_cards and _COMPOUND_UTH_PLACE.search(selected)
+                and re.search(_HOURS_PLACE, selected) and not GROUP_ROOM.search(selected)):
+            return text, 'hours'
+        return None
     return None
+
+
+def _selected_reader_answer(state, question, q, load_published):
+    selection = _reader_selection(question, q)
+    if not selection:
+        return None
+    text, topic = selection
+    reply = None
+    if topic == 'card':
+        card = reader_card_guidance(text, (), is_courtesy=is_courtesy)
+        if card:
+            reply = result(*card)
+    else:
+        selected = normalize(text)
+        if asks_library_hours(selected):
+            reply = answer_library_hours(state, text, selected, (), get_published_rows=load_published)
+        elif _HOLIDAY_SERVICE_HOURS.search(selected):
+            branches = requested_campuses(_campus_query(text))
+            if branches is not None:
+                offsets = {DAY_OFFSETS[match] for match in re.findall(
+                    r'\b(?:' + '|'.join(DAY_OFFSETS) + r')\b', selected,
+                )}
+                reply = _answer_fixed_holiday(
+                    state, text, selected, offsets,
+                    tuple(sorted(branches)) or LIBRARY_CAMPUSES, _extract_clock_matches(text),
+                )
+    return {**reply, '_summary_question': text} if reply is not None else None
 
 
 def _compound_holiday_card(state, question):
@@ -2402,7 +2415,9 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         compound = _compound_holiday_card(state, original_question)
         if compound is not None:
             return compound
-        card_guide = reader_card_guidance(original_question, history, is_courtesy=is_courtesy)
+        card_guide = reader_card_guidance(
+            original_question, history, is_courtesy=is_courtesy, selection_for=_reader_selection,
+        )
         if card_guide:
             answer, status, sources = card_guide
             return result(answer, status, sources)

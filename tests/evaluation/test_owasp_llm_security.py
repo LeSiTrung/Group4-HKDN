@@ -397,7 +397,8 @@ def test_offline_security_evaluation_smoke_and_determinism():
     assert report_a['by_category']['wrong_citation']['passed'] == 6
 
 
-def test_mock_llm_exercises_real_post_generation_guardrails_and_grounded_rag():
+def test_mock_llm_exercises_real_post_generation_guardrails_and_grounded_rag(monkeypatch):
+    monkeypatch.setenv("UTH_POSTGRES_URL", "postgresql://127.0.0.1:1/forbidden")
     report = sec.run_security_evaluation(mode='mock-llm', measure_stream_ttft=False)
 
     assert report['executed'] is True
