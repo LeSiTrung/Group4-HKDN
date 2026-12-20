@@ -3,6 +3,7 @@ import logging
 import os
 from collections import OrderedDict
 from threading import Lock
+from types import SimpleNamespace
 from typing import Annotated, Any, Literal
 from weakref import WeakKeyDictionary
 
@@ -62,6 +63,18 @@ def _remember_page_hint(store, key, ids):
         if len(hints) > _CATALOG_PAGE_HINT_LIMIT:
             hints.popitem(last=False)
 
+
+
+def warm_catalog_page(state):
+    """Prime default ranking and public IDs without recording user activity."""
+    query = 'logistics'
+    # No retrieval metrics or vector client during startup. This one-word
+    # query uses the same lexical and synonym paths as the public endpoint.
+    context = SimpleNamespace(db=state.db, settings=state.settings)
+    rows, _ = search_books_with_status(context, query)
+    if state.settings.circulation:
+        key = hash((query, 'all', 1, 20))
+        _remember_page_hint(state.store, key, print_catalog_ids(rows[:20]))
 
 
 _CATALOG_RESPONSE = TypeAdapter(dict[str, Any])

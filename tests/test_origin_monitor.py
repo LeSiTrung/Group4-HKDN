@@ -30,7 +30,7 @@ def probes():
     }
 
 
-def sample(probes):
+def sample(probes, *, require_catalog=False):
     def handler(request):
         data = probes[request.url.path]
         return (
@@ -46,7 +46,22 @@ def sample(probes):
             node="laptop",
             require_vectors=True,
             require_ollama=True,
+            require_catalog=require_catalog,
         )
+
+
+def test_monitor_stops_after_shared_probe_limit(probes):
+    probes["/health"] = httpx.Response(429, text="private details")
+    assert sample(probes) == {
+        "ok": False, "http": {"/health": 429}, "alerts": ["/health:rate_limited"]
+    }
+
+
+def test_deployment_can_require_catalog_warmup(probes):
+    for status in (None, "warming", "failed", "disabled", "ready"):
+        probes["/health"]["capabilities"]["catalog_warmup"] = status
+        assert sample(probes)["ok"]
+        assert sample(probes, require_catalog=True)["ok"] == (status == "ready")
 
 
 def test_monitor_detects_identity_and_inference_changes(probes):

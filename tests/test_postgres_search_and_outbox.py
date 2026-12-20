@@ -887,6 +887,41 @@ def test_postgres_warm_catalog_compacts_checkout_without_stale_stock_or_page(
         store.close()
 
 
+def test_startup_warms_first_page_without_freezing_stock(pg_dsn, sample_sqlite, tmp_path, monkeypatch):
+    import time
+
+    from app.api import library
+    from app.services import catalog
+
+    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
+    with psycopg.connect(pg_dsn) as db:
+        db.execute("UPDATE uth_library.books SET title='Logistics' WHERE id=1")
+    for key in ('UTH_DATABASE_URL', 'UTH_NODE', 'UTH_ORIGIN_SECRET', 'UTH_DEFENSE_DEMO', 'CRAWL_SEEDS'):
+        monkeypatch.delenv(key, raising=False)
+    for key, value in dict(UTH_POSTGRES_URL=pg_dsn, CATALOG_WARMUP='true', ENABLE_VECTORS='false',
+                           LLM_PROVIDER='none', ENABLE_CIRCULATION='true', CRAWL_INTERVAL_HOURS='0').items():
+        monkeypatch.setenv(key, value)
+    app = create_app(tmp_path / 'startup')
+    with TestClient(app) as client:
+        deadline = time.monotonic() + 10
+        while app.state.catalog_warmup == 'warming' and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert app.state.catalog_warmup == 'ready'
+        store = app.state.store
+        key = hash(('logistics', 'all', 1, 20))
+        assert library._lookup_page_hint(store, key) == (1,)
+        with store.connect() as db:
+            db.execute('UPDATE catalog_stock SET total_copies=5 WHERE book_id=1')
+        with monkeypatch.context() as patch:
+            patch.setattr(catalog, '_fts_fetch', lambda *a, **kw: pytest.fail('Repeated cold search'))
+            result = client.get('/api/catalog?q=logistics').json()
+            book = next(item for item in result['items'] if item['id'] == 1)
+            assert book['circulation']['available'] == 4
+        with store.connect() as db:
+            db.execute('UPDATE books SET published=FALSE WHERE id=1')
+        assert 1 not in [item['id'] for item in client.get('/api/catalog?q=logistics').json()['items']]
+
+
 def test_catalog_page_hints_are_bounded_and_store_local():
     from app.api.library import (
         _CATALOG_PAGE_HINT_LIMIT,
