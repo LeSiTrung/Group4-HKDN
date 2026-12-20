@@ -188,9 +188,25 @@ def _mark_unreachable(provider: str, endpoint: str, model: str = '', reason: str
         _UNREACHABLE_UNTIL[(provider, endpoint, model)] = (monotonic() + _UNREACHABLE_COOLDOWN_SECONDS, reason)
 
 
-def _clear_unreachable(provider: str, endpoint: str, model: str = '') -> None:
+def _clear_unreachable(provider: str, endpoint: str, model: str = '', *, catalog_only=False) -> None:
+    key = (provider, endpoint, model)
     with _UNREACHABLE_LOCK:
-        _UNREACHABLE_UNTIL.pop((provider, endpoint, model), None)
+        entry = _UNREACHABLE_UNTIL.get(key)
+        # The catalog can remain healthy while the inference worker is stalled.
+        if catalog_only and entry and entry[1] == 'inference_failed':
+            return
+        _UNREACHABLE_UNTIL.pop(key, None)
+
+
+def _record_generation_failure(provider, endpoint, model, exc):
+    if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)):
+        _mark_unreachable(provider, endpoint, model)
+    elif provider == 'ollama':
+        code = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+        if code == 404:
+            _mark_unreachable(provider, endpoint, model, reason='model_missing')
+        elif isinstance(exc, httpx.ReadTimeout) or (code is not None and 500 <= code < 600):
+            _mark_unreachable(provider, endpoint, model, reason='inference_failed')
 
 
 def circuit_state() -> dict:
@@ -286,7 +302,7 @@ def check_model():
             status['ready'] = status['model_available']
             status['error'] = None if status['ready'] else 'model_missing'
             if status['ready']:
-                _clear_unreachable(provider, endpoint, model)
+                _clear_unreachable(provider, endpoint, model, catalog_only=True)
             else:
                 _mark_unreachable(provider, endpoint, model, reason='model_missing')
     except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
@@ -367,10 +383,7 @@ def warm_model(settings=None, timeout=None):
             'error': None,
         }
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
-        if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)):
-            _mark_unreachable(provider, endpoint, model, reason='model_unreachable')
-        elif isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 404:
-            _mark_unreachable(provider, endpoint, model, reason='model_missing')
+        _record_generation_failure(provider, endpoint, model, exc)
         elapsed_ms = round((monotonic() - started) * 1000.0, 2)
         logger.warning('Ollama model warm-up failed (%s) after %.1fms', type(exc).__name__, elapsed_ms)
         return {
@@ -568,6 +581,9 @@ def _request_generation(provider, endpoint, model, messages, schema, keep_alive,
         return None
 
     try:
+        # An earlier request may have opened the circuit while we were queued.
+        if _cooldown_reason(provider, endpoint, model or '') is not None:
+            return None
         with _http_client() as http:
             if provider == 'ollama':
                 response = http.post(
@@ -625,10 +641,7 @@ def _request_generation(provider, endpoint, model, messages, schema, keep_alive,
         return result
     except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError, RecursionError) as exc:
         logger.warning('LLM generation failed (%s): %s', provider, type(exc).__name__, extra={'error_type': type(exc).__name__})
-        if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)):
-            _mark_unreachable(provider, endpoint, model or '', reason='model_unreachable')
-        elif provider == 'ollama' and isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 404:
-            _mark_unreachable(provider, endpoint, model or '', reason='model_missing')
+        _record_generation_failure(provider, endpoint, model or '', exc)
         return None
     finally:
         _MODEL_CAPACITY.release()

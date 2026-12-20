@@ -3,6 +3,7 @@ import json
 import sqlite3
 
 import httpx
+import pytest
 from app import main
 from app.main import create_app
 from app.services import llm_service, rag_service
@@ -159,6 +160,45 @@ def test_llm_unreachable_cooldown_skips_repeat_connect_attempts_and_clears_on_cl
     assert out == {'outcome': 'unavailable', 'result': None}
     llm_service.clear_cache()
     assert llm_service.circuit_state() == {'degraded': False, 'reason': None}
+
+
+@pytest.mark.parametrize('failure', ['timeout', 500, 503])
+def test_ollama_inference_cooldown_survives_healthy_model_listing(monkeypatch, failure):
+    monkeypatch.setenv('LLM_PROVIDER', 'ollama')
+    monkeypatch.setenv('LLM_MODEL', 'qwen3:1.7b')
+    monkeypatch.setenv('OLLAMA_URL', 'http://127.0.0.1:19999')
+    monkeypatch.setenv('LLM_CACHE_TTL', '0')
+    now = [100.0]
+    monkeypatch.setattr(llm_service, 'monotonic', lambda: now[0])
+    calls = []
+
+    def handler(request):
+        if request.url.path == '/api/tags':
+            return httpx.Response(200, json={'models': [{'name': 'qwen3:1.7b'}]})
+        calls.append(request.url.path)
+        if len(calls) == 1:
+            if failure == 'timeout':
+                raise httpx.ReadTimeout('fixture', request=request)
+            return httpx.Response(failure)
+        return httpx.Response(200, json={'message': {'content': '{"answer":"1"}'}})
+
+    monkeypatch.setattr(llm_service, '_http_client', lambda: httpx.Client(transport=httpx.MockTransport(handler)))
+    llm_service.clear_cache()
+    try:
+        def generate():
+            return llm_service.generate_answer_with_status('Cách tra cứu OPAC?', [{'id': 1, 'answer': 'Mở OPAC.'}])
+
+        assert generate()['outcome'] == 'unavailable'
+        assert llm_service.check_model()['model_available']
+        assert llm_service.circuit_state() == {'degraded': True, 'reason': 'inference_failed'}
+        assert generate()['outcome'] == 'unavailable'
+        assert calls == ['/api/chat']
+        now[0] += llm_service._UNREACHABLE_COOLDOWN_SECONDS + 1
+        assert generate()['result'] == {'answer': 'Mở OPAC.', 'source_ids': [1]}
+        assert calls == ['/api/chat', '/api/chat']
+        assert not llm_service.circuit_state()['degraded']
+    finally:
+        llm_service.clear_cache()
 
 
 def test_llm_model_missing_circuit_breaker_avoids_404_spam_and_recovers(tmp_path, monkeypatch):
