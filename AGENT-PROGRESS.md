@@ -133,3 +133,9 @@ Phần mềm và hồ sơ bảo vệ sẵn sàng trong phạm vi đã thử. Pro
 - PR #6 đã merge và hai máy chạy `6e7da2f` trước đợt này. [Số đo và cách tái lập](docs/validation/instabox-latency.md). Trung vị giao dịch đọc trên Instabox giảm từ 869 xuống 349 ms. API quản trị local với độ trễ mô phỏng giảm từ 1.552 xuống 819 ms.
 - Đạt 93 ca PostgreSQL, giao dịch, quản trị và suy giảm, thêm 109 ca tích hợp, webhook và bảo mật. Diễn tập PostgreSQL 16 cục bộ đạt cả khôi phục, thu hồi phiên, sự cố và quay lui. Không thay schema, quyền hay dữ liệu thực.
 - Đã được phép merge khi CI đạt và triển khai lần lượt Instabox, laptop. Kiểm tra đúng commit, hai origin, cụm DB, tìm kiếm và chuyển tuyến. Giữ bản 6e7da2f để quay lui. Hồ sơ cục bộ tại `output/instabox-perf/`.
+
+### 21/12/2026 · Nạp trang tra cứu khi khởi động
+
+- PR #7 đã merge tại d193407, CI 3/3 cả trước và sau merge. Hai máy đã chạy 933a5c5, giữ làm bản quay lui. Hồ sơ cục bộ trong output/instabox-perf/NGHIEM-THU-7.md. Từng gặp 429 khi đo dồn hai đường dẫn sức khỏe.
+- PostgreSQL nạp đúng đường tìm mặc định và gợi ý ID trang đầu, vẫn đọc lại phiên bản và tồn kho. [Phương pháp và kết quả](docs/validation/instabox-latency.md#khởi-động-postgresql-và-lần-tra-cứu-đầu). Trung vị lần tra cứu đầu sau nạp giảm từ 1.219 xuống 323 ms trên cơ sở dữ liệu thử. Đã kiểm tra thay đổi tồn kho và ẩn sách sau nạp.
+- Người dùng cho phép merge và triển khai lần lượt cả hai máy khi CI đạt. Xác minh thêm --require-catalog, giữ nguyên hạn mức, dừng khi 429. Chưa dùng số đo giả lập thay cho kết quả máy thật.

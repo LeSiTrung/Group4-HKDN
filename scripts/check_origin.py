@@ -12,7 +12,8 @@ else:
 
 
 def check(
-    client, *, cluster=None, node=None, require_vectors=False, require_ollama=False
+    client, *, cluster=None, node=None, require_vectors=False, require_ollama=False,
+    require_catalog=False,
 ):
     alerts = []
     statuses = {}
@@ -21,6 +22,11 @@ def check(
         try:
             response = client.get(path, follow_redirects=False)
             statuses[path] = response.status_code
+            if response.status_code == 429:
+                # Both endpoints spend the same probe budget. Do not retry
+                # against the other endpoint after exhausting it.
+                alerts.append(path + ":rate_limited")
+                break
             if response.status_code != 200:
                 alerts.append(path + ":http")
                 continue
@@ -41,6 +47,8 @@ def check(
         if health.get("database_engine") != "postgresql":
             alerts.append("unexpected_database_engine")
         caps = obj(health.get("capabilities"))
+        if require_catalog and caps.get("catalog_warmup") != "ready":
+            alerts.append("catalog_not_warm")
         vectors = obj(caps.get("vectors"))
         if require_vectors and not (
             vectors.get("configured") is True
@@ -73,6 +81,7 @@ def main():
     parser.add_argument("--node", choices=("laptop", "instabox"), required=True)
     parser.add_argument("--require-vectors", action="store_true")
     parser.add_argument("--require-ollama", action="store_true")
+    parser.add_argument("--require-catalog", action="store_true")
     args = parser.parse_args()
     with httpx.Client(base_url=args.url, trust_env=False, timeout=6) as client:
         result = check(
@@ -81,6 +90,7 @@ def main():
             node=args.node,
             require_vectors=args.require_vectors,
             require_ollama=args.require_ollama,
+            require_catalog=args.require_catalog,
         )
     print(json.dumps(result))
     return 0 if result["ok"] else 1

@@ -23,13 +23,32 @@ async def forward(source, destination, delay):
     # Schedule chunks independently. Sleeping after each chunk would also
     # throttle bandwidth, exaggerating the latency of a large result.
     loop = asyncio.get_running_loop()
+    # Several chunks can arrive on the same clock tick. call_later does not
+    # guarantee FIFO for equal deadlines, which can corrupt PostgreSQL frames.
+    pending = asyncio.Queue(maxsize=128)
+
+    async def receive():
+        try:
+            while data := await source.read(65536):
+                await pending.put((loop.time() + delay, data))
+        except OSError:
+            pass
+        await pending.put(None)
+
+    reader = asyncio.create_task(receive())
     try:
-        while data := await source.read(65536):
-            loop.call_later(delay, destination.write, data)
+        while (chunk := await pending.get()) is not None:
+            deadline, data = chunk
+            if deadline > loop.time():
+                await asyncio.sleep(deadline - loop.time())
+            destination.write(data)
+            await destination.drain()
     except OSError:
         pass
     finally:
-        loop.call_later(delay, destination.close)
+        reader.cancel()
+        await asyncio.gather(reader, return_exceptions=True)
+        destination.close()
 
 
 def measure(app):
@@ -69,7 +88,37 @@ def measure(app):
     return results
 
 
-async def run(master, name, delay_ms):
+def measure_startup(app):
+    start = time.perf_counter()
+    with TestClient(app) as client:
+        opened = time.perf_counter()
+        while (
+            app.state.catalog_warmup == "warming" and time.perf_counter() - opened < 45
+        ):
+            time.sleep(0.01)
+        require(app.state.catalog_warmup == "ready", "Catalog warmup failed")
+        ready = time.perf_counter()
+        times = []
+        first = None
+        for _ in range(3):
+            tick = time.perf_counter()
+            response = client.get("/api/catalog?q=logistics")
+            times.append(round((time.perf_counter() - tick) * 1000, 2))
+            response.raise_for_status()
+            data = response.json()
+            require(data["total"] == 2364 and len(data["items"]) == 20, "Catalog size")
+            if first is None:
+                first = data
+            require(data == first, "Catalog changed")
+        return {
+            "lifespan_ms": round((opened - start) * 1000, 2),
+            "background_ms": round((ready - opened) * 1000, 2),
+            "requests_ms": times,
+            "first_page": [item["id"] for item in first["items"]],
+        }
+
+
+async def run(master, name, delay_ms, startup):
     from app.main import create_app
     from scripts.migrate_to_postgres import migrate
 
@@ -87,9 +136,25 @@ async def run(master, name, delay_ms):
         seed(path)
         migrate(dsn, sqlite_path=path)
         with psycopg.connect(dsn) as pg:
+            if startup:
+                pg.execute("""
+                    INSERT INTO uth_library.books(title,source_url,checked_at,published)
+                    SELECT 'Logistics ' || i, 'https://example.test/logistics/' || i,
+                           '2026-01-01', TRUE FROM generate_series(1,2364) AS i
+                """)
             pg.execute("UPDATE uth_library.users SET role='admin' WHERE id=1")
         async with await asyncio.start_server(proxy, "127.0.0.1", 0) as server:
             url = make_conninfo(dsn, port=server.sockets[0].getsockname()[1])
+            if startup:
+                os.environ.update(
+                    UTH_POSTGRES_URL=url,
+                    CATALOG_WARMUP="true",
+                    CRAWL_INTERVAL_HOURS="0",
+                    CRAWL_SEEDS="",
+                )
+                return await asyncio.to_thread(
+                    measure_startup, create_app(Path(temp) / "data")
+                )
             app = create_app(
                 Path(temp) / "data", testing=True, postgres_url=url, node="instabox"
             )
@@ -100,6 +165,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--delay-ms", type=int, default=174)
+    parser.add_argument(
+        "--startup", action="store_true", help="Time first catalog page after warmup"
+    )
     args = parser.parse_args()
     require(
         0 <= args.delay_ms <= 500 and not args.output.exists(),
@@ -129,13 +197,14 @@ def main():
     with psycopg.connect(master, autocommit=True) as admin:
         admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
         try:
-            results = asyncio.run(run(master, name, args.delay_ms))
+            results = asyncio.run(run(master, name, args.delay_ms, args.startup))
         finally:
             admin.execute(
                 sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name))
             )
     with args.output.open("x", encoding="utf8") as stream:
-        json.dump({"delay_ms": args.delay_ms, "endpoints": results}, stream, indent=2)
+        key = "startup" if args.startup else "endpoints"
+        json.dump({"delay_ms": args.delay_ms, key: results}, stream, indent=2)
 
 
 if __name__ == "__main__":

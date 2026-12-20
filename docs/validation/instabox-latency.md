@@ -27,3 +27,27 @@ python scripts/benchmark_pg_latency.py --delay-ms 174 --output latency.json
 ```
 
 Proxy trì hoãn phản hồi PostgreSQL 174 ms. TestClient dùng một đầu sách, một mục tri thức, phiên quản trị giả và kiểm tra khách nhận 401. Mỗi đường dẫn khởi động một lần rồi đo 5 yêu cầu nối tiếp. Tắt vector, LLM và nạp trước danh mục. Không có Cloudflare, trình duyệt hoặc chi phí hiển thị trang. Đây là phép đo bổ sung độc lập với cổng nghiệm thu 50 người.
+
+## Khởi động PostgreSQL và lần tra cứu đầu
+
+Ngày 21/12/2026, dùng cùng điều kiện an toàn bên trên và cùng script mới ở hai bản. Chạy ba tiến trình độc lập mỗi bản, mỗi lần chọn đường dẫn kết quả mới.
+
+```powershell
+python scripts/benchmark_pg_latency.py --startup --delay-ms 174 --output startup-1.json
+```
+
+Chế độ này thêm 2.364 đầu sách Logistics giả lập và bật nạp nền. Đo từ lúc vào TestClient, đợi trạng thái nạp xong rồi gọi trang mặc định 3 lần. [Số đo gốc](startup-latency.json) gồm cả 20 ID trang đầu trùng nhau xuyên suốt 6 lần khởi động. Mỗi lần chạy kiểm tra cả ba phản hồi giống nhau. Đã sửa proxy để giữ thứ tự byte khi nhiều khối có cùng hạn gửi sau khi gặp lỗi mất kết nối với bộ đo cũ. Đo lại cả hai bản bằng proxy đã sửa.
+
+| Trung vị, ms | d193407 | Nạp trang mặc định |
+|---|---:|---:|
+| Nạp nền sau khi mở ứng dụng | 842,33 | 1.093,35 |
+| Tra cứu đầu sau nạp nền | 1.218,85 | 323,03 |
+| Từ lúc vào TestClient đến hết phản hồi đầu | 3.543,25 | 2.900,87 |
+
+Tính tổng theo từng lần khởi động rồi lấy trung vị. Phép đo không bao gồm thời gian tạo tiến trình, import, khởi động Docker, nạp mô hình, yêu cầu đến giữa lúc nạp hoặc độ trễ Internet. Có kiểm thử khác chạy trên máy trong một phần thời gian đo. Kết quả áp dụng cho truy vấn được nạp trước.
+
+### Chuyển máy
+
+Giữ một máy phục vụ. Dùng thêm `--require-catalog` với `scripts/check_origin.py` khi xác minh máy mới trước khi chuyển máy còn lại. Cờ này yêu cầu `capabilities.catalog_warmup` bằng `ready`. Nếu vận hành chủ đích tắt nạp trước thì bỏ cờ. Trạng thái này độc lập với `/ready` để tránh loại bỏ máy còn phục vụ được khi nạp nền gặp lỗi.
+
+Hai đường dẫn sức khỏe dùng chung hạn mức 60 lượt mỗi phút cho cùng địa chỉ thông thường. Không ghép từng lượt tra cứu với hai yêu cầu sức khỏe. Tách kiểm tra đầu và cuối đợt, cách các lần kiểm tra lặp ít nhất 10 giây. Khi nhận 429, dừng và chờ theo Retry-After trước khi kiểm tra lại. Ghi mã HTTP và X-UTH-Origin theo từng phản hồi, kể cả lỗi. Xác nhận mã băm danh mục, số nguồn vector và chat có trích dẫn trước khi chuyển máy còn lại.

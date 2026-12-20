@@ -43,7 +43,7 @@ from app.api.circulation import router as circulation_router
 from app.api.demo_reservations import router as demo_reservations_router
 from app.api.feedback_review import router as feedback_review_router
 from app.api.history import router as history_router
-from app.api.library import router as library_router
+from app.api.library import router as library_router, warm_catalog_page
 from app.api.speech import router as speech_router
 from app.api.speech import speech_configured
 from app.api.study import router as study_router
@@ -427,7 +427,10 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
 
                 async def warm_catalog():
                     try:
-                        await asyncio.to_thread(search_local, store.connect, 'logistics')
+                        if postgres_url:
+                            await asyncio.to_thread(warm_catalog_page, app.state)
+                        else:
+                            await asyncio.to_thread(search_local, store.connect, 'logistics')
                         app.state.catalog_warmup = 'ready'
                     except Exception as exc:  # noqa: BLE001 - isolate background catalog warmup failures
                         app.state.catalog_warmup = 'failed'
@@ -614,6 +617,7 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
                 'crawler': True,
                 'demo_reservations': settings.demo_reservations,
                 'circulation': settings.circulation,
+                'catalog_warmup': getattr(app.state, 'catalog_warmup', 'disabled'),
                 'speech_configured': speech_configured(settings.data_dir, settings.tts_model_dir),
                 'vectors': app.state.vectors.status(),
                 'llm_provider': provider_name(),
