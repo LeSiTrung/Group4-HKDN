@@ -427,6 +427,13 @@ _HOLIDAY_WORD_DATE = re.compile(r'\bngay (\d{1,2}) thang (\d{1,2})(?: nam (\d{4}
 _LUNAR_CALENDAR = re.compile(r'\b(?:am lich|tet nguyen dan|gio to hung vuong)\b')
 
 
+_EXPLICIT_HOLIDAY_CORRECTION = re.compile(
+    r'(?:(?:khong )?y (?:em|toi|minh) la|sua lai la) (?:ngay )?'
+    r'(?:\d{1,2}d\d{1,2}d\d{4}|\d{4}d\d{1,2}d\d{1,2})'
+    r'(?: (?:van )?' + _HOURS_CAMPUS_EXPR + r')?(?: nhe| a)?'
+)
+
+
 def _requested_clocks(clock_matches):
     clocks = set()
     for pre_part, hour, minute, post_part in clock_matches:
@@ -539,6 +546,19 @@ def answer_library_hours(state, question, q, history, *, get_published_rows=None
     clock_matches=_extract_clock_matches(question)
     date_pattern = r'\b(?:'+ '|'.join(DAY_OFFSETS) +'|'+HOURS_DAY+r'|ngay le|nghi le|tet)\b'
     if not asks_library_hours(q):
+        if _EXPLICIT_HOLIDAY_CORRECTION.fullmatch(branch_query):
+            latest_user = next((turn['content'] for turn in reversed(history or []) if turn['role'] == 'user'), '')
+            previous_q = normalize(unquoted_text(latest_user))
+            if (re.search(_HOURS_PLACE, previous_q) and asks_library_hours(previous_q)
+                    and not _CAMPUS_SERVICE_EXCLUSIONS.search(previous_q)):
+                branches = requested_campuses(branch_query) or requested_campuses(_campus_query(latest_user))
+                if branches is not None:
+                    holiday = _answer_fixed_holiday(
+                        state, question, q, set(), tuple(sorted(branches)) or LIBRARY_CAMPUSES,
+                        clock_matches or _extract_clock_matches(latest_user),
+                    )
+                    if holiday is not None:
+                        return holiday
         is_campus_day = bool(HOURS_CAMPUS_DAY_FOLLOWUP.fullmatch(clock_query))
         campus_turn = branch_query if (is_campus_day or HOURS_CAMPUS_FOLLOWUP.fullmatch(clock_query)) else None
         date_turn = q if (is_campus_day or HOURS_FOLLOWUP.fullmatch(clock_query)) else None

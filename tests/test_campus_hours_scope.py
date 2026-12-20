@@ -109,3 +109,50 @@ def test_unknown_campus_clarifies_and_general_non_library_stays_out_of_scope(cli
         reply = client.post('/api/chat', json={'message': oos}).json()
         assert reply['status'] == 'not_found', (oos, reply)
         assert 'ngoài phạm vi' in reply['answer'].lower(), (oos, reply)
+
+
+def _hours_payload(response, path):
+    assert response.status_code == 200, response.text
+    if path == '/api/chat':
+        return response.json()
+    frames = response.text.split('\n\n')
+    done = [frame for frame in frames if frame.startswith('event: done\n')]
+    assert len(done) == 1
+    return json.loads(done[0].split('data: ', 1)[1])
+
+
+@pytest.mark.parametrize('path', ['/api/chat', '/api/chat/stream'])
+@pytest.mark.parametrize('previous,message,campus,reason', [
+    ('Thư viện cơ sở 1 có mở cửa ngày 30/4/2027 không?',
+     'Không, ý em là 2/9/2027, vẫn cơ sở 3 nhé.', 'Cơ sở 3', 'chưa xác nhận'),
+    ('Giờ mở cửa cơ sở 1 lúc 9:30 ngày 30/4/2027 thế nào?',
+     'Ý mình là ngày 2027-09-02.', 'Cơ sở 1', 'lúc 09:30'),
+])
+def test_explicit_holiday_date_correction_keeps_hours_scope(client, path, previous, message, campus, reason):
+    response = client.post(path, json={'message': message, 'history': [
+        {'role': 'user', 'content': previous},
+        {'role': 'assistant', 'content': 'Chưa xác nhận lịch riêng ngày lễ.'},
+    ]})
+    reply = _hours_payload(response, path)
+    assert reply['status'] == 'needs_confirmation', reply
+    assert all(fragment in reply['answer'] for fragment in ('02/09/2027', 'Quốc khánh', campus, reason))
+    assert '30/04/2027' not in reply['answer'] and not reply['books']
+    assert [line.split(':', 1)[0] for line in reply['answer'].splitlines() if line.startswith('• Cơ sở')] == [f'• {campus}']
+    assert any('vanban.chinhphu.vn' in ref['url'] for ref in reply['sources'])
+
+
+@pytest.mark.parametrize('path', ['/api/chat', '/api/chat/stream'])
+@pytest.mark.parametrize('previous,message', [
+    (None, 'Ý em là ngày 02/09/2027, vẫn cơ sở 3 nhé.'),
+    ('Em cần ấn bản khác của cuốn giáo trình lập trình Python.',
+     'Ý em là ngày 02/09/2027, vẫn cơ sở 3 nhé.'),
+    ('Thư viện số UTH có mở cửa ngày 30/4/2027 không?',
+     'Ý em là ngày 02/09/2027, vẫn cơ sở 3 nhé.'),
+    ('Thư viện cơ sở 1 có mở cửa ngày 30/4/2027 không?',
+     'Ý em là ngày 03/09/2027, vẫn cơ sở 3 nhé.'),
+])
+def test_explicit_holiday_date_correction_does_not_hijack_other_contexts(client, path, previous, message):
+    history = [{'role': 'user', 'content': previous}] if previous else []
+    reply = _hours_payload(client.post(path, json={'message': message, 'history': history}), path)
+    assert 'Quốc khánh' not in reply['answer'] and 'Ngày Chiến thắng' not in reply['answer']
+    assert not any('vanban.chinhphu.vn' in ref['url'] for ref in reply['sources'])
