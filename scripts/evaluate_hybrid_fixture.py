@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import socket
 import subprocess
 import tempfile
 from contextlib import ExitStack
@@ -113,8 +114,71 @@ def ranking(state, rows, benchmark):
     }
 
 
-def run(export):
+def wait_ready(url):
+    with httpx.Client(base_url=url, trust_env=False, timeout=1) as probe:
+        for _ in range(50):
+            try:
+                if probe.get("/readyz").is_success:
+                    return
+            except httpx.TransportError:
+                pass
+            sleep(0.2)
+    raise RuntimeError("Disposable Qdrant failed readiness")
+
+
+def recover_outbox(state, container, url):
+    """Exercise a committed publication during outage, retry and withdrawal."""
+    from app.services import vector_outbox as queue
+
+    store, vectors = state.store, state.vectors
+
+    def counters():
+        with store.connect(read_only=True) as db:
+            return queue.outbox_stats(db)
+
+    with store.connect() as db:
+        source_id = db.execute(
+            "INSERT INTO books(title,kind,source_url,checked_at,published) "
+            "VALUES('Recovery fixture','books','https://example.test/recovery','2026-12-20',TRUE) RETURNING id"
+        ).fetchone()[0]
+    failure = queue.process_once(store, vectors, "fixture-offline")
+    pending = counters()
+    if failure["deferred"] != 1 or pending["pending"] != 1 or pending["failed"]:
+        raise RuntimeError(f"Expected one retryable event: {failure}, {pending}")
+    started = perf_counter()
+    docker("start", container)
+    wait_ready(url)
+    ready_ms = round((perf_counter() - started) * 1000, 2)
+    # Respect the actual PostgreSQL next_attempt_at, including the initial backoff.
+    while perf_counter() - started < 45:
+        retry = queue.process_once(store, vectors, "fixture-recovery")
+        if retry["claimed"]:
+            break
+        sleep(0.5)
+    else:
+        raise RuntimeError("Outbox never retried the publication")
+    if retry["succeeded"] != 1 or source_id not in vectors.collection_source_ids("books"):
+        raise RuntimeError(f"Published book missing after retry: {retry}")
+    synced_ms = round((perf_counter() - started) * 1000, 2)
+    with store.connect() as db:
+        db.execute("UPDATE books SET published=FALSE WHERE id=?", (source_id,))
+    withdrawal = queue.process_once(store, vectors, "fixture-withdrawal")
+    final = counters()
+    parity = queue.reconcile(store, vectors, enqueue_missing=False, delete_orphans=False)
+    if (withdrawal["succeeded"] != 1 or source_id in vectors.collection_source_ids("books")
+            or any(final[k] for k in ("pending", "processing", "failed"))
+            or any(ns["missing"] or ns["orphans"] for ns in parity.values())):
+        raise RuntimeError(f"Incomplete recovery: {withdrawal}, {final}, {parity}")
+    return dict(deferred=failure, during_outage=pending, ready_ms=ready_ms, synced_ms=synced_ms,
+                retry=retry, withdrawal=withdrawal, final=final, parity=parity)
+
+
+def run(export, *, recovery=False):
     pg = os.environ.get("UTH_TEST_PG", "")
+    if recovery:
+        from benchmark_isolated import require_disposable_postgres
+
+        require_disposable_postgres(pg, os.environ)
     config = conninfo_to_dict(pg)
     if (
         config.get("host") not in ("127.0.0.1", "::1")
@@ -138,29 +202,26 @@ def run(export):
         )
         if k in os.environ
     }
+    if os.getenv("DOCKER_HOST") or not docker("context", "inspect", "--format", "{{.Endpoints.docker.Host}}").startswith(("unix://", "npipe://")):
+        raise ValueError("Use local Docker for the Qdrant fixture")
     with ExitStack() as stack:
+        # A dynamically published Docker port can change after stop/start.
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
         container = docker(
             "run",
             "--pull=never",
             "-d",
             "-p",
-            "127.0.0.1::6333",
+            f"127.0.0.1:{port}:6333",
             "-e",
             "QDRANT__TELEMETRY_DISABLED=true",
             IMAGE,
         )
         stack.callback(docker, "rm", "-fv", container)
-        url = "http://" + docker("port", container, "6333/tcp")
-        with httpx.Client(base_url=url, trust_env=False) as probe:
-            for _ in range(50):
-                try:
-                    if probe.get("/readyz").is_success:
-                        break
-                except httpx.TransportError:
-                    pass
-                sleep(0.2)
-            else:
-                raise RuntimeError("Disposable Qdrant failed readiness")
+        url = f"http://127.0.0.1:{port}"
+        wait_ready(url)
         env.update(
             PYTHON_DOTENV_DISABLED="1",
             UTH_TEST_PG=pg,
@@ -219,6 +280,13 @@ def run(export):
             ("outage", outage, "127.0.0.5"),
         ):
             if mode == "outage":
+                if recovery:
+                    from app.services.vector_outbox import process_once
+
+                    seed = process_once(app.state.store, app.state.vectors, "fixture-seed", limit=200)
+                    if seed["claimed"] != seed["succeeded"]:
+                        raise RuntimeError(f"Seed events not synchronized: {seed}")
+                    report["seed"] = seed
                 docker("stop", container)
             app.state.retrieval_metrics = RetrievalMetrics()
             report[mode] = check_chat(client, cases)
@@ -228,6 +296,8 @@ def run(export):
                 exploratory, benchmark["groups"]["all_pooled_with_v2"]
             )
             report[mode]["retrieval"] = app.state.retrieval_metrics.snapshot()
+        if recovery:
+            report["recovery"] = recover_outbox(app.state, container, url)
         return report
 
 
@@ -235,8 +305,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--embedding-export", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--recovery", action="store_true", help="Verify outbox replay after a real restart")
     args = parser.parse_args()
-    report = run(args.embedding_export)
+    report = run(args.embedding_export, recovery=args.recovery)
     args.output.write_text(
         json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf8"
     )

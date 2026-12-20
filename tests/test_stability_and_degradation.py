@@ -22,6 +22,7 @@ def test_health_reports_database_state_and_degrades_without_500(tmp_path, monkey
         assert payload['status'] == 'ok'
         assert payload['database'] is True
         assert payload['knowledge_count'] > 0
+        assert payload['capabilities']['llm_degraded'] is False
 
         def broken_db():
             raise sqlite3.OperationalError('private-sqlite-failure')

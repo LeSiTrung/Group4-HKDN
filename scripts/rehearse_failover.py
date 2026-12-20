@@ -1,5 +1,6 @@
 """Run the Worker against two loopback Uvicorn instances on a disposable PostgreSQL 16."""
 
+import asyncio
 import json
 import os
 import socket
@@ -11,9 +12,11 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+import httpx
 import uvicorn
 
 from benchmark_isolated import require_disposable_postgres
+from check_origin import check
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -47,7 +50,7 @@ def origin(directory, dsn, node):
                 raise RuntimeError(f"{node} failed to stop")
 
 
-def main():
+async def main():
     require_disposable_postgres(os.getenv("UTH_TEST_PG"), os.environ)
     os.environ.update(
         PYTHON_DOTENV_DISABLED="1",
@@ -64,36 +67,64 @@ def main():
     sys.path.insert(0, str(ROOT / "backend"))
     from _postgres_test import postgres_fixture
 
-    def check(expected, primary, session=None):
+    async def verify(expected, primary):
         port, cluster = primary
         if cluster != standby[1]:
             raise RuntimeError("Different test clusters")
         config = dict(
-            laptop=port,
-            instabox=standby[0],
-            cluster=cluster,
-            expected=expected,
-            **(session or {}),
+            laptop=port, instabox=standby[0], cluster=cluster, expected=expected
         )
-        result = subprocess.run(
-            ["node", str(ROOT / "scripts/rehearse_worker.mjs")],
-            input=json.dumps(config),
-            text=True,
-            stdout=subprocess.PIPE,
-            timeout=30,
-            check=True,
-        )
-        print(f"PASS {expected}: catalog and authenticated session")
-        return json.loads(result.stdout)
+        process.stdin.write((json.dumps(config) + "\n").encode())
+        await process.stdin.drain()
+        if (await asyncio.wait_for(process.stdout.readline(), 30)).strip() != b"PASS":
+            raise RuntimeError(f"Worker failed for {expected}")
+        print(f"PASS {expected or 'both offline'}", flush=True)
 
-    with tempfile.TemporaryDirectory() as directory, postgres_fixture(directory) as dsn:
-        with origin(directory, dsn, "instabox") as standby:
-            with origin(directory, dsn, "laptop") as primary:
-                session = check("laptop", primary)
-            check("instabox", primary, session)
-            with origin(directory, dsn, "laptop") as restarted:
-                check("laptop", restarted, session)
+    def monitor(origin_info, node, *, online=True):
+        port, cluster = origin_info
+        with httpx.Client(
+            base_url=f"http://127.0.0.1:{port}", trust_env=False, timeout=6
+        ) as client:
+            result = check(client, cluster=cluster, node=node)
+        if result["ok"] != online:
+            raise RuntimeError(f"Unexpected monitor result for {node}: {result}")
+        print(f"Monitor {node}: {result}", flush=True)
+
+    process = await asyncio.create_subprocess_exec(
+        "node",
+        str(ROOT / "scripts/rehearse_worker.mjs"),
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+    )
+    try:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            postgres_fixture(directory) as dsn,
+        ):
+            with origin(directory, dsn, "instabox") as standby:
+                monitor(standby, "instabox")
+                with origin(directory, dsn, "laptop") as primary:
+                    monitor(primary, "laptop")
+                    await verify("laptop", primary)
+                await verify("instabox", primary)
+                monitor(primary, "laptop", online=False)
+                with origin(directory, dsn, "laptop") as restarted:
+                    monitor(restarted, "laptop")
+                    await verify("instabox", restarted)
+                    # The production Worker prefers the standby for 30s after primary loss.
+                    await asyncio.sleep(31)
+                    await verify("laptop", restarted)
+            await verify(None, restarted)
+    finally:
+        process.stdin.close()
+        try:
+            await asyncio.wait_for(process.wait(), 5)
+        except asyncio.TimeoutError:
+            process.kill()
+            await process.wait()
+    if process.returncode:
+        raise RuntimeError("Worker subprocess failed")
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())

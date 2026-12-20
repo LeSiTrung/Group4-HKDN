@@ -57,7 +57,7 @@ from app.services.catalog_sync import SyncManager
 from app.services.import_queue import ImportQueue
 from app.services.integrations import close_client as close_integration_client
 from app.services.knowledge import has_published_knowledge, published_rows, seed, today
-from app.services.llm_service import check_model, provider_name, warm_model
+from app.services.llm_service import check_model, circuit_state, provider_name, warm_model
 from app.services.llm_service import close_client as close_llm_client
 from app.services.rag_service import VectorIndex
 from app.services.retrieval import RetrievalMetrics
@@ -622,6 +622,7 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
                 'speech_configured': speech_configured(settings.data_dir, settings.tts_model_dir),
                 'vectors': app.state.vectors.status(),
                 'llm_provider': provider_name(),
+                'llm_degraded': circuit_state()['degraded'],
                 'llm_warmup': dict(getattr(app.state, 'llm_warmup', {'enabled': False, 'status': 'disabled'})),
                 'library_configured': bool(os.getenv('LIBRARY_RENEW_URL')),
                 'library_loans_configured': bool(os.getenv('LIBRARY_LOANS_URL')),

@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import logging
 import os
 import secrets
 import subprocess
@@ -73,6 +74,86 @@ def probe(directory, dsn, available, auth):
                 "available": count, "/api/auth/me": status}
 
 
+def outage_drill(directory, master, recovered):
+    """Use only the restored copy inside the private container owned by this drill."""
+    from app.main import create_app
+    from check_origin import check
+
+    password = secrets.token_hex(24)
+    with psycopg.connect(recovered) as db:
+        db.execute(psycopg.sql.SQL("CREATE ROLE qa_reader LOGIN PASSWORD {}").format(
+            psycopg.sql.Literal(password)))
+        db.execute("GRANT USAGE ON SCHEMA uth_library TO qa_reader")
+        db.execute("""GRANT SELECT ON uth_library.alembic_version, uth_library.runtime_cluster,
+            uth_library.knowledge, uth_library.catalog_stock, uth_library.catalog_loans,
+            uth_library.catalog_revision, uth_library.book_search, uth_library.books_discovery,
+            uth_library.channel_tokens, uth_library.previews TO qa_reader""")
+        db.execute("GRANT DELETE, UPDATE(worker,lease) ON uth_library.previews TO qa_reader")
+        db.execute("GRANT UPDATE(total_copies) ON uth_library.catalog_stock TO qa_reader")
+    restricted = make_conninfo(recovered, user="qa_reader", password=password)
+    with psycopg.connect(restricted) as db:
+        flags = db.execute("""
+            SELECT rolsuper, rolcreatedb, rolcreaterole, rolbypassrls,
+                has_schema_privilege('uth_library','CREATE'),
+                has_table_privilege('uth_library.users','UPDATE'),
+                has_table_privilege('uth_library.users','SELECT')
+            FROM pg_roles WHERE rolname=current_user
+        """).fetchone()
+        require(flags == (False,) * 7, "Unexpected privileges for fixture role")
+        require(db.execute("UPDATE uth_library.catalog_stock SET total_copies=5 WHERE book_id=1").rowcount == 1,
+                "Fixture write failed")
+
+    events = []
+
+    class Observer(logging.Handler):
+        def emit(self, record):
+            if record.msg in ("readiness_database_check_failed", "health_database_check_failed"):
+                events.append(record.msg)
+
+    observer = Observer()
+    logger = logging.getLogger("app.main")
+    with psycopg.connect(master, autocommit=True) as control, TestClient(
+        create_app(directory, testing=True, postgres_url=restricted)
+    ) as client:
+        require(check(client)["ok"], "Restricted app failed startup")
+        # Both tasks run asynchronously. A 200 probe alone can hide a permission error.
+        client.app.state.store.heartbeat()
+        client.app.state.import_queue.recover()
+        before = client.get("/api/catalog?q=Python").json()
+        require(before["items"][0]["circulation"]["available"] == 4, "Write not visible")
+        denied = client.get("/api/admin/runtime").status_code
+        require(denied in (401, 403), "Anonymous monitoring access")
+        logger.addHandler(observer)
+        try:
+            control.execute("ALTER DATABASE recovered ALLOW_CONNECTIONS false")
+            control.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='recovered'")
+            observed = []
+            client.event_hooks["response"].append(observed.append)
+            outage = check(client)
+            client.event_hooks["response"].remove(observed.append)
+            require(len(observed) == 2 and not outage["ok"] and outage["http"] == {"/health": 503, "/ready": 503},
+                    "Missing database outage alerts")
+            for response in observed:
+                require(response.headers.get("x-request-id"), "Missing trace on outage response")
+                body = response.json()
+                require(body.get("checks", body).get("database") is False, "False positive DB health")
+        finally:
+            logger.removeHandler(observer)
+            control.execute("ALTER DATABASE recovered ALLOW_CONNECTIONS true")
+        require(set(events) == {"readiness_database_check_failed", "health_database_check_failed"},
+                "Expected probe failures were not logged")
+        started = time.monotonic()
+        while client.get("/ready").status_code != 200:
+            require(time.monotonic() - started < 45, "Pool failed to recover")
+            time.sleep(0.25)
+        require(check(client)["ok"], "Unhealthy after reconnect")
+        require(client.get("/api/catalog?q=Python").json() == before, "Catalog changed across outage")
+        return {"restricted_role": True, "heartbeat": True, "queue_recovery": True,
+                "anonymous_runtime": denied, "outage": outage,
+                "warning_events": events, "request_ids": True, "stock_after": 4,
+                "reconnect_and_check_ms": round((time.monotonic() - started) * 1000, 2)}
+
+
 def rehearse(cid, directory, master):
     from export_postgres_snapshot import export_snapshot
     from migrate_to_postgres import migrate
@@ -141,6 +222,7 @@ def rehearse(cid, directory, master):
         row = db.execute("SELECT enabled,challenge,issued,attempts FROM study_mail").fetchone()
         require(tuple(row) == (1, None, 0, 0), "OTP state")
     report["sqlite_rollback"] = probe(rollback, None, 3, 401)
+    report["outage_drill"] = outage_drill(directory / "outage", master, recovered)
     return report
 
 
