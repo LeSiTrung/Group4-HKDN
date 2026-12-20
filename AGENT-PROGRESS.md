@@ -103,3 +103,9 @@ Bảo toàn Windows `release/hkdn-evidence-20261220` và WIP chưa đưa sang; c
 - Tái hiện cùng lỗi bằng cách trì hoãn 2,2 giây tại hàm gửi giả lập cho msgr-2 và msgr-3 trong tiến trình thử. Tám luồng phát tải có thể cùng chờ phản hồi hoặc chờ khóa theo người gửi trước khi tới yêu cầu Zalo thứ 13. Khi tái hiện, Zalo bắt đầu ở 2,215 giây, sau hạn 2 giây. Cả 18 HTTP 200 và 12 gửi thành công vẫn không đủ để chứng minh có xử lý song song.
 - Dùng một TestClient chung trong context, cấp đủ luồng để phát đồng thời cả 18 yêu cầu. Giữ điểm đồng bộ ba người và hạn 2 giây, sáu lần gửi trùng, kiểm khóa, lịch sử và 12 bản ghi. Kiểm thêm từng người phải có đủ lượt 1 và 2. Không sửa ứng dụng.
 - Sau sửa, cùng phép trì hoãn đạt. Đối chứng âm đặt MAX_CONCURRENT_ANSWERS=1 riêng trong tiến trình thử làm ca này thất bại đúng ở kiểm tra song song. Chạy lặp với fixture mới đạt 80/80 trên Windows và 30/30 trên Linux Docker giới hạn hai CPU. `python -m pytest -ra tests/test_integrations.py` đạt 75/75. Ruff và diff sạch. Đối chiếu lại Verify ở commit thay thế trước khi chốt.
+
+### PR #6 · xác minh sau khắc phục
+
+Mốc mã và kiểm thử `cb9055d77ceacb370a6e0ea474f3c79d554cd765` đạt 3/3 job trên cả [Verify push](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50618363198) và [Verify PR](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50618367168). Không còn luồng review chưa giải quyết ở thời điểm kiểm. Đã đối chiếu 2.421 ca pytest, 367 Vitest, 21 Worker, trình duyệt, failover và dữ liệu trong [ma trận](docs/validation/hkdn-release.md). Bản ghi này chỉ cập nhật tài liệu. Khi bàn giao, kiểm tra [Checks](https://github.com/LeSiTrung/Group4-HKDN/pull/6/checks) của commit tài liệu cuối, không cần tạo thêm commit chỉ để ghi SHA của chính nó.
+
+Phần mềm và hồ sơ bảo vệ sẵn sàng trong phạm vi đã thử. Production NO-GO. Giữ kết quả bất lợi ở trang 5 kết quả khi đồng tải, hạn chế GPU và kiểm chứng hạ tầng thật trong hồ sơ. Không merge, không triển khai.

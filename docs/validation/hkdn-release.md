@@ -13,12 +13,20 @@ Bản so sánh A là `592c122`, bản B là `4cca44e`. Từ B đến lúc lập 
 | Phân quyền, nhập liệu, OCR, mượn trả | PASS trong các ca tự động | Đối chiếu [bộ test](../../tests/) và [CI](../../.github/workflows/verify.yml). 110 ca liên quan chat và danh mục, 32 ca PostgreSQL/migration/shared, 41 ca demo và đánh giá. Các nhóm có thể giao nhau. Chưa nghiệm thu nghiệp vụ với thủ thư trên dữ liệu thật. |
 | Sao lưu, phục hồi, rollback dữ liệu, session và định tuyến | PASS trên dữ liệu mẫu | [Diễn tập](hkdn-operations.md), [30 bảng PostgreSQL 16.16](hkdn-restore-pr6.json), SQLite self-test và Worker qua hai máy chủ HTTP loopback. |
 | Kiểm tra phụ thuộc và phản hồi an toàn | PASS trong lần quét | [npm](hkdn-npm-pr6.json) 140 phụ thuộc và [pip-audit](hkdn-audit-pr6.json) 78 gói không báo lỗ hổng đã biết. [62/62 ca an toàn](hkdn-safety-pr6.json) ở cấu hình Ollama. Chưa kiểm toàn bộ hệ điều hành, image, quyền và hạ tầng triển khai. |
-| Full suite và CI mới nhất | NOT VERIFIED khi lập bảng | Mốc A đạt 3/3. [Backend 9543ae4](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50617244897/job/156186695396) FAIL tại kiểm tra đồng thời Messenger và Zalo. [Bản sửa và đối chứng](../../AGENT-PROGRESS.md#pr-6--xử-lý-verify-thất-bại-ở-9543ae4) đạt 75/75 ca tích hợp. Lấy kết quả Verify theo SHA mới nhất. |
+| Toàn bộ kiểm thử và CI | PASS tại `cb9055d` | [Verify push](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50618363198) và [Verify PR](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50618367168) đều đạt 3/3 job. Đã khắc phục [lỗi ở 9543ae4](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50617244897/job/156186695396) và [kiểm tra đối chứng](../../AGENT-PROGRESS.md#pr-6--xử-lý-verify-thất-bại-ở-9543ae4). |
 | Hồ sơ bảo vệ | PASS về kỹ thuật | [Báo cáo 71 trang, slide 10 trang, nguồn LaTeX, kịch bản 10 phút, dự phòng và 12 câu phản biện](../thesis/bao-cao-hkdn/README.md). Đã kiểm bố cục 81 trang. Chưa có duyệt học thuật chính thức. |
 | Vận hành thật | NOT VERIFIED | Chưa kiểm quyền tại đích, dữ liệu LIC/OPAC thật, cảnh báo, đồng bộ liên máy, RPO/RTO, khôi phục và chuyển lưu lượng trên hạ tầng đích. |
 | Benchmark staging và soak 24–72 giờ | OUT OF SCOPE | Loại khỏi đợt nghiệm thu theo yêu cầu. |
 
-**SOFTWARE READY** giới hạn ở môi trường thử khi Verify của SHA bàn giao đạt đầy đủ. **DEFENSE READY** cho trình diễn kỹ thuật kèm giới hạn thực nghiệm. **PRODUCTION READINESS** ở mức **NO-GO**. Chưa có căn cứ cho phép đưa vào khai thác.
+**SOFTWARE READY** trong phạm vi kiểm thử cục bộ và CI đã xác minh tại `cb9055d`. **DEFENSE READY** cho trình diễn kỹ thuật kèm giới hạn thực nghiệm. **PRODUCTION READINESS** ở mức **NO-GO**. Chưa có căn cứ cho phép đưa vào khai thác.
+
+### Xác nhận sau sửa lỗi đồng thời
+
+Commit kiểm thử `cb9055d77ceacb370a6e0ea474f3c79d554cd765` giữ nguyên backend, frontend và cấu hình triển khai so với B. Dùng liên kết tới từng job để kiểm kết quả tại mốc này. Với các commit sau, đối chiếu thêm Checks theo SHA ở đầu trang.
+
+- [Backend](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50618363198/job/156190178238) đạt 2.421 ca pytest. Đếm các dấu chấm trong dòng tiến độ pytest của cả hai lượt CI và đối chiếu `python -m pytest --collect-only -o addopts= -q` trên Windows. Cả ba số đếm khớp nhau. Đã chạy với PostgreSQL và OCR tiếng Việt. Worker giữ phiên ở cả ba bước chuyển origin, tự kiểm khôi phục đạt, hội thoại offline đạt 49/49, FAQ đạt 92/92 và Compose hợp lệ.
+- [Frontend](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50618367168/job/156190189771) đạt 367/367 Vitest trong 39 tệp và 21/21 ca Worker. Vite dựng thành công 105 module.
+- [Trình duyệt](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50618367168/job/156190189412) đạt hai lượt học tập và ba lượt đăng nhập, đăng ký trên image thử. Kiểm tra riêng 15 trạng thái tại ba kích thước được lưu trong [biên bản giao diện](hkdn-ui.md).
 
 ### Đo tại máy phát triển
 
