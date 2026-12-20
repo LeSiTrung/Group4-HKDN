@@ -3,6 +3,7 @@ import inspect
 import json
 import logging
 import threading
+import time
 from typing import Annotated, Literal
 
 import anyio
@@ -14,7 +15,7 @@ from ..database.shared import Conflict, Unavailable
 from ..services import dialog_memory, llm_service
 from ..services.assistant import stage_callback
 from ..services.circulation import attach_circulation_from_factory
-from .auth import OptionalUser, ensure_current_account, read_database
+from .auth import OptionalUser, ensure_current_account, expired_session, read_database
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["chat"])
@@ -248,6 +249,32 @@ def _sse_event(name: str, data: dict) -> str:
     return f'event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n'
 
 
+def _reader_profile(state, user):
+    store = getattr(state, 'store', None)
+    if (getattr(store, 'postgres', False) and getattr(state.db, '__self__', None) is store
+            and '_session_token_hash' in user):
+        # Keep the post-context authorization check and the private profile in
+        # one snapshot. A revoked session cannot join to reader_memory.
+        row = store.query_one(
+            'SELECT s.user_id AS session_user, m.profile FROM users u '
+            'LEFT JOIN sessions s ON s.user_id=u.id AND s.token_hash=? AND s.expires_at>? '
+            'LEFT JOIN reader_memory m ON m.user_id=s.user_id '
+            'WHERE u.id=? AND u.password_hash=? AND u.active=TRUE',
+            (user['_session_token_hash'], int(time.time()), user['id'], user['password_hash']),
+        )
+        if not row:
+            raise HTTPException(409, 'Tài khoản đã thay đổi trong khi xử lý. Vui lòng đăng nhập lại.')
+        if row['session_user'] is None:
+            raise expired_session(secure=bool(user.get('_secure_cookies', False)))
+        profile = dialog_memory.decode_profile(row['profile'])
+        if not profile.expires or profile.expires >= dialog_memory.today():
+            return profile
+        # Expiration needs a write. Recheck access and prune only the current value.
+    with state.db() as db:
+        ensure_current_account(db, user, lock=False)
+        return dialog_memory.profile_for(db, user['id'])
+
+
 def _run_answer(request: Request, payload: ChatRequest, history, user=None):
     answer_fn = request.app.state.answer
     params = inspect.signature(answer_fn).parameters
@@ -258,9 +285,7 @@ def _run_answer(request: Request, payload: ChatRequest, history, user=None):
         kwargs['user'] = user
     profile = dialog_memory.Profile()
     if user and not payload.book_id:
-        with request.app.state.db() as db:
-            ensure_current_account(db, user, lock=False)
-            profile = dialog_memory.profile_for(db, user['id'])
+        profile = _reader_profile(request.app.state, user)
     is_injected = llm_service._has_prompt_injection(payload.message)
     result, question = (None, payload.message) if (payload.book_id or is_injected) else dialog_memory.resolve(
         request.app.state, payload.message, history, payload._summary, profile)

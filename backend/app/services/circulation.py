@@ -1,6 +1,8 @@
 """Integrated physical-book circulation service backed by the curated catalog."""
 
+from concurrent.futures import Future, wait
 from datetime import date, timedelta
+from threading import Lock
 
 from fastapi import HTTPException
 
@@ -384,7 +386,47 @@ def _attach_pg_inventory(books, settings, print_ids, rows, own):
     return _apply_circulation(books, settings, stocks, counts, own, managed)
 
 
+_inventory_lock = Lock()
+_active_reads = {}
+_pending_reads = {}
+
+
 def read_catalog_revision_and_inventory(store, print_ids):
+    """Batch callers queued behind an identical public read, never reuse its snapshot."""
+    key = (store, tuple(print_ids))
+    with _inventory_lock:
+        batch = _pending_reads.get(key)
+        leader = batch is None
+        if leader:
+            previous = _active_reads.get(key)
+            batch = _pending_reads[key] = Future()
+    if not leader:
+        return batch.result()
+
+    try:
+        if previous is not None:
+            # Bound extra latency on distant databases or a stalled checkout.
+            wait([previous], timeout=0.005)
+        # Seal the batch before PostgreSQL takes its snapshot. A request arriving
+        # after a stock change must never join an already dispatched read.
+        with _inventory_lock:
+            _active_reads[key] = _pending_reads.pop(key)
+        result = _read_public_inventory(store, key[1])
+    except BaseException as exc:
+        batch.set_exception(exc)
+        raise
+    else:
+        batch.set_result(result)
+        return result
+    finally:
+        with _inventory_lock:
+            if _active_reads.get(key) is batch:
+                del _active_reads[key]
+            if _pending_reads.get(key) is batch:
+                del _pending_reads[key]
+
+
+def _read_public_inventory(store, print_ids):
     """One statement snapshot of revision and public inventory; callers validate current IDs."""
     ids = list(print_ids)
     with store.transaction(batch_read=True) as pg:

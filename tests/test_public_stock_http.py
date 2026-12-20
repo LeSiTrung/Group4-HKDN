@@ -101,3 +101,65 @@ def test_detail_compacts_inventory_and_preserves_circulation_fields(inventory_ap
     assert payload["circulation"] == legacy
     assert len(stock_queries(reads)) == expected_queries
     assert len(checkouts) == int(expected_queries > 0)
+
+
+def test_public_inventory_batches_only_before_dispatch(monkeypatch):
+    from concurrent.futures import Future, ThreadPoolExecutor
+    from threading import Event
+
+    store = object()
+    dispatched, queued, joined, release = (Event() for _ in range(4))
+    calls = []
+
+    def read(current, ids):
+        calls.append((current, ids))
+        if len(calls) == 1:
+            dispatched.set()
+            assert release.wait(5)
+            return 'old'
+        return 'new'
+
+    def wait_for_dispatch(previous, timeout):
+        queued.set()
+        assert joined.wait(5)
+        release.set()
+
+    class ObservedFuture(Future):
+        def result(self, timeout=None):
+            joined.set()
+            return super().result(timeout=5)
+
+    monkeypatch.setattr(circulation, 'Future', ObservedFuture)
+    monkeypatch.setattr(circulation, 'wait', wait_for_dispatch)
+    monkeypatch.setattr(circulation, '_read_public_inventory', read)
+    with ThreadPoolExecutor(3) as pool:
+        def request():
+            return pool.submit(circulation.read_catalog_revision_and_inventory, store, (1, 2))
+
+        first = request()
+        assert dispatched.wait(5)
+        second = request()
+        assert queued.wait(5)
+        third = request()
+        assert [job.result(timeout=5) for job in (first, second, third)] == ['old', 'new', 'new']
+    assert calls == [(store, (1, 2))] * 2
+    assert (store, (1, 2)) not in circulation._active_reads
+    assert (store, (1, 2)) not in circulation._pending_reads
+
+
+def test_inventory_failure_does_not_poison_next_snapshot(monkeypatch):
+    store = object()
+    results = iter([None, 'fresh'])
+
+    def read(current, ids):
+        result = next(results)
+        if result is None:
+            raise TimeoutError('unavailable')
+        return result
+
+    monkeypatch.setattr(circulation, '_read_public_inventory', read)
+    with pytest.raises(TimeoutError):
+        circulation.read_catalog_revision_and_inventory(store, (1,))
+    assert (store, (1,)) not in circulation._active_reads
+    assert (store, (1,)) not in circulation._pending_reads
+    assert circulation.read_catalog_revision_and_inventory(store, (1,)) == 'fresh'

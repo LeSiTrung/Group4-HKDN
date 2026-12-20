@@ -209,6 +209,15 @@ def compact_summary(
     )
 
 
+def decode_profile(raw) -> Profile:
+    if not isinstance(raw, (str, bytes, bytearray)) or len(raw) > MAX_PROFILE_JSON_CHARS:
+        return Profile()
+    try:
+        return Profile.model_validate_json(raw)
+    except (ValidationError, ValueError):
+        return Profile()
+
+
 def profile_for(db, user_id, *, prune: bool = True):
     row = db.execute(
         "SELECT profile FROM reader_memory WHERE user_id=?", (user_id,)
@@ -216,12 +225,7 @@ def profile_for(db, user_id, *, prune: bool = True):
     if not row:
         return Profile()
     raw = row[0]
-    if not isinstance(raw, (str, bytes, bytearray)) or len(raw) > MAX_PROFILE_JSON_CHARS:
-        return Profile()
-    try:
-        profile = Profile.model_validate_json(raw)
-    except (ValidationError, ValueError):
-        return Profile()
+    profile = decode_profile(raw)
     if profile.expires and profile.expires < today():
         if prune:
             db.execute(

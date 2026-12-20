@@ -905,3 +905,43 @@ def test_catalog_page_hints_are_bounded_and_store_local():
     assert _lookup_page_hint(second, 1) == ()
     _remember_page_hint(first, 1, ())
     assert _lookup_page_hint(first, 1) == ()
+
+
+def test_chat_profile_reads_live_session_and_prunes_expired_memory(pg_dsn, sample_sqlite, tmp_path, monkeypatch):
+    from app.api.chat import _reader_profile
+    from fastapi import HTTPException
+
+    monkeypatch.setenv('LLM_PROVIDER', 'none')
+    monkeypatch.setenv('ENABLE_VECTORS', 'false')
+    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
+    app = create_app(tmp_path / 'chat-profile', testing=True, postgres_url=pg_dsn)
+    with TestClient(app, headers={'X-Requested-With': 'LibraryAssistant'}) as client:
+        email = 'profile@example.test'
+        assert client.post('/api/auth/register', json={
+            'name': 'Fixture Reader', 'email': email, 'password': 'synthetic-fixture-pass',
+        }).status_code == 201
+        store = app.state.store
+        user = dict(store.query_one(
+            'SELECT u.id, u.password_hash, s.token_hash AS _session_token_hash '
+            'FROM users u JOIN sessions s ON s.user_id=u.id WHERE u.email=?', (email,),
+        ))
+        uid = user['id']
+        with app.state.db() as db:
+            db.execute('INSERT INTO reader_memory(user_id,profile) VALUES (?,?)',
+                       (uid, json.dumps({'favorite_ids': [123]})))
+        before = store.metrics.snapshot()['queries_total']
+        assert _reader_profile(app.state, user).favorite_ids == [123]
+        assert store.metrics.snapshot()['queries_total'] == before + 1
+        with pytest.raises(HTTPException) as changed:
+            _reader_profile(app.state, {**user, 'password_hash': 'changed'})
+        assert changed.value.status_code == 409
+        with app.state.db() as db:
+            db.execute('UPDATE reader_memory SET profile=? WHERE user_id=?',
+                       (json.dumps({'expires': '2000-01-01', 'favorite_ids': [123]}), uid))
+        assert not _reader_profile(app.state, user).favorite_ids
+        assert store.query_one('SELECT 1 FROM reader_memory WHERE user_id=?', (uid,)) is None
+        with app.state.db() as db:
+            db.execute('DELETE FROM sessions WHERE user_id=?', (uid,))
+        with pytest.raises(HTTPException) as revoked:
+            _reader_profile(app.state, user)
+        assert revoked.value.status_code == 401
