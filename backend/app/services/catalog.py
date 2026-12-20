@@ -831,7 +831,7 @@ def search_local(db_factory,query,kind='all',field='all',*,fuzzy=True):
     return rows
 
 
-def _local_matches(db_factory, query, kind, field, *, fuzzy, prefer_phrase=False):
+def _local_matches(db_factory, query, kind, field, *, fuzzy, prefer_phrase=False, copy_rows=True):
     if field not in ('all','title','author'):
         raise ValueError('Unsupported catalog field')
     query=repair_search_spacing(query)
@@ -848,7 +848,7 @@ def _local_matches(db_factory, query, kind, field, *, fuzzy, prefer_phrase=False
         rows, precise = _search_local_cached.__wrapped__(*args)
     else:
         rows, precise = _search_local_cached(*args)
-    return [_copy_book(row) for row in rows], precise
+    return ([_copy_book(row) for row in rows] if copy_rows else rows), precise
 
 
 def _rank_keyword_rows(rows,normalized,words,languages,*,fuzzy):
@@ -1250,7 +1250,7 @@ def _search_phrase_cached(db_factory, revision, normalized, kind, languages):
     return tuple(_rank_keyword_rows(filtered, normalized, words, languages, fuzzy=False))
 
 
-def _search_phrase_fast(db_factory, normalized, kind, languages):
+def _search_phrase_fast(db_factory, normalized, kind, languages, copy_rows=True):
     if len(normalized.split()) < 2:
         return []
     revision = _get_catalog_revision(db_factory)
@@ -1258,7 +1258,7 @@ def _search_phrase_fast(db_factory, normalized, kind, languages):
         rows = _search_phrase_cached(db_factory, revision, normalized, kind, frozenset(languages))
     except TypeError:
         rows = _search_phrase_cached.__wrapped__(db_factory, revision, normalized, kind, frozenset(languages))
-    return [_copy_book(row) for row in rows]
+    return [_copy_book(row) for row in rows] if copy_rows else rows
 
 
 def _recover_title_phrase(normalized, matches):
@@ -1301,7 +1301,22 @@ def search_books_with_status(state,query,kind='all',field='all'):
             _REQUEST_CATALOG_REVISION.reset(token)
 
 
-def _search_books_with_status_inner(state,query,kind='all',field='all'):
+def paginate_books(rows, page, page_size):
+    total = len(rows)
+    page = min(page, max(1, (total + page_size - 1) // page_size))
+    start = (page - 1) * page_size
+    return rows[start:start + page_size], total, page
+
+
+def search_catalog_page(state, query, kind, revision, page, page_size):
+    """Read only during ranking. Keep cached rows private, copying just the requested page."""
+    with catalog_revision_snapshot(state.db, revision):
+        rows, status = _search_books_with_status_inner(state, query, kind, copy_rows=False)
+        items, total, page = paginate_books(rows, page, page_size)
+        return [_copy_book(book) for book in items], total, page, status
+
+
+def _search_books_with_status_inner(state, query, kind='all', field='all', *, copy_rows=True):
     query=repair_search_spacing(query)
     normalized=normalize_catalog(query)
     if field=='all':
@@ -1315,10 +1330,12 @@ def _search_books_with_status_inner(state,query,kind='all',field='all'):
     used_fuzzy = False
     if field=='all':
         # Fast contiguous FTS5 phrase match avoids scanning thousands of bag-of-words rows on common Vietnamese words.
-        matched=_search_phrase_fast(state.db,normalized,kind,languages) if normalized and words else []
+        matched = _search_phrase_fast(state.db, normalized, kind, languages, copy_rows) if normalized and words else []
         phrase_matched = bool(matched)
         if not matched:
-            exact, phrase_matched = _local_matches(state.db, query, kind, field, fuzzy=False, prefer_phrase=True)
+            exact, phrase_matched = _local_matches(
+                state.db, query, kind, field, fuzzy=False, prefer_phrase=True, copy_rows=copy_rows,
+            )
             matched = exact
             if not exact:
                 matched = search_local(state.db,query,kind,field)

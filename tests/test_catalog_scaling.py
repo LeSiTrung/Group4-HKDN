@@ -15,6 +15,33 @@ def store(tmp_path):
     return Store(tmp_path/'library.sqlite3')
 
 
+@pytest.mark.parametrize('query', ['Python', 'Python handbook'])
+def test_public_page_copies_only_visible_rows_and_never_exposes_cached_metadata(store, monkeypatch, query):
+    for n in range(9):
+        book = add(store, f'Python handbook {n}')
+        with store.connect() as db:
+            db.execute('INSERT INTO book_marc VALUES (?,?,?,?,?,?,?)',
+                       (book['id'], book['source_url'], today(), 'a' * 64, 'Programming', '', ''))
+    state = SimpleNamespace(db=store.connect, settings=SimpleNamespace(testing=True))
+    revision = catalog._get_catalog_revision(state.db)
+    expected, status = catalog.search_books_with_status(state, query)
+    assert len(expected) == 9
+    copies = []
+    original = catalog._copy_book
+
+    def counted(row):
+        copies.append(row['id'])
+        return original(row)
+
+    monkeypatch.setattr(catalog, '_copy_book', counted)
+    items, total, page, actual = catalog.search_catalog_page(state, query, 'all', revision, 99, 4)
+    assert (items, total, page, actual) == (expected[8:], 9, 3, status)
+    assert copies == [expected[-1]['id']]
+    items[0]['title'] = 'changed'
+    items[0]['marc']['subjects'] = 'changed'
+    assert catalog.search_books_with_status(state, query) == (expected, status)
+
+
 def add(store, title, **changes):
     with store.connect() as db:
         count=db.execute('SELECT count(*) FROM books').fetchone()[0]

@@ -10,8 +10,9 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, TypeAdapter
 
 from ..services.catalog import (
-    catalog_revision_snapshot,
     filter_and_sort_books,
+    paginate_books,
+    search_catalog_page,
     search_books_with_status,
     smart_catalog_search,
 )
@@ -112,37 +113,34 @@ def catalog(
         hinted_ids = _lookup_page_hint(pg_store, hint_key)
         if hinted_ids:
             prefetched = read_catalog_revision_and_inventory(pg_store, hinted_ids)
-    if field == 'smart':
-        rows, metadata = smart_catalog_search(state, q, kind)
-    else:
-        if prefetched is None:
-            rows, status = search_books_with_status(state, q, kind, field)
-        else:
-            revision, _ = prefetched
-            with catalog_revision_snapshot(state.db, revision):
-                rows, status = search_books_with_status(state, q, kind, field)
-        metadata = {'semantic_status': status} if status else {}
-    if rerank and field == 'all':
-        from ..services.study import variants
-        seen = {row['id'] for row in rows}
-        for term in variants(q):
-            more, _ = search_books_with_status(request.app.state, term, kind, field)
-            for row in more[:40]:
-                if row['id'] not in seen:
-                    rows.append(row)
-                    seen.add(row['id'])
-    if sort != 'relevance' or year_from is not None or year_to is not None:
-        rows = filter_and_sort_books(rows, sort=sort, year_from=year_from, year_to=year_to)
     stock = None
-    if advanced:
-        if any(filters.values()):
-            rows, stock = filter_records_with_stock(request.app.state, rows, filters)
-        if rerank and sort == 'relevance':
-            rows = rank_results(metadata.get('interpretation', {}).get('query') or q, rows)
-        metadata['filters_applied'] = True
-    page = min(page, max(1, (len(rows) + page_size - 1) // page_size))
-    start = (page - 1) * page_size
-    items = rows[start:start + page_size]
+    if prefetched is not None:
+        items, total, page, status = search_catalog_page(state, q, kind, prefetched[0], page, page_size)
+        metadata = {'semantic_status': status} if status else {}
+    else:
+        if field == 'smart':
+            rows, metadata = smart_catalog_search(state, q, kind)
+        else:
+            rows, status = search_books_with_status(state, q, kind, field)
+            metadata = {'semantic_status': status} if status else {}
+        if rerank and field == 'all':
+            from ..services.study import variants
+            seen = {row['id'] for row in rows}
+            for term in variants(q):
+                more, _ = search_books_with_status(request.app.state, term, kind, field)
+                for row in more[:40]:
+                    if row['id'] not in seen:
+                        rows.append(row)
+                        seen.add(row['id'])
+        if sort != 'relevance' or year_from is not None or year_to is not None:
+            rows = filter_and_sort_books(rows, sort=sort, year_from=year_from, year_to=year_to)
+        if advanced:
+            if any(filters.values()):
+                rows, stock = filter_records_with_stock(request.app.state, rows, filters)
+            if rerank and sort == 'relevance':
+                rows = rank_results(metadata.get('interpretation', {}).get('query') or q, rows)
+            metadata['filters_applied'] = True
+        items, total, page = paginate_books(rows, page, page_size)
     if items and stock is not None:
         items = attach_available_stock(items, state.settings, stock)
     elif hint_key is not None:
@@ -157,7 +155,7 @@ def catalog(
         items = attach_circulation_from_factory(state.db, items, state.settings)
     # Validate and encode here so the sync handler needs only one thread-pool dispatch.
     payload = _CATALOG_RESPONSE.validate_python({
-        'items': items, 'total': len(rows), 'page': page, 'page_size': page_size,
+        'items': items, 'total': total, 'page': page, 'page_size': page_size,
         'source': 'local',
         'warning': 'Kết quả và tình trạng mượn được lấy từ dữ liệu của website.',
         **metadata,
