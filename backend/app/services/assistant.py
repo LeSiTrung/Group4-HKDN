@@ -440,6 +440,14 @@ def _requested_clocks(clock_matches):
     return clocks
 
 
+def _requested_weekdays(q):
+    labels = {normalize(label): i for i, label in enumerate(WEEKDAY_LABELS)}
+    labels.update({f'thu {i+2}': i for i in range(6)})
+    labels.update({f't{i+2}': i for i in range(6)})
+    labels['cn'] = 6
+    return {labels[match] for match in re.findall(r'\b(?:' + HOURS_DAY + r')\b', q)}
+
+
 def _answer_fixed_holiday(state, question, q, offsets, campuses, clock_matches):
     """Don't apply a weekly schedule to a fixed public holiday without a dated LIC notice."""
     if _LUNAR_CALENDAR.search(q) or re.search(r'\b(?:thu vien so|dspace|opac|thu vien mau|lien thu vien)\b', q):
@@ -448,6 +456,7 @@ def _answer_fixed_holiday(state, question, q, offsets, campuses, clock_matches):
     dmy_dates = _HOLIDAY_DMY.findall(raw) + _HOLIDAY_WORD_DATE.findall(q)
     dates = {(int(month), int(day), int(year) if year else None) for day, month, year in dmy_dates}
     dates.update((int(month), int(day), int(year)) for year, month, day in _HOLIDAY_ISO.findall(raw))
+    explicit_date = bool(dates)
     relative = {today() + timedelta(days=offset) for offset in offsets}
     if not dates:
         dates = {(day.month, day.day, day.year) for day in relative}
@@ -467,6 +476,14 @@ def _answer_fixed_holiday(state, question, q, offsets, campuses, clock_matches):
         return result('Ngày bạn ghi không khớp với mốc thời gian tương đối. Bạn muốn kiểm tra ngày nào?', 'clarify')
     if not selected and relative:
         selected = next(iter(relative))
+    if explicit_date and selected is not None:
+        weekdays = _requested_weekdays(q)
+        if len(weekdays) == 1 and selected.weekday() not in weekdays:
+            return result(
+                f'Ngày {selected:%d/%m/%Y} là {WEEKDAY_LABELS[selected.weekday()]}. '
+                'Bạn muốn kiểm tra theo ngày này hay theo thứ đã ghi?',
+                'clarify',
+            )
     clocks = _requested_clocks(clock_matches)
     if len(clocks) > 1 or any(hour > 23 or minute > 59 for hour, minute in clocks):
         return result('Bạn muốn xem lịch vào mấy giờ? Hãy gửi một giờ cụ thể, ví dụ 12:30.', 'clarify')
@@ -644,12 +661,7 @@ def answer_library_hours(state, question, q, history, *, get_published_rows=None
         return result(answer,sources=with_dir)
 
     q = re.sub(r'\bthu bya\b','thu bay',q)
-    day_matches = re.findall(r'\b(?:'+HOURS_DAY+r')\b',q)
-    weekdays = {normalize(label): i for i,label in enumerate(WEEKDAY_LABELS)}
-    weekdays.update({f'thu {i+2}': i for i in range(6)})
-    weekdays.update({f't{i+2}': i for i in range(6)})
-    weekdays['cn'] = 6
-    days = {weekdays[match] for match in day_matches}
+    days = _requested_weekdays(q)
     clocks = _requested_clocks(clock_matches)
     if len(clocks)>1 or any(hour>23 or minute>59 for hour,minute in clocks):
         return result('Bạn muốn xem giờ phục vụ vào mấy giờ? Hãy gửi một giờ cụ thể, ví dụ 15:30.', 'clarify')

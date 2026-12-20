@@ -100,6 +100,25 @@ def test_multiple_holiday_dates_do_not_silently_pick_one(client):
     assert HOLIDAY_CALENDAR not in {ref['url'] for ref in reply['sources']}
 
 
+@pytest.mark.parametrize('path', ['/api/chat', '/api/chat/stream'])
+@pytest.mark.parametrize('when', ['Thứ Hai 01/01/2027', 'T5 2027-01-01'])
+def test_holiday_date_and_weekday_must_agree_before_using_notices(client, path, when):
+    schedule(client, '3', '2027-01-01', '2027-01-01')
+    response = client.post(path, json={
+        'message': f'{when}, thư viện Tô Ký có mở cửa lúc 9 giờ không?',
+    })
+    assert response.status_code == 200
+    if path.endswith('/stream'):
+        done = next(frame for frame in response.text.split('\n\n') if frame.startswith('event: done'))
+        reply = json.loads(done.split('data: ', 1)[1])
+    else:
+        reply = response.json()
+    assert reply['status'] == 'clarify', reply
+    assert '01/01/2027 là Thứ Sáu' in reply['answer'], reply
+    assert not reply['sources'] and not reply['books']
+    assert '08:00–14:00' not in reply['answer']
+
+
 def test_implicit_now_checks_the_holiday_before_ordinary_lunch_hours(client, monkeypatch):
     question = {'message': 'Thư viện cơ sở 3 còn mở cửa lúc 12:30 không?'}
     monkeypatch.setattr('app.services.assistant.today', lambda: date(2027, 1, 1))
