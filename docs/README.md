@@ -1,6 +1,8 @@
 # Trung tâm tài liệu Trợ lý Thư viện UTH
 
-Tài liệu dự án được phân loại theo bốn nhóm của khung **Diátaxis** để người đọc tìm đúng nội dung theo mục tiêu mà không cần đọc lặp lại đặc tả OpenAPI (`/docs` khi chạy API) hoặc lược đồ SQL ([connection.py](../backend/app/database/connection.py)).
+Tài liệu dự án được phân loại theo bốn nhóm của khung **Diátaxis** để người đọc tìm đúng nội dung theo mục tiêu mà không cần đọc lặp lại đặc tả OpenAPI (`/docs` và `/openapi.json` chỉ bật trong chế độ kiểm thử) hoặc lược đồ SQL ([PostgreSQL](../backend/app/database/migrations/) và [SQLite](../backend/app/database/connection.py)).
+
+**Bàn giao HKDN:** [Ma trận nghiệm thu](validation/hkdn-release.md) · [Diễn tập vận hành và khôi phục](validation/hkdn-operations.md).
 
 ## Đọc theo vai trò
 

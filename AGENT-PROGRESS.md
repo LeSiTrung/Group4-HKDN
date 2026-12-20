@@ -55,5 +55,12 @@ Nhánh `release/hkdn-evidence-20261220` kế thừa origin/main. Không merge ho
 
 Bảo toàn Windows `release/hkdn-evidence-20261220` và WIP chưa đưa sang; clone cloud riêng, đầu vào `dad6f36`. Commit mã `4f34f50`, guard `fbaa49c`; xem [ma trận](docs/validation/hkdn-release.md).
 - Frontend 354/354, build 104 module, Chromium 15/15 + Study & auth, npm audit 0. Backend 19 ca chọn lọc; sau guard 14 ca benchmark/parser; 8 ca PostgreSQL 16.16. SQLite restore và từ chối ghi đè PASS. Không dùng dữ liệu thật, không chấm holdout.
-- Gate local mới A/B 5/5, 6.000 HTTP đúng digest; B @50 208,46/242,27/245,32/291,86/224,03 ms. Giữ các lần FAIL trước. No-regression giữa hai phiên bản và CI đúng ứng viên chưa xác minh.
-- Report/slide nguồn Windows dựng lại 71/10 trang để giao riêng. Không đưa bản có thông tin bìa cá nhân lên PR. Không staging/soak (ngoài phạm vi), không merge/deploy. Mọi fixture đã dừng. Bước sau: Verify đúng SHA và kiểm các cổng còn thiếu trên môi trường được duyệt.
+- Gate local mới A/B 5/5, 6.000 HTTP đúng digest; B @50 208,46/242,27/245,32/291,86/224,03 ms. Giữ các lần FAIL trước. Chưa xác minh no-regression giữa hai phiên bản. Mốc `44c7e86` đạt [Verify push #93](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50599614993) và [Verify PR #94](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50599670736), mỗi lượt 3/3 job.
+- Report/slide nguồn Windows dựng lại 71/10 trang để giao riêng. Không đưa bản có thông tin bìa cá nhân lên PR. Không staging/soak (ngoài phạm vi), không merge/deploy. Mọi fixture đã dừng. Kiểm Verify theo từng SHA mới và các cổng còn thiếu trên môi trường được duyệt.
+
+### Cải thiện tiếp trên PR #6
+
+- Luồng đăng nhập: giữ trang và bản nháp khi mô-đun chưa tải được; thử tay một lần, hoặc đóng để tiếp tục; nếu vẫn lỗi, cho chọn tải lại trang. Không phát lại yêu cầu đăng nhập.
+- Quản trị: chỉ hiện tải bản sao lưu SQLite khi nhận đúng loại cơ sở dữ liệu; PostgreSQL giữ hướng dẫn riêng, trạng thái chưa xác định không đoán là SQLite.
+- Chat: hỏi lại nếu người đọc nhập thứ mâu thuẫn với ngày dương lịch có đủ năm thuộc nhóm ngày lễ được hỗ trợ, không tự chọn thông báo lịch.
+- README và hướng dẫn phân biệt PostgreSQL trực tiếp với SQLite local; Swagger/OpenAPI chỉ ở chế độ test. Không thay migration, hạ ngưỡng đo, chạy tải hoặc gọi production.

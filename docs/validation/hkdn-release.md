@@ -4,7 +4,7 @@
 
 ## Chốt trạng thái
 
-- **SOFTWARE READY: NOT VERIFIED** tổng thể. Cổng p95 PASS trong bộ cloud loopback mới, nhưng các bộ đo cũ không đạt và vẫn phải được giữ. Chưa xác minh độ chính xác trên toàn hệ thống, no-regression đúng baseline → ứng viên hoặc Verify đúng SHA PR.
+- **SOFTWARE READY: NOT VERIFIED** tổng thể. Cổng p95 PASS trong bộ cloud loopback mới, nhưng các bộ đo cũ không đạt và vẫn phải được giữ. Chưa xác minh độ chính xác trên toàn hệ thống hoặc mức không suy giảm từ baseline sang ứng viên. Verify đã đạt trên mốc `44c7e86`; các commit mới cần kết quả riêng.
 - **DEFENSE READY: NOT VERIFIED** theo toàn bộ tiêu chí hội đồng. Báo cáo/slide đã dựng lại và kiểm bố cục theo bản nguồn tác giả mới nhất; cần gắn kết quả đúng phiên bản khi chốt bảo vệ. Biểu đồ lịch sử phải ghi đúng mốc, không thay bằng kết luận release mới.
 - **PRODUCTION READINESS: NOT VERIFIED / NO-GO** cho bản này. Hai môi trường diễn tập riêng hỗ trợ khôi phục, không xác nhận failover thật của hai origin, Qdrant/Ollama thật, quyền hạn hoặc quy trình phát hành thực tế.
 
@@ -14,7 +14,7 @@
 | --- | --- | --- | --- |
 | S1 | Frontend; truy cập từ desktop/tablet/mobile | PASS (cô lập) | Vitest **354/354**, 36 tệp; Vite 104 module. Chromium 158: 15/15 trạng thái (5 × 390/768/1440 px), Study 390/1440 và xác thực 320/390/1440, FastAPI/SQLite dữ liệu giả, tắt vector/LLM. Không phải thiết bị thật hoặc production. |
 | S2 | Hồi quy tuyển chọn | PASS (cô lập) | **19** ca backend chọn lọc: trọng số kênh semantic tắt/subnormal; lexical giảm cấp; trích đoạn; cổng đo/payload; chỉ số retrieval và chế độ đánh giá. Không chấm lại heldout hay chạy harness tấn công. Kiểm lint và diff sạch. Sau guard: 14/14 test benchmark/parser. PostgreSQL 16.16 disposable: 8/8 migration/rollback, bản sách cuối, GIN, xuất snapshot, tồn kho; đã dừng cụm. |
-| S3 | Full backend / GitHub Verify | NOT VERIFIED (ứng viên) | [Verify của mốc dad6f36](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50587503754) xanh 3 job, không chuyển kết quả sang nhánh mới. Log Windows “2.368 pass” chạy trong khi một số tệp nguồn vẫn thay đổi, không thể khẳng định lần đó chạy đúng tree cuối. |
+| S3 | Full backend / GitHub Verify | PASS (`44c7e86`); lần cập nhật cần Verify riêng | [Verify push #93](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50599614993) và [Verify PR #94](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50599670736) đều 3/3 job ở đúng `44c7e86`. Với commit mới, đối chiếu [Checks của PR #6](https://github.com/LeSiTrung/Group4-HKDN/pull/6/checks) theo SHA. Log Windows “2.368 pass” không gắn với một tree cuối bất biến. |
 | S4 | Độ chính xác, giữ bằng chứng và bộ nhớ | PASS (fixture) / NOT VERIFIED (toàn phần) | [Kết quả AI đã lưu từ lượt Codex](hkdn-ai.json): 92/92 chương trình hỏi đáp công khai cho cấu hình được ghi, không suy 100% chất lượng chung hay LLM thực. Không coi số này là chứng minh no-regression từ baseline sang ứng viên. |
 | S5 | Catalog local 10/25/50, mặc định 20, 5/5 p95 ≤500 ms | PASS (cloud loopback mới); FAIL ở các bộ lưu trước | Cả A/B mới 5/5 với 6.000 HTTP 200 cùng digest theo tuyến. Các phép đo cũ vẫn giữ và trang 5 không thay mặc định. Xem bảng bên dưới. |
 | S6 | Thư viện phụ thuộc | PASS (npm audit) / NOT VERIFIED (toàn chuỗi) | `fflate` 0.8.4, `pdfjs-dist` 6.5.438. `npm audit --json` ghi **0** cảnh báo ở lockfile ứng viên khi truy vấn; không tuyên bố không có lỗ hổng ở backend, OS, dịch vụ hoặc runtime. |

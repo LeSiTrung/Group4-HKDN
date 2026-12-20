@@ -1,10 +1,10 @@
 # Kiến trúc hệ thống Trợ lý Thư viện UTH
 
-Tài liệu này mô tả cấu trúc tổng thể, luồng xử lý chính, ranh giới dữ liệu và mô hình bảo mật của **Trợ lý Thư viện UTH** ở mức hệ thống. Để xem chi tiết từng quyết định thiết kế và phương án đã loại, đọc thêm [Các quyết định kiến trúc (ADR)](decisions/README.md). Để xem danh sách endpoint thực thi hoặc lược đồ bảng chi tiết, mở `/docs` trên máy chủ đang chạy hoặc đọc [connection.py](../backend/app/database/connection.py).
+Tài liệu này mô tả cấu trúc tổng thể, luồng xử lý chính, ranh giới dữ liệu và mô hình bảo mật của **Trợ lý Thư viện UTH** ở mức hệ thống. Để xem chi tiết từng quyết định thiết kế và phương án đã loại, đọc thêm [Các quyết định kiến trúc (ADR)](decisions/README.md). Xem [ma trận API](test-cases.md), [migration PostgreSQL](../backend/app/database/migrations/) và [lược đồ SQLite](../backend/app/database/connection.py). Swagger (`/docs`) và `/openapi.json` chỉ bật khi tạo app ở chế độ kiểm thử.
 
 ## 1. Tổng quan thành phần
 
-Ứng dụng chạy theo mô hình **một tiến trình FastAPI/Uvicorn** phục vụ đồng thời API (`/api/*`, `/health`, `/ready`) và bản dựng tĩnh React/Vite (`frontend/dist`), dùng SQLite WAL + FTS5 mặc định hoặc PostgreSQL 16 trực tiếp cho dữ liệu nghiệp vụ và Qdrant + FastEmbed cho tìm kiếm ngữ nghĩa ([main.py](../backend/app/main.py), [ADR-0001](decisions/0001-single-process-sqlite-wal-local-qdrant.md)).
+Ứng dụng chạy theo mô hình **một tiến trình FastAPI/Uvicorn** phục vụ đồng thời API (`/api/*`, `/health`, `/ready`) và bản dựng tĩnh React/Vite (`frontend/dist`), dùng SQLite WAL + FTS5 mặc định cho local/demo, hoặc PostgreSQL trực tiếp cho dữ liệu nghiệp vụ của triển khai production theo [runbook HA](../deploy/cloudflare/HA.md). CI dùng PostgreSQL 16 làm môi trường thử. Qdrant + FastEmbed là chỉ mục tìm kiếm ngữ nghĩa, không thay thế kho dữ liệu nghiệp vụ ([main.py](../backend/app/main.py), [ADR-0001](decisions/0001-single-process-sqlite-wal-local-qdrant.md)).
 
 ```mermaid
 flowchart TB
@@ -41,8 +41,8 @@ flowchart TB
     MW --> API
     API --> SVC
     API --> TTS
-    SVC -->|Mặc định| SQLITE
-    SVC -->|UTH_POSTGRES_URL| PG[("PostgreSQL 16 · uth_library<br/>pg_trgm · tsvector")]
+    SVC -->|Local/demo mặc định| SQLITE
+    SVC -->|UTH_POSTGRES_URL| PG[("PostgreSQL trực tiếp · uth_library<br/>pg_trgm · tsvector")]
     PG -->|Cùng giao dịch| OUTBOX["vector_outbox"]
     OUTBOX -->|Worker| QDRANT
     SVC --> QDRANT

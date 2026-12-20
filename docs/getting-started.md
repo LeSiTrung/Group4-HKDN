@@ -1,6 +1,6 @@
 # Chạy Trợ lý Thư viện UTH
 
-Cài Git, Python 3.11, Node.js 22 và npm. Chạy các lệnh dưới đây từ thư mục gốc của bản clone, trừ khi lệnh chuyển thư mục. Thành viên cần được cấp quyền truy cập kho GitHub.
+Cài Git, Python 3.11, Node.js 22 và npm. Chạy các lệnh dưới đây từ thư mục gốc của bản clone, trừ khi lệnh chuyển thư mục. Các bước chạy mẫu sử dụng SQLite local và tệp cấu hình riêng cho bản thử. Không nạp DSN hoặc dữ liệu production khi làm theo hướng dẫn này. Cấu hình PostgreSQL trực tiếp được mô tả riêng trong [hướng dẫn vận hành](operations.md).
 
 ```sh
 git clone https://github.com/LeSiTrung/Group4-HKDN.git
@@ -43,7 +43,7 @@ test -f backend/.env || cp backend/.env.example backend/.env
 (cd backend && LLM_PROVIDER=none ENABLE_VECTORS=false .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-proxy-headers --no-access-log)
 ```
 
-Mở [ứng dụng](http://127.0.0.1:8000), [trạng thái sẵn sàng](http://127.0.0.1:8000/ready) và [API](http://127.0.0.1:8000/docs). Thử hỏi “Làm thế nào để tra cứu sách tại thư viện?” hoặc tìm “10 năm Olympic cơ học” trong danh mục. Bạn có thể đăng ký tài khoản bạn đọc trên giao diện. Dừng dịch vụ bằng Ctrl+C.
+Mở [ứng dụng](http://127.0.0.1:8000) và [trạng thái sẵn sàng](http://127.0.0.1:8000/ready). Swagger (`/docs`) và `/openapi.json` chỉ bật khi tạo app ở chế độ kiểm thử, không có trong bản chạy thông thường. Xem [ma trận API](test-cases.md) để tra hợp đồng. Thử hỏi “Làm thế nào để tra cứu sách tại thư viện?” hoặc tìm “10 năm Olympic cơ học” trong danh mục. Bạn có thể đăng ký tài khoản bạn đọc trên giao diện. Dừng dịch vụ bằng Ctrl+C.
 
 ## Docker cục bộ
 
