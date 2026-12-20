@@ -164,25 +164,24 @@
   \begin{tabular}{L{4.8cm} L{9.2cm}}
     \textbf{Ngành:} & Công nghệ thông tin \\
     \textbf{Đơn vị thực hiện:} & Trung tâm Thông tin -- Thư viện UTH (LIC) \\
-    \textbf{Nơi thực tập:} & \\
     \textbf{Giảng viên hướng dẫn:} & TS. Đặng Nhân Cách \\
-    \textbf{Thời gian thực hiện:} & \hspace{2.6cm} -- 28/12/2026 \\
+    \textbf{Hạn hoàn thành:} & 28/12/2026 \\
   \end{tabular}
 
   \vspace{0.50cm}
   \textbf{DANH SÁCH SINH VIÊN THỰC HIỆN}\\[0.22cm]
   {\setlength{\tabcolsep}{4.5pt}%
-  \begin{tabular}{|C{0.9cm}|C{2.9cm}|L{4.1cm}|C{2.1cm}|L{3.5cm}|}
+  \begin{tabular}{|C{0.9cm}|C{3.4cm}|L{6.6cm}|}
     \hline
-    \textbf{STT} & \textbf{Mã số sinh viên} & \textbf{Họ và tên} & \textbf{Lớp} & \textbf{Phân công} \\
+    \textbf{STT} & \textbf{Mã số sinh viên} & \textbf{Họ và tên} \\
     \hline
-    1 & 075205002473 & Lê Sĩ Trung & & \\
+    1 & 075205002473 & Lê Sĩ Trung \\
     \hline
-    2 & 070205005207 & Nguyễn Việt Dũng & & \\
+    2 & 070205005207 & Nguyễn Việt Dũng \\
     \hline
-    3 & 075205014655 & Hoàng Lê Ngọc Huy & & \\
+    3 & 075205014655 & Hoàng Lê Ngọc Huy \\
     \hline
-    4 & 075205015362 & Hoàng Đặng Văn Kỳ & & \\
+    4 & 075205015362 & Hoàng Đặng Văn Kỳ \\
     \hline
   \end{tabular}}
 
@@ -201,13 +200,13 @@
 \chapter*{TÓM TẮT}
 \addcontentsline{toc}{chapter}{TÓM TẮT}
 
-Quá trình chuyển đổi số tại thư viện các trường đại học đa cơ sở đang đặt ra bài toán cân bằng giữa khả năng phục vụ tức thời cho hàng chục nghìn bạn đọc và yêu cầu kiểm chứng nghiêm ngặt tính chính xác của thông tin học thuật, nội quy lưu thông cũng như quyền riêng tư người dùng. Việc áp dụng trực tiếp các mô hình ngôn ngữ lớn (LLM) thương mại qua đám mây thường bộc lộ hai hạn chế lớn: hiện tượng sinh văn bản ảo giác làm sai lệch mức phí, hạn mượn hoặc nhan đề sách, và nguy cơ chuyển giao dữ liệu truy vấn nội bộ ra hạ tầng bên thứ ba. Báo cáo này trình bày toàn bộ quá trình phân tích, thiết kế, tối ưu hóa và kiểm chứng thực nghiệm hệ thống \textbf{Trợ lý Thư viện UTH} -- nền tảng trợ lý ảo học thuật vận hành tự chủ, bám nguồn minh bạch dành cho Trung tâm Thông tin -- Thư viện Trường Đại học Giao thông Vận tải TP.~Hồ Chí Minh (LIC UTH).
+Một sinh viên hỏi cách tìm giáo trình, sau đó hỏi có thể mượn bao lâu và phải trả bao nhiêu nếu trễ hạn. Để trả lời đúng, hệ thống phải phân biệt ba loại thông tin có độ tin cậy khác nhau: dữ liệu biên mục, tồn kho đang thay đổi và quy định cần thư viện xác nhận. Nhóm xây dựng Trợ lý Thư viện UTH để người đọc có thể kiểm tra từng nguồn, chuyển sang bản ghi gốc và theo dõi phiếu mượn do ứng dụng quản lý.
 
-Về mặt phương pháp, hệ thống kết hợp kiến trúc truy xuất tăng cường sinh văn bản lai (\emph{Hybrid RAG}) gồm định tuyến xác định cho miền quy định nhạy cảm, tìm kiếm toàn văn tiếng Việt trên SQLite~3 FTS5 (cùng tùy chọn PostgreSQL~16 trực tiếp sử dụng \texttt{tsvector} kết hợp \texttt{pg\_trgm}), truy xuất ngữ nghĩa trên Qdrant với mô hình nhúng đa ngôn ngữ tinh chỉnh lượng tử hóa động INT8 ONNX, hợp nhất thứ hạng nghịch đảo (RRF, $k=60$) cùng cơ chế sinh chọn câu nguyên văn trên \texttt{qwen3:1.7b} kèm hậu kiểm dữ kiện trực tiếp trên cơ sở dữ liệu. Hệ thống phục vụ thống nhất 27.969 biểu ghi công khai (14.912 đầu sách in và 13.057 tài liệu số; hợp thành từ 22.401 biểu ghi nguồn OPAC -- trong đó 22.334 biểu ghi được làm giàu trường MARC21 -- và 5.568 biểu ghi nguồn DSpace), 44 mục tri thức nghiệp vụ, lịch mở cửa ba cơ sở, vòng đời mượn trả sách giấy quản lý tồn kho cục bộ nguyên tử có giữ liên kết đối chiếu OPAC, không gian \emph{Góc học tập} cá nhân tích hợp OCR tiếng Việt riêng tư, giọng đọc Piper TTS ngoại tuyến, biên sẵn sàng cao Cloudflare Worker đồng bộ trên cơ sở dữ liệu live PostgreSQL~16 (\texttt{uth\_sync}) và cổng quản trị 13 phân hệ không lưu thông tin định danh cá nhân (0~PII).
+Hệ thống kết hợp tìm kiếm toàn văn với truy xuất ngữ nghĩa qua Qdrant. Hai danh sách ứng viên được hợp nhất theo thứ hạng. Với câu hỏi nhiều ý, hệ thống tìm thêm nguồn cho từng ý. Mô hình ngôn ngữ có thể hỗ trợ chọn câu từ bằng chứng. Quyền truy cập, số bản sách còn lại và kết quả giao dịch do máy chủ xác định. Khi nguồn mâu thuẫn, trợ lý nêu phần chưa chắc chắn và hướng dẫn xác nhận với thư viện.
 
-Các kết quả thực nghiệm định lượng xác nhận hiệu quả của từng quyết định thiết kế. Mô hình nhúng INT8 ONNX nâng $\mathrm{Hit}@5$ toàn danh mục từ 25,71\% lên 64,92\% ($2{,}53\times$) và tiết kiệm 57,64\% dung lượng đĩa vectơ; trên tập 13 câu hỏi diễn đạt lại đóng băng đối chiếu ngữ liệu mở rộng 44 FAQ, truy xuất ngoại tuyến được nâng $\mathrm{Hit}@1$ từ 46,2\% lên 69,2\% và mô hình nhúng INT8 ONNX RRF nâng từ 61,5\% lên 92,3\%. Thuật toán hậu lọc tập băm $O(1)$ rút thời gian lọc tập mã nguồn lớn trên Qdrant cục bộ từ hơn 160~giây xuống 257,09~ms ($>620\times$). Chỉ mục toàn văn và bộ đệm phiên bản nâng thông lượng tra cứu ở mức đồng thời $c=20$ lên 124,32 yêu cầu/giây ($27{,}4\times$), giảm phân vị p95 xuống 112,63~ms ($39{,}1\times$) và tăng tốc gợi ý sách theo ngành $3{,}0\times$. Kỹ thuật làm ấm 1-token JSON cùng bền hóa bộ đệm CUDA giảm độ trễ lượt RAG đầu trong container GPU từ 61,02~giây xuống 3,05~giây ($20{,}0\times$, trung bình lượt ấm 859,5~ms), trong khi tối ưu đường dẫn thăm dò sẵn sàng giúp trung vị \texttt{/ready} trên tên miền live \texttt{junndung.tech} giảm từ 4.643,2~ms xuống 307,7~ms.
+Trên nhóm 13 câu diễn đạt lại trong nghiên cứu tách thành phần ở Chương~5, cấu hình lai theo thứ hạng đặt một nguồn đúng ở vị trí đầu cho 12/13 câu. Cấu hình lai đa nguồn chỉ đạt 10/13 ở vị trí đầu, nhưng thu hồi trung bình 96,15\% nguồn kỳ vọng trong năm kết quả đầu, so với 84,62\% ở cấu hình trước. Vì vậy, chọn đúng một tài liệu và tìm đủ tài liệu cho mọi ý là hai mục tiêu cần đo riêng.
 
-Trên nhánh chính (\texttt{267035f}), hệ thống vượt qua 100\% cổng kiểm chứng tự động gồm 92/92 kịch bản bảng điểm chất lượng RAG (chính xác trích dẫn 55/55, an toàn từ chối 36/36), 1.982 ca kiểm thử máy chủ Pytest đạt (2 ca bỏ qua có điều kiện), 297/297 ca kiểm thử giao diện Vitest, 21/21 ca kiểm thử biên mạng Worker và 6/6 biến thể container; chế độ PostgreSQL~16 trực tiếp (\texttt{uth\_library}, 40 bảng kèm \emph{Transactional Vector Outbox}) đã hoàn thiện ở mức mã nguồn và đối chứng ổn định trên môi trường staging (10 luồng $\mathrm{p50} = 113{,}84$~ms, 50 luồng $\mathrm{p50} = 414{,}57$~ms so với SQLite~3 WAL lần lượt 75,30~ms và 289,36~ms) trong khi cụm vận hành live vẫn dùng \texttt{uth\_sync}. Các đánh giá chuyên sâu trên nhánh độc lập chưa hợp nhất ghi nhận thêm hội thoại đa lượt 6/6, trích dẫn 5/5 cùng TTFT p50 giảm từ 41,66 xuống 30,25~ms ở kênh nhắn tin (\texttt{9994611}), bộ kiểm định bảo mật OWASP LLM Top~10 đạt 26/30 và truy xuất lai đa nguồn đạt $\mathrm{Recall}@5 = 0{,}9615$ (\texttt{8f4c6b8}); kênh Messenger hiện đã cấu hình ở chế độ phát triển (\emph{dev}), Zalo OA chưa live và kênh Telegram chưa có (không triển khai).
+Các chương 1--5 mô tả mốc \texttt{267035f} và những thí nghiệm được ghi rõ phiên bản riêng. Mô tả dịch vụ đang chạy trong các chương này phản ánh thời điểm khảo sát. Phụ lục ngày 20/12 đối chiếu mã tích hợp \texttt{dad6f36}, chế độ PostgreSQL trực tiếp và các phép thử sau đó. Tập 72 câu đã tham gia quá trình chỉnh sửa được dùng để phát hiện hồi quy. Chưa có đánh giá độc lập của thủ thư về độ đúng trên câu hỏi mới hoặc xác nhận kết nối giao dịch với hệ thống lưu thông của trường.
 
 \vspace{0.35cm}
 \noindent\textbf{Từ khóa:} Truy xuất tăng cường sinh văn bản (RAG), tìm kiếm lai, hợp nhất thứ hạng nghịch đảo (RRF), lượng tử hóa INT8 ONNX, chống ảo giác mô hình ngôn ngữ, Transactional Outbox, thư viện đại học thông minh.
@@ -220,7 +219,7 @@ Trên nhánh chính (\texttt{267035f}), hệ thống vượt qua 100\% cổng ki
 \listoftables
 \clearpage
 
-\listoffigures
+{\setstretch{1.27}\listoffigures}
 \clearpage
 
 \chapter*{DANH MỤC TỪ VIẾT TẮT}
@@ -296,4 +295,6 @@ WAL & Write-Ahead Logging -- Cơ chế ghi nhật ký trước của SQLite \\
 \input{references}
 
 \input{chapters/kiem-thu}
+\input{chapters/doi-chieu}
+\input{chapters/xep-hang}
 \end{document}

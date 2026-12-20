@@ -1,0 +1,46 @@
+\chapter*{PHỤ LỤC. ĐỐI CHIẾU NGÀY 20/12/2026}
+\addcontentsline{toc}{chapter}{PHỤ LỤC. ĐỐI CHIẾU NGÀY 20/12/2026}
+
+\noindent\textbf{Kiến trúc sau tích hợp.} Tại \texttt{dad6f36}, cấu hình trực tiếp dùng PostgreSQL~16 và lược đồ \texttt{uth\_library}. Sau \texttt{0004\_outbox}, bản di trú \texttt{0005\_isbn} cập nhật hàm tách ISBN, bổ sung trường chủ đề từ sách và MARC rồi tính lại mảng ISBN trong \texttt{book\_search}. Phiên bản này không thêm bảng. Kho đồng bộ \texttt{uth\_sync} ở Chương~3 thuộc mô hình khác. Không suy ra cấu hình máy đang phục vụ từ mã nguồn.
+
+\begin{center}
+\includegraphics[width=\linewidth]{images/08-postgres.png}\\
+{\small Đường ghi khi thay đổi sách trong chế độ PostgreSQL trực tiếp.}
+\end{center}
+
+\noindent\textbf{Từ truy xuất đến câu trả lời.} Với mỗi câu có tập URL kỳ vọng $G$ và tập URL trả về $S$ trong sự kiện \texttt{done}, nhóm tính $|S\cap G|/|G|$ rồi lấy trung bình theo câu. Trên 44 FAQ, cùng 72 câu với vectơ và Ollama cho kết quả sau.
+
+\begin{center}
+\small
+\begin{tabular}{lrrr}
+\toprule
+Mốc so sánh & 24 câu diễn đạt mới & Cả 72 câu & Đủ mọi nguồn \\
+\midrule
+Ban đầu (\texttt{7c43115}) & 39,58\% & 75,93\% & 52/72 \\
+Sau sửa ghép nguồn & 100\% & 97,45\% & 68/72 \\
+Sau mốc \texttt{0d82393} & 100\% & 100\% & 72/72 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Ở mốc cuối vẫn có sáu URL ngoài nhãn. Một URL có thể hỗ trợ nhiều ý và một nguồn ngoài nhãn vẫn có thể phù hợp. Điểm này không đo độ chính xác của mọi phát biểu. Cả nhóm 24 câu và một số câu ban đầu được giữ riêng đã dùng để sửa thuật toán. Vì thế bảng trên đo hồi quy, không ước lượng độ chính xác với người dùng mới.
+
+\noindent\textbf{Kiểm tra bổ sung.} Với PostgreSQL thử nghiệm, tắt vectơ và mô hình sinh, hồ sơ \texttt{public-faqs} đạt 92/92 ca. Trong đó 55/55 phép kiểm URL kỳ vọng, 39/39 kiểm dữ kiện và 36/36 kiểm trạng thái khi thiếu căn cứ đạt yêu cầu. Các nhóm có thể trùng nhau.
+
+{\small\noindent Nguồn trong kho mã: \code{docs/validation/2026-12-19-faq-source-recall.md}, \code{docs/validation/hkdn-ai.json} và \code{backend/app/database/migrations/versions/0005_isbn.py}.\par}
+
+\clearpage
+\section*{Đối chứng hiệu năng tra cứu trên PostgreSQL 16}
+
+\noindent\textbf{Thiết kế.} Phép thử lịch sử so sánh \texttt{6742458} và \texttt{be638ed} trên cùng máy cô lập, dùng 2.501 biểu ghi thử. Mỗi lượt tạo lại ứng dụng, máy khách và cơ sở dữ liệu, đo riêng một yêu cầu đầu tiên rồi làm nóng ba lần. Hai phiên bản chạy xen kẽ qua năm cặp. Mỗi mức 10, 25 và 50 máy khách phát tổng cộng 100 yêu cầu mỗi lượt. Truy vấn \texttt{Python} lấy trang đầu gồm năm kết quả từ nguồn cục bộ, tắt vectơ và mô hình sinh.
+
+\begin{center}
+\input{chapters/p95}\\
+{\small Phân vị 95 của độ trễ HTTP ở 50 máy khách, 100 yêu cầu mỗi điểm.}
+\end{center}
+
+\noindent\textbf{Kết quả.} Trung vị của năm giá trị p95 ở mức 10, 25 và 50 máy khách lần lượt giảm từ 107,90 xuống 89,80~ms, từ 215,83 xuống 179,88~ms và từ 544,98 xuống 436,92~ms. Ở mức 50, bản đầu có một lượt đạt ngưỡng 500~ms, bản sau đạt cả năm. Cả 3.000 phản hồi của hai phiên bản có mã HTTP~200 và cùng mã băm JSON chuẩn hóa.
+
+\noindent\textbf{Giải thích và giới hạn.} Khi danh sách mã sách in của trang trùng với gợi ý từ lần trước, máy chủ đọc phiên bản danh mục và tồn kho trong một lần lấy kết nối. Số lượt lấy kết nối giảm từ 200 xuống 100 trên 100 yêu cầu. Hệ thống vẫn kiểm tra dữ liệu mới. Phép đo này không bao quát truy vấn thay đổi liên tục hay luồng sinh câu trả lời. Kết quả theo từng phiên bản phải được đánh giá riêng, kể cả khi mã tìm kiếm giống nhau.
+
+{\small\noindent Nguồn và bảng từng lượt: \code{docs/validation/2026-12-20-production-readiness.md}, mục so sánh \texttt{6742458} với \texttt{be638ed}. Đo tải trên staging và thử bền 24--72 giờ nằm ngoài đợt đánh giá này.\par}

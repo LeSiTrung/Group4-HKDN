@@ -1,6 +1,6 @@
-%% Editable Mermaid Source — Hình 4.3: Vòng lặp khép kín xử lý khoảng trống tri thức (0 PII)
+%% Editable Mermaid Source — Hình 4.3: Vòng lặp khép kín xử lý khoảng trống tri thức (giảm định danh)
 flowchart LR
-    S1["1. Lượt hỏi bạn đọc<br/>(not_found, needs_confirmation,<br/>clarify hoặc fallback)"] --> S2["2. Hàng đợi Gaps<br/>Ẩn danh hoàn toàn (0 PII)<br/>Gom nhóm câu hỏi lặp"]
+    S1["1. Lượt hỏi bạn đọc<br/>(not_found, needs_confirmation,<br/>clarify hoặc fallback)"] --> S2["2. Hàng đợi Gaps<br/>Hạn chế định danh<br/>Gom nhóm câu hỏi lặp"]
     S2 --> S3["3. Biên tập & Đối chiếu<br/>Tạo bản nháp FAQ / Công việc,<br/>lưu lịch sử phiên bản"]
     S3 --> S4["4. Phê duyệt & Xuất bản<br/>Đóng khoảng trống (resolved),<br/>kích hoạt Vector Outbox"]
     S4 --> S5["5. Phục vụ lượt hỏi mới<br/>Trả lời có dẫn nguồn HTTPS<br/>& lưu vết kiểm toán"]

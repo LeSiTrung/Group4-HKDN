@@ -1,0 +1,98 @@
+% Biên dịch bằng Tectonic từ thư mục chứa tệp này. PDF 16:9, dùng ngoại tuyến.
+\documentclass[12pt]{article}
+\usepackage[paperwidth=32cm,paperheight=18cm,margin=1.55cm]{geometry}
+\usepackage{fontspec,graphicx,xcolor,booktabs,pgfplots}
+\pgfplotsset{compat=1.18}
+\IfFontExistsTF{Arial}{\setmainfont{Arial}}{\setmainfont{TeX Gyre Heros}}
+\definecolor{navy}{HTML}{102E46}
+\definecolor{green}{HTML}{006B62}
+\definecolor{uthwarn}{HTML}{AC4800}
+\definecolor{uthblue}{HTML}{005D96}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\newcommand{\topic}[2]{\clearpage
+{\fontsize{16}{19}\selectfont\color{green}\bfseries #1\hfill UTH\quad / \quad\thepage\par}
+\vspace{6mm}
+{\fontsize{33}{39}\selectfont\bfseries #2\par}\vfill}
+\newcommand{\detail}[2]{{\bfseries\color{green}#1}\par #2\par\vspace{4mm}}
+\newcommand{\source}[1]{\vfill{\fontsize{13}{17}\selectfont\color{navy}\itshape #1\par}}
+\newcommand{\col}[2]{\begin{minipage}[c]{#1\linewidth}\raggedright #2\end{minipage}}
+\begin{document}
+\fontsize{21}{26}\selectfont\color{navy}\raggedright
+\includegraphics[width=6cm]{images/logo-uth-moi.png}\hfill
+{\large HỌC KỲ DOANH NGHIỆP \quad / \quad ĐỀ TÀI D7}
+\vfill
+{\fontsize{49}{56}\selectfont\bfseries Trợ lý Thư viện UTH\par}
+{\fontsize{29}{38}\selectfont\color{green}Tra cứu và hỏi đáp có dẫn nguồn với RAG lai cục bộ\par}
+\vfill
+{\bfseries Nhóm 4}\par
+Lê Sĩ Trung, Nguyễn Việt Dũng, Hoàng Lê Ngọc Huy và Hoàng Đặng Văn Kỳ\par
+{\large Giảng viên hướng dẫn \quad TS. Đặng Nhân Cách\par}
+
+\topic{BÀI TOÁN}{Một yêu cầu mượn sách cần ba loại bằng chứng}
+{\fontsize{26}{32}\selectfont\itshape “Em tìm sách Python. Còn bản in không? Trả trễ thì phí bao nhiêu?”\par}
+\vfill
+\detail{Tìm đúng tài liệu}{Bạn đọc cần đối chiếu nhan đề, tác giả và đường dẫn đến biểu ghi gốc.}
+\detail{Kiểm tra tồn kho}{Máy chủ phải đọc lại số bản khi nhận yêu cầu đặt mượn.}
+\detail{Xác nhận quy định}{Khi hai nguồn chưa thống nhất, trợ lý phải nêu giới hạn và chỉ nơi xác nhận.}
+\source{Tình huống minh họa theo chương 3 và bộ câu hỏi independent-library-2026-11-07.}
+
+\topic{THIẾT KẾ}{Máy chủ kiểm tra quyền và ghi giao dịch}
+\includegraphics[width=.99\linewidth]{images/08-postgres.png}\par
+\vfill
+\col{.47}{\detail{PostgreSQL 16}{Ứng dụng lưu phiếu mượn trong cơ sở dữ liệu quan hệ. Bản di trú 0005\_isbn bổ sung cách tách ISBN từ chủ đề.}}\hfill
+\col{.47}{\detail{Qdrant}{Khi sách thay đổi, máy chủ ghi sự kiện cùng giao dịch. Tiến trình nền cập nhật vectơ nên chỉ mục có thể trễ.}}
+\source{Chế độ trực tiếp tại dad6f36. Nguồn từ 0004\_outbox.py, 0005\_isbn.py và vector\_outbox.py.}
+
+\topic{TRUY XUẤT}{Trợ lý chọn nguồn cho từng ý trong câu hỏi}
+\detail{1.\quad Xác định yêu cầu}{Tách ý tra cứu sách khỏi ý hỏi quy định. Kiểm tra quyền khi xử lý giao dịch.}
+\detail{2.\quad Hợp nhất thứ hạng}{Kết hợp kết quả từ khóa và ngữ nghĩa theo thứ hạng. Tìm bổ sung nguồn cho ý còn thiếu.}
+\detail{3.\quad Đối chiếu trước khi trả lời}{Kiểm tra điều kiện công bố và dữ kiện trên máy chủ. Nếu chưa rõ phí quá hạn, đưa nguồn để bạn đọc xác nhận với thư viện.}
+\source{Báo cáo, chương 3 và 4. Mô hình sinh chỉ tham gia một số luồng trả lời.}
+
+\topic{THỰC NGHIỆM}{Tìm đúng nguồn đầu tiên và tìm đủ nguồn}
+{\large 72 câu trên 44 FAQ với PostgreSQL 16 và Qdrant. Điểm càng gần 1 càng tốt.\par}
+\vfill
+{\renewcommand{\arraystretch}{1.42}\setlength{\tabcolsep}{18pt}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
+\toprule
+Cấu hình & Hit@1 & MRR & Recall@5 \\
+\midrule
+Từ khóa & 0,8611 & 0,8894 & 0,8634 \\
+Vectơ & 0,5278 & 0,5579 & 0,5486 \\
+Lai & 0,8611 & \textbf{0,9051} & \textbf{0,9236} \\
+\bottomrule
+\end{tabular*}\par}
+\vfill
+Trên 24 câu bổ sung, thêm vectơ giúp tăng Recall@5 từ 83,33\% lên 89,58\%, nhưng Hit@1 giảm từ 83,33\% xuống 75,00\%.\par
+\source{hkdn-ai.json. Mô hình nhúng UTH MiniLM INT8. Tắt mô hình sinh để đo riêng thứ hạng.}
+
+\topic{ĐÁNH GIÁ HỘI THOẠI}{Đủ liên kết vẫn có thể thiếu căn cứ}
+\col{.37}{{\fontsize{64}{72}\selectfont\bfseries\color{green}72/72\par}câu có đủ URL kỳ vọng sau khi chỉnh cách ghép nguồn\par}\hfill
+\col{.57}{\detail{Trước khi sửa}{Có 52/72 câu đủ nguồn. Những câu hỏi nhiều ý dễ mất nguồn cho ý thứ hai.}
+\detail{Sau khi sửa}{Vẫn có sáu URL ngoài nhãn khi bật vectơ và Ollama. Cần chấm từng phát biểu để biết nguồn có thực sự hỗ trợ câu trả lời.}}
+\vfill
+Bộ câu này đã được dùng để tinh chỉnh. Muốn ước lượng chất lượng thực tế, cần câu hỏi mới và người chấm độc lập.\par
+\source{2026-12-19-faq-source-recall.md. So sánh 7c43115 với kết quả sau 0d82393 trên cùng 72 câu.}
+
+\topic{HIỆU NĂNG}{Tra cứu lặp lại cần ít lượt lấy kết nối hơn}
+\col{.61}{\resizebox{\linewidth}{!}{\input{chapters/p95}}}\hfill
+\col{.36}{\detail{50 máy khách}{100 yêu cầu mỗi điểm. Bản đầu đạt ngưỡng 1/5 lượt, bản sau đạt 5/5 lượt.}
+\detail{Kiểm tra kết quả}{Cả hai phiên bản trả cùng nội dung JSON chuẩn hóa ở ba mức tải.}}
+\source{Đối chứng lịch sử, 2026-12-20-production-readiness.md. Truy vấn Python, 2.501 biểu ghi thử, tắt AI và vectơ.}
+
+\topic{TRÌNH DIỄN}{Từ câu hỏi đến biểu ghi và phiếu mượn}
+\begin{center}\includegraphics[width=.88\linewidth]{images/ui-reader-workspace.png}\end{center}
+\source{Giao diện bạn đọc lưu trong chương 4. Trình diễn trên dữ liệu thử, không ghi vào hệ thống lưu thông của trường.}
+
+\topic{QUẢN TRỊ}{Thủ thư kiểm tra nội dung trước khi công bố}
+\begin{center}\includegraphics[width=.88\linewidth]{images/ui-admin-portal.png}\end{center}
+\source{Giao diện quản trị lưu trong chương 4. Kiểm tra bản nháp, nguồn và quyền trước khi xuất bản.}
+
+\topic{KẾT LUẬN}{Điều kiện để đưa vào sử dụng}
+\detail{Đóng góp}{Trợ lý dẫn nguồn và hỗ trợ mượn trả. Thử nghiệm đo riêng thứ hạng và độ phủ nguồn.}
+\detail{Cần thủ thư thẩm định}{Kiểm tra từng phát biểu trên câu hỏi chưa từng dùng để sửa hệ thống. Xác nhận quy định về phí và hạn mượn.}
+\detail{Cần đối soát khi triển khai}{Đối soát tồn kho. Kiểm tra khôi phục và chuyển dự phòng trước khi cho phép ghi.}
+\source{Kết luận và phụ lục đối chiếu ngày 20/12/2026. Nhóm 4, đề tài D7.}
+\end{document}

@@ -12,7 +12,7 @@ erDiagram
     CONVERSATIONS ||--o{ MESSAGES : "chứa lượt hội thoại"
     CONVERSATIONS ||--o| CONVERSATION_SUMMARIES : "tóm tắt ngữ cảnh"
     MESSAGES ||--o{ FEEDBACK : "đánh giá +1 / -1"
-    MESSAGES ||--o| GAP_RESOLUTIONS : "xử lý khoảng trống (0 PII)"
+    MESSAGES ||--o| GAP_RESOLUTIONS : "xử lý khoảng trống (giảm định danh)"
 
     KNOWLEDGE ||--o{ GAP_RESOLUTIONS : "liên kết giải đáp"
     KNOWLEDGE ||--o| KNOWLEDGE_REVIEW : "trạng thái biên tập"

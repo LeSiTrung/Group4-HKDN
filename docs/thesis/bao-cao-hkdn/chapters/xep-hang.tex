@@ -1,0 +1,24 @@
+\clearpage
+\section*{Xếp hạng lai trên PostgreSQL và Qdrant}
+
+\noindent\textbf{Câu hỏi nghiên cứu.} Khi giữ nguyên tập tài liệu và câu hỏi, việc thêm truy xuất ngữ nghĩa có giúp xếp đúng nguồn lên trước và thu hồi đủ nguồn trong năm kết quả đầu không?
+
+\noindent\textbf{Thiết kế.} Nhóm dùng PostgreSQL~16, Qdrant~1.20 và mô hình UTH MiniLM INT8 với 44 mục FAQ được chia thành 228 đoạn. Tập 72 câu gồm 20 câu chuẩn, 13 câu diễn đạt lại, 15 câu tự nhiên và 24 câu bổ sung. Ba cấu hình chạy trên cùng bộ nhãn, tắt mô hình sinh. Hit@1 là tỷ lệ câu có kết quả đầu tiên phù hợp. MRR tính trung bình nghịch đảo vị trí nguồn phù hợp đầu tiên, gán 0 nếu không có. Recall@5 tính tỷ phần nguồn kỳ vọng tìm thấy trong năm kết quả đầu rồi lấy trung bình theo câu.
+
+\begin{center}
+\begin{tabular}{lrrr}
+\toprule
+Cấu hình & Hit@1 & MRR & Recall@5 \\
+\midrule
+Từ khóa & 86,11\% & 0,8894 & 86,34\% \\
+Vectơ & 52,78\% & 0,5579 & 54,86\% \\
+Lai & 86,11\% & 0,9051 & 92,36\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent\textbf{Diễn giải.} So với chỉ dùng từ khóa, truy xuất lai giữ nguyên Hit@1 chung và tăng Recall@5 khoảng 6,02 điểm phần trăm. Nhưng trong nhóm 24 câu bổ sung, Hit@1 giảm từ 83,33\% xuống 75,00\%, MRR giảm từ 0,8889 xuống 0,8403, còn Recall@5 tăng từ 83,33\% lên 89,58\%. Nếu chỉ hiển thị kết quả đầu tiên, người dùng có thể gặp bất lợi dù năm kết quả chứa nhiều nguồn đúng hơn.
+
+\noindent\textbf{Giới hạn.} Đây là phép đo xếp hạng, khác với phép kiểm URL sau khi chatbot ghép nguồn. Các cấu hình là những nhánh so sánh trong cùng đợt đo. Không dùng chênh lệch giữa chúng để kết luận hai phiên bản phần mềm có suy giảm hay không. Chưa có bằng chứng về ý nghĩa thống kê của chênh lệch trên câu hỏi mới.
+
+{\small\noindent Dữ liệu: \code{docs/validation/hkdn-ai.json}. Đối chiếu tải và kết luận theo phiên bản bàn giao tại \code{docs/validation/hkdn-release.md}.\par}

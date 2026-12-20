@@ -1,0 +1,5 @@
+flowchart LR
+    A["FastAPI"] -->|Ghi giao dịch| B["PostgreSQL 16<br/>uth_library"]
+    B -->|Cập nhật chỉ mục| C["book_search<br/>ISBN và toàn văn"]
+    B -->|Ghi cùng giao dịch| D["vector_outbox"]
+    D -->|Xử lý nền| E["Qdrant"]

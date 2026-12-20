@@ -7,7 +7,7 @@ flowchart LR
 
     subgraph Edge["Tầng Biên mạng & Điều phối HA"]
         CF["Cloudflare Worker (junndung.tech)<br/>Kiểm tra /ready & X-UTH-Cluster<br/>Chuyển đổi dự phòng Chủ động – Dự phòng"]
-        CADDY["Caddy v2 Reverse Proxy<br/>TLS 1.3 · Ẩn Server Header · 0 PII Log"]
+        CADDY["Caddy v2 Reverse Proxy<br/>TLS 1.3 · Ẩn Server Header · giảm định danh Log"]
     end
 
     subgraph App["Container Ứng dụng (FastAPI 0.165 · 1 tiến trình · UID 10001)"]

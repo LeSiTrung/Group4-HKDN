@@ -8,5 +8,5 @@ flowchart LR
     D -->|"Cần tổng hợp đa đoạn"| E["3. Qwen3-1.7B Cục bộ<br/>Cô lập thẻ bằng chứng,<br/>ép lược đồ JSON chọn câu"]
     E --> F{"4. Hậu kiểm dữ kiện<br/>Số, URL HTTPS, không bịa giao dịch,<br/>đọc lại SQLite/PostgreSQL?"}
     F -->|"Đạt kiểm chứng"| OK["Phản hồi bám nguồn<br/>+ Liên kết HTTPS & ngày đối chiếu"]
-    E -.->|"Quá hạn 60s / Ngắt mạch"| FB["5. Dự phòng an toàn<br/>Trích đoạn có nguồn / Cần xác nhận<br/>+ Ghi Khoảng trống (0 PII)"]
+    E -.->|"Quá hạn 60s / Ngắt mạch"| FB["5. Dự phòng an toàn<br/>Trích đoạn có nguồn / Cần xác nhận<br/>+ Ghi Khoảng trống (giảm định danh)"]
     F -.->|"Không đạt"| FB
