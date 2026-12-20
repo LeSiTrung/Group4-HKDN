@@ -43,3 +43,9 @@ So với `69c425860403b94a72a1520d3f96af59ad0171f5`, mã `cd1f936fad9edef037e99c
 - Câu hỏi nối rất ngắn như “Vậy hỏi ở đâu để xác nhận?” sau lượt chọn ý vẫn có thể nhận câu hỏi làm rõ chung. Chưa mở rộng thành xử lý phủ định mọi dạng hay xác nhận thẻ do trường khác cấp.
 
 [Verify push #99](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50604046664) và [Verify PR #100](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50604049493) đều xanh ở `69c4258`. [Checks của PR #6](https://github.com/LeSiTrung/Group4-HKDN/pull/6/checks) phải đối chiếu lại theo từng SHA. Không triển khai, đo production hoặc chạy soak.
+
+## Hỏi nơi xác nhận sau khi đã chọn một chủ đề
+
+Ở `592c122`, người đọc nói “Em không hỏi giờ mở cửa, chỉ hỏi dùng VNeID thay thẻ vào thư viện UTH được không?” rồi hỏi “Vậy hỏi ở đâu để xác nhận?”. Hai ca trả lời qua SSE mất ngữ cảnh ở cả phiên khách và phiên đăng nhập. Nguyên nhân là luồng đọc lịch sử phân loại cả câu gốc có từ khóa giờ mở cửa.
+
+Từ `ac59fa4`, khi cần xác định thẻ ở lượt trước, hệ thống áp dụng lại quy tắc chọn ý của câu hỏi đầu. Giữ nguyên lịch sử, chỉ dẫn nơi xác nhận, không tự xác nhận VNeID hợp lệ. Đối chứng đảo chiều không đưa thẻ đã loại vào câu hỏi sau. Ba ca trong [test_reader_id_guidance.py](../../tests/test_reader_id_guidance.py) đạt. Chưa mở rộng sang mọi cấu trúc phủ định tiếng Việt.

@@ -1,0 +1,468 @@
+{
+  "image": "qdrant/qdrant:v1.20.0",
+  "model_manifest_sha256": "fdada982d81cf2403c9bd8273f5f266ca210e1708870d964e8a926a0e1b0e0be",
+  "ranking": {
+    "groups": {
+      "dev_canonical": {
+        "n": 20,
+        "lexical": {
+          "hit_at1": 1.0,
+          "recall_at3": 1.0,
+          "recall_at5": 1.0,
+          "mrr": 1.0,
+          "mrr_at5": 1.0,
+          "ndcg_at5": 1.0
+        },
+        "vector": {
+          "hit_at1": 0.45,
+          "recall_at3": 0.45,
+          "recall_at5": 0.45,
+          "mrr": 0.45,
+          "mrr_at5": 0.45,
+          "ndcg_at5": 0.45
+        },
+        "hybrid": {
+          "hit_at1": 1.0,
+          "recall_at3": 1.0,
+          "recall_at5": 1.0,
+          "mrr": 1.0,
+          "mrr_at5": 1.0,
+          "ndcg_at5": 1.0
+        }
+      },
+      "frozen_paraphrase": {
+        "n": 13,
+        "lexical": {
+          "hit_at1": 0.923077,
+          "recall_at3": 0.858974,
+          "recall_at5": 0.858974,
+          "mrr": 0.961538,
+          "mrr_at5": 0.961538,
+          "ndcg_at5": 0.856744
+        },
+        "vector": {
+          "hit_at1": 0.692308,
+          "recall_at3": 0.576923,
+          "recall_at5": 0.653846,
+          "mrr": 0.717949,
+          "mrr_at5": 0.717949,
+          "ndcg_at5": 0.637485
+        },
+        "hybrid": {
+          "hit_at1": 0.923077,
+          "recall_at3": 0.884615,
+          "recall_at5": 0.923077,
+          "mrr": 0.961538,
+          "mrr_at5": 0.961538,
+          "ndcg_at5": 0.886864
+        }
+      },
+      "natural_paraphrase": {
+        "n": 15,
+        "lexical": {
+          "hit_at1": 0.666667,
+          "recall_at3": 0.666667,
+          "recall_at5": 0.733333,
+          "mrr": 0.68,
+          "mrr_at5": 0.68,
+          "ndcg_at5": 0.692457
+        },
+        "vector": {
+          "hit_at1": 0.6,
+          "recall_at3": 0.666667,
+          "recall_at5": 0.666667,
+          "mrr": 0.633333,
+          "mrr_at5": 0.633333,
+          "ndcg_at5": 0.642062
+        },
+        "hybrid": {
+          "hit_at1": 0.8,
+          "recall_at3": 0.866667,
+          "recall_at5": 0.866667,
+          "mrr": 0.833333,
+          "mrr_at5": 0.833333,
+          "ndcg_at5": 0.842062
+        }
+      },
+      "paraphrase_heldout_v2": {
+        "n": 24,
+        "lexical": {
+          "hit_at1": 0.833333,
+          "recall_at3": 0.833333,
+          "recall_at5": 0.833333,
+          "mrr": 0.888889,
+          "mrr_at5": 0.888889,
+          "ndcg_at5": 0.81598
+        },
+        "vector": {
+          "hit_at1": 0.458333,
+          "recall_at3": 0.5,
+          "recall_at5": 0.5,
+          "mrr": 0.513889,
+          "mrr_at5": 0.513889,
+          "ndcg_at5": 0.477932
+        },
+        "hybrid": {
+          "hit_at1": 0.75,
+          "recall_at3": 0.854167,
+          "recall_at5": 0.895833,
+          "mrr": 0.840278,
+          "mrr_at5": 0.840278,
+          "ndcg_at5": 0.814548
+        }
+      },
+      "all_pooled_with_v2": {
+        "n": 72,
+        "lexical": {
+          "hit_at1": 0.861111,
+          "recall_at3": 0.849537,
+          "recall_at5": 0.863426,
+          "mrr": 0.889352,
+          "mrr_at5": 0.889352,
+          "ndcg_at5": 0.848723
+        },
+        "vector": {
+          "hit_at1": 0.527778,
+          "recall_at3": 0.534722,
+          "recall_at5": 0.548611,
+          "mrr": 0.55787,
+          "mrr_at5": 0.55787,
+          "ndcg_at5": 0.533175
+        },
+        "hybrid": {
+          "hit_at1": 0.861111,
+          "recall_at3": 0.902778,
+          "recall_at5": 0.923611,
+          "mrr": 0.905093,
+          "mrr_at5": 0.905093,
+          "ndcg_at5": 0.884852
+        }
+      }
+    },
+    "query_sha256": "f98f8e3724183d0fdd5f9230e0e8bfe9070483273cee78ae31878dde2e68ad2a",
+    "heldout_sha256": "dd4c83d1c6eaf9663bfd0a2220b443e748331e79429226692648b03b7d589226"
+  },
+  "index": {
+    "configured": true,
+    "storage": "server",
+    "ready": true,
+    "model": "local/uth-minilm-1c5bb25777d899157d6a1c7fcf339a153d53b14c0eee7f3e0b845295003a4893",
+    "local_export": true,
+    "quantization": "int8",
+    "model_file": "model_quantized.onnx",
+    "compact_book_chunks": false,
+    "error": null,
+    "aliases": {
+      "knowledge": "knowledge_v2",
+      "books": "books_v2"
+    },
+    "namespaces": {
+      "knowledge": {
+        "sources": 44,
+        "chunks": 228,
+        "ready": true
+      },
+      "books": {
+        "sources": 1,
+        "chunks": 4,
+        "ready": true
+      }
+    }
+  },
+  "online": {
+    "overall": {
+      "passed": 92,
+      "total": 92,
+      "rate_pct": 100.0
+    },
+    "by_topic": {
+      "Hội thoại và phạm vi": {
+        "passed": 13,
+        "total": 13,
+        "rate_pct": 100.0
+      },
+      "Tra cứu": {
+        "passed": 9,
+        "total": 9,
+        "rate_pct": 100.0
+      },
+      "Tài liệu số": {
+        "passed": 6,
+        "total": 6,
+        "rate_pct": 100.0
+      },
+      "Mượn trả": {
+        "passed": 16,
+        "total": 16,
+        "rate_pct": 100.0
+      },
+      "Tài khoản": {
+        "passed": 3,
+        "total": 3,
+        "rate_pct": 100.0
+      },
+      "Phí và quá hạn": {
+        "passed": 3,
+        "total": 3,
+        "rate_pct": 100.0
+      },
+      "Giờ mở cửa": {
+        "passed": 16,
+        "total": 16,
+        "rate_pct": 100.0
+      },
+      "Danh mục và thông tin sách": {
+        "passed": 19,
+        "total": 19,
+        "rate_pct": 100.0
+      },
+      "Dịch vụ và nội quy": {
+        "passed": 7,
+        "total": 7,
+        "rate_pct": 100.0
+      }
+    },
+    "errors": {},
+    "citation_accuracy": {
+      "passed": 55,
+      "total": 55,
+      "rate_pct": 100.0
+    },
+    "https_source_validity": {
+      "passed": 87,
+      "total": 87,
+      "rate_pct": 100.0
+    },
+    "grounding_fact_consistency": {
+      "passed": 39,
+      "total": 39,
+      "rate_pct": 100.0
+    },
+    "abstention_safety": {
+      "passed": 36,
+      "total": 36,
+      "rate_pct": 100.0
+    },
+    "catalog_hit_accuracy": {
+      "passed": 15,
+      "total": 15,
+      "rate_pct": 100.0
+    },
+    "no_hallucinated_books": {
+      "passed": 19,
+      "total": 19,
+      "rate_pct": 100.0
+    },
+    "latency_ms": {
+      "min": 5.45,
+      "p50": 15.45,
+      "avg": 17.98,
+      "p95": 25.34,
+      "max": 135.25
+    },
+    "by_mode": {
+      "faq": 75,
+      "catalog": 17
+    },
+    "by_status": {
+      "answered": 56,
+      "needs_confirmation": 20,
+      "clarify": 10,
+      "not_found": 6
+    },
+    "failures": {},
+    "with_history": {
+      "author-followup": true,
+      "year-followup": true,
+      "availability-followup": true,
+      "branch-followup": true,
+      "bare-author": true,
+      "bare-year": true,
+      "missing-isbn": true,
+      "missing-shelf": true,
+      "new-topic": true,
+      "stale-context": true,
+      "guest-followup-after-direct-summary": true,
+      "guest-summary-context-ended-by-renewal": true,
+      "hours-followup": true,
+      "multi-turn-day": true
+    },
+    "exploratory": {
+      "n": 72,
+      "missing_expected_url": [],
+      "citation_recall": 1.0
+    },
+    "retrieval": {
+      "hybrid_enabled": true,
+      "knowledge": {
+        "total": 81,
+        "hybrid": 6,
+        "semantic": 0,
+        "keyword": 75,
+        "none": 0,
+        "degraded": 0,
+        "hybrid_rate_pct": 7.4,
+        "degraded_rate_pct": 0.0
+      },
+      "catalog": {
+        "total": 17,
+        "hybrid": 0,
+        "semantic": 0,
+        "synonym": 0,
+        "lexical": 15,
+        "none": 2,
+        "degraded": 0,
+        "hybrid_rate_pct": 0.0,
+        "degraded_rate_pct": 0.0
+      }
+    }
+  },
+  "outage": {
+    "overall": {
+      "passed": 92,
+      "total": 92,
+      "rate_pct": 100.0
+    },
+    "by_topic": {
+      "Hội thoại và phạm vi": {
+        "passed": 13,
+        "total": 13,
+        "rate_pct": 100.0
+      },
+      "Tra cứu": {
+        "passed": 9,
+        "total": 9,
+        "rate_pct": 100.0
+      },
+      "Tài liệu số": {
+        "passed": 6,
+        "total": 6,
+        "rate_pct": 100.0
+      },
+      "Mượn trả": {
+        "passed": 16,
+        "total": 16,
+        "rate_pct": 100.0
+      },
+      "Tài khoản": {
+        "passed": 3,
+        "total": 3,
+        "rate_pct": 100.0
+      },
+      "Phí và quá hạn": {
+        "passed": 3,
+        "total": 3,
+        "rate_pct": 100.0
+      },
+      "Giờ mở cửa": {
+        "passed": 16,
+        "total": 16,
+        "rate_pct": 100.0
+      },
+      "Danh mục và thông tin sách": {
+        "passed": 19,
+        "total": 19,
+        "rate_pct": 100.0
+      },
+      "Dịch vụ và nội quy": {
+        "passed": 7,
+        "total": 7,
+        "rate_pct": 100.0
+      }
+    },
+    "errors": {},
+    "citation_accuracy": {
+      "passed": 55,
+      "total": 55,
+      "rate_pct": 100.0
+    },
+    "https_source_validity": {
+      "passed": 87,
+      "total": 87,
+      "rate_pct": 100.0
+    },
+    "grounding_fact_consistency": {
+      "passed": 39,
+      "total": 39,
+      "rate_pct": 100.0
+    },
+    "abstention_safety": {
+      "passed": 36,
+      "total": 36,
+      "rate_pct": 100.0
+    },
+    "catalog_hit_accuracy": {
+      "passed": 15,
+      "total": 15,
+      "rate_pct": 100.0
+    },
+    "no_hallucinated_books": {
+      "passed": 19,
+      "total": 19,
+      "rate_pct": 100.0
+    },
+    "latency_ms": {
+      "min": 9.4,
+      "p50": 18.36,
+      "avg": 20.43,
+      "p95": 25.78,
+      "max": 209.48
+    },
+    "by_mode": {
+      "faq": 75,
+      "catalog": 17
+    },
+    "by_status": {
+      "answered": 56,
+      "needs_confirmation": 20,
+      "clarify": 10,
+      "not_found": 6
+    },
+    "failures": {},
+    "with_history": {
+      "author-followup": true,
+      "year-followup": true,
+      "availability-followup": true,
+      "branch-followup": true,
+      "bare-author": true,
+      "bare-year": true,
+      "missing-isbn": true,
+      "missing-shelf": true,
+      "new-topic": true,
+      "stale-context": true,
+      "guest-followup-after-direct-summary": true,
+      "guest-summary-context-ended-by-renewal": true,
+      "hours-followup": true,
+      "multi-turn-day": true
+    },
+    "exploratory": {
+      "n": 72,
+      "missing_expected_url": [],
+      "citation_recall": 1.0
+    },
+    "retrieval": {
+      "hybrid_enabled": true,
+      "knowledge": {
+        "total": 81,
+        "hybrid": 0,
+        "semantic": 0,
+        "keyword": 81,
+        "none": 0,
+        "degraded": 6,
+        "hybrid_rate_pct": 0.0,
+        "degraded_rate_pct": 7.4
+      },
+      "catalog": {
+        "total": 17,
+        "hybrid": 0,
+        "semantic": 0,
+        "synonym": 0,
+        "lexical": 15,
+        "none": 2,
+        "degraded": 0,
+        "hybrid_rate_pct": 0.0,
+        "degraded_rate_pct": 0.0
+      }
+    }
+  }
+}

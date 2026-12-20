@@ -1,6 +1,6 @@
 # Diễn tập vận hành và khôi phục HKDN
 
-Đánh giá **chỉ trên dữ liệu tổng hợp**. Bằng chứng hiện có từ nhánh `release/hkdn-evidence-20261220`; khi rà, HEAD là `dad6f36` cùng các thay đổi chưa commit. Tệp số liệu không lưu SHA của ứng dụng, vì vậy không dùng để cam kết kết quả trên commit cuối hoặc production. [Bằng chứng tổng hợp](hkdn-restore.json) · [Quy trình vận hành](../operations.md) · [Hai máy và Worker](../../deploy/cloudflare/HA.md).
+Ngày 20/12/2026, trên dữ liệu tổng hợp. [Diễn tập PR #6](hkdn-restore-pr6.json) chạy với mã ứng dụng `4cca44e` và kiểm riêng engine, trạng thái sẵn sàng, phiên sau phục hồi. [Kết quả cũ](hkdn-restore.json) được giữ để đối chiếu. Xem [quy trình vận hành](../operations.md) và [hai máy cùng Worker](../../deploy/cloudflare/HA.md).
 
 | Hạng mục | Kết luận | Bằng chứng hay giới hạn |
 | --- | --- | --- |
@@ -9,7 +9,7 @@
 | Quay về điểm sao lưu | **PASS — fixture** | Số bản có thể mượn: 2 trước dump, 3 sau một thay đổi, 2 khi trỏ bản đã restore. Đây là phục hồi tại thời điểm backup, không giữ thay đổi phát sinh sau đó. |
 | Xuất dự phòng từ snapshot mới nhất | **PASS — fixture, không phải cắt lưu lượng** | SQLite v4 xuất từ PG thử mới nhất giữ mức tồn 3, thu hồi phiên và token/OTP. SQLite không phải mặc định để quay lui production đang chạy PostgreSQL. |
 | API kiểm tra hậu phục hồi | **PASS — fixture** | `/health`, `/ready`, tra cứu đều HTTP 200. Chưa xác minh bản triển khai, quyền runtime hay PostgreSQL 17 ở lần chạy này. Cấu hình Ollama/vector bị tắt. |
-| Failover và phục hồi phụ thuộc thật | **NOT VERIFIED** | Cơ chế Worker, shard và outbox đã rà source; không đổi origin hay tạo gián đoạn trên production. Không có chứng cứ chuyển tải giữa hai origin đang chạy cùng DB, hoặc phục hồi Ollama/Qdrant thật trong lượt này. |
+| Failover và phục hồi phụ thuộc thật | **NOT VERIFIED** | Cơ chế Worker, shard và outbox đã rà source; không đổi origin hay tạo gián đoạn trên production. Phạm vi thử trên hai luồng Uvicorn cục bộ và khi Qdrant dừng được ghi ở [ma trận PR #6](hkdn-release.md). Chưa kiểm chuyển tải trên mạng thật. |
 | Benchmark staging và soak 24–72 giờ | **OUT OF SCOPE** | Theo yêu cầu của đợt bàn giao HKDN; không thay bằng smoke nội bộ. |
 
 ## Trình tự vận hành
@@ -27,3 +27,28 @@
 - Cổng nghiệm thu hiệu năng trong yêu cầu HKDN: p95 tra cứu mặc định không quá 500 ms ở 50 người dùng trên cả 5 lượt local độc lập, không lỗi hoặc sai lệch dữ liệu. Báo cáo diễn tập khôi phục này không chứng minh cổng đó. RPO/RTO production do chủ hệ thống phê duyệt sau diễn tập tương đương, không suy từ fixture.
 
 Không có phát hành hay thay đổi production trong diễn tập. Không dùng SQLite self-test, báo cáo fixture hoặc một phản hồi 200 làm bằng chứng GO production.
+
+
+## Diễn tập lại bằng dữ liệu tổng hợp
+
+Từ gốc kho, dùng Python 3.11 và phụ thuộc trong `backend/requirements-dev.txt`. Docker cục bộ phải có ảnh `postgres:16-alpine`. Dùng thư mục đầu ra riêng đã tạo sẵn. Tập lệnh từ chối ghi đè tệp kết quả và tự hủy đúng container nó tạo. Thử khôi phục ban đầu phải thất bại vì chưa cài `pg_trgm`. Chỉ công nhận kết quả nếu không còn schema dở dang, lần khôi phục đủ extension thành công và mọi bước sau đó đều đạt.
+
+```powershell
+python scripts/restore.py --self-test
+python scripts/rehearse_postgres.py --tests --output tmp/restore-new.json
+```
+
+Kết quả PostgreSQL dùng role quản trị của container dùng một lần. Trên đích được duyệt cần kiểm riêng quyền tối thiểu của role ứng dụng, thời gian sao lưu/phục hồi và hạn lưu. Đừng chuyển lưu lượng nếu chưa đối chiếu ghi mới sau snapshot.
+
+
+## Chuyển dự phòng trên loopback
+
+Chạy `python scripts/rehearse_failover.py` với Node 22 trở lên và PostgreSQL 16 dùng một lần như [hướng dẫn](hkdn-release.md#tái-lập-pr-6). Tập lệnh yêu cầu xác nhận qua UTH_BENCHMARK_DISPOSABLE_PG=1, địa chỉ loopback và môi trường sạch. Nó tạo hai máy chủ Uvicorn trong hai luồng của cùng tiến trình. Cả hai dùng một cơ sở dữ liệu tạm. Node thực thi Worker với lớp chuyển hai tên miền origin về cổng cục bộ, cấm chuyển hướng.
+
+| Thao tác | Origin thực tế | Danh mục và phiên |
+|---|---|---|
+| Mở danh mục Olympic, tạo bạn đọc thử và gọi /api/auth/me | laptop | PASS |
+| Tắt máy chủ chính, gửi lại cookie | instabox | PASS |
+| Khởi động lại máy chủ chính, vẫn dùng cookie đầu | laptop | PASS |
+
+So khớp mã băm toàn trang JSON và địa chỉ email thử. Mỗi pha khởi động Worker mới. Kết quả không xác minh thời gian chờ của cùng một Worker, rớt kết nối giữa giao dịch, đứt mạng liên vùng, mất PostgreSQL, DNS, TLS hay chuyển dự phòng Cloudflare thật. CI chạy lại bước này sau pytest.

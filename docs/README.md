@@ -2,7 +2,7 @@
 
 Tài liệu dự án được phân loại theo bốn nhóm của khung **Diátaxis** để người đọc tìm đúng nội dung theo mục tiêu mà không cần đọc lặp lại đặc tả OpenAPI (`/docs` và `/openapi.json` chỉ bật trong chế độ kiểm thử) hoặc lược đồ SQL ([PostgreSQL](../backend/app/database/migrations/) và [SQLite](../backend/app/database/connection.py)).
 
-**Bàn giao HKDN:** [Ma trận nghiệm thu](validation/hkdn-release.md) · [Diễn tập vận hành và khôi phục](validation/hkdn-operations.md).
+**Bàn giao HKDN:** [Báo cáo, slide và kịch bản](thesis/bao-cao-hkdn/README.md) · [Ma trận nghiệm thu](validation/hkdn-release.md) · [Diễn tập vận hành và khôi phục](validation/hkdn-operations.md).
 
 ## Đọc theo vai trò
 

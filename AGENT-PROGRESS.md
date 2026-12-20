@@ -81,3 +81,17 @@ Bảo toàn Windows `release/hkdn-evidence-20261220` và WIP chưa đưa sang; c
 
 - `cd1f936`: sửa “không hỏi giờ … chỉ hỏi VNeID/thẻ”, giữ nội dung và nguồn của chủ đề đã chọn. Tin nhắn gốc được lưu, tóm tắt không coi chủ đề đã loại là ý định mới. Các câu có hai ý thật và câu có/không vẫn theo quy tắc cũ.
 - 121 backend chức năng đạt. Ca chọn VNeID giảm lịch + FAQ 2→0; ca chọn lịch có nguồn giữ lượt lịch, bỏ FAQ. [Phạm vi và kiểm chứng](docs/validation/hkdn-chat-follow-up.md#tiếp-nối-chỉ-trả-lời-chủ-đề-bạn-đọc-chọn). Chưa có p95; giữ câu nối ngắn làm rõ và thẻ trường ngoài làm hạng mục tiếp theo. Verify #99/#100 của 69c4258 xanh, SHA mới cần Verify riêng. Không merge/deploy.
+### PR #6 · tiếp nối tại Windows
+
+Đã rà `592c122` (Verify 3/3, không có luồng review chưa giải quyết). Giữ nguyên các sửa lỗi của PR và tiếp tục trên `release/hkdn-evidence-followup-20261220`. Nhánh cục bộ ban đầu lưu tại `77fc327`, không dùng làm nhánh phát hành. Không merge, không triển khai. Staging benchmark và soak 24–72 giờ ngoài phạm vi.
+
+- `ac59fa4` sửa câu nối xác nhận VNeID sau khi loại chủ đề giờ mở cửa. Hai ca SSE lỗi trước sửa đã đạt cho khách và phiên đăng nhập. Kiểm soát ngược không nhắc lại thẻ đã bị loại. Tách UTH_POSTGRES_URL khỏi hai trình đánh giá.
+- `4cca44e` giữ hợp đồng trang tra cứu, xác thực và mã hóa phản hồi trong cùng lượt chạy đồng bộ. 110 ca liên quan đạt. `c39c518` sửa phát hiện Chrome. Vite 105 module, 367 Vitest, 21 Worker, Chrome 15+2+3. Khôi phục DB thử qua 32 test và đối chiếu 30 bảng. Qdrant hoạt động và gián đoạn đều 92/92; so lại 72 câu cùng nhãn.
+- Đã dựng lại báo cáo 71 trang và slide 10 trang. Cần chốt tải độc lập, chuyển dự phòng và xem Verify theo SHA cuối. Chi tiết trong [hồ sơ](docs/validation/hkdn-release.md).
+
+### Chốt kiểm thử tại máy phát triển · PR #6
+
+- Đã kiểm lại A `592c122` và B `4cca44e` bằng mã lấy từ Git. 92/92 cả khi bật và ngắt Qdrant. 72 truy vấn không đổi điểm. Ollama CPU có 3 RAG và 69 FAQ, 62/62 ca an toàn ở lần chạy riêng. Chưa xác minh GPU ổn định.
+- Tra cứu mặc định 50 người đạt 5/5 trước và sau. Trung vị p95 375,64 → 337,45 ms. Giữ cả hồi quy trang 5 kết quả và một lần 503,51 ms khi đồng tải. Chạy `python scripts/verify_hkdn_evidence.py` để tính lại.
+- `2ed01a9` thêm diễn tập Worker vào CI. Laptop → Instabox → laptop giữ phiên và cùng mã băm danh mục trên PostgreSQL 16 thử nghiệm. Chưa kiểm hạ tầng thật. Báo cáo, slide và kịch bản trong [hồ sơ bảo vệ](docs/thesis/bao-cao-hkdn/README.md).
+- [Ma trận và bằng chứng](docs/validation/hkdn-release.md). Mốc mới nhất cần xem [Verify đúng SHA của PR #6](https://github.com/LeSiTrung/Group4-HKDN/pull/6/checks) trước khi kết luận phần mềm. Không merge, không triển khai. Production NO-GO.

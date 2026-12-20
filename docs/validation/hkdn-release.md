@@ -1,5 +1,68 @@
 # Hồ sơ nghiệm thu HKDN: Trợ lý Thư viện UTH
 
+## Nghiệm thu PR #6 ngày 20/12/2026
+
+Bản so sánh A là `592c122`, bản B là `4cca44e`. Từ B đến lúc lập bảng, mã ứng dụng không đổi. Các commit tiếp theo cập nhật kiểm thử, CI, báo cáo và bằng chứng. Đối chiếu SHA mới nhất tại [Checks của PR #6](https://github.com/LeSiTrung/Group4-HKDN/pull/6/checks). Không merge hoặc triển khai.
+
+| Tiêu chí | Kết quả | Phạm vi bằng chứng |
+|---|---|---|
+| Tra cứu mặc định 10/25/50 | PASS | [Trước](hkdn-baseline.json) và [sau](hkdn-candidate.json) đều 5/5 tại 50 người. Không có lỗi HTTP hoặc sai mã băm. |
+| Chẩn đoán khi chạy đồng thời việc khác | FAIL | [Trang 5 kết quả](hkdn-concurrent.json) vượt ngưỡng một lượt. Trang mặc định vẫn đạt 5/5. |
+| AI, trích dẫn, hội thoại và thiếu dữ liệu | PASS | [A](hkdn-ai-before-pr6.json) và [B](hkdn-ai-pr6.json) bằng nhau về điểm chất lượng và xếp hạng. [Bảng điểm](hkdn-faq-pr6.md) và [ca VNeID](hkdn-chat-follow-up.md). |
+| Website, quản trị, tài liệu học tập và đăng nhập | PASS | [Chrome 159](hkdn-ui.md), 15 trạng thái ở ba kích thước, 2 lượt tài liệu và 3 lượt xác thực. 367 Vitest, build Vite 105 module, 21 test Worker. |
+| Phân quyền, nhập liệu, OCR, mượn trả | PASS trong các ca tự động | Đối chiếu [bộ test](../../tests/) và [CI](../../.github/workflows/verify.yml). 110 ca liên quan chat và danh mục, 32 ca PostgreSQL/migration/shared, 41 ca demo và đánh giá. Các nhóm có thể giao nhau. Chưa nghiệm thu nghiệp vụ với thủ thư trên dữ liệu thật. |
+| Sao lưu, phục hồi, rollback dữ liệu, session và định tuyến | PASS trên dữ liệu mẫu | [Diễn tập](hkdn-operations.md), [30 bảng PostgreSQL 16.16](hkdn-restore-pr6.json), SQLite self-test và Worker qua hai máy chủ HTTP loopback. |
+| Kiểm tra phụ thuộc và phản hồi an toàn | PASS trong lần quét | [npm](hkdn-npm-pr6.json) 140 phụ thuộc và [pip-audit](hkdn-audit-pr6.json) 78 gói không báo lỗ hổng đã biết. [62/62 ca an toàn](hkdn-safety-pr6.json) ở cấu hình Ollama. Chưa kiểm toàn bộ hệ điều hành, image, quyền và hạ tầng triển khai. |
+| Full suite và CI mới nhất | NOT VERIFIED khi lập bảng | Chỉ lấy kết quả Verify cho đúng SHA của lần bàn giao. Mốc A đã đạt 3/3. |
+| Hồ sơ bảo vệ | PASS về kỹ thuật | [Báo cáo 71 trang, slide 10 trang, nguồn LaTeX, kịch bản 10 phút, dự phòng và 12 câu phản biện](../thesis/bao-cao-hkdn/README.md). Đã kiểm bố cục 81 trang. Chưa có duyệt học thuật chính thức. |
+| Vận hành thật | NOT VERIFIED | Chưa kiểm quyền tại đích, dữ liệu LIC/OPAC thật, cảnh báo, đồng bộ liên máy, RPO/RTO, khôi phục và chuyển lưu lượng trên hạ tầng đích. |
+| Benchmark staging và soak 24–72 giờ | OUT OF SCOPE | Loại khỏi đợt nghiệm thu theo yêu cầu. |
+
+**SOFTWARE READY** giới hạn ở môi trường thử khi Verify của SHA bàn giao đạt đầy đủ. **DEFENSE READY** cho trình diễn kỹ thuật kèm giới hạn thực nghiệm. **PRODUCTION READINESS** ở mức **NO-GO**. Chưa có căn cứ cho phép đưa vào khai thác.
+
+### Đo tại máy phát triển
+
+Docker Desktop Linux trên Windows, Ryzen 7 6800H, Python 3.11.18, PostgreSQL 16.16. Dùng cùng bộ đo `scripts/catalog_gate.py` của B với hai cây mã ứng dụng tách từ Git. Mỗi lượt tạo API, trình phát tải và DB mới. Một client mỗi người, 2.501 sách tổng hợp, truy vấn Python có 250 kết quả, bật mượn trả, tắt AI và vector. Mỗi URL có bốn lần dò trước khi đo. Mỗi pha có 100 mẫu. Từng p95 tính bằng nội suy tuyến tính. Phép đo gồm thời gian nhận phản hồi, loại thời gian kiểm JSON tại client.
+
+| URL và phiên bản | Trung vị p95 tại 10 / 25 / 50 người (ms) | Năm p95 tại 50 người (ms) |
+|---|---|---|
+| Mặc định 20, A | 57,49 / 159,45 / 375,64 | 363,22 · 375,64 · 351,41 · 380,15 · 390,29 |
+| Mặc định 20, B | 52,71 / 147,74 / 337,45 | 347,61 · 335,20 · 293,00 · 350,22 · 337,45 |
+| Trang 5 kết quả, A | 50,55 / 167,81 / 213,62 | 211,42 · 223,75 · 231,29 · 213,62 · 208,56 |
+| Trang 5 kết quả, B | 48,36 / 119,49 / 338,49 | 338,49 · 310,49 · 275,11 · 383,43 · 394,64 |
+
+Cả 6.000 mẫu và 80 lần dò đều đúng HTTP 200 và mã băm theo URL. Chạy năm lượt A rồi năm lượt B khi ngừng các tác vụ QA khác. Thứ tự cố định có thể gây nhiễu. Trung vị ở 50 người giảm 38,19 ms trên trang mặc định và **tăng 124,87 ms** khi lấy 5 kết quả. Chưa thể quy toàn bộ thay đổi cho mã ứng dụng. Lượt chẩn đoán B trước khi tách tải có thêm 3.000 mẫu hợp lệ nhưng p95 trang 5 đạt 503,51 ms ở lần đầu, khiến bộ đo kết thúc với mã 1.
+
+### Chất lượng và giới hạn
+
+- Trên PostgreSQL và Qdrant 1.20.0, cả A và B đều đạt 92/92 khi trực tuyến và 92/92 sau khi dừng Qdrant. Sáu truy xuất hybrid chuyển sang từ khóa. 14 ca có lịch sử đạt. Bản kiểm FAQ tắt LLM/vector đạt nguồn kỳ vọng 55/55, dữ kiện 39/39, URL HTTPS 87/87, từ chối hoặc hỏi lại 36/36.
+- Trên 72 truy vấn gộp, Hit@1 / Recall@5 / MRR lần lượt là 86,11% / 86,34% / 0,8894 với từ khóa, 52,78% / 54,86% / 0,5579 với vector và 86,11% / 92,36% / 0,9051 với hybrid. Trong 24 câu giữ riêng, hybrid tăng Recall@5 từ 83,33% lên 89,58% nhưng Hit@1 giảm từ 83,33% xuống 75% và MRR giảm từ 0,8889 xuống 0,8403 so với từ khóa. Đây là so sánh phương pháp, độc lập với so sánh phiên bản.
+- [Chat streaming](hkdn-stream-pr6.json) dùng 44 FAQ và vector INT8, một lượt mỗi cấu hình, 500 lần bootstrap. Không LLM có 72 lượt FAQ. Với Qwen3 1.7B CPU có 69 FAQ và 3 RAG. Cả hai cấu hình có 55 phản hồi trả lời và 17 yêu cầu xác nhận, Recall nguồn 1,0. Mẫu sinh văn bản quá nhỏ để kết luận về độ chính xác chung. Thử GPU thăm dò khi cây mã đang thay đổi từng có lỗi HTTP 500 ở Ollama và chuyển dự phòng. Độ ổn định GPU chưa xác minh.
+
+### Tái lập PR #6
+
+Chạy lệnh đầu để đối chiếu hai bộ JSON, kiểm mã băm đã ghi và tính lại p95. Dòng FAIL của phép đo song song được giữ riêng. Các lệnh tiếp theo cần môi trường thử sạch, không nạp .env, Python 3.11, phụ thuộc dự án, PostgreSQL 16 dùng một lần có quyền tạo DB trên 127.0.0.1 và biến UTH_TEST_PG trỏ thẳng đến DB postgres với cổng tường minh. Không dùng tunnel. Cần Qdrant 1.20.0 có sẵn trong Docker và model INT8 cục bộ cho phần hybrid. Chỉ chạy phần cuối với dịch vụ Ollama thử riêng có qwen3:1.7b và biến OLLAMA_QA_URL trỏ tới cổng loopback của nó. Đặt thư mục đầu ra mới cho mỗi lần đo.
+
+```powershell
+python scripts/verify_hkdn_evidence.py
+$env:PYTHON_DOTENV_DISABLED = "1"
+$env:UTH_BENCHMARK_DISPOSABLE_PG = "1"
+$model = "training/runtime/uth-minilm-2026-11-26/onnx-int8-parity.json"
+python scripts/catalog_gate.py --output tmp/load-new.json
+python scripts/rehearse_failover.py
+python scripts/evaluate_rag_quality.py --postgres --profile public-faqs --output tmp/faq-new.json --markdown tmp/faq-new.md
+python scripts/evaluate_hybrid_fixture.py --embedding-export $model --output tmp/hybrid-new.json
+python scripts/evaluate_ablation.py --embedding-export $model --output tmp/e2e-new.json --e2e-stream --e2e-modes e2e_vectors_int8_ollama_cpu,e2e_vectors_int8_no_llm --ollama-url "$env:OLLAMA_QA_URL" --bootstrap-resamples 500 --seed 20261219 --timing-rounds 1
+```
+
+Lệnh cuối chạy cả bộ đánh giá. Tệp streaming đính kèm chỉ lưu cấu hình và nhóm `all_pooled_with_v2` từ hàm `run_e2e_stream_mode`. Đối chiếu điểm, số câu và mã băm tập câu hỏi. Độ trễ thay đổi theo thiết bị.
+
+---
+
+## Lưu trữ các mốc trước khi tiếp nối PR #6
+
+Các nhận định và trạng thái bên dưới thuộc thời điểm lập từng hồ sơ cũ. Dùng bảng đầu tệp cho bản bàn giao hiện tại.
+
 **Phạm vi:** Tiếp tục công việc bàn giao đang dở tại Windows. Mốc đầu vào `dad6f36efb7241547450911f1428348226558b5e` (đúng `main` khi chốt). Bản tiếp nối ở nhánh riêng; không thay tệp trong worktree Windows, không dùng dữ liệu thật, không merge/deploy, không gọi production. Benchmark staging và soak 24–72 giờ **OUT OF SCOPE** theo yêu cầu của đợt này.
 
 ## Chốt trạng thái
@@ -30,8 +93,8 @@ Tổng hợp lại từ 9.000 mẫu HTTP+120 warmup qua các bộ ghi Windows/Li
 | Bộ đã lưu ở mốc dad6f36 | Mặc định 20 công bố danh mục: từng p95 @50 (ms) | Số lượt đạt ≤500 | Trang 5 lịch sử: từng p95 @50 (ms) |
 | --- | --- | --- | --- |
 | Windows, shared-client | 1.453,48 / 1.763,29 / 1.809,36 / 4.958,97 / 2.018,23 | 0/5 | 1.490,17 / 1.588,62 / 1.627,20 / 4.707,99 / 1.622,24 |
-| Windows, một client mỗi người | 623,86 / 455,74 / 470,57 / 739,14 / 650,67 | 2/5 | 466,72 / 210,99 / 447,62 / 340,28 / 273,25 |
-| Linux, native fixture | 867,85 / 475,81 / 849,38 / 613,26 / 588,07 | 1/5 | 1.059,48 / 625,03 / 720,50 / 634,13 / 497,92 |
+| Docker Linux trên Windows, một client mỗi người | 623,86 / 455,74 / 470,57 / 739,14 / 650,67 | 2/5 | 466,72 / 210,99 / 447,62 / 340,28 / 273,25 |
+| Docker Linux trên Windows, shared-client | 867,85 / 475,81 / 849,38 / 613,26 / 588,07 | 1/5 | 1.059,48 / 625,03 / 720,50 / 634,13 / 497,92 |
 
 ### Đối chứng mới, cùng máy cloud và cùng harness
 

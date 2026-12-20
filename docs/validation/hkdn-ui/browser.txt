@@ -1,0 +1,21 @@
+Chrome 159.0.8154.108
+PASS 390 chat
+PASS 390 answer
+PASS 390 catalog
+PASS 390 admin
+PASS 390 users
+PASS 768 chat
+PASS 768 answer
+PASS 768 catalog
+PASS 768 admin
+PASS 768 users
+PASS 1440 chat
+PASS 1440 answer
+PASS 1440 catalog
+PASS 1440 admin
+PASS 1440 users
+PASS Chrome 390
+PASS Chrome 1440
+PASS chromium 320
+PASS chromium 390
+PASS chromium 1440
