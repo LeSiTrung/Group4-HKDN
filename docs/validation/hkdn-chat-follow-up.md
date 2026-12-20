@@ -19,3 +19,15 @@
 - Còn thiếu: câu gộp ngày lễ và VNeID có thể chỉ trả lời phần đầu; ngày âm lịch chưa có lịch theo ngày/cơ sở đã xác minh. Không tuyên bố hết lỗi, không thay nhãn bộ câu hỏi, không cập nhật kết luận production.
 
 [Verify push #95](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50601272052) và [Verify PR #96](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50601274555) đều xanh 3/3 job ở `01225e9`. Với commit mới phải xem [Checks của PR #6](https://github.com/LeSiTrung/Group4-HKDN/pull/6/checks) theo đúng SHA.
+
+## Tiếp nối: hỏi giờ ngày lễ và giấy tờ trong cùng tin nhắn
+
+So với `4536bdcae4da10371e525a2ac8aad6835870dc8a`, mã `e78c582b056d657baa8b8c25eb785ec25c8c5e44` sửa trường hợp câu hai ý rõ ràng bị trả lời thiếu:
+
+- Tách một câu về **giờ phục vụ ngày lễ dương lịch** ở cơ sở UTH đã nhận diện và một câu về **VNeID hoặc thẻ trên app UTH**. Dùng lại các quy tắc hiện hành của từng mục, trả theo thứ tự hỏi, giữ nguồn riêng. Lịch đặc biệt cần thông báo riêng theo đúng cơ sở và ngày; không dùng giờ ngày thường để suy ra.
+- VNeID vẫn cần xác nhận. [Hướng dẫn của Phòng Đào tạo UTH](https://daotao.ut.edu.vn/huong-dan-su-dung-the-sinh-vien-dien-tu-uth/) nói về thẻ mở trực tiếp trên app, còn [quy định của LIC](https://lic.ut.edu.vn/quy-dinh-muon-tra-tai-lieu/) không thêm xác nhận thay thẻ bằng VNeID. Nếu ngày/thứ mâu thuẫn, chatbot hỏi lại ở mục giờ và vẫn giữ lời hướng dẫn có nguồn ở mục thẻ.
+- 116 ca backend chức năng đạt. Hai test frontend chọn lọc về nhãn chưa xác nhận và hiển thị nguồn đạt; frontend không đổi. Kiểm độc lập các câu mẫu JSON/SSE, thứ tự/nguồn, đối chứng và lưu cuộc trò chuyện của tài khoản giả.
+- Ca ghép đã kiểm giữ 1 truy vấn lịch và giảm truy vấn FAQ 1→0; không gọi mô hình hay vector ở nhánh mới. Đây là số lượt đọc trên fixture, không phải p95 hoặc tốc độ production. Không có cache mới.
+- Không áp bộ tách khi người dùng đang sửa/phủ định chủ đề hoặc hỏi thư viện khác. Không tuyên bố đã xử lý mọi câu ghép: “không hỏi giờ, chỉ hỏi VNeID” và ghép lịch ngày thường–thẻ vẫn cần cải thiện theo đúng ngữ cảnh.
+
+[Verify push #97](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50602650950) và [Verify PR #98](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50602653083) đều đạt 3/3 ở `4536bdc`. Xem [Checks của PR #6](https://github.com/LeSiTrung/Group4-HKDN/pull/6/checks) cho từng SHA mới; không có thay đổi trạng thái production.

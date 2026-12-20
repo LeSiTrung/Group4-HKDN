@@ -70,3 +70,9 @@ Bảo toàn Windows `release/hkdn-evidence-20261220` và WIP chưa đưa sang; c
 - Câu hỏi ngắn về thẻ UTH và sửa ngày lễ giữ ngữ cảnh đúng; không xác nhận ảnh thẻ hoặc lịch chưa có nguồn. UI tạm nghỉ giữ bản nháp, theo một mốc chờ và không tự gửi.
 - Chỉ đọc FAQ khi ý định cần bằng chứng: 1→0 ở câu từ chối ngoài phạm vi, JSON/SSE giữ nội dung. Prototype xếp hạng và snapshot PG không đạt kỳ vọng độ trễ ở mẫu nóng, không tích hợp. Số đo giữ nguyên cả các lượt bất lợi.
 - 104 ca backend, 367/367 Vitest, Vite build, hai viewport Chromium fixture; [ma trận và giới hạn](docs/validation/hkdn-chat-follow-up.md). CI cũ 01225e9 đạt cả push và PR; bản mới cần Verify riêng. Không merge/deploy/soak.
+
+### Giờ phục vụ ngày lễ và giấy tờ: tiếp sau 4536bdc
+
+- `e78c582`: trả đủ hai ý rõ ràng ở đúng phạm vi UTH, giữ thứ tự/trích nguồn và phân biệt chưa có lịch riêng hoặc VNeID chưa được xác nhận. Không thay quy tắc câu đơn.
+- 116 backend chức năng đạt, 2 test giao diện nguồn chọn lọc đạt. Câu ghép kiểm thử đọc lịch 1 lần và giảm FAQ 1→0, không đo p95 hay dùng production/soak. Lưu [bằng chứng và giới hạn](docs/validation/hkdn-chat-follow-up.md#tiếp-nối-hỏi-giờ-ngày-lễ-và-giấy-tờ-trong-cùng-tin-nhắn).
+- `4536bdc` Verify push #97 và PR #98 xanh 3/3. Chờ CI đúng SHA mới; không merge/deploy. Câu chỉ hỏi một ý sau khi phủ định ý kia và ghép lịch ngày thường vẫn là phần tiếp theo.
