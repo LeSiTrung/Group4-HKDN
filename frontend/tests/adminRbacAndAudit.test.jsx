@@ -153,6 +153,7 @@ describe('RBAC Portal (Admin vs Librarian), User Management, Audit Explorer & Ba
       <AdminOverview
         rows={{
           counts: { books: 10, knowledge: 5, users: 3 },
+          database: { engine: 'sqlite' },
           drafts: 0,
           audit: [{ id: 1, actor_id: 1, actor_name: 'Admin', action: 'system.backup', target: '2026-12-13', created_at: '2026-12-13T01:00:00Z' }],
           overview: {

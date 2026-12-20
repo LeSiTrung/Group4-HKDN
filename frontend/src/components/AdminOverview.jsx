@@ -424,6 +424,7 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
     ? { ...rows.database, ...sample.data.database }
     : (sample?.data?.database || rows?.database)
   const isPostgres = database?.engine === 'postgresql'
+  const isSqlite = database?.engine === 'sqlite'
   const runtimeOutboxNewer = Boolean(
     outboxOverride
     && sample?.time
@@ -657,7 +658,7 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
   }
 
   async function handleDatabaseBackup() {
-    if (backupPending.current) return
+    if (!isSqlite || backupPending.current) return
     backupPending.current = true
     setBackupBusy(true)
     setBackupError('')
@@ -1152,12 +1153,16 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
           </div>
         </div>
         <div className="panel stack backup-panel">
-          <h3>{isPostgres ? 'Sao lưu cơ sở dữ liệu (PostgreSQL)' : 'Sao lưu cơ sở dữ liệu (SQLite)'}</h3>
-          {isPostgres ? (
+          <h3>
+            {isPostgres ? 'Sao lưu cơ sở dữ liệu (PostgreSQL)'
+              : isSqlite ? 'Sao lưu cơ sở dữ liệu (SQLite)' : 'Sao lưu cơ sở dữ liệu'}
+          </h3>
+          {isPostgres && (
             <p className="subtle">
               Chế độ PostgreSQL dùng <code>pg_dump -Fc -n uth_library</code> ngoài ứng dụng hoặc <code>scripts/export_postgres_snapshot.py</code> để xuất bản chụp SQLite dự phòng.
             </p>
-          ) : (
+          )}
+          {isSqlite && (
             <>
               <p className="subtle">Tạo bản chụp nhất quán trực tuyến (loại bỏ phiên đăng nhập để bảo mật) và lưu về máy quản trị viên.</p>
               <div className="inline-actions">
@@ -1168,6 +1173,9 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
               <ErrorNotice>{backupError}</ErrorNotice>
               {backupNotice && <small className="subtle" role="status" aria-atomic="true">{backupNotice}</small>}
             </>
+          )}
+          {!isPostgres && !isSqlite && (
+            <p className="subtle">Chưa xác định loại cơ sở dữ liệu. Hãy kiểm tra lại trạng thái hệ thống trước khi sao lưu.</p>
           )}
         </div>
       </div>
