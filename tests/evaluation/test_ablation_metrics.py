@@ -515,7 +515,9 @@ def test_e2e_modes_filter_rejects_unknown_mode():
         )
 
 
-def test_smoke_offline_e2e_stream_multirun_cli(tmp_path: Path):
+def test_smoke_offline_e2e_stream_multirun_cli(tmp_path: Path, monkeypatch):
+    # A developer's direct-mode DSN must never supersede the temporary fixture.
+    monkeypatch.setenv("UTH_POSTGRES_URL", "postgresql://127.0.0.1:1/forbidden")
     out_json = tmp_path / "offline-e2e-2runs.json"
     rc = ab.main([
         "--offline-only",

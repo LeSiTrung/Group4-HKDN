@@ -285,6 +285,13 @@ def retrieve_knowledge(question, rows, vectors=None, *, index_rows=None):
     except UnicodeEncodeError:
         query_fits = False
     effective_vectors = vectors if (vectors is not None and hybrid_search_enabled()) else None
+    if effective_vectors is not None:
+        rrf_k = max(1.0, _rrf_float('RRF_K', 60.0))
+        w_sem = _rrf_float('RRF_WEIGHT_SEMANTIC', 0.85)
+        # A disabled channel (including floating-point underflow at rank 1)
+        # cannot contribute evidence. Keep the normal lexical path instead.
+        if w_sem / (rrf_k + 1) == 0:
+            effective_vectors = None
     semantic, degraded = [], bool(effective_vectors is not None and not strong and not query_fits)
     if effective_vectors is not None and not strong and query_fits:
         try:
@@ -313,9 +320,9 @@ def retrieve_knowledge(question, rows, vectors=None, *, index_rows=None):
     semantic_count = len(semantic_rows)
     method = 'hybrid' if ranked and semantic_rows else 'semantic' if semantic_rows else 'keyword' if ranked else 'none'
     if semantic_rows:
-        rrf_k = max(1.0, _rrf_float('RRF_K', 60.0))
         w_lex = _rrf_float('RRF_WEIGHT_LEXICAL', 1.0)
-        w_sem = _rrf_float('RRF_WEIGHT_SEMANTIC', 0.85)
+        if w_lex == 0:
+            method = 'semantic'
         fused, scores = {}, {}
         for channel, weight in ((ranked, w_lex), (list(semantic_rows.values()), w_sem)):
             if weight <= 0:

@@ -1441,6 +1441,7 @@ def run_e2e_stream_mode(
 
     env_overrides = {
         "PYTHON_DOTENV_DISABLED": "1",
+        "UTH_POSTGRES_URL": "",
         "UTH_DATABASE_URL": "",
         "UTH_NODE": "",
         "QDRANT_URL": "",

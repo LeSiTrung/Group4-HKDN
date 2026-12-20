@@ -434,6 +434,10 @@ input:focus, textarea:focus, select:focus { border-color: var(--primary); }
 .send-button { min-height: 38px; padding: 7px 15px; border-radius: 11px; gap: 6px; font-size: 13px; box-shadow: var(--shadow-cta); }
 .send-button:disabled { background: var(--surface-alt); color: var(--muted); border-color: var(--line); opacity: 1; box-shadow: none; }
 .stop-button { min-height: 38px; padding: 6px 12px; border-radius: 10px; }
+@media (pointer: coarse) {
+  .composer textarea { font-size: 16px; }
+  .composer :is(.icon-button, .send-button, .stop-button) { min-width: 44px; min-height: 44px; }
+}
 
 /* Messages & Safe Markdown */
 .messages { max-width: var(--chat-width); margin: 0 auto; padding: 26px 0 36px; }

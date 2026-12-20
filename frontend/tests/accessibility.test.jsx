@@ -384,6 +384,14 @@ describe('#chat accessibility fixes', () => {
     expect(textarea.getAttribute('enterkeyhint')).toBe('send')
 
     act(() => {
+      states['(pointer: coarse)'] = true
+      listeners['(pointer: coarse)']?.({ matches: true })
+    })
+    expect(textarea.getAttribute('placeholder')).toBe('Hỏi trợ lý thư viện…')
+    expect(textarea.getAttribute('enterkeyhint')).toBe('enter')
+    expect(screen.queryByText('Shift + Enter')).toBeNull()
+
+    act(() => {
       states['(max-width: 700px)'] = true
       states['(pointer: coarse)'] = true
       listeners['(max-width: 700px)']?.({ matches: true })

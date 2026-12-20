@@ -1,14 +1,17 @@
 import { chromium, webkit } from 'playwright-core'
 import assert from 'node:assert/strict'
 
-const browser = process.env.WEBKIT === '1' ? await webkit.launch() : await chromium.launch({ channel: 'chrome', headless: true })
+const browser = process.env.WEBKIT === '1' ? await webkit.launch() : await chromium.launch({
+  ...(process.env.UI_SMOKE_CHROMIUM ? { executablePath: process.env.UI_SMOKE_CHROMIUM } : { channel: 'chrome' }),
+  headless: true,
+})
 try {
   for (const [width, height] of [[320, 568], [390, 844], [1440, 900]]) {
     const page = await browser.newPage({ viewport: { width, height }, isMobile: width < 700, hasTouch: width < 700, colorScheme: width === 390 ? 'dark' : 'light' })
     page.setDefaultTimeout(12000)
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
-    await page.goto('http://127.0.0.1:18091/#chat', { waitUntil: 'domcontentloaded' })
+    await page.goto(`http://127.0.0.1:${Number(process.env.UI_SMOKE_PORT || 18091)}/#chat`, { waitUntil: 'domcontentloaded' })
     const button = name => page.getByRole('button', { name, exact: true })
     await button(width < 700 ? 'Mở đăng nhập' : 'Đăng nhập / Đăng ký').click()
     const dialog = page.getByRole('dialog')

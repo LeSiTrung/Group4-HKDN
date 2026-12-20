@@ -333,6 +333,7 @@ describe('Audited bug fixes, Dark Theme, and Admin Dashboard', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Hệ thống' }))
     expect(await screen.findByText('27.969')).toBeTruthy()
     expect(screen.getByText('Bản nháp chờ duyệt')).toBeTruthy()
+    expect(screen.getByText('Tổng tài khoản').closest('.kpi-card').textContent).toContain('120')
     expect(screen.getByText(/1g 2p/)).toBeTruthy()
     expect(screen.getByText('Đã kích hoạt')).toBeTruthy()
     expect(screen.getByText('knowledge.update')).toBeTruthy()

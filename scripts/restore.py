@@ -27,6 +27,11 @@ def restore(source: Path, destination: Path):
                 if target.execute('PRAGMA foreign_key_check').fetchone() is not None:
                     raise ValueError('Restored database has a foreign key violation.')
                 target.execute('DELETE FROM sessions')
+                # Older archives and raw database copies may predate backup sanitization.
+                if 'channel_tokens' in tables:
+                    target.execute('DELETE FROM channel_tokens')
+                if 'study_mail' in tables:
+                    target.execute('UPDATE study_mail SET challenge=NULL, issued=0, attempts=0')
                 if target.execute('PRAGMA quick_check').fetchall() != [('ok',)]:
                     raise ValueError('Restored database integrity check failed.')
         except Exception:
@@ -43,6 +48,10 @@ def self_test():
                 db.execute(f'CREATE TABLE {table}(value TEXT)')
             db.execute("INSERT INTO users VALUES ('reader')")
             db.execute("INSERT INTO sessions VALUES ('old-token')")
+            db.execute('CREATE TABLE channel_tokens(access_token TEXT)')
+            db.execute("INSERT INTO channel_tokens VALUES ('old-channel-token')")
+            db.execute('CREATE TABLE study_mail(challenge TEXT, issued INTEGER, attempts INTEGER, enabled INTEGER)')
+            db.execute("INSERT INTO study_mail VALUES ('old-challenge', 100, 2, 1)")
             db.execute('CREATE TABLE renewals(state TEXT)')
             db.execute("INSERT INTO renewals VALUES ('uncertain')")
             db.execute('CREATE TABLE channel_events(state TEXT)')
@@ -51,6 +60,8 @@ def self_test():
         with closing(sqlite3.connect(target)) as db:
             assert db.execute('SELECT value FROM users').fetchone() == ('reader',)
             assert db.execute('SELECT count(*) FROM sessions').fetchone() == (0,)
+            assert db.execute('SELECT count(*) FROM channel_tokens').fetchone() == (0,)
+            assert db.execute('SELECT * FROM study_mail').fetchone() == (None, 0, 0, 1)
             assert db.execute('SELECT state FROM renewals').fetchone() == ('uncertain',)
             assert db.execute('SELECT state FROM channel_events').fetchone() == ('processing',)
         try:
@@ -68,7 +79,7 @@ def self_test():
         else:
             raise AssertionError('Restore accepted an invalid database')
         assert not (root / 'bad').exists()
-    print('Restore self-test passed: rows/ledgers retained, sessions revoked, overwrite/corruption refused.')
+    print('Restore self-test passed: ledgers retained, sessions/tokens/OTP cleared, overwrite/corruption refused.')
 
 
 if __name__ == '__main__':

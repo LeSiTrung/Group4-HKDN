@@ -629,7 +629,9 @@ export default function App() {
         <header className="topbar">
           <div className="inline-actions">
             <button ref={menuButton} className="icon-button mobile-menu" aria-label="Mở điều hướng" aria-expanded={drawer} aria-controls="app-navigation" onClick={() => setDrawer(!drawer)}><Icon name="menu" /></button>
-            <strong className="topbar-title">{isAdmin ? `Quản trị dự án · ${title}` : isLibrarian ? `Thủ thư · ${title}` : title}</strong>
+            <strong className="topbar-title">
+              {isMobile && isStaff && view === 'admin' ? (isAdmin ? 'Quản trị UTH' : 'Thủ thư UTH') : title}
+            </strong>
           </div>
           <div className="inline-actions topbar-tools">
             {!user && !sessionLoading && <button type="button" className="mobile-auth" aria-label="Mở đăng nhập" onMouseEnter={() => { void AuthModal.preload() }} onFocus={() => { void AuthModal.preload() }} onClick={() => setAuth(true)}>

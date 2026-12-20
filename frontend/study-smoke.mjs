@@ -2,8 +2,11 @@ import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
 import { zipSync, strToU8 } from 'fflate'
 
-const base = 'http://127.0.0.1:18091'
-const browser = await chromium.launch({ channel: 'chrome', headless: true })
+const base = 'http://127.0.0.1:' + Number(process.env.UI_SMOKE_PORT || 18091)
+const browser = await chromium.launch({
+  ...(process.env.UI_SMOKE_CHROMIUM ? { executablePath: process.env.UI_SMOKE_CHROMIUM } : { channel: 'chrome' }),
+  headless: true,
+})
 try {
   for (const width of [390, 1440]) {
     const page = await browser.newPage({ viewport: { width, height: 850 } })

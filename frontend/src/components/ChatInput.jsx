@@ -83,7 +83,7 @@ const ChatInput = memo(forwardRef(function ChatInput({ draftKey, onSend, onStop,
         rows={1}
         value={value}
         onChange={event => setValue(event.target.value)}
-        placeholder={isMobileViewport ? 'Hỏi trợ lý thư viện…' : 'Hỏi trợ lý về tài liệu, dịch vụ thư viện… (nhấn / để nhập nhanh)'}
+        placeholder={isMobileViewport || isCoarsePointer ? 'Hỏi trợ lý thư viện…' : 'Hỏi trợ lý về tài liệu, dịch vụ thư viện… (nhấn / để nhập nhanh)'}
         enterKeyHint={isCoarsePointer ? 'enter' : 'send'}
         onKeyDown={event => {
           if (isCoarsePointer) return
@@ -94,7 +94,9 @@ const ChatInput = memo(forwardRef(function ChatInput({ draftKey, onSend, onStop,
         }}
       />
       <div className="composer-bottom">
-        <span className="composer-hint"><kbd>Enter</kbd> để gửi · <kbd>Shift + Enter</kbd> để xuống dòng</span>
+        <span className="composer-hint">
+          {isCoarsePointer ? 'Enter để xuống dòng' : <><kbd>Enter</kbd> để gửi · <kbd>Shift + Enter</kbd> để xuống dòng</>}
+        </span>
         <div className="inline-actions">
           {busy && canStop && onStop && (
             <button type="button" className="secondary stop-button" aria-label="Dừng trả lời" onClick={onStop}>

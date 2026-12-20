@@ -65,6 +65,18 @@ def test_hybrid_fuses_both_channels_and_deduplicates_sources():
     assert all(x['source_id'] in (1,2) for x in found['evidence'])
 
 
+@pytest.mark.parametrize('weight', ['0', '5e-324'])
+def test_disabled_semantic_only_channel_cannot_raise_or_supply_evidence(monkeypatch, weight):
+    from app.services.retrieval import retrieve_knowledge
+
+    monkeypatch.setenv('RRF_WEIGHT_SEMANTIC', weight)
+    row = document()
+    hits = [{'row': row, 'text': row['answer'], 'score': .9}]
+    result = retrieve_knowledge('zebra cobalt', [row], SimpleNamespace(search_chunks=lambda *args: hits))
+    assert not result['ranked'] and not result['evidence']
+    assert result['method'] == 'none'
+
+
 def test_semantic_excerpts_keep_best_hit_first_in_model_evidence():
     from app.services.retrieval import retrieve_knowledge
     row=document()

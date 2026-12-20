@@ -473,7 +473,7 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
       target: 'knowledge',
     },
     counts?.users !== undefined && {
-      label: 'Tài khoản bạn đọc',
+      label: 'Tổng tài khoản',
       value: counts.users,
       sub: overview?.operations
         ? `${overview.operations.users_active} hoạt động · ${overview.operations.active_sessions} phiên`
