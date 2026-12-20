@@ -1751,12 +1751,18 @@ def test_channel_concurrent_multi_sender_bursts_parallel_and_race_free(webhook):
             if turn == 1:
                 jobs.append(('zalo', raw, {'x-zevent-signature': sig}))  # concurrent exact replay
 
+    # The first Zalo request is job 13. With only eight slots, Messenger
+    # replies and same-sender lock waiters can starve the three-way barrier.
+    # Release the entire burst together, including all six duplicate requests.
+    launch = threading.Barrier(len(jobs))
+
     def fire(job):
         ch, payload_bytes, headers = job
         url = '/api/webhooks/messenger' if ch == 'messenger' else '/api/webhooks/zalo'
+        launch.wait(timeout=10)
         return client.post(url, content=payload_bytes, headers=headers).status_code
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    with client, ThreadPoolExecutor(max_workers=len(jobs)) as pool:
         statuses = list(pool.map(fire, jobs))
 
     assert all(code == 200 for code in statuses)
@@ -1770,6 +1776,7 @@ def test_channel_concurrent_multi_sender_bursts_parallel_and_race_free(webhook):
     assert len(seen_history_by_sender) == 6
     for sid, calls in seen_history_by_sender.items():
         assert len(calls) == 2
+        assert sorted(seq for seq, _ in calls) == ['1', '2'], f'unexpected turns for {sid}: {calls}'
         assert [hist_len for _, hist_len in calls] == [0, 2], f'unexpected history progression for {sid}: {calls}'
     with client.app.state.db() as conn:
         rows = conn.execute('SELECT status FROM channel_events').fetchall()

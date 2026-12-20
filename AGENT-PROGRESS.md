@@ -95,3 +95,11 @@ Bảo toàn Windows `release/hkdn-evidence-20261220` và WIP chưa đưa sang; c
 - Tra cứu mặc định 50 người đạt 5/5 trước và sau. Trung vị p95 375,64 → 337,45 ms. Giữ cả hồi quy trang 5 kết quả và một lần 503,51 ms khi đồng tải. Chạy `python scripts/verify_hkdn_evidence.py` để tính lại.
 - `2ed01a9` thêm diễn tập Worker vào CI. Laptop → Instabox → laptop giữ phiên và cùng mã băm danh mục trên PostgreSQL 16 thử nghiệm. Chưa kiểm hạ tầng thật. Báo cáo, slide và kịch bản trong [hồ sơ bảo vệ](docs/thesis/bao-cao-hkdn/README.md).
 - [Ma trận và bằng chứng](docs/validation/hkdn-release.md). Mốc mới nhất cần xem [Verify đúng SHA của PR #6](https://github.com/LeSiTrung/Group4-HKDN/pull/6/checks) trước khi kết luận phần mềm. Không merge, không triển khai. Production NO-GO.
+
+### PR #6 · xử lý Verify thất bại ở 9543ae4
+
+[Job backend](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50617244897/job/156186695396) chỉ báo một ca lỗi, `test_channel_concurrent_multi_sender_bursts_parallel_and_race_free`. Hai job còn lại đạt. Log cho thấy ba người gửi không gặp nhau tại điểm đồng bộ. Log không ghi thứ tự thực thi từng yêu cầu trên runner.
+
+- Tái hiện cùng lỗi bằng cách trì hoãn 2,2 giây tại hàm gửi giả lập cho msgr-2 và msgr-3 trong tiến trình thử. Tám luồng phát tải có thể cùng chờ phản hồi hoặc chờ khóa theo người gửi trước khi tới yêu cầu Zalo thứ 13. Khi tái hiện, Zalo bắt đầu ở 2,215 giây, sau hạn 2 giây. Cả 18 HTTP 200 và 12 gửi thành công vẫn không đủ để chứng minh có xử lý song song.
+- Dùng một TestClient chung trong context, cấp đủ luồng để phát đồng thời cả 18 yêu cầu. Giữ điểm đồng bộ ba người và hạn 2 giây, sáu lần gửi trùng, kiểm khóa, lịch sử và 12 bản ghi. Kiểm thêm từng người phải có đủ lượt 1 và 2. Không sửa ứng dụng.
+- Sau sửa, cùng phép trì hoãn đạt. Đối chứng âm đặt MAX_CONCURRENT_ANSWERS=1 riêng trong tiến trình thử làm ca này thất bại đúng ở kiểm tra song song. Chạy lặp với fixture mới đạt 80/80 trên Windows và 30/30 trên Linux Docker giới hạn hai CPU. `python -m pytest -ra tests/test_integrations.py` đạt 75/75. Ruff và diff sạch. Đối chiếu lại Verify ở commit thay thế trước khi chốt.
