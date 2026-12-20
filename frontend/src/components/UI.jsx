@@ -76,16 +76,18 @@ export class ErrorBoundary extends Component {
   }
   componentDidUpdate(prevProps) {
     if (this.state.error && prevProps.resetKey !== this.props.resetKey) {
-      resetLazyViews()
+      this.resetContent()
       this.setState({ error: null })
     }
   }
+  resetContent = () => (this.props.onReset || resetLazyViews)()
   handleRetry = () => {
-    resetLazyViews()
+    this.resetContent()
     this.setState({ error: null })
   }
   render() {
     if (this.state.error) {
+      if (this.props.renderFallback) return this.props.renderFallback(this.handleRetry)
       return (
         <div className="content-page">
           <div className="panel stack">
@@ -94,7 +96,7 @@ export class ErrorBoundary extends Component {
               <button type="button" className="primary" onClick={this.handleRetry}>Thử lại</button>
               <button type="button" className="secondary" onClick={() => window.location.reload()}>Tải lại trang</button>
               {this.props.onClose && (
-                <button type="button" className="secondary" onClick={() => { resetLazyViews(); this.setState({ error: null }); this.props.onClose() }}>Đóng</button>
+                <button type="button" className="secondary" onClick={() => { this.resetContent(); this.setState({ error: null }); this.props.onClose() }}>Đóng</button>
               )}
             </div>
           </div>

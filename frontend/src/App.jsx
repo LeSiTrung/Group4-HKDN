@@ -95,6 +95,30 @@ function groupHistory(items) {
   ].filter(group => group.items.length > 0)
 }
 
+function AuthDialog({ onClose, onSuccess }) {
+  const [retried, setRetried] = useState(false)
+  return (
+    <ErrorBoundary onReset={AuthModal.reset} renderFallback={retry => (
+      <Modal title="Không tải được hộp đăng nhập" className="auth-modal"
+        onClose={() => { AuthModal.reset(); onClose() }}>
+        <ErrorNotice>{retried
+          ? 'Vẫn không mở được hộp đăng nhập. Bạn có thể đóng để tiếp tục, hoặc tải lại trang.'
+          : 'Bạn có thể thử lại hoặc đóng hộp này để tiếp tục soạn câu hỏi.'}</ErrorNotice>
+        <div className="inline-actions">
+          {!retried && <button type="button" className="primary" data-autofocus
+            onClick={() => { setRetried(true); retry() }}>Thử lại</button>}
+          <button type="button" className={retried ? 'primary' : 'secondary'} data-autofocus={retried ? true : undefined}
+            onClick={() => window.location.reload()}>Tải lại trang</button>
+        </div>
+      </Modal>
+    )}>
+      <Suspense fallback={null}>
+        <AuthModal onClose={onClose} onSuccess={onSuccess} />
+      </Suspense>
+    </ErrorBoundary>
+  )
+}
+
 export default function App() {
   const [view, setView] = useState(route)
   const [adminTab, setAdminTab] = useState(adminSectionFromHash)
@@ -721,11 +745,7 @@ export default function App() {
           </a>)}
         </nav>}
       </div>
-      {auth && (
-        <Suspense fallback={null}>
-          <AuthModal onClose={() => setAuth(false)} onSuccess={resetSession} />
-        </Suspense>
-      )}
+      {auth && <AuthDialog onClose={() => setAuth(false)} onSuccess={resetSession} />}
       {!isStaff && deleting && (
         <Modal title="Xóa cuộc trò chuyện?" onClose={() => { if (!busy) { setDeleting(null); setDeleteError('') } }}>
           <p><strong>{deleting.title}</strong></p>
