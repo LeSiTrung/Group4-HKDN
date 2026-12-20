@@ -1304,6 +1304,7 @@ def _answer_group_room(intent_q, history, index_rows):
     """Answer group-study-room info/clarification turns grounded in reading-room and group-room sources."""
     if not _is_group_room_info_query(intent_q, history):
         return None
+    index_rows = index_rows() if callable(index_rows) else index_rows
     rejects_booking = _rejects_room_booking(intent_q)
     asks_laptop = bool(re.search(r'\b(?:laptop|may tinh ca nhan|may tinh xach tay|mang (?:gi|vao|do)|vat dung|do dung)\b', intent_q))
     asks_card = bool(_GROUP_ROOM_CARD_RE.search(intent_q))
@@ -2289,7 +2290,7 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
                 return holiday
     if book_id is None and not raw_opac_id and not is_book_request(unquoted):
         fee_comparison = compare_published_overdue_fees(
-            original_question, turn_published_rows(), unquoted=unquoted, history=history,
+            original_question, turn_published_rows, unquoted=unquoted, history=history,
         )
         if fee_comparison:
             answer, sources = fee_comparison
@@ -2972,7 +2973,7 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
     campus_answer = answer_campus_info(state, intent_q, history, get_published_rows=turn_published_rows)
     if campus_answer is not None:
         return campus_answer
-    group_room_answer = _answer_group_room(intent_q, history, turn_published_rows())
+    group_room_answer = _answer_group_room(intent_q, history, turn_published_rows)
     if group_room_answer is not None:
         return group_room_answer
     if outside_definition(question) or _OUTSIDE_TASK.search(q):

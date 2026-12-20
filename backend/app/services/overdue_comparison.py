@@ -1,6 +1,7 @@
 """Conditional comparison of conflicting public UTH library fee documents."""
 import re
 import unicodedata
+from collections.abc import Callable
 
 from .rag_service import normalize
 
@@ -221,13 +222,13 @@ def _mentions_doc_pair(normalized: str) -> bool:
 
 def compare_published_overdue_fees(
     question: str,
-    rows: list[dict],
+    rows: list[dict] | Callable[[], list[dict]],
     *,
     unquoted: str | None = None,
     history: list[dict] | None = None,
 ) -> tuple[str, list[dict]] | None:
     """Compare stated rates; this does not quote today's applicable fee or a real loan."""
-    if not question or not _fee_conflict_active(rows):
+    if not question:
         return None
     probe_text = question if unquoted is None else unquoted
     norm_all = normalize(question)
@@ -269,6 +270,11 @@ def compare_published_overdue_fees(
 
     allowed_totals = {500 * days * books, 1000 * days * books}
     if any(rate not in _PUBLIC_RATE_VALUES and rate not in allowed_totals for rate in mentioned_rates):
+        return None
+
+    # Resolve the current published rows only after recognizing a plausible fee request.
+    rows = rows() if callable(rows) else rows
+    if not _fee_conflict_active(rows):
         return None
 
     low = _vnd(500 * days * books)

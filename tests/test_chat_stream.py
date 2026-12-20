@@ -52,6 +52,27 @@ def test_stream_guest_matches_chat_contract_and_sse_headers(client):
     assert events[-1][1] == regular
 
 
+def test_chat_does_not_read_published_faq_for_benign_scope_decline(client, monkeypatch):
+    actual = assistant.published_rows
+    reads = []
+
+    def count_published(*args, **kwargs):
+        reads.append(True)
+        return actual(*args, **kwargs)
+
+    monkeypatch.setattr(assistant, 'published_rows', count_published)
+    request = {'message': 'Thư viện có bán cà phê mang đi không?'}
+    response = client.post('/api/chat', json=request)
+    assert response.status_code == 200
+    reply = response.json()
+    stream = client.post('/api/chat/stream', json=request)
+    assert stream.status_code == 200
+    assert parse_sse(stream.text)[-1] == ('done', reply)
+    assert reply['status'] == 'not_found' and not reply['sources']
+    assert 'không có' in reply['answer'] or 'chưa tìm' in reply['answer']
+    assert not reads
+
+
 def test_stream_emits_generating_stage_when_llm_runs(client, monkeypatch):
     with client.app.state.db() as db:
         db.execute('DELETE FROM knowledge')
