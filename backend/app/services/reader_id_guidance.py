@@ -51,14 +51,15 @@ _APP_LIMITATION_FOLLOWUP = re.compile(
 )
 
 
-def _card_intent(q):
+def _card_intent(q, *, library_entry=False):
     if _UNRELATED.search(q):
         return None
+    library_use = library_entry or _LIBRARY_USE.search(q)
     if _VNEID.search(q):
-        if _LIBRARY_USE.search(q) and _ACCEPTS_CARD.search(q):
+        if library_use and _ACCEPTS_CARD.search(q):
             return 'vneid'
         return None
-    if _LIBRARY_USE.search(q) and (_E_CARD.search(q) or (_UTH_APP.search(q) and _SHOW_CARD.search(q))):
+    if library_use and (_E_CARD.search(q) or (_UTH_APP.search(q) and _SHOW_CARD.search(q))):
         return 'app'
     if _UTH_APP.search(q) and _E_CARD.search(q) and _ACCEPTS_CARD.search(q):
         return 'app'
@@ -81,11 +82,11 @@ def _sources(*refs):
     return [{'title': title, 'url': url, 'checked_at': '2026-12-20'} for title, url in refs]
 
 
-def reader_card_guidance(question, history, *, is_courtesy):
+def reader_card_guidance(question, history, *, is_courtesy, library_entry=False):
     if len(question) > 600 or '://' in question:
         return None
     q = normalize(question)
-    intent = _card_intent(q)
+    intent = _card_intent(q, library_entry=library_entry)
     support = (
         f'Hỏi quầy thư viện của cơ sở bạn định đến qua {_SUPPORT_LINK}. '
         'Ghi rõ bạn cần vào phòng đọc hay làm thủ tục mượn–trả và loại giấy tờ muốn xuất trình.'

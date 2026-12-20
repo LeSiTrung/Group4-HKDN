@@ -455,7 +455,7 @@ def _requested_weekdays(q):
     return {labels[match] for match in re.findall(r'\b(?:' + HOURS_DAY + r')\b', q)}
 
 
-def _answer_fixed_holiday(state, question, q, offsets, campuses, clock_matches):
+def _answer_fixed_holiday(state, question, q, offsets, campuses, clock_matches, *, qualify=None):
     """Don't apply a weekly schedule to a fixed public holiday without a dated LIC notice."""
     if _LUNAR_CALENDAR.search(q) or re.search(r'\b(?:thu vien so|dspace|opac|thu vien mau|lien thu vien)\b', q):
         return None
@@ -468,6 +468,8 @@ def _answer_fixed_holiday(state, question, q, offsets, campuses, clock_matches):
     if not dates:
         dates = {(day.month, day.day, day.year) for day in relative}
     if not any((month, day) in _FIXED_HOLIDAY_NAMES for month, day, _ in dates):
+        return None
+    if qualify is not None and not qualify():
         return None
     if len(dates) != 1:
         return result('Bạn muốn kiểm tra lịch nghỉ của ngày nào? Hãy gửi một ngày cụ thể kèm năm.', 'clarify')
@@ -536,6 +538,83 @@ def _answer_fixed_holiday(state, question, q, offsets, campuses, clock_matches):
             lines.append('Bạn cho mình biết năm để đối chiếu đúng đợt nghỉ.')
         refs.extend((_HOLIDAY_POLICY_SOURCE, _HOLIDAY_CONTACT_SOURCE))
     return result('\n'.join(lines), 'needs_confirmation' if missing else 'answered', refs)
+
+
+_HOLIDAY_SERVICE_HOURS = re.compile(r'\b(?:con|co) phuc vu\b')
+_COMPOUND_READER_BOUNDARY = re.compile(
+    r'[?;\n]+|,(?=\s+(?:v[àa]|c[òo]n|[đd][ồo]ng th[ờo]i)\b)'
+    r'|(?<=\bkh[oô]ng)\s+v[àa]\s+',
+    re.IGNORECASE,
+)
+_COMPOUND_READER_SCOPE_CHANGE = re.compile(
+    r'\b(?:chi hoi|bo qua|dung (?:hoi|tra loi)|khong (?:hoi|can hoi|muon hoi|quan tam)|'
+    r'sua lai la|y (?:em|toi|minh) la)\b'
+)
+_COMPOUND_CARD_ENTRY = re.compile(r'\bvao (?:duoc )?khong(?: a)?$')
+_COMPOUND_UTH_PLACE = re.compile(
+    r'\b(?:uth|dai hoc giao thong van tai (?:(?:thanh pho|tp) ho chi minh|tp hcm)|'
+    r'thu vien (?:(?:o|tai) )?(?:co so|cs)\s*[123]|vo oanh|an khanh|to ky)\b'
+)
+_COMPOUND_OTHER_LIBRARY = re.compile(
+    r'\b(?:bach khoa|hcmut|thu vien (?:cua )?(?:truong )?dai hoc (?!giao thong van tai\b))'
+)
+
+
+def _compound_holiday_card(state, question):
+    """Compose two explicit public questions without general retrieval or model use."""
+    if len(question) > 600 or '://' in question or unquoted_text(question) != question:
+        return None
+    parts = [part.strip() for part in _COMPOUND_READER_BOUNDARY.split(question) if part.strip()]
+    if len(parts) != 2:
+        return None
+    folded = [normalize(part) for part in parts]
+    if any(_COMPOUND_READER_SCOPE_CHANGE.search(part) for part in folded):
+        return None
+    hours = [i for i, q in enumerate(folded)
+             if (asks_library_hours(q) or _HOLIDAY_SERVICE_HOURS.search(q))
+             and re.search(_HOURS_PLACE, q) and not GROUP_ROOM.search(q)]
+    if len(hours) != 1:
+        return None
+    h = hours[0]
+    c = 1 - h
+    q = folded[h]
+    if not _COMPOUND_UTH_PLACE.search(q) or _COMPOUND_OTHER_LIBRARY.search(q):
+        return None
+    branches = requested_campuses(_campus_query(parts[h]))
+    if branches is None:
+        return None
+
+    card = None
+
+    def qualify():
+        nonlocal card
+        card = reader_card_guidance(
+            parts[c], (), is_courtesy=is_courtesy,
+            library_entry=bool(_COMPOUND_CARD_ENTRY.search(folded[c])),
+        )
+        return card is not None
+
+    offsets = {DAY_OFFSETS[match] for match in re.findall(r'\b(?:' + '|'.join(DAY_OFFSETS) + r')\b', q)}
+    holiday = _answer_fixed_holiday(
+        state, parts[h], q, offsets,
+        tuple(sorted(branches)) or LIBRARY_CAMPUSES, _extract_clock_matches(parts[h]),
+        qualify=qualify,
+    )
+    if holiday is None or card is None:
+        return None
+    card_answer, card_status, card_refs = card
+    sections = [('Giờ phục vụ', holiday['answer'], holiday['sources']),
+                ('Giấy tờ vào thư viện', card_answer, card_refs)]
+    if h != 0:
+        sections.reverse()
+    statuses = {holiday['status'], card_status}
+    # Keep evidence visible when one of the two sections can answer and the other needs clarification.
+    status = 'answered' if statuses == {'answered'} else 'needs_confirmation'
+    return result(
+        '\n\n'.join(f'**{label}**\n\n{answer}' for label, answer, _ in sections),
+        status,
+        [ref for _, _, refs in sections for ref in refs],
+    )
 
 
 def answer_library_hours(state, question, q, history, *, get_published_rows=None):
@@ -2265,6 +2344,9 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
             'not_found',
         )
     if not book_id and not raw_opac_id and not _OUTSIDE_TASK.search(intent_q):
+        compound = _compound_holiday_card(state, original_question)
+        if compound is not None:
+            return compound
         card_guide = reader_card_guidance(original_question, history, is_courtesy=is_courtesy)
         if card_guide:
             answer, status, sources = card_guide
@@ -2278,7 +2360,7 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
     if (not book_id and not raw_opac_id and re.search(_HOURS_PLACE, intent_q)
             and not _OUTSIDE_TASK.search(intent_q)
             and not GROUP_ROOM.search(intent_q)
-            and re.search(r'\b(?:con|co) phuc vu\b', intent_q)):
+            and _HOLIDAY_SERVICE_HOURS.search(intent_q)):
         branches = requested_campuses(_campus_query(original_question))
         if branches is not None:
             offsets = {DAY_OFFSETS[match] for match in re.findall(r'\b(?:' + '|'.join(DAY_OFFSETS) + r')\b', intent_q)}
