@@ -116,3 +116,14 @@ Phần mềm và hồ sơ bảo vệ sẵn sàng trong phạm vi đã thử. Pro
 - [Biên bản và số đo](docs/validation/hkdn-resilience.md). Cả hai cỡ trang đều đạt 5/5 khi đồng tải một CPU ở bản chốt. Trung vị p95 mặc định 50 người tăng từ 333,78 lên 362,78 ms, trang 5 giảm từ 309,36 xuống 276,21 ms. Đã giữ phép đo cũ vượt 500 ms.
 - 189 ca liên quan đạt, kiểm riêng ba bộ PostgreSQL trên DB tạm và 36 ca giám sát, Docker, suy giảm và benchmark. Các nhóm có giao nhau. GPU 216 lượt có 9 RAG. FAQ và Qdrant 92/92. Không còn sai lệch ID sau khôi phục và thu hồi. Cảnh báo mất DB, quyền thử, kiểm tra heartbeat và phục hồi hàng đợi đạt.
 - Xác minh [Verify của commit cuối](https://github.com/LeSiTrung/Group4-HKDN/pull/6/checks) trước bàn giao. Staging benchmark và soak ngoài phạm vi. Chưa merge/deploy, không thay đổi quyền thật. Chưa có nghiệm thu hạ tầng đích, quyền và dữ liệu thật của đơn vị.
+
+### Production 20/12/2026 · phát hành 96882a5 sau khi được phê duyệt
+
+- [PR #6](https://github.com/LeSiTrung/Group4-HKDN/pull/6) vẫn là draft, CI 3/3 ở `96882a5cbd4005b660e4260b62e2957ea42649dc`. Đã cập nhật Instabox trước, laptop sau. Không merge main, không đổi schema, quyền hay Worker. Task Windows chạy từ thư mục phát hành độc lập trong %LOCALAPPDATA%/uth-library-ha/releases. Đổi nhánh Git không còn tự cập nhật ứng dụng.
+- Đã phục hồi thử bản dump mã hóa của schema uth_library trên PostgreSQL 17 tạm, pg_trgm ở public. Sau triển khai có đủ 27.969 đầu sách, 17 sequence hợp lệ, không đặt vượt tồn, hàng đợi trống. 9/9 mẫu Cloudflare chuyển sang Instabox rồi về laptop, 6/6 kiểm tra Instabox và 9/9 kiểm tra công khai đạt. Đã thử thêm hội thoại thẻ điện tử hai lượt và chặn khách vào quản trị.
+- Hồ sơ cục bộ ở `output/hkdn-96882a5/NGHIEM-THU.md`. Đã chuẩn bị bản quay lui dab19b0 trên hai máy. Chưa xác minh cảnh báo ngoài, RPO/RTO, lịch sao lưu hay toàn bộ luồng ghi nghiệp vụ thật. Instabox có thể tự tạm dừng và còn khoảng 2,7 GiB trên /data lúc kiểm tra. Không suy ra SLA dài hạn.
+
+### Khắc phục tải nền sau cảnh báo Disk IO
+
+- Trong 95,84 giây trước thay đổi, hai origin online. Ba bảng danh mục có 24 lần quét tuần tự với 637.446 lượt dòng. PostgreSQL ghi nhận 110.899 lượt trúng bộ đệm và không tăng blks_read. Không thể suy ra mức Disk IO Balance từ các bộ đếm này.
+- Đã tái hiện bằng ca thử PostgreSQL riêng và bỏ dựng báo cáo định kỳ trên cả hai origin. [Cách đo](docs/validation/hkdn-operations.md#giảm-tải-nền-khi-supabase-báo-disk-io). Đã dọn 567,2 MB cache build cũ trên Instabox, giữ nguyên volume, image và bản quay lui.

@@ -226,6 +226,31 @@ def test_staff_read_rechecks_session_account_and_role(direct_pair):
         assert exc.value.status_code == code
 
 
+def test_public_traffic_does_not_start_admin_reports(source, target, tmp_path, monkeypatch):
+    from app.main import DashboardSnapshot, create_app
+
+    migrate(target, sqlite_path=source.path)
+    for name in ("UTH_DATABASE_URL", "UTH_DEFENSE_DEMO", "UTH_NODE", "SMTP_HOST"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("UTH_POSTGRES_URL", target)
+    monkeypatch.setenv("ENABLE_VECTORS", "false")
+    monkeypatch.setenv("LLM_PROVIDER", "none")
+    monkeypatch.setenv("CRAWL_INTERVAL_HOURS", "0")
+    started = Event()
+    original = DashboardSnapshot.read
+
+    def record_read(self, **kwargs):
+        started.set()
+        return original(self, **kwargs)
+
+    monkeypatch.setattr(DashboardSnapshot, "read", record_read)
+    with TestClient(create_app(tmp_path / "idle")) as client:
+        assert client.get("/ready").status_code == 200
+        assert client.get("/api/catalog", params={"q": "ky thuat"}).status_code == 200
+        assert client.get("/api/admin/status").status_code == 401
+        assert not started.is_set()
+
+
 def test_dashboard_snapshot_is_shared_but_audit_and_access_are_live(direct_pair):
     a, b = direct_pair
     state = a.app.state

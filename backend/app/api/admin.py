@@ -849,7 +849,7 @@ class DashboardSnapshot:
     def read(self, *, refresh=False):
         started = time.monotonic()
         snapshot = self.latest
-        if snapshot and not refresh and started - snapshot[0] < 60:
+        if snapshot and not refresh and started - snapshot[0] < 30:
             return snapshot
         with self.lock:
             # Concurrent requests share a single refresh, including on cold start.

@@ -81,3 +81,22 @@ Lệnh chỉ đọc /health và /ready trên loopback, không đi theo chuyển 
 | vector_index_not_ready | Kiểm tra Qdrant /readyz và hàng đợi tại /api/admin/runtime bằng phiên quản trị. Xem failed, pending, processing và oldest_pending_seconds. Kiểm tra đối chiếu ID trước khi can thiệp. Không xóa chỉ mục hoặc chỉnh hàng đợi để làm mất cảnh báo. |
 
 Cờ vector phản ánh trạng thái chỉ mục mà ứng dụng biết. Một phản hồi thành công không chứng minh tính đúng đắn của từng vector hay khả năng sinh câu trả lời. Kiểm chứng riêng theo [biên bản sự cố](hkdn-resilience.md).
+
+## Giảm tải nền khi Supabase báo Disk IO
+
+Khi không có quản trị viên mở báo cáo, ứng dụng PostgreSQL không cần quét danh mục để tính số liệu quản trị. Chỉ tính khi có yêu cầu hợp lệ tới /api/admin/status. Các yêu cầu cùng máy dùng lại bản tổng hợp tối đa 30 giây và có thể làm mới thủ công. Lần mở đầu sau khi hết hạn có thể chậm hơn. Quyền và nhật ký kiểm toán vẫn được đọc trực tiếp. Không tắt heartbeat, khôi phục tác vụ nhập hay đồng bộ vector để giảm tải.
+
+Kiểm tra hai mẫu chỉ đọc cách nhau ít nhất 90 giây, ghi giờ và xác nhận cả hai máy đang online. Không đặt lại bộ đếm. Nếu máy khởi động lại hoặc bộ đếm bị đặt lại giữa hai mẫu, bỏ phép so sánh.
+
+~~~sql
+BEGIN READ ONLY;
+SELECT now(), stats_reset, blks_read, blks_hit, temp_bytes
+FROM pg_stat_database WHERE datname=current_database();
+SELECT relname, seq_scan, seq_tup_read
+FROM pg_stat_user_tables
+WHERE schemaname='uth_library' AND relname IN ('books','book_marc','book_search');
+SELECT name, now()-seen AS age FROM uth_library.runtime_nodes;
+COMMIT;
+~~~
+
+Chênh lệch seq_tup_read là số dòng được duyệt tuần tự. blks_hit là truy cập bộ đệm, blks_read có thể do cache hệ điều hành đáp ứng. Không đổi các số này thành phần trăm ngân sách I/O. Đối chiếu thời điểm cảnh báo trong [Supabase Observability](https://supabase.com/kb/troubleshooting/exhaust-disk-io) với Disk IO Balance, IOPS, throughput, thời điểm nhập dữ liệu, backup và truy vấn nặng. Khi ngân sách thấp, hoãn tác vụ nhập lớn và dựng lại chỉ mục không khẩn cấp. Không chạy benchmark hay dump lặp lại để chẩn đoán. Không cấp quyền mới cho tài khoản ứng dụng để đọc thống kê quản trị.
