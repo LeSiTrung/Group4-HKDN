@@ -291,8 +291,9 @@ def _run_answer(request: Request, payload: ChatRequest, history, user=None):
         request.app.state, payload.message, history, payload._summary, profile)
     if result is None:
         result = answer_fn(question, history, **kwargs)
+    summary_question = result.pop("_summary_question", question)
     if not is_injected:
-        dialog_memory.update(payload._summary, question, result)
+        dialog_memory.update(payload._summary, summary_question, result)
     if not user:
         result = {**result, 'summary': payload._summary}
     if (

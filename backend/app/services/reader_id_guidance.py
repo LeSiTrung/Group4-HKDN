@@ -51,6 +51,13 @@ _APP_LIMITATION_FOLLOWUP = re.compile(
 )
 
 
+def mentioned_reader_credentials(q):
+    kinds = {name for name, marker in (('vneid', _VNEID), ('app', _E_CARD)) if marker.search(q)}
+    if not kinds and (q == 'the' or re.search(r'\b(?:the (?:sinh vien|sv|thu vien)|giay to)\b', q)):
+        kinds.add('card')
+    return kinds
+
+
 def _card_intent(q, *, library_entry=False):
     if _UNRELATED.search(q):
         return None

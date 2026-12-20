@@ -174,3 +174,74 @@ def test_next_unrelated_turn_does_not_revive_earlier_card_question(client):
     result = client.post('/api/chat', json={'message': 'Vậy hỏi ở đâu để xác nhận?', 'history': history}).json()
     assert STUDENT_CARD not in {source['url'] for source in result['sources']}
     assert 'VNeID' not in result['answer']
+
+@pytest.mark.parametrize('signed_in', [False, True])
+def test_only_requested_vneid_answer_ignores_explicitly_excluded_hours(client, monkeypatch, signed_in):
+    from app.services import assistant
+
+    used_faq = []
+    original = assistant.published_rows
+
+    def track_published(*args, **kwargs):
+        used_faq.append(True)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(assistant, 'published_rows', track_published)
+    question = ('Em không hỏi giờ mở cửa, chỉ muốn hỏi dùng VNeID '
+                'thay thẻ sinh viên để vào thư viện UTH được không?')
+    if signed_in:
+        assert client.post('/api/auth/register', json={
+            'name': 'Fixture Reader', 'email': 'exclusive-card@example.test', 'password': 'test-only-reader-pass',
+        }).status_code == 201
+        response = client.post('/api/chat/stream', json={'message': question})
+        done = next(frame for frame in response.text.split('\n\n') if frame.startswith('event: done'))
+        reply = json.loads(done.split('data: ', 1)[1])
+    else:
+        reply = client.post('/api/chat', json={'message': question}).json()
+    assert reply['status'] == 'needs_confirmation', reply
+    assert all(text in reply['answer'] for text in ('VNeID', 'chưa tìm thấy', SUPPORT)), reply
+    assert {ref['url'] for ref in reply['sources']} == {STUDENT_CARD, LOAN_RULE, QUICK_HELP}
+    assert '18:30' not in reply['answer'] and not reply['books'] and not used_faq
+    if signed_in:
+        history = client.get(f"/api/conversations/{reply['conversation_id']}").json()
+        assert history['messages'][0]['content'] == question
+        with client.app.state.db() as db:
+            stored = db.execute('SELECT summary FROM conversation_summaries WHERE conversation_id=?',
+                                (reply['conversation_id'],)).fetchone()[0]
+            assert json.loads(stored)['active'] != 'hours'
+    else:
+        assert reply['summary']['active'] != 'hours'
+
+
+def test_only_requested_public_holiday_keeps_its_evidence_and_no_vneid_policy(client):
+    reply = client.post('/api/chat', json={
+        'message': 'Mình không hỏi về VNeID mà chỉ hỏi thư viện Tô Ký có mở cửa 01/01/2027 lúc 9 giờ không?',
+    }).json()
+    assert reply['status'] == 'needs_confirmation', reply
+    assert all(text in reply['answer'] for text in ('01/01/2027', 'Tết Dương lịch', 'Cơ sở 3', '09:00')), reply
+    assert 'VNeID' not in reply['answer']
+    assert {ref['url'] for ref in reply['sources']} == {
+        'https://vanban.chinhphu.vn/?docid=198540&lang=vi&pageid=27160',
+        'https://lic.ut.edu.vn/thu-vien-dien-tu/',
+        'https://lic.ut.edu.vn/lien-he/',
+    }
+
+
+def test_only_requested_uth_app_card_does_not_treat_vneid_as_asked(client):
+    reply = client.post('/api/chat', json={
+        'message': 'Em không hỏi VNeID; em chỉ muốn biết thẻ sinh viên điện tử trên app UTH '
+                   'có dùng để vào thư viện không?',
+    }).json()
+    assert reply['status'] == 'answered', reply
+    assert all(text in reply['answer'] for text in ('đại học chính quy', 'trực tiếp')), reply
+    assert 'VNeID' not in reply['answer']
+    assert {ref['url'] for ref in reply['sources']} == {STUDENT_CARD}
+
+
+def test_not_having_vneid_is_not_an_explicit_topic_exclusion(client):
+    reply = client.post('/api/chat', json={
+        'message': 'Em không có VNeID trên máy. Quầy thư viện UTH có nhận VNeID thay thẻ sinh viên không?',
+    }).json()
+    assert reply['status'] == 'needs_confirmation', reply
+    assert 'VNeID' in reply['answer']
+    assert {ref['url'] for ref in reply['sources']} == {STUDENT_CARD, LOAN_RULE, QUICK_HELP}

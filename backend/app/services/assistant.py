@@ -67,7 +67,7 @@ from .llm_service import (
 )
 from .overdue_comparison import compare_published_overdue_fees
 from .rag_service import keyword_search, normalize, tokens
-from .reader_id_guidance import reader_card_guidance
+from .reader_id_guidance import mentioned_reader_credentials, reader_card_guidance
 from .recommendations import is_recommendation_request, recommend_books
 from .retrieval import expand_library_terms, retrieve_knowledge
 
@@ -558,6 +558,58 @@ _COMPOUND_UTH_PLACE = re.compile(
 _COMPOUND_OTHER_LIBRARY = re.compile(
     r'\b(?:bach khoa|hcmut|thu vien (?:cua )?(?:truong )?dai hoc (?!giao thong van tai\b))'
 )
+
+
+_READER_EXCLUDED = re.compile(r'^(?:(?:em|minh|toi) )?khong (?:(?:muon|can) )?hoi(?: ve)? (?P<topic>.+)$')
+_READER_SELECTED = re.compile(r'^(?:(?:em|minh|toi) )?chi (?:(?:muon|can) )?(?:hoi|biet)(?: ve)? (?=\S)')
+_READER_SELECT_BOUNDARY = re.compile(r'[,;.!?]\s*|\s+m[àa]\s+', re.IGNORECASE)
+_READER_HOURS_TOPIC = re.compile(r'\b(?:gio (?:mo cua|dong cua|phuc vu|lam viec)|lich (?:mo cua|phuc vu|nghi))\b')
+
+
+def _selected_reader_answer(state, question, q, load_published):
+    """Honor a literal 'not asking X, only asking Y' when Y is a supported public service."""
+    if (len(question) > 600 or not _READER_EXCLUDED.match(q)
+            or '://' in question or unquoted_text(question) != question):
+        return None
+    for boundary in _READER_SELECT_BOUNDARY.finditer(question):
+        text = question[boundary.end():].strip()
+        selected = normalize(text)
+        lead = _READER_SELECTED.match(selected)
+        if not lead:
+            continue
+        head = _READER_EXCLUDED.fullmatch(normalize(question[:boundary.start()]))
+        if not head or len([p for p in _COMPOUND_READER_BOUNDARY.split(text) if p.strip()]) != 1:
+            return None
+        subject = head['topic']
+        discarded_cards = mentioned_reader_credentials(subject)
+        discarded_hours = subject == 'gio' or bool(_READER_HOURS_TOPIC.search(subject))
+        if (discarded_hours == bool(discarded_cards)
+                or _COMPOUND_READER_SCOPE_CHANGE.search(selected[lead.end():])
+                or _COMPOUND_OTHER_LIBRARY.search(selected)):
+            return None
+        selected_cards = mentioned_reader_credentials(selected)
+        reply = None
+        if ((discarded_hours and selected_cards)
+                or (discarded_cards == {'vneid'} and selected_cards == {'app'})):
+            card = reader_card_guidance(text, (), is_courtesy=is_courtesy)
+            if card:
+                reply = result(*card)
+        elif (discarded_cards and not selected_cards and _COMPOUND_UTH_PLACE.search(selected)
+              and re.search(_HOURS_PLACE, selected) and not GROUP_ROOM.search(selected)):
+            if asks_library_hours(selected):
+                reply = answer_library_hours(state, text, selected, (), get_published_rows=load_published)
+            elif _HOLIDAY_SERVICE_HOURS.search(selected):
+                branches = requested_campuses(_campus_query(text))
+                if branches is not None:
+                    offsets = {DAY_OFFSETS[match] for match in re.findall(
+                        r'\b(?:' + '|'.join(DAY_OFFSETS) + r')\b', selected,
+                    )}
+                    reply = _answer_fixed_holiday(
+                        state, text, selected, offsets,
+                        tuple(sorted(branches)) or LIBRARY_CAMPUSES, _extract_clock_matches(text),
+                    )
+        return {**reply, '_summary_question': text} if reply is not None else None
+    return None
 
 
 def _compound_holiday_card(state, question):
@@ -2344,6 +2396,9 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
             'not_found',
         )
     if not book_id and not raw_opac_id and not _OUTSIDE_TASK.search(intent_q):
+        chosen = _selected_reader_answer(state, original_question, intent_q, turn_published_rows)
+        if chosen is not None:
+            return chosen
         compound = _compound_holiday_card(state, original_question)
         if compound is not None:
             return compound
