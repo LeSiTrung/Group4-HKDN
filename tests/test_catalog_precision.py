@@ -123,7 +123,7 @@ def test_warm_single_token_http_lookup_skips_semantic_only_metadata_work(state, 
         scanned = []
 
         def track(value):
-            if value in titles:
+            if value in titles or value.startswith("Python Practice Manual "):
                 scanned.append(value)
             return original(value)
 

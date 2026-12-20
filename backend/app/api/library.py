@@ -3,7 +3,7 @@ import logging
 import os
 from collections import OrderedDict
 from threading import Lock
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from weakref import WeakKeyDictionary
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -83,7 +83,7 @@ def catalog(
     subject: Annotated[str, Query(max_length=100)] = '',
     available: bool = False,
     rerank: bool = False,
-):
+) -> dict[str, Any]:
     from ..services.advanced_search import filter_records_with_stock
     from ..services.advanced_search import rerank as rank_results
     filters = {'language': language, 'campus': campus, 'material': material, 'author': author,

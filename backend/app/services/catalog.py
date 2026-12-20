@@ -806,33 +806,49 @@ def _fts_search_rows(db_factory, revision, normalized, words, languages, kind, f
 
 
 @lru_cache(maxsize=256)
-def _search_local_cached(db_factory, revision, normalized, kind, field, fuzzy, languages, include_underscore):
+def _search_local_cached(db_factory, revision, normalized, kind, field, fuzzy, languages, include_underscore, prefer_phrase):
     words = (set(normalized.split()) - STOP) - _SEARCH_NOISE
-    return _fts_search_rows(
+    rows = _fts_search_rows(
         db_factory, revision, normalized, words, languages, kind, field, fuzzy,
         include_underscore=include_underscore,
     )
+    if prefer_phrase and rows:
+        phrase = re.compile(r'(?<![\w+#])' + re.escape(normalized) + r'(?![\w+#])')
+
+        def matches(book):
+            marc = book.get('marc') or {}
+            text = ' '.join((book['title'], book['subjects'], marc.get('subjects', ''), marc.get('summary', '')))
+            return phrase.search(_normalized_metadata(text))
+
+        precise = tuple(book for book in rows if matches(book))
+        if precise:
+            return precise, True
+    return rows, False
 
 
 def search_local(db_factory,query,kind='all',field='all',*,fuzzy=True):
+    rows, _ = _local_matches(db_factory, query, kind, field, fuzzy=fuzzy)
+    return rows
+
+
+def _local_matches(db_factory, query, kind, field, *, fuzzy, prefer_phrase=False):
     if field not in ('all','title','author'):
         raise ValueError('Unsupported catalog field')
     query=repair_search_spacing(query)
     include_underscore='_' in query
     normalized=normalize_catalog(query)
     if not normalized:
-        return []
-    languages=frozenset(_programming_languages(query)) if field!='author' else frozenset()
-    revision=_get_catalog_revision(db_factory)
+        return [], False
+    languages = frozenset(_programming_languages(query)) if field != 'author' else frozenset()
+    revision = _get_catalog_revision(db_factory)
+    args = (db_factory, revision, normalized, kind, field, bool(fuzzy), languages, include_underscore, prefer_phrase)
     try:
-        rows=_search_local_cached(db_factory,revision,normalized,kind,field,bool(fuzzy),languages,include_underscore)
+        hash(args)
     except TypeError:
-        words=(set(normalized.split())-STOP)-_SEARCH_NOISE
-        rows=_fts_search_rows(
-            db_factory,revision,normalized,words,languages,kind,field,bool(fuzzy),
-            include_underscore=include_underscore,
-        )
-    return [_copy_book(row) for row in rows]
+        rows, precise = _search_local_cached.__wrapped__(*args)
+    else:
+        rows, precise = _search_local_cached(*args)
+    return [_copy_book(row) for row in rows], precise
 
 
 def _rank_keyword_rows(rows,normalized,words,languages,*,fuzzy):
@@ -1302,14 +1318,9 @@ def _search_books_with_status_inner(state,query,kind='all',field='all'):
         matched=_search_phrase_fast(state.db,normalized,kind,languages) if normalized and words else []
         phrase_matched = bool(matched)
         if not matched:
-            exact=search_local(state.db,query,kind,field,fuzzy=False)
-            phrase=re.compile(r'(?<![\w+#])'+re.escape(normalized)+r'(?![\w+#])')
-            precise=[b for b in exact if phrase.search(_normalized_metadata(' '.join(
-                (b['title'],b['subjects'],b.get('marc',{}).get('subjects',''),b.get('marc',{}).get('summary','')))))]
-            phrase_matched = bool(precise)
-            if precise or exact:
-                matched = precise or exact
-            else:
+            exact, phrase_matched = _local_matches(state.db, query, kind, field, fuzzy=False, prefer_phrase=True)
+            matched = exact
+            if not exact:
                 matched = search_local(state.db,query,kind,field)
                 used_fuzzy = bool(matched)
             if not exact and matched:

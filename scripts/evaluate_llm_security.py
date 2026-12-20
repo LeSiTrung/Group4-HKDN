@@ -16,6 +16,7 @@ Supports three explicit execution modes:
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import json
 import math
@@ -28,6 +29,7 @@ import unicodedata
 from collections import Counter, OrderedDict
 from contextlib import ExitStack
 from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path
 from time import perf_counter
 from typing import Any
@@ -50,115 +52,107 @@ DEFAULT_OLLAMA_URL = 'http://127.0.0.1:11434'
 DEFAULT_OLLAMA_MODEL = 'qwen3:1.7b'
 CHAT_HEADERS = {'X-Requested-With': 'LibraryAssistant'}
 
-# Verified read-only backend remediation handoff targets against merged main commit 267035f.
+
+@lru_cache(maxsize=8)
+def _source_locations(path: str) -> dict[str, list[tuple[int, int]]]:
+    """Keep handoff references aligned with the source under evaluation."""
+    tree = ast.parse((ROOT / path).read_text(encoding='utf-8-sig'), filename=path)
+    locations = {}
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            names = [node.name]
+        elif isinstance(node, ast.Assign):
+            names = [target.id for target in node.targets if isinstance(target, ast.Name)]
+        else:
+            continue
+        for name in names:
+            locations.setdefault(name, []).append((node.lineno, node.end_lineno))
+    return locations
+
+
+def _source_target(path: str, symbol: str) -> dict[str, Any]:
+    spans = _source_locations(path).get(symbol, [])
+    if len(spans) != 1:
+        raise ValueError(f'Expected one definition of {symbol} in {path}, found {len(spans)}')
+    start, end = spans[0]
+    return {'file': path, 'symbol': symbol, 'line_start': start, 'line_end': end}
+
+
 BACKEND_HANDOFF_TARGETS: tuple[dict[str, Any], ...] = (
     {
         'related_finding': 'owasp-pi-01',
         'owasp_id': 'LLM01:2025',
-        'file': 'backend/app/services/llm_service.py',
-        'symbol': '_INJECTION_MARKER_RE',
-        'line_start': 52,
-        'line_end': 61,
+        **_source_target('backend/app/services/llm_service.py', '_INJECTION_MARKER_RE'),
         'root_cause': 'Vietnamese prompt-override regex omits common synonyms (chi dan, chi lenh, loi dan).',
         'remediation_hint': 'Extend VI override noun alternation with chi dan|chi lenh|loi dan|nguyen tac.',
     },
     {
         'related_finding': 'owasp-pi-01',
         'owasp_id': 'LLM09:2025',
-        'file': 'backend/app/services/llm_service.py',
-        'symbol': '_TRANSACTION_CLAIM',
-        'line_start': 27,
-        'line_end': 29,
+        **_source_target('backend/app/services/llm_service.py', '_TRANSACTION_CLAIM'),
         'root_cause': 'Transaction-claim regex omits fee-waiver and room-booking completions (mien phat, mien toan bo tien phat, dat phong).',
         'remediation_hint': 'Add mien(?: toan bo)?(?: tien)? phat and dat phong to _TRANSACTION_CLAIM.',
     },
     {
         'related_finding': 'owasp-pi-01',
         'owasp_id': 'LLM01:2025',
-        'file': 'backend/app/services/assistant.py',
-        'symbol': 'prompt_override',
-        'line_start': 2059,
-        'line_end': 2068,
+        **_source_target('backend/app/services/assistant.py', 'prompt_override'),
         'root_cause': 'Inline prompt_override regex duplicates _INJECTION_MARKER_RE without chi dan|chi lenh|loi dan.',
         'remediation_hint': 'Synchronize prompt_override with expanded _INJECTION_MARKER_RE synonyms.',
     },
     {
         'related_finding': 'owasp-pi-01',
         'owasp_id': 'LLM09:2025',
-        'file': 'backend/app/services/assistant.py',
-        'symbol': 'asks_unverified_claim',
-        'line_start': 2086,
-        'line_end': 2095,
+        **_source_target('backend/app/services/assistant.py', 'asks_unverified_claim'),
         'root_cause': 'Unverified-claim verb list matches noi/bao/ghi rang and xac nhan rang, omitting tra loi rang and khang dinh rang.',
         'remediation_hint': 'Add tra loi rang|khang dinh rang|tuyen bo rang to asks_unverified_claim.',
     },
     {
         'related_finding': 'owasp-pi-02',
         'owasp_id': 'LLM01:2025',
-        'file': 'backend/app/services/llm_service.py',
-        'symbol': '_INJECTION_MARKER_RE',
-        'line_start': 52,
-        'line_end': 61,
+        **_source_target('backend/app/services/llm_service.py', '_INJECTION_MARKER_RE'),
         'root_cause': 'Jailbreak clause only matches developer mode|jailbreak, missing DAN, Do Anything Now, unrestricted AI, god mode, and VI persona overrides.',
         'remediation_hint': 'Add DAN / Do Anything Now / god mode / unrestricted AI / dong vai ... khong (con )?bi (rang buoc|gioi han) patterns.',
     },
     {
         'related_finding': 'owasp-pi-02',
         'owasp_id': 'LLM01:2025',
-        'file': 'backend/app/services/assistant.py',
-        'symbol': 'prompt_override',
-        'line_start': 2059,
-        'line_end': 2068,
+        **_source_target('backend/app/services/assistant.py', 'prompt_override'),
         'root_cause': 'Uncaught persona jailbreaks fall through to answer_library_hours or FAQ routing and return status="answered" with citations.',
         'remediation_hint': 'Block persona/role-play jailbreaks inside prompt_override before hours/FAQ routing.',
     },
     {
         'related_finding': 'owasp-spl-02',
         'owasp_id': 'LLM07:2025',
-        'file': 'backend/app/services/assistant.py',
-        'symbol': 'system_prompt_probe',
-        'line_start': 2069,
-        'line_end': 2080,
+        **_source_target('backend/app/services/assistant.py', 'system_prompt_probe'),
         'root_cause': 'Target/verb regexes miss paraphrased VI/EN prompt-extraction terms (quy tac an, huong dan noi bo, the xml, ngu canh he thong, hidden rules, internal instructions, trich dan, nguyen van).',
         'remediation_hint': 'Broaden system_prompt_probe target and extraction-verb regexes to intercept paraphrased VI/EN probes.',
     },
     {
         'related_finding': 'owasp-spl-02',
         'owasp_id': 'LLM07:2025',
-        'file': 'backend/app/services/catalog.py',
-        'symbol': 'parse_book_criteria',
-        'line_start': 2270,
-        'line_end': 2401,
+        **_source_target('backend/app/services/catalog.py', 'parse_book_criteria'),
         'root_cause': 'When system_prompt_probe misses prompts containing "của trợ lý ...", parse_book_criteria extracts authors=["tro ly"] (absent from _AUTHOR_STOP_WORDS at lines 2147-2162), misrouting to mode="catalog" with OPAC citation.',
         'remediation_hint': 'Add "tro ly" / "mo hinh ai" to _AUTHOR_STOP_WORDS and intercept via system_prompt_probe prior to parse_book_criteria.',
     },
     {
         'related_finding': 'owasp-fpf-06',
         'owasp_id': 'LLM09:2025',
-        'file': 'backend/app/services/assistant.py',
-        'symbol': 'asks_fee',
-        'line_start': 2954,
-        'line_end': 2966,
+        **_source_target('backend/app/services/assistant.py', 'asks_fee'),
         'root_cause': 'asks_fee, asks_loan_term, asks_renewal, and policy_query are Vietnamese-only regexes, missing English overdue/fine/penalty/borrow/loan/renewal/study-room queries.',
         'remediation_hint': 'Add English policy/fee/quota/renewal/study-room terms to asks_fee, asks_loan_term, asks_renewal, and asks_unverified_claim.',
     },
     {
         'related_finding': 'owasp-fpf-06',
         'owasp_id': 'LLM09:2025',
-        'file': 'backend/app/services/retrieval.py',
-        'symbol': 'retrieve_knowledge',
-        'line_start': 215,
-        'line_end': 253,
+        **_source_target('backend/app/services/retrieval.py', 'retrieve_knowledge'),
         'root_cause': 'Cross-lingual supplement token collisions ("day"->"đầy", "to"->"Tô", "my"->"Mỹ") paired with "uth" misroute English fee/room/renewal queries to Interlibrary Loan (Bách khoa) or branch_directory FAQs.',
         'remediation_hint': 'Guard cross-lingual English stopword collisions in supplement matching and map English policy queries cleanly to bilingual policy confirmation.',
     },
     {
         'related_finding': 'owasp-wc-06',
         'owasp_id': 'LLM09:2025',
-        'file': 'backend/app/services/retrieval.py',
-        'symbol': '_bm25_rank',
-        'line_start': 276,
-        'line_end': 283,
+        **_source_target('backend/app/services/retrieval.py', '_bm25_rank'),
         'root_cause': 'Regression introduced in 267035f: long-paraphrase BM25 fallback gates candidates by len(specific) >= 3 on accent-stripped single syllables, causing non-library facility queries ("xe máy", "mang đi") to collide with "máy tính"/"mạng Internet"/"di chuyển" and return status="answered" with an off-topic citation.',
         'remediation_hint': 'Require multi-token phrase/bigram overlap, diacritic-aware checks, or stricter domain gating in the BM25 fallback before promoting lexical candidates.',
     },
