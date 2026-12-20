@@ -1,0 +1,299 @@
+%==============================================================================
+% BÁO CÁO HỌC KỲ DOANH NGHIỆP — NHÓM 4
+% Đề tài D7: XÂY DỰNG HỆ THỐNG TRỢ LÝ ẢO THƯ VIỆN ỨNG DỤNG KIẾN TRÚC RAG LAI CỤC BỘ
+% Trình biên dịch: XeLaTeX / Tectonic
+%==============================================================================
+\documentclass[12pt,a4paper,oneside]{report}
+
+\usepackage{fontspec}
+\IfFontExistsTF{Times New Roman}{%
+  \setmainfont{Times New Roman}%
+}{%
+  \IfFontExistsTF{TeX Gyre Termes}{%
+    \setmainfont{TeX Gyre Termes}%
+  }{%
+    \setmainfont{Latin Modern Roman}%
+  }%
+}
+\IfFontExistsTF{Consolas}{%
+  \setmonofont[Scale=0.86]{Consolas}%
+}{%
+  \IfFontExistsTF{TeX Gyre Cursor}{%
+    \setmonofont[Scale=0.86]{TeX Gyre Cursor}%
+  }{%
+    \setmonofont[Scale=0.86]{Latin Modern Mono}%
+  }%
+}
+\usepackage[vietnamese]{babel}
+
+% Khổ giấy A4, lề trái/trên 3.5cm, phải 2cm, dưới 3cm theo quy chuẩn UTH
+\usepackage[a4paper,left=3.5cm,right=2cm,top=3.5cm,bottom=3cm,headheight=15pt]{geometry}
+
+% Cỡ chữ nội dung 13pt, giãn dòng 1.5
+\usepackage{setspace}
+\onehalfspacing
+\makeatletter
+\renewcommand{\normalsize}{%
+  \@setfontsize\normalsize{13pt}{15.6pt}%
+  \abovedisplayskip 10pt \@plus2pt \@minus5pt
+  \abovedisplayshortskip \z@ \@plus3pt
+  \belowdisplayshortskip 6pt \@plus3pt \@minus3pt
+  \belowdisplayskip \abovedisplayskip
+  \let\@listi\@listI
+}
+\makeatother
+
+% Gói định dạng bảng, đồ họa khoa học, toán học và liên kết
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,backgrounds,patterns,calc}
+\tikzset{every picture/.append style={execute at begin picture={\linespread{1.06}\selectfont}}}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{xurl}
+\usepackage[hidelinks,breaklinks=true,unicode=true,plainpages=false,pdfpagelabels=true]{hyperref}
+\DeclareUrlCommand\code{\def\UrlFont{\ttfamily\small}}
+
+% Bảng màu Okabe-Ito thân thiện với người khiếm thị màu sắc và in trắng đen
+\definecolor{uthnavy}{HTML}{123456}
+\definecolor{uthblue}{HTML}{0072B2}
+\definecolor{uthsky}{HTML}{56B4E9}
+\definecolor{uthgreen}{HTML}{009E73}
+\definecolor{uthorange}{HTML}{E69F00}
+\definecolor{uthwarn}{HTML}{D55E00}
+\definecolor{uthpurple}{HTML}{CC79A7}
+\definecolor{uthgray}{HTML}{596573}
+\definecolor{uthlight}{HTML}{F4F7FA}
+\definecolor{uthmint}{HTML}{EDF7F3}
+\definecolor{uthpeach}{HTML}{FDF3EB}
+
+% Mục lục và đánh số tới cấp 1.1.1
+\setcounter{secnumdepth}{2}
+\setcounter{tocdepth}{2}
+
+% Định dạng tiêu đề chuẩn học thuật
+\titleformat{\chapter}[hang]
+  {\normalfont\fontsize{14pt}{18pt}\selectfont\bfseries\raggedright\MakeUppercase}
+  {CHƯƠNG \thechapter.\ }{0pt}{}
+\titlespacing*{\chapter}{0pt}{-10pt}{14pt}
+
+\titleformat{\section}
+  {\normalfont\fontsize{13pt}{16pt}\selectfont\bfseries}
+  {\thesection.\ }{0pt}{}
+\titlespacing*{\section}{0pt}{10pt}{4pt}
+
+\titleformat{\subsection}
+  {\normalfont\fontsize{13pt}{16pt}\selectfont\bfseries\itshape}
+  {\thesubsection.\ }{0pt}{}
+\titlespacing*{\subsection}{0pt}{8pt}{3pt}
+
+\captionsetup{
+  font=small,
+  labelfont=bf,
+  justification=centering,
+  skip=6pt
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\renewcommand{\footrulewidth}{0pt}
+
+\fancypagestyle{plain}{
+  \fancyhf{}
+  \fancyfoot[C]{\thepage}
+  \renewcommand{\headrulewidth}{0pt}
+}
+
+% Cột bảng căn chỉnh sạch, triệt tiêu Underfull/Overfull hbox
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash\hspace{0pt}}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash\hspace{0pt}}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash\hspace{0pt}}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash\hspace{0pt}}X}
+
+\setlength{\parindent}{1.0cm}
+\setlength{\parskip}{3pt}
+\setlength{\emergencystretch}{3em}
+\setlist[itemize]{topsep=3pt,itemsep=2pt,leftmargin=1.3cm}
+\setlist[enumerate]{topsep=3pt,itemsep=2pt,leftmargin=1.3cm}
+
+\begin{document}
+\normalsize
+
+%==============================================================================
+% TRANG BÌA (khung viền đôi xanh navy đồng bộ với bản Word; tắt pageanchor)
+%==============================================================================
+\hypersetup{pageanchor=false}
+\begin{titlepage}
+\begin{tikzpicture}[remember picture, overlay]
+  \draw[line width=1.6pt, color=uthnavy]
+    ([xshift=2.6cm,yshift=-2.2cm]current page.north west)
+    rectangle
+    ([xshift=-1.4cm,yshift=2.0cm]current page.south east);
+  \draw[line width=0.6pt, color=uthnavy]
+    ([xshift=2.76cm,yshift=-2.36cm]current page.north west)
+    rectangle
+    ([xshift=-1.56cm,yshift=2.16cm]current page.south east);
+\end{tikzpicture}
+\begin{center}
+  \vspace*{0.2cm}
+  {\fontsize{13pt}{16pt}\selectfont\bfseries TRƯỜNG ĐẠI HỌC GIAO THÔNG VẬN TẢI TP. HỒ CHÍ MINH}\\[0.5cm]
+
+  \IfFileExists{images/logo-uth-moi.png}{%
+    \includegraphics[width=4.6cm]{images/logo-uth-moi.png}\\[0.5cm]
+  }{\vspace{0.8cm}}
+
+  {\fontsize{16pt}{20pt}\selectfont\bfseries BÁO CÁO HỌC KỲ DOANH NGHIỆP}\\[0.45cm]
+  {\fontsize{13pt}{16pt}\selectfont\bfseries ĐỀ TÀI D7}\\[0.2cm]
+  {\fontsize{17pt}{22pt}\selectfont\bfseries XÂY DỰNG HỆ THỐNG TRỢ LÝ ẢO THƯ VIỆN\\ỨNG DỤNG KIẾN TRÚC RAG LAI CỤC BỘ}\\[0.25cm]
+  {\fontsize{13pt}{16pt}\selectfont\itshape (Nhóm đề tài: Nâng cấp thư viện thông minh với trí tuệ nhân tạo)}\\[0.50cm]
+
+  \begin{tabular}{L{4.8cm} L{9.2cm}}
+    \textbf{Ngành:} & Công nghệ thông tin \\
+    \textbf{Đơn vị thực hiện:} & Trung tâm Thông tin -- Thư viện UTH (LIC) \\
+    \textbf{Nơi thực tập:} & \\
+    \textbf{Giảng viên hướng dẫn:} & TS. Đặng Nhân Cách \\
+    \textbf{Thời gian thực hiện:} & \hspace{2.6cm} -- 28/12/2026 \\
+  \end{tabular}
+
+  \vspace{0.50cm}
+  \textbf{DANH SÁCH SINH VIÊN THỰC HIỆN}\\[0.22cm]
+  {\setlength{\tabcolsep}{4.5pt}%
+  \begin{tabular}{|C{0.9cm}|C{2.9cm}|L{4.1cm}|C{2.1cm}|L{3.5cm}|}
+    \hline
+    \textbf{STT} & \textbf{Mã số sinh viên} & \textbf{Họ và tên} & \textbf{Lớp} & \textbf{Phân công} \\
+    \hline
+    1 & 075205002473 & Lê Sĩ Trung & & \\
+    \hline
+    2 & 070205005207 & Nguyễn Việt Dũng & & \\
+    \hline
+    3 & 075205014655 & Hoàng Lê Ngọc Huy & & \\
+    \hline
+    4 & 075205015362 & Hoàng Đặng Văn Kỳ & & \\
+    \hline
+  \end{tabular}}
+
+  \vfill
+  {\fontsize{13pt}{16pt}\selectfont\bfseries TP. Hồ Chí Minh, năm 2026}
+  \vspace*{0.2cm}
+\end{center}
+\end{titlepage}
+\hypersetup{pageanchor=true}
+
+%==============================================================================
+% PHẦN MỞ ĐẦU: TÓM TẮT, MỤC LỤC, DANH MỤC BẢNG/HÌNH, DANH MỤC TỪ VIẾT TẮT
+%==============================================================================
+\pagenumbering{roman}
+
+\chapter*{TÓM TẮT}
+\addcontentsline{toc}{chapter}{TÓM TẮT}
+
+Quá trình chuyển đổi số tại thư viện các trường đại học đa cơ sở đang đặt ra bài toán cân bằng giữa khả năng phục vụ tức thời cho hàng chục nghìn bạn đọc và yêu cầu kiểm chứng nghiêm ngặt tính chính xác của thông tin học thuật, nội quy lưu thông cũng như quyền riêng tư người dùng. Việc áp dụng trực tiếp các mô hình ngôn ngữ lớn (LLM) thương mại qua đám mây thường bộc lộ hai hạn chế lớn: hiện tượng sinh văn bản ảo giác làm sai lệch mức phí, hạn mượn hoặc nhan đề sách, và nguy cơ chuyển giao dữ liệu truy vấn nội bộ ra hạ tầng bên thứ ba. Báo cáo này trình bày toàn bộ quá trình phân tích, thiết kế, tối ưu hóa và kiểm chứng thực nghiệm hệ thống \textbf{Trợ lý Thư viện UTH} -- nền tảng trợ lý ảo học thuật vận hành tự chủ, bám nguồn minh bạch dành cho Trung tâm Thông tin -- Thư viện Trường Đại học Giao thông Vận tải TP.~Hồ Chí Minh (LIC UTH).
+
+Về mặt phương pháp, hệ thống kết hợp kiến trúc truy xuất tăng cường sinh văn bản lai (\emph{Hybrid RAG}) gồm định tuyến xác định cho miền quy định nhạy cảm, tìm kiếm toàn văn tiếng Việt trên SQLite~3 FTS5 (cùng tùy chọn PostgreSQL~16 trực tiếp sử dụng \texttt{tsvector} kết hợp \texttt{pg\_trgm}), truy xuất ngữ nghĩa trên Qdrant với mô hình nhúng đa ngôn ngữ tinh chỉnh lượng tử hóa động INT8 ONNX, hợp nhất thứ hạng nghịch đảo (RRF, $k=60$) cùng cơ chế sinh chọn câu nguyên văn trên \texttt{qwen3:1.7b} kèm hậu kiểm dữ kiện trực tiếp trên cơ sở dữ liệu. Hệ thống phục vụ thống nhất 27.969 biểu ghi công khai (14.912 đầu sách in và 13.057 tài liệu số; hợp thành từ 22.401 biểu ghi nguồn OPAC -- trong đó 22.334 biểu ghi được làm giàu trường MARC21 -- và 5.568 biểu ghi nguồn DSpace), 44 mục tri thức nghiệp vụ, lịch mở cửa ba cơ sở, vòng đời mượn trả sách giấy quản lý tồn kho cục bộ nguyên tử có giữ liên kết đối chiếu OPAC, không gian \emph{Góc học tập} cá nhân tích hợp OCR tiếng Việt riêng tư, giọng đọc Piper TTS ngoại tuyến, biên sẵn sàng cao Cloudflare Worker đồng bộ trên cơ sở dữ liệu live PostgreSQL~16 (\texttt{uth\_sync}) và cổng quản trị 13 phân hệ không lưu thông tin định danh cá nhân (0~PII).
+
+Các kết quả thực nghiệm định lượng xác nhận hiệu quả của từng quyết định thiết kế. Mô hình nhúng INT8 ONNX nâng $\mathrm{Hit}@5$ toàn danh mục từ 25,71\% lên 64,92\% ($2{,}53\times$) và tiết kiệm 57,64\% dung lượng đĩa vectơ; trên tập 13 câu hỏi diễn đạt lại đóng băng đối chiếu ngữ liệu mở rộng 44 FAQ, truy xuất ngoại tuyến được nâng $\mathrm{Hit}@1$ từ 46,2\% lên 69,2\% và mô hình nhúng INT8 ONNX RRF nâng từ 61,5\% lên 92,3\%. Thuật toán hậu lọc tập băm $O(1)$ rút thời gian lọc tập mã nguồn lớn trên Qdrant cục bộ từ hơn 160~giây xuống 257,09~ms ($>620\times$). Chỉ mục toàn văn và bộ đệm phiên bản nâng thông lượng tra cứu ở mức đồng thời $c=20$ lên 124,32 yêu cầu/giây ($27{,}4\times$), giảm phân vị p95 xuống 112,63~ms ($39{,}1\times$) và tăng tốc gợi ý sách theo ngành $3{,}0\times$. Kỹ thuật làm ấm 1-token JSON cùng bền hóa bộ đệm CUDA giảm độ trễ lượt RAG đầu trong container GPU từ 61,02~giây xuống 3,05~giây ($20{,}0\times$, trung bình lượt ấm 859,5~ms), trong khi tối ưu đường dẫn thăm dò sẵn sàng giúp trung vị \texttt{/ready} trên tên miền live \texttt{junndung.tech} giảm từ 4.643,2~ms xuống 307,7~ms.
+
+Trên nhánh chính (\texttt{267035f}), hệ thống vượt qua 100\% cổng kiểm chứng tự động gồm 92/92 kịch bản bảng điểm chất lượng RAG (chính xác trích dẫn 55/55, an toàn từ chối 36/36), 1.982 ca kiểm thử máy chủ Pytest đạt (2 ca bỏ qua có điều kiện), 297/297 ca kiểm thử giao diện Vitest, 21/21 ca kiểm thử biên mạng Worker và 6/6 biến thể container; chế độ PostgreSQL~16 trực tiếp (\texttt{uth\_library}, 40 bảng kèm \emph{Transactional Vector Outbox}) đã hoàn thiện ở mức mã nguồn và đối chứng ổn định trên môi trường staging (10 luồng $\mathrm{p50} = 113{,}84$~ms, 50 luồng $\mathrm{p50} = 414{,}57$~ms so với SQLite~3 WAL lần lượt 75,30~ms và 289,36~ms) trong khi cụm vận hành live vẫn dùng \texttt{uth\_sync}. Các đánh giá chuyên sâu trên nhánh độc lập chưa hợp nhất ghi nhận thêm hội thoại đa lượt 6/6, trích dẫn 5/5 cùng TTFT p50 giảm từ 41,66 xuống 30,25~ms ở kênh nhắn tin (\texttt{9994611}), bộ kiểm định bảo mật OWASP LLM Top~10 đạt 26/30 và truy xuất lai đa nguồn đạt $\mathrm{Recall}@5 = 0{,}9615$ (\texttt{8f4c6b8}); kênh Messenger hiện đã cấu hình ở chế độ phát triển (\emph{dev}), Zalo OA chưa live và kênh Telegram chưa có (không triển khai).
+
+\vspace{0.35cm}
+\noindent\textbf{Từ khóa:} Truy xuất tăng cường sinh văn bản (RAG), tìm kiếm lai, hợp nhất thứ hạng nghịch đảo (RRF), lượng tử hóa INT8 ONNX, chống ảo giác mô hình ngôn ngữ, Transactional Outbox, thư viện đại học thông minh.
+
+\clearpage
+
+\tableofcontents
+\clearpage
+
+\listoftables
+\clearpage
+
+\listoffigures
+\clearpage
+
+\chapter*{DANH MỤC TỪ VIẾT TẮT}
+\addcontentsline{toc}{chapter}{DANH MỤC TỪ VIẾT TẮT}
+
+\begin{longtable}{L{3.2cm} L{11.0cm}}
+\toprule
+\textbf{Từ viết tắt} & \textbf{Diễn giải} \\
+\midrule
+\endhead
+ACID & Atomicity, Consistency, Isolation, Durability -- Bốn tính chất toàn vẹn giao dịch \\
+AI & Artificial Intelligence -- Trí tuệ nhân tạo \\
+API & Application Programming Interface -- Giao diện lập trình ứng dụng \\
+BM25 & Best Matching 25 -- Hàm xếp hạng xác suất truy xuất toàn văn \\
+CNTT & Công nghệ thông tin \\
+CSDL & Cơ sở dữ liệu \\
+CSP & Content Security Policy -- Chính sách bảo mật nội dung trình duyệt \\
+CSRF & Cross-Site Request Forgery -- Tấn công giả mạo yêu cầu liên trang \\
+DDC & Dewey Decimal Classification -- Khung phân loại thập phân Dewey \\
+DSpace & Hệ thống phần mềm quản trị kho tài nguyên số học thuật của UTH \\
+ERD & Entity--Relationship Diagram -- Sơ đồ quan hệ thực thể \\
+FAQ & Frequently Asked Questions -- Tập câu hỏi thường gặp đã biên tập \\
+FTS5 & Full-Text Search 5 -- Phân hệ tìm kiếm toàn văn của SQLite \\
+GIN & Generalized Inverted Index -- Chỉ mục đảo tổng quát trên PostgreSQL \\
+HA & High Availability -- Kiến trúc vận hành sẵn sàng cao \\
+HKDN & Học kỳ Doanh nghiệp \\
+HNSW & Hierarchical Navigable Small World -- Đồ thị thế giới nhỏ phân cấp tìm láng giềng gần \\
+HTTPS & Hypertext Transfer Protocol Secure -- Giao thức truyền tải siêu văn bản bảo mật \\
+ILS & Integrated Library System -- Hệ thống quản trị thư viện tích hợp \\
+KV Cache & Key--Value Cache -- Bộ nhớ đệm trạng thái chú ý trong mạng Transformer \\
+LIC & Trung tâm Thông tin -- Thư viện (Library and Information Center) \\
+LLM & Large Language Model -- Mô hình ngôn ngữ lớn \\
+LRU & Least Recently Used -- Chiến lược thay thế bộ đệm ít được truy cập gần nhất \\
+MARC21 & Machine-Readable Cataloging -- Chuẩn biểu ghi biên mục đọc máy \\
+MRR@k & Mean Reciprocal Rank tại top-$k$ \\
+MVCC & Multi-Version Concurrency Control -- Điều khiển đồng thời đa phiên bản \\
+nDCG@k & Normalized Discounted Cumulative Gain tại top-$k$ \\
+OCR & Optical Character Recognition -- Nhận dạng ký tự quang học \\
+ONNX & Open Neural Network Exchange -- Định dạng trao đổi mô hình học sâu mở \\
+OPAC & Online Public Access Catalog -- Cổng tra cứu mục lục trực tuyến công khai \\
+OTP & One-Time Password -- Mã xác thực dùng một lần \\
+PII & Personally Identifiable Information -- Thông tin định danh cá nhân \\
+RAG & Retrieval-Augmented Generation -- Truy xuất tăng cường sinh văn bản \\
+RBAC & Role-Based Access Control -- Kiểm soát truy cập dựa trên vai trò \\
+RRF & Reciprocal Rank Fusion -- Hợp nhất thứ hạng nghịch đảo \\
+SPA & Single-Page Application -- Ứng dụng web một trang \\
+SSE & Server-Sent Events -- Giao thức truyền luồng sự kiện một chiều từ máy chủ \\
+SSRF & Server-Side Request Forgery -- Tấn công giả mạo yêu cầu phía máy chủ \\
+SUS & System Usability Scale -- Thang đo khả năng sử dụng hệ thống (0--100) \\
+TOCTOU & Time-of-Check to Time-of-Use -- Tranh chấp thời điểm kiểm tra và sử dụng \\
+TTS / STT & Text-to-Speech / Speech-to-Text -- Tổng hợp và nhận dạng tiếng nói \\
+UTH & Trường Đại học Giao thông Vận tải TP.~Hồ Chí Minh \\
+WAL & Write-Ahead Logging -- Cơ chế ghi nhật ký trước của SQLite \\
+\bottomrule
+\end{longtable}
+
+\clearpage
+
+%==============================================================================
+% NỘI DUNG CHÍNH
+%==============================================================================
+\pagenumbering{arabic}
+\setcounter{page}{1}
+
+\input{chapters/chuong-1}
+\input{chapters/chuong-2}
+\input{chapters/chuong-3}
+\input{chapters/chuong-4}
+\input{chapters/chuong-5}
+\input{chapters/ket-luan}
+
+\clearpage
+\input{references}
+
+\input{chapters/kiem-thu}
+\end{document}

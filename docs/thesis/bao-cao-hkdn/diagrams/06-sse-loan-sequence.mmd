@@ -1,0 +1,21 @@
+%% Editable Mermaid Source — Hình 4.1: Sơ đồ trình tự tương tác SSE, kiểm soát đa tab & mượn sách
+sequenceDiagram
+    participant U as Trình duyệt (React SPA)
+    participant G as Cổng bảo mật (RequestGate)
+    participant A as Dịch vụ API (SSE / Lưu thông)
+    participant D as SQLite WAL / PostgreSQL / Qdrant / Ollama
+    participant O as OPAC URL / Cầu nối ILS
+
+    Note over U,D: Pha 1 — Hỏi đáp thời gian thực (SSE) và khóa lạc quan đa tab
+    U->>G: 1. POST /api/chat/stream + CSRF + mã phiên tab
+    G->>A: 2. Xác thực Origin, kích thước (<=1 MiB), tần suất
+    A-->>U: 3. Sự kiện SSE status (retrieving / generating)
+    A->>D: 4. Truy xuất lai RRF (k=60) + chọn câu Qwen3 + hậu kiểm
+    D-->>A: 5. Lưu tin nhắn nguyên tử (trả HTTP 409 nếu xung đột tab)
+    A-->>U: 6. Sự kiện SSE done kèm trích dẫn HTTPS & thẻ sách
+
+    Note over U,O: Pha 2 — Đăng ký mượn sách giấy nguyên tử trên tồn kho cục bộ
+    U->>A: 7. Đặt mượn sách giấy (POST /api/circulation/books/{book_id}/reserve)
+    A->>D: 8. Giao dịch BEGIN IMMEDIATE (hạn mức <= 5, trừ 1 bản catalog_stock)
+    A-->>O: 9. Giữ liên kết đối chiếu source_url OPAC (cầu nối ILS chờ cấp khóa)
+    A-->>U: 10. Trả mã khoản mượn (HTTP 201) & cập nhật tồn kho tức thời

@@ -1,0 +1,11 @@
+%% Editable Mermaid Source — Hình 3.4: Máy trạng thái vòng đời mượn trả sách giấy trên tồn kho cục bộ nguyên tử
+stateDiagram-v2
+    direction LR
+    [*] --> LocalStock: Tồn kho cục bộ catalog_stock [0..999] (mặc định 3 bản; circulation_opac_sync = False; giữ source_url OPAC)
+    LocalStock --> reserved: Đặt mượn (BEGIN IMMEDIATE, còn bản rỗi, <= 5 khoản mở)
+    reserved --> checked_out: Nhận sách (+14 ngày hạn trả)
+    reserved --> cancelled: Bạn đọc / Thủ thư hủy đặt (hoàn 1 bản kho)
+    checked_out --> checked_out: Gia hạn 1 lần (+7 ngày, chưa quá hạn)
+    checked_out --> returned: Trả sách tại quầy / hệ thống (hoàn 1 bản kho)
+    cancelled --> [*]
+    returned --> [*]

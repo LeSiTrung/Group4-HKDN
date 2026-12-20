@@ -1,0 +1,104 @@
+%==============================================================================
+% CHƯƠNG 2: CƠ SỞ LÝ THUYẾT VÀ PHƯƠNG PHÁP LUẬN
+%==============================================================================
+\chapter{CƠ SỞ LÝ THUYẾT VÀ PHƯƠNG PHÁP LUẬN}
+\label{chap:co-so-ly-thuyet}
+
+Tiếp nối các bài toán nghiệp vụ và ràng buộc kỹ thuật đã đặt ra ở Chương~\ref{chap:gioi-thieu}, chương này trình bày hệ thống cơ sở lý thuyết và phương pháp luận làm nền tảng cho kiến trúc Trợ lý Thư viện UTH. Nội dung tập trung vào năm trụ cột: cơ chế truy xuất tăng cường sinh văn bản (RAG) chống ảo giác và chống chèn chỉ thị, mô hình tìm kiếm lai kết hợp xác suất từ khóa với biểu diễn ngữ nghĩa lượng tử hóa INT8, kiến trúc đồng bộ đa nút và mẫu \emph{Transactional Outbox}, khung đánh giá định lượng chất lượng hệ thống thông tin -- AI và cơ sở lựa chọn ngăn xếp công nghệ tự chủ.
+
+\section{Kiến trúc RAG bám nguồn, chống ảo giác và an toàn chỉ thị}
+
+Các mô hình ngôn ngữ lớn tiền huấn luyện lưu trữ tri thức dưới dạng trọng số tham số ẩn tại thời điểm đóng băng dữ liệu huấn luyện. Khi được hỏi về những quy định mang tính cục bộ và biến động theo từng học kỳ -- chẳng hạn lịch mở cửa phòng đọc ngày thi, hạn mức mượn giáo trình hay danh mục tài liệu nội sinh của LIC UTH~\cite{lic-huong-dan-pdf} -- mô hình sinh thuần túy thường rơi vào hiện tượng \emph{ảo giác} (\emph{hallucination}), tức tạo ra văn bản trôi chảy về mặt ngữ pháp nhưng sai lệch hoàn toàn về mặt sự kiện hoặc nguồn dẫn~\cite{ji2023hallucination,huang2025hallucination}.
+
+Kiến trúc \textbf{Retrieval-Augmented Generation (RAG)} do Lewis và cộng sự đề xuất~\cite{lewis2020rag} khắc phục nhược điểm này bằng cách bổ sung một bộ truy xuất phi tham số: trước mỗi truy vấn $q$, hệ thống rút trích tập đoạn bằng chứng liên quan $E(q) = \{e_1, e_2, \dots, e_m\}$ từ kho tri thức ngoài đã kiểm duyệt, sau đó điều kiện hóa quá trình sinh phản hồi $P(y \mid q, E(q))$~\cite{gao2023ragsurvey}. Dù vậy, các khảo sát chuyên sâu về tạo văn bản kèm trích dẫn chỉ ra rằng ngay cả khi được cung cấp đúng đoạn văn nguồn, các mô hình ngôn ngữ cỡ nhỏ và trung bình vẫn có nguy cơ trộn lẫn con số giữa hai đoạn khác nhau, tự suy diễn vượt quá phạm vi văn bản gốc, hoặc bị thao túng bởi dữ liệu không tin cậy thông qua tấn công \emph{chèn chỉ thị gián tiếp} (\emph{indirect prompt injection})~\cite{gao2023alce,greshake2023injection}.
+
+Trước những rủi ro trên trong bối cảnh tư vấn nội quy thư viện, phương pháp luận của đề tài cải tiến mô hình RAG truyền thống theo ba nguyên tắc kiểm soát chặt chẽ:
+\begin{enumerate}
+  \item \textbf{Phân tách định tuyến xác định trước khi gọi mô hình sinh}: những truy vấn thuộc miền có quy tắc tường minh (giờ mở cửa ba cơ sở kèm lịch ngoại lệ, tra cứu thuộc tính biên mục xác định, trạng thái khoản mượn hoặc các mục hỏi đáp khớp trực tiếp độ tin cậy cao) được giải quyết hoàn toàn bằng thuật toán xác định trên dữ liệu có cấu trúc, vừa rút ngắn độ trễ xuống mức vài chục mili-giây vừa loại bỏ xác suất biến dạng thông tin.
+  \item \textbf{Tổng hợp bằng cơ chế chọn câu nguyên văn có ép lược đồ}: khi câu hỏi phức hợp đòi hỏi tổng hợp từ nhiều đoạn hướng dẫn, mô hình ngôn ngữ cục bộ không được phép tự diễn đạt lại câu chữ tự do mà bị ràng buộc bởi ngữ pháp JSON cố định để chỉ xuất danh sách chỉ số câu gốc nằm trong tập bằng chứng được bọc thẻ cô lập dữ liệu~\cite{greshake2023injection}.
+  \item \textbf{Hậu kiểm dữ kiện và đối chiếu trạng thái xuất bản trực tiếp}: văn bản ghép từ các câu được chọn phải vượt qua bộ kiểm tra bảo toàn chữ số, tính hợp lệ của đường dẫn HTTPS, bộ lọc chặn tuyên bố giao dịch giả mạo, và bước đọc kiểm tra lại trực tiếp trên cơ sở dữ liệu quan hệ nhằm chắc chắn rằng tài liệu nguồn chưa bị thủ thư gỡ bỏ hay hết hạn hiệu lực.
+\end{enumerate}
+
+\section{Tìm kiếm lai (Hybrid Search) và học biểu diễn ngữ nghĩa nén}
+
+Đặc trưng ngôn ngữ truy vấn tại thư viện đại học Việt Nam mang tính lưỡng tính rõ rệt: sinh viên vừa tìm kiếm theo ký hiệu chính xác (mã phân loại DDC, tên tác giả, năm xuất bản, tên ngôn ngữ lập trình như \texttt{C}, \texttt{C++}, \texttt{C\#}), vừa diễn đạt nhu cầu theo khái niệm rộng hoặc thuật ngữ chuyên ngành Anh--Việt đan xen~\cite{lic-opac,uth-thu-vien-so}. Một kênh tìm kiếm đơn lẻ theo từ khóa hoặc theo vectơ đều khó đạt đồng thời độ chính xác hình thức (\emph{lexical precision}) và độ phủ ngữ nghĩa (\emph{semantic recall})~\cite{karpukhin2020dpr}.
+
+\subsection{Mô hình xác suất BM25 và chỉ mục toàn văn tiếng Việt}
+
+Ở nhánh khớp từ khóa, nền tảng xếp hạng kinh điển nhưng rất hiệu quả cho văn bản hướng dẫn và biểu ghi thư mục là khung xác suất \textbf{Okapi BM25}~\cite{robertson2009bm25}. Với truy vấn $Q = \{t_1, \dots, t_n\}$ và tài liệu $d$ có độ dài $|d|$ trên tập tài liệu độ dài trung bình $\mathrm{avgdl}$, điểm liên quan BM25 được xác định bởi:
+\begin{equation}
+  \mathrm{BM25}(Q, d) = \sum_{i=1}^{n} \mathrm{IDF}(t_i) \cdot \frac{f(t_i, d) \cdot (k_1 + 1)}{f(t_i, d) + k_1 \cdot \left(1 - b + b \cdot \frac{|d|}{\mathrm{avgdl}}\right)},
+\end{equation}
+trong đó $f(t_i, d)$ là tần suất từ $t_i$ trong $d$, $\mathrm{IDF}(t_i)$ phản ánh độ hiếm của từ trên toàn kho, $k_1$ điều tiết độ bão hòa tần suất từ và $b \in [0, 1]$ chuẩn hóa theo độ dài văn bản. Khi hiện thực hóa cho tiếng Việt trên SQLite~3 FTS5 và PostgreSQL~16~\cite{sqlite-postgres-docs}, thách thức quan trọng nhất là xử lý đồng nhất chữ quốc ngữ có dấu và không dấu (đặc biệt ký tự $\text{đ}/\text{Đ}$ vốn không tự tách dấu theo chuẩn phân rã Unicode thông thường) nhưng vẫn phải giữ nguyên các ký tự kỹ thuật mang nghĩa phân biệt ngành nghề (\texttt{+}, \texttt{\#}, \texttt{\_}) và gán trọng số ưu tiên giảm dần từ nhan đề, tác giả đến chủ đề và tóm tắt MARC21.
+
+\subsection{Biểu diễn vectơ dày đặc, tinh chỉnh tương phản và lượng tử hóa INT8}
+
+Ở nhánh ngữ nghĩa, truy vấn $q$ và đoạn tài liệu $d$ được ánh xạ vào không gian vectơ thực nhiều chiều thông qua kiến trúc mạng song sinh (\emph{Siamese bi-encoder}) của Sentence-BERT~\cite{reimers2019sbert,karpukhin2020dpr} kết hợp kỹ thuật chưng cất tự chú ý sâu của dòng mô hình gọn nhẹ MiniLM~\cite{wang2020minilm}. Với hai vectơ biểu diễn chuẩn hóa $\mathbf{v}_q, \mathbf{v}_d \in \mathbb{R}^D$, mức độ gần gũi về mặt ý nghĩa được đo qua độ tương đồng cosine:
+\begin{equation}
+  \mathrm{sim}(\mathbf{v}_q, \mathbf{v}_d) = \frac{\mathbf{v}_q \cdot \mathbf{v}_d}{\lVert\mathbf{v}_q\rVert_2 \, \lVert\mathbf{v}_d\rVert_2}.
+\end{equation}
+
+Do các mô hình đa ngôn ngữ tiền huấn luyện tổng quát chưa quen thuộc với hệ thuật ngữ đặc thù của trường giao thông vận tải (như \emph{khai thác tàu biển}, \emph{vận tải đa phương thức}, \emph{kết cấu nhịp cầu}, \emph{luật hàng hải}), nghiên cứu áp dụng phương pháp tinh chỉnh học tương phản (\emph{contrastive fine-tuning}) sử dụng hàm mất mát xếp hạng đa mẫu âm trong lô (\emph{Multiple Negatives Ranking Loss})~\cite{gao2021simcse}:
+\begin{equation}
+  \mathcal{L}_{\mathrm{MNR}} = -\frac{1}{B} \sum_{i=1}^{B} \log \frac{\exp\!\left(\mathrm{sim}(\mathbf{v}_{q_i}, \mathbf{v}_{d_i^+}) / \tau\right)}{\sum_{j=1}^{B} \exp\!\left(\mathrm{sim}(\mathbf{v}_{q_i}, \mathbf{v}_{d_j^+}) / \tau\right)},
+\end{equation}
+với $(q_i, d_i^+)$ là cặp truy vấn -- tài liệu đích thứ $i$ trong lô kích thước $B$, các mẫu $d_j^+$ ($j \neq i$) đóng vai trò mẫu âm tự nhiên trong lô, và $\tau > 0$ là hệ số nhiệt độ điều chỉnh độ sắc nét của phân phối softmax.
+
+Yêu cầu suy luận tốc độ cao trên CPU tiêu chuẩn không có GPU chuyên dụng cho khâu nhúng truy vấn được đáp ứng bằng cách xuất đồ thị tính toán sau tinh chỉnh sang định dạng mở ONNX và áp dụng \textbf{lượng tử hóa động số nguyên 8-bit (INT8)}~\cite{jacob2018quantization}. Phép biến đổi tuyến tính ánh xạ dải giá trị dấu phẩy động 32-bit sang số nguyên 8-bit giúp thu gọn kích thước trọng số gần $4\times$ và tận dụng tập lệnh nhân ma trận số nguyên trên vi xử lý hiện đại. Các vectơ sinh ra sau đó được tổ chức trên cấu trúc đồ thị láng giềng gần phân cấp \textbf{HNSW} (\emph{Hierarchical Navigable Small World})~\cite{malkov2020hnsw} trong công cụ Qdrant~\cite{qdrant-fastembed} để truy xuất dưới ngưỡng mili-giây.
+
+\subsection{Hợp nhất thứ hạng nghịch đảo (RRF) và phân rã truy vấn đa ý}
+
+Khi kết hợp danh sách ứng viên từ kênh từ khóa ($\text{lex}$) và kênh ngữ nghĩa ($\text{vec}$), việc chuẩn hóa rồi cộng trọng số điểm thô thường kém bền vững vì điểm BM25 không bị chặn trên trong khi cosine nằm trong $[-1, 1]$. Thay vào đó, phương pháp \textbf{Reciprocal Rank Fusion (RRF)} của Cormack và cộng sự~\cite{cormack2009rrf} hợp nhất trực tiếp dựa trên vị trí xếp hạng:
+\begin{equation}
+  \mathrm{RRF}(d) = \sum_{r \in \{\text{lex}, \text{vec}\}} \frac{1}{k + \mathrm{rank}_r(d)}, \qquad k = 60,
+\end{equation}
+trong đó $\mathrm{rank}_r(d) \ge 1$ là thứ hạng của tài liệu $d$ ở kênh $r$. Hằng số làm trơn $k=60$ giảm thiểu tác động cực đoan của một ứng viên ngoại lai vô tình xếp hạng~1 ở một kênh đơn lẻ, đồng thời đề cao các tài liệu nhận được sự đồng thuận từ cả hai góc nhìn từ vựng và ngữ nghĩa. Đối với các câu hỏi hội thoại dài chứa nhiều ý nghiệp vụ độc lập (ví dụ vừa hỏi quên mật khẩu OPAC vừa hỏi cách tải sách điện tử), việc kết hợp thêm bước tách ý truy vấn có kiểm soát với xếp hạng BM25 toàn văn giúp hạn chế hiện tượng một nguồn dẫn đầu chiếm trọn ba vị trí đầu và làm rơi mất nguồn của ý phụ.
+
+\section{Kiến trúc dữ liệu kép, mẫu Transactional Outbox và sẵn sàng cao}
+
+Trong quá trình phát triển từ nguyên mẫu phòng thí nghiệm sang hệ thống phục vụ thực tế, tầng lưu trữ thường đứng trước bài toán đánh đổi giữa tính đơn giản vận hành và khả năng chia sẻ trạng thái đa nút~\cite{kleppmann2017ddia}. Ở chế độ một máy chủ độc lập, cơ sở dữ liệu nhúng \textbf{SQLite~3 ở chế độ nhật ký ghi trước (WAL)} cung cấp đầy đủ tính chất giao dịch ACID, cho phép nhiều luồng đọc diễn ra song song với một luồng ghi mà không cần quản trị tiến trình cơ sở dữ liệu riêng biệt~\cite{sqlite-postgres-docs}. Ngược lại, khi triển khai cụm hai máy chủ \emph{Chủ động -- Dự phòng} (\emph{Active--Passive High Availability}) sau biên phân phối Cloudflare Worker để duy trì dịch vụ liên tục khi một nút bảo trì hoặc mất kết nối, hệ thống sử dụng cơ sở dữ liệu tập trung \textbf{PostgreSQL~16} hỗ trợ điều khiển đồng thời đa phiên bản (\textbf{MVCC})~\cite{sqlite-postgres-docs,piper-caddy-cloudflare}: cụm vận hành live đồng bộ hai nút qua kho chung \texttt{uth\_sync} kèm bản chiếu chỉ mục SQLite~3 FTS5 theo phiên bản, đồng thời nhánh chính (\texttt{267035f}) tích hợp sẵn tùy chọn ghi trực tiếp toàn bộ bảng nghiệp vụ lên lược đồ quan hệ \texttt{uth\_library} khi cần chuyển đổi hạ tầng.
+
+Một thách thức kinh điển của hệ thống RAG đa nút là hiện tượng \emph{ghi kép không nguyên tử} (\emph{dual-write inconsistency}): nếu ứng dụng vừa cập nhật bảng sách/tri thức trong cơ sở dữ liệu quan hệ vừa gọi mạng trực tiếp sang Qdrant ngay trong cùng luồng xử lý yêu cầu, sự cố mạng tức thời hoặc tranh chấp thứ tự giữa hai tiến trình ghi đồng thời có thể khiến chỉ mục vectơ lệch khỏi dữ liệu gốc~\cite{kleppmann2017ddia}. Bài toán này trong chế độ PostgreSQL~16 trực tiếp (\texttt{uth\_library}) được giải quyết không cần giao thức cam kết hai pha (2PC) nặng nề thông qua mẫu thiết kế \textbf{Transactional Outbox}:
+\begin{itemize}
+  \item Mọi thao tác thêm, sửa, xuất bản hoặc gỡ xuất bản trên bảng dữ liệu chính đều kích hoạt trigger cơ sở dữ liệu ghi đồng thời một sự kiện thay đổi kèm số hiệu phiên bản tăng đơn điệu (\texttt{source\_revision}) vào bảng hàng đợi \texttt{vector\_outbox} ngay trong cùng một giao dịch ACID.
+  \item Các tiến trình nền rút sự kiện theo lô bằng cơ chế khóa hàng không chặn (\texttt{FOR UPDATE SKIP LOCKED}) kèm thời hạn thuê bao (\emph{lease}) có khả năng tự thu hồi nếu tiến trình gặp sự cố, và chỉ đánh dấu hoàn tất khi \texttt{source\_revision} không bị một bản cập nhật mới hơn vượt qua trong lúc đang nhúng vectơ.
+\end{itemize}
+
+\section{Khung đánh giá định lượng đa chiều và độ đo khả dụng}
+
+Theo hướng dẫn đánh giá hệ thống RAG hiện đại~\cite{es2024ragas,gao2023alce} và quy chuẩn kiểm chứng đề tài thực tiễn~\cite{hkdn-de-tai,hkdn-huong-dan,kassis2026skills}, chất lượng hệ thống được lượng hóa khách quan trên năm nhóm thước đo tách biệt:
+\begin{enumerate}
+  \item \textbf{Chất lượng truy xuất thông tin}: đánh giá trên các tập truy vấn kiểm định bằng tỷ lệ xuất hiện mục tiêu trong top-$k$ ($\mathrm{Hit}@k$), độ phủ nguồn ($\mathrm{Recall}@k$), thứ hạng nghịch đảo trung bình ($\mathrm{MRR}@k$) và độ lợi tích lũy chiết khấu chuẩn hóa ($\mathrm{nDCG}@k$) của Järvelin và Kekäläinen~\cite{jarvelin2002ndcg}:
+  \begin{equation}
+    \mathrm{MRR}@k = \frac{1}{|Q|} \sum_{q \in Q} \frac{1}{\mathrm{rank}_q}, \qquad
+    \mathrm{nDCG}@k = \frac{1}{|Q|} \sum_{q \in Q} \frac{\sum_{i=1}^{k} \frac{2^{\mathrm{rel}_{q,i}} - 1}{\log_2(i+1)}}{\mathrm{IDCG}_q@k}.
+  \end{equation}
+  \item \textbf{Độ trung thực trích dẫn và bám nguồn (\emph{Faithfulness \& Citation Grounding})}: đo tỷ lệ câu trả lời trỏ đúng đường dẫn nguồn kỳ vọng, tỷ lệ liên kết HTTPS hợp lệ và mức độ bảo toàn dữ kiện định lượng so với văn bản gốc~\cite{es2024ragas,gao2023alce}.
+  \item \textbf{Độ an toàn từ chối (\emph{Abstention Safety})}: đo khả năng chủ động từ chối câu hỏi ngoài phạm vi thư viện, bảo vệ dữ liệu riêng tư và trả đúng trạng thái \emph{cần xác nhận} khi quy định chưa được công bố chính thức.
+  \item \textbf{Hiệu năng hệ thống thời gian thực}: theo dõi phân vị độ trễ trung vị (\emph{p50}) và phân vị thứ 95 (\emph{p95}), thông lượng yêu cầu/giây dưới tải đồng thời, thời gian phản hồi sự kiện đầu tiên qua luồng SSE và mức tiết kiệm tài nguyên lưu trữ.
+  \item \textbf{Độ đồng thuận chuyên gia và khả năng sử dụng với bạn đọc}: trong thiết kế kiểm định độc lập với thủ thư và sinh viên, mức độ nhất quán giữa hai người chấm độc lập trên thang phân loại danh định được đo bằng hệ số $\kappa$ của Cohen~\cite{cohen1960kappa}, hiệu chỉnh phần đồng thuận ngẫu nhiên $p_e$ khỏi tỷ lệ đồng thuận quan sát $p_o$ theo công thức $\kappa = (p_o - p_e)/(1 - p_e)$; trong khi cảm nhận khả dụng của bạn đọc sau trải nghiệm thực tế được chuẩn hóa bằng thang đo 10 mục \textbf{System Usability Scale (SUS)} trên miền điểm $[0, 100]$~\cite{bangor2008sus}.
+\end{enumerate}
+
+\section{Tiêu chí và ngăn xếp công nghệ lựa chọn}
+
+Toàn bộ công nghệ cấu thành hệ thống được tuyển chọn dựa trên ba tiêu chí thực tiễn tại LIC UTH: (i)~mã nguồn mở minh bạch, không phụ thuộc chi phí thuê bao API trí tuệ nhân tạo theo lượt gọi; (ii)~tương thích linh hoạt từ một máy trạm cục bộ của thư viện đến mô hình cụm container sẵn sàng cao; và (iii)~đáp ứng các chuẩn bảo mật ứng dụng web hiện đại như băm mật khẩu kháng phần cứng chuyên dụng Argon2~\cite{biryukov2016argon2} và nhận dạng tài liệu tiếng Việt cục bộ dựa trên nhân Tesseract~\cite{smith2007tesseract}. Bảng~\ref{tab:tech-stack} tổng hợp chi tiết ngăn xếp công nghệ ở phiên bản hoàn thiện hiện tại.
+
+\begin{table}[H]
+\centering
+\caption{Ngăn xếp công nghệ cốt lõi của hệ thống Trợ lý Thư viện UTH}
+\label{tab:tech-stack}
+\small
+\begin{tabularx}{\textwidth}{L{2.9cm} L{4.3cm} Y}
+\toprule
+\textbf{Tầng kiến trúc} & \textbf{Công nghệ \& Phiên bản} & \textbf{Cơ sở kỹ thuật lựa chọn} \\
+\midrule
+Giao diện người dùng & React~19.3.1, Vite~8.4.1, Vitest~5.1.2~\cite{fastapi-react-docs} & Kiến trúc thành phần hiện đại, tách gói tải theo nhu cầu (\emph{lazy loading}) ở cả cấp định tuyến và 13 phân hệ con quản trị, hỗ trợ luồng SSE mượt mà. \\
+Máy chủ ứng dụng & Python~3.11, FastAPI~0.165.0, Uvicorn~0.55.0, Pydantic~2.14.4~\cite{fastapi-react-docs} & Kiểm tra lược đồ dữ liệu đầu vào nghiêm ngặt, xử lý bất đồng bộ hiệu năng cao và tự động xuất hợp đồng OpenAPI để kiểm thử phân quyền. \\
+Lưu trữ quan hệ \& HA & SQLite~3 (WAL, FTS5, lược đồ v4) \& PostgreSQL~16 (\texttt{psycopg}~3.3, live \texttt{uth\_sync}; tùy chọn trực tiếp \texttt{uth\_library} + \texttt{pg\_trgm})~\cite{sqlite-postgres-docs} & SQLite~3 mặc định tối giản vận hành đơn nút; cụm HA live đồng bộ qua \texttt{uth\_sync}, còn chế độ \texttt{uth\_library} kèm \emph{Transactional Outbox} đã hoàn thiện trong mã nguồn để phục vụ nâng cấp về sau. \\
+Truy xuất ngữ nghĩa & Qdrant~1.20.0, FastEmbed~0.9.1 (MiniLM INT8 ONNX)~\cite{qdrant-fastembed,wang2020minilm} & Hỗ trợ cả chế độ nhúng nội tiến trình lẫn máy chủ độc lập qua HNSW, giảm gần $4\times$ cỡ mô hình nhờ lượng tử hóa động INT8. \\
+Mô hình ngôn ngữ & Ollama~0.40, \texttt{qwen3:1.7b} (\texttt{Q4\_K\_M})~\cite{yang2025qwen3} & Vận hành hoàn toàn nội bộ trên GPU phổ thông 6~GB VRAM hoặc CPU, hỗ trợ tốt tiếng Việt và ép cấu trúc đầu ra JSON xác định. \\
+Giọng nói \& OCR & Piper TTS~1.8 (VAIS1000), Web Speech API, Tesseract.js~7.0 (WASM) \& Tesseract OCR~5~\cite{piper-caddy-cloudflare,smith2007tesseract} & Đọc câu trả lời tiếng Việt ngoại tuyến có bộ đệm WAV LRU và nhận dạng văn bản tài liệu học tập riêng tư không gửi tệp ra ngoài. \\
+Biên mạng \& Bảo mật & Docker Compose, Caddy~v2, Cloudflare Worker, Argon2 (\texttt{pwdlib}~0.4.2)~\cite{piper-caddy-cloudflare,biryukov2016argon2} & Tự động hóa chứng chỉ TLS~1.3, chuyển đổi dự phòng Chủ động -- Dự phòng trên tên miền thực tế và cô lập tiến trình không đặc quyền. \\
+\bottomrule
+\end{tabularx}
+\end{table}

@@ -1,0 +1,372 @@
+%==============================================================================
+% CHƯƠNG 3: PHÂN TÍCH YÊU CẦU VÀ THIẾT KẾ HỆ THỐNG
+%==============================================================================
+\chapter{PHÂN TÍCH YÊU CẦU VÀ THIẾT KẾ HỆ THỐNG}
+\label{chap:phan-tich-thiet-ke}
+
+Từ nền tảng lý thuyết đã xác lập ở Chương~\ref{chap:co-so-ly-thuyet}, chương này trình bày kết quả phân tích yêu cầu nghiệp vụ của LIC UTH, phân rã quyền hạn theo bốn nhóm vai trò người dùng, thiết kế kiến trúc mức Container theo mô hình C4 tích hợp sẵn sàng cao ở biên mạng, xây dựng lược đồ cơ sở dữ liệu 30 bảng ứng dụng trên SQLite~3 WAL song hành cùng kho đồng bộ live PostgreSQL~16 (\texttt{uth\_sync}) và thiết kế lược đồ trực tiếp \texttt{uth\_library} (40 bảng kèm \emph{Transactional Vector Outbox}), đồng thời đặc tả máy trạng thái lưu thông, đường ống Hybrid RAG bám nguồn và mô hình phòng thủ bảo mật sáu lớp.
+
+\section{Phân tích yêu cầu nghiệp vụ và phạm vi hệ thống}
+
+Dựa trên kết quả khảo sát hệ thống tài liệu hướng dẫn công khai của LIC UTH~\cite{lic-trang-chu,lic-huong-dan-pdf,lic-muon-tra,lic-phong-doc,lic-may-tinh,lic-csdl,lic-opac,uth-thu-vien-so} và bản đặc tả nhiệm vụ Đề tài D7~\cite{hkdn-de-tai}, toàn bộ yêu cầu nghiệp vụ được ánh xạ tường minh sang từng phân hệ kỹ thuật kèm hiện trạng kiểm chứng tại Bảng~\ref{tab:d7-traceability}.
+
+\begin{table}[H]
+\centering
+\caption{Ma trận truy vết yêu cầu nghiệp vụ Đề tài D7 vào phân hệ kiến trúc và hiện trạng kiểm chứng}
+\label{tab:d7-traceability}
+\small
+\begin{tabularx}{\textwidth}{L{3.1cm} L{4.5cm} Y}
+\toprule
+\textbf{Nhóm yêu cầu} & \textbf{Phân hệ kiến trúc tương ứng} & \textbf{Hiện trạng kiểm chứng} \\
+\midrule
+1. Tra cứu học thuật đa nguồn & Dịch vụ danh mục, SQLite~3 FTS5 (chế độ PG~16 GIN mã sẵn sàng), Qdrant INT8 ONNX, làm giàu MARC21, bộ lọc nâng cao, trích dẫn APA~7 / IEEE / BibTeX & Đã xác minh trên 27.969 biểu ghi công khai (14.912 sách in, 13.057 tài liệu số; gồm 22.401 OPAC -- 22.334 có MARC21 -- và 5.568 DSpace); đạt 30/30 kiểm thử có AI. \\
+2. Giờ mở cửa ba cơ sở & Bộ giải lịch theo cơ sở/thứ trong lõi hội thoại kết hợp bảng lịch ngoại lệ có khoảng ngày hiệu lực & Đã xác minh lịch chuẩn Cơ sở~1, Cơ sở~2 (An Khánh) và Cơ sở~3, kế thừa ngữ cảnh chuyển tiếp nhiều lượt, ưu tiên ngày lễ và từ chối cơ sở ngoài UTH. \\
+3. Lưu thông sách giấy \& tài liệu số & Phân hệ mượn trả sách giấy cục bộ nguyên tử (giữ liên kết nguồn OPAC), trợ lý gợi ý thao tác có xác nhận và cầu nối lưu thông chuẩn hóa & Đã xác minh vòng đời sách giấy trên tồn kho cục bộ, chốt chặn xóa tài khoản HTTP~409 và tách biệt tài liệu số; cầu nối ILS thật chờ LIC cấp phép API. \\
+4. Góc học tập, CSDL \& đa phương thức & Không gian \emph{Góc học tập} (6 ngành UTH, OCR riêng tư, thông báo OTP), kho 44 FAQ đã biên tập, bộ nhớ tự nguyện và Piper TTS & Đã xác minh cho OPAC, ProQuest, DOAJ, DOAB, STINET, đọc tệp OCR tiếng Việt cục bộ và bộ đệm âm thanh LRU. \\
+5. Quản trị 13 mục \& vận hành HA & Cổng quản trị Quản trị viên / Thủ thư, vòng lặp khoảng trống (0~PII), biên Cloudflare Worker + CSDL live PG~16 (\texttt{uth\_sync}; tùy chọn \texttt{uth\_library}) & Đạt 100\% cổng tự động trên \texttt{main} (\texttt{267035f}: 1.982 Pytest đạt / 2 bỏ qua, 297/297 Vitest, 21/21 Worker, 92/92 RAG, trích dẫn 55/55); Messenger đã cấu hình (\emph{dev}), Zalo OA chưa live, Telegram chưa có. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Phân rã yêu cầu chức năng theo bốn vai trò người dùng}
+
+Khác với các nguyên mẫu chỉ chia hai mức người dùng cơ bản, hệ thống hoàn thiện tách biệt rõ bốn vai trò bám sát cơ cấu tổ chức thực tế tại thư viện đại học: \emph{Khách vãng lai}, \emph{Bạn đọc đã đăng nhập}, \emph{Cán bộ thư viện (Thủ thư)} và \emph{Quản trị viên hệ thống} (Bảng~\ref{tab:req-roles}). Cách phân quyền hạt mịn này cho phép thủ thư chủ động biên tập nội dung tri thức, rà soát công việc đối chiếu, quản lý lịch phục vụ và xử lý mượn trả hằng ngày mà không cần tiếp xúc với các thiết lập hạ tầng nhạy cảm như thu thập web tự động, đồng bộ kho dữ liệu, quản lý tài khoản hay nhật ký kiểm toán cấp hệ thống.
+
+\begin{table}[htbp]
+\centering
+\caption{Phân rã chức năng hệ thống theo bốn nhóm vai trò người dùng}
+\label{tab:req-roles}
+\small
+\begin{tabularx}{\textwidth}{L{2.5cm} L{3.5cm} Y}
+\toprule
+\textbf{Vai trò} & \textbf{Phân hệ chính} & \textbf{Chức năng nghiệp vụ cốt lõi} \\
+\midrule
+\textbf{Khách} (chưa đăng nhập)
+  & Hỏi đáp SSE bám nguồn & Trò chuyện thời gian thực qua luồng SSE, xem minh họa tra cứu OPAC, giữ ngữ cảnh tối đa 6 lượt ngay trong phiên trình duyệt hiện hành. \\
+  & Tra cứu \& so sánh sách & Tìm kiếm toàn văn, ngữ nghĩa và lọc theo loại tài liệu, ngôn ngữ, chủ đề, nhà xuất bản, năm; so sánh nhiều cuốn sách và sao chép trích dẫn chuẩn. \\
+  & Tương tác giọng nói & Nhập câu hỏi bằng giọng nói tiếng Việt và nghe đọc phản hồi qua giọng trình duyệt hoặc bộ tổng hợp Piper TTS phía máy chủ. \\
+\midrule
+\textbf{Bạn đọc} (Sinh viên / GV)
+  & Hồ sơ \& Bộ nhớ tự nguyện & Đăng ký, đăng nhập, quản lý lịch sử 20 lượt bền vững, bật/tắt hoặc xóa từng mục \emph{Bộ nhớ bạn đọc} tự nguyện, xuất JSON và tự xóa tài khoản an toàn. \\
+  & Góc học tập cá nhân & Lưu tủ sách ôn tập kèm ghi chú, nhận gợi ý sách theo 6 ngành đào tạo UTH, theo dõi chủ đề (kèm OTP khi bật SMTP), đọc tệp riêng kèm OCR tiếng Việt. \\
+  & Mượn trả \& Phản hồi & Đặt mượn, nhận sách, gia hạn một lần, hủy đặt hoặc trả sách giấy; mở đọc trực tuyến tài liệu số; đánh giá chất lượng câu trả lời (+1 / -1). \\
+\midrule
+\textbf{Thủ thư} (Biên tập)
+  & Nội dung \& Đối chiếu & Quản lý hàng đợi \emph{Công việc \& đối chiếu}, tạo/sửa bản nháp FAQ có lưu phiên bản, cập nhật danh mục tài liệu và lịch phục vụ ngoại lệ 3 cơ sở. \\
+  & Mượn trả \& Cải thiện AI & Vận hành quầy mượn trả, điều chỉnh tồn kho sách giấy, đối soát yêu cầu gia hạn, rà soát phản hồi bạn đọc và đóng \emph{Khoảng trống tri thức}. \\
+\midrule
+\textbf{Quản trị viên} (Hệ thống)
+  & Hạ tầng \& Đồng bộ & Giám sát độ trễ p50/p95, trạng thái cụm HA, hàng đợi đồng bộ vectơ (\emph{Vector Outbox} ở chế độ PG~16 trực tiếp mã sẵn sàng), điều phối thu thập web và đồng bộ OPAC / DSpace. \\
+  & An ninh \& Kiểm toán & Quản lý vòng đời tài khoản và vai trò người dùng, khóa tài khoản thu hồi phiên tức thời, sao lưu dữ liệu và tra cứu nhật ký kiểm duyệt. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Kiến trúc tổng thể mức Container (C4) và biên sẵn sàng cao}
+
+Theo phương pháp mô hình hóa kiến trúc phần mềm C4 ở mức Container, lõi ứng dụng được tổ chức theo kiểu \textbf{nguyên khối phân mô-đun rõ ràng} (\emph{modular monolith}) chạy trên tài khoản hệ điều hành không đặc quyền (\texttt{UID 10001}). Kiến trúc này tránh được độ trễ gọi mạng nội bộ phức tạp của vi dịch vụ rời rạc nhưng vẫn tách bạch hoàn toàn biên mạng, tầng xử lý nghiệp vụ, tầng lưu trữ quan hệ kép và các tiến trình suy luận trí tuệ nhân tạo trong mạng nội bộ cô lập (Hình~\ref{fig:arch-overview}).
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  client/.style={rectangle, draw=uthnavy, thick, rounded corners=4pt, fill=uthlight, text width=3.35cm, align=center, minimum height=1.15cm, font=\footnotesize},
+  proxy/.style={rectangle, draw=uthblue, thick, rounded corners=4pt, fill=white, text width=3.15cm, align=center, minimum height=1.10cm, font=\footnotesize},
+  subbox/.style={rectangle, draw=uthblue, semithick, rounded corners=3pt, fill=white, text width=3.95cm, align=center, minimum height=0.95cm, font=\footnotesize},
+  db/.style={cylinder, shape border rotate=90, aspect=0.22, draw=uthnavy, thick, fill=uthmint, text width=3.35cm, align=center, minimum height=1.08cm, font=\footnotesize},
+  ext/.style={rectangle, draw=uthwarn, dashed, thick, rounded corners=4pt, fill=uthpeach, text width=3.35cm, align=center, minimum height=1.02cm, font=\footnotesize},
+  arrow/.style={-{Stealth[length=2.3mm]}, thick, color=uthnavy},
+  darrow/.style={-{Stealth[length=2.1mm]}, dashed, thick, color=uthwarn}
+]
+% Cột 3 (Trung tâm): Container Ứng dụng
+\node[subbox] (api) at (0,0) {\textbf{12 Miền API REST \& SSE}\\Chat, Catalog, Study, Loans,\\Auth, History, Speech, Admin};
+\node[subbox, above=0.52cm of api] (gate) {\textbf{Chuỗi Middleware Bảo vệ}\\Observability (p50/p95), CORS,\\RequestGate, ConditionalGZip};
+\node[subbox, below=0.52cm of api] (core) {\textbf{Tầng Dịch vụ Nghiệp vụ \& AI}\\Định tuyến, RRF ($k=60$), Hậu kiểm,\\Lưu thông, OCR, \emph{Vector Outbox}};
+
+\begin{scope}[on background layer]
+  \node[draw=uthnavy, very thick, rounded corners=6pt, fill=uthlight, fit=(gate)(api)(core), inner sep=9pt, label={[font=\footnotesize\bfseries,color=uthnavy,yshift=2pt]above:Container Ứng dụng (FastAPI, UID 10001)}] (appbox) {};
+\end{scope}
+
+% Cột 2: Biên mạng & Điều phối HA (tách dọc thoáng 1.25cm / -1.25cm)
+\node[proxy, left=1.35cm of appbox.west, yshift=1.25cm] (cf) {\textbf{Cloudflare Worker}\\Điều phối HA \texttt{/ready}\\Khớp \texttt{X-UTH-Cluster}};
+\node[proxy, left=1.35cm of appbox.west, yshift=-1.25cm] (caddy) {\textbf{Caddy v2 Proxy}\\TLS 1.3 tự động\\0 PII Access Log};
+
+% Cột 1: Kênh người dùng
+\node[client, left=1.25cm of cf, yshift=-0.10cm] (web) {\textbf{Giao diện Web SPA}\\React 19 + Vite 8\\(Trợ lý, Tra cứu, Học tập,\\Mượn trả, 13 mục Quản trị)};
+\node[ext, left=1.25cm of caddy, yshift=-0.10cm] (channels) {\textbf{Messenger \& Zalo OA}\\Messenger đã cấu hình (\emph{dev})\\Zalo OA chưa live; Telegram chưa có};
+
+% Cột 4: Kho dữ liệu kép & mô hình AI cục bộ
+\node[db, right=1.90cm of appbox.east, yshift=2.35cm] (rdb) {\textbf{Lưu trữ Quan hệ \& HA}\\SQLite 3 WAL + Live PG 16 \texttt{uth\_sync}\\(Mã sẵn sàng: PG 16 \texttt{uth\_library})};
+\node[db, below=0.48cm of rdb] (qdrant) {\textbf{Qdrant + FastEmbed}\\MiniLM INT8 ONNX\\74.538 điểm vectơ};
+\node[client, draw=uthgreen, fill=uthmint, below=0.48cm of qdrant, text width=3.35cm, minimum height=0.96cm] (ollama) {\textbf{Dịch vụ Ollama Cục bộ}\\\texttt{qwen3:1.7b} (\texttt{Q4\_K\_M})\\KV Warm-up + Bền hóa CUDA};
+\node[subbox, draw=uthgreen, below=0.48cm of ollama, text width=3.35cm, minimum height=0.90cm] (speech) {\textbf{Giọng nói \& OCR Cục bộ}\\Piper TTS LRU + Tesseract Vie};
+
+% Hệ thống bên ngoài
+\node[ext, below=1.05cm of appbox.south, text width=4.3cm] (opac) {\textbf{Hệ thống Ngoài của LIC UTH}\\OPAC / Cổng LIC / DSpace 7.6 (chỉ đọc)\\Cầu nối lưu thông ILS (chờ cấp phép)};
+
+% Luồng kết nối trực giao sạch
+\draw[arrow] (web.east) -- node[above, font=\scriptsize]{HTTPS} (cf.west);
+\draw[darrow] (channels.east) -- node[above, font=\scriptsize]{Webhook} (caddy.west);
+\draw[arrow] (cf.south) -- (caddy.north);
+\draw[arrow] (cf.east) -- ++(0.60,0) |- ([yshift=0.45cm]appbox.west);
+\draw[arrow] (caddy.east) -- ++(0.60,0) |- ([yshift=-0.45cm]appbox.west);
+\draw[arrow] (gate) -- (api);
+\draw[arrow] (api) -- (core);
+\draw[arrow] ([yshift=1.20cm]appbox.east) -- ++(0.60,0) |- (rdb.west);
+\draw[arrow] ([yshift=0.40cm]appbox.east) -- ++(0.90,0) |- (qdrant.west);
+\draw[arrow] ([yshift=-0.45cm]appbox.east) -- ++(0.90,0) |- (ollama.west);
+\draw[arrow] ([yshift=-1.25cm]appbox.east) -- ++(0.60,0) |- (speech.west);
+\draw[darrow] (appbox.south) -- node[right, font=\scriptsize]{HTTPS ghim IP + SNI} (opac.north);
+
+\node[below=0.35cm of current bounding box.south, font=\scriptsize\color{uthgray}] {Chú giải: Đường liền nét = luồng nội bộ đã kiểm chứng;\quad Đường nét đứt = tích hợp chỉ đọc ngoài hoặc hạng mục chờ cấp phép.};
+\end{tikzpicture}%
+}
+\caption{Kiến trúc tổng thể mức Container (C4) và biên sẵn sàng cao của hệ thống Trợ lý Thư viện UTH}
+\label{fig:arch-overview}
+\end{figure}
+
+Điểm nhấn quan trọng của kiến trúc là khả năng thích ứng liền mạch giữa các quy mô triển khai: khi cài đặt tại một máy chủ vật lý của thư viện, hệ thống vận hành gọn nhẹ với Caddy~v2 cấp chứng chỉ TLS tự động và cơ sở dữ liệu SQLite~3 WAL nội bộ; khi triển khai phục vụ qua Internet trên tên miền \texttt{junndung.tech}, tầng biên Cloudflare Worker tự động giám sát sức khỏe hai nút ứng dụng đồng bộ qua kho PostgreSQL~16 live (\texttt{uth\_sync}), trong khi chế độ kết nối trực tiếp lược đồ \texttt{uth\_library} đã sẵn sàng trong mã nguồn nhánh chính (\texttt{267035f}) để chuyển đổi khi có kế hoạch bảo trì. Ở tầng kênh nhắn tin ngoại vi (đến ngày 19/12/2026), kênh Messenger đã hoàn tất cấu hình và xác minh webhook HTTPS trên \texttt{junndung.tech} (ứng dụng Meta \emph{UTH Library Bot}, Trang \emph{Trợ lý Thư viện UTH}, \texttt{messenger\_configured=true}) đang chạy ở chế độ phát triển (\emph{dev / Development Mode}, cho phép các tài khoản có vai trò trong ứng dụng nhắn thử trước khi mở \emph{Live Mode}); kênh Zalo OA đã có mã nguồn webhook và tự làm mới OAuth~v4 nhưng chưa live do chưa có tài khoản sản xuất (\texttt{zalo\_configured=false}), còn kênh Telegram chưa có (không triển khai trong mã nguồn).
+
+\section{Thiết kế cơ sở dữ liệu quan hệ, chỉ mục toàn văn và \emph{Vector Outbox}}
+
+\subsection{Mô hình quan hệ thực thể (ERD) 30 bảng ứng dụng và mở rộng đa nút}
+
+Tầng lưu trữ quan hệ là nguồn sự thật duy nhất (\emph{single source of truth}) của toàn bộ nền tảng. Trên nhánh chính hiện hành (\texttt{267035f}), lược đồ SQLite~3 mặc định (bật chế độ WAL, phiên bản lược đồ nội bộ v4, kiểm tra ràng buộc khóa ngoại nghiêm ngặt, vùng đệm trang 32~MiB và ánh xạ bộ nhớ 128~MiB) gồm 30 bảng ứng dụng (bao gồm bảng \texttt{meta} lưu bộ đếm phiên bản \texttt{catalog\_revision}) cùng khung nhìn hợp nhất \texttt{books\_discovery}, các bảng ảo tìm kiếm toàn văn \texttt{books\_fts}/\texttt{books\_fts\_vocab} và 12 trigger tự động đồng bộ chỉ mục; trên hệ thống sẵn sàng cao live hiện tại, hai nút đồng bộ trạng thái qua kho PostgreSQL~16 \texttt{uth\_sync} (\texttt{head}, \texttt{records}, \texttt{nodes}, \texttt{previews}, kết nối TLS \texttt{verify-full}). Song song đó, tùy chọn PostgreSQL~16 quan hệ trực tiếp (\texttt{uth\_library}, phiên bản di trú \texttt{0004\_outbox}, bật qua \texttt{UTH\_POSTGRES\_URL}) đã hoàn thiện trong mã nguồn nhánh chính (chưa chuyển đổi trên CSDL live), ánh xạ đầy đủ 30 bảng nghiệp vụ và bổ sung 9 bảng vận hành, tìm kiếm cùng hàng đợi vectơ (\texttt{runtime\_cluster}, \texttt{previews}, \texttt{catalog\_revision}, \texttt{book\_search}, \texttt{knowledge\_search}, \texttt{knowledge\_revision}, \texttt{runtime\_nodes}, \texttt{vector\_outbox}, \texttt{vector\_sync\_state}) cộng 1 bảng quản lý phiên bản \texttt{alembic\_version} -- tổng cộng 40 bảng ở mốc \texttt{0004\_outbox} (mở rộng từ 34 bảng ở mốc \texttt{0002\_runtime}). Hình~\ref{fig:erd-model} và Bảng~\ref{tab:sqlite-schema} thể hiện cấu trúc logic cùng các ràng buộc toàn vẹn cốt lõi.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  entity/.style={rectangle, draw=uthnavy, thick, rounded corners=3pt, fill=white, text width=4.15cm, align=flush left, font=\scriptsize, inner sep=5pt},
+  virt/.style={rectangle, draw=uthblue, dashed, thick, rounded corners=3pt, fill=uthlight, text width=4.15cm, align=flush left, font=\scriptsize, inner sep=5pt},
+  rel/.style={-{Stealth[length=2mm]}, thick, color=uthnavy},
+  trig/.style={-{Stealth[length=2mm]}, dashed, thick, color=uthblue},
+  lbl/.style={font=\tiny, fill=white, inner sep=1.3pt}
+]
+% Lưới 3 cột x 3 hàng thoáng đãng (x = 0, 6.2, 12.4; y = 0, -3.7, -7.4)
+\node[entity] (users) at (0,0) {\textbf{1. Tài khoản \& Bộ nhớ tự nguyện}\\\rule{3.8cm}{0.4pt}\\PK: mã người dùng (\texttt{users})\\email duy nhất, Argon2, vai trò,\\phiên SHA-256, \texttt{reader\_memory}};
+\node[entity] (conv) at (0,-3.7) {\textbf{2. Hội thoại, Tóm tắt \& Phản hồi}\\\rule{3.8cm}{0.4pt}\\PK: hội thoại, tin nhắn, đánh giá\\lưu nguồn JSON, trạng thái, thẻ sách,\\\texttt{conversation\_summaries}, \texttt{gap\_resolutions}};
+\node[entity] (study) at (0,-7.4) {\textbf{3. Không gian Góc học tập}\\\rule{3.8cm}{0.4pt}\\PK tổ hợp theo người dùng\\\texttt{study\_shelf} (bộ sưu tập, ghi chú),\\\texttt{followed\_topics}, \texttt{study\_mail} (OTP)};
+
+\node[entity] (ops) at (6.2,0) {\textbf{4. Công việc, Kênh \& Kiểm toán}\\\rule{3.8cm}{0.4pt}\\\texttt{staff\_tasks} (hạn xử lý đối chiếu),\\\texttt{renewals}, \texttt{channel\_events} (0 PII),\\\texttt{jobs} thu thập, nhật ký \texttt{audit}};
+\node[entity] (know) at (6.2,-3.7) {\textbf{5. Kho tri thức \& Biên tập phiên bản}\\\rule{3.8cm}{0.4pt}\\PK: mã tri thức / mã lịch 3 cơ sở\\\texttt{knowledge\_review}, \texttt{knowledge\_versions},\\\texttt{import\_batches} (hỗ trợ hoàn tác lô)};
+\node[entity] (circ) at (6.2,-7.4) {\textbf{6. Tồn kho \& Lưu thông sách giấy}\\\rule{3.8cm}{0.4pt}\\FK: mã tài liệu, mã người dùng\\\texttt{catalog\_stock} $[0,999]$, \texttt{catalog\_loans}\\(đặt, mượn, gia hạn 1 lần, trả, hủy)};
+
+\node[entity] (books) at (12.4,0) {\textbf{7. Danh mục Tài liệu Thống nhất}\\\rule{3.8cm}{0.4pt}\\PK: mã tài liệu (\texttt{books})\\nhan đề, tác giả, năm, loại hình\\(sách in / tài liệu số), URL duy nhất};
+\node[entity] (marc) at (12.4,-3.7) {\textbf{8. Siêu dữ liệu MARC21 \& DSpace}\\\rule{3.8cm}{0.4pt}\\PK/FK: mã tài liệu (quan hệ 1:1)\\\texttt{book\_marc} (chủ đề, tóm tắt, đối tượng),\\\texttt{book\_dspace\_sync} (băm SHA-256)};
+\node[virt] (fts) at (12.4,-7.4) {\textbf{9. Chỉ mục FTS5 / GIN \& Outbox}\\\rule{3.8cm}{0.4pt}\\12 trigger đồng bộ \texttt{books\_fts} / \texttt{tsvector},\\tăng \texttt{catalog\_revision} và đẩy sự kiện\\vào \texttt{vector\_outbox} (\texttt{SKIP LOCKED})};
+
+% Đường quan hệ trực giao sạch không đè chữ
+\draw[rel] (users.south) -- node[right, lbl]{1 : N} (conv.north);
+\draw[rel] ([xshift=-1.4cm]users.south) -- ++(0,-0.42) -| ([xshift=-0.45cm]study.west) -- (study.west);
+\draw[rel] (users.east) -- node[above, lbl]{1 : N} (ops.west);
+\draw[rel] ([yshift=-0.55cm]users.east) -- ++(0.92,0) |- ([yshift=0.38cm]circ.west);
+\draw[rel] (know.west) -- node[above, lbl]{liên kết đóng Gap} (conv.east);
+\draw[rel] (books.south) -- node[right, lbl]{1 : 1} (marc.north);
+\draw[rel] (books.west) -- ++(-0.92,0) |- ([yshift=0.38cm]circ.east);
+\draw[rel] ([yshift=-0.38cm]circ.west) -- ++(-0.92,0) |- ([yshift=0.25cm]study.east);
+\draw[trig] (marc.south) -- node[right, lbl]{trigger FTS5 / GIN} (fts.north);
+\draw[trig] (books.east) -- ++(0.42,0) |- node[pos=0.25, right, lbl]{trigger} (fts.east);
+\draw[trig] (know.south) -- ++(0,-0.46) -| ([xshift=-0.85cm]fts.north);
+\node[lbl, align=center] at (3.10,-1.95) {1 : N\\(chặn xóa 409)};
+\node[lbl] at (9.30,-1.95) {1 : N};
+\end{tikzpicture}%
+}
+\caption{Sơ đồ quan hệ thực thể (ERD) mức logic của 9 miền dữ liệu và cơ chế đồng bộ chỉ mục tự động}
+\label{fig:erd-model}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Tổng hợp các nhóm thực thể dữ liệu và cơ chế bảo đảm toàn vẹn trên SQLite 3 WAL và chế độ PostgreSQL 16 trực tiếp (mã sẵn sàng)}
+\label{tab:sqlite-schema}
+\small
+\begin{tabularx}{\textwidth}{L{3.5cm} L{3.6cm} Y}
+\toprule
+\textbf{Nhóm thực thể} & \textbf{Ràng buộc chính} & \textbf{Vai trò nghiệp vụ và cơ chế toàn vẹn} \\
+\midrule
+Tài khoản, Phiên \& Bộ nhớ bạn đọc & Email duy nhất, Argon2, phiên SHA-256, khóa ngoại 1:1 & Quản lý xác thực bốn vai trò, thu hồi phiên tức thời khi khóa tài khoản/đổi mật khẩu và lưu hồ sơ bộ nhớ tự nguyện do bạn đọc kiểm soát. \\
+Hội thoại, Tóm tắt \& Khoảng trống & Khóa tự tăng đơn điệu, ràng buộc trạng thái xử lý & Cô lập lịch sử theo người dùng; lưu bản tóm tắt hội thoại dài, nguồn trích dẫn JSON, đánh giá (+1/-1) và kết quả đóng khoảng trống tri thức. \\
+Không gian Góc học tập cá nhân & Khóa chính tổ hợp \texttt{(user\_id, book\_id / topic)} & Lưu tủ sách học tập theo bộ sưu tập, chủ đề chuyên ngành theo dõi và trạng thái xác thực mã OTP gửi thông báo sách mới tối đa 1 lần/ngày. \\
+Kho tri thức, Phiên bản \& Lô nhập & Đường dẫn HTTPS, khoảng hiệu lực, lịch sử JSON & Quản lý quy trình nháp -- rà soát -- xuất bản, lưu bản sao trạng thái từng phiên bản chỉnh sửa, cho phép hoàn tác cả lô nhập liệu và ưu tiên lịch ngoại lệ. \\
+Danh mục, MARC21 \& Đối soát DSpace & URL nguồn duy nhất, mã băm SHA-256 nội dung & Hợp nhất 27.969 đầu sách in và tài liệu số, lưu trường chủ đề/tóm tắt MARC21 và dấu vân tay phát hiện thay đổi gia tăng từ DSpace. \\
+Tồn kho \& Lưu thông sách giấy & Biên tồn kho $[0, 999]$, cờ gia hạn $\in \{0,1\}$ & Quản lý số bản rỗi cục bộ và vòng đời đặt mượn, nhận sách, gia hạn tối đa 1 lần (+7 ngày) hoặc trả sách ngay trong giao dịch ACID. \\
+Chỉ mục toàn văn \& \emph{Vector Outbox} & FTS5 (PG~16 trực tiếp: \texttt{tsvector} + \texttt{pg\_trgm}, \texttt{SKIP LOCKED}) & Đồng bộ tức thời chỉ mục tiếng Việt có/không dấu, tăng \texttt{catalog\_revision} xóa bộ đệm cũ; chế độ PG~16 trực tiếp đẩy thêm sự kiện nhúng vectơ sang Qdrant. \\
+Công việc, Sổ chống lặp \& Kiểm toán & Khóa chống lặp duy nhất, nhật ký 0~PII & Theo dõi hạn xử lý công việc của thủ thư, chống thực thi trùng giao dịch gia hạn/webhook và lưu vết mọi thao tác quản trị. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Thiết kế chuyển đổi dự phòng HA và chế độ \emph{Vector Outbox} sẵn sàng}
+
+Vận hành liên tục trên tên miền thực tế \texttt{junndung.tech} với hai nút ứng dụng (\emph{nút chính} chạy trên máy trạm qua đường hầm bảo mật và \emph{nút dự phòng} trên hạ tầng container đám mây) đòi hỏi cơ chế điều phối biên mạng kết hợp đồng bộ trạng thái cấp cơ sở dữ liệu như thể hiện tại Hình~\ref{fig:outbox-ha-arch}.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  edgebox/.style={rectangle, draw=uthblue, very thick, rounded corners=5pt, fill=uthlight, text width=5.6cm, align=center, minimum height=1.10cm, font=\footnotesize},
+  nodebox/.style={rectangle, draw=uthnavy, thick, rounded corners=4pt, fill=white, text width=4.6cm, align=center, minimum height=1.10cm, font=\footnotesize},
+  pgbox/.style={rectangle, draw=uthgreen, thick, rounded corners=4pt, fill=uthmint, text width=4.05cm, align=center, minimum height=1.15cm, font=\footnotesize},
+  vecbox/.style={cylinder, shape border rotate=90, aspect=0.22, draw=uthnavy, thick, fill=uthlight, text width=4.05cm, align=center, minimum height=1.18cm, font=\footnotesize},
+  arrow/.style={-{Stealth[length=2.2mm]}, thick, color=uthnavy},
+  farrow/.style={-{Stealth[length=2.2mm]}, dashed, thick, color=uthwarn},
+  lbl/.style={font=\scriptsize, fill=white, inner sep=1.8pt}
+]
+% Tầng 1: Biên mạng
+\node[edgebox] (worker) at (6.2, 0) {\textbf{Biên mạng Cloudflare Worker (\texttt{junndung.tech})}\\Kiểm tra \texttt{/ready} + đối chiếu mã cụm \texttt{X-UTH-Cluster}\\Chỉ thử lại \texttt{GET/HEAD}; không phát lại mù quáng thao tác ghi};
+
+% Tầng 2: Hai nút ứng dụng (khoảng cách dọc 3.15cm thoáng đãng)
+\node[nodebox] (primary) at (2.4, -3.15) {\textbf{Nút Chính (\texttt{laptop})}\\FastAPI + Cloudflare Tunnel\\Ưu tiên phục vụ lưu lượng thường trực};
+\node[nodebox, draw=uthwarn, fill=uthpeach] (standby) at (10.0, -3.15) {\textbf{Nút Dự phòng (\texttt{instabox})}\\FastAPI Container Đám mây\\Đảm nhiệm lịch thu thập \& gửi thư tự động};
+
+% Tầng 3: PostgreSQL 16 (live uth_sync HA + mã sẵn sàng uth_library Outbox) + Qdrant
+\node[pgbox] (acid) at (0.6, -6.45) {\textbf{PostgreSQL 16 Đồng bộ HA}\\DB live: kho \texttt{uth\_sync} + \texttt{nodes}\\Mã sẵn sàng: lược đồ \texttt{uth\_library}};
+\node[pgbox] (outbox) at (6.2, -6.45) {\textbf{Mã sẵn sàng \texttt{vector\_outbox}}\\Trigger ghi cùng giao dịch; rút lô\\bằng \texttt{FOR UPDATE SKIP LOCKED}};
+\node[vecbox] (qdrant) at (11.8, -6.45) {\textbf{Qdrant Chỉ mục Vectơ}\\Đối chiếu \texttt{source\_revision};\\tự hạ cấp về FTS khi sự cố};
+
+% Luồng kết nối trực giao sạch không chạm viền
+\draw[arrow] ([xshift=-1.4cm]worker.south) -- ++(0,-0.45) -| node[pos=0.25, above, lbl]{Lưu lượng chính} (primary.north);
+\draw[farrow] ([xshift=1.4cm]worker.south) -- ++(0,-0.45) -| node[pos=0.25, above, lbl]{Tự động dự phòng khi lỗi} (standby.north);
+
+\draw[arrow] ([xshift=-1.1cm]primary.south) -- ++(0,-0.60) -| ([xshift=-0.4cm]acid.north);
+\draw[arrow] ([xshift=-1.1cm]standby.south) -- ++(0,-0.85) -| ([xshift=0.7cm]acid.north);
+
+\draw[farrow] (acid.east) -- node[above, lbl]{Chế độ PG} (outbox.west);
+\draw[farrow] ([xshift=0.9cm]primary.south) -- ++(0,-0.42) -| ([xshift=-0.5cm]outbox.north);
+\draw[farrow] ([xshift=0.2cm]standby.south) -- ++(0,-0.42) -| ([xshift=0.5cm]outbox.north);
+\draw[farrow] (outbox.east) -- node[above, lbl]{Lease 60s} (qdrant.west);
+\end{tikzpicture}%
+}
+\caption[Kiến trúc dự phòng HA (\texttt{uth\_sync}) và thiết kế \emph{Transactional Vector Outbox} (\texttt{uth\_library})]{Kiến trúc chuyển đổi dự phòng Chủ động -- Dự phòng trên \texttt{junndung.tech} (CSDL live \texttt{uth\_sync}) và thiết kế mã sẵn sàng \emph{Transactional Vector Outbox} (\texttt{uth\_library})}
+\label{fig:outbox-ha-arch}
+\end{figure}
+
+Ở tầng biên mạng hiện hành, Cloudflare Worker kiểm tra điểm cuối sẵn sàng \texttt{/ready} và xác thực tiêu đề định danh cụm \texttt{X-UTH-Cluster} để bảo đảm hai nút cùng trỏ về đúng một kho dữ liệu trước khi định tuyến yêu cầu. Worker chỉ tự động chuyển hướng thử lại đối với các truy vấn đọc an toàn (\texttt{GET}/\texttt{HEAD}) nhằm tránh nhân đôi giao dịch ghi khi đường truyền chập chờn, đồng thời giữ thời gian chờ ổn định 30~giây trước khi quay lại nút chính sau sự cố; ở tầng cơ sở dữ liệu, hệ thống vận hành live hiện tại đồng bộ hai nút qua kho PostgreSQL~16 \texttt{uth\_sync} (kết nối TLS \texttt{verify-full}, cập nhật nhịp tim mỗi 10~giây vào bảng \texttt{nodes}) kèm bản chiếu chỉ mục SQLite~3 FTS5 theo phiên bản. Trong chế độ PostgreSQL~16 trực tiếp (\texttt{uth\_library}, đường nét đứt ở tầng dưới Hình~\ref{fig:outbox-ha-arch}, đã sẵn sàng ở mức mã nguồn nhưng chưa cutover live), nhịp tim được ghi vào bảng \texttt{runtime\_nodes} và mọi biến động trên bảng sách hoặc kho tri thức đều sinh sự kiện trong \texttt{vector\_outbox} với số hiệu \texttt{source\_revision} tăng dần, bảo đảm chỉ mục Qdrant không bị dữ liệu cũ ghi đè.
+
+\section{Thiết kế máy trạng thái lưu thông và đường ống Hybrid RAG}
+
+\subsection{Máy trạng thái mượn trả sách giấy và chốt bảo toàn tài khoản}
+
+Phân hệ lưu thông được thiết kế tách biệt minh bạch theo loại hình tài liệu để bám sát nghiệp vụ phục vụ thực tế tại thư viện đại học: nhóm tài liệu số dẫn thẳng bạn đọc tới trang đọc toàn văn trên DSpace và từ chối mọi lệnh đặt mượn vật lý, trong khi nhóm đầu sách in tuân thủ máy trạng thái hữu hạn xác định gồm bốn trạng thái chính tại Hình~\ref{fig:circulation-fsm}.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  node distance=1.1cm and 1.35cm,
+  opac/.style={rectangle, draw=uthblue, thick, rounded corners=5pt, fill=uthlight, text width=3.05cm, align=center, minimum height=0.98cm, font=\footnotesize},
+  state/.style={rectangle, draw=uthnavy, thick, rounded corners=6pt, fill=white, text width=3.05cm, align=center, minimum height=1.02cm, font=\footnotesize},
+  final/.style={rectangle, draw=uthgreen, very thick, double, rounded corners=6pt, fill=uthmint, text width=2.75cm, align=center, minimum height=0.98cm, font=\footnotesize},
+  guard/.style={rectangle, draw=uthwarn, dashed, thick, rounded corners=4pt, fill=uthpeach, text width=6.1cm, align=center, minimum height=0.92cm, font=\scriptsize},
+  arrow/.style={-{Stealth[length=2.2mm]}, thick, color=uthnavy}
+]
+\node[opac] (sync) {\textbf{Tồn kho cục bộ}\\\texttt{catalog\_stock} $[0,999]$\\(Mặc định 3 bản; URL OPAC)};
+\node[state, right=1.70cm of sync] (res) {\textbf{Đã đăng ký}\\(\texttt{reserved})\\Trừ 1 bản kho};
+\node[state, right=1.70cm of res] (out) {\textbf{Đang mượn}\\(\texttt{checked\_out})\\Hạn trả +14 ngày};
+\node[final, right=1.60cm of out] (ret) {\textbf{Đã trả}\\(\texttt{returned})\\Hoàn lại 1 bản};
+\node[final, below=1.08cm of res] (can) {\textbf{Đã hủy}\\(\texttt{cancelled})\\Hoàn bản về kho};
+\node[guard, below=1.08cm of out, xshift=1.05cm] (blk) {\textbf{Chốt bảo vệ toàn vẹn nghĩa vụ trả sách}\\Từ chối tự xóa tài khoản (HTTP~409) khi còn sách \texttt{checked\_out} hoặc gia hạn chờ xử lý;\\Tài liệu số từ chối đặt mượn và chuyển thẳng sang liên kết \emph{Đọc trực tuyến}.};
+
+\draw[arrow] (sync) -- node[above, yshift=2pt, font=\scriptsize]{Đặt mượn} (res);
+\draw[arrow] (res) -- node[above, yshift=2pt, font=\scriptsize]{Nhận sách} (out);
+\draw[arrow] (res) -- node[right, font=\scriptsize]{Hủy đặt} (can);
+\draw[arrow] (out) -- node[above, yshift=2pt, font=\scriptsize]{Trả sách} (ret);
+\draw[arrow] (out.north) .. controls +(0,0.95) and +(1.35,0.95) .. node[above, font=\scriptsize]{Gia hạn 1 lần (+7 ngày, chưa quá hạn)} (out.north east);
+\draw[dashed, thick, color=uthwarn] (out.south) -- ++(0,-0.45) -| (blk.north);
+\end{tikzpicture}%
+}
+\caption{Máy trạng thái vòng đời mượn trả tài liệu giấy trên tồn kho cục bộ nguyên tử và chốt bảo vệ toàn vẹn}
+\label{fig:circulation-fsm}
+\end{figure}
+
+Trên phiên bản nhánh chính hoàn thiện, cơ chế truy vấn trực tiếp cổng OPAC bên ngoài trong lúc người dùng duyệt danh mục hoặc đặt mượn đã được chủ động loại bỏ (\texttt{circulation\_opac\_sync = False}) để giữ tính tất định, tránh độ trễ phụ thuộc mạng ngoài; hệ thống quản lý số bản sách giấy hoàn toàn nội bộ trong bảng \texttt{catalog\_stock} ($[0, 999]$, khởi tạo mặc định 3 bản cho đầu sách in chưa cấu hình riêng) nhưng vẫn gắn kèm liên kết nguồn (\texttt{source\_url}) trỏ sang biểu ghi trên mục lục trực tuyến OPAC để bạn đọc tra cứu đối chiếu. Khi bạn đọc xác nhận đăng ký mượn (\texttt{POST /api/circulation/books/\{book\_id\}/reserve}), giao dịch khóa ghi tức thời (\texttt{BEGIN IMMEDIATE}) kiểm tra đồng thời số bản còn rỗi và hạn mức tối đa 5 khoản đang mở mỗi tài khoản; thời hạn mượn tiêu chuẩn là 14~ngày và chỉ cho phép gia hạn thêm 1 lần (+7~ngày) nếu chưa quá hạn. Đặc biệt, dịch vụ quản lý tài khoản cài đặt chốt chặn cứng trả mã lỗi \texttt{HTTP~409} nếu người dùng yêu cầu xóa tài khoản khi vẫn đang giữ sách chưa trả, ngăn chặn cơ chế xóa dây chuyền khóa ngoại làm mất dấu lịch sử mượn thực tế.
+
+\subsection{Đường ống xử lý hỏi đáp Hybrid RAG năm giai đoạn}
+
+Mọi luồng hội thoại từ giao diện web hay kênh nhắn tin đều đi qua đường ống kiểm soát năm giai đoạn như minh họa tại Hình~\ref{fig:rag-pipeline}:
+\begin{enumerate}
+  \item \textbf{Chuẩn hóa tiếng Việt và định tuyến ý định xác định}: chuẩn hóa bảng mã Unicode, gấp ký tự $\text{đ}/\text{Đ}$, khôi phục ngữ cảnh cơ sở/thứ/nhan đề sách từ các lượt trước (kèm các chủ đề bạn đọc chủ động ghim trong bộ nhớ tự nguyện), từ đó phân tách ngay các truy vấn lịch phục vụ ba cơ sở, tìm kiếm/so sánh sách, thao tác mượn trả có xác nhận hoặc câu hỏi ngoài phạm vi thư viện.
+  \item \textbf{Truy xuất lai đa kênh và hợp nhất RRF ($k=60$)}: kết hợp tìm kiếm từ khóa toàn văn với tìm kiếm vectơ trên các đoạn văn bản kích thước tối đa 384~byte UTF-8 (gối đầu 48~byte theo ranh giới câu). Với các câu hỏi dài chứa nhiều ý độc lập, hệ thống kích hoạt thêm bộ ghép đa nguồn có kiểm tra đồng điểm để không bỏ sót tài liệu hướng dẫn phụ.
+  \item \textbf{Tổng hợp chọn câu nguyên văn trên \texttt{qwen3:1.7b}}: tối đa 2 đoạn trích trên mỗi nguồn trong 3 nguồn dẫn đầu (tổng ngân sách lời nhắc $\le 6.144$~byte UTF-8, giới hạn tối đa 2 lượt suy luận song song mỗi tiến trình) được bọc trong thẻ dữ liệu không tin cậy để vô hiệu hóa chỉ thị độc hại; mô hình chỉ trả về đối tượng JSON liệt kê chỉ số các câu gốc được chọn.
+  \item \textbf{Hậu kiểm dữ kiện và đối chiếu cơ sở dữ liệu}: máy chủ ghép lại nguyên văn câu gốc, đối chiếu từng con số và liên kết HTTPS với đoạn bằng chứng đầu vào, chặn mọi câu tự nhận đã thực hiện xong giao dịch lưu thông, rồi truy vấn ngược lại cơ sở dữ liệu để chắc chắn bản ghi nguồn vẫn đang ở trạng thái xuất bản hợp lệ.
+  \item \textbf{Hạ cấp dự phòng an toàn và ghi nhận khoảng trống}: nếu dịch vụ mô hình ngôn ngữ vượt ngưỡng chờ 60~giây hoặc đang mở bộ ngắt mạch (\emph{circuit breaker}), hệ thống tự động trả trích đoạn có dẫn nguồn hoặc thông báo cần xác nhận thay vì báo lỗi máy chủ, đồng thời đẩy câu hỏi ẩn danh vào hàng đợi \emph{Khoảng trống tri thức}.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  proc/.style={rectangle, draw=uthnavy, thick, rounded corners=4pt, fill=uthlight, text width=3.2cm, align=center, minimum height=1.0cm, font=\footnotesize},
+  dec/.style={diamond, draw=uthblue, thick, fill=white, aspect=2.2, inner sep=2pt, align=center, font=\scriptsize\bfseries},
+  ok/.style={rectangle, draw=uthgreen, very thick, rounded corners=4pt, fill=uthmint, text width=3.2cm, align=center, minimum height=0.95cm, font=\footnotesize},
+  safe/.style={rectangle, draw=uthorange, thick, rounded corners=4pt, fill=uthpeach, text width=3.2cm, align=center, minimum height=0.95cm, font=\footnotesize},
+  arrow/.style={-{Stealth[length=2.1mm]}, thick, color=uthnavy},
+  lbl/.style={font=\scriptsize, fill=white, inner sep=1.5pt}
+]
+% Hàng 1
+\node[proc] (in) at (0,0) {\textbf{1. Câu hỏi + Ngữ cảnh}\\Chuẩn hóa Unicode, bộ nhớ\\tự nguyện \& 6/20 lượt};
+\node[dec] (scope) at (5.3,0) {Ngoài phạm vi /\\Giờ / Sách / Mượn?};
+\node[proc] (ret) at (10.8,0) {\textbf{2. Truy xuất lai}\\FTS5/BM25 + Qdrant\\RRF ($k=60$) \& đa nguồn};
+
+% Hàng 2
+\node[dec] (verify) at (0,-3.05) {4. Hậu kiểm\\Số, URL, đọc lại\\CSDL hợp lệ?};
+\node[proc] (llm) at (5.3,-3.05) {\textbf{3. Qwen3-1.7B}\\Thẻ cô lập bằng chứng\\JSON chọn chỉ số câu};
+\node[dec] (sens) at (10.8,-3.05) {Khớp rõ FAQ /\\Chính sách nhạy cảm?};
+
+% Hàng 3
+\node[ok] (out) at (0,-6.10) {\textbf{Phản hồi bám nguồn}\\HTTPS + ngày đối chiếu};
+\node[safe] (fb) at (5.3,-6.10) {\textbf{5. Dự phòng / Xác nhận}\\Trích đoạn có nguồn +\\ghi Khoảng trống (0 PII)};
+\node[ok, draw=uthblue, fill=uthlight] (det) at (10.8,-6.10) {\textbf{Trả lời xác định}\\Giờ 3 cơ sở / Thẻ sách /\\Đề xuất mượn / FAQ duyệt};
+
+% Luồng kết nối sạch
+\draw[arrow] (in) -- (scope);
+\draw[arrow] (scope) -- node[above, lbl]{Hỏi đáp} (ret);
+\draw[arrow] (scope.south) -- ++(0,-0.50) -| ([xshift=0.80cm]sens.east) |- (det.east);
+\node[lbl] at (13.90,-4.15) {Chuyên biệt};
+\draw[arrow] (ret) -- (sens);
+\draw[arrow] (sens) -- node[right, lbl]{Có} (det);
+\draw[arrow] (sens) -- node[above, lbl]{Cần tổng hợp} (llm);
+\draw[arrow] (llm) -- (verify);
+\draw[arrow] (llm.south) -- node[right, lbl]{Lỗi / Quá hạn} (fb.north);
+\draw[arrow] (verify) -- node[right, lbl]{Đạt} (out);
+\draw[arrow] (verify.east) -- ++(0.40,0) |- (fb.west);
+\node[lbl] at (2.60,-4.65) {Không đạt};
+\end{tikzpicture}%
+}
+\caption{Đường ống xử lý hỏi đáp Hybrid RAG năm giai đoạn, cô lập chỉ thị, hậu kiểm và dự phòng an toàn}
+\label{fig:rag-pipeline}
+\end{figure}
+
+\section{Thiết kế bảo mật phòng thủ theo chiều sâu sáu lớp}
+
+Do hệ thống phục vụ trực tiếp cộng đồng sinh viên trong môi trường mạng học đường mở, kiến trúc an ninh áp dụng nguyên lý phòng thủ theo chiều sâu (\emph{defense-in-depth}) gồm sáu lớp kiểm soát độc lập:
+\begin{enumerate}
+  \item \textbf{Xác thực kháng dò vét và chống tranh chấp đa tab}: mật khẩu tối thiểu 12 ký tự được băm bằng thuật toán tốn bộ nhớ Argon2~\cite{biryukov2016argon2} kèm phép băm giả định (\emph{dummy hash}) khi tài khoản không tồn tại để san phẳng thời gian phản hồi; mã phiên chỉ lưu dưới dạng băm SHA-256 trong cơ sở dữ liệu với cookie \texttt{HttpOnly}, \texttt{SameSite=Strict} và \texttt{Secure}, kết hợp kiểm tra lại trạng thái kích hoạt tài khoản ngay bên trong mọi giao dịch ghi nhằm loại trừ lỗ hổng TOCTOU.
+  \item \textbf{Chống giả mạo yêu cầu liên trang (CSRF)}: toàn bộ điểm cuối thay đổi trạng thái bắt buộc xác minh đồng thời tiêu đề định danh riêng (\texttt{X-Requested-With: LibraryAssistant}) và nguồn gốc \texttt{Origin} khớp chính xác danh sách tên miền cho phép.
+  \item \textbf{Kiểm soát kích thước gói tin và giới hạn tần suất thích ứng mạng NAT}: chặn sớm yêu cầu vượt ngưỡng ngay trước bước giải mã JSON (1~MiB cho hội thoại, 256~KiB cho webhook và nhập lô, 64~KiB cho thao tác ghi thông thường); áp dụng giới hạn tần suất hai tầng gồm 120 yêu cầu/phút theo từng phiên đăng nhập và 1.200 yêu cầu/phút theo địa chỉ IP để không chặn nhầm hàng trăm sinh viên truy cập chung một cổng Wi-Fi NAT tại giảng đường.
+  \item \textbf{Chống chèn mã độc phía trình duyệt (XSS) và cô lập tệp học tập}: thiết lập chính sách bảo mật nội dung (CSP) cấm kịch bản nội tuyến, dựng cây cú pháp Markdown an toàn không chèn HTML thô, chỉ cho phép liên kết giao thức HTTP/HTTPS sạch và kiểm tra chặt định dạng/dung lượng tệp PDF hoặc ảnh khi trích xuất OCR cục bộ.
+  \item \textbf{Chống giả mạo yêu cầu phía máy chủ (SSRF) và tấn công đổi hướng DNS}: trình thu thập dữ liệu công khai chỉ kết nối cổng HTTPS~443 tới danh sách máy chủ thư viện được phê duyệt, phân giải và xác minh mọi bản ghi địa chỉ đều thuộc dải công khai hợp lệ, ghim trực tiếp địa chỉ IP kết nối kèm TLS~SNI và tuân thủ quy tắc \texttt{robots.txt}.
+  \item \textbf{Giám sát vận hành không lưu thông tin định danh cá nhân (0~PII)}: vô hiệu hóa nhật ký truy cập chứa chuỗi truy vấn thô ở cả tầng reverse proxy và máy chủ ứng dụng; nhật ký JSON chỉ lưu mã yêu cầu ngẫu nhiên, đường dẫn, mã trạng thái và thời gian xử lý, đảm bảo mọi bảng tổng hợp quản trị và hàng đợi khoảng trống tri thức đều ẩn danh.
+\end{enumerate}
+
+Bảng~\ref{tab:security-matrix} tổng hợp ma trận ánh xạ giữa các mối đe dọa an ninh trọng yếu của ứng dụng trợ lý ảo học thuật, cơ chế kiểm soát đã hiện thực hóa trong mã nguồn và phương thức kiểm chứng tự động tương ứng.
+
+\begin{table}[htbp]
+\centering
+\caption{Ma trận kiểm soát bảo mật sáu lớp và cơ chế kiểm chứng tự động của hệ thống}
+\label{tab:security-matrix}
+\small
+\begin{tabularx}{\textwidth}{L{3.2cm} L{4.8cm} Y}
+\toprule
+\textbf{Bề mặt đe dọa} & \textbf{Cơ chế phòng thủ đã hiện thực} & \textbf{Kiểm chứng tự động trong dự án} \\
+\midrule
+Dò mật khẩu, đánh cắp phiên \& lỗi TOCTOU & Băm Argon2 ($\ge 12$ ký tự) kèm \emph{dummy hash} chống lệch thời gian; lưu phiên SHA-256; cookie \texttt{HttpOnly}, \texttt{SameSite=Strict}, \texttt{Secure}; kiểm tra lại tài khoản trong mọi giao dịch ghi. & Kiểm thử đơn vị xác thực, thu hồi tức thời toàn bộ phiên khi khóa tài khoản, đổi mật khẩu hoặc khôi phục sao lưu (\texttt{TC-14}). \\
+Leo thang đặc quyền \& giả mạo CSRF & Phân quyền RBAC 4 vai trò; bắt buộc tiêu đề \texttt{X-Requested-With} và khớp tường minh \texttt{Origin}; cô lập dữ liệu hội thoại/mượn trả theo chủ sở hữu. & Quét tự động toàn bộ lược đồ OpenAPI đảm bảo 100\% điểm cuối quản trị chặn người dùng thường (\texttt{HTTP~401/403/404}). \\
+Quá tải gói tin \& nghẽn mạng Wi-Fi NAT & Cắt thân yêu cầu trước giải mã JSON (1~MiB chat, 256~KiB nhập lô/webhook, 64~KiB ghi khác); giới hạn 120 yêu cầu/phút/phiên và 1.200 yêu cầu/phút/IP. & Kiểm thử biên vượt dung lượng (\texttt{HTTP~413}), vượt tần suất (\texttt{HTTP~429}) và xung đột ghi đồng thời 2 tab (\texttt{HTTP~409}). \\
+Chèn mã độc XSS \& chèn chỉ thị gián tiếp & Chính sách CSP cấm kịch bản nội tuyến; dựng phần tử Markdown không dùng HTML thô; bọc bằng chứng RAG trong thẻ dữ liệu không tin cậy + ép JSON chỉ số câu. & 0 lỗ hổng chèn HTML thô trên 297 kiểm thử giao diện; 36/36 kịch bản từ chối/an toàn chỉ thị đạt 100\%. \\
+Giả mạo SSRF, DNS rebinding \& thất thoát sách & Chỉ thu thập HTTPS cổng 443 thuộc danh sách cho phép, kiểm tra IP unicast công khai, ghim IP + TLS SNI; chặn xóa tài khoản (\texttt{HTTP~409}) khi còn giữ sách giấy. & Kiểm thử chặn dải IP nội bộ/loopback khi thu thập web và kiểm thử bảo toàn nghĩa vụ trả sách (\texttt{TC-12}). \\
+Rò rỉ dữ liệu cá nhân (PII) trong nhật ký & Tắt nhật ký truy cập ở Caddy/Uvicorn; nhật ký cấu trúc chỉ ghi mã yêu cầu và độ trễ; loại bỏ phiên/token/OTP khi xuất bản sao trạng thái cơ sở dữ liệu. & Kiểm tra tự động cấu trúc nhật ký, hàng đợi khoảng trống ẩn danh (\texttt{TC-15}) và kiểm định bản xuất khôi phục. \\
+\bottomrule
+\end{tabularx}
+\end{table}
