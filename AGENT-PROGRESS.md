@@ -76,3 +76,8 @@ Bảo toàn Windows `release/hkdn-evidence-20261220` và WIP chưa đưa sang; c
 - `e78c582`: trả đủ hai ý rõ ràng ở đúng phạm vi UTH, giữ thứ tự/trích nguồn và phân biệt chưa có lịch riêng hoặc VNeID chưa được xác nhận. Không thay quy tắc câu đơn.
 - 116 backend chức năng đạt, 2 test giao diện nguồn chọn lọc đạt. Câu ghép kiểm thử đọc lịch 1 lần và giảm FAQ 1→0, không đo p95 hay dùng production/soak. Lưu [bằng chứng và giới hạn](docs/validation/hkdn-chat-follow-up.md#tiếp-nối-hỏi-giờ-ngày-lễ-và-giấy-tờ-trong-cùng-tin-nhắn).
 - `4536bdc` Verify push #97 và PR #98 xanh 3/3. Chờ CI đúng SHA mới; không merge/deploy. Câu chỉ hỏi một ý sau khi phủ định ý kia và ghép lịch ngày thường vẫn là phần tiếp theo.
+
+### Chọn chủ đề rõ ràng: tiếp sau 69c4258
+
+- `cd1f936`: sửa “không hỏi giờ … chỉ hỏi VNeID/thẻ”, giữ nội dung và nguồn của chủ đề đã chọn. Tin nhắn gốc được lưu, tóm tắt không coi chủ đề đã loại là ý định mới. Các câu có hai ý thật và câu có/không vẫn theo quy tắc cũ.
+- 121 backend chức năng đạt. Ca chọn VNeID giảm lịch + FAQ 2→0; ca chọn lịch có nguồn giữ lượt lịch, bỏ FAQ. [Phạm vi và kiểm chứng](docs/validation/hkdn-chat-follow-up.md#tiếp-nối-chỉ-trả-lời-chủ-đề-bạn-đọc-chọn). Chưa có p95; giữ câu nối ngắn làm rõ và thẻ trường ngoài làm hạng mục tiếp theo. Verify #99/#100 của 69c4258 xanh, SHA mới cần Verify riêng. Không merge/deploy.

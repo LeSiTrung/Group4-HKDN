@@ -31,3 +31,15 @@ So với `4536bdcae4da10371e525a2ac8aad6835870dc8a`, mã `e78c582b056d657baa8b8c
 - Không áp bộ tách khi người dùng đang sửa/phủ định chủ đề hoặc hỏi thư viện khác. Không tuyên bố đã xử lý mọi câu ghép: “không hỏi giờ, chỉ hỏi VNeID” và ghép lịch ngày thường–thẻ vẫn cần cải thiện theo đúng ngữ cảnh.
 
 [Verify push #97](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50602650950) và [Verify PR #98](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50602653083) đều đạt 3/3 ở `4536bdc`. Xem [Checks của PR #6](https://github.com/LeSiTrung/Group4-HKDN/pull/6/checks) cho từng SHA mới; không có thay đổi trạng thái production.
+
+## Tiếp nối: chỉ trả lời chủ đề bạn đọc chọn
+
+So với `69c425860403b94a72a1520d3f96af59ad0171f5`, mã `cd1f936fad9edef037e99c507504ee4ed9b88274` sửa tình huống “không hỏi giờ mở cửa, chỉ hỏi dùng VNeID vào thư viện”: không trả về lịch đã bị loại. Nhánh chọn ý chỉ nhận cấu trúc nói rõ không hỏi gì và chỉ muốn hỏi gì trong nhóm giờ phục vụ/thẻ thư viện. Trường hợp “không hỏi VNeID, chỉ hỏi thẻ trên app” không bị gắn nguồn VNeID. Câu hỏi có hai ý thực sự, câu thiếu giấy tờ và câu hỏi có/không thường lệ không đi qua nhánh chọn ý mới.
+
+- Trả lời ý đã chọn bằng quy tắc nguồn hiện hành. Không xác nhận VNeID thay thẻ khi [LIC chỉ quy định các giấy tờ đã công bố](https://lic.ut.edu.vn/quy-dinh-muon-tra-tai-lieu/). Khi chọn hỏi lịch, vẫn giữ lịch riêng đã xác minh và giờ của đúng cơ sở.
+- Lưu nguyên văn lượt người dùng; dữ liệu tóm tắt chỉ cập nhật bằng vế được chọn để không ghi nhận giờ mở cửa đã bị loại là ý định hiện tại. Không đổi hợp đồng JSON/SSE.
+- 121 ca backend chức năng chọn lọc đạt. Có 3 ca lỗi chọn chủ đề được tái hiện và sửa. Trong đối chiếu 17 tình huống trên cả hai đường dẫn mỗi bản, 11 đối chứng giữ toàn bộ nội dung và số truy vấn; 6 câu có chỉ định chủ đề giữ được câu trả lời và nguồn của câu hỏi riêng tương ứng.
+- Câu chọn VNeID bỏ 1 truy vấn lịch và 1 truy vấn FAQ; câu chọn lịch đã xác minh vẫn đọc lịch một lần và bỏ lượt FAQ thừa. Không thêm cache; các ca chọn ý không gọi mô hình/vector trong bộ test. Chưa đo p95 hoặc so với production.
+- Câu hỏi nối rất ngắn như “Vậy hỏi ở đâu để xác nhận?” sau lượt chọn ý vẫn có thể nhận câu hỏi làm rõ chung. Chưa mở rộng thành xử lý phủ định mọi dạng hay xác nhận thẻ do trường khác cấp.
+
+[Verify push #99](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50604046664) và [Verify PR #100](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50604049493) đều xanh ở `69c4258`. [Checks của PR #6](https://github.com/LeSiTrung/Group4-HKDN/pull/6/checks) phải đối chiếu lại theo từng SHA. Không triển khai, đo production hoặc chạy soak.
