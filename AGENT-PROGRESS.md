@@ -127,3 +127,9 @@ Phần mềm và hồ sơ bảo vệ sẵn sàng trong phạm vi đã thử. Pro
 
 - Trong 95,84 giây trước thay đổi, hai origin online. Ba bảng danh mục có 24 lần quét tuần tự với 637.446 lượt dòng. PostgreSQL ghi nhận 110.899 lượt trúng bộ đệm và không tăng blks_read. Không thể suy ra mức Disk IO Balance từ các bộ đếm này.
 - Đã tái hiện bằng ca thử PostgreSQL riêng và bỏ dựng báo cáo định kỳ trên cả hai origin. [Cách đo](docs/validation/hkdn-operations.md#giảm-tải-nền-khi-supabase-báo-disk-io). Đã dọn 567,2 MB cache build cũ trên Instabox, giữ nguyên volume, image và bản quay lui.
+
+### 21/12/2026 · Giảm số lượt trao đổi PostgreSQL trên Instabox
+
+- PR #6 đã merge và hai máy chạy `6e7da2f` trước đợt này. [Số đo và cách tái lập](docs/validation/instabox-latency.md). Trung vị giao dịch đọc trên Instabox giảm từ 869 xuống 349 ms. API quản trị local với độ trễ mô phỏng giảm từ 1.552 xuống 819 ms.
+- Đạt 93 ca PostgreSQL, giao dịch, quản trị và suy giảm, thêm 109 ca tích hợp, webhook và bảo mật. Diễn tập PostgreSQL 16 cục bộ đạt cả khôi phục, thu hồi phiên, sự cố và quay lui. Không thay schema, quyền hay dữ liệu thực.
+- Đã được phép merge khi CI đạt và triển khai lần lượt Instabox, laptop. Kiểm tra đúng commit, hai origin, cụm DB, tìm kiếm và chuyển tuyến. Giữ bản 6e7da2f để quay lui. Hồ sơ cục bộ tại `output/instabox-perf/`.

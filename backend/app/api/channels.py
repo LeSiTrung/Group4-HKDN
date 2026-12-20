@@ -522,7 +522,8 @@ def zalo_missing_env(db_factory=None) -> list[str]:
 
 
 def zalo_configured(db_factory=None) -> bool:
-    return not zalo_missing_env(db_factory)
+    # A stored token cannot make an incomplete webhook configuration usable.
+    return all(_env(name) for name in ZALO_WEBHOOK_REQUIRED_ENV) and _has_zalo_token_source(db_factory)
 
 
 def channel_event_stats(db_factory) -> dict:

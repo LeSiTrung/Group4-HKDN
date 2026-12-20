@@ -244,14 +244,11 @@ class ObservabilityMiddleware:
             REQUEST_ID_VAR.reset(token)
 
 
-def _published_knowledge_count(db) -> int:
-    now = today().isoformat()
-    return db.execute(
-        'SELECT COUNT(*) FROM knowledge WHERE published=TRUE '
-        'AND (valid_from IS NULL OR valid_from<=?) '
-        'AND (valid_until IS NULL OR valid_until>=?)',
-        (now, now),
-    ).fetchone()[0]
+_PUBLISHED_COUNT = (
+    'SELECT COUNT(*) FROM knowledge WHERE published=TRUE '
+    'AND (valid_from IS NULL OR valid_from<=?) '
+    'AND (valid_until IS NULL OR valid_until>=?)'
+)
 
 
 def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, postgres_url=None):
@@ -585,10 +582,18 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
         knowledge_count = 0
         zalo_ok = False
         try:
-            with app.state.db() as db:
-                knowledge_count = _published_knowledge_count(db)
+            now = today().isoformat()
+            store = getattr(app.state.db, '__self__', None)
+            postgres = getattr(store, 'postgres', False)
+            # PostgreSQL can send the entire count in one round trip. Only
+            # open a second connection if Zalo actually needs a stored token.
+            with (nullcontext() if postgres else app.state.db()) as db:
+                if postgres:
+                    knowledge_count = store.query_one(_PUBLISHED_COUNT, (now, now))[0]
+                else:
+                    knowledge_count = db.execute(_PUBLISHED_COUNT, (now, now)).fetchone()[0]
                 try:
-                    zalo_ok = zalo_configured(lambda: nullcontext(db))
+                    zalo_ok = zalo_configured(app.state.db if postgres else lambda: nullcontext(db))
                 except (OSError, sqlite3.Error, Conflict, Unavailable) as exc:
                     logger.warning('health_zalo_check_failed', extra={'error_type': type(exc).__name__})
         except (OSError, sqlite3.Error, Conflict, Unavailable) as exc:

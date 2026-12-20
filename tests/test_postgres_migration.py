@@ -125,6 +125,36 @@ def test_upgrade_existing_schema_and_rollback(target):
         store.close()
 
 
+def test_pipeline_failure_never_commits_or_contaminates_next_checkout(source, target):
+    from app.database.postgres import PostgresStore
+
+    migrate(target, sqlite_path=source.path)
+    store = PostgresStore(target, min_size=1, max_size=1)
+    try:
+        with store.connect() as db:
+            db.execute("CREATE TEMP TABLE pipeline_test (id int UNIQUE DEFERRABLE INITIALLY DEFERRED)")
+        for fetch in (False, True):
+            with pytest.raises(RuntimeError, match="cancel"), store.connect() as db:
+                cursor = db.execute("INSERT INTO pipeline_test VALUES (1) RETURNING id")
+                if fetch:
+                    assert cursor.fetchone()[0] == 1
+                raise RuntimeError("cancel")
+            assert store.query_one("SELECT count(*) FROM pipeline_test")[0] == 0
+        with pytest.raises(psycopg.errors.UniqueViolation), store.connect() as db:
+            db.execute("INSERT INTO pipeline_test VALUES (2), (2)")
+        with pytest.raises(psycopg.errors.DivisionByZero), store.connect() as db:
+            db.execute("INSERT INTO pipeline_test VALUES (3)")
+            db.execute("SELECT 1 / 0")
+        with pytest.raises(psycopg.errors.ReadOnlySqlTransaction), store.connect(read_only=True) as db:
+            db.execute("UPDATE books SET published=FALSE WHERE id=10")
+        with store.connect() as db:
+            db.execute("INSERT INTO pipeline_test VALUES (4)")
+        assert store.query_all("SELECT id FROM pipeline_test") == [(4,)]
+        assert store.query_one("SELECT published FROM books WHERE id=10")[0]
+    finally:
+        store.close()
+
+
 @pytest.fixture
 def direct_pair(source, target, tmp_path, monkeypatch):
     from app.main import create_app
@@ -159,6 +189,31 @@ def direct_pair(source, target, tmp_path, monkeypatch):
             )
         yield a, b
     assert all(app.state.store.pool.closed for app in apps)
+
+
+def test_health_fast_path_respects_stored_zalo_and_publication(direct_pair, monkeypatch):
+    client, _ = direct_pair
+    store = client.app.state.store
+    for name in ("ZALO_APP_ID", "ZALO_OA_SECRET_KEY", "ZALO_OA_ID", "ZALO_ACCESS_TOKEN", "ZALO_REFRESH_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    with store.connect() as db:
+        db.execute("UPDATE knowledge SET published=FALSE")
+        db.execute("INSERT INTO channel_tokens(channel,access_token,updated_at) VALUES ('zalo','test-only',1)")
+    calls = []
+    original = store.query_one
+
+    def read(query, params=()):
+        calls.append(query)
+        return original(query, params)
+
+    monkeypatch.setattr(store, "query_one", read)
+    response = client.get("/health").json()
+    assert response["knowledge_count"] == 0
+    assert response["capabilities"]["zalo_configured"] is False
+    assert len(calls) == 1 and "knowledge" in calls[0]
+    for name in ("ZALO_APP_ID", "ZALO_OA_SECRET_KEY", "ZALO_OA_ID"):
+        monkeypatch.setenv(name, "fixture")
+    assert client.get("/health").json()["capabilities"]["zalo_configured"] is True
 
 
 def test_postgres_last_copy_race(direct_pair):
