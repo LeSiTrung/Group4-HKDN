@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Modal } from './UI.jsx'
+import { useServerRetryUntil } from '../services/serverCooldown.js'
 
 export default function Shortcuts({ staff }) {
   const [open, setOpen] = useState(false)
-  const [wait, setWait] = useState(null)
+  const retryUntil = useServerRetryUntil()
+  const [clock, setClock] = useState(Date.now)
+  const wait = Math.max(0, Math.ceil((retryUntil - Math.max(clock, Date.now())) / 1000))
   useEffect(() => {
     const key = (e) => {
       if (
@@ -16,24 +19,21 @@ export default function Shortcuts({ staff }) {
         setOpen(true)
       }
     }
-    const rest = (e) => setWait(e.detail)
     window.addEventListener('keydown', key)
-    window.addEventListener('uth-rest', rest)
     return () => {
       window.removeEventListener('keydown', key)
-      window.removeEventListener('uth-rest', rest)
     }
   }, [staff])
   useEffect(() => {
-    if (wait === null) return
-    const timer = setTimeout(() => setWait((n) => (n > 1 ? n - 1 : null)), 1000)
-    return () => clearTimeout(timer)
-  }, [wait])
+    if (!retryUntil) return
+    const timer = setInterval(() => setClock(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [retryUntil])
   return (
     <>
       {wait > 0 && (
         <div className="notice" role="alert">
-          Dịch vụ tạm nghỉ. Thử lại sau {wait} giây. Yêu cầu sẽ không tự gửi lại.
+          Dịch vụ tạm nghỉ. <span aria-hidden="true">Thử lại sau {wait} giây. </span>Yêu cầu sẽ không tự gửi lại.
         </div>
       )}
       {open && !staff && (

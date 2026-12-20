@@ -1,3 +1,5 @@
+import { recordServerRetry } from './serverCooldown.js'
+
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
 let sessionVersion = 0
 let sessionMarker = null
@@ -6,17 +8,26 @@ export function resetApiSession(marker = null) {
   sessionMarker = marker
 }
 
-function buildError(data, status) {
+function parseRetrySeconds(value) {
+  const seconds = typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value.trim()))
+    ? Number(value) : NaN
+  return Number.isSafeInteger(seconds) && seconds > 0 && seconds <= 86400 ? seconds : 0
+}
+
+function buildError(data, status, response) {
   const detail = data?.detail
   const error = new Error(typeof detail === 'string' ? detail
     : Array.isArray(detail) ? detail.map(item => item.msg).join('. ')
     : detail?.message || `Yêu cầu chưa thực hiện được (${status}).`)
   error.status = status
   error.code = detail?.code ?? data?.code
-  if (error.code === 'machine_cooldown' || error.code === 'origin_unavailable') {
-    const wait = Number(data.retryAfterSeconds) || 30
-    error.message += ' Có thể thử lại sau ' + wait + ' giây.'
-    window.dispatchEvent(new CustomEvent('uth-rest', { detail: wait }))
+  if (response?.status === 503 && ['machine_cooldown', 'origin_unavailable'].includes(error.code)) {
+    const wait = parseRetrySeconds(response.headers?.get?.('Retry-After')) ||
+      parseRetrySeconds(data?.retryAfterSeconds ?? detail?.retryAfterSeconds)
+    if (wait) {
+      error.retryUntil = recordServerRetry(wait)
+      error.message += ' Có thể thử lại sau ' + wait + ' giây.'
+    }
   }
   error.search_url = data?.search_url
   return error
@@ -86,7 +97,7 @@ export async function api(path, { body, responseType, timeoutMs = 90000, ...opti
     const data = response.status === 204 ? null : await response.json().catch(error => { if (error.name === 'AbortError') throw error; return null })
     if (!response.ok) {
       if (response.status === 401 && version === sessionVersion && bindSession) window.dispatchEvent(new Event('library-session-expired'))
-      throw buildError(data, response.status)
+      throw buildError(data, response.status, response)
     }
     if (data === null && response.status !== 204) throw new Error('Máy chủ trả về dữ liệu không hợp lệ. Vui lòng thử lại.')
     if (loadsIdentity) return { ...data, sessionMarker: response.headers?.get('X-Library-Session') ?? null }
@@ -210,7 +221,7 @@ export async function streamChat(message, conversationId, guestHistory, { signal
         fallback = true
       } else {
         if (response.status === 401 && version === sessionVersion && bindSession) window.dispatchEvent(new Event('library-session-expired'))
-        throw buildError(data, response.status)
+        throw buildError(data, response.status, response)
       }
     } else {
       const contentType = response.headers?.get?.('content-type') || ''

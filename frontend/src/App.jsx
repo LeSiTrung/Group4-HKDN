@@ -1,6 +1,7 @@
 import Shortcuts from './components/Shortcuts.jsx'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, quoteBookTitle, resetApiSession } from './services/chatApi.js'
+import { useServerRetryUntil } from './services/serverCooldown.js'
 import ChatWindow, { clearGuestSession } from './components/ChatWindow.jsx'
 import { Empty, ErrorBoundary, ErrorNotice, Icon, Modal } from './components/UI.jsx'
 import { Account, Admin, AuthModal, Catalog, DemoLibrary, Loans, preloadAdminTab, Study } from '@views'
@@ -126,6 +127,9 @@ export default function App() {
   const [sessionLoading, setSessionLoading] = useState(true)
   const [health, setHealth] = useState(null)
   const [connected, setConnected] = useState(false)
+  const resting = Boolean(useServerRetryUntil())
+  const connectionLabel = resting ? 'Dịch vụ tạm nghỉ'
+    : connected ? 'Đã kết nối dịch vụ thư viện' : 'Chưa kết nối được dịch vụ thư viện'
   const [auth, setAuth] = useState(false)
   const [drawer, setDrawer] = useState(false)
   const [error, setError] = useState('')
@@ -190,7 +194,7 @@ export default function App() {
     if (route() === 'admin') void Admin.preload()
     api('/auth/me')
       .then(data => { if (!ignore) { resetApiSession(data.sessionMarker); setUser(data.user) } })
-      .catch(err => { if (!ignore && err.status !== 401) setError(err.message) })
+      .catch(err => { if (!ignore && err.status !== 401 && !err.retryUntil) setError(err.message) })
       .finally(() => { if (!ignore) setSessionLoading(false) })
     void checkHealth(() => !ignore)
     const hashChanged = () => { setView(route()); setAdminTab(adminSectionFromHash()); setDrawer(false) }
@@ -679,8 +683,8 @@ export default function App() {
             >
               <Icon name={themeInfo.icon} size={18} />
             </button>
-            <div className={`connection ${connected ? 'online' : ''}`} role="status" aria-label={connected ? 'Đã kết nối dịch vụ thư viện' : 'Chưa kết nối được dịch vụ thư viện'} title={connected ? 'Đã kết nối dịch vụ thư viện' : 'Chưa kết nối được dịch vụ thư viện'}>
-              <span aria-hidden="true" />{connected ? 'Đã kết nối' : 'Chưa kết nối'}
+            <div className={`connection ${connected && !resting ? 'online' : ''}`} role="status" aria-label={connectionLabel} title={connectionLabel}>
+              <span aria-hidden="true" />{resting ? connectionLabel : connected ? 'Đã kết nối' : 'Chưa kết nối'}
             </div>
           </div>
         </header>

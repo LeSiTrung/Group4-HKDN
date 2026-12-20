@@ -1,5 +1,6 @@
 import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, pickSafeUrl, quoteBookTitle, safeUrl, sendMessage, streamChat } from '../services/chatApi.js'
+import { getServerRetryUntil, useServerRetryUntil } from '../services/serverCooldown.js'
 import ChatInput from './ChatInput.jsx'
 import ChatMessage from './ChatMessage.jsx'
 import { ErrorBoundary, ErrorNotice, Icon, Notice } from './UI.jsx'
@@ -213,6 +214,7 @@ export default function ChatWindow({
   const initialGuest = !user && !conversationId && persistGuest ? loadGuestSession() : null
   const [messages, setMessages] = useState(() => initialGuest?.messages || [])
   const [busy, setBusy] = useState(false)
+  const sendPaused = Boolean(useServerRetryUntil())
   const [waitStage, setWaitStage] = useState(0)
   const [historyLoading, setHistoryLoading] = useState(Boolean(user && conversationId))
   const [error, setError] = useState('')
@@ -236,6 +238,8 @@ export default function ChatWindow({
   const sending = useRef(false)
   const conversationVersion = useRef(0)
   const lastConsumedPrompt = useRef(null)
+  const manualPrompt = useRef(null)
+  const draftBook = useRef(null)
   const messagesRef = useRef(messages)
   messagesRef.current = messages
 
@@ -280,6 +284,7 @@ export default function ChatWindow({
   useEffect(() => {
     const version = ++conversationVersion.current
     activeId.current = conversationId
+    draftBook.current = null
     sending.current = false
     requestAbort.current?.abort()
     requestAbort.current = null
@@ -334,12 +339,18 @@ export default function ChatWindow({
     return () => { clearTimeout(first); clearTimeout(second) }
   }, [busy])
 
+  const keepDraft = useCallback((text, bookId) => {
+    draftBook.current = bookId ? { text, bookId } : null
+    inputRef.current?.restoreIfEmpty(text)
+  }, [])
+
   const send = useCallback(async (text, bookIdOrOptions) => {
     const question = text
-    if (!question.trim() || sending.current || historyLoading) return
-    const targetBookId = Number.isSafeInteger(bookIdOrOptions) && bookIdOrOptions > 0
-      ? bookIdOrOptions
-      : (Number.isSafeInteger(bookIdOrOptions?.bookId) && bookIdOrOptions.bookId > 0 ? bookIdOrOptions.bookId : null)
+    if (!question.trim() || sending.current || historyLoading || getServerRetryUntil()) return
+    const candidateBookId = Number.isSafeInteger(bookIdOrOptions) ? bookIdOrOptions
+      : bookIdOrOptions?.bookId ?? (draftBook.current?.text === question ? draftBook.current.bookId : null)
+    const targetBookId = Number.isSafeInteger(candidateBookId) && candidateBookId > 0 ? candidateBookId : null
+    draftBook.current = null
     stopVoice()
     const version = conversationVersion.current
     const turn = {
@@ -432,11 +443,11 @@ export default function ChatWindow({
           setMessages(current => current.filter(item => item !== turn))
         }
         if (err.aborted) {
-          inputRef.current?.restoreIfEmpty(question)
+          keepDraft(question, targetBookId)
           setAnnouncement(hasPartial ? 'Đã dừng câu trả lời. Phần nội dung đã nhận vẫn được giữ lại.' : 'Đã dừng câu trả lời.')
         } else {
-          setError(err.message)
-          inputRef.current?.restoreIfEmpty(question)
+          if (!err.retryUntil) setError(err.message)
+          keepDraft(question, targetBookId)
           if (err.code === 'chat_history_changed' && activeId.current) {
             try {
               const updated = await api(`/conversations/${activeId.current}`)
@@ -459,21 +470,27 @@ export default function ChatWindow({
         setBusy(false)
       }
     }
-  }, [historyLoading, onCreated, stopVoice, streamStore, streaming, user])
+  }, [historyLoading, keepDraft, onCreated, stopVoice, streamStore, streaming, user])
 
   useEffect(() => {
-    if (!pendingPrompt?.text || historyLoading || busy) return
-    if (lastConsumedPrompt.current === pendingPrompt) return
+    if (!pendingPrompt?.text || lastConsumedPrompt.current === pendingPrompt) return
+    if (getServerRetryUntil()) manualPrompt.current = pendingPrompt
+    if (historyLoading || busy) return
     lastConsumedPrompt.current = pendingPrompt
     const text = pendingPrompt.text
     const bookId = pendingPrompt.bookId
     onConsumePrompt?.()
-    if (pendingPrompt.autoSend) void send(text, bookId)
+    if (manualPrompt.current === pendingPrompt) {
+      manualPrompt.current = null
+      keepDraft(text, bookId)
+      inputRef.current?.focus()
+    } else if (pendingPrompt.autoSend) void send(text, bookId)
     else {
+      draftBook.current = bookId ? { text, bookId } : null
       inputRef.current?.setText(text)
       inputRef.current?.focus()
     }
-  }, [pendingPrompt, historyLoading, busy, onConsumePrompt, send])
+  }, [pendingPrompt, historyLoading, busy, keepDraft, onConsumePrompt, send, sendPaused])
 
   const stopGeneration = useCallback(() => {
     requestAbort.current?.abort()
@@ -626,7 +643,7 @@ export default function ChatWindow({
             <h2 className="starter-heading">Bạn muốn hỏi gì?</h2>
             <div className="starter-grid">
               {starters.map(item => (
-                <button key={item.title} className="starter-card" onClick={() => send(item.text)} disabled={busy}>
+                <button key={item.title} className="starter-card" onClick={() => send(item.text)} disabled={busy || sendPaused}>
                   <span className="starter-icon"><Icon name={item.icon} size={19} /></span>
                   <span className="starter-copy"><strong>{item.title}</strong><span>{item.text}</span></span>
                   <Icon className="card-arrow" name="arrow" size={16} />
@@ -649,7 +666,7 @@ export default function ChatWindow({
                   onRetry={isLastAssistant && lastRetryPrompt ? retryLastPrompt : undefined}
                   circulationEnabled={circulationEnabled}
                   onLogin={onLogin}
-                  busy={busy}
+                  busy={busy || sendPaused}
                   key={item.id || `${item.role}-${index}`}
                   isSpeaking={Boolean(playback && !playback.error)}
                   speechControl={playback && (
@@ -697,7 +714,7 @@ export default function ChatWindow({
         {suggestions.length > 0 && (
           <div className="suggestions">
             {suggestions.map((text, index) => (
-              <button key={`${text}-${index}`} onClick={() => send(text)} disabled={busy}>
+              <button key={`${text}-${index}`} onClick={() => send(text)} disabled={busy || sendPaused}>
                 {text}<Icon name="arrow" size={14} />
               </button>
             ))}
@@ -709,6 +726,7 @@ export default function ChatWindow({
           onStop={stopGeneration}
           canStop={busy}
           busy={busy || historyLoading}
+          sendPaused={sendPaused}
           onVoice={voice}
           listening={listening}
         />
@@ -732,7 +750,11 @@ export default function ChatWindow({
               onSelectBook={setDetailBookId}
               onAskAssistant={book => {
                 setDetailBookId(null)
-                void send(`Cho tôi biết thông tin và tóm tắt tài liệu ${quoteBookTitle(book.title)}`, book.id)
+                const text = `Cho tôi biết thông tin và tóm tắt tài liệu ${quoteBookTitle(book.title)}`
+                if (getServerRetryUntil()) {
+                  keepDraft(text, book.id)
+                  inputRef.current?.focus()
+                } else void send(text, book.id)
               }}
             />
           </Suspense>

@@ -1,11 +1,12 @@
-import { forwardRef, memo, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { forwardRef, memo, useEffect, useId, useImperativeHandle, useRef, useState } from 'react'
 import { Icon } from './UI.jsx'
 
-const ChatInput = memo(forwardRef(function ChatInput({ draftKey, onSend, onStop, busy, canStop = false, onVoice, listening }, ref) {
+const ChatInput = memo(forwardRef(function ChatInput({ draftKey, onSend, onStop, busy, sendPaused = false, canStop = false, onVoice, listening }, ref) {
   const [value, setValue] = useState('')
   const [isMobileViewport, setIsMobileViewport] = useState(() => Boolean(window.matchMedia?.('(max-width: 700px)')?.matches))
   const [isCoarsePointer, setIsCoarsePointer] = useState(() => Boolean(window.matchMedia?.('(pointer: coarse)')?.matches))
   const textareaRef = useRef(null)
+  const hintId = useId()
   useEffect(() => {
     const mobileMedia = window.matchMedia?.('(max-width: 700px)')
     const coarseMedia = window.matchMedia?.('(pointer: coarse)')
@@ -69,7 +70,7 @@ const ChatInput = memo(forwardRef(function ChatInput({ draftKey, onSend, onStop,
   }, [])
 
   function submitText() {
-    if (busy || !value.trim()) return
+    if (busy || sendPaused || !value.trim()) return
     const text = value
     onSend(text)
   }
@@ -84,9 +85,10 @@ const ChatInput = memo(forwardRef(function ChatInput({ draftKey, onSend, onStop,
         value={value}
         onChange={event => setValue(event.target.value)}
         placeholder={isMobileViewport || isCoarsePointer ? 'Hỏi trợ lý thư viện…' : 'Hỏi trợ lý về tài liệu, dịch vụ thư viện… (nhấn / để nhập nhanh)'}
-        enterKeyHint={isCoarsePointer ? 'enter' : 'send'}
+        enterKeyHint={isCoarsePointer || sendPaused ? 'enter' : 'send'}
+        aria-describedby={hintId}
         onKeyDown={event => {
-          if (isCoarsePointer) return
+          if (isCoarsePointer || sendPaused) return
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
             event.preventDefault()
             submitText()
@@ -94,8 +96,10 @@ const ChatInput = memo(forwardRef(function ChatInput({ draftKey, onSend, onStop,
         }}
       />
       <div className="composer-bottom">
-        <span className="composer-hint">
-          {isCoarsePointer ? 'Enter để xuống dòng' : <><kbd>Enter</kbd> để gửi · <kbd>Shift + Enter</kbd> để xuống dòng</>}
+        <span id={hintId} className="composer-hint">
+          {sendPaused
+            ? 'Bạn vẫn có thể soạn câu hỏi. Gửi khi hết thời gian chờ.'
+            : isCoarsePointer ? 'Enter để xuống dòng' : <><kbd>Enter</kbd> để gửi · <kbd>Shift + Enter</kbd> để xuống dòng</>}
         </span>
         <div className="inline-actions">
           {busy && canStop && onStop && (
@@ -114,7 +118,7 @@ const ChatInput = memo(forwardRef(function ChatInput({ draftKey, onSend, onStop,
           >
             <Icon name={listening ? 'stop' : 'mic'} />
           </button>
-          <button type="submit" className="primary send-button" disabled={busy || !value.trim()} aria-label="Gửi câu hỏi">
+          <button type="submit" className="primary send-button" disabled={busy || sendPaused || !value.trim()} aria-label="Gửi câu hỏi">
             <Icon name="send" size={18} />
             <span>{busy && canStop ? 'Đang gửi' : 'Gửi'}</span>
           </button>

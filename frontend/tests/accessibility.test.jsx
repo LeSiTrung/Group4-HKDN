@@ -3,6 +3,7 @@ import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import App from '../src/App.jsx'
+import { api } from '../src/services/chatApi.js'
 import ChatWindow from '../src/components/ChatWindow.jsx'
 import ChatMessage from '../src/components/ChatMessage.jsx'
 import ChatInput from '../src/components/ChatInput.jsx'
@@ -42,7 +43,7 @@ afterEach(() => {
 })
 
 describe('Accessibility regressions (Phase 2A)', () => {
-  it('focuses the quick-search input immediately on Ctrl+K and uses role="alert" for cooldown notices', () => {
+  it('focuses quick search on Ctrl+K and announces a server-confirmed pause', async () => {
     render(
       <div>
         <button type="button">Trigger</button>
@@ -61,10 +62,17 @@ describe('Accessibility regressions (Phase 2A)', () => {
     expect(screen.queryByRole('dialog', { name: 'Tìm nhanh' })).toBeNull()
     expect(document.activeElement).toBe(trigger)
 
-    fireEvent(window, new CustomEvent('uth-rest', { detail: 15 }))
-    const alert = screen.getByRole('alert')
-    expect(alert.textContent).toContain('15 giây')
-    expect(alert.tagName).not.toBe('ASIDE')
+    vi.useFakeTimers()
+    try {
+      fetch.mockResolvedValueOnce(jsonResp({ code: 'machine_cooldown', retryAfterSeconds: 15 }, false, 503))
+      await act(async () => { await expect(api('/health')).rejects.toMatchObject({ status: 503 }) })
+      const alert = screen.getByRole('alert')
+      expect(alert.textContent).toContain('15 giây')
+      expect(alert.tagName).not.toBe('ASIDE')
+    } finally {
+      await act(async () => { await vi.advanceTimersByTimeAsync(15000) })
+      vi.useRealTimers()
+    }
   })
 
   it('wires Modal aria-labelledby to its heading and focuses heading on title change', () => {
