@@ -52,6 +52,44 @@ def test_stream_guest_matches_chat_contract_and_sse_headers(client):
     assert events[-1][1] == regular
 
 
+def test_chat_routes_only_rank_identical_lexical_candidates_once(client, monkeypatch):
+    from app.services import retrieval
+
+    with client.app.state.db() as db:
+        db.execute('DELETE FROM knowledge')
+        row = insert_knowledge(db, KnowledgeInput(
+            title='Lớp định hướng', question='Lớp hướng dẫn sử dụng cơ sở dữ liệu',
+            answer='Thư viện tổ chức lớp hướng dẫn sử dụng cơ sở dữ liệu cho sinh viên đầu khóa.',
+            keywords=['cơ sở dữ liệu'], category='orientation',
+            source_title='LIC', source_url='https://lic.ut.edu.vn/orientation/',
+            checked_at=today(), status='reviewed_public', published=True,
+        ))
+    actual_rank = retrieval.keyword_search
+    calls = []
+
+    def count_rank(question, rows):
+        calls.append(question)
+        return actual_rank(question, rows)
+
+    monkeypatch.setattr(assistant, 'keyword_search', count_rank)
+    monkeypatch.setattr(retrieval, 'keyword_search', count_rank)
+    message = 'Thư viện tổ chức lớp hướng dẫn khai thác cơ sở dữ liệu thế nào?'
+    counts = []
+    response = client.post('/api/chat', json={'message': message})
+    assert response.status_code == 200
+    counts.append(len(calls))
+    calls.clear()
+    reply = response.json()
+    stream = client.post('/api/chat/stream', json={'message': message})
+    assert stream.status_code == 200
+    counts.append(len(calls))
+    assert parse_sse(stream.text)[-1] == ('done', reply)
+    assert reply['status'] == 'answered'
+    assert row['answer'] in reply['answer']
+    assert {item['url'] for item in reply['sources']} == {row['source_url']}
+    assert counts == [1, 1]
+
+
 def test_stream_emits_generating_stage_when_llm_runs(client, monkeypatch):
     with client.app.state.db() as db:
         db.execute('DELETE FROM knowledge')

@@ -3140,9 +3140,11 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         retrieval={'ranked':[(rows[0],1)],'method':'keyword', 'degraded': False}
     else:
         if vectors is None:
-            retrieval=retrieve_knowledge(retrieval_question,rows)
+            retrieval=retrieve_knowledge(retrieval_question,rows,lexical_ranked=lexical_ranked)
         else:
-            retrieval=retrieve_knowledge(retrieval_question,rows,vectors,index_rows=index_rows)
+            retrieval=retrieve_knowledge(
+                retrieval_question,rows,vectors,index_rows=index_rows,lexical_ranked=lexical_ranked,
+            )
     tracker = getattr(state, 'retrieval_metrics', None)
     if tracker is not None and hasattr(tracker, 'record_knowledge'):
         tracker.record_knowledge(retrieval.get('method', 'none'), degraded=bool(retrieval.get('degraded')))

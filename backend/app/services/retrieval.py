@@ -241,9 +241,15 @@ class RetrievalMetrics:
             }
 
 
-def retrieve_knowledge(question, rows, vectors=None, *, index_rows=None):
-    question = expand_library_terms(question)
-    ranked = keyword_search(question, rows)
+def retrieve_knowledge(question, rows, vectors=None, *, index_rows=None, lexical_ranked=None):
+    """Reuse a same-request lexical pass over these rows only when the query is unchanged."""
+    expanded = expand_library_terms(question)
+    if lexical_ranked is not None and expanded == question:
+        # Make a separate list: supplement insertion below must not alter the original pass.
+        ranked = list(lexical_ranked)
+    else:
+        ranked = keyword_search(expanded, rows)
+    question = expanded
     current = {row['id']: row for row in rows}
     query_tokens = tokens(question)
     lexical = {row['id']: (row, score) for row, score in ranked}

@@ -25,6 +25,32 @@ def test_reviewed_followup_guide_keeps_primary_match_and_respects_review_status(
     assert [row['id'] for row, _ in retrieve_knowledge(query, rows)['ranked']] == [1]
 
 
+@pytest.mark.parametrize('query', ['Thư viện có cơ sở dữ liệu nào?', 'Thư viện có CSDL nào?'])
+def test_request_local_lexical_reuse_respects_query_expansion_and_full_result(monkeypatch, query):
+    from app.services import retrieval
+
+    rows = [
+        dict(document(1), question='Thư viện có cơ sở dữ liệu nào?',
+             answer='Danh mục cơ sở dữ liệu: AlphaIndex và BetaIndex.'),
+        dict(document(2), question='Tra cứu AlphaIndex', answer='Tài khoản bạn đọc.'),
+    ]
+    expanded = retrieval.expand_library_terms(query)
+    first = retrieval.keyword_search(query, rows)
+    oracle = retrieval.retrieve_knowledge(query, rows)
+    raw_pass = list(first)
+    actual_rank = retrieval.keyword_search
+    calls = []
+
+    def count_rank(question, selected):
+        calls.append(question)
+        return actual_rank(question, selected)
+
+    monkeypatch.setattr(retrieval, 'keyword_search', count_rank)
+    assert retrieval.retrieve_knowledge(query, rows, lexical_ranked=first) == oracle
+    assert calls == ([expanded] if expanded != query else [])
+    assert first == raw_pass
+
+
 def test_cached_lexical_features_follow_current_content_and_scope():
     from app.services.retrieval import retrieve_knowledge
 
