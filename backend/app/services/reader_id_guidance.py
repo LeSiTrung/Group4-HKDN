@@ -33,13 +33,22 @@ _UNRELATED = re.compile(
     r'opac|dspace|mo cua|dong cua|gio phuc vu|gia han|qua han|tien phat|wifi|dat phong)\b'
 )
 _OTHER_AUDIENCE = re.compile(
-    r'\b(?:hoc vien|cao hoc|sau dai hoc|nghien cuu sinh|vua lam vua hoc|tai chuc|'
+    r'\b(?:hoc vien(?: cao hoc| sau dai hoc)?|cao hoc|sau dai hoc|nghien cuu sinh|vua lam vua hoc|tai chuc|'
     r'cuu sinh vien|khong (?:phai )?(?:sinh vien )?(?:dai hoc )?chinh quy|nguoi ngoai truong)\b'
 )
-_CARD_IMAGE = re.compile(r'\b(?:anh chup|hinh chup|chup man hinh|anh man hinh|screenshot|ban in)\b')
+_CARD_IMAGE = re.compile(r'\b(?:(?:anh|hinh) chup(?: man hinh)?|chup man hinh|anh man hinh|screenshot|ban in)\b')
 _CONTACT = re.compile(r'\b(?:hoi|lien he|gui yeu cau|kiem tra|xac nhan|xin xac nhan)\b')
 _CONTACT_WHERE = re.compile(r'\b(?:o dau|cho nao|ben nao|kenh nao|trang nao|hoi ai|lien he ai|link nao|lam the nao)\b')
 _VNEID_FOLLOWUP = re.compile(r'^(?:con|vay|the) (?:vneid|vn eid|vn e id|vne id)(?: thi (?:sao|duoc khong))?(?: a)?$')
+
+
+# Only a short elliptical question about a limitation can inherit the card subject.
+_APP_LIMITATION_FOLLOWUP = re.compile(
+    r'(?:(?:con|vay|the) )?(?:neu )?(?:(?:em|minh|toi) )?'
+    r'(?:(?:chi )?co |la )?'
+    rf'(?:{_CARD_IMAGE.pattern}(?: the)?|{_OTHER_AUDIENCE.pattern})'
+    r'(?: thi)?(?: sao| (?:co )?(?:duoc|dung duoc|su dung duoc) khong)?(?: a)?'
+)
 
 
 def _card_intent(q):
@@ -98,6 +107,9 @@ def reader_card_guidance(question, history, *, is_courtesy):
                 return help_text, 'answered', _sources(_CARD_GUIDE, _HELP)
         if _VNEID_FOLLOWUP.fullmatch(q) and _recent_card_intent(history, is_courtesy):
             intent = 'vneid'
+        elif (_APP_LIMITATION_FOLLOWUP.fullmatch(q)
+              and _recent_card_intent(history, is_courtesy) == 'app'):
+            intent = 'app'
 
     app_card = (
         '**Thẻ sinh viên điện tử trên app UTH:** Hướng dẫn của Phòng Đào tạo áp dụng cho sinh viên đại học chính quy '

@@ -112,6 +112,59 @@ def test_other_topics_are_not_given_uth_card_policy(client, question):
     assert STUDENT_CARD not in {source['url'] for source in reply['sources']}
 
 
+_CARD_START = 'Em xuất trình thẻ sinh viên điện tử trên app UTH vào thư viện được không?'
+
+
+@pytest.mark.parametrize('signed_in', [False, True])
+@pytest.mark.parametrize('followup,caveat', [
+    ('Nếu em chỉ có ảnh chụp màn hình thì sao?', 'không xác nhận ảnh chụp'),
+    ('Còn học viên cao học thì có dùng được không?', 'không nêu áp dụng cho nhóm bạn hỏi'),
+])
+def test_short_app_card_limitation_keeps_scope_and_sources(client, signed_in, followup, caveat):
+    if signed_in:
+        assert client.post('/api/auth/register', json={
+            'name': 'Fixture Reader', 'email': 'card-limits@example.test', 'password': 'test-only-reader-pass',
+        }).status_code == 201
+    first = client.post('/api/chat', json={'message': _CARD_START}).json()
+    assert first['status'] == 'answered', first
+    payload = {'message': followup}
+    if signed_in:
+        payload['conversation_id'] = first['conversation_id']
+        response = client.post('/api/chat/stream', json=payload)
+        assert response.status_code == 200
+        done = next(frame for frame in response.text.split('\n\n') if frame.startswith('event: done'))
+        reply = json.loads(done.split('data: ', 1)[1])
+    else:
+        payload['history'] = [
+            {'role': 'user', 'content': _CARD_START},
+            {'role': 'assistant', 'content': first['answer']},
+        ]
+        reply = client.post('/api/chat', json=payload).json()
+    assert reply['status'] == 'needs_confirmation', reply
+    assert all(fragment in reply['answer'] for fragment in (caveat, 'đại học chính quy', 'trực tiếp', SUPPORT)), reply
+    assert {source['url'] for source in reply['sources']} == {STUDENT_CARD, QUICK_HELP}
+    assert not reply['books']
+
+
+@pytest.mark.parametrize('previous', [
+    None,
+    'Thư viện có mở cửa vào thứ Bảy không?',
+    'Dùng VNeID thay thẻ sinh viên để vào thư viện UTH được không?',
+])
+def test_short_app_card_limitation_without_current_card_context_does_not_cite_policy(client, previous):
+    history = [] if previous is None else [
+        {'role': 'user', 'content': _CARD_START},
+        {'role': 'assistant', 'content': 'Hướng dẫn thẻ sinh viên điện tử UTH.'},
+        {'role': 'user', 'content': previous},
+        {'role': 'assistant', 'content': 'Câu trả lời ở lượt trước.'},
+    ]
+    reply = client.post('/api/chat', json={
+        'message': 'Nếu em chỉ có ảnh chụp màn hình thì sao?', 'history': history,
+    }).json()
+    assert STUDENT_CARD not in {ref['url'] for ref in reply['sources']}
+    assert 'không xác nhận ảnh chụp' not in reply['answer']
+
+
 def test_next_unrelated_turn_does_not_revive_earlier_card_question(client):
     history = [
         {'role': 'user', 'content': 'Dùng VNeID thay thẻ sinh viên để vào thư viện UTH được không?'},
