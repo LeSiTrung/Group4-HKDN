@@ -26,6 +26,8 @@ def main():
         os.environ.clear()
         os.environ.update({k: v for k, v in env.items() if k.upper() in {
             "PATH", "TEMP", "TMP", "HOME", "USERPROFILE", "SYSTEMROOT", "WINDIR",
+            # Playwright resolves Chrome relative to SystemDrive on Windows.
+            "SYSTEMDRIVE", "LOCALAPPDATA", "APPDATA", "PROGRAMFILES", "PROGRAMFILES(X86)",
         }})
         os.environ.update(
             DATA_DIR=directory, PYTHON_DOTENV_DISABLED="1", LLM_PROVIDER="none",
