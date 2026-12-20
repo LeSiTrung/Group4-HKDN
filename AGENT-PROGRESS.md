@@ -64,3 +64,9 @@ Bảo toàn Windows `release/hkdn-evidence-20261220` và WIP chưa đưa sang; c
 - Quản trị: chỉ hiện tải bản sao lưu SQLite khi nhận đúng loại cơ sở dữ liệu; PostgreSQL giữ hướng dẫn riêng, trạng thái chưa xác định không đoán là SQLite.
 - Chat: hỏi lại nếu người đọc nhập thứ mâu thuẫn với ngày dương lịch có đủ năm thuộc nhóm ngày lễ được hỗ trợ, không tự chọn thông báo lịch.
 - README và hướng dẫn phân biệt PostgreSQL trực tiếp với SQLite local; Swagger/OpenAPI chỉ ở chế độ test. Không thay migration, hạ ngưỡng đo, chạy tải hoặc gọi production.
+
+### Chất lượng và tốc độ chatbot: tiếp sau 01225e9
+
+- Câu hỏi ngắn về thẻ UTH và sửa ngày lễ giữ ngữ cảnh đúng; không xác nhận ảnh thẻ hoặc lịch chưa có nguồn. UI tạm nghỉ giữ bản nháp, theo một mốc chờ và không tự gửi.
+- Chỉ đọc FAQ khi ý định cần bằng chứng: 1→0 ở câu từ chối ngoài phạm vi, JSON/SSE giữ nội dung. Prototype xếp hạng và snapshot PG không đạt kỳ vọng độ trễ ở mẫu nóng, không tích hợp. Số đo giữ nguyên cả các lượt bất lợi.
+- 104 ca backend, 367/367 Vitest, Vite build, hai viewport Chromium fixture; [ma trận và giới hạn](docs/validation/hkdn-chat-follow-up.md). CI cũ 01225e9 đạt cả push và PR; bản mới cần Verify riêng. Không merge/deploy/soak.
