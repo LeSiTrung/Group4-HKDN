@@ -61,6 +61,14 @@ jobs:
           REQUIRE_VIE_OCR: '1'
           UTH_TEST_PG: postgresql://postgres:test_only@127.0.0.1:5432/postgres
         run: .venv/bin/python -m pytest -q
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Exercise local Worker failover with PostgreSQL
+        env:
+          UTH_TEST_PG: postgresql://postgres:test_only@127.0.0.1:5432/postgres
+          UTH_BENCHMARK_DISPOSABLE_PG: '1'
+        run: .venv/bin/python scripts/rehearse_failover.py
       - name: Restore self-test
         run: .venv/bin/python scripts/restore.py --self-test
       - name: Offline conversation evaluation
