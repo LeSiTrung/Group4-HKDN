@@ -45,3 +45,15 @@ Khôi phục cloud cấp mới từ GitHub + bundle runner Library xác minh; kh
 - Candidate measured `be638ed` 5/5 ở mức 50, p95 544,98→436,92 ms trung vị theo lượt; 3.000/3.000 cùng SHA JSON; 200→100 checkout/100. Giữ dữ liệu mới khi tồn kho và biểu ghi đổi; no TTL, có fallback.
 - Functional 478 fixture (OCR vie+eng thật, không skip) + 29 PostgreSQL tạm: **507** đạt, 3 ca ngoài phạm vi không chọn. Hợp nhất 116/116 route HTTP có test thành công. DB thử đã dừng. UI Edge build 104 module, fixture 9/9 trên 390/768/1440, 29 test nhắm đích; hai blob UI tương đương Windows. Restore/rollback synthetic PostgreSQL 16.16 đã chạy.
 - Tiếp: trên commit tài liệu thực hiện gate local lần cuối đúng SHA; Verify push đúng SHA và draft PR. Không đánh đồng local với staging hoặc soak 24h. Staging/PG/Qdrant/AI tương đương chưa xác minh; **NO-GO production**.
+
+## 20/12/2026 · Bàn giao từ dad6f36
+
+Nhánh `release/hkdn-evidence-20261220` kế thừa origin/main. Không merge hoặc phát hành. Benchmark staging và soak 24–72 giờ ngoài phạm vi.
+Đang chạy pytest, kiểm tra giao diện và RAG trên fixture. Đo hai URL với trang mặc định 20 và trang 5 mục lịch sử. Giữ số liệu trượt của driver dùng chung kết nối, kiểm tra độc lập từng người dùng. DB riêng `hkdn-gate-pg-2012` (ID a127582dcb52) dùng UTH_TEST_PG. SQLite restore self-test đạt sau sửa thu hồi token/OTP. Kiểm tra kết quả cuối tại docs/validation/hkdn-release.md và Verify theo SHA.
+
+### Tiếp nối sau khi phiên Codex hết lượt
+
+Bảo toàn Windows `release/hkdn-evidence-20261220` và WIP chưa đưa sang; clone cloud riêng, đầu vào `dad6f36`. Commit mã `4f34f50`, guard `fbaa49c`; xem [ma trận](docs/validation/hkdn-release.md).
+- Frontend 354/354, build 104 module, Chromium 15/15 + Study & auth, npm audit 0. Backend 19 ca chọn lọc; sau guard 14 ca benchmark/parser; 8 ca PostgreSQL 16.16. SQLite restore và từ chối ghi đè PASS. Không dùng dữ liệu thật, không chấm holdout.
+- Gate local mới A/B 5/5, 6.000 HTTP đúng digest; B @50 208,46/242,27/245,32/291,86/224,03 ms. Giữ các lần FAIL trước. No-regression giữa hai phiên bản và CI đúng ứng viên chưa xác minh.
+- Report/slide nguồn Windows dựng lại 71/10 trang để giao riêng. Không đưa bản có thông tin bìa cá nhân lên PR. Không staging/soak (ngoài phạm vi), không merge/deploy. Mọi fixture đã dừng. Bước sau: Verify đúng SHA và kiểm các cổng còn thiếu trên môi trường được duyệt.

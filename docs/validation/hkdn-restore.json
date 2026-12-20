@@ -1,0 +1,282 @@
+{
+  "utc": "2026-12-20T07:31:54.448865+00:00",
+  "postgres": "16.16",
+  "image": "sha256:74da1b01945a2d0fa0970e7fdcb172e5b8efc45f87d0ead19be6f95f0c0e663d",
+  "before": {
+    "/health": 200,
+    "/ready": 200,
+    "/api/catalog": 200,
+    "available": 2,
+    "/api/auth/me": 200
+  },
+  "dump_sha256": "ca2e53d2c05453d19f73580ec90f821e9de80cbc01fa808798bc37f3c3c5e9a5",
+  "after_dump_write": {
+    "/health": 200,
+    "/ready": 200,
+    "/api/catalog": 200,
+    "available": 3,
+    "/api/auth/me": 200
+  },
+  "missing_trgm_rollback": {
+    "exit": 1,
+    "partial_schema": false
+  },
+  "exact_restore": {
+    "recorded_at": "2026-12-20T07:32:02.124509+00:00",
+    "expected_revision": "0005_isbn",
+    "ok": true,
+    "errors": [],
+    "tables": {
+      "audit": {
+        "postgres_rows": 0,
+        "source_rows": 0,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "book_dspace_sync": {
+        "postgres_rows": 0,
+        "source_rows": 0,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "book_marc": {
+        "postgres_rows": 0,
+        "source_rows": 0,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "books": {
+        "postgres_rows": 1,
+        "source_rows": 1,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "catalog_loans": {
+        "postgres_rows": 1,
+        "source_rows": 1,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "catalog_stock": {
+        "postgres_rows": 1,
+        "source_rows": 1,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "channel_events": {
+        "postgres_rows": 0,
+        "source_rows": 0,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "channel_tokens": {
+        "postgres_rows": 1,
+        "source_rows": 1,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "conversation_summaries": {
+        "postgres_rows": 0,
+        "source_rows": 0,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "conversations": {
+        "postgres_rows": 0,
+        "source_rows": 0,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "demo_reservations": {
+        "postgres_rows": 0,
+        "source_rows": 0,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "feedback": {
+        "postgres_rows": 0,
+        "source_rows": 0,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "followed_topics": {
+        "postgres_rows": 0,
+        "source_rows": 0,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "gap_resolutions": {
+        "postgres_rows": 0,
+        "source_rows": 0,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "import_batches": {
+        "postgres_rows": 0,
+        "source_rows": 0,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "imported_knowledge": {
+        "postgres_rows": 0,
+        "source_rows": 0,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "jobs": {
+        "postgres_rows": 0,
+        "source_rows": 0,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "knowledge": {
+        "postgres_rows": 1,
+        "source_rows": 1,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "knowledge_review": {
+        "postgres_rows": 0,
+        "source_rows": 0,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "knowledge_versions": {
+        "postgres_rows": 0,
+        "source_rows": 0,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "messages": {
+        "postgres_rows": 0,
+        "source_rows": 0,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "meta": {
+        "postgres_rows": 0,
+        "source_rows": 0,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "reader_memory": {
+        "postgres_rows": 0,
+        "source_rows": 0,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "renewals": {
+        "postgres_rows": 0,
+        "source_rows": 0,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "schedules": {
+        "postgres_rows": 0,
+        "source_rows": 0,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "sessions": {
+        "postgres_rows": 1,
+        "source_rows": 1,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "staff_tasks": {
+        "postgres_rows": 0,
+        "source_rows": 0,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "study_mail": {
+        "postgres_rows": 1,
+        "source_rows": 1,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "study_shelf": {
+        "postgres_rows": 0,
+        "source_rows": 0,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      },
+      "users": {
+        "postgres_rows": 1,
+        "source_rows": 1,
+        "missing": 0,
+        "extra": 0,
+        "match": true
+      }
+    },
+    "revisions": [
+      "0005_isbn"
+    ],
+    "pg_trgm": true,
+    "missing_indexes": [],
+    "search_drift": {
+      "books": 0,
+      "knowledge": 0
+    },
+    "overbooked_books": [],
+    "sequence_issues": [],
+    "outbox": {
+      "total": 0,
+      "pending": 0,
+      "processing": 0,
+      "failed": 0,
+      "done": 0,
+      "oldest_pending_seconds": 0.0
+    }
+  },
+  "revoked": {
+    "sessions": 1,
+    "channel_tokens": 1,
+    "study_mail": 1
+  },
+  "sanitized_tables_matched": 30,
+  "recovered": {
+    "/health": 200,
+    "/ready": 200,
+    "/api/catalog": 200,
+    "available": 2,
+    "/api/auth/me": 401
+  },
+  "sqlite_rollback": {
+    "/health": 200,
+    "/ready": 200,
+    "/api/catalog": 200,
+    "available": 3,
+    "/api/auth/me": 401
+  },
+  "postgres_tests": "passed"
+}

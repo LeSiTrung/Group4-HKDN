@@ -1,7 +1,7 @@
 # Direct PostgreSQL + Qdrant deployment override.
 # Usage:
 #   docker compose --env-file backend/.env --profile qdrant -f compose.yaml -f compose.postgres.yaml up -d --build
-# Ensure `scripts/migrate_to_postgres.py` has upgraded `uth_library` to `head` (0004_outbox) first.
+# Ensure `scripts/migrate_to_postgres.py` has upgraded `uth_library` to `head` (0005_isbn) first.
 # Operational notes:
 # - In 2-node HA where laptop and Instabox run separate local Qdrant instances, only one node should keep
 #   ENABLE_OUTBOX_WORKER=true (set ENABLE_OUTBOX_WORKER=false on the other node) unless both share one remote QDRANT_URL.

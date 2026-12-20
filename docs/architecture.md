@@ -4,7 +4,7 @@ Tài liệu này mô tả cấu trúc tổng thể, luồng xử lý chính, ran
 
 ## 1. Tổng quan thành phần
 
-Ứng dụng chạy theo mô hình **một tiến trình FastAPI/Uvicorn** phục vụ đồng thời API (`/api/*`, `/health`, `/ready`) và bản dựng tĩnh React/Vite (`frontend/dist`), kết hợp SQLite WAL + FTS5 cho dữ liệu nghiệp vụ và Qdrant + FastEmbed cho tìm kiếm ngữ nghĩa ([main.py](../backend/app/main.py), [ADR-0001](decisions/0001-single-process-sqlite-wal-local-qdrant.md)).
+Ứng dụng chạy theo mô hình **một tiến trình FastAPI/Uvicorn** phục vụ đồng thời API (`/api/*`, `/health`, `/ready`) và bản dựng tĩnh React/Vite (`frontend/dist`), dùng SQLite WAL + FTS5 mặc định hoặc PostgreSQL 16 trực tiếp cho dữ liệu nghiệp vụ và Qdrant + FastEmbed cho tìm kiếm ngữ nghĩa ([main.py](../backend/app/main.py), [ADR-0001](decisions/0001-single-process-sqlite-wal-local-qdrant.md)).
 
 ```mermaid
 flowchart TB
@@ -41,7 +41,10 @@ flowchart TB
     MW --> API
     API --> SVC
     API --> TTS
-    SVC --> SQLITE
+    SVC -->|Mặc định| SQLITE
+    SVC -->|UTH_POSTGRES_URL| PG[("PostgreSQL 16 · uth_library<br/>pg_trgm · tsvector")]
+    PG -->|Cùng giao dịch| OUTBOX["vector_outbox"]
+    OUTBOX -->|Worker| QDRANT
     SVC --> QDRANT
     SVC --> OLLAMA
     SVC -.->|"Kiểm tra DNS công khai + ghim IP/SNI"| LIC
@@ -66,13 +69,13 @@ Mọi tin nhắn gửi tới `/api/chat` (hoặc `/api/chat/stream` và webhook 
 flowchart TD
     Q["Câu hỏi bạn đọc + ngữ cảnh tối đa 6 lượt"] --> R{"Phân loại ý định xác định"}
     R -->|"Lịch mở cửa / địa chỉ 3 cơ sở"| H["Đối chiếu bảng schedules theo ngày/cơ sở\n+ lịch chuẩn LIC 2024/11"]
-    R -->|"Tra cứu sách / tóm tắt / MARC / ISBN"| C["SQLite FTS5 + chuẩn hóa tiếng Việt\n(+ Qdrant ngữ nghĩa nếu >= 2 từ có nghĩa)"]
+    R -->|"Tra cứu sách / tóm tắt / MARC / ISBN"| C["PostgreSQL hoặc SQLite FTS5 + chuẩn hóa tiếng Việt\n(+ Qdrant ngữ nghĩa nếu >= 2 từ có nghĩa)"]
     R -->|"Mượn sách / xem sách đang mượn"| L["Kiểm tra circulation: sách giấy -> đề nghị/thao tác;\nsách số -> nút Đọc trực tuyến"]
     R -->|"Câu hỏi nghiệp vụ / quy định"| K["Truy xuất lai kho tri thức:\nTừ khóa + Qdrant (gộp RRF k=60)"]
 
     K -->|"Khớp FAQ mạnh hoặc mục needs_confirmation"| D["Trả trực tiếp từ bản ghi đã duyệt\n(kèm nguồn & cảnh báo nếu cần xác nhận)"]
     K -->|"Cần tổng hợp từ trích đoạn đã duyệt"| G["Gọi Ollama qwen3:1.7b\n(tối đa 2 lượt song song, lời nhắc <= 6.144B)"]
-    G --> V{"Kiểm chứng đầu ra:\nJSON + số/URL trọn vẹn + không bịa giao dịch\n+ đọc lại SQLite"}
+    G --> V{"Kiểm chứng đầu ra:\nJSON + số/URL trọn vẹn + không bịa giao dịch\n+ đọc lại CSDL nghiệp vụ"}
     V -->|"Đạt"| ANS["Trả câu trả lời có nguồn + trạng thái"]
     V -->|"Lỗi / hết hạn / không đạt"| FB["Dự phòng an toàn từ trích đoạn có nguồn\nhoặc báo needs_confirmation / not_found"]
 ```
@@ -103,14 +106,16 @@ stateDiagram-v2
 
 | Kho dữ liệu | Vai trò | Lưu ý đồng bộ & sao lưu |
 | --- | --- | --- |
-| `DATA_DIR/library.sqlite3` | **Nguồn sự thật duy nhất**: tài khoản, phiên, hội thoại, phản hồi, `gap_resolutions`, kho tri thức, lịch phục vụ, danh mục `books`/`book_marc`/`book_dspace_sync`, tồn kho & khoản mượn `catalog_stock`/`catalog_loans`, sổ chống gửi lặp `renewals`/`channel_events`, token làm mới `channel_tokens`, nhật ký `audit`. | Sao lưu nhất quán khi đang chạy bằng `app.cli backup`; khôi phục ngoại tuyến bằng `scripts/restore.py` (tự thu hồi phiên cũ). |
+| `DATA_DIR/library.sqlite3` | Nguồn chính khi dùng SQLite độc lập: tài khoản, phiên, hội thoại, phản hồi, `gap_resolutions`, kho tri thức, lịch phục vụ, danh mục `books`/`book_marc`/`book_dspace_sync`, tồn kho & khoản mượn `catalog_stock`/`catalog_loans`, sổ chống gửi lặp `renewals`/`channel_events`, token làm mới `channel_tokens`, nhật ký `audit`. | Sao lưu nhất quán khi đang chạy bằng `app.cli backup`; khôi phục ngoại tuyến bằng `scripts/restore.py` (tự thu hồi phiên cũ). |
+| PostgreSQL trực tiếp | Schema `uth_library`, Alembic `0005_isbn`. Các bảng nghiệp vụ thay thế tệp SQLite. Chỉ mục toàn văn, ISBN, `pg_trgm` và `vector_outbox` cập nhật theo giao dịch. | Chọn `UTH_POSTGRES_URL`, để trống `UTH_DATABASE_URL`. [Sơ đồ](thesis/bao-cao-hkdn/diagrams/08-postgres.mmd) và [vận hành](operations.md). |
+| HA kiểu cũ | `UTH_DATABASE_URL` chọn `uth_sync` với bản chiếu SQLite. | Không bật đồng thời với chế độ trực tiếp. Xem [quy trình HA](../deploy/cloudflare/HA.md). |
 | `books_fts` + `catalog_revision` (trong SQLite) | Chỉ mục tìm kiếm toàn văn tiếng Việt không dấu/có dấu và bộ đếm phiên bản làm mất hiệu lực bộ nhớ đệm danh mục. | Tự động cập nhật qua SQLite trigger khi `books` hoặc `book_marc` thay đổi. |
-| `DATA_DIR/vectors` (hoặc dịch vụ Qdrant) | Chỉ mục ngữ nghĩa tái tạo được cho `knowledge` và `books`, đặt tên bộ sưu tập theo mã băm mô hình/cấu hình. | Không phải bản sao lưu duy nhất; lưu dấu vân tay đồng bộ trong bảng `meta` của SQLite để bỏ qua quét lại khi khởi động. |
+| `DATA_DIR/vectors` (hoặc dịch vụ Qdrant) | Chỉ mục ngữ nghĩa tái tạo được cho `knowledge` và `books`, đặt tên bộ sưu tập theo mã băm mô hình/cấu hình. | Không phải bản sao lưu duy nhất; lưu dấu vân tay đồng bộ trong bảng `meta` của kho nghiệp vụ để bỏ qua quét lại khi khởi động. |
 | `DATA_DIR/tts` & `/opt/piper-voices` | Mô hình giọng đọc Piper tiếng Việt `vi_VN-vais1000-medium` (kiểm tra SHA-256). | Ưu tiên `DATA_DIR/tts` trước `TTS_MODEL_DIR`; có bộ đệm WAV LRU 16 mục / 8 MiB trong RAM. |
 
 ## 5. Mô hình bảo mật và cô lập
 
-- **Xác thực và phiên**: mật khẩu băm bằng `pwdlib` (Argon2/PBKDF2), tối thiểu 12 ký tự; phiên lưu dạng mã băm trong bảng `sessions`, cookie `HttpOnly` + `SameSite` + `Secure` (bắt buộc trên HTTPS), tự vô hiệu hóa phiên cũ khi khôi phục sao lưu hoặc khóa tài khoản.
+- **Xác thực và phiên**: mật khẩu băm bằng `pwdlib` (Argon2/PBKDF2), tối thiểu 12 ký tự; phiên lưu dạng mã băm trong bảng `sessions`, cookie `HttpOnly` + `SameSite` + `Secure` (bắt buộc trên HTTPS), tự vô hiệu hóa phiên cũ khi khôi phục bằng scripts/restore.py hoặc khóa tài khoản. Với pg_restore cần thu hồi phiên trước khi mở lưu lượng.
 - **Phân quyền quản trị**: mọi route dưới `/api/admin/*` yêu cầu vai trò `admin` (được kiểm tra tự động qua toàn bộ OpenAPI tại [test_documented_contracts.py](../tests/test_documented_contracts.py)).
 - **Chống CSRF, vượt kích thước và quá tải** ([security.py](../backend/app/security.py)):
   - Mọi thao tác ghi từ trình duyệt kiểm tra header `X-Requested-With: LibraryAssistant` và `Origin` nằm trong `ALLOWED_ORIGINS` (không ký tự đại diện).

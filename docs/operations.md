@@ -93,7 +93,7 @@ SQLite vẫn là mặc định cho máy đơn và phát triển cục bộ. Khi 
 docker compose --env-file backend/.env --profile qdrant -f compose.yaml -f compose.postgres.yaml up -d --build
 ```
 
-- Nút sao lưu SQLite trong giao diện quản trị không áp dụng cho PostgreSQL; sao lưu bằng `pg_dump -Fc -n uth_library` và kiểm tra khôi phục bằng `pg_restore --exit-on-error`.
+- Nút sao lưu SQLite trong giao diện quản trị không áp dụng cho PostgreSQL; sao lưu bằng `pg_dump -Fc -n uth_library` và kiểm tra khôi phục bằng `pg_restore --exit-on-error --single-transaction` vào CSDL mới có `pg_trgm` cùng schema. [Diễn tập và thu hồi phiên](validation/hkdn-operations.md#trình-tự-vận-hành).
 - Để xuất ngược bản chụp SQLite v4 (đã loại bỏ `sessions`, `channel_tokens` và OTP `study_mail`), chạy `python /app/scripts/export_postgres_snapshot.py --output ...` trong container `app` hoặc từ máy chủ ứng dụng sau khi chặn ghi.
 - Chi tiết quy trình chuyển đổi từ `uth_sync`/SQLite, xác minh `verify_postgres_migration.py`, phân quyền vai trò và cấu hình HA hai máy nằm tại [deploy/cloudflare/HA.md](../deploy/cloudflare/HA.md#chế-độ-postgresql-trực-tiếp-uth_library-từ-19122026).
 
@@ -277,7 +277,7 @@ Giữ bản thứ hai ngoài máy/volume nguồn với quyền giới hạn; lư
 
 ## Khôi phục và quay lui
 
-Chỉ khôi phục ngoại tuyến sau khi dừng API/proxy và có sao lưu hiện trạng. Tập lệnh `scripts/restore.py` mở nguồn ở chế độ chỉ đọc, kiểm tra SQLite + bảng cần thiết, chỉ ghi tệp đích mới và thu hồi các phiên cũ. Người dùng phải đăng nhập lại. Tập lệnh không thay đổi bản gốc hoặc ghi đè dữ liệu đang có.
+Chỉ khôi phục ngoại tuyến sau khi dừng API/proxy và có sao lưu hiện trạng. Tập lệnh `scripts/restore.py` mở nguồn ở chế độ chỉ đọc, kiểm tra SQLite + bảng cần thiết, chỉ ghi tệp đích mới và thu hồi phiên cũ, xóa token kênh và thử thách OTP. Cấu hình lại kênh trước khi nhận webhook. Người dùng phải đăng nhập lại. Tập lệnh không thay đổi bản gốc hoặc ghi đè dữ liệu đang có.
 
 Windows, từ kho mã nguồn:
 
