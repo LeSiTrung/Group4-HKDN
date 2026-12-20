@@ -1,0 +1,9 @@
+Monitor instabox: {'ok': True, 'alerts': [], 'http': {'/health': 200, '/ready': 200}}
+Monitor laptop: {'ok': True, 'alerts': [], 'http': {'/health': 200, '/ready': 200}}
+PASS laptop
+PASS instabox
+Monitor laptop: {'ok': False, 'alerts': ['/health:invalid_or_unreachable', '/ready:invalid_or_unreachable'], 'http': {}}
+Monitor laptop: {'ok': True, 'alerts': [], 'http': {'/health': 200, '/ready': 200}}
+PASS instabox
+PASS laptop
+PASS both offline

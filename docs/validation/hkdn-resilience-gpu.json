@@ -1,0 +1,1351 @@
+{
+  "application_tree": "1e7210e77de7bbf72d2d6a527a193d4da86f10fb",
+  "query_sha256": "f98f8e3724183d0fdd5f9230e0e8bfe9070483273cee78ae31878dde2e68ad2a",
+  "heldout_sha256": "dd4c83d1c6eaf9663bfd0a2220b443e748331e79429226692648b03b7d589226",
+  "ollama": {
+    "status": "ok",
+    "settings": {
+      "enable_vectors": true,
+      "embedding_export": "onnx-int8-parity.json",
+      "llm_provider": "ollama",
+      "llm_model": "qwen3:1.7b",
+      "llm_num_gpu": -1,
+      "includes_llm_generation": true,
+      "e2e_runs": 3,
+      "warmup_excluded_from_metrics": true,
+      "warmup_requests_per_run": 3,
+      "cold_rag_warmup_ms": 5367.043,
+      "rag_warmup_runs_ms": [
+        5367.043,
+        564.641,
+        379.626
+      ],
+      "rag_warmup_modes": [
+        "rag",
+        "rag",
+        "rag"
+      ],
+      "faq_count_loaded": 44,
+      "vector_setup_ms": 6974.77,
+      "vector_setup_runs_ms": [
+        6974.77,
+        7442.96,
+        6724.41
+      ]
+    },
+    "summary": {
+      "n_queries": 72,
+      "n_runs": 3,
+      "total_observations": 216,
+      "citation_any_hit": {
+        "estimate": 1.0,
+        "ci95_low": 1.0,
+        "ci95_high": 1.0,
+        "std_error": 0.0,
+        "n": 72,
+        "resamples": 500,
+        "seed": 20261920
+      },
+      "citation_recall": {
+        "estimate": 1.0,
+        "ci95_low": 1.0,
+        "ci95_high": 1.0,
+        "std_error": 0.0,
+        "n": 72,
+        "resamples": 500,
+        "seed": 20261926
+      },
+      "citation_unstable_queries": 0,
+      "valid_corpus_https_rate": 1.0,
+      "answered_or_confirmed_rate": 1.0,
+      "ttft_ms": {
+        "n_runs": 3,
+        "count": 72.0,
+        "total_observations": 216,
+        "per_run": [
+          {
+            "run": 1,
+            "count": 72,
+            "p25": 22.117,
+            "p50": 29.288,
+            "p75": 35.057,
+            "iqr": 12.94,
+            "p95": 78.544,
+            "mean": 40.528,
+            "min": 16.176,
+            "max": 419.496
+          },
+          {
+            "run": 2,
+            "count": 72,
+            "p25": 21.076,
+            "p50": 27.273,
+            "p75": 32.071,
+            "iqr": 10.995,
+            "p95": 77.835,
+            "mean": 40.254,
+            "min": 17.448,
+            "max": 457.528
+          },
+          {
+            "run": 3,
+            "count": 72,
+            "p25": 25.165,
+            "p50": 31.433,
+            "p75": 37.059,
+            "iqr": 11.894,
+            "p95": 77.924,
+            "mean": 41.114,
+            "min": 16.312,
+            "max": 373.448
+          }
+        ],
+        "per_run_p50": [
+          29.288,
+          27.273,
+          31.433
+        ],
+        "per_run_p95": [
+          78.544,
+          77.835,
+          77.924
+        ],
+        "per_run_mean": [
+          40.528,
+          40.254,
+          41.114
+        ],
+        "per_run_iqr": [
+          12.94,
+          10.995,
+          11.894
+        ],
+        "per_run_max": [
+          419.496,
+          457.528,
+          373.448
+        ],
+        "across_runs": {
+          "p50": {
+            "runs": [
+              29.288,
+              27.273,
+              31.433
+            ],
+            "n_runs": 3,
+            "mean": 29.331,
+            "stdev": 2.08,
+            "min": 27.273,
+            "max": 31.433,
+            "iqr": 2.08,
+            "cv_pct": 7.09
+          },
+          "p95": {
+            "runs": [
+              78.544,
+              77.835,
+              77.924
+            ],
+            "n_runs": 3,
+            "mean": 78.101,
+            "stdev": 0.386,
+            "min": 77.835,
+            "max": 78.544,
+            "iqr": 0.354,
+            "cv_pct": 0.49
+          },
+          "mean": {
+            "runs": [
+              40.528,
+              40.254,
+              41.114
+            ],
+            "n_runs": 3,
+            "mean": 40.632,
+            "stdev": 0.439,
+            "min": 40.254,
+            "max": 41.114,
+            "iqr": 0.43,
+            "cv_pct": 1.08
+          },
+          "iqr": {
+            "runs": [
+              12.94,
+              10.995,
+              11.894
+            ],
+            "n_runs": 3,
+            "mean": 11.943,
+            "stdev": 0.973,
+            "min": 10.995,
+            "max": 12.94,
+            "iqr": 0.972,
+            "cv_pct": 8.15
+          }
+        },
+        "p25": 22.139,
+        "p50": {
+          "estimate": 28.957,
+          "ci95_low": 27.212,
+          "ci95_high": 30.02,
+          "std_error": 0.676,
+          "n": 216,
+          "resamples": 500,
+          "seed": 20261930
+        },
+        "p75": 35.239,
+        "iqr": {
+          "estimate": 13.1,
+          "ci95_low": 11.051,
+          "ci95_high": 15.063,
+          "std_error": 0.975,
+          "n": 216,
+          "resamples": 500,
+          "seed": 20261936
+        },
+        "p95": {
+          "estimate": 82.603,
+          "ci95_low": 49.631,
+          "ci95_high": 201.487,
+          "std_error": 50.377,
+          "n": 216,
+          "resamples": 500,
+          "seed": 20261932
+        },
+        "mean": 40.632,
+        "mean_ci": {
+          "estimate": 40.632,
+          "ci95_low": 34.046,
+          "ci95_high": 48.896,
+          "std_error": 3.908,
+          "n": 216,
+          "resamples": 500,
+          "seed": 20261934
+        },
+        "stdev": 55.77,
+        "min": 16.176,
+        "max": 457.528,
+        "query_level": {
+          "n_queries": 72,
+          "aggregation": "per_query_median_across_runs",
+          "p25": 22.022,
+          "p50": {
+            "estimate": 28.809,
+            "ci95_low": 25.165,
+            "ci95_high": 30.12,
+            "std_error": 1.479,
+            "n": 72,
+            "resamples": 500,
+            "seed": 20261940
+          },
+          "p75": 34.423,
+          "iqr": {
+            "estimate": 12.402,
+            "ci95_low": 9.236,
+            "ci95_high": 14.452,
+            "std_error": 1.388,
+            "n": 72,
+            "resamples": 500,
+            "seed": 20261942
+          },
+          "p95": {
+            "estimate": 77.924,
+            "ci95_low": 38.753,
+            "ci95_high": 227.79,
+            "std_error": 63.508,
+            "n": 72,
+            "resamples": 500,
+            "seed": 20261944
+          },
+          "mean": 39.842,
+          "mean_ci": {
+            "estimate": 39.842,
+            "ci95_low": 29.517,
+            "ci95_high": 55.182,
+            "std_error": 6.756,
+            "n": 72,
+            "resamples": 500,
+            "seed": 20261946
+          }
+        }
+      },
+      "total_ms": {
+        "n_runs": 3,
+        "count": 72.0,
+        "total_observations": 216,
+        "per_run": [
+          {
+            "run": 1,
+            "count": 72,
+            "p25": 23.654,
+            "p50": 31.201,
+            "p75": 36.81,
+            "iqr": 13.155,
+            "p95": 80.111,
+            "mean": 42.259,
+            "min": 18.045,
+            "max": 421.251
+          },
+          {
+            "run": 2,
+            "count": 72,
+            "p25": 22.82,
+            "p50": 29.053,
+            "p75": 33.732,
+            "iqr": 10.912,
+            "p95": 79.952,
+            "mean": 42.026,
+            "min": 18.914,
+            "max": 459.998
+          },
+          {
+            "run": 3,
+            "count": 72,
+            "p25": 26.873,
+            "p50": 33.212,
+            "p75": 38.948,
+            "iqr": 12.075,
+            "p95": 79.764,
+            "mean": 43.023,
+            "min": 17.906,
+            "max": 375.539
+          }
+        ],
+        "per_run_p50": [
+          31.201,
+          29.053,
+          33.212
+        ],
+        "per_run_p95": [
+          80.111,
+          79.952,
+          79.764
+        ],
+        "per_run_mean": [
+          42.259,
+          42.026,
+          43.023
+        ],
+        "per_run_iqr": [
+          13.155,
+          10.912,
+          12.075
+        ],
+        "per_run_max": [
+          421.251,
+          459.998,
+          375.539
+        ],
+        "across_runs": {
+          "p50": {
+            "runs": [
+              31.201,
+              29.053,
+              33.212
+            ],
+            "n_runs": 3,
+            "mean": 31.155,
+            "stdev": 2.079,
+            "min": 29.053,
+            "max": 33.212,
+            "iqr": 2.079,
+            "cv_pct": 6.67
+          },
+          "p95": {
+            "runs": [
+              80.111,
+              79.952,
+              79.764
+            ],
+            "n_runs": 3,
+            "mean": 79.942,
+            "stdev": 0.174,
+            "min": 79.764,
+            "max": 80.111,
+            "iqr": 0.174,
+            "cv_pct": 0.22
+          },
+          "mean": {
+            "runs": [
+              42.259,
+              42.026,
+              43.023
+            ],
+            "n_runs": 3,
+            "mean": 42.436,
+            "stdev": 0.521,
+            "min": 42.026,
+            "max": 43.023,
+            "iqr": 0.498,
+            "cv_pct": 1.23
+          },
+          "iqr": {
+            "runs": [
+              13.155,
+              10.912,
+              12.075
+            ],
+            "n_runs": 3,
+            "mean": 12.047,
+            "stdev": 1.122,
+            "min": 10.912,
+            "max": 13.155,
+            "iqr": 1.122,
+            "cv_pct": 9.31
+          }
+        },
+        "p25": 23.839,
+        "p50": {
+          "estimate": 30.843,
+          "ci95_low": 28.464,
+          "ci95_high": 31.796,
+          "std_error": 0.842,
+          "n": 216,
+          "resamples": 500,
+          "seed": 20261940
+        },
+        "p75": 37.271,
+        "iqr": {
+          "estimate": 13.432,
+          "ci95_low": 11.321,
+          "ci95_high": 15.05,
+          "std_error": 0.99,
+          "n": 216,
+          "resamples": 500,
+          "seed": 20261946
+        },
+        "p95": {
+          "estimate": 84.119,
+          "ci95_low": 52.013,
+          "ci95_high": 207.502,
+          "std_error": 51.765,
+          "n": 216,
+          "resamples": 500,
+          "seed": 20261942
+        },
+        "mean": 42.436,
+        "mean_ci": {
+          "estimate": 42.436,
+          "ci95_low": 35.736,
+          "ci95_high": 49.953,
+          "std_error": 3.693,
+          "n": 216,
+          "resamples": 500,
+          "seed": 20261944
+        },
+        "stdev": 55.84,
+        "min": 17.906,
+        "max": 459.998,
+        "query_level": {
+          "n_queries": 72,
+          "aggregation": "per_query_median_across_runs",
+          "p25": 23.607,
+          "p50": {
+            "estimate": 30.76,
+            "ci95_low": 27.388,
+            "ci95_high": 31.759,
+            "std_error": 1.412,
+            "n": 72,
+            "resamples": 500,
+            "seed": 20261950
+          },
+          "p75": 36.389,
+          "iqr": {
+            "estimate": 12.782,
+            "ci95_low": 9.365,
+            "ci95_high": 14.484,
+            "std_error": 1.403,
+            "n": 72,
+            "resamples": 500,
+            "seed": 20261952
+          },
+          "p95": {
+            "estimate": 79.764,
+            "ci95_low": 40.086,
+            "ci95_high": 229.537,
+            "std_error": 65.825,
+            "n": 72,
+            "resamples": 500,
+            "seed": 20261954
+          },
+          "mean": 41.588,
+          "mean_ci": {
+            "estimate": 41.588,
+            "ci95_low": 31.347,
+            "ci95_high": 56.427,
+            "std_error": 6.346,
+            "n": 72,
+            "resamples": 500,
+            "seed": 20261956
+          }
+        }
+      },
+      "rag_only_ttft_ms": {
+        "n_runs": 3,
+        "count": 3.0,
+        "total_observations": 9,
+        "per_run": [
+          {
+            "run": 1,
+            "count": 3,
+            "p25": 210.87,
+            "p50": 227.79,
+            "p75": 323.643,
+            "iqr": 112.773,
+            "p95": 400.325,
+            "mean": 280.412,
+            "min": 193.95,
+            "max": 419.496
+          },
+          {
+            "run": 2,
+            "count": 3,
+            "p25": 237.399,
+            "p50": 274.556,
+            "p75": 366.042,
+            "iqr": 128.643,
+            "p95": 439.231,
+            "mean": 310.776,
+            "min": 200.243,
+            "max": 457.528
+          },
+          {
+            "run": 3,
+            "count": 3,
+            "p25": 199.48,
+            "p50": 205.22,
+            "p75": 289.334,
+            "iqr": 89.854,
+            "p95": 356.625,
+            "mean": 257.469,
+            "min": 193.74,
+            "max": 373.448
+          }
+        ],
+        "per_run_p50": [
+          227.79,
+          274.556,
+          205.22
+        ],
+        "per_run_p95": [
+          400.325,
+          439.231,
+          356.625
+        ],
+        "per_run_mean": [
+          280.412,
+          310.776,
+          257.469
+        ],
+        "per_run_iqr": [
+          112.773,
+          128.643,
+          89.854
+        ],
+        "per_run_max": [
+          419.496,
+          457.528,
+          373.448
+        ],
+        "across_runs": {
+          "p50": {
+            "runs": [
+              227.79,
+              274.556,
+              205.22
+            ],
+            "n_runs": 3,
+            "mean": 235.855,
+            "stdev": 35.365,
+            "min": 205.22,
+            "max": 274.556,
+            "iqr": 34.668,
+            "cv_pct": 14.99
+          },
+          "p95": {
+            "runs": [
+              400.325,
+              439.231,
+              356.625
+            ],
+            "n_runs": 3,
+            "mean": 398.727,
+            "stdev": 41.326,
+            "min": 356.625,
+            "max": 439.231,
+            "iqr": 41.303,
+            "cv_pct": 10.36
+          },
+          "mean": {
+            "runs": [
+              280.412,
+              310.776,
+              257.469
+            ],
+            "n_runs": 3,
+            "mean": 282.886,
+            "stdev": 26.739,
+            "min": 257.469,
+            "max": 310.776,
+            "iqr": 26.653,
+            "cv_pct": 9.45
+          },
+          "iqr": {
+            "runs": [
+              112.773,
+              128.643,
+              89.854
+            ],
+            "n_runs": 3,
+            "mean": 110.423,
+            "stdev": 19.501,
+            "min": 89.854,
+            "max": 128.643,
+            "iqr": 19.394,
+            "cv_pct": 17.66
+          }
+        },
+        "p25": 200.243,
+        "p50": {
+          "estimate": 227.79,
+          "ci95_low": 193.95,
+          "ci95_high": 397.623,
+          "std_error": 59.194,
+          "n": 9,
+          "resamples": 500,
+          "seed": 20261950
+        },
+        "p75": 373.448,
+        "iqr": {
+          "estimate": 173.205,
+          "ci95_low": 11.27,
+          "ci95_high": 252.308,
+          "std_error": 74.32,
+          "n": 9,
+          "resamples": 500,
+          "seed": 20261956
+        },
+        "p95": {
+          "estimate": 442.315,
+          "ci95_low": 274.556,
+          "ci95_high": 457.528,
+          "std_error": 44.127,
+          "n": 9,
+          "resamples": 500,
+          "seed": 20261952
+        },
+        "mean": 282.886,
+        "mean_ci": {
+          "estimate": 282.886,
+          "ci95_low": 218.054,
+          "ci95_high": 348.257,
+          "std_error": 31.768,
+          "n": 9,
+          "resamples": 500,
+          "seed": 20261954
+        },
+        "stdev": 105.586,
+        "min": 193.74,
+        "max": 457.528,
+        "query_level": {
+          "n_queries": 3,
+          "aggregation": "per_query_median_across_runs",
+          "p25": 214.017,
+          "p50": {
+            "estimate": 227.79,
+            "ci95_low": 200.243,
+            "ci95_high": 419.496,
+            "std_error": 89.161,
+            "n": 3,
+            "resamples": 500,
+            "seed": 20261960
+          },
+          "p75": 323.643,
+          "iqr": {
+            "estimate": 109.626,
+            "ci95_low": 0.0,
+            "ci95_high": 109.627,
+            "std_error": 44.464,
+            "n": 3,
+            "resamples": 500,
+            "seed": 20261962
+          },
+          "p95": {
+            "estimate": 400.325,
+            "ci95_low": 200.243,
+            "ci95_high": 419.496,
+            "std_error": 83.187,
+            "n": 3,
+            "resamples": 500,
+            "seed": 20261964
+          },
+          "mean": 282.51,
+          "mean_ci": {
+            "estimate": 282.51,
+            "ci95_low": 209.425,
+            "ci95_high": 419.496,
+            "std_error": 57.037,
+            "n": 3,
+            "resamples": 500,
+            "seed": 20261966
+          }
+        }
+      },
+      "rag_only_total_ms": {
+        "n_runs": 3,
+        "count": 3.0,
+        "total_observations": 9,
+        "per_run": [
+          {
+            "run": 1,
+            "count": 3,
+            "p25": 212.554,
+            "p50": 229.537,
+            "p75": 325.394,
+            "iqr": 112.84,
+            "p95": 402.08,
+            "mean": 282.12,
+            "min": 195.571,
+            "max": 421.251
+          },
+          {
+            "run": 2,
+            "count": 3,
+            "p25": 239.56,
+            "p50": 277.147,
+            "p75": 368.572,
+            "iqr": 129.012,
+            "p95": 441.713,
+            "mean": 313.04,
+            "min": 201.974,
+            "max": 459.998
+          },
+          {
+            "run": 3,
+            "count": 3,
+            "p25": 201.697,
+            "p50": 207.502,
+            "p75": 291.52,
+            "iqr": 89.824,
+            "p95": 358.735,
+            "mean": 259.644,
+            "min": 195.891,
+            "max": 375.539
+          }
+        ],
+        "per_run_p50": [
+          229.537,
+          277.147,
+          207.502
+        ],
+        "per_run_p95": [
+          402.08,
+          441.713,
+          358.735
+        ],
+        "per_run_mean": [
+          282.12,
+          313.04,
+          259.644
+        ],
+        "per_run_iqr": [
+          112.84,
+          129.012,
+          89.824
+        ],
+        "per_run_max": [
+          421.251,
+          459.998,
+          375.539
+        ],
+        "across_runs": {
+          "p50": {
+            "runs": [
+              229.537,
+              277.147,
+              207.502
+            ],
+            "n_runs": 3,
+            "mean": 238.062,
+            "stdev": 35.597,
+            "min": 207.502,
+            "max": 277.147,
+            "iqr": 34.822,
+            "cv_pct": 14.95
+          },
+          "p95": {
+            "runs": [
+              402.08,
+              441.713,
+              358.735
+            ],
+            "n_runs": 3,
+            "mean": 400.843,
+            "stdev": 41.503,
+            "min": 358.735,
+            "max": 441.713,
+            "iqr": 41.489,
+            "cv_pct": 10.35
+          },
+          "mean": {
+            "runs": [
+              282.12,
+              313.04,
+              259.644
+            ],
+            "n_runs": 3,
+            "mean": 284.934,
+            "stdev": 26.809,
+            "min": 259.644,
+            "max": 313.04,
+            "iqr": 26.698,
+            "cv_pct": 9.41
+          },
+          "iqr": {
+            "runs": [
+              112.84,
+              129.012,
+              89.824
+            ],
+            "n_runs": 3,
+            "mean": 110.559,
+            "stdev": 19.693,
+            "min": 89.824,
+            "max": 129.012,
+            "iqr": 19.594,
+            "cv_pct": 17.81
+          }
+        },
+        "p25": 201.974,
+        "p50": {
+          "estimate": 229.537,
+          "ci95_low": 195.891,
+          "ci95_high": 421.251,
+          "std_error": 65.586,
+          "n": 9,
+          "resamples": 500,
+          "seed": 20261960
+        },
+        "p75": 375.539,
+        "iqr": {
+          "estimate": 173.565,
+          "ci95_low": 11.611,
+          "ci95_high": 252.496,
+          "std_error": 71.587,
+          "n": 9,
+          "resamples": 500,
+          "seed": 20261966
+        },
+        "p95": {
+          "estimate": 444.499,
+          "ci95_low": 277.147,
+          "ci95_high": 459.998,
+          "std_error": 47.582,
+          "n": 9,
+          "resamples": 500,
+          "seed": 20261962
+        },
+        "mean": 284.934,
+        "mean_ci": {
+          "estimate": 284.934,
+          "ci95_low": 224.796,
+          "ci95_high": 357.085,
+          "std_error": 34.741,
+          "n": 9,
+          "resamples": 500,
+          "seed": 20261964
+        },
+        "stdev": 105.689,
+        "min": 195.571,
+        "max": 459.998,
+        "query_level": {
+          "n_queries": 3,
+          "aggregation": "per_query_median_across_runs",
+          "p25": 215.755,
+          "p50": {
+            "estimate": 229.537,
+            "ci95_low": 201.974,
+            "ci95_high": 421.251,
+            "std_error": 89.723,
+            "n": 3,
+            "resamples": 500,
+            "seed": 20261970
+          },
+          "p75": 325.394,
+          "iqr": {
+            "estimate": 109.639,
+            "ci95_low": 0.0,
+            "ci95_high": 109.639,
+            "std_error": 46.147,
+            "n": 3,
+            "resamples": 500,
+            "seed": 20261972
+          },
+          "p95": {
+            "estimate": 402.08,
+            "ci95_low": 201.974,
+            "ci95_high": 421.251,
+            "std_error": 83.406,
+            "n": 3,
+            "resamples": 500,
+            "seed": 20261974
+          },
+          "mean": 284.254,
+          "mean_ci": {
+            "estimate": 284.254,
+            "ci95_low": 201.974,
+            "ci95_high": 421.251,
+            "std_error": 57.433,
+            "n": 3,
+            "resamples": 500,
+            "seed": 20261976
+          }
+        }
+      },
+      "deterministic_only_ttft_ms": {
+        "n_runs": 3,
+        "count": 69.0,
+        "total_observations": 207,
+        "per_run": [
+          {
+            "run": 1,
+            "count": 69,
+            "p25": 22.041,
+            "p50": 28.871,
+            "p75": 34.499,
+            "iqr": 12.458,
+            "p95": 49.316,
+            "mean": 30.098,
+            "min": 16.176,
+            "max": 86.694
+          },
+          {
+            "run": 2,
+            "count": 69,
+            "p25": 20.972,
+            "p50": 26.736,
+            "p75": 31.211,
+            "iqr": 10.239,
+            "p95": 44.199,
+            "mean": 28.492,
+            "min": 17.448,
+            "max": 89.953
+          },
+          {
+            "run": 3,
+            "count": 69,
+            "p25": 24.902,
+            "p50": 30.211,
+            "p75": 36.28,
+            "iqr": 11.378,
+            "p95": 49.953,
+            "mean": 31.707,
+            "min": 16.312,
+            "max": 81.24
+          }
+        ],
+        "per_run_p50": [
+          28.871,
+          26.736,
+          30.211
+        ],
+        "per_run_p95": [
+          49.316,
+          44.199,
+          49.953
+        ],
+        "per_run_mean": [
+          30.098,
+          28.492,
+          31.707
+        ],
+        "per_run_iqr": [
+          12.458,
+          10.239,
+          11.378
+        ],
+        "per_run_max": [
+          86.694,
+          89.953,
+          81.24
+        ],
+        "across_runs": {
+          "p50": {
+            "runs": [
+              28.871,
+              26.736,
+              30.211
+            ],
+            "n_runs": 3,
+            "mean": 28.606,
+            "stdev": 1.753,
+            "min": 26.736,
+            "max": 30.211,
+            "iqr": 1.737,
+            "cv_pct": 6.13
+          },
+          "p95": {
+            "runs": [
+              49.316,
+              44.199,
+              49.953
+            ],
+            "n_runs": 3,
+            "mean": 47.823,
+            "stdev": 3.154,
+            "min": 44.199,
+            "max": 49.953,
+            "iqr": 2.877,
+            "cv_pct": 6.6
+          },
+          "mean": {
+            "runs": [
+              30.098,
+              28.492,
+              31.707
+            ],
+            "n_runs": 3,
+            "mean": 30.099,
+            "stdev": 1.607,
+            "min": 28.492,
+            "max": 31.707,
+            "iqr": 1.607,
+            "cv_pct": 5.34
+          },
+          "iqr": {
+            "runs": [
+              12.458,
+              10.239,
+              11.378
+            ],
+            "n_runs": 3,
+            "mean": 11.358,
+            "stdev": 1.11,
+            "min": 10.239,
+            "max": 12.458,
+            "iqr": 1.11,
+            "cv_pct": 9.77
+          }
+        },
+        "p25": 22.05,
+        "p50": {
+          "estimate": 28.505,
+          "ci95_low": 26.736,
+          "ci95_high": 29.904,
+          "std_error": 0.798,
+          "n": 207,
+          "resamples": 500,
+          "seed": 20261970
+        },
+        "p75": 34.145,
+        "iqr": {
+          "estimate": 12.094,
+          "ci95_low": 10.566,
+          "ci95_high": 13.879,
+          "std_error": 0.852,
+          "n": 207,
+          "resamples": 500,
+          "seed": 20261976
+        },
+        "p95": {
+          "estimate": 49.322,
+          "ci95_low": 40.803,
+          "ci95_high": 65.698,
+          "std_error": 5.847,
+          "n": 207,
+          "resamples": 500,
+          "seed": 20261972
+        },
+        "mean": 30.099,
+        "mean_ci": {
+          "estimate": 30.099,
+          "ci95_low": 28.669,
+          "ci95_high": 31.721,
+          "std_error": 0.809,
+          "n": 207,
+          "resamples": 500,
+          "seed": 20261974
+        },
+        "stdev": 11.735,
+        "min": 16.176,
+        "max": 89.953,
+        "query_level": {
+          "n_queries": 69,
+          "aggregation": "per_query_median_across_runs",
+          "p25": 21.907,
+          "p50": {
+            "estimate": 28.387,
+            "ci95_low": 24.313,
+            "ci95_high": 29.907,
+            "std_error": 1.606,
+            "n": 69,
+            "resamples": 500,
+            "seed": 20261980
+          },
+          "p75": 33.505,
+          "iqr": {
+            "estimate": 11.598,
+            "ci95_low": 8.373,
+            "ci95_high": 13.765,
+            "std_error": 1.498,
+            "n": 69,
+            "resamples": 500,
+            "seed": 20261982
+          },
+          "p95": {
+            "estimate": 41.939,
+            "ci95_low": 35.996,
+            "ci95_high": 75.211,
+            "std_error": 11.136,
+            "n": 69,
+            "resamples": 500,
+            "seed": 20261984
+          },
+          "mean": 29.291,
+          "mean_ci": {
+            "estimate": 29.291,
+            "ci95_low": 26.927,
+            "ci95_high": 32.198,
+            "std_error": 1.332,
+            "n": 69,
+            "resamples": 500,
+            "seed": 20261986
+          }
+        }
+      },
+      "deterministic_only_total_ms": {
+        "n_runs": 3,
+        "count": 69.0,
+        "total_observations": 207,
+        "per_run": [
+          {
+            "run": 1,
+            "count": 69,
+            "p25": 23.581,
+            "p50": 30.755,
+            "p75": 36.305,
+            "iqr": 12.724,
+            "p95": 51.127,
+            "mean": 31.831,
+            "min": 18.045,
+            "max": 88.309
+          },
+          {
+            "run": 2,
+            "count": 69,
+            "p25": 22.763,
+            "p50": 28.136,
+            "p75": 32.824,
+            "iqr": 10.061,
+            "p95": 46.301,
+            "mean": 30.243,
+            "min": 18.914,
+            "max": 91.962
+          },
+          {
+            "run": 3,
+            "count": 69,
+            "p25": 26.84,
+            "p50": 32.215,
+            "p75": 38.148,
+            "iqr": 11.308,
+            "p95": 52.109,
+            "mean": 33.604,
+            "min": 17.906,
+            "max": 82.722
+          }
+        ],
+        "per_run_p50": [
+          30.755,
+          28.136,
+          32.215
+        ],
+        "per_run_p95": [
+          51.127,
+          46.301,
+          52.109
+        ],
+        "per_run_mean": [
+          31.831,
+          30.243,
+          33.604
+        ],
+        "per_run_iqr": [
+          12.724,
+          10.061,
+          11.308
+        ],
+        "per_run_max": [
+          88.309,
+          91.962,
+          82.722
+        ],
+        "across_runs": {
+          "p50": {
+            "runs": [
+              30.755,
+              28.136,
+              32.215
+            ],
+            "n_runs": 3,
+            "mean": 30.369,
+            "stdev": 2.067,
+            "min": 28.136,
+            "max": 32.215,
+            "iqr": 2.04,
+            "cv_pct": 6.81
+          },
+          "p95": {
+            "runs": [
+              51.127,
+              46.301,
+              52.109
+            ],
+            "n_runs": 3,
+            "mean": 49.845,
+            "stdev": 3.109,
+            "min": 46.301,
+            "max": 52.109,
+            "iqr": 2.904,
+            "cv_pct": 6.24
+          },
+          "mean": {
+            "runs": [
+              31.831,
+              30.243,
+              33.604
+            ],
+            "n_runs": 3,
+            "mean": 31.893,
+            "stdev": 1.682,
+            "min": 30.243,
+            "max": 33.604,
+            "iqr": 1.681,
+            "cv_pct": 5.27
+          },
+          "iqr": {
+            "runs": [
+              12.724,
+              10.061,
+              11.308
+            ],
+            "n_runs": 3,
+            "mean": 11.364,
+            "stdev": 1.332,
+            "min": 10.061,
+            "max": 12.724,
+            "iqr": 1.332,
+            "cv_pct": 11.72
+          }
+        },
+        "p25": 23.645,
+        "p50": {
+          "estimate": 30.426,
+          "ci95_low": 28.051,
+          "ci95_high": 31.542,
+          "std_error": 0.947,
+          "n": 207,
+          "resamples": 500,
+          "seed": 20261980
+        },
+        "p75": 36.16,
+        "iqr": {
+          "estimate": 12.514,
+          "ci95_low": 10.804,
+          "ci95_high": 14.049,
+          "std_error": 0.887,
+          "n": 207,
+          "resamples": 500,
+          "seed": 20261986
+        },
+        "p95": {
+          "estimate": 51.137,
+          "ci95_low": 42.496,
+          "ci95_high": 67.787,
+          "std_error": 5.622,
+          "n": 207,
+          "resamples": 500,
+          "seed": 20261982
+        },
+        "mean": 31.893,
+        "mean_ci": {
+          "estimate": 31.893,
+          "ci95_low": 30.417,
+          "ci95_high": 33.534,
+          "std_error": 0.809,
+          "n": 207,
+          "resamples": 500,
+          "seed": 20261984
+        },
+        "stdev": 11.816,
+        "min": 17.906,
+        "max": 91.962,
+        "query_level": {
+          "n_queries": 69,
+          "aggregation": "per_query_median_across_runs",
+          "p25": 23.39,
+          "p50": {
+            "estimate": 29.931,
+            "ci95_low": 25.325,
+            "ci95_high": 31.603,
+            "std_error": 1.7,
+            "n": 69,
+            "resamples": 500,
+            "seed": 20261990
+          },
+          "p75": 35.291,
+          "iqr": {
+            "estimate": 11.901,
+            "ci95_low": 8.479,
+            "ci95_high": 13.918,
+            "std_error": 1.544,
+            "n": 69,
+            "resamples": 500,
+            "seed": 20261992
+          },
+          "p95": {
+            "estimate": 44.095,
+            "ci95_low": 37.954,
+            "ci95_high": 77.344,
+            "std_error": 11.202,
+            "n": 69,
+            "resamples": 500,
+            "seed": 20261994
+          },
+          "mean": 31.037,
+          "mean_ci": {
+            "estimate": 31.037,
+            "ci95_low": 28.552,
+            "ci95_high": 33.914,
+            "std_error": 1.391,
+            "n": 69,
+            "resamples": 500,
+            "seed": 20261996
+          }
+        }
+      },
+      "by_mode": {
+        "faq": 207,
+        "rag": 9
+      },
+      "by_mode_per_run": [
+        {
+          "faq": 69,
+          "rag": 3
+        },
+        {
+          "faq": 69,
+          "rag": 3
+        },
+        {
+          "faq": 69,
+          "rag": 3
+        }
+      ],
+      "by_status": {
+        "answered": 165,
+        "needs_confirmation": 51
+      }
+    }
+  }
+}

@@ -38,7 +38,7 @@ python scripts/restore.py --self-test
 python scripts/rehearse_postgres.py --tests --output tmp/restore-new.json
 ```
 
-Kết quả PostgreSQL dùng role quản trị của container dùng một lần. Trên đích được duyệt cần kiểm riêng quyền tối thiểu của role ứng dụng, thời gian sao lưu/phục hồi và hạn lưu. Đừng chuyển lưu lượng nếu chưa đối chiếu ghi mới sau snapshot.
+Sao lưu và phục hồi dùng role quản trị của container dùng một lần. Sau khi khôi phục, diễn tập mất kết nối dùng role thử có quyền hạn chế. Trên đích được duyệt cần kiểm riêng quyền tối thiểu của role ứng dụng, thời gian sao lưu/phục hồi và hạn lưu. Đừng chuyển lưu lượng nếu chưa đối chiếu ghi mới sau snapshot.
 
 
 ## Chuyển dự phòng trên loopback
@@ -49,6 +49,35 @@ Chạy `python scripts/rehearse_failover.py` với Node 22 trở lên và Postgr
 |---|---|---|
 | Mở danh mục Olympic, tạo bạn đọc thử và gọi /api/auth/me | laptop | PASS |
 | Tắt máy chủ chính, gửi lại cookie | instabox | PASS |
-| Khởi động lại máy chủ chính, vẫn dùng cookie đầu | laptop | PASS |
+| Khởi động lại máy chính trong thời gian chờ, dùng cookie đầu | instabox | PASS |
+| Sau 31 giây, dùng lại cookie đầu | laptop | PASS |
+| Dừng cả hai máy chủ | Không có | PASS, HTTP 503 kèm Retry-After và no-store |
 
-So khớp mã băm toàn trang JSON và địa chỉ email thử. Mỗi pha khởi động Worker mới. Kết quả không xác minh thời gian chờ của cùng một Worker, rớt kết nối giữa giao dịch, đứt mạng liên vùng, mất PostgreSQL, DNS, TLS hay chuyển dự phòng Cloudflare thật. CI chạy lại bước này sau pytest.
+Một tiến trình Node giữ nguyên Worker, cookie thử và mã băm trang danh mục suốt năm pha. Khi máy chính tắt, bộ giám sát cục bộ phát hiện mất cả hai endpoint. Khi máy chính khởi động lại, cả hai endpoint đã sẵn sàng nhưng Worker vẫn ưu tiên máy dự phòng trong 30 giây. Không gửi lại giao dịch ghi. [Log thử nghiệm](hkdn-resilience-worker.txt). CI chạy lại sau pytest. Chưa xác minh đứt mạng liên vùng, DNS, TLS hoặc chuyển dự phòng thật tại Cloudflare.
+
+## Kiểm tra sau khôi phục và cảnh báo
+
+Trong phép thử [PostgreSQL](hkdn-resilience-postgres.json), tài khoản thử chỉ đọc các quan hệ cần cho kịch bản, được đổi tổng bản sách và xử lý phiên thuê tác vụ nhập liệu. Vai trò này không có quyền đọc hay sửa bảng người dùng, tạo schema trong uth_library, tạo DB, tạo vai trò, bỏ qua RLS hoặc quyền superuser. Đợt thử đầu phát hiện lỗi thiếu quyền trên previews dù HTTP 200. Bài thử hiện gọi trực tiếp heartbeat và khôi phục hàng đợi để bắt loại lỗi này. Không sao chép quyền của tài khoản thử sang production. Các chức năng ghi khác cần được phê duyệt và thử riêng.
+
+Tập lệnh chỉ ngắt kết nối đến bản phục hồi tạm của chính nó. Khi PostgreSQL mất kết nối, /health và /ready phải cùng trả 503, cờ database phải bằng false, có X-Request-Id và bản ghi cảnh báo cho cả hai. Khi mở lại kết nối, pool phải tự phục hồi, hai endpoint trả 200 và JSON danh mục giữ nguyên số bản khả dụng. Kết quả thời gian chỉ đo từ lúc mở lại kết nối đến khi xác nhận xong các bước này, không bao gồm khôi phục từ backup.
+
+### Kiểm tra một origin PostgreSQL HA đã được phép
+
+Trong container ứng dụng, chạy bằng Python của image. Biến CLUSTER_EXPECTED và NODE_EXPECTED phải lấy từ hồ sơ cấu hình đã duyệt độc lập với phản hồi API. Chỉ bật hai cờ cuối khi origin yêu cầu Ollama và Qdrant server.
+
+```sh
+python /app/scripts/check_origin.py http://127.0.0.1:8000 \
+  --cluster "$CLUSTER_EXPECTED" --node "$NODE_EXPECTED" \
+  --require-ollama --require-vectors
+```
+
+Lệnh chỉ đọc /health và /ready trên loopback, không đi theo chuyển hướng, không in nội dung phản hồi. Mã thoát 0 khi mọi điều kiện đã chọn đều đúng. Mã 1 báo lỗi dịch vụ hoặc sai cấu hình đích. Mã 2 báo sai tham số. Có thể dùng mã thoát và JSON làm đầu vào cho bộ giám sát do đơn vị quản lý. Chưa cấu hình gửi cảnh báo ngoài máy.
+
+| Tín hiệu | Hành động |
+|---|---|
+| wrong_cluster, wrong_node, unexpected_database_engine | Dừng chuyển lưu lượng, đối chiếu nhãn máy và DB với kế hoạch. Không tạo DB hoặc ghi thử lên đích không khớp. |
+| HTTP 503 hoặc invalid_or_unreachable | Đối chiếu log theo request ID nếu có, kiểm tra pool, kết nối và trạng thái PostgreSQL. Không khởi động lại cả hai origin đồng thời. |
+| inference_degraded_or_unknown | Kiểm tra lỗi sinh câu trả lời và tài nguyên mô hình. Danh sách model có thể vẫn hoạt động. Đợi hết 15 giây rồi thử câu có nguồn trong môi trường QA. |
+| vector_index_not_ready | Kiểm tra Qdrant /readyz và hàng đợi tại /api/admin/runtime bằng phiên quản trị. Xem failed, pending, processing và oldest_pending_seconds. Kiểm tra đối chiếu ID trước khi can thiệp. Không xóa chỉ mục hoặc chỉnh hàng đợi để làm mất cảnh báo. |
+
+Cờ vector phản ánh trạng thái chỉ mục mà ứng dụng biết. Một phản hồi thành công không chứng minh tính đúng đắn của từng vector hay khả năng sinh câu trả lời. Kiểm chứng riêng theo [biên bản sự cố](hkdn-resilience.md).

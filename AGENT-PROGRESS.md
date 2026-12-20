@@ -109,3 +109,10 @@ Bảo toàn Windows `release/hkdn-evidence-20261220` và WIP chưa đưa sang; c
 Mốc mã và kiểm thử `cb9055d77ceacb370a6e0ea474f3c79d554cd765` đạt 3/3 job trên cả [Verify push](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50618363198) và [Verify PR](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50618367168). Không còn luồng review chưa giải quyết ở thời điểm kiểm. Đã đối chiếu 2.421 ca pytest, 367 Vitest, 21 Worker, trình duyệt, failover và dữ liệu trong [ma trận](docs/validation/hkdn-release.md). Bản ghi này chỉ cập nhật tài liệu. Khi bàn giao, kiểm tra [Checks](https://github.com/LeSiTrung/Group4-HKDN/pull/6/checks) của commit tài liệu cuối, không cần tạo thêm commit chỉ để ghi SHA của chính nó.
 
 Phần mềm và hồ sơ bảo vệ sẵn sàng trong phạm vi đã thử. Production NO-GO. Giữ kết quả bất lợi ở trang 5 kết quả khi đồng tải, hạn chế GPU và kiểm chứng hạ tầng thật trong hồ sơ. Không merge, không triển khai.
+
+### PR #6 · tăng khả năng phục hồi sau 2af093b
+
+- `0df3da5` ngắt tạm 15 giây khi Ollama timeout đọc hoặc trả 5xx. `86edbd5` tránh sao chép toàn bộ kết quả tra cứu trên trang đã có gợi ý và giữ kiểm tra tồn kho. `56c3e6b` bổ sung kiểm tra origin, diễn tập mất PostgreSQL, Qdrant và chuyển máy với cùng Worker.
+- [Biên bản và số đo](docs/validation/hkdn-resilience.md). Cả hai cỡ trang đều đạt 5/5 khi đồng tải một CPU ở bản chốt. Trung vị p95 mặc định 50 người tăng từ 333,78 lên 362,78 ms, trang 5 giảm từ 309,36 xuống 276,21 ms. Đã giữ phép đo cũ vượt 500 ms.
+- 189 ca liên quan đạt, kiểm riêng ba bộ PostgreSQL trên DB tạm và 36 ca giám sát, Docker, suy giảm và benchmark. Các nhóm có giao nhau. GPU 216 lượt có 9 RAG. FAQ và Qdrant 92/92. Không còn sai lệch ID sau khôi phục và thu hồi. Cảnh báo mất DB, quyền thử, kiểm tra heartbeat và phục hồi hàng đợi đạt.
+- Xác minh [Verify của commit cuối](https://github.com/LeSiTrung/Group4-HKDN/pull/6/checks) trước bàn giao. Staging benchmark và soak ngoài phạm vi. Chưa merge/deploy, không thay đổi quyền thật. Chưa có nghiệm thu hạ tầng đích, quyền và dữ liệu thật của đơn vị.

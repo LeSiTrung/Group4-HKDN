@@ -52,6 +52,8 @@ jobs:
           .venv/bin/python -m pip install -r backend/requirements-dev.txt
       - name: Ruff core lint check
         run: .venv/bin/ruff check --select E9,F63,F7,F82 backend tests scripts
+      - name: Recompute archived acceptance measurements
+        run: .venv/bin/python scripts/verify_hkdn_evidence.py
       - name: Install Vietnamese OCR and test font
         run: |
           sudo apt-get update
@@ -125,6 +127,8 @@ jobs:
       - run: npm ci --prefix frontend
       - name: Build isolated test image
         run: docker build --build-arg INSTALL_TTS=false -t uth-test:${{ github.sha }} .
+      - name: Verify monitoring command is packaged
+        run: docker run --rm --network none uth-test:${{ github.sha }} python /app/scripts/check_origin.py --help
       - name: Start test library
         run: |
           docker run -d --name uth-test -p 127.0.0.1:18091:8000 -e LLM_PROVIDER=none -e ENABLE_VECTORS=false -e ALLOWED_ORIGINS=http://127.0.0.1:18091 uth-test:${{ github.sha }}

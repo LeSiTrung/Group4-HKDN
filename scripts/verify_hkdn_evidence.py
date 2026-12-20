@@ -51,8 +51,8 @@ def check_load(name):
     return result
 
 
-def check_ai():
-    before, after = read("ai-before-pr6"), read("ai-pr6")
+def check_ai(reference="ai-before-pr6", candidate="ai-pr6"):
+    before, after = read(reference), read(candidate)
     for key in ("image", "model_manifest_sha256", "ranking"):
         if before[key] != after[key]:
             raise ValueError(f"Different AI comparison data: {key}")
@@ -72,11 +72,43 @@ def check_ai():
         print(mode, "PASS", report["overall"], report["exploratory"])
 
 
+def check_recovery():
+    check_ai("ai-pr6", "resilience-qdrant")
+    vector = read("resilience-qdrant")
+    recovery = vector["recovery"]
+    if (recovery["deferred"]["deferred"] != 1 or recovery["during_outage"]["pending"] != 1
+            or recovery["retry"]["succeeded"] != 1 or recovery["withdrawal"]["succeeded"] != 1
+            or any(recovery["final"][key] for key in ("failed", "pending", "processing"))):
+        raise ValueError("Incomplete vector replay")
+    for ns in ("books", "knowledge"):
+        stats = recovery["parity"][ns]
+        if not stats["expected"] or stats["expected"] != stats["indexed"] or stats["missing"] or stats["orphans"]:
+            raise ValueError(f"Index mismatch: {ns}")
+    gpu = read("resilience-gpu")
+    summary = gpu["ollama"]["summary"]
+    if (any(gpu[key] != vector["ranking"][key] for key in ("query_sha256", "heldout_sha256"))
+            or gpu["ollama"]["status"] != "ok" or gpu["ollama"]["settings"]["llm_num_gpu"] != -1
+            or summary["total_observations"] != 216 or summary["n_queries"] != 72
+            or summary["citation_recall"]["estimate"] != 1 or summary["citation_unstable_queries"]
+            or summary["valid_corpus_https_rate"] != 1 or summary["by_mode"] != {"faq": 207, "rag": 9}):
+        raise ValueError("Unexpected GPU evaluation")
+    pg = read("resilience-postgres")
+    drill = pg["outage_drill"]
+    if (not pg["exact_restore"]["ok"] or pg["sanitized_tables_matched"] != 30
+            or drill["outage"]["ok"] or drill["outage"]["http"] != {"/health": 503, "/ready": 503}
+            or not all(drill[k] for k in ("restricted_role", "heartbeat", "queue_recovery", "request_ids"))
+            or drill["anonymous_runtime"] not in (401, 403) or drill["stock_after"] != 4):
+        raise ValueError("Incomplete database drill")
+    print("Qdrant replay, GPU citations and PostgreSQL recovery PASS")
+
+
 if __name__ == "__main__":
     baseline = check_load("baseline")
     candidate = check_load("candidate")
     # The concurrent diagnostic has a known page_size=5 miss. Always report it.
     check_load("concurrent")
     check_ai()
-    if not baseline or not candidate:
+    loads = [check_load("resilience-" + name) for name in ("before", "pilot", "repeat", "release")]
+    check_recovery()
+    if not baseline or not candidate or not all(loads):
         raise SystemExit(1)

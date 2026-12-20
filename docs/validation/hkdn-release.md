@@ -1,5 +1,9 @@
 # Hồ sơ nghiệm thu HKDN: Trợ lý Thư viện UTH
 
+## Cập nhật trước bàn giao production
+
+[Xem ma trận mới và số liệu tái lập](hkdn-resilience.md) tại mốc ứng dụng `56c3e6b`. Hai cỡ trang đều đạt 5/5 khi có tải nền một CPU. Đã kiểm thêm GPU, phục hồi Qdrant, cảnh báo và kết nối lại PostgreSQL, quyền tác vụ nền và chuyển dự phòng với cùng một Worker. Kết quả trước đó được giữ bên dưới. Chỉ dùng [CI đúng SHA](https://github.com/LeSiTrung/Group4-HKDN/pull/6/checks) để chốt bản phát hành. **Production NO-GO** cho đến khi xác minh trên hạ tầng được phê duyệt.
+
 ## Nghiệm thu PR #6 ngày 20/12/2026
 
 Bản so sánh A là `592c122`, bản B là `4cca44e`. Từ B đến lúc lập bảng, mã ứng dụng không đổi. Các commit tiếp theo cập nhật kiểm thử, CI, báo cáo và bằng chứng. Đối chiếu SHA mới nhất tại [Checks của PR #6](https://github.com/LeSiTrung/Group4-HKDN/pull/6/checks). Không merge hoặc triển khai.
