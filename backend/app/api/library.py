@@ -6,8 +6,8 @@ from threading import Lock
 from typing import Annotated, Any, Literal
 from weakref import WeakKeyDictionary
 
-from fastapi import APIRouter, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, HTTPException, Query, Request, Response
+from pydantic import BaseModel, Field, TypeAdapter
 
 from ..services.catalog import (
     catalog_revision_snapshot,
@@ -63,7 +63,10 @@ def _remember_page_hint(store, key, ids):
 
 
 
-@router.get('/catalog')
+_CATALOG_RESPONSE = TypeAdapter(dict[str, Any])
+
+
+@router.get('/catalog', response_model=dict[str, Any])
 def catalog(
     request: Request,
     q: Annotated[str, Query(min_length=1, max_length=200)],
@@ -83,7 +86,7 @@ def catalog(
     subject: Annotated[str, Query(max_length=100)] = '',
     available: bool = False,
     rerank: bool = False,
-) -> dict[str, Any]:
+) -> Response:
     from ..services.advanced_search import filter_records_with_stock
     from ..services.advanced_search import rerank as rank_results
     filters = {'language': language, 'campus': campus, 'material': material, 'author': author,
@@ -152,12 +155,14 @@ def catalog(
         _remember_page_hint(pg_store, hint_key, actual_ids)
     elif items and state.settings.circulation:
         items = attach_circulation_from_factory(state.db, items, state.settings)
-    return {
+    # Validate and encode here so the sync handler needs only one thread-pool dispatch.
+    payload = _CATALOG_RESPONSE.validate_python({
         'items': items, 'total': len(rows), 'page': page, 'page_size': page_size,
         'source': 'local',
         'warning': 'Kết quả và tình trạng mượn được lấy từ dữ liệu của website.',
         **metadata,
-    }
+    })
+    return Response(_CATALOG_RESPONSE.dump_json(payload), media_type='application/json')
 
 
 class LibraryAccess(BaseModel):
