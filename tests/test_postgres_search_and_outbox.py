@@ -1,6 +1,7 @@
 """Phase 4-8 integration tests: PostgreSQL FTS/pg_trgm, Qdrant outbox, telemetry, and rollback."""
 
 import hashlib
+import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -575,3 +576,332 @@ def test_verify_and_export_roundtrip(pg_dsn, sample_sqlite, tmp_path):
         assert db.execute("SELECT count(*) FROM books_fts WHERE books_fts MATCH 'Python'").fetchone()[0] >= 1
         assert db.execute("SELECT challenge, issued, attempts FROM study_mail WHERE user_id=1").fetchone()[:] == (None, 0, 0)
         assert db.execute("SELECT seq FROM sqlite_sequence WHERE name='books'").fetchone()[0] >= 8
+
+
+@pytest.mark.parametrize('endpoint', ['/api/chat', '/api/chat/stream'])
+def test_postgres_chat_reads_one_context_during_a_normal_concurrent_turn(
+    pg_dsn, sample_sqlite, tmp_path, monkeypatch, endpoint,
+):
+    from app.api import chat as chat_api
+    from app.database.postgres import PostgresSession
+
+    monkeypatch.setenv('LLM_PROVIDER', 'none')
+    monkeypatch.setenv('ENABLE_VECTORS', 'false')
+    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
+    app = create_app(tmp_path / 'chat-context', testing=True, postgres_url=pg_dsn)
+    with TestClient(app, headers={'X-Requested-With': 'LibraryAssistant'}) as client:
+        assert client.post('/api/auth/register', json={
+            'name': 'Fixture Reader', 'email': 'chat-context@example.test', 'password': 'synthetic-fixture-pass',
+        }).status_code == 201
+        with app.state.db() as db:
+            uid = db.execute('SELECT id FROM users WHERE email=?', ('chat-context@example.test',)).fetchone()[0]
+            cid = db.execute('INSERT INTO conversations(user_id,title) VALUES (?,?) RETURNING id',
+                             (uid, 'Fixture history')).fetchone()[0]
+            db.execute("INSERT INTO messages(conversation_id,role,content) VALUES (?,'user',?)", (cid, 'Earlier turn'))
+            db.execute('INSERT INTO conversation_summaries(conversation_id,summary) VALUES (?,?)',
+                       (cid, json.dumps({'active': 'hours', 'campus': '1'})))
+
+        interleaved = False
+        original_execute = PostgresSession.execute
+
+        def execute_and_commit_other_turn(db, query, params=()):
+            cursor = original_execute(db, query, params)
+            nonlocal interleaved
+            # Commit the second tab's normal message+summary transaction right after
+            # PostgreSQL has taken the read statement's snapshot. No sleeps or cross-user data.
+            if not interleaved and 'from conversation_summaries' in ' '.join(query.lower().split()):
+                assert cursor.rowcount > 0  # synchronize the pipelined SELECT before committing
+                interleaved = True
+                with app.state.db() as writer:
+                    writer.execute("INSERT INTO messages(conversation_id,role,content) VALUES (?,'user',?)",
+                                   (cid, 'Other tab question'))
+                    writer.execute("INSERT INTO messages(conversation_id,role,content) VALUES (?,'assistant',?)",
+                                   (cid, 'Other tab answer'))
+                    writer.execute('UPDATE conversation_summaries SET summary=? WHERE conversation_id=?',
+                                   (json.dumps({'active': 'hours', 'campus': '2'}), cid))
+            return cursor
+
+        seen = []
+
+        def capture(_request, payload, history, _user):
+            seen.append((payload._summary.campus, [message['content'] for message in history]))
+            return {'answer': 'Fixture reply', 'status': 'answered', 'mode': 'faq', 'sources': [], 'suggestions': []}
+
+        monkeypatch.setattr(PostgresSession, 'execute', execute_and_commit_other_turn)
+        monkeypatch.setattr(chat_api, '_run_answer', capture)
+        request = {'message': 'Fixture follow-up', 'conversation_id': cid}
+        result = client.post(endpoint, json=request)
+        assert interleaved
+        assert seen == [('1', ['Earlier turn'])]
+        if endpoint.endswith('/stream'):
+            assert result.status_code == 200
+            assert 'event: done' not in result.text
+            failed = next(frame for frame in result.text.split('\n\n') if frame.startswith('event: error'))
+            assert json.loads(failed.split('data: ', 1)[1])['code'] == 'chat_history_changed'
+        else:
+            assert result.status_code == 409
+            assert result.json()['detail']['code'] == 'chat_history_changed'
+
+        retry = client.post(endpoint, json=request)
+        assert retry.status_code == 200
+        if endpoint.endswith('/stream'):
+            assert 'event: done' in retry.text
+        assert seen[-1] == ('2', ['Earlier turn', 'Other tab question', 'Other tab answer'])
+        history = client.get(f'/api/conversations/{cid}').json()['messages']
+        assert [turn['content'] for turn in history] == [
+            'Earlier turn', 'Other tab question', 'Other tab answer', 'Fixture follow-up', 'Fixture reply',
+        ]
+
+
+def test_postgres_api_review_chat_and_study_snapshot(pg_dsn, sample_sqlite, tmp_path, monkeypatch):
+    from datetime import timedelta
+
+    from app.main import create_app
+    from app.services.knowledge import today
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("LLM_PROVIDER", "none")
+    monkeypatch.setenv("ENABLE_VECTORS", "false")
+    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
+    app = create_app(tmp_path / "api", testing=True, postgres_url=pg_dsn)
+    terms = [f"fixture topic {i}" for i in range(10)]
+    day = today().isoformat()
+    with TestClient(app, headers={"X-Requested-With": "LibraryAssistant"}) as client:
+        result = client.post("/api/auth/register", json={
+            "name": "Fixture Admin", "email": "staff@example.test", "password": "Test-account-3819",
+        })
+        assert result.status_code == 201
+        for topic in terms:
+            assert client.put("/api/topics", json={"topic": topic, "follow": True}).is_success
+        with app.state.db() as db:
+            uid = db.execute("SELECT id FROM users WHERE email=?", ("staff@example.test",)).fetchone()[0]
+            db.execute("UPDATE users SET role='admin' WHERE id=?", (uid,))
+            for index, topic in enumerate(terms):
+                for j in range(5):
+                    url = f"https://example.test/{index}/{j}"
+                    db.execute("INSERT INTO books(title,source_url,checked_at,published) VALUES(?,?,?,?)",
+                               (f"{topic} book {j}", url, day, j < 4))
+                    db.execute("""INSERT INTO knowledge(title,question,answer,category,source_url,source_title,
+                           checked_at,status,published,valid_until) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                               (f"{topic} guide {j}", "q", "a", "library", url, "Fixture guide", day, "verified",
+                                True, (today() - timedelta(days=1)).isoformat() if j == 4 else None))
+            cid = db.execute("INSERT INTO conversations(user_id,title) VALUES (?,?) RETURNING id",
+                             (uid, "Fixture feedback")).fetchone()[0]
+            db.execute("INSERT INTO messages(conversation_id,role,content) VALUES (?,'user',?)",
+                       (cid, "Fixture question"))
+            mid = db.execute("""INSERT INTO messages(conversation_id,role,content,status,mode,sources)
+                        VALUES (?,'assistant',?,'not_found','faq','[]') RETURNING id""",
+                             (cid, "Fixture response")).fetchone()[0]
+            db.execute("INSERT INTO feedback(user_id,message_id,rating) VALUES (?,?,-1)", (uid, mid))
+        updates = client.get("/api/study-updates")
+        assert updates.status_code == 200
+        actual = updates.json()
+        assert len(actual["topics"]) == 10
+        with app.state.db() as db:
+            # Independent oracle: original per-topic PostgreSQL statements in original order.
+            expected = []
+            for row in db.execute("SELECT * FROM followed_topics WHERE user_id=?", (uid,)).fetchall():
+                term = row["topic"]
+                for item in db.execute("""SELECT title FROM books WHERE id>? AND published=TRUE
+                         AND strpos(fold_catalog(title),?)>0 ORDER BY id DESC LIMIT 3""",
+                                       (row["last_book"], term)):
+                    expected.append({"topic": term, "title": item["title"]})
+                for item in db.execute("""SELECT title FROM knowledge WHERE published=TRUE AND checked_at>=?
+                         AND (valid_from IS NULL OR valid_from<=?) AND (valid_until IS NULL OR valid_until>=?)
+                         AND strpos(fold_catalog(title),?)>0 ORDER BY checked_at DESC LIMIT 3""",
+                                       (row["followed_on"], day, day, term)):
+                    expected.append({"topic": term, "title": item["title"], "knowledge": True})
+            assert len(expected) == 60
+            assert actual["news"] == expected
+            db.execute("UPDATE books SET published=FALSE WHERE title=?", ("fixture topic 0 book 3",))
+        fresh = client.get("/api/study-updates").json()["news"]
+        assert not any(row["title"] == "fixture topic 0 book 3" for row in fresh)
+        for path in ("/api/admin/feedback?rating=-1", "/api/admin/gaps?state=all&q=Fixture+question"):
+            page = client.get(path)
+            assert page.status_code == 200
+            assert page.json()["total"] == 1
+        body = client.post("/api/chat", json={"message": "Thư viện mở cửa lúc nào?"})
+        assert body.status_code == 200
+        chat_id = body.json()["conversation_id"]
+        stream = client.post("/api/chat/stream", json={"message": "Cơ sở 1 thì sao?", "conversation_id": chat_id})
+        assert stream.status_code == 200
+        assert "event: done" in stream.text
+        history = client.get(f"/api/conversations/{chat_id}").json()
+        assert len(history["messages"]) == 4
+
+        monkeypatch.setenv("ENABLE_VECTORS", "true")
+        app.state.vectors.model = _StubModel()
+        reconciliation = client.post("/api/admin/outbox/reconcile?namespace=books")
+        assert reconciliation.status_code == 200, reconciliation.text
+        assert reconciliation.json()["ok"]
+
+
+def test_postgres_public_inventory_budget_and_parity(pg_dsn, sample_sqlite, monkeypatch):
+    from contextlib import contextmanager
+
+    from app.api import library
+    from app.services import circulation
+    from fastapi import FastAPI
+
+    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
+    store = PostgresStore(pg_dsn)
+    try:
+        with store.connect() as db:
+            db.execute("""INSERT INTO books(id,title,kind,source_url,checked_at,published)
+                SELECT id,'Fixture ' || id,'books','https://example.test/load/' || id,'2026-01-01',TRUE
+                FROM generate_series(1000,1402) AS id
+                UNION ALL
+                SELECT 3000000000,'Large ID','books','https://example.test/large','2026-01-01',TRUE""")
+            db.execute("""INSERT INTO catalog_stock(book_id,total_copies)
+                SELECT id,CASE WHEN id=1000 THEN 0 ELSE 2 END FROM books
+                WHERE id>=1000 AND id NOT IN (1001,1002,1003)""")
+            db.execute("""INSERT INTO catalog_loans(book_id,user_id,status)
+                VALUES (1001,1,'returned'),(1003,1,'reserved'),(1004,1,'checked_out')""")
+        ids = [*range(1000, 1403), 3_000_000_000]
+        rows = [{"id": n, "title": f"Fixture {n}", "kind": "books"} for n in ids]
+        rows.append({"id": 3, "title": "Online", "kind": "digital", "url": "https://example.test/online"})
+        app = FastAPI()
+        app.state.db = store.connect
+        app.state.settings = SimpleNamespace(circulation=True, circulation_default_copies=3)
+        app.include_router(library.router, prefix="/api")
+        monkeypatch.setattr(library, "search_books_with_status", lambda *_: (list(rows), None))
+        legacy = circulation.attach_circulation_from_factory(store.connect, rows, app.state.settings)
+        expected = [b for b in legacy if b["kind"] == "books"
+                    and b["circulation"]["available"] and not b["circulation"]["stock_default"]]
+        def count():
+            return store.metrics.snapshot()["queries_total"]
+
+        @contextmanager
+        def traced_stock_statements(owner):
+            original = owner._transaction
+            statements = []
+
+            class Capture:
+                def __init__(self, cursor):
+                    self.cursor = cursor
+
+                def execute(self, sql, *args, **kwargs):
+                    if "catalog_stock" in sql or "catalog_loans" in sql:
+                        statements.append(sql)
+                    return self.cursor.execute(sql, *args, **kwargs)
+
+                def __getattr__(self, name):
+                    return getattr(self.cursor, name)
+
+            @contextmanager
+            def wrapped(**kwargs):
+                with original(**kwargs) as (pg, pipe):
+                    yield Capture(pg), pipe
+
+            with monkeypatch.context() as changes:
+                changes.setattr(owner, "_transaction", wrapped)
+                yield statements
+
+        with TestClient(app) as client, traced_stock_statements(store) as statements:
+            before = count()
+            request = {"q": "Fixture", "available": True, "page_size": 10, "page": 2}
+            response = client.get("/api/catalog", params=request)
+            assert response.status_code == 200
+            data = response.json()
+            assert (data["total"], data["items"]) == (len(expected), expected[10:20])
+            assert (count() - before, len(statements)) == (1, 1)  # inventory-only transaction and SQL
+            last = client.get("/api/catalog", params={**request, "page": 99999}).json()
+            assert last["items"][-1]["id"] == 3_000_000_000
+            with store.connect() as db:
+                db.execute("UPDATE catalog_stock SET total_copies=0 WHERE book_id=3000000000")
+            after = client.get("/api/catalog", params=request).json()
+            assert after["total"] == data["total"] - 1
+    finally:
+        store.close()
+
+
+def test_postgres_warm_catalog_compacts_checkout_without_stale_stock_or_page(
+    pg_dsn, sample_sqlite, monkeypatch,
+):
+    from contextlib import contextmanager
+
+    from app.api import library
+    from app.services import circulation
+    from fastapi import FastAPI
+
+    monkeypatch.setenv("ENABLE_VECTORS", "false")
+    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
+    store = PostgresStore(pg_dsn)
+    try:
+        with store.connect() as db:
+            db.execute("""INSERT INTO books(id,title,kind,source_url,checked_at,published)
+                        VALUES(3000000000,'Python phụ trợ','books','https://example.test/py-more','2026-12-01',TRUE)""")
+        app = FastAPI()
+        app.state.db = store.connect
+        app.state.settings = SimpleNamespace(testing=True, circulation=True, circulation_default_copies=3)
+        app.include_router(library.router, prefix="/api")
+        args = {"q": "Python", "source": "local", "page_size": 1}
+        with TestClient(app) as client:
+            cold = client.get("/api/catalog", params=args)
+            assert cold.status_code == 200
+            expected = cold.json()
+            original = expected["items"][0]
+            before = store.metrics.snapshot()["queries_total"]
+            original_tx = store._transaction
+            statements = []
+
+            @contextmanager
+            def traced(**kwargs):
+                with original_tx(**kwargs) as (pg, pipe):
+                    class Counted:
+                        def execute(self, sql, *args, **kw):
+                            if any(table in sql for table in ("catalog_revision", "catalog_stock", "catalog_loans")):
+                                statements.append(sql)
+                            return pg.execute(sql, *args, **kw)
+
+                    yield Counted(), pipe
+
+            with monkeypatch.context() as changes:
+                changes.setattr(store, "_transaction", traced)
+                warm = client.get("/api/catalog", params=args)
+            assert len(statements) == 1
+            assert warm.json() == expected
+            assert store.metrics.snapshot()["queries_total"] - before == 1
+            # Circulation-only writes do not increment catalog revision.
+            with store.connect() as db:
+                revision = db.execute("SELECT value FROM catalog_revision WHERE id=1").fetchone()[0]
+                db.execute("INSERT INTO catalog_stock(book_id,total_copies) VALUES(?,0) "
+                           "ON CONFLICT (book_id) DO UPDATE SET total_copies=0", (original["id"],))
+                assert db.execute("SELECT value FROM catalog_revision WHERE id=1").fetchone()[0] == revision
+            fresh = client.get("/api/catalog", params=args).json()
+            assert fresh["items"][0]["circulation"]["available"] == 0
+            # Publication changes revision and can replace the page with an entirely different ID.
+            with store.connect() as db:
+                db.execute("UPDATE books SET published=FALSE WHERE id=?", (original["id"],))
+            switched = client.get("/api/catalog", params=args).json()
+            replacement = switched["items"][0]
+            assert replacement["id"] != original["id"]
+            assert switched["total"] == expected["total"] - 1
+            with store.connect() as db:
+                oracle = circulation.build_book_circulation(db, replacement, app.state.settings)
+            assert replacement["circulation"] == oracle and oracle["available"] > 0
+            before = store.metrics.snapshot()["queries_total"]
+            assert client.get("/api/catalog", params=args).json() == switched
+            assert store.metrics.snapshot()["queries_total"] - before == 1
+    finally:
+        store.close()
+
+
+def test_catalog_page_hints_are_bounded_and_store_local():
+    from app.api.library import (
+        _CATALOG_PAGE_HINT_LIMIT,
+        _lookup_page_hint,
+        _remember_page_hint,
+    )
+
+    class StoreIdentity:
+        pass
+
+    first, second = StoreIdentity(), StoreIdentity()
+    for key in range(_CATALOG_PAGE_HINT_LIMIT + 1):
+        _remember_page_hint(first, key, (key + 1,))
+    assert _lookup_page_hint(first, 0) == ()
+    assert _lookup_page_hint(first, 1) == (2,)
+    assert _lookup_page_hint(second, 1) == ()
+    _remember_page_hint(first, 1, ())
+    assert _lookup_page_hint(first, 1) == ()

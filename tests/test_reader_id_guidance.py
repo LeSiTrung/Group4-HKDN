@@ -1,0 +1,123 @@
+"""Reader credential guidance grounded only in public UTH documents."""
+import json
+
+import pytest
+from app.main import create_app
+from fastapi.testclient import TestClient
+
+STUDENT_CARD = 'https://daotao.ut.edu.vn/huong-dan-su-dung-the-sinh-vien-dien-tu-uth/'
+LOAN_RULE = 'https://lic.ut.edu.vn/quy-dinh-muon-tra-tai-lieu/'
+QUICK_HELP = 'https://lic.ut.edu.vn/dich-vu-thu-vien/ho-tro-nhanh/'
+SUPPORT = 'https://support.ut.edu.vn/'
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv('LLM_PROVIDER', 'none')
+    monkeypatch.setenv('ENABLE_VECTORS', 'false')
+    with TestClient(create_app(tmp_path, testing=True), headers={'X-Requested-With': 'LibraryAssistant'}) as session:
+        yield session
+
+
+@pytest.mark.parametrize('question', [
+    'Em quên thẻ sinh viên. Mượn sách ở thư viện UTH thì dùng VNeID hay thẻ sinh viên điện tử trên app UTH?',
+    'Em chi co CCCD tren VN eID, ra quay thu thu muon tai lieu thi co chap nhan khong?',
+    'Khi vào phòng đọc UTH thì xuất trình VNeID thay thẻ được không ạ?',
+    'Em không đăng nhập được app UTH, dùng VNeID để vào thư viện được không?',
+])
+def test_vneid_and_uth_card_are_not_treated_as_interchangeable(client, question):
+    reply = client.post('/api/chat', json={'message': question}).json()
+    assert reply['status'] == 'needs_confirmation', reply
+    assert all(text in reply['answer'] for text in ('VNeID', 'chưa tìm thấy', 'đại học chính quy', 'trực tiếp', SUPPORT))
+    assert 'VNeID không được chấp nhận' not in reply['answer']
+    assert {source['url'] for source in reply['sources']} == {STUDENT_CARD, LOAN_RULE, QUICK_HELP}
+    assert reply['mode'] == 'faq' and not reply['books']
+
+
+@pytest.mark.parametrize('question,status,expected', [
+    ('Em có thể xuất trình thẻ sinh viên điện tử trên ứng dụng UTH khi vào thư viện không?',
+     'answered', ('đại học chính quy', 'trực tiếp')),
+    ('Dùng thẻ sinh viên điện tử trên app UTH để thay thẻ cứng được không?',
+     'answered', ('đại học chính quy', 'trực tiếp')),
+    ('Ảnh chụp thẻ sinh viên điện tử trên app UTH có dùng để vào thư viện được không?',
+     'needs_confirmation', ('ảnh chụp', 'trực tiếp')),
+    ('Em là học viên cao học, dùng thẻ sinh viên điện tử trong app UTH vào thư viện được không?',
+     'needs_confirmation', ('đại học chính quy', 'không nêu')),
+])
+def test_app_card_guidance_preserves_who_it_applies_to_and_how_to_show_it(client, question, status, expected):
+    reply = client.post('/api/chat', json={'message': question}).json()
+    assert reply['status'] == status, reply
+    assert all(fragment in reply['answer'] for fragment in expected), reply
+    assert STUDENT_CARD in {ref['url'] for ref in reply['sources']}, reply
+    if status == 'needs_confirmation':
+        assert SUPPORT in reply['answer']
+    assert not reply['books']
+
+
+@pytest.mark.parametrize('signed_in', [False, True])
+def test_confirmation_where_followup_keeps_the_card_topic_over_json_and_sse(client, signed_in):
+    question = 'Dùng VNeID thay thẻ sinh viên để vào thư viện UTH được không?'
+    if signed_in:
+        assert client.post('/api/auth/register', json={
+            'name': 'Fixture Reader', 'email': 'card-context@example.test', 'password': 'test-only-reader-pass',
+        }).status_code == 201
+    initial = client.post('/api/chat', json={'message': question})
+    assert initial.status_code == 200
+    first = initial.json()
+    payload = {'message': 'Vậy hỏi ở đâu để xác nhận trước khi đi?'}
+    if signed_in:
+        payload['conversation_id'] = first['conversation_id']
+    else:
+        payload['history'] = [
+            {'role': 'user', 'content': question},
+            {'role': 'assistant', 'content': first['answer']},
+        ]
+    response = client.post('/api/chat/stream', json=payload)
+    assert response.status_code == 200
+    done = next(frame for frame in response.text.split('\n\n') if frame.startswith('event: done'))
+    reply = json.loads(done.split('data: ', 1)[1])
+    assert reply['status'] == 'needs_confirmation', reply
+    assert all(fragment in reply['answer'] for fragment in ('VNeID', SUPPORT, 'quầy'))
+    assert QUICK_HELP in {source['url'] for source in reply['sources']}
+    assert not reply['books']
+
+
+@pytest.mark.parametrize('followup,status,expected', [
+    ('Còn VNeID thì sao?', 'needs_confirmation', ('VNeID', 'chưa tìm thấy')),
+    ('Vậy hỏi ở đâu để xác nhận?', 'answered', (SUPPORT, 'Trang cá nhân GV/Sinh viên')),
+])
+def test_uth_card_followup_can_check_an_alternative_or_get_help(client, followup, status, expected):
+    previous = 'Em xuất trình thẻ sinh viên điện tử trên app UTH vào thư viện được không?'
+    payload = {'message': followup, 'history': [
+        {'role': 'user', 'content': previous},
+        {'role': 'assistant', 'content': 'Hướng dẫn thẻ sinh viên điện tử UTH.'},
+    ]}
+    reply = client.post('/api/chat', json=payload).json()
+    assert reply['status'] == status, reply
+    assert all(text in reply['answer'] for text in expected), reply
+
+
+@pytest.mark.parametrize('question', [
+    'VNeID là gì?',
+    'Dùng VNeID để đăng nhập thư viện số UTH được không?',
+    'Dùng VNeID để đăng nhập vào tài khoản thư viện UTH được không?',
+    'Tìm sách về VNeID và chuyển đổi số.',
+    'Tìm giúp em cuốn sách về thẻ sinh viên điện tử UTH và cách dùng ở thư viện.',
+    'Em dùng VNeID mượn sách ở thư viện Bách Khoa được không?',
+    'Tôi quên thẻ sinh viên thì làm sao?',
+    'Vậy hỏi ở đâu để xác nhận trước khi đi?',
+])
+def test_other_topics_are_not_given_uth_card_policy(client, question):
+    reply = client.post('/api/chat', json={'message': question}).json()
+    assert STUDENT_CARD not in {source['url'] for source in reply['sources']}
+
+
+def test_next_unrelated_turn_does_not_revive_earlier_card_question(client):
+    history = [
+        {'role': 'user', 'content': 'Dùng VNeID thay thẻ sinh viên để vào thư viện UTH được không?'},
+        {'role': 'assistant', 'content': 'Câu trả lời thử.'},
+        {'role': 'user', 'content': 'Thư viện có mở cửa vào thứ Bảy không?'},
+    ]
+    result = client.post('/api/chat', json={'message': 'Vậy hỏi ở đâu để xác nhận?', 'history': history}).json()
+    assert STUDENT_CARD not in {source['url'] for source in result['sources']}
+    assert 'VNeID' not in result['answer']

@@ -6,6 +6,7 @@ import os
 import re
 import sqlite3
 import unicodedata
+from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import date
 from difflib import SequenceMatcher
@@ -333,6 +334,16 @@ _ISBN_PREFIXED_10 = re.compile(
     r'\bisbn(?:[- ]?(?:10|13))?[:\s-]*([0-9](?:[0-9]|[- ]+[0-9]){8}[- ]*[0-9x])(?![0-9a-z])'
 )
 _ISBN_10_OR_13 = re.compile(r'^[0-9]{9}[0-9x]$|^97[89][0-9]{10}$')
+
+
+@contextmanager
+def catalog_revision_snapshot(db_factory, revision):
+    """Use a fresh revision already obtained by this request; never keep it between requests."""
+    token = _REQUEST_CATALOG_REVISION.set((db_factory, revision))
+    try:
+        yield
+    finally:
+        _REQUEST_CATALOG_REVISION.reset(token)
 
 
 def _get_catalog_revision(db_factory):
@@ -795,33 +806,49 @@ def _fts_search_rows(db_factory, revision, normalized, words, languages, kind, f
 
 
 @lru_cache(maxsize=256)
-def _search_local_cached(db_factory, revision, normalized, kind, field, fuzzy, languages, include_underscore):
+def _search_local_cached(db_factory, revision, normalized, kind, field, fuzzy, languages, include_underscore, prefer_phrase):
     words = (set(normalized.split()) - STOP) - _SEARCH_NOISE
-    return _fts_search_rows(
+    rows = _fts_search_rows(
         db_factory, revision, normalized, words, languages, kind, field, fuzzy,
         include_underscore=include_underscore,
     )
+    if prefer_phrase and rows:
+        phrase = re.compile(r'(?<![\w+#])' + re.escape(normalized) + r'(?![\w+#])')
+
+        def matches(book):
+            marc = book.get('marc') or {}
+            text = ' '.join((book['title'], book['subjects'], marc.get('subjects', ''), marc.get('summary', '')))
+            return phrase.search(_normalized_metadata(text))
+
+        precise = tuple(book for book in rows if matches(book))
+        if precise:
+            return precise, True
+    return rows, False
 
 
 def search_local(db_factory,query,kind='all',field='all',*,fuzzy=True):
+    rows, _ = _local_matches(db_factory, query, kind, field, fuzzy=fuzzy)
+    return rows
+
+
+def _local_matches(db_factory, query, kind, field, *, fuzzy, prefer_phrase=False):
     if field not in ('all','title','author'):
         raise ValueError('Unsupported catalog field')
     query=repair_search_spacing(query)
     include_underscore='_' in query
     normalized=normalize_catalog(query)
     if not normalized:
-        return []
-    languages=frozenset(_programming_languages(query)) if field!='author' else frozenset()
-    revision=_get_catalog_revision(db_factory)
+        return [], False
+    languages = frozenset(_programming_languages(query)) if field != 'author' else frozenset()
+    revision = _get_catalog_revision(db_factory)
+    args = (db_factory, revision, normalized, kind, field, bool(fuzzy), languages, include_underscore, prefer_phrase)
     try:
-        rows=_search_local_cached(db_factory,revision,normalized,kind,field,bool(fuzzy),languages,include_underscore)
+        hash(args)
     except TypeError:
-        words=(set(normalized.split())-STOP)-_SEARCH_NOISE
-        rows=_fts_search_rows(
-            db_factory,revision,normalized,words,languages,kind,field,bool(fuzzy),
-            include_underscore=include_underscore,
-        )
-    return [_copy_book(row) for row in rows]
+        rows, precise = _search_local_cached.__wrapped__(*args)
+    else:
+        rows, precise = _search_local_cached(*args)
+    return [_copy_book(row) for row in rows], precise
 
 
 def _rank_keyword_rows(rows,normalized,words,languages,*,fuzzy):
@@ -1284,7 +1311,6 @@ def _search_books_with_status_inner(state,query,kind='all',field='all'):
             return warehouse_matches,None
     words=catalog_tokens(query)-_SEARCH_NOISE
     languages=_programming_languages(query) if field!='author' else set()
-    required=_required_terms(words)
     phrase_matched = False
     used_fuzzy = False
     if field=='all':
@@ -1292,14 +1318,9 @@ def _search_books_with_status_inner(state,query,kind='all',field='all'):
         matched=_search_phrase_fast(state.db,normalized,kind,languages) if normalized and words else []
         phrase_matched = bool(matched)
         if not matched:
-            exact=search_local(state.db,query,kind,field,fuzzy=False)
-            phrase=re.compile(r'(?<![\w+#])'+re.escape(normalized)+r'(?![\w+#])')
-            precise=[b for b in exact if phrase.search(_normalized_metadata(' '.join(
-                (b['title'],b['subjects'],b.get('marc',{}).get('subjects',''),b.get('marc',{}).get('summary','')))))]
-            phrase_matched = bool(precise)
-            if precise or exact:
-                matched = precise or exact
-            else:
+            exact, phrase_matched = _local_matches(state.db, query, kind, field, fuzzy=False, prefer_phrase=True)
+            matched = exact
+            if not exact:
                 matched = search_local(state.db,query,kind,field)
                 used_fuzzy = bool(matched)
             if not exact and matched:
@@ -1335,9 +1356,6 @@ def _search_books_with_status_inner(state,query,kind='all',field='all'):
                     seen_syn.add(book['id'])
                     synonym_matched.append(book)
 
-    exact_title_hit = any(_normalized_metadata(book['title']) == normalized for book in matched)
-    exact_isbn_hit = bool(matched) and bool(_extract_query_isbns(normalized))
-    exact_unique_phrase_hit = phrase_matched and len(matched) == 1 and not synonym_matched
     hybrid_enabled = os.getenv('ENABLE_HYBRID_SEARCH', 'true').strip().lower() not in ('0', 'false', 'no')
     vectors = getattr(state, 'vectors', None)
     prepare_books = getattr(vectors, 'prepare_books', None) if vectors is not None else None
@@ -1347,9 +1365,11 @@ def _search_books_with_status_inner(state,query,kind='all',field='all'):
         and len(words) >= 2
         and not state.settings.testing
         and os.getenv('ENABLE_VECTORS', 'true').lower() == 'true'
-        and not exact_title_hit
-        and not exact_isbn_hit
-        and not exact_unique_phrase_hit
+        # Strong lexical hits veto semantic retrieval, not lexical results.
+        # Only inspect their titles/ISBN when the semantic branch is eligible.
+        and not (phrase_matched and len(matched) == 1 and not synonym_matched)
+        and not any(_normalized_metadata(book['title']) == normalized for book in matched)
+        and not (matched and _extract_query_isbns(normalized))
     )
     if not vectors_enabled:
         _record_catalog_retrieval(state, 'synonym' if (synonym_matched and not matched) else 'lexical' if (matched or synonym_matched) else 'none')
@@ -1400,6 +1420,7 @@ def _search_books_with_status_inner(state,query,kind='all',field='all'):
         return [],'unavailable'
 
     current_by_id = public_books_by_ids(state.db, [document['id'] for document, _ in hits])
+    required = _required_terms(words)
     evidence_words = words | synonym_tokens
     vector_results=[]
     for document,_ in hits:
@@ -2133,6 +2154,20 @@ def extract_edition_year_followup(question):
     return matches[-1][1]
 
 
+# Preserve the affirmative side of spoken edition corrections without treating
+# contrast words as a title or changing the general title/author exclusion parser.
+_RAW_EDITION_LABEL = r'(?:(?:ấn\s+bản|an\s+ban|bản|ban)(?:\s+(?:năm|nam))?|năm|nam)'
+_RAW_EDITION_YEAR = r'(?:19[5-9]\d|20[0-3]\d)'
+_RAW_EDITION_REJECTION = r'(?:không\s+phải|khong\s+phai|không\s+lấy|khong\s+lay|đừng\s+lấy|dung\s+lay)'
+_CONTRASTED_EDITION_REJECTION = re.compile(
+    rf'(?:{_QUOTED_TEXT})|(?<!\w)(?:'
+    rf'(?:chứ|chu)\s+{_RAW_EDITION_REJECTION}\s+{_RAW_EDITION_LABEL}\s+'
+    rf'(?P<after_chu>{_RAW_EDITION_YEAR})\b(?:\s+(?:đâu|dau|nhé|nhe|ạ|a)\b)?(?=\s*(?:[,;.?!]|$))'
+    rf'|{_RAW_EDITION_REJECTION}\s+{_RAW_EDITION_LABEL}\s+(?P<before_ma>{_RAW_EDITION_YEAR})\b'
+    rf'\s+(?:mà\s+là|ma\s+la)(?=\s+{_RAW_EDITION_LABEL}\s+{_RAW_EDITION_YEAR}\b))',
+    re.IGNORECASE,
+)
+
 _EXCLUSION_CLAUSE = re.compile(
     r'(?:^|[,;.\s])\s*(?:nhưng\s+|nhung\s+)?'
     r'(?:không\s+phải|khong\s+phai|không\s+lấy|khong\s+lay|đừng\s+lấy|dung\s+lay|'
@@ -2310,7 +2345,16 @@ def parse_book_criteria(question):
             exclude_terms.append(val)
         return ' '
 
-    cleaned_raw = _EXCLUSION_CLAUSE.sub(_collect_exclusion, raw)
+    def _collect_edition_rejection(match):
+        year = match['after_chu'] or match['before_ma']
+        if not year:
+            return match[0]  # Preserve a quoted title.
+        if year not in exclude_terms:
+            exclude_terms.append(year)
+        return ' '
+
+    cleaned_raw = _CONTRASTED_EDITION_REJECTION.sub(_collect_edition_rejection, raw)
+    cleaned_raw = _EXCLUSION_CLAUSE.sub(_collect_exclusion, cleaned_raw)
     q_norm = normalize(cleaned_raw)
     raw_norm = normalize(raw)
     is_correction = bool(_CORRECTION_CUE.search(raw_norm))

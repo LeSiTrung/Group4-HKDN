@@ -258,6 +258,30 @@ describe('Accessibility regressions (Phase 2A)', () => {
     }
   })
 
+  it('keeps Study display toggle names stable and exposes the active preference', () => {
+    const { container } = render(<Study />)
+    const controls = within(screen.getByRole('group', { name: 'Tùy chỉnh hiển thị' }))
+    const display = container.querySelector('.study')
+    const largeText = controls.getByRole('button', { name: 'Chữ lớn', pressed: false })
+    expect(display.style.fontSize).toBe('16px')
+
+    fireEvent.click(largeText)
+    expect(controls.getByRole('button', { name: 'Chữ lớn', pressed: true })).toBe(largeText)
+    expect(display.style.fontSize).toBe('19px')
+    fireEvent.click(largeText)
+    expect(controls.getByRole('button', { name: 'Chữ lớn', pressed: false })).toBe(largeText)
+    expect(display.style.fontSize).toBe('16px')
+
+    const contrast = controls.getByRole('button', { name: 'Tương phản cao', pressed: false })
+    fireEvent.click(contrast)
+    expect(controls.getByRole('button', { name: 'Tương phản cao', pressed: true })).toBe(contrast)
+    expect(display.classList.contains('study-contrast')).toBe(true)
+    fireEvent.click(contrast)
+    expect(controls.getByRole('button', { name: 'Tương phản cao', pressed: false })).toBe(contrast)
+    expect(display.classList.contains('study-contrast')).toBe(false)
+  })
+
+
   it('announces route changes politely in App without adding extra role="status" elements', async () => {
     location.hash = '#chat'
     fetch.mockImplementation(async url => jsonResp(url.endsWith('/auth/me') ? { user: null } : { status: 'ok', capabilities: {} }))

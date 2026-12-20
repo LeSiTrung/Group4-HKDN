@@ -201,20 +201,29 @@ export async function streamChat(message, conversationId, guestHistory, { signal
       },
       body: JSON.stringify(payload),
     })
-    if (response.status === 404 || response.status === 405) {
-      fallback = true
-    } else if (!response.ok) {
+    if (!response.ok) {
       const data = await response.json().catch(error => { if (error.name === 'AbortError') throw error; return null })
-      if (response.status === 401 && version === sessionVersion && bindSession) window.dispatchEvent(new Event('library-session-expired'))
-      throw buildError(data, response.status)
+      // A routing error proves the stream handler was not reached. An application
+      // 404 (e.g. a deleted conversation) is not an invitation to repeat the POST.
+      if ((response.status === 404 && data?.detail === 'Not Found') ||
+          (response.status === 405 && data?.detail === 'Method Not Allowed')) {
+        fallback = true
+      } else {
+        if (response.status === 401 && version === sessionVersion && bindSession) window.dispatchEvent(new Event('library-session-expired'))
+        throw buildError(data, response.status)
+      }
     } else {
       const contentType = response.headers?.get?.('content-type') || ''
       if (!contentType.includes('text/event-stream') || !response.body?.getReader) {
-        if (typeof response.json === 'function') {
-          const direct = await response.json().catch(() => null)
-          if (direct && typeof direct.answer === 'string') return direct
-        }
-        fallback = true
+        const direct = typeof response.json === 'function'
+          ? await response.json().catch(error => { if (error.name === 'AbortError') throw error; return null })
+          : null
+        if (typeof direct?.answer === 'string' && typeof direct.status === 'string' && direct.status.trim()) return direct
+        // A 2xx without a usable answer is ambiguous: the first request may have
+        // already stored the turn, so leave retry to the reader instead of replaying it.
+        const invalid = new Error('Máy chủ trả về dữ liệu không hợp lệ. Vui lòng thử lại.')
+        invalid.noFallback = true
+        throw invalid
       } else {
         streamStarted = true
         const reader = response.body.getReader()
@@ -304,7 +313,7 @@ export async function streamChat(message, conversationId, guestHistory, { signal
     if (error instanceof TypeError) throw new Error('Không thể kết nối máy chủ. Câu hỏi của bạn vẫn được giữ lại.')
     if (error.status !== undefined || error.aborted || error.noFallback) throw error
     if (streamStarted) throw new Error('Kết nối luồng phản hồi bị gián đoạn. Câu hỏi của bạn vẫn được giữ lại.')
-    fallback = true
+    throw new Error('Không thể kết nối máy chủ. Câu hỏi của bạn vẫn được giữ lại.')
   } finally { req.cleanup() }
   if (fallback) return sendMessage(message, conversationId, guestHistory, { signal, bookId })
   throw new Error('Yêu cầu chưa thực hiện được.')

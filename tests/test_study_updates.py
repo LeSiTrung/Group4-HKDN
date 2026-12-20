@@ -344,3 +344,68 @@ def test_topic_follow_idempotent_at_limit(reader):
     assert follow("HANG HAI") == 200
     assert follow("Khác") == 422
     assert len(c.get("/api/study-updates").json()["topics"]) == 10
+
+@pytest.mark.parametrize("postgres_feed", [False, True], ids=["sqlite", "postgres-query-shape"])
+def test_news_batches_topics_and_preserves_fresh_top_three(reader, monkeypatch, postgres_feed):
+    """Two sources per topic, separate caps, and no per-topic round trips."""
+    from contextlib import contextmanager
+    from datetime import timedelta
+
+    from app.services.knowledge import today
+
+    client, _ = reader
+    topics = [f'study keyword {i}' for i in range(10)]
+    for topic in topics:
+        assert client.put('/api/topics', json={'topic': topic, 'follow': True}).status_code == 200
+    factory = client.app.state.db
+    with factory() as db:
+        db.execute("UPDATE followed_topics SET followed_on='2025-01-01'")
+        for ti, topic in enumerate(topics):
+            for rank in range(5):
+                title = f'{topic} {rank}'
+                db.execute("INSERT INTO books(title,source_url,checked_at,published) VALUES(?,?,?,?)",
+                           (title, f'https://example.test/{ti}/{rank}', '2025-01-01', rank != 4))
+                db.execute("""INSERT INTO knowledge(title,question,answer,category,source_url,source_title,
+                           checked_at,status,published,valid_until) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                           (title, 'q', 'a', 'library', 'https://example.test/guide', 'guide',
+                            f'2025-02-0{rank+1}', 'verified', 1,
+                            (today()-timedelta(days=1)).isoformat() if rank == 4 else None))
+    statements = []
+
+    @contextmanager
+    def traced():
+        with factory() as db:
+            db.set_trace_callback(statements.append)
+            yield db
+
+    monkeypatch.setattr(client.app.state, 'db', traced)
+    if postgres_feed:
+        # Run the generated SQL shape over identical SQLite data. PostgreSQL's actual
+        # connection, pipeline and timings are validated separately with a disposable DB.
+        from app.api import study
+        real_news = study._topic_news
+
+        def run_pg_shape(db, rows, day, normalize):
+            db.create_function("strpos", 2, lambda value, needle: value.find(needle) + 1)
+            db.create_function("fold_catalog", 1, normalize)
+            class FeedConnection:
+                postgres = True
+                execute = db.execute
+            return real_news(FeedConnection(), rows, day, normalize)
+
+        monkeypatch.setattr(study, "_topic_news", run_pg_shape)
+    response = client.get('/api/study-updates')
+    assert response.status_code == 200
+    data = response.json()
+    assert set(data['topics']) == set(topics)
+    assert data['news'] == [
+        {'topic': topic, 'title': f'{topic} {rank}', **({'knowledge': True} if kind == 'guide' else {})}
+        for topic in data['topics'] for kind in ('book', 'guide') for rank in (3, 2, 1)
+    ]
+    feed_reads = [s for s in statements if 'study_text(title)' in s.lower() or 'fold_catalog(title)' in s.lower()]
+    assert len(feed_reads) == (2 if postgres_feed else 20)
+    with factory() as db:
+        db.execute('UPDATE books SET published=FALSE WHERE title=?', (f'{topics[0]} 3',))
+    next_response = client.get('/api/study-updates').json()
+    assert {'topic': topics[0], 'title': f'{topics[0]} 3'} not in next_response['news']
+    assert {'topic': topics[0], 'title': f'{topics[0]} 0'} in next_response['news']

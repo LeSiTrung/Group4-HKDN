@@ -1,0 +1,103 @@
+"""Public inventory checks on a test-owned catalogue, with ordered payload parity."""
+import sqlite3
+from contextlib import contextmanager
+from types import SimpleNamespace
+
+import pytest
+from app.api import catalog, library
+from app.services import advanced_search, circulation
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+
+@pytest.fixture
+def inventory_api(monkeypatch):
+    db = sqlite3.connect(":memory:", check_same_thread=False)
+    db.row_factory = sqlite3.Row
+    db.executescript("""
+        CREATE TABLE catalog_stock(book_id INTEGER PRIMARY KEY, total_copies INTEGER NOT NULL);
+        CREATE TABLE catalog_loans(book_id INTEGER NOT NULL, status TEXT NOT NULL);
+    """)
+    ids = [*range(1, 404), 3_000_000_000]
+    rows = [
+        {"id": i, "kind": "books", "title": f"Fixture {i}", "url": f"https://example.invalid/{i}"}
+        for i in ids
+    ] + [{"id": 405, "kind": "digital", "title": "Online", "url": "https://example.invalid/digital"}]
+    db.executemany("INSERT INTO catalog_stock VALUES (?,?)",
+                   [(i, 0 if i == 1 else 2) for i in ids if i not in (2, 3, 4)])
+    db.executemany("INSERT INTO catalog_loans VALUES (?,?)",
+                   [(2, "returned"), (4, "reserved"), (5, "checked_out"), (5, "reserved")])
+    db.commit()
+    reads, checkouts = [], []
+    db.set_trace_callback(reads.append)
+
+    @contextmanager
+    def factory():
+        checkouts.append(True)
+        yield db
+
+    app = FastAPI()
+    app.state.db = factory
+    app.state.settings = SimpleNamespace(circulation=True, circulation_default_copies=3)
+    app.include_router(library.router, prefix="/api")
+    app.include_router(catalog.router, prefix="/api")
+    monkeypatch.setattr(library, "search_books_with_status", lambda *_: (list(rows), None))
+    monkeypatch.setattr(catalog, "public_book", lambda _, key: next((r for r in rows if r["id"] == key), None))
+    monkeypatch.setattr(catalog, "find_related_books", lambda *_, **__: [{"id": 1, "title": "Related"}])
+    with TestClient(app) as client:
+        yield client, app.state, db, rows, reads, checkouts
+    db.close()
+
+
+def stock_queries(reads):
+    return [q for q in reads if "catalog_stock" in q or "catalog_loans" in q]
+
+
+def test_filter_reuses_fresh_inventory_for_ordered_page(inventory_api):
+    client, state, db, rows, reads, checkouts = inventory_api
+    expected = [
+        item for item in circulation.attach_circulation(db, rows, state.settings)
+        if item["kind"] == "books" and item["circulation"]["available"] and not item["circulation"]["stock_default"]
+    ]
+    reads.clear()
+    args = {"q": "Fixture", "available": True, "page_size": 10, "page": 2}
+    response = client.get("/api/catalog", params=args)
+    assert response.status_code == 200
+    data = response.json()
+    assert (data["total"], data["page"], data["items"]) == (len(expected), 2, expected[10:20])
+    assert (len(checkouts), len(stock_queries(reads))) == (1, 3)
+    assert all("circulation" not in b for b in rows)
+    changed = expected[0]["id"]
+    db.execute("INSERT OR REPLACE INTO catalog_stock VALUES (?,0)", (changed,))
+    fresh = client.get("/api/catalog", params={**args, "page_size": 50, "page": 1}).json()
+    assert fresh["total"] == len(expected) - 1
+    assert changed not in [b["id"] for b in fresh["items"]]
+    assert all(b["circulation"]["user_loan"] is None for b in fresh["items"])
+
+
+def test_filter_no_inventory_reads_for_digital_or_disabled(inventory_api):
+    client, state, _, rows, reads, checkouts = inventory_api
+    subset = [rows[1], rows[0], rows[1], rows[-2], rows[-1]]
+    assert advanced_search.filter_records(state, subset, {"available": True}) == [rows[1], rows[1], rows[-2]]
+    checkouts.clear()
+    reads.clear()
+    assert advanced_search.filter_records(state, [rows[-1]], {"available": True}) == []
+    assert checkouts == reads == []
+    state.settings.circulation = False
+    assert client.get("/api/catalog", params={"q": "Fixture", "available": True}).json()["items"] == []
+    assert checkouts == reads == []
+
+
+@pytest.mark.parametrize("book_id, expected_queries", [(1, 2), (2, 2), (3, 2), (4, 2), (3_000_000_000, 2), (405, 0)])
+def test_detail_compacts_inventory_and_preserves_circulation_fields(inventory_api, book_id, expected_queries):
+    client, state, db, rows, reads, checkouts = inventory_api
+    row = next(r for r in rows if r["id"] == book_id)
+    legacy = circulation.build_book_circulation(db, row, state.settings)
+    reads.clear()
+    response = client.get(f"/api/catalog/{book_id}")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["related"] == [{"id": 1, "title": "Related"}]
+    assert payload["circulation"] == legacy
+    assert len(stock_queries(reads)) == expected_queries
+    assert len(checkouts) == int(expected_queries > 0)

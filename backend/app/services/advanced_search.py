@@ -16,7 +16,7 @@ from .catalog import (
     search_books_with_status,
     warehouse_description,
 )
-from .circulation import attach_circulation
+from .circulation import attach_circulation, public_available_stock
 from .rag_service import normalize
 
 
@@ -93,6 +93,10 @@ _TEXT_FIELDS = {
 
 
 def filter_records(state, rows, filters):
+    return filter_records_with_stock(state, rows, filters)[0]
+
+
+def filter_records_with_stock(state, rows, filters):
     # Prepare the query once. Only extract fields required by active filters.
     language = filters.get("language")
     campus = filters.get("campus")
@@ -122,20 +126,10 @@ def filter_records(state, rows, filters):
             out.append(book)
     if filters.get("available"):
         if not state.settings.circulation:
-            return []
-        out = [b for b in out if b.get("kind") == "books"]
-        with state.db() as db:
-            kept = []
-            for start in range(0, len(out), 200):
-                chunk = out[start : start + 200]
-                for original, b in zip(
-                    chunk, attach_circulation(db, chunk, state.settings), strict=True
-                ):
-                    stock = b["circulation"]
-                    if stock["available"] and not stock["stock_default"]:
-                        kept.append(original)
-            out = kept
-    return out
+            return [], {}
+        stock = public_available_stock(state.db, out, state.settings)
+        return [book for book in out if book.get("kind") == "books" and book.get("id") in stock], stock
+    return out, None
 
 
 def unique_topic_match(question, books):

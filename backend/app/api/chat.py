@@ -76,22 +76,60 @@ class ChatResponse(BaseModel):
     circulation_action: dict | None = None
 
 
-def _check_user_quota(db, user_id: int, cid: int | None, added_chars: int) -> None:
-    stored_chars = db.execute(
-        'SELECT coalesce(sum(length(m.content)), 0) FROM messages m '
-        'JOIN conversations c ON c.id=m.conversation_id WHERE c.user_id=?',
-        (user_id,),
-    ).fetchone()[0]
-    if stored_chars + added_chars > MAX_USER_MESSAGE_CHARS:
+_STORED_CHARS_SQL = (
+    '(SELECT coalesce(sum(length(m.content)), 0) FROM messages m '
+    'JOIN conversations c ON c.id=m.conversation_id WHERE c.user_id=?)'
+)
+
+
+def _quota_snapshot(db, user_id: int, cid: int | None, *, require_existing: bool = False):
+    """Read account limits and conversation state together, never cache between transactions."""
+    if cid is None:
+        return db.execute(
+            f'SELECT {_STORED_CHARS_SQL} AS stored_chars, '
+            '(SELECT count(*) FROM conversations WHERE user_id=?) AS item_count',
+            (user_id, user_id),
+        ).fetchone()
+    # The LEFT JOIN retains one row for a removed conversation, without reading
+    # messages from an unrelated conversation. Count and max scan its messages once.
+    # Preflight requires the owner's row first (missing returns 404 without a quota scan).
+    # On write, keep an anchor so character quota still takes precedence if the
+    # conversation disappeared while the reply was being generated.
+    source = ('FROM conversations c LEFT JOIN messages m ON m.conversation_id=c.id '
+              'WHERE c.id=? AND c.user_id=?' if require_existing else
+              'FROM (SELECT 1 AS anchor) AS a '
+              'LEFT JOIN conversations c ON c.id=? AND c.user_id=? '
+              'LEFT JOIN messages m ON m.conversation_id=c.id')
+    return db.execute(
+        f'SELECT {_STORED_CHARS_SQL} AS stored_chars, c.id AS owned_id, '
+        'count(m.id) AS item_count, max(m.id) AS last_id '
+        f'{source} GROUP BY c.id',
+        (user_id, cid, user_id),
+    ).fetchone()
+
+
+def _check_text_quota(snapshot, added_chars: int) -> None:
+    if snapshot['stored_chars'] + added_chars > MAX_USER_MESSAGE_CHARS:
         raise HTTPException(422, 'Dung lượng lịch sử hội thoại của tài khoản đã đạt giới hạn. Hãy xóa bớt hội thoại cũ.')
-    if cid:
-        msg_count = db.execute('SELECT count(*) FROM messages WHERE conversation_id=?', (cid,)).fetchone()[0]
-        if msg_count >= MAX_MESSAGES_PER_CONVERSATION:
-            raise HTTPException(422, 'Cuộc trò chuyện đã đạt giới hạn tin nhắn. Hãy tạo cuộc trò chuyện mới.')
-    else:
-        conv_count = db.execute('SELECT count(*) FROM conversations WHERE user_id=?', (user_id,)).fetchone()[0]
-        if conv_count >= MAX_CONVERSATIONS_PER_USER:
-            raise HTTPException(422, 'Bạn đã đạt giới hạn 200 cuộc trò chuyện. Hãy xóa bớt hội thoại cũ trước khi tạo mới.')
+
+
+def _check_item_quota(snapshot, cid: int | None) -> None:
+    if cid is not None and snapshot['item_count'] >= MAX_MESSAGES_PER_CONVERSATION:
+        raise HTTPException(422, 'Cuộc trò chuyện đã đạt giới hạn tin nhắn. Hãy tạo cuộc trò chuyện mới.')
+    if cid is None and snapshot['item_count'] >= MAX_CONVERSATIONS_PER_USER:
+        raise HTTPException(422, 'Bạn đã đạt giới hạn 200 cuộc trò chuyện. Hãy xóa bớt hội thoại cũ trước khi tạo mới.')
+
+
+# PostgreSQL READ COMMITTED takes a snapshot per statement. A second tab may
+# commit a turn and replace its summary between statements, so read both here.
+# The NULL id is the optional summary record, returned once even with no turns.
+_SAVED_CONTEXT_SQL = (
+    'SELECT id,role,content,context_query,books,list_book_ids,NULL AS saved_summary '
+    'FROM (SELECT id,role,content,context_query,books,list_book_ids FROM messages '
+    'WHERE conversation_id=? ORDER BY id DESC LIMIT ?) AS recent_turns '
+    'UNION ALL SELECT NULL,NULL,NULL,NULL,NULL,NULL,summary '
+    'FROM conversation_summaries WHERE conversation_id=? ORDER BY id DESC NULLS LAST'
+)
 
 
 def _load_context(request: Request, payload: ChatRequest, user):
@@ -116,26 +154,23 @@ def _load_context(request: Request, payload: ChatRequest, user):
         with read_database(request) as db:
             db.execute('BEGIN')
             ensure_current_account(db, user, lock=False)
+            snapshot = _quota_snapshot(db, user['id'], cid, require_existing=True)
+            if snapshot is None:
+                raise HTTPException(404, 'Không tìm thấy hội thoại.')
+            _check_text_quota(snapshot, len(payload.message))
+            _check_item_quota(snapshot, cid)
             if cid:
-                if not db.execute('SELECT id FROM conversations WHERE id=? AND user_id=?', (cid, user['id'])).fetchone():
-                    raise HTTPException(404, 'Không tìm thấy hội thoại.')
-                _check_user_quota(db, user['id'], cid, len(payload.message))
-                saved = db.execute('SELECT summary FROM conversation_summaries WHERE conversation_id=?', (cid,)).fetchone()
-                if saved:
-                    payload._summary = dialog_memory.Summary.model_validate_json(saved[0])
-                turns = db.execute(
-                    'SELECT id,role,content,context_query,books,list_book_ids FROM messages '
-                    'WHERE conversation_id=? ORDER BY id DESC LIMIT ?',
-                    (cid, MAX_HISTORY_TURNS),
-                ).fetchall()
+                turns = db.execute(_SAVED_CONTEXT_SQL, (cid, MAX_HISTORY_TURNS, cid)).fetchall()
+                if turns and turns[-1]['id'] is None:
+                    payload._summary = dialog_memory.Summary.model_validate_json(turns.pop()['saved_summary'])
             else:
-                _check_user_quota(db, user['id'], None, len(payload.message))
                 turns = []
         if turns:
             last_message_id = turns[0]['id']
         for row in reversed(turns):
             turn = dict(row)
             turn.pop('id')
+            turn.pop('saved_summary')
             turn['book_ids'] = [book['id'] for book in json.loads(turn.pop('books'))[:5]]
             turn['list_book_ids'] = json.loads(turn['list_book_ids'])[:5]
             history.append(turn)
@@ -162,29 +197,19 @@ def _persist_reply(request: Request, payload: ChatRequest, user, cid, last_messa
             if cancelled is not None and cancelled.is_set():
                 raise _StreamCancelled
             ensure_current_account(db, user)
-            stored_chars = db.execute(
-                'SELECT coalesce(sum(length(m.content)), 0) FROM messages m '
-                'JOIN conversations c ON c.id=m.conversation_id WHERE c.user_id=?',
-                (user['id'],),
-            ).fetchone()[0]
-            if stored_chars + len(payload.message) + len(result['answer']) > MAX_USER_MESSAGE_CHARS:
-                raise HTTPException(422, 'Dung lượng lịch sử hội thoại của tài khoản đã đạt giới hạn. Hãy xóa bớt hội thoại cũ.')
+            snapshot = _quota_snapshot(db, user['id'], cid)
+            _check_text_quota(snapshot, len(payload.message) + len(result['answer']))
             if cid:
-                if not db.execute('SELECT id FROM conversations WHERE id=? AND user_id=?', (cid, user['id'])).fetchone():
+                if snapshot['owned_id'] is None:
                     raise HTTPException(409, 'Hội thoại đã được xóa. Hãy bắt đầu cuộc trò chuyện mới.')
-                current_last_id = db.execute('SELECT max(id) FROM messages WHERE conversation_id=?', (cid,)).fetchone()[0]
+                current_last_id = snapshot['last_id']
                 if current_last_id != last_message_id:
                     raise HTTPException(409, {
                         'code': 'chat_history_changed',
                         'message': 'Hội thoại vừa có tin nhắn mới ở tab khác. Kiểm tra lịch sử trước khi gửi lại.',
                     })
-                msg_count = db.execute('SELECT count(*) FROM messages WHERE conversation_id=?', (cid,)).fetchone()[0]
-                if msg_count >= MAX_MESSAGES_PER_CONVERSATION:
-                    raise HTTPException(422, 'Cuộc trò chuyện đã đạt giới hạn tin nhắn. Hãy tạo cuộc trò chuyện mới.')
-            else:
-                conv_count = db.execute('SELECT count(*) FROM conversations WHERE user_id=?', (user['id'],)).fetchone()[0]
-                if conv_count >= MAX_CONVERSATIONS_PER_USER:
-                    raise HTTPException(422, 'Bạn đã đạt giới hạn 200 cuộc trò chuyện. Hãy xóa bớt hội thoại cũ trước khi tạo mới.')
+            _check_item_quota(snapshot, cid)
+            if not cid:
                 cid = db.execute(
                     'INSERT INTO conversations(user_id,title) VALUES (?,?) RETURNING id',
                     (user['id'], payload.message.strip()[:80]),

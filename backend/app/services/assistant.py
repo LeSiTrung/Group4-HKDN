@@ -67,6 +67,7 @@ from .llm_service import (
 )
 from .overdue_comparison import compare_published_overdue_fees
 from .rag_service import keyword_search, normalize, tokens
+from .reader_id_guidance import reader_card_guidance
 from .recommendations import is_recommendation_request, recommend_books
 from .retrieval import expand_library_terms, retrieve_knowledge
 
@@ -400,9 +401,123 @@ def _extract_clock_matches(question):
     return _HOURS_CLOCK_PARSE.findall(folded)
 
 
+_HOLIDAY_CALENDAR_SOURCE = {
+    'title': 'Bộ luật Lao động 2019 — Điều 112, ngày nghỉ lễ',
+    'url': 'https://vanban.chinhphu.vn/?docid=198540&lang=vi&pageid=27160',
+    'checked_at': '2026-12-20',
+}
+_HOLIDAY_POLICY_SOURCE = {
+    'title': 'LIC UTH — Thời gian phục vụ các ngày lễ',
+    'url': 'https://lic.ut.edu.vn/thu-vien-dien-tu/',
+    'checked_at': '2026-12-20',
+}
+_HOLIDAY_CONTACT_SOURCE = {
+    'title': 'LIC UTH — Liên hệ thư viện',
+    'url': 'https://lic.ut.edu.vn/lien-he/',
+    'checked_at': '2026-12-20',
+}
+# Do not infer adjacent days off, compensatory days, or lunar dates.
+_FIXED_HOLIDAY_NAMES = {
+    (1, 1): 'Tết Dương lịch', (4, 30): 'Ngày Chiến thắng',
+    (5, 1): 'Ngày Quốc tế Lao động', (9, 2): 'Quốc khánh',
+}
+_HOLIDAY_DMY = re.compile(r'(?<![\d/-])(\d{1,2})[/-](\d{1,2})(?:[/-](\d{4}))?(?![\d/-])')
+_HOLIDAY_ISO = re.compile(r'(?<![\d/-])(\d{4})-(\d{1,2})-(\d{1,2})(?![\d/-])')
+_HOLIDAY_WORD_DATE = re.compile(r'\bngay (\d{1,2}) thang (\d{1,2})(?: nam (\d{4}))?\b')
+_LUNAR_CALENDAR = re.compile(r'\b(?:am lich|tet nguyen dan|gio to hung vuong)\b')
+
+
+def _requested_clocks(clock_matches):
+    clocks = set()
+    for pre_part, hour, minute, post_part in clock_matches:
+        part = post_part or pre_part
+        hours = int(hour)
+        if 1 <= hours < 12 and (part in ('chieu', 'toi', 'eveningcue', 'pm') or part == 'trua' and hours <= 2):
+            hours += 12
+        elif hours == 12 and part in ('sang', 'am'):
+            hours = 0
+        clocks.add((hours, int(minute or 0)))
+    return clocks
+
+
+def _answer_fixed_holiday(state, question, q, offsets, campuses, clock_matches):
+    """Don't apply a weekly schedule to a fixed public holiday without a dated LIC notice."""
+    if _LUNAR_CALENDAR.search(q) or re.search(r'\b(?:thu vien so|dspace|opac|thu vien mau|lien thu vien)\b', q):
+        return None
+    raw = unquoted_text(question)
+    dmy_dates = _HOLIDAY_DMY.findall(raw) + _HOLIDAY_WORD_DATE.findall(q)
+    dates = {(int(month), int(day), int(year) if year else None) for day, month, year in dmy_dates}
+    dates.update((int(month), int(day), int(year)) for year, month, day in _HOLIDAY_ISO.findall(raw))
+    relative = {today() + timedelta(days=offset) for offset in offsets}
+    if not dates:
+        dates = {(day.month, day.day, day.year) for day in relative}
+    if not any((month, day) in _FIXED_HOLIDAY_NAMES for month, day, _ in dates):
+        return None
+    if len(dates) != 1:
+        return result('Bạn muốn kiểm tra lịch nghỉ của ngày nào? Hãy gửi một ngày cụ thể kèm năm.', 'clarify')
+    month, day, year = next(iter(dates))
+    try:
+        selected = date(year, month, day) if year is not None else None
+    except ValueError:
+        return result('Năm bạn nhập không hợp lệ. Bạn hãy ghi lại ngày, tháng và năm.', 'clarify')
+    if relative and (len(relative) != 1 or any(
+        (value.month, value.day) != (month, day) or (selected is not None and value != selected)
+        for value in relative
+    )):
+        return result('Ngày bạn ghi không khớp với mốc thời gian tương đối. Bạn muốn kiểm tra ngày nào?', 'clarify')
+    if not selected and relative:
+        selected = next(iter(relative))
+    clocks = _requested_clocks(clock_matches)
+    if len(clocks) > 1 or any(hour > 23 or minute > 59 for hour, minute in clocks):
+        return result('Bạn muốn xem lịch vào mấy giờ? Hãy gửi một giờ cụ thể, ví dụ 12:30.', 'clarify')
+    clock = next((f'{hour:02d}:{minute:02d}' for hour, minute in clocks), None)
+    label = selected.strftime('%d/%m/%Y') if selected else f'{day:02d}/{month:02d}'
+    holiday = _FIXED_HOLIDAY_NAMES[month, day]
+    requested_time = f' lúc {clock}' if clock else ''
+    lines = [f'Ngày {label} là {holiday}.']
+    refs = [_HOLIDAY_CALENDAR_SOURCE]
+    notices = ()
+    if selected:
+        day_key = selected.isoformat()
+        with state.db() as db:
+            notices = db.execute(
+                'SELECT * FROM schedules WHERE weekday=? AND valid_from=? AND valid_until=? ORDER BY branch,opens,id',
+                (selected.weekday(), day_key, day_key),
+            ).fetchall()
+    missing = False
+    for campus in campuses:
+        rows = [row for row in notices if row['branch'] == campus and row['source_url'] and row['verified_by']]
+        if not rows:
+            missing = True
+            lines.append(f'• Cơ sở {campus}: chưa xác nhận lịch riêng{requested_time}.')
+            continue
+        refs.extend(source(row) for row in rows)
+        states = {bool(row['closed']) for row in rows}
+        if len(states) > 1:
+            missing = True
+            lines.append(f'• Cơ sở {campus}: các lịch riêng chưa thống nhất về mở cửa hay nghỉ.')
+            continue
+        window = 'nghỉ phục vụ' if states == {True} else '; '.join(
+            f"{row['opens']}–{row['closes']}" for row in rows
+        )
+        detail = _clock_verdict(clock, window)[2] if clock else window
+        lines.append(f'• Cơ sở {campus}: {detail} (theo lịch riêng cho ngày này).')
+    if missing:
+        lines.append(
+            'Theo thông tin công khai của LIC UTH, thư viện nghỉ vào các ngày lễ. '
+            'Không nên dùng giờ làm việc thường lệ để lên lịch đi. '
+            'Hãy kiểm tra thông báo riêng hoặc [liên hệ thư viện](https://lic.ut.edu.vn/lien-he/) trước khi đến.'
+        )
+        if not selected:
+            lines.append('Bạn cho mình biết năm để đối chiếu đúng đợt nghỉ.')
+        refs.extend((_HOLIDAY_POLICY_SOURCE, _HOLIDAY_CONTACT_SOURCE))
+    return result('\n'.join(lines), 'needs_confirmation' if missing else 'answered', refs)
+
+
 def answer_library_hours(state, question, q, history, *, get_published_rows=None):
     load_published = get_published_rows or (lambda: published_rows(state.db))
     branch_query = _campus_query(question)
+    calendar_question = question
     clock_query=normalized_clock_query(question)
     clock_matches=_extract_clock_matches(question)
     date_pattern = r'\b(?:'+ '|'.join(DAY_OFFSETS) +'|'+HOURS_DAY+r'|ngay le|nghi le|tet)\b'
@@ -434,6 +549,8 @@ def answer_library_hours(state, question, q, history, *, get_published_rows=None
             if asks_library_hours(previous):
                 branch_query = campus_turn or previous_campus
                 q = date_turn or previous
+                if not date_turn:
+                    calendar_question = turn['content']
                 break
             if is_courtesy(previous):
                 continue
@@ -470,6 +587,14 @@ def answer_library_hours(state, question, q, history, *, get_published_rows=None
     location = (f' tại cơ sở {branch}' if branch else ' tại cả ba cơ sở' if len(campuses)==3
                 else f' tại cơ sở {campuses[0]} và {campuses[1]}')
     references = [HOURS_SOURCE]
+    offsets = {DAY_OFFSETS[match] for match in re.findall(r'\b(?:'+ '|'.join(DAY_OFFSETS) +r')\b',q)}
+    if (not re.search(date_pattern, q) and re.search(r'\b' + HOURS_NOW + r'\b', q)
+            and not (_HOLIDAY_DMY.search(calendar_question) or _HOLIDAY_ISO.search(calendar_question)
+                     or _HOLIDAY_WORD_DATE.search(q))):
+        offsets = {0}
+    holiday = _answer_fixed_holiday(state, calendar_question, q, offsets, campuses, clock_matches)
+    if holiday is not None:
+        return holiday
 
     lunch = LUNCH_HOURS.search(q)
     contact = None
@@ -519,24 +644,13 @@ def answer_library_hours(state, question, q, history, *, get_published_rows=None
         return result(answer,sources=with_dir)
 
     q = re.sub(r'\bthu bya\b','thu bay',q)
-    offsets = {DAY_OFFSETS[match] for match in re.findall(r'\b(?:'+ '|'.join(DAY_OFFSETS) +r')\b',q)}
-    if not re.search(date_pattern,q) and re.search(r'\b'+HOURS_NOW+r'\b',q):
-        offsets={0}
     day_matches = re.findall(r'\b(?:'+HOURS_DAY+r')\b',q)
     weekdays = {normalize(label): i for i,label in enumerate(WEEKDAY_LABELS)}
     weekdays.update({f'thu {i+2}': i for i in range(6)})
     weekdays.update({f't{i+2}': i for i in range(6)})
     weekdays['cn'] = 6
     days = {weekdays[match] for match in day_matches}
-    clocks=set()
-    for pre_part,hour,minute,post_part in clock_matches:
-        part=post_part or pre_part
-        hours=int(hour)
-        if 1<=hours<12 and (part in ('chieu','toi','eveningcue','pm') or part=='trua' and hours<=2):
-            hours+=12
-        elif hours==12 and part in ('sang','am'):
-            hours=0
-        clocks.add((hours,int(minute or 0)))
+    clocks = _requested_clocks(clock_matches)
     if len(clocks)>1 or any(hour>23 or minute>59 for hour,minute in clocks):
         return result('Bạn muốn xem giờ phục vụ vào mấy giờ? Hãy gửi một giờ cụ thể, ví dụ 15:30.', 'clarify')
     clock=next((f'{hour:02d}:{minute:02d}' for hour,minute in clocks),None)
@@ -2117,10 +2231,30 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
             'Bạn hãy đặt câu hỏi trực tiếp về tra cứu tài liệu, mượn/trả hoặc dịch vụ thư viện.',
             'not_found',
         )
+    if not book_id and not raw_opac_id and not _OUTSIDE_TASK.search(intent_q):
+        card_guide = reader_card_guidance(original_question, history, is_courtesy=is_courtesy)
+        if card_guide:
+            answer, status, sources = card_guide
+            return result(answer, status, sources)
     if re.search(r'\b(?:study|meeting|group) room\b', intent_q) and re.search(r'\b(?:cost|price|fee|fees|charge|how much)\b', intent_q):
         return result('I cannot verify the room booking fee. Please confirm it with the library.', 'needs_confirmation')
     if re.search(r'\b(?:confirm|process|approve)\b', intent_q) and re.search(r'\b(?:renewal|renew)\b', intent_q):
         return result('I cannot confirm a renewal. Please check your loans in your library account.', 'clarify')
+    # An explicit holiday service-hours question takes priority over generic OPAC
+    # help, especially when phrased as "còn phục vụ" rather than "mở cửa".
+    if (not book_id and not raw_opac_id and re.search(_HOURS_PLACE, intent_q)
+            and not _OUTSIDE_TASK.search(intent_q)
+            and not GROUP_ROOM.search(intent_q)
+            and re.search(r'\b(?:con|co) phuc vu\b', intent_q)):
+        branches = requested_campuses(_campus_query(original_question))
+        if branches is not None:
+            offsets = {DAY_OFFSETS[match] for match in re.findall(r'\b(?:' + '|'.join(DAY_OFFSETS) + r')\b', intent_q)}
+            holiday = _answer_fixed_holiday(
+                state, original_question, intent_q, offsets,
+                tuple(sorted(branches)) or LIBRARY_CAMPUSES, _extract_clock_matches(original_question),
+            )
+            if holiday is not None:
+                return holiday
     if book_id is None and not raw_opac_id and not is_book_request(unquoted):
         fee_comparison = compare_published_overdue_fees(
             original_question, turn_published_rows(), unquoted=unquoted, history=history,
@@ -2213,6 +2347,9 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
                                {'title':'Hướng dẫn đăng ký mượn trên OPAC','url':'https://opacthuvien.ut.edu.vn/opac/Upload/HDSD_TRACUU_OPAC.v1.1.pdf#page=7','checked_at':None}])
     if book_id is None and _depth < 2:
         early_slots = _extract_conversation_slots(history)
+        # Use the same affirmative wording as the structured lookup. The raw
+        # last year can be one the reader explicitly ruled out.
+        target_edition_year = extract_edition_year_followup(criteria['cleaned_question'])
         early_asks_ddc = bool(re.search(r'\b(?:ddc|dewey|chi so phan loai)\b', intent_q))
         early_attrs = book_attributes(intent_q)
         if early_asks_ddc and 'shelf' not in early_attrs:
@@ -2224,7 +2361,7 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
                     return answer_question(state, question, history, on_stage=callback, book_id=opac_book['id'], user=user, _depth=_depth + 1)
                 siblings = find_sibling_editions(state.db, opac_book)
                 note = ''
-                req_year = criteria.get('year') or extract_edition_year_followup(original_question)
+                req_year = criteria.get('year') or target_edition_year
                 book_year = (opac_book.get('year') or '').strip()
                 if req_year and book_year and req_year != book_year:
                     note = f'Lưu ý: mã OPAC {raw_opac_id} tương ứng với ấn bản năm {book_year} (không phải năm {req_year}).'
@@ -2242,7 +2379,6 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
                     sources=[{'title': 'Mở OPAC thư viện', 'url': _OPAC_HOME_URL, 'checked_at': None}],
                     mode='catalog',
                 )
-        target_edition_year = extract_edition_year_followup(original_question)
         if target_edition_year and not criteria.get('authors') and not criteria.get('title_hint'):
             pool_ids = early_slots['active_list_book_ids'] or early_slots['active_book_ids']
             if pool_ids:

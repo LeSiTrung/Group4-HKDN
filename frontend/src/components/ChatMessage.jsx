@@ -1,15 +1,39 @@
-import { memo, Suspense, useEffect, useId, useRef, useState } from 'react'
+import { memo, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api, pickSafeUrl, quoteBookTitle } from '../services/chatApi.js'
 import { cleanBookDescription, displayDate, displayTime, ErrorNotice, ExternalLink, formatCirculationBadge, Icon, Status } from './UI.jsx'
 import { CirculationActionCard, GuideImage } from '@views'
 import PinBook from './PinBook.jsx'
-import { SafeMarkdown } from '../utils/safeMarkdown.jsx'
+import { renderSafeMarkdown } from '../utils/safeMarkdown.jsx'
 import { getBookmarks, isBookmarked, subscribeBookmarks, toggleBookmark } from '../utils/bookmarks.js'
 import { copyText } from '../utils/clipboard.js'
 
 const GUIDE_PDF_PREFIX = 'https://opacthuvien.ut.edu.vn/opac/Upload/HDSD_TRACUU_OPAC.v1.1.pdf#page='
 const GUIDE_IMAGE_URLS = new Set([`${GUIDE_PDF_PREFIX}3`, `${GUIDE_PDF_PREFIX}4`, `${GUIDE_PDF_PREFIX}6`])
 
+
+
+const SUPPORTING_STATUSES = new Set(['answered', 'reviewed_public', 'needs_confirmation'])
+const SOURCE_LABEL = 'Nguồn đối chiếu bổ sung'
+
+function additionalSourceLinks(sources, books, linkedUrls) {
+  if (!Array.isArray(sources) || !sources.length) return []
+  for (const book of Array.isArray(books) ? books : []) {
+    const url = pickSafeUrl(book?.url, book?.source_url)
+    if (url) linkedUrls.add(url)
+  }
+
+  const references = []
+  for (const source of sources) {
+    const href = pickSafeUrl(source?.url)
+    if (!href || linkedUrls.has(href)) continue
+    linkedUrls.add(href)
+    const { host, pathname } = new URL(href)
+    const location = host + (pathname === '/' ? '' : pathname)
+    const title = typeof source.title === 'string' ? source.title.trim() : ''
+    references.push({ href, title: title || location, location: title ? location : '' })
+  }
+  return references
+}
 
 function resolveMessageStatus(item) {
   const status = item?.status
@@ -124,6 +148,17 @@ const ChatMessage = memo(function ChatMessage({
   }
 
   const assistant = item.role === 'assistant'
+  const { content, sourceLinks } = useMemo(() => {
+    if (!assistant) return { content: item.content, sourceLinks: [] }
+    const showSources = !item.incomplete && SUPPORTING_STATUSES.has(item.status) &&
+      Array.isArray(item.sources) && item.sources.length > 0
+    const linkedUrls = showSources ? new Set() : undefined
+    const content = renderSafeMarkdown(item.content, linkedUrls)
+    return {
+      content,
+      sourceLinks: linkedUrls ? additionalSourceLinks(item.sources, item.books, linkedUrls) : [],
+    }
+  }, [assistant, item.content, item.status, item.incomplete, item.sources, item.books])
   const statusBadge = assistant ? resolveMessageStatus(item) : null
   const isSummaryReply = assistant && item.books?.length === 1 && /Tóm tắt nội dung(?:\s*\(theo mô tả biểu ghi\))?:/i.test(item.content || '')
   const timestamp = displayTime(item.created_at)
@@ -139,7 +174,7 @@ const ChatMessage = memo(function ChatMessage({
           {timestamp && <time className="message-time" dateTime={item.created_at}>{timestamp}</time>}
         </div>
         <div className="message-content">
-          {assistant ? <SafeMarkdown text={item.content || ''} /> : item.content}
+          {content}
         </div>
         {assistant && item.circulation_action && (
           <Suspense fallback={null}>
@@ -259,6 +294,22 @@ const ChatMessage = memo(function ChatMessage({
         )}
         {statusBadge && (
           <div className="message-status"><Status value={statusBadge} /></div>
+        )}
+        {sourceLinks.length > 0 && (
+          <div className="chat-source-group" role="group" aria-label={SOURCE_LABEL}>
+            <p>{SOURCE_LABEL}</p>
+            <ul>
+              {sourceLinks.map(source => (
+                <li key={source.href}>
+                  <ExternalLink href={source.href}>
+                    <span>{source.title}</span>
+                    {source.location && <small>{source.location}</small>}
+                    <span className="sr-only"> (mở trong thẻ mới)</span>
+                  </ExternalLink>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
         {assistant && (
           <div className="message-actions">
