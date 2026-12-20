@@ -80,7 +80,7 @@ def test_explicit_multi_service_question_can_return_both_reviewed_sources(client
                 ('Phòng đọc thử','Được mang laptop và vở vào phòng đọc.','reading_test','https://lic.ut.edu.vn/synthetic-reading/'),
                 ('Mượn thử','Xuất trình thẻ và làm thủ tục ở quầy.','borrow_test','https://lic.ut.edu.vn/synthetic-borrow/'),
             ]]
-    monkeypatch.setattr('app.services.assistant.retrieve_knowledge',lambda *args, **kwargs:{
+    monkeypatch.setattr('app.services.assistant.retrieve_knowledge',lambda *args:{
         'ranked':[(rows[0],.78),(rows[1],.77)],'method':'keyword','evidence':[]})
     result=client.post('/api/chat',json={'message':'Thư viện cho mang laptop vào phòng đọc không? Và muốn đem sách về cần làm gì?'}).json()
     assert result['status']=='answered',result
