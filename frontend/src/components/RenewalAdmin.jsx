@@ -72,7 +72,26 @@ export default function RenewalAdmin({ rows, busy = false, error = '', modalErro
 
   return (
     <>
-      <Notice>Chỉ đối soát sau khi kiểm tra kết quả thực tế với hệ thống hoặc đầu mối thư viện. Ghi nhận tại đây không gửi lại giao dịch gia hạn. Yêu cầu chưa rõ kết quả cần được xử lý trước khi bạn đọc xóa tài khoản.</Notice>
+      {rows && (
+        <div className="kpi-grid renewal-kpi-grid">
+          <article className="panel kpi-card">
+            <span className="kpi-label">Tổng yêu cầu</span>
+            <strong className="kpi-value">{totalSummary}</strong>
+            <small className="subtle">Đã ghi nhận từ thư viện</small>
+          </article>
+          <article className={`panel kpi-card ${pendingCount > 0 ? 'kpi-warn' : ''}`}>
+            <span className="kpi-label">Chờ đối soát</span>
+            <strong className="kpi-value">{pendingCount}</strong>
+            <small className="subtle">Cần xác minh kết quả thực tế</small>
+          </article>
+          <article className="panel kpi-card">
+            <span className="kpi-label">Đã kết thúc</span>
+            <strong className="kpi-value">{completedCount}</strong>
+            <small className="subtle">Hoàn tất đối soát</small>
+          </article>
+        </div>
+      )}
+      <Notice>Chỉ đối soát sau khi xác minh kết quả thực tế với thư viện; thao tác tại đây không gửi lại giao dịch gia hạn.</Notice>
       {rows && totalSummary > 0 && (
         <div className="inline-actions admin-pills" role="group" aria-label="Lọc trạng thái gia hạn">
           {[
@@ -120,8 +139,15 @@ export default function RenewalAdmin({ rows, busy = false, error = '', modalErro
             </tbody>
           </table>
         </div>
-      ) : totalSummary ? <Empty icon="search" title="Không có yêu cầu phù hợp">Thử mã khác hoặc đặt lại bộ lọc.</Empty>
-        : <Empty icon="check" title="Chưa có yêu cầu gia hạn">Các giao dịch được thư viện ghi nhận sẽ xuất hiện tại đây để theo dõi kết quả.</Empty>)}
+      ) : totalSummary ? (
+        <div className="panel empty-panel">
+          <Empty icon="search" title="Không có yêu cầu phù hợp">Thử mã khác hoặc đặt lại bộ lọc.</Empty>
+        </div>
+      ) : (
+        <div className="panel empty-panel">
+          <Empty icon="check" title="Chưa có yêu cầu gia hạn">Các giao dịch được thư viện ghi nhận sẽ xuất hiện tại đây để theo dõi kết quả.</Empty>
+        </div>
+      ))}
       {serverPaginated && pages > 1 && (
         <nav className="pagination" aria-label="Phân trang yêu cầu gia hạn">
           <button type="button" className="secondary" disabled={busy || currentPage <= 1} onClick={() => onQuery({ ...(query || {}), page: currentPage - 1 })}>Trang trước</button>

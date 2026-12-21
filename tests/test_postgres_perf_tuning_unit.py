@@ -184,3 +184,37 @@ def test_qdrant_create_collection_supports_in_ram_mode(monkeypatch, tmp_path):
     idx._create_collection("books_chunks_v2_default", 384)
     assert len(calls) == 1
     assert "hnsw_config" not in calls[0][1]
+
+
+def test_postgres_status_omits_absent_laptop_node_in_single_server_mode():
+    from app.database.postgres import PostgresStore, QueryMetrics
+
+    store = PostgresStore.__new__(PostgresStore)
+    store.node = "instabox"
+    store.cluster_id = "cluster-single"
+    store._direct_session = True
+    store._prepare_threshold = 5
+    store.metrics = QueryMetrics()
+    store.pool_stats = lambda: {"size": 4, "available": 3, "min": 1, "max": 12, "in_use": 1, "waiting": 0}
+
+    class _FakeDb:
+        def execute(self, _sql):
+            class _Res:
+                def fetchall(self):
+                    return [("instabox", 4.2)]
+            return _Res()
+
+    status = store.status(db=_FakeDb())
+    assert [n["name"] for n in status["nodes"]] == ["instabox"]
+    assert status["nodes"][0]["online"] is True
+
+
+def test_woff2_mime_type_registered_on_app_creation(tmp_path):
+    import mimetypes
+
+    from app.main import create_app
+
+    create_app(tmp_path / "data", testing=True)
+    mime, _ = mimetypes.guess_type("be-vietnam-pro.woff2")
+    assert mime == "font/woff2"
+

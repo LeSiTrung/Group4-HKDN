@@ -45,17 +45,12 @@ function prodSecurityMeta(apiBaseUrl) {
 }
 
 function pruneFontSubsets() {
-  const loraDropRe = /\/\*\s*lora-(?:cyrillic-ext|cyrillic|math|symbols)-[^*]*\*\/\s*@font-face\s*\{[^}]*\}\s*/g
   const woffFallbackRe = /,\s*url\([^)]+\.woff\)\s*format\(['"]woff['"]\)/g
   return {
     name: 'prune-font-subsets',
     enforce: 'pre',
     transform(code, id) {
       const cleanId = id.replace(/\\/g, '/').split('?')[0]
-      if (cleanId.endsWith('/@fontsource-variable/lora/index.css')) {
-        const next = code.replace(loraDropRe, '')
-        return next !== code ? { code: next, map: null } : null
-      }
       if (/\/@fontsource\/be-vietnam-pro\/[^/]+\.css$/.test(cleanId)) {
         const next = code.replace(woffFallbackRe, '')
         return next !== code ? { code: next, map: null } : null

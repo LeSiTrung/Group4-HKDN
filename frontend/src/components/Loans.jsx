@@ -176,7 +176,7 @@ function IntegratedCirculation({ user, onLogin }) {
       <div className="page-heading">
         <span className="eyebrow">DỊCH VỤ BẠN ĐỌC</span>
         <h1>Sách đang mượn</h1>
-        <p>Đăng ký mượn, nhận sách, gia hạn và trả tài liệu giấy trực tiếp từ danh mục thư viện.</p>
+        <p>Đăng ký, nhận, gia hạn và trả tài liệu giấy trực tuyến.</p>
       </div>
 
       {!user ? (
@@ -229,7 +229,7 @@ function IntegratedCirculation({ user, onLogin }) {
               <input
                 type="search"
                 aria-label="Tìm sách trong danh mục để mượn"
-                placeholder="Nhập tên sách, tác giả hoặc chủ đề (tài liệu giấy để mượn, tài liệu trực tuyến để đọc online)…"
+                placeholder="Tên sách, tác giả hoặc chủ đề…"
                 value={quickQuery}
                 onChange={event => setQuickQuery(event.target.value)}
                 maxLength={200}
@@ -336,12 +336,18 @@ function IntegratedCirculation({ user, onLogin }) {
           {data && (
             <div className={`results-list ${tabLoading ? 'is-refreshing' : ''}`}>
               {items.length === 0 ? (
-                <div className="panel">
+                <div className="panel empty-panel">
                   <Empty icon="book" title="Chưa có tài liệu trong mục này">
                     {filter === 'history'
                       ? 'Các sách bạn đã trả hoặc hủy đăng ký sẽ xuất hiện tại đây.'
-                      : 'Tìm tài liệu giấy ở ô phía trên, trong mục Tra cứu tài liệu, hoặc nhờ Trợ lý thư viện đăng ký mượn giúp bạn.'}
+                      : 'Tra cứu tài liệu giấy hoặc nhờ trợ lý đăng ký mượn nhanh.'}
                   </Empty>
+                  {filter !== 'history' && (
+                    <div className="inline-actions center-actions empty-actions">
+                      <a className="primary compact-action" href="#catalog"><Icon name="search" size={16} />Tra cứu danh mục</a>
+                      <a className="secondary compact-action" href="#chat"><Icon name="chat" size={16} />Hỏi trợ lý</a>
+                    </div>
+                  )}
                 </div>
               ) : items.map(loan => {
                 const overdue = Boolean(loan.overdue)

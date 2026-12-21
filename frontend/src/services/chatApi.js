@@ -3,9 +3,33 @@ import { recordServerRetry } from './serverCooldown.js'
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
 let sessionVersion = 0
 let sessionMarker = null
+const READ_CACHE_MAX = 24
+const fetchCaches = new WeakMap()
+
+function cacheBucket() {
+  if (typeof fetch !== 'function') return null
+  let bucket = fetchCaches.get(fetch)
+  if (!bucket) {
+    bucket = new Map()
+    fetchCaches.set(fetch, bucket)
+  }
+  return bucket
+}
+
+function readCacheTtl(path) {
+  if (/^\/catalog\/\d+$/.test(path)) return 12000
+  if (path === '/study-updates') return 8000
+  return 0
+}
+
+export function clearApiCache() {
+  cacheBucket()?.clear()
+}
+
 export function resetApiSession(marker = null) {
   sessionVersion++
   sessionMarker = marker
+  clearApiCache()
 }
 
 function parseRetrySeconds(value) {
@@ -66,9 +90,27 @@ function createRequestSignal(externalSignal, timeoutMs = 90000) {
   }
 }
 
-export async function api(path, { body, responseType, timeoutMs = 90000, ...options } = {}) {
+export async function api(path, { body, responseType, timeoutMs = 90000, fresh = false, ...options } = {}) {
   const version = sessionVersion
-  const loadsIdentity = ['/auth/login', '/auth/register'].includes(path) || (path === '/auth/me' && (options.method || 'GET').toUpperCase() === 'GET')
+  const method = (options.method || 'GET').toUpperCase()
+  const isGet = method === 'GET' && body === undefined && !responseType
+  if (method !== 'GET' && method !== 'HEAD') clearApiCache()
+  const cacheTtl = isGet && !fresh ? readCacheTtl(path) : 0
+  const bucket = cacheTtl > 0 ? cacheBucket() : null
+  const cacheKey = bucket ? `${version}:${path}` : ''
+  if (bucket && cacheKey) {
+    const cached = bucket.get(cacheKey)
+    if (cached && Date.now() - cached.ts < cacheTtl) {
+      if (options.signal?.aborted) {
+        const cancelled = new Error('Đã dừng yêu cầu.')
+        cancelled.aborted = true
+        throw cancelled
+      }
+      return cached.data
+    }
+    if (cached) bucket.delete(cacheKey)
+  }
+  const loadsIdentity = ['/auth/login', '/auth/register'].includes(path) || (path === '/auth/me' && method === 'GET')
   const publicResource = path === '/health' || path.startsWith('/catalog')
   const credentials = options.credentials ?? (publicResource ? 'omit' : 'include')
   const bindSession = credentials !== 'omit' && !loadsIdentity
@@ -103,6 +145,10 @@ export async function api(path, { body, responseType, timeoutMs = 90000, ...opti
     if (loadsIdentity) return { ...data, sessionMarker: response.headers?.get('X-Library-Session') ?? null }
     if (version === sessionVersion && path === '/auth/password') {
       sessionMarker = response.headers?.get('X-Library-Session') ?? null
+    }
+    if (bucket && cacheKey && version === sessionVersion) {
+      if (bucket.size >= READ_CACHE_MAX) bucket.delete(bucket.keys().next().value)
+      bucket.set(cacheKey, { ts: Date.now(), data })
     }
     return data
   } catch (error) {

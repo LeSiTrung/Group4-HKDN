@@ -23,12 +23,12 @@ const semanticMessages = {
   unavailable: 'Tìm kiếm theo nội dung tạm thời chưa sẵn sàng. Bạn có thể đổi từ khóa hoặc thử lại sau.',
 }
 const popularTopics = [
-  'Python',
-  'Logistics',
-  'Kỹ thuật ô tô',
-  'Hàng hải',
-  'Cơ sở dữ liệu',
-  'Trí tuệ nhân tạo',
+  { label: 'Python', icon: 'code', meta: 'Lập trình & thuật toán' },
+  { label: 'Logistics', icon: 'parcel', meta: 'Chuỗi cung ứng & vận tải' },
+  { label: 'Kỹ thuật ô tô', icon: 'filters', meta: 'Động cơ & cơ điện tử' },
+  { label: 'Hàng hải', icon: 'globe', meta: 'Điều khiển tàu & cảng biển' },
+  { label: 'Cơ sở dữ liệu', icon: 'file', meta: 'SQL & thiết kế hệ thống' },
+  { label: 'Trí tuệ nhân tạo', icon: 'sparkle', meta: 'Học máy & khoa học dữ liệu' },
 ]
 
 const advancedFilterLabels = {
@@ -530,12 +530,35 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
       )}
 
       <form className="panel catalog-search" onSubmit={submit}>
-        <Field label="Từ khóa tìm kiếm">
-          <div className="input-with-icon">
-            <Icon name="search" />
-            <input ref={queryInput} value={query} enterKeyHint="search" onChange={event => setQuery(event.target.value)} placeholder="Tên sách, tác giả hoặc chủ đề…" required maxLength={200} />
+        <div className="catalog-hero-row">
+          <Field label="Từ khóa tìm kiếm">
+            <div className="input-with-icon input-clearable">
+              <Icon name="search" />
+              <input ref={queryInput} value={query} enterKeyHint="search" onChange={event => setQuery(event.target.value)} placeholder="Tên sách, tác giả hoặc chủ đề…" required maxLength={200} />
+              {query && (
+                <button
+                  type="button"
+                  className="input-clear-btn"
+                  aria-label="Xóa từ khóa"
+                  onClick={() => { setQuery(''); queryInput.current?.focus() }}
+                >
+                  <Icon name="close" size={14} />
+                </button>
+              )}
+            </div>
+          </Field>
+          <div className="catalog-submit-group">
+            <button className="primary" disabled={busy || !query.trim()}>
+              <Icon name="search" size={18} />{busy ? 'Đang tìm…' : 'Tra cứu'}
+            </button>
+            {busy && (
+              <button type="button" className="secondary" onClick={cancelSearch}>Hủy tìm</button>
+            )}
+            {hasFilters && (
+              <button type="button" className="secondary" onClick={clearFilters}>Xóa bộ lọc</button>
+            )}
           </div>
-        </Field>
+        </div>
         <button className="catalog-filter-toggle secondary" type="button" aria-expanded={filtersOpen}
           aria-controls="catalog-filters" onClick={() => setFiltersOpen(open => !open)}>
           <Icon name="filters" size={18} />{filtersOpen ? 'Ẩn bộ lọc' : 'Bộ lọc'}{filterCount > 0 && ' (' + filterCount + ')'}
@@ -562,15 +585,15 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
               {Object.entries(sortLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </Field>
-          <Field label="Từ năm">
-            <input value={yearFrom} onChange={event => setYearFrom(event.target.value)} placeholder="VD: 2018" maxLength={4} inputMode="numeric" pattern="[0-9]{4}" />
-          </Field>
-          <Field label="Đến năm">
-            <input value={yearTo} onChange={event => setYearTo(event.target.value)} placeholder="VD: 2026" maxLength={4} inputMode="numeric" pattern="[0-9]{4}" />
-          </Field>
           <details className="catalog-advanced">
-            <summary>Bộ lọc nâng cao ({Object.keys(activeAdvanced).length})</summary>
+            <summary>Bộ lọc nâng cao ({Object.keys(activeAdvanced).length + (yearFrom.trim() ? 1 : 0) + (yearTo.trim() ? 1 : 0)})</summary>
             <div className="form-grid">
+              <Field label="Từ năm">
+                <input value={yearFrom} onChange={event => setYearFrom(event.target.value)} placeholder="VD: 2018" maxLength={4} inputMode="numeric" pattern="[0-9]{4}" />
+              </Field>
+              <Field label="Đến năm">
+                <input value={yearTo} onChange={event => setYearTo(event.target.value)} placeholder="VD: 2026" maxLength={4} inputMode="numeric" pattern="[0-9]{4}" />
+              </Field>
               {[['author','Tên tác giả'],['publisher','Nhà xuất bản'],['subject','Chuyên ngành']].map(([key,label]) =>
                 <Field key={key} label={label}><input maxLength={100} value={filters[key] || ''} onChange={changeFilter(key)} /></Field>)}
               {[['campus','Cơ sở',{'1':'Cơ sở 1','2':'Cơ sở 2','3':'Cơ sở 3'}],['language','Ngôn ngữ',{vi:'Tiếng Việt',en:'Tiếng Anh'}],
@@ -582,19 +605,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
             </div>
             <label><input type="checkbox" checked={filters.available === 'true'} onChange={changeFilter('available')} /> Chỉ sách có số bản còn mượn được đã đối chiếu</label>
             <label><input type="checkbox" disabled={sort !== 'relevance'} checked={sort === 'relevance' && filters.rerank === 'true'} onChange={changeFilter('rerank')} /> Xếp hạng lại 40 kết quả đầu khi sắp xếp theo mức độ phù hợp</label>
-            <p className="subtle">Áp dụng cho danh mục đã đối chiếu. Tài liệu thiếu thông tin ở trường đang lọc sẽ được loại khỏi kết quả.</p>
           </details>
-        </div>
-        <div className="catalog-submit-group">
-          <button className="primary" disabled={busy || !query.trim()}>
-            <Icon name="search" size={18} />{busy ? 'Đang tìm…' : 'Tra cứu'}
-          </button>
-          {busy && (
-            <button type="button" className="secondary" onClick={cancelSearch}>Hủy tìm</button>
-          )}
-          {hasFilters && (
-            <button type="button" className="secondary" onClick={clearFilters}>Xóa bộ lọc</button>
-          )}
         </div>
       </form>
 
@@ -624,10 +635,15 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
       {!result && !busy && !error && (
         <section className="panel topic-discovery" aria-label="Chủ đề phổ biến tại UTH">
           <h2 className="topic-heading">Gợi ý chủ đề tra cứu nhanh</h2>
-          <div className="inline-actions">
+          <div className="topic-grid">
             {popularTopics.map(topic => (
-              <button key={topic} type="button" className="secondary topic-chip" onClick={() => selectTopic(topic)}>
-                {topic}
+              <button key={topic.label} type="button" className="topic-card" aria-label={topic.label} onClick={() => selectTopic(topic.label)}>
+                <span className="topic-card-icon" aria-hidden="true"><Icon name={topic.icon} size={18} /></span>
+                <span className="topic-card-copy">
+                  <strong>{topic.label}</strong>
+                  <span aria-hidden="true">{topic.meta}</span>
+                </span>
+                <Icon className="card-arrow" name="arrow" size={15} />
               </button>
             ))}
           </div>
@@ -644,7 +660,12 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
       )}
       {local && !result.warning && <Notice>Thông tin được lưu từ mục lục thư viện, không phản ánh tình trạng mượn hiện tại hoặc số bản còn trên kệ.</Notice>}
       {result?.warning && !circulationEnabled && <Notice>{result.warning}</Notice>}
-      {busy && !result && <div className="loading-state" role="status">Đang tra cứu tài liệu…</div>}
+      {busy && !result && (
+        <div className="catalog-skeleton" role="status" aria-label="Đang tra cứu tài liệu…">
+          <span className="sr-only">Đang tra cứu tài liệu…</span>
+          <i aria-hidden="true" /><i aria-hidden="true" /><i aria-hidden="true" />
+        </div>
+      )}
       {result?.guidance && <Empty icon="chat" title="Bạn đang hỏi cách sử dụng thư viện">Trợ lý có thể hướng dẫn quy trình tra cứu và mượn sách. <a href="#chat">Hỏi Trợ lý thư viện</a></Empty>}
 
       {result && !result.guidance && (
@@ -719,9 +740,6 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
                     {cleanBookDescription(item.description) && <p className="catalog-description">{cleanBookDescription(item.description)}</p>}
                     {item.marc_match && <small className="subtle block">{item.marc_match === 'subjects' ? 'Khớp chủ đề OPAC' : 'Khớp mô tả nội dung OPAC'} · {displayDate(item.marc?.checked_at)}</small>}
                     {item.checked_at && <small className="subtle block">Đối chiếu: {displayDate(item.checked_at)}</small>}
-                    {circBadge && circ?.stock_default && !activeLoan && (
-                      <small className="subtle block">Website chưa xác nhận số bản thực tế tại quầy.</small>
-                    )}
                     <div className="inline-actions catalog-actions">
                       {circulationEnabled && local && item.id && isDigital && safeBookUrl && (
                         <ExternalLink className="primary compact-action" href={safeBookUrl}>

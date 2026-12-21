@@ -26,6 +26,7 @@
 .uth-overview .kpi-interactive:focus-visible { outline-offset: -3px; }
 .uth-overview .kpi-value { font: 700 26px/1.25 'Be Vietnam Pro', sans-serif; letter-spacing: -.03em; }
 .uth-overview .kpi-label { font-weight: 600; }
+.uth-overview .kpi-card small { font-size: 12px; line-height: 1.4; }
 .uth-overview .kpi-warn .kpi-value { color: var(--warning-ink); }
 .uth-overview .work-pulse { display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1fr); gap: 16px; margin-bottom: 16px; }
 .uth-overview .work-pulse > article { min-width: 0; margin: 0; padding: 18px 20px; }

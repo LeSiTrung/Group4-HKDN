@@ -54,8 +54,7 @@ export default function ReaderMemory() {
   return (
     <section className="panel stack" aria-label="Trí nhớ cá nhân">
       <h2>Trí nhớ cá nhân</h2>
-      <p>Mặc định tắt. Khi bạn bật, chatbot có thể dùng các mục dưới đây trong những cuộc trò chuyện mới của tài khoản này.</p>
-      <p className="subtle">Trong từng cuộc trò chuyện, chatbot vẫn ghi nhận sách, cơ sở và đề tài bạn yêu cầu nhớ. Xóa hội thoại để xóa cả tóm tắt của hội thoại đó. Tắt trí nhớ cá nhân chỉ xóa hồ sơ bên dưới.</p>
+      <p className="subtle">Mặc định tắt. Khi bật, trợ lý dùng hồ sơ học tập này cho các cuộc trò chuyện mới và tách biệt với lịch sử hội thoại.</p>
       <ErrorNotice>{error}</ErrorNotice>
       {notice && <p role="status">{notice}</p>}
       {!data ? (

@@ -793,8 +793,8 @@ export default function ChatWindow({
           {user
             ? 'Lịch sử được lưu trong tài khoản.'
             : persistGuest
-              ? 'Phiên khách được lưu tạm trong tab hiện tại và xóa khi đóng tab hoặc tạo hội thoại mới.'
-              : 'Phiên khách chỉ lưu trò chuyện khi trang này còn mở.'}
+              ? 'Phiên khách lưu tạm trong tab hiện tại.'
+              : 'Phiên khách chỉ lưu khi trang này còn mở.'}
         </p>
       </div>
       {detailBookId !== null && (
