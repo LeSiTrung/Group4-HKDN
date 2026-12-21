@@ -295,7 +295,8 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
         try:
             if postgres_url or shared_url:
                 from .services.shared_queue import SharedQueue
-                if not testing and (node or shared_url) and (not settings.secure_cookies or 'https://junndung.tech' not in settings.origins):
+                public_origin = os.getenv('PUBLIC_BASE_URL', 'https://junndung.tech').rstrip('/')
+                if not testing and (node or shared_url) and (not settings.secure_cookies or public_origin not in settings.origins):
                     raise ValueError('Shared mode requires secure cookies and the main site origin')
                 if postgres_url:
                     from .database.postgres import PostgresStore

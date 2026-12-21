@@ -574,7 +574,7 @@ def _request_generation(provider, endpoint, model, messages, schema, keep_alive,
     if opts.get('queue_timeout') is not None:
         queue_timeout = max(0.0, min(10.0, float(opts['queue_timeout'])))
     else:
-        queue_timeout = _float_env('LLM_QUEUE_TIMEOUT', 2.5, 0.0, 10.0)
+        queue_timeout = _float_env('LLM_QUEUE_TIMEOUT', 5.0, 0.0, 10.0)
     acquired = _MODEL_CAPACITY.acquire(blocking=False) if queue_timeout <= 0 else _MODEL_CAPACITY.acquire(timeout=queue_timeout)
     if not acquired:
         logger.warning('LLM admission queue timed out after %.2fs', queue_timeout)

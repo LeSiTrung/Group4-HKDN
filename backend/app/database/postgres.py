@@ -15,7 +15,7 @@ from psycopg_pool import ConnectionPool, PoolTimeout
 from ..config import clamped_int
 from .shared import Conflict, Unavailable, _check_connection, validate
 
-EXPECTED_REVISION = "0005_isbn"
+EXPECTED_REVISION = "0006_perf_indexes"
 
 _CLOCK_EXPRESSIONS = {
     "strftime('%Y-%m-%dT%H:%M:%SZ','now')": "statement_timestamp()",

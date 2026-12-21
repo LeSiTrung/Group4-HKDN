@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api } from '../services/chatApi.js'
-import { downloadBlob } from '../utils/download.js'
+import { api, downloadApiFile } from '../services/chatApi.js'
+import { downloadBlob, localTodayIso } from '../utils/download.js'
 import { safeFormula } from '../utils/formula.js'
-import { displayDate, Empty, ErrorNotice, Field, Icon, Modal } from './UI.jsx'
+import { displayDate, Empty, ErrorNotice, Field, Icon, Modal, Notice } from './UI.jsx'
 import './adminOperations.css'
 
 const STATUS_FILTERS = [
@@ -129,24 +129,40 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
   const total = data?.total || 0
   const pages = Math.max(1, Math.ceil(total / (data?.page_size || 20)))
 
-  function exportLoansCsv() {
-    if (!items.length) return
-    const escape = value => `"${safeFormula(value).replace(/"/g, '""')}"`
-    const header = ['MaPhieu', 'TrangThai', 'QuaHan', 'TenSach', 'BanDoc', 'Email', 'HanTra', 'NgayTra'].join(',')
-    const lines = items.map(loan => [
-      loan.id,
-      loan.status,
-      loan.overdue ? `Quá hạn ${loan.days_overdue} ngày` : '',
-      loan.book?.title || `Tài liệu #${loan.book_id}`,
-      loan.reader?.name || `#${loan.user_id}`,
-      loan.reader?.email || '',
-      loan.due_date || '',
-      loan.returned_at || '',
-    ].map(escape).join(','))
-    downloadBlob(
-      new Blob([`\uFEFF${header}\n${lines.join('\n')}\n`], { type: 'text/csv;charset=utf-8' }),
-      `uth-muon-tra-${new Date().toISOString().slice(0, 10)}.csv`,
-    )
+  const [exportingCsv, setExportingCsv] = useState(false)
+
+  async function exportLoansCsv() {
+    if (!total || exportingCsv) return
+    if (items.length >= total && items.length > 0) {
+      const escape = value => `"${safeFormula(value).replace(/"/g, '""')}"`
+      const header = ['MaPhieu', 'TrangThai', 'QuaHan', 'TenSach', 'BanDoc', 'Email', 'HanTra', 'NgayTra'].join(',')
+      const lines = items.map(loan => [
+        loan.id,
+        loan.status,
+        loan.overdue ? `Quá hạn ${loan.days_overdue} ngày` : '',
+        loan.book?.title || `Tài liệu #${loan.book_id}`,
+        loan.reader?.name || `#${loan.user_id}`,
+        loan.reader?.email || '',
+        loan.due_date || '',
+        loan.returned_at || '',
+      ].map(escape).join(','))
+      downloadBlob(
+        new Blob([`\uFEFF${header}\n${lines.join('\n')}\n`], { type: 'text/csv;charset=utf-8' }),
+        `uth-muon-tra-${localTodayIso()}.csv`,
+      )
+      return
+    }
+    setExportingCsv(true)
+    setError('')
+    try {
+      const qs = new URLSearchParams({ status: statusFilter, ...(query ? { q: query } : {}) })
+      await downloadApiFile(`/admin/circulation/loans/export?${qs}`, `uth-muon-tra-${localTodayIso()}.csv`)
+      if (mounted.current) setNotice('Đã xuất toàn bộ danh sách mượn trả theo bộ lọc ra tệp CSV.')
+    } catch (err) {
+      if (mounted.current) setError(err.message)
+    } finally {
+      if (mounted.current) setExportingCsv(false)
+    }
   }
 
   return (
@@ -220,12 +236,9 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
             Đặt lại
           </button>
         )}
-        <button type="button" className="secondary" disabled={busy} onClick={() => setRefreshTick(v => v + 1)}>
-          <Icon name="refresh" size={15} /> Làm mới
-        </button>
-        {items.length > 0 && (
-          <button type="button" className="secondary" disabled={busy} onClick={exportLoansCsv}>
-            <Icon name="download" size={15} /> Xuất CSV trang này
+        {total > 0 && (
+          <button type="button" className="secondary" disabled={busy || exportingCsv} onClick={exportLoansCsv}>
+            <Icon name="download" size={15} /> {exportingCsv ? 'Đang xuất…' : 'Xuất CSV toàn bộ'}
           </button>
         )}
       </form>
@@ -247,9 +260,9 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
       <ErrorNotice>{error}</ErrorNotice>
       {notice && <div className="notice success-notice" role="status"><Icon name="check" /><span>{notice}</span></div>}
 
-      {busy && !pendingAction && !stockEdit && <div className="loading-state" role="status">Đang tải danh sách mượn trả…</div>}
-      {data && !busy && <div className="ops-summary" role="status">
-        <span>{total.toLocaleString('vi')} phiếu{query && ` khớp “${query}”`}</span>
+      {busy && !data && !pendingAction && !stockEdit && <div className="loading-state" role="status">Đang tải danh sách mượn trả…</div>}
+      {data && <div className="ops-summary" role="status">
+        <span>{total.toLocaleString('vi')} phiếu{query && ` khớp “${query}”`}{busy ? ' · Đang cập nhật…' : ''}</span>
         <span>Thống kê phía trên áp dụng cho toàn bộ kho</span>
       </div>}
 
@@ -261,7 +274,7 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
         </div>
       )}
 
-      <div className="results-list" aria-busy={busy}>
+      <div className={`results-list ${busy ? 'is-refreshing' : ''}`} aria-busy={busy}>
         {items.map(loan => {
           const tone = loan.overdue
             ? 'warning'
@@ -327,7 +340,11 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
                   disabled={busy}
                   onClick={() => {
                     setStockError('')
-                    setStockEdit({ bookId: loan.book_id, title: loan.book?.title || `Tài liệu #${loan.book_id}` })
+                    setStockEdit({
+                      bookId: loan.book_id,
+                      title: loan.book?.title || `Tài liệu #${loan.book_id}`,
+                      activeLoans: Number(loan.stock?.active_loans || 0),
+                    })
                     setStockValue(String(loan.stock?.total_copies ?? 3))
                   }}
                 >
@@ -365,10 +382,13 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
         <Modal title="Cập nhật số bản tài liệu giấy" onClose={() => { if (!busy) { setStockError(''); setStockEdit(null) } }}>
           <form className="stack" onSubmit={saveStock}>
             <p><strong>{stockEdit.title}</strong></p>
+            {stockEdit.activeLoans > 0 && (
+              <Notice>Hiện có {stockEdit.activeLoans} bản đang mượn/đăng ký. Tổng số bản tối thiểu là {stockEdit.activeLoans}.</Notice>
+            )}
             <Field label="Tổng số bản giấy trong kho" hint="Nhập từ 0 đến 999 bản.">
               <input
                 type="number"
-                min={0}
+                min={stockEdit.activeLoans || 0}
                 max={999}
                 value={stockValue}
                 onChange={event => setStockValue(event.target.value)}

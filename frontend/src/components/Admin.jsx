@@ -146,7 +146,7 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [search, setSearch] = useState('')
   const [scheduleClosed, setScheduleClosed] = useState(false)
-  const [scheduleExtraDays, setScheduleExtraDays] = useState([])
+  const [scheduleDays, setScheduleDays] = useState([0])
   const [branchFilter, setBranchFilter] = useState('all')
   const [editingSchedule, setEditingSchedule] = useState(null)
   const [scheduleDirty, setScheduleDirty] = useState(false)
@@ -156,6 +156,8 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
   const [gapQuery, setGapQuery] = useState({ kind: 'all', state: 'open', q: '', page: 1 })
   const [bookQuery, setBookQuery] = useState({ q: '', page: 1, published: 'all', kind: 'all' })
   const [auditQuery, setAuditQuery] = useState({ q: '', category: 'all', actor_id: '', date_from: '', date_to: '', page: 1 })
+  const [renewalQuery, setRenewalQuery] = useState({ state: 'all', q: '', page: 1 })
+  const [userQuery, setUserQuery] = useState({ q: '', role: 'all', active: 'all', page: 1 })
 
   useEffect(() => {
     mounted.current = true
@@ -246,7 +248,22 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
               ...(auditQuery.date_from ? { date_from: auditQuery.date_from } : {}),
               ...(auditQuery.date_to ? { date_to: auditQuery.date_to } : {}),
             })}`
-            : ''
+            : tab === 'renewals' && (renewalQuery.page > 1 || renewalQuery.q || renewalQuery.state !== 'all')
+              ? `?${new URLSearchParams({
+                page: renewalQuery.page,
+                page_size: 20,
+                ...(renewalQuery.state && renewalQuery.state !== 'all' ? { state: renewalQuery.state } : {}),
+                ...(renewalQuery.q ? { q: renewalQuery.q } : {}),
+              })}`
+              : tab === 'users' && (userQuery.page > 1 || userQuery.q || userQuery.role !== 'all' || userQuery.active !== 'all')
+                ? `?${new URLSearchParams({
+                  page: userQuery.page,
+                  page_size: 25,
+                  ...(userQuery.q ? { q: userQuery.q } : {}),
+                  ...(userQuery.role && userQuery.role !== 'all' ? { role: userQuery.role } : {}),
+                  ...(userQuery.active && userQuery.active !== 'all' ? { active: userQuery.active } : {}),
+                })}`
+                : ''
     const query = tab === 'status' && refreshStatus.current ? '?refresh=true' : params
     refreshStatus.current = false
     api(`/admin/${tab}${query}`, { signal: controller.signal })
@@ -265,7 +282,7 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
       .catch(err => { if (!ignore && !err.aborted) setError(err.message) })
       .finally(() => { if (!ignore) setLoading(false) })
     return () => { ignore = true; controller.abort() }
-  }, [tab, forbiddenTab, version, feedbackQuery, gapQuery, bookQuery, auditQuery, onStatusSummary])
+  }, [tab, forbiddenTab, version, feedbackQuery, gapQuery, bookQuery, auditQuery, renewalQuery, userQuery, onStatusSummary])
 
   useEffect(() => {
     if (tab !== 'status' || forbiddenTab || loading || busy) return
@@ -349,26 +366,38 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
     if (result) form.reset()
   }
 
+  function validateScheduleData(data) {
+    if (data.valid_from && data.valid_until && data.valid_from > data.valid_until) {
+      return 'Ngày kết thúc hiệu lực phải sau hoặc bằng ngày bắt đầu.'
+    }
+    if (!data.closed && data.opens && data.closes && data.opens >= data.closes) {
+      return 'Giờ đóng cửa phải sau giờ mở cửa.'
+    }
+    return ''
+  }
+
   async function schedule(event) {
     event.preventDefault()
     const form = event.currentTarget
     const data = Object.fromEntries(new FormData(form))
     const primaryWeekday = Number(data.weekday)
     data.closed = data.closed === 'on'
-    if (scheduleExtraDays.length > 0) {
-      const days = [...new Set([primaryWeekday, ...scheduleExtraDays])].sort((a, b) => a - b)
+    const invalid = validateScheduleData(data)
+    if (invalid) { setError(invalid); return }
+    const days = [...new Set(scheduleDays.length ? scheduleDays : [primaryWeekday])].sort((a, b) => a - b)
+    if (days.length > 1) {
       delete data.weekday
       data.weekdays = days
       const result = await mutate('schedules/bulk', {
         body: data,
         message: `Đã lưu ${days.length} lịch phục vụ với thông tin người xác minh.`,
       })
-      if (result) { form.reset(); setScheduleClosed(false); setPrimaryDay(0); setScheduleExtraDays([]) }
+      if (result) { form.reset(); setScheduleClosed(false); setPrimaryDay(0); setScheduleDays([0]) }
       return
     }
-    data.weekday = primaryWeekday
+    data.weekday = days[0]
     const result = await mutate('schedules', { body: data, message: 'Đã lưu lịch phục vụ với thông tin người xác minh.' })
-    if (result) { form.reset(); setScheduleClosed(false) }
+    if (result) { form.reset(); setScheduleClosed(false); setPrimaryDay(0); setScheduleDays([0]) }
   }
 
   async function saveScheduleEdit(event) {
@@ -381,6 +410,8 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
       data.opens = ''
       data.closes = ''
     }
+    const invalid = validateScheduleData(data)
+    if (invalid) { setModalError(invalid); return }
     const result = await mutate(`schedules/${editingSchedule.id}`, {
       method: 'PUT',
       body: data,
@@ -440,10 +471,14 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
     })
   }
 
-  function resolveGap(messageId, resolution, match) {
+  function resolveGap(messageId, resolution, match, note = '') {
     return mutate(`gaps/${messageId}/resolve`, {
       method: 'POST',
-      body: { resolution, ...(match ? { knowledge_id: match.id, revision: match.revision } : {}) },
+      body: {
+        resolution,
+        ...(match ? { knowledge_id: match.id, revision: match.revision } : {}),
+        ...(note ? { note } : {}),
+      },
       message: resolution === 'resolved'
         ? 'Đã đánh dấu khoảng trống tri thức là đã xử lý.'
         : 'Đã bỏ qua câu hỏi ngoài phạm vi khỏi hàng đợi.',
@@ -618,7 +653,7 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
         <ErrorBoundary resetKey={`${tab}-${version}`}>
         <Suspense fallback={panelFallback}>
           {tab === 'books' && <BookAdmin rows={rows} busy={busy || loading} error={error} modalError={modalError} clearModalError={clearModalError} query={bookQuery} onQuery={setBookQuery} onMutate={mutate} circulationEnabled={circulationEnabled} />}
-          {tab === 'renewals' && <RenewalAdmin rows={rows} busy={busy} error={error} modalError={modalError} clearModalError={clearModalError} onMutate={mutate} />}
+          {tab === 'renewals' && <RenewalAdmin rows={rows} busy={busy || loading} error={error} modalError={modalError} clearModalError={clearModalError} query={renewalQuery} onQuery={setRenewalQuery} onMutate={mutate} />}
           {tab === 'feedback' && <FeedbackAdmin rows={rows} loading={loading} query={feedbackQuery} onQuery={setFeedbackQuery} onCreateKnowledge={createKnowledgeFromFeedback} />}
           {tab === 'gaps' && (
             <KnowledgeGapAdmin
@@ -828,27 +863,29 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
             )}
             <form className="panel stack" onSubmit={schedule}>
               <h3>Thêm lịch đã đối chiếu</h3>
-              <ScheduleFormFields closed={scheduleClosed} onWeekday={setPrimaryDay} />
+              <ScheduleFormFields closed={scheduleClosed} onWeekday={day => { setPrimaryDay(day); setScheduleDays(cur => (cur.includes(day) ? cur : [...cur, day])) }} />
               <div className="weekday-quick-box">
                 <div className="inline-actions space-between">
-                  <small className="subtle">Áp dụng nhanh thêm cho nhiều thứ trong tuần (tùy chọn):</small>
+                  <small className="subtle">Chọn các thứ trong tuần áp dụng:</small>
                   <div className="inline-actions">
-                    <button type="button" className="text-button" onClick={() => setScheduleExtraDays([0, 1, 2, 3, 4])}>Thứ 2 – Thứ 6</button>
-                    <button type="button" className="text-button" onClick={() => setScheduleExtraDays([0, 1, 2, 3, 4, 5])}>Thứ 2 – Thứ 7</button>
-                    <button type="button" className="text-button" onClick={() => setScheduleExtraDays([0, 1, 2, 3, 4, 5, 6])}>Cả tuần</button>
-                    {scheduleExtraDays.length > 0 && <button type="button" className="text-button" onClick={() => setScheduleExtraDays([])}>Bỏ chọn nhiều</button>}
+                    <button type="button" className="text-button" onClick={() => setScheduleDays([0, 1, 2, 3, 4])}>Thứ 2 – Thứ 6</button>
+                    <button type="button" className="text-button" onClick={() => setScheduleDays([0, 1, 2, 3, 4, 5])}>Thứ 2 – Thứ 7</button>
+                    <button type="button" className="text-button" onClick={() => setScheduleDays([0, 1, 2, 3, 4, 5, 6])}>Cả tuần</button>
+                    {scheduleDays.length > 1 && <button type="button" className="text-button" onClick={() => setScheduleDays([primaryDay])}>Chỉ ngày chính</button>}
                   </div>
                 </div>
                 <div className="inline-actions weekday-chips">
                   {weekdays.map((day, idx) => {
-                    const active = scheduleExtraDays.includes(idx)
+                    const active = scheduleDays.includes(idx)
                     return (
                       <button
                         key={day}
                         type="button"
                         className={`pill-button ${active ? 'active' : ''}`}
                         aria-pressed={active}
-                        onClick={() => setScheduleExtraDays(cur => (cur.includes(idx) ? cur.filter(d => d !== idx) : [...cur, idx]))}
+                        onClick={() => setScheduleDays(cur => (
+                          cur.includes(idx) ? (cur.length > 1 ? cur.filter(d => d !== idx) : cur) : [...cur, idx]
+                        ))}
                       >
                         {day}
                       </button>
@@ -857,7 +894,7 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
                 </div>
               </div>
               <label className="checkbox-field"><input type="checkbox" name="closed" checked={scheduleClosed} onChange={event => setScheduleClosed(event.target.checked)} /><span>Nghỉ phục vụ cả ngày trong khoảng hiệu lực (lịch ngoại lệ)</span></label>
-              <small className="subtle" aria-live="polite">Ngày sẽ lưu · {weekdays.filter((_, day) => day === primaryDay || scheduleExtraDays.includes(day)).join(', ')}</small>
+              <small className="subtle" aria-live="polite">Ngày sẽ lưu · {weekdays.filter((_, day) => scheduleDays.includes(day)).join(', ')}</small>
               <button className="primary fit" disabled={busy}>Lưu lịch phục vụ</button>
             </form>
             {Array.isArray(rows) && rows.length > 0 && (
@@ -915,13 +952,15 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
             )}
           </>
         )}
-          {tab === 'users' && Array.isArray(rows) && (
+          {tab === 'users' && rows && (
             <UsersAdmin
               rows={rows}
               currentUser={user}
-              busy={busy}
+              busy={busy || loading}
               modalError={modalError}
               clearModalError={clearModalError}
+              query={userQuery}
+              onQuery={setUserQuery}
               onMutate={mutate}
             />
           )}

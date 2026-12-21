@@ -100,7 +100,7 @@ def undo_batch(db, batch_id, user):
     return target
 
 
-def similar_questions(rows, model):
+def similar_questions(rows, model, *, embed_fn=None):
     """Compare questions in small blocks to bound memory. Never merge automatically."""
     texts = [normalize(row['question']) for row in rows]
     matches = []
@@ -110,30 +110,33 @@ def similar_questions(rows, model):
             heapq.heappush(matches, (score, i, j))
         else:
             heapq.heappushpop(matches, (score, i, j))
-    if model is not None and texts:
+    if (embed_fn is not None or model is not None) and texts:
         import numpy as np
-        embeddings = np.asarray(list(model.embed([row['question'] for row in rows])))
-        embeddings = embeddings / np.maximum(np.linalg.norm(embeddings, axis=1, keepdims=True), 1e-9)
-        for start in range(0, len(rows), 64):
-            block = embeddings[start:start + 64] @ embeddings.T
-            for i, scores in enumerate(block, start):
-                scores[:i+1] = -1
-                candidates = np.flatnonzero(scores >= 0.86)
-                if len(candidates) > 50:
-                    candidates = candidates[np.argpartition(scores[candidates], -50)[-50:]]
-                for j in candidates:
-                    offer(float(scores[j]), i, int(j))
-    else:
-        terms = [set(text.split()) for text in texts]
-        postings = defaultdict(list)
-        for i, left in enumerate(terms):
-            candidates = {j for term in left for j in postings[term]}
-            for term in left:
-                postings[term].append(i)
-            for j in candidates:
-                if len(left & terms[j]) / max(1, len(left | terms[j])) >= 0.55:
-                    score = SequenceMatcher(None, texts[i], texts[j]).ratio()
-                    if score >= 0.8:
-                        offer(score, j, i)
+        raw_embeddings = embed_fn([row['question'] for row in rows]) if embed_fn is not None else list(model.embed([row['question'] for row in rows]))
+        if raw_embeddings is not None:
+            embeddings = np.asarray(raw_embeddings)
+            embeddings = embeddings / np.maximum(np.linalg.norm(embeddings, axis=1, keepdims=True), 1e-9)
+            for start in range(0, len(rows), 64):
+                block = embeddings[start:start + 64] @ embeddings.T
+                for i, scores in enumerate(block, start):
+                    scores[:i+1] = -1
+                    candidates = np.flatnonzero(scores >= 0.86)
+                    if len(candidates) > 50:
+                        candidates = candidates[np.argpartition(scores[candidates], -50)[-50:]]
+                    for j in candidates:
+                        offer(float(scores[j]), i, int(j))
+            return [{'score': round(min(1, score) * 100), 'left': rows[i], 'right': rows[j]}
+                    for score, i, j in sorted(matches, reverse=True)[:50]]
+    terms = [set(text.split()) for text in texts]
+    postings = defaultdict(list)
+    for i, left in enumerate(terms):
+        candidates = {j for term in left for j in postings[term]}
+        for term in left:
+            postings[term].append(i)
+        for j in candidates:
+            if len(left & terms[j]) / max(1, len(left | terms[j])) >= 0.55:
+                score = SequenceMatcher(None, texts[i], texts[j]).ratio()
+                if score >= 0.8:
+                    offer(score, j, i)
     return [{'score': round(min(1, score) * 100), 'left': rows[i], 'right': rows[j]}
             for score, i, j in sorted(matches, reverse=True)[:50]]

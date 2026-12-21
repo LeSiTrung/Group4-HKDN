@@ -44,9 +44,20 @@ export default function Editorial({ panel, onClose, mutate, busy, error, isAdmin
         : isAdmin && <>
           <label>Lý do trả lại<textarea maxLength={500} value={note} onChange={e => setNote(e.target.value)} /></label>
           <div className="inline-actions">
-            <button className="secondary" disabled={busy || !note.trim()} onClick={() => review('return', 'Đã trả lại bản nháp.')}>Trả lại để sửa</button>
-            <button className="primary" disabled={busy || row.submitter === userId} onClick={() => review('approve', 'Đã duyệt và xuất bản.')}>Duyệt và xuất bản</button>
+            <button type="button" className="secondary" disabled={busy || !note.trim()} onClick={() => review('return', 'Đã trả lại bản nháp.')}>Trả lại để sửa</button>
+            <button
+              type="button"
+              className="primary"
+              disabled={busy || row.submitter === userId}
+              title={row.submitter === userId ? 'Người gửi duyệt không thể tự phê duyệt bản nháp của chính mình.' : undefined}
+              onClick={() => review('approve', 'Đã duyệt và xuất bản.')}
+            >
+              Duyệt và xuất bản
+            </button>
           </div>
+          {row.submitter === userId && (
+            <small className="subtle">Người gửi duyệt không thể tự phê duyệt bản nháp của chính mình; cần một quản trị viên khác rà soát và xuất bản.</small>
+          )}
         </>)}
       {path && !data && !failure && <p role="status">Đang tải…</p>}
       {kind === 'similar' && data && <>
@@ -76,8 +87,8 @@ export default function Editorial({ panel, onClose, mutate, busy, error, isAdmin
             : (!row || (row.review_state !== 'pending' && (isAdmin || !row.published))) && <button className="secondary" onClick={() => setConfirm(item.id)}>{item.snapshot ? 'Khôi phục bản nháp' : 'Hoàn tác lô'}</button>}
         </article>)}
         {(offset > 0 || data.length === 20) && <div className="inline-actions">
-          <button disabled={!offset} onClick={() => setOffset(offset - 20)}>Trang trước</button>
-          <button disabled={data.length < 20} onClick={() => setOffset(offset + 20)}>Trang sau</button>
+          <button type="button" className="secondary" disabled={!offset} onClick={() => setOffset(offset - 20)}>Trang trước</button>
+          <button type="button" className="secondary" disabled={data.length < 20} onClick={() => setOffset(offset + 20)}>Trang sau</button>
         </div>}
       </>}
       <ErrorNotice>{failure || error}</ErrorNotice>

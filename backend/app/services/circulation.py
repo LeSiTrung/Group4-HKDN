@@ -762,16 +762,8 @@ def transition_loan(
     )
 
 
-def list_admin_loans(
-    db,
-    settings,
-    *,
-    q: str = '',
-    status_filter: str = 'all',
-    page: int = 1,
-    page_size: int = 20,
-) -> dict:
-    current_day = today()
+def _admin_loans_filter_sql(db, *, q: str = '', status_filter: str = 'all', current_day=None):
+    current_day = current_day or today()
     clauses = []
     params: list = []
     if status_filter == 'active':
@@ -793,6 +785,41 @@ def list_admin_loans(
         params.append(needle.casefold())
 
     where = (' WHERE ' + ' AND '.join(clauses)) if clauses else ''
+    return where, params
+
+
+def export_admin_loans(
+    db,
+    *,
+    q: str = '',
+    status_filter: str = 'all',
+    limit: int = 10000,
+) -> list[dict]:
+    current_day = today()
+    where, params = _admin_loans_filter_sql(db, q=q, status_filter=status_filter, current_day=current_day)
+    rows = db.execute(
+        'SELECT l.*, b.title, b.author, b.year, b.kind, b.source_url, b.checked_at, '
+        'u.name AS reader_name, u.email AS reader_email '
+        'FROM catalog_loans l '
+        'JOIN books b ON b.id=l.book_id '
+        f'JOIN users u ON u.id=l.user_id{where} '
+        'ORDER BY l.id DESC LIMIT ?',
+        (*params, limit),
+    ).fetchall()
+    return [format_loan(row, current_day) for row in rows]
+
+
+def list_admin_loans(
+    db,
+    settings,
+    *,
+    q: str = '',
+    status_filter: str = 'all',
+    page: int = 1,
+    page_size: int = 20,
+) -> dict:
+    current_day = today()
+    where, params = _admin_loans_filter_sql(db, q=q, status_filter=status_filter, current_day=current_day)
     total = db.execute(
         'SELECT COUNT(*) FROM catalog_loans l '
         'JOIN books b ON b.id=l.book_id '

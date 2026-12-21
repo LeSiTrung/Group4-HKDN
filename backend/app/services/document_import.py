@@ -1875,3 +1875,33 @@ def export_knowledge_xlsx(rows: list[dict[str, Any]]) -> bytes:
         for cell in excel_row:
             cell.alignment = Alignment(vertical='top', wrap_text=True)
     return _save_workbook_bytes(wb)
+
+
+def export_books_xlsx(rows: list[dict[str, Any]]) -> bytes:
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'DanhMucTaiLieu'
+    headers = [
+        'ID', 'Nhan đề', 'Tác giả', 'Năm', 'Loại', 'Chủ đề',
+        'Mô tả', 'URL nguồn', 'Ngày đối chiếu', 'Xuất bản', 'Số bản kho',
+    ]
+    widths = [8, 40, 26, 8, 14, 28, 44, 38, 14, 12, 12]
+    _style_header_row(ws, headers, widths)
+    for row in rows:
+        ws.append([
+            row.get('id'),
+            _safe_excel_cell(row.get('title', '')),
+            _safe_excel_cell(row.get('author', '')),
+            _safe_excel_cell(row.get('year', '')),
+            'Tài liệu số' if row.get('kind') == 'digital' else 'Sách in',
+            _safe_excel_cell(row.get('subjects', '')),
+            _safe_excel_cell(row.get('description', '')),
+            _safe_excel_cell(row.get('source_url') or row.get('url') or ''),
+            row.get('checked_at', ''),
+            'Có' if row.get('published') else 'Không',
+            row.get('stock_total_copies', ''),
+        ])
+    for excel_row in ws.iter_rows(min_row=2):
+        for cell in excel_row:
+            cell.alignment = Alignment(vertical='top', wrap_text=True)
+    return _save_workbook_bytes(wb)
