@@ -1,14 +1,22 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api, downloadApiFile, safeUrl } from '../services/chatApi.js'
 import { localTodayIso } from '../utils/download.js'
-import { safeTruncate } from '../utils/text.js'
+import BookColumns from './BookColumns.jsx'
+import { foldSearch, safeTruncate } from '../utils/text.js'
 import { Empty, ErrorNotice, Field, Icon, Modal, Notice } from './UI.jsx'
 import './importReview.css'
 
 const MAX_FILES = 10
 const PREVIEW_PAGE_SIZE = 20
+const BATCH_DUP_BOOK_ERR = 'source_url: URL biểu ghi bị trùng lặp trong cùng lô nhập.'
 function importKey(data, knowledge) {
   return JSON.stringify([data.source_url, knowledge && (data.question || '').normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase()])
+}
+
+function isValidIsoDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ''))) return false
+  const date = new Date(value + 'T00:00:00Z')
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
 }
 
 function classifyRows(items, knowledge) {
@@ -16,8 +24,8 @@ function classifyRows(items, knowledge) {
   return items.map(item => {
     const key = importKey(item.data, knowledge)
     const previous = first.get(key)
-    if (item.valid && !previous) first.set(key, item)
-    const duplicate = Boolean(item.valid && (item.knownKey === key || previous))
+    if ((item.valid || (!knowledge && item.data.source_url)) && !previous) first.set(key, item)
+    const duplicate = Boolean((item.valid || !knowledge) && (item.knownKey === key || previous))
     const conflict = Boolean(duplicate && previous && knowledge && previous.data.answer !== item.data.answer)
     return { ...item, duplicate, conflict, earlier: previous?.index }
   })
@@ -44,17 +52,31 @@ function isValidHttpsUrl(value) {
 
 function validatePreviewData(target, data) {
   const errors = []
-  if (!isValidHttpsUrl(data.source_url)) {
+  if (!isValidHttpsUrl(data.source_url) || /[\s<>\\]/u.test(data.source_url) || data.source_url.length > 1000) {
     errors.push('source_url: Nguồn phải là URL HTTPS hợp lệ (không chứa thông tin đăng nhập).')
   }
   if (!data.checked_at) {
     errors.push('checked_at: Cần ngày đối chiếu.')
+  } else if (!isValidIsoDate(data.checked_at) || data.checked_at > localTodayIso()) {
+    errors.push('checked_at: Ngày đối chiếu không hợp lệ hoặc ở tương lai.')
   }
   if (target === 'knowledge') {
     if (!String(data.title || '').trim()) errors.push('title: Tiêu đề không được để trống.')
     if (!String(data.question || '').trim()) errors.push('question: Câu hỏi không được để trống.')
     if (!String(data.answer || '').trim()) errors.push('answer: Nội dung trả lời không được để trống.')
     if (!String(data.source_title || '').trim()) errors.push('source_title: Tên nguồn không được để trống.')
+    if (!['needs_confirmation', 'reviewed_public', 'verified'].includes(data.status)) {
+      errors.push('status: Chọn trạng thái kiểm duyệt hợp lệ.')
+    }
+    if (data.valid_from && !isValidIsoDate(data.valid_from)) {
+      errors.push('valid_from: Ngày hiệu lực từ không hợp lệ.')
+    }
+    if (data.valid_until && !isValidIsoDate(data.valid_until)) {
+      errors.push('valid_until: Ngày hiệu lực đến không hợp lệ.')
+    }
+    if (data.valid_from && data.valid_until && isValidIsoDate(data.valid_from) && isValidIsoDate(data.valid_until) && data.valid_from > data.valid_until) {
+      errors.push('valid_from/valid_until: Khoảng hiệu lực không hợp lệ.')
+    }
     if (data.status === 'verified' && !String(data.verified_by || '').trim()) {
       errors.push('verified_by: Cần ghi người xác minh nghiệp vụ khi chọn Đã xác minh.')
     }
@@ -63,7 +85,8 @@ function validatePreviewData(target, data) {
     }
   } else {
     if (!String(data.title || '').trim()) errors.push('title: Nhan đề không được để trống.')
-    if (data.year && !/^\d{4}$/.test(String(data.year).trim())) {
+    if (!['books', 'digital'].includes(data.kind)) errors.push('kind: Chọn sách in hoặc tài liệu số.')
+    if (data.year && !/^\d{4}$/.test(String(data.year))) {
       errors.push('year: Năm xuất bản phải gồm 4 chữ số hoặc để trống.')
     }
   }
@@ -102,7 +125,10 @@ export default function ImportModal({
   const isKnowledge = target === 'knowledge'
   const inputId = useId()
   const fileInputRef = useRef(null)
-  const [mapping,setMapping] = useState('')
+  const [mapping, setMapping] = useState('')
+  const [columnEdits, setColumnEdits] = useState({})
+  const [modified, setModified] = useState(false)
+  const mappingPending = Object.keys(columnEdits).length > 0
   const [suggesting,setSuggesting] = useState(false)
   const [batchValue,setBatchValue] = useState('')
   const [files, setFiles] = useState([])
@@ -177,6 +203,8 @@ export default function ImportModal({
 
   function showPreview(data) {
     setPreview(data)
+    setColumnEdits({})
+    setModified(false)
     const items = classifyRows(data.items.map(item => ({
       ...item, knownKey: (item.already_saved ?? item.duplicate) ? importKey(item.data, isKnowledge) : null,
       originalURL: item.data.source_url,
@@ -325,8 +353,12 @@ export default function ImportModal({
     }
   }
 
-  async function handleParse(event, background = false) {
-    event.preventDefault()
+  async function handleParse(event, background = false, rules = mapping) {
+    event?.preventDefault()
+    if (rules.length > 1500) {
+      setLocalError('Quá nhiều quy tắc ghép cột. Hãy chia nhỏ lô tệp hoặc rút gọn tên cột.')
+      return
+    }
     if (actionPendingRef.current || parsing || sending) return
     setLocalError('')
     onClearError?.()
@@ -345,7 +377,7 @@ export default function ImportModal({
     }
 
     const formData = new FormData()
-    if (mapping.trim()) formData.append('column_map',mapping.trim())
+    if (rules.trim()) formData.append('column_map', rules.trim())
     formData.append('source_url', defaults.source_url.trim())
     formData.append('checked_at', defaults.checked_at)
     formData.append('published', String(Boolean(defaults.published)))
@@ -410,6 +442,7 @@ export default function ImportModal({
         setProgress(position + 1)
       }
       if (!data.files.length && !data.items.length) throw new Error(data.warnings.join(' · '))
+      setMapping(rules)
       showPreview(data)
     } catch (err) {
       if (mounted.current && !controller.signal.aborted && !err.aborted) setLocalError(err.message)
@@ -419,24 +452,58 @@ export default function ImportModal({
     }
   }
 
+  function reparseColumns() {
+    const retained = mapping.split(/\r?\n/).filter(line => {
+      const key = foldSearch(line.split('=')[0]).replace(/[^a-z0-9_]+/g, ' ').trim()
+      return key && !Object.hasOwn(columnEdits, key)
+    })
+    const added = Object.values(columnEdits).map(({ name, field }) => name + '=' + field)
+    void handleParse(null, false, [...retained, ...added].join('\n'))
+  }
+
   function updateItemField(index, field, value) {
+    setModified(true)
     setOverwriteConfirmed(false)
-    setReviewItems(current => classifyRows(current.map(item => {
-      if (index === 'selected' ? !item.selected || !item.valid : item.index !== index) return item
-      const nextData = { ...item.data, [field]: value }
-      const nextErrors = validatePreviewData(target, nextData)
-      const nextValid = nextErrors.length === 0
-      return {
-        ...item,
-        data: nextData,
-        errors: nextErrors,
-        valid: nextValid,
-        selected: nextValid ? item.selected || !item.valid : false,
+    setReviewItems(current => {
+      const updated = current.map(item => {
+        if (index === 'selected' ? !item.selected || !item.valid : item.index !== index) return item
+        const nextData = { ...item.data, [field]: value }
+        const nextErrors = validatePreviewData(target, nextData)
+        const nextValid = nextErrors.length === 0
+        return {
+          ...item,
+          data: nextData,
+          errors: nextErrors,
+          valid: nextValid,
+          selected: nextValid ? item.selected || !item.valid : false,
+        }
+      })
+      if (!isKnowledge && field === 'source_url') {
+        const seen = new Set()
+        return classifyRows(updated.map(item => {
+          const url = item.data.source_url
+          const hasBatchDup = item.errors?.includes(BATCH_DUP_BOOK_ERR)
+          const collided = Boolean(url && seen.has(url))
+          if (url) seen.add(url)
+          if (hasBatchDup && !collided) {
+            const nextErrors = item.errors.filter(msg => msg !== BATCH_DUP_BOOK_ERR)
+            const nextValid = nextErrors.length === 0
+            return {
+              ...item,
+              errors: nextErrors,
+              valid: nextValid,
+              selected: nextValid ? item.selected || !(item.knownKey && item.knownKey === importKey(item.data, false)) : false,
+            }
+          }
+          return item
+        }), false)
       }
-    }), isKnowledge))
+      return classifyRows(updated, isKnowledge)
+    })
   }
 
   function toggleItemSelected(index) {
+    setModified(true)
     setOverwriteConfirmed(false)
     setReviewItems(current => current.map(item => (
       item.index === index ? { ...item, selected: !item.selected } : item
@@ -444,6 +511,7 @@ export default function ImportModal({
   }
 
   function selectAllValid() {
+    setModified(true)
     setOverwriteConfirmed(false)
     setReviewItems(current => current.map(item => ({
       ...item,
@@ -452,6 +520,7 @@ export default function ImportModal({
   }
 
   function clearSelection() {
+    setModified(true)
     setOverwriteConfirmed(false)
     setReviewItems(current => current.map(item => ({ ...item, selected: false })))
   }
@@ -462,33 +531,37 @@ export default function ImportModal({
     const invalid = total - valid
     const duplicates = reviewItems.filter(item => item.duplicate).length
     const selectedValid = reviewItems.filter(item => item.selected && item.valid).length
-    return { total, valid, invalid, duplicates, selectedValid }
+    const publishing = reviewItems.filter(item => item.selected && item.valid && item.data.published).length
+    return { total, valid, invalid, duplicates, selectedValid, publishing }
   }, [reviewItems])
 
   const filteredItems = useMemo(() => {
-    const needle = reviewSearch.trim().toLowerCase()
+    const needle = foldSearch(reviewSearch)
     return reviewItems.filter(item => {
       if (filterMode === 'valid' && !item.valid) return false
-      if (filterMode === 'invalid' && item.valid) return false
+      if (filterMode === 'invalid' && item.valid && item.index !== expandedId) return false
       if (filterMode === 'duplicate' && !item.duplicate) return false
       if (filterMode === 'selected' && !item.selected) return false
-      return !needle || [item.data.title, item.data.question, item.data.source_url, item.source_file]
-        .some(value => value?.toLowerCase().includes(needle))
+      return !needle || [item.data.title, item.data.question, item.data.category, item.data.source_title, item.data.author, item.data.year, item.data.subjects, item.data.source_url, item.source_file, item.origin]
+        .some(value => foldSearch(String(value ?? '')).includes(needle))
     })
-  }, [reviewItems, filterMode, reviewSearch])
+  }, [reviewItems, filterMode, reviewSearch, expandedId])
   const pages = Math.max(1, Math.ceil(filteredItems.length / PREVIEW_PAGE_SIZE))
   const overwriteCount = !isKnowledge && duplicateMode === 'update'
-    ? reviewItems.filter(item => item.selected && item.valid && item.duplicate).length : 0
+    ? reviewItems.filter(item => item.selected && item.valid && item.knownKey && item.knownKey === importKey(item.data, false)).length : 0
   const page = Math.min(pages, reviewPage)
   const visibleItems = filteredItems.slice((page - 1) * PREVIEW_PAGE_SIZE, page * PREVIEW_PAGE_SIZE)
 
   function changePage(next) {
     setReviewPage(next)
-    if (previewList.current) previewList.current.scrollTop = 0
+    if (previewList.current) {
+      previewList.current.scrollTop = 0
+      if (window.matchMedia?.('(max-width: 600px)')?.matches) previewList.current.scrollIntoView?.({ block: 'start' })
+    }
   }
 
   async function handleCommit() {
-    if (activeBusy || (overwriteCount && !overwriteConfirmed)) return
+    if (activeBusy || mappingPending || (overwriteCount && !overwriteConfirmed)) return
     setLocalError('')
     onClearError?.()
     const chosen = reviewItems.filter(item => item.selected && item.valid).map(item => canPublish ? item.data : { ...item.data, published: false })
@@ -579,11 +652,11 @@ export default function ImportModal({
           </section>}
           <div className="import-head-banner">
             <div className="import-head-copy">
-              <strong>Tải nhiều tệp cùng lúc để trích xuất và kiểm duyệt trước khi lưu</strong>
+              <strong>Chọn tệp → Đối chiếu cột và bản ghi → Xác nhận nhập</strong>
               <p className="subtle">
                 {isKnowledge
-                  ? 'Hỗ trợ PPTX, TXT, Markdown, tệp Word (.docx), PDF (.pdf), Excel (.xlsx), CSV (.csv) và JSON (.json). Word/PDF tự nhận diện Hỏi–Đáp, bảng hoặc các mục tiêu đề.'
-                  : 'Hỗ trợ PPTX, TXT, Markdown, Excel (.xlsx), CSV (.csv), Word (.docx), PDF (.pdf) và JSON (.json). Khuyên dùng tệp mẫu Excel cho danh mục nhiều đầu sách.'}
+                  ? 'Hỗ trợ PPTX, TXT, Markdown, Word (.docx), PDF (.pdf), Excel (.xlsx), CSV (.csv) và JSON (.json). Tự nhận diện Hỏi–Đáp, bảng hoặc mục tiêu đề; có thể ghép lại cột Excel/CSV sau khi phân tích.'
+                  : 'Hỗ trợ PPTX, TXT, Markdown, Excel (.xlsx), CSV (.csv), Word (.docx), PDF (.pdf) và JSON (.json). Mỗi dòng Excel nên có nhan đề và URL nguồn riêng. Bạn có thể ghép lại cột sau khi phân tích.'}
               </p>
             </div>
             <button
@@ -597,10 +670,17 @@ export default function ImportModal({
             </button>
           </div>
 
-          <details><summary>Ánh xạ cột Excel / CSV</summary>
-            <label>Mỗi dòng ghi Tên cột=trường. Ví dụ {isKnowledge?'Nội dung=answer':'Tên tài liệu=title'}.
-            <textarea maxLength={1500} value={mapping} onChange={e=>setMapping(e.target.value)}/></label>
-            <p>{isKnowledge?'title, question, answer, source_url, source_title, category':'title, author, year, kind, source_url, subjects'}</p>
+          <details className="book-columns">
+            <summary>
+              Ánh xạ cột Excel / CSV
+              {mapping.trim() && ` · ${mapping.trim().split(/\r?\n/).filter(Boolean).length} quy tắc`}
+            </summary>
+            <label>Mỗi dòng ghi Tên cột=trường. Ví dụ {isKnowledge ? 'Nội dung=answer' : 'Tên tài liệu=title'}.
+            <textarea maxLength={1500} value={mapping} onChange={e => setMapping(e.target.value)} /></label>
+            <div className="inline-actions space-between">
+              <p className="subtle">{isKnowledge ? 'title, question, aliases, keywords, answer, category, source_title, source_url, checked_at, status, published, valid_from, valid_until, verified_by, ignore' : 'title, author, year, kind, source_url, subjects, description, checked_at, published, ignore'}</p>
+              {mapping.trim() && <button type="button" className="text-button" onClick={() => setMapping('')}>Xóa quy tắc</button>}
+            </div>
           </details>
           <div
             className={`upload-dropzone ${dragging ? 'is-dragging' : ''}`}
@@ -736,7 +816,7 @@ export default function ImportModal({
                 checked={defaults.published}
                 onChange={event => setDefaults(d => ({ ...d, published: event.target.checked }))}
               />
-              <span>Xuất bản ngay các mục nhập từ tệp (khuyên tắt để lưu bản nháp và rà soát trước)</span>
+              <span>Cho phép xuất bản khi nhập. Nếu tắt, tất cả {isKnowledge ? 'mục tri thức' : 'tài liệu'} được lưu nháp kể cả khi tệp ghi “Có”.</span>
             </label>}
             <div className="ocr-option-row">
               <label className="checkbox-field">
@@ -801,6 +881,26 @@ export default function ImportModal({
             ))}
           </div>
 
+          <div className="book-import-summary" role="status">
+            <span><strong>{stats.total}</strong> {isKnowledge ? 'mục tri thức' : 'tài liệu'}</span>
+            <span><strong>{stats.invalid}</strong> cần sửa</span>
+            <span><strong>{stats.duplicates}</strong> trùng nguồn</span>
+            {stats.invalid > 0 && <button type="button" className="text-button" onClick={() => {
+              const first = reviewItems.find(item => !item.valid)
+              setReviewSearch('')
+              setFilterMode('invalid')
+              setExpandedId(first.index)
+              setReviewPage(1)
+              requestAnimationFrame(() => {
+                previewList.current?.focus({ preventScroll: true })
+                previewList.current?.scrollIntoView?.({ block: 'start' })
+                if (previewList.current) previewList.current.scrollTop = 0
+              })
+            }}>Đến dòng lỗi đầu tiên</button>}
+          </div>
+          <BookColumns target={target} files={preview.files || []} edits={columnEdits}
+            onChange={setColumnEdits} onApply={reparseColumns} busy={activeBusy}
+            background={Boolean(backgroundId)} modified={modified} />
           {preview.warnings?.length > 0 && (
             <Notice>{preview.warnings.join(' · ')}</Notice>
           )}
@@ -832,7 +932,7 @@ export default function ImportModal({
                   type="button"
                   className={`pill-button ${filterMode === key ? 'active' : ''}`}
                   aria-pressed={filterMode === key}
-                  onClick={() => { setFilterMode(key); changePage(1) }}
+                  onClick={() => { setExpandedId(null); setFilterMode(key); changePage(1) }}
                 >
                   {label}
                 </button>
@@ -864,7 +964,7 @@ export default function ImportModal({
           <div className="inline-actions import-page-tools">
             <label className="input-with-icon">
               <Icon name="search" size={16} />
-              <input type="search" aria-label="Tìm trong bản xem trước" placeholder="Tiêu đề, câu hỏi, URL hoặc tệp"
+              <input type="search" aria-label="Tìm trong bản xem trước" placeholder={isKnowledge ? 'Tiêu đề, câu hỏi, URL hoặc tệp' : 'Nhan đề, tác giả, năm, dòng, URL…'}
                 value={reviewSearch} onChange={event => { setReviewSearch(event.target.value); changePage(1) }} />
             </label>
             <small role="status">{filteredItems.length} kết quả · Đã chọn {stats.selectedValid}/{stats.total} mục trên toàn lô</small>
@@ -893,14 +993,20 @@ export default function ImportModal({
                       />
                       <span className="import-preview-title">
                         <strong>{item.data.title || item.data.question || `Mục #${item.index}`}</strong>
-                        <small className="block subtle">{item.source_file} · {item.origin}</small>
+                        <small className="block subtle">#{item.index} · {item.source_file} · {item.origin}</small>
                       </span>
                     </label>
                     <div className="inline-actions">
                       <span className={`badge ${item.valid ? 'success' : 'warning'}`}>
                         {item.valid ? 'Hợp lệ' : 'Cần sửa'}
                       </span>
+                      <span className={`badge ${item.data.published ? 'warning' : ''}`}>
+                        {item.data.published ? 'Sẽ xuất bản' : 'Bản nháp'}
+                      </span>
                       {item.duplicate && <span className="badge warning">Trùng nguồn</span>}
+                      {!isKnowledge && item.earlier && <small className="import-conflict">
+                        Cùng URL với mục #{item.earlier}. Chỉ chọn một bản hoặc sửa URL.
+                      </small>}
                       {item.conflict && <span className="import-conflict" role="status">Khác câu trả lời ở dòng {item.earlier}. Hãy chọn bản cần giữ.</span>}
                       {isKnowledge && item.data.answer?.length>=20 && <button type="button" className="text-button" disabled={activeBusy||suggesting} onClick={async()=>{
                         setSuggesting(true);setLocalError('')
@@ -932,7 +1038,7 @@ export default function ImportModal({
                         </>
                       ) : (
                         <p className="subtle">
-                          {[item.data.author, item.data.year, item.data.kind === 'digital' ? 'Tài liệu số' : 'Sách in'].filter(Boolean).join(' · ')}
+                          {[item.data.author, item.data.year, item.data.kind === 'digital' ? 'Tài liệu số' : item.data.kind === 'books' ? 'Sách in' : item.data.kind].filter(Boolean).join(' · ')}
                           {item.data.subjects ? ` · ${item.data.subjects}` : ''}
                         </p>
                       )}
@@ -978,6 +1084,7 @@ export default function ImportModal({
                             </Field>
                             <Field label="Trạng thái">
                               <select value={item.data.status || 'needs_confirmation'} onChange={e => updateItemField(item.index, 'status', e.target.value)}>
+                                {item.data.status && !['needs_confirmation', 'reviewed_public', 'verified'].includes(item.data.status) && <option disabled value={item.data.status}>Chưa rõ · {item.data.status}</option>}
                                 <option value="needs_confirmation">Cần xác nhận</option>
                                 <option value="reviewed_public">Đã duyệt nguồn công khai</option>
                                 <option value="verified">Đã xác minh</option>
@@ -1004,10 +1111,11 @@ export default function ImportModal({
                               <input value={item.data.author || ''} maxLength={300} onChange={e => updateItemField(item.index, 'author', e.target.value)} />
                             </Field>
                             <Field label="Năm xuất bản">
-                              <input value={item.data.year || ''} maxLength={4} onChange={e => updateItemField(item.index, 'year', e.target.value)} />
+                              <input inputMode="numeric" value={item.data.year || ''} maxLength={4} onChange={e => updateItemField(item.index, 'year', e.target.value)} />
                             </Field>
                             <Field label="Loại tài liệu">
                               <select value={item.data.kind || 'books'} onChange={e => updateItemField(item.index, 'kind', e.target.value)}>
+                                {item.data.kind && !['books', 'digital'].includes(item.data.kind) && <option disabled value={item.data.kind}>Chưa rõ · {item.data.kind}</option>}
                                 <option value="books">Sách in / loại khác</option>
                                 <option value="digital">Tài liệu số</option>
                               </select>
@@ -1040,6 +1148,12 @@ export default function ImportModal({
           </div>
 
           {errorNotice}
+          {stats.selectedValid > 0 && <div className="book-import-summary" role="status">
+            <span>Đã chọn <strong>{stats.selectedValid}</strong> {isKnowledge ? 'mục tri thức' : 'tài liệu'}</span>
+            <span>Bản nháp <strong>{stats.selectedValid - stats.publishing}</strong></span>
+            <span>Xuất bản <strong>{stats.publishing}</strong></span>
+          </div>}
+          {mappingPending && <Notice>Đã đổi cách ghép cột. Áp dụng và phân tích lại hoặc bỏ thay đổi cột trước khi lưu.</Notice>}
           {overwriteCount > 0 && (
             <label className="checkbox-field import-overwrite">
               <input type="checkbox" checked={overwriteConfirmed} disabled={activeBusy}
@@ -1054,7 +1168,7 @@ export default function ImportModal({
               disabled={activeBusy}
               onClick={() => {
                 if (backgroundId) { setBackgroundId(null); setFiles([]) }
-                setPreview(null); setReviewItems([]); setLocalError(''); onClearError?.()
+                setColumnEdits({}); setPreview(null); setReviewItems([]); setLocalError(''); onClearError?.()
               }}
             >
               Quay lại chọn tệp
@@ -1064,7 +1178,7 @@ export default function ImportModal({
               <button
                 type="button"
                 className="primary"
-                disabled={activeBusy || stats.selectedValid === 0 || (overwriteCount > 0 && !overwriteConfirmed)}
+                disabled={activeBusy || mappingPending || stats.selectedValid === 0 || (overwriteCount > 0 && !overwriteConfirmed)}
                 onClick={handleCommit}
               >
                 <Icon name="check" size={16} />

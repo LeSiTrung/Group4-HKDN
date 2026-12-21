@@ -1,3 +1,9 @@
+# Nâng cấp nhập tài liệu và kho tri thức từ tệp · PR #9
+
+Tiếp nối `370d0a5` trên nhánh `feat/admin-workspace`. Đã nâng cấp bộ đọc tệp Excel/CSV và giao diện xem trước cho cả **Danh mục tài liệu** và **Kho tri thức**: tránh nhận nhầm tên cột (`Mã sách`, `Mã câu hỏi`, `Nhà xuất bản`), bỏ qua dòng tiêu đề bảng đơn ô, hiển thị dữ liệu mẫu (`VD: ...`) ngay dưới từng cột, cảnh báo trực tiếp trùng trường/thiếu cột bắt buộc, bảo toàn giá trị sai định dạng thay vì tự mặc định ngầm, khóa an toàn chế độ bản nháp khi tắt xuất bản, xóa lỗi trùng URL nội lô khi sửa dòng đầu và chỉ tính bản ghi đã có trong CSDL cho xác nhận ghi đè.
+
+Kiểm chứng cục bộ đạt: **97/97** pytest liên quan gồm 2 ca OCR tiếng Việt (`REQUIRE_VIE_OCR=1`, 0 skip), **382/382** Vitest (43 tệp), Vite build, Ruff, `verify_hkdn_evidence.py`, và Chrome E2E 390/1366 px cho cả danh mục lẫn kho tri thức (`node frontend/scripts/book-import.mjs`, server fixture tạm đã tắt). Xem [sổ tay](docs/admin-workspace.md) và [hồ sơ + 6 ảnh kiểm chứng](docs/validation/admin-workspace/README.md). Kiểm tra CI theo SHA mới trên PR #9. Không merge `main`, không triển khai production, không bật tác vụ PowerShell tự động.
+
 # Tối ưu quản trị di động · PR #9
 
 Tiếp nối `99ffcdd`. Đã kiểm tra 13 phân hệ ở bốn chiều rộng điện thoại, bộ hồi quy 390/768/1366/1920, 379 Vitest và build Vite. Xem [ảnh và dữ liệu](docs/validation/admin-workspace/README.md). Bộ ảnh đầy đủ ở `output/admin8/mobile-ux.zip`. Kiểm tra CI theo SHA mới. Chưa thử điện thoại vật lý. Không merge, triển khai hoặc bật tác vụ tự động.

@@ -13,6 +13,20 @@ So sánh giao diện tại `2763a9b` với nhánh `feat/admin-workspace`. Hai b�
 | Cải thiện tốc độ nhất quán | NOT VERIFIED | Trung vị giảm nhẹ. Có mẫu chậm hơn bản gốc. |
 | Production, benchmark staging, soak 24–72 giờ | OUT OF SCOPE | Không phát hành hoặc thay đổi dữ liệu thật. |
 
+## Kiểm tra nâng cấp nhập tài liệu & kho tri thức từ tệp sau 370d0a5
+
+Chạy `node frontend/scripts/book-import.mjs output/admin8/import-final` trên cùng máy chủ fixture loopback `127.0.0.1:18137` (tắt ngay sau khi kiểm tra).
+
+- **Danh mục tài liệu (390 px và 1366 px)**: Tải CSV phân cách `;` có cột tùy chỉnh (`Mã sách`, `Tên riêng`), năm sai định dạng (`202O`) và cột xuất bản ghi `Có`. Xác nhận hiển thị dữ liệu mẫu (`VD: ...`) dưới từng cột, ghép lại `Tên riêng → Nhan đề`, phân tích lại không cần tải lại tệp, dùng **Đến dòng lỗi đầu tiên**, sửa `202O → 2020`, tìm không dấu `nguyen an`, xác nhận 0 tràn ngang hộp thoại và đọc lại từ `/api/admin/books` thấy cả hai bản ghi đều lưu ở chế độ bản nháp.
+- **Kho tri thức (390 px và 1366 px)**: Tải CSV có cột `Mã câu hỏi`, `Hỏi đáp`, `Giải đáp`, trạng thái không hợp lệ (`không rõ`) và cột xuất bản ghi `Có`. Xác nhận hiển thị cảnh báo thiếu cột bắt buộc (`Câu hỏi`), ghép `Hỏi đáp → Câu hỏi`, phân tích lại, nhảy tới dòng lỗi để chọn `Đã duyệt nguồn công khai`, xác nhận 0 tràn ngang và đọc lại từ `/api/admin/knowledge` thấy cả hai bản ghi đều lưu bản nháp.
+- **Kiểm thử tự động**: **97/97** ca pytest liên quan nhập tệp, bảo mật OOXML/PDF/CSV, hàng đợi nền và OCR tiếng Việt (`REQUIRE_VIE_OCR=1`, 0 skip), **382/382** Vitest (43 tệp, thêm kiểm tra cảnh báo trùng trường trực tiếp, mẫu cột, xóa lỗi trùng URL trong cùng lô khi sửa dòng đầu và tính chính xác số bản ghi ghi đè), Vite build, Ruff và `scripts/verify_hkdn_evidence.py` đều đạt.
+
+| Kịch bản kiểm chứng | 390 × 844 | 1366 × 844 |
+|---|---|---|
+| Đối chiếu cột Danh mục | [Ảnh](import-columns-390.png) | [Ảnh](import-columns-1366.png) |
+| Kiểm duyệt & tìm không dấu Danh mục | [Ảnh](import-review-390.png) | [Ảnh](import-review-1366.png) |
+| Đối chiếu cột & kiểm duyệt Kho tri thức | [Kiểm duyệt 390px](import-knowledge-review-390.png) | [Đối chiếu cột 1366px](import-knowledge-columns-1366.png) |
+
 ## Kiểm tra bổ sung cho điện thoại sau 99ffcdd
 
 Chạy `node frontend/scripts/admin-workspace.mjs output/admin8/mobile-final --mobile` với cùng máy chủ thử nghiệm. [Dữ liệu 52 màn hình](mobile-metrics.json) gồm 13 phân hệ trên 320 × 640, 360 × 800, 390 × 844 và 430 × 932. Chỉ số firstRecordY là tọa độ mép trên của thẻ đầu tiên tính từ mép trên vùng hiển thị, đơn vị CSS px. Cả bốn kích thước đều hiển thị phần đầu thẻ ngay khi mở danh mục và kho tri thức.
@@ -52,8 +66,9 @@ Trong cửa sổ khác chạy lần lượt các lệnh sau.
 ```sh
 node frontend/scripts/admin-workspace.mjs output/admin8/current
 node frontend/scripts/admin-workspace.mjs output/admin8/current --cold
+node frontend/scripts/book-import.mjs output/admin8/import-final
 npm --prefix frontend test -- --maxWorkers=3
-python -m pytest -q tests/test_postgres_migration.py tests/test_postgres_search_and_outbox.py tests/test_shared.py tests/test_admin_analytics_and_gaps.py tests/test_audit_backend_api.py tests/test_circulation.py
+python -m pytest -q tests/test_postgres_migration.py tests/test_postgres_search_and_outbox.py tests/test_shared.py tests/test_admin_analytics_and_gaps.py tests/test_audit_backend_api.py tests/test_circulation.py tests/test_book_file_review.py tests/test_admin_document_import_and_enhancements.py tests/test_admin_ocr_and_catalog_sync.py
 ```
 
 Đặt UTH_TEST_PG trỏ đến PostgreSQL thử nghiệm riêng cho pytest. Để đối chứng, dùng git archive lấy frontend tại 2763a9b vào thư mục tạm, cài theo lockfile và build vào frontend/dist của bản thử. Chạy cùng bộ đo với thư mục đích baseline và tùy chọn --baseline để bỏ bước tạo dữ liệu. Dùng --cold cho phép đo riêng. Build lại nhánh hiện tại trước khi đo bản mới. Không chạy Vitest đồng thời khi so sánh.
