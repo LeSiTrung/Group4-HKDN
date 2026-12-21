@@ -253,11 +253,12 @@ class PostgresStore:
     def _transaction(self, *, read_only=False, batch_read=False):
         started = time.perf_counter()
         failed = False
+        direct_session = getattr(self, "_direct_session", False)
         try:
             # On direct PostgreSQL connections (non-pooler), session-scoped GUCs are
             # configured once per physical connection, so single read-only queries run
             # as one autocommit statement without BEGIN / SET LOCAL / COMMIT overhead.
-            if self._direct_session and batch_read:
+            if direct_session and batch_read:
                 with self.pool.connection() as pg:
                     yield pg, None
             else:
@@ -267,7 +268,7 @@ class PostgresStore:
                 with self.pool.connection() as pg, pg.pipeline() as pipe:
                     mode = " READ ONLY" if read_only or batch_read else ""
                     pg.execute("BEGIN ISOLATION LEVEL READ COMMITTED" + mode)
-                    if not self._direct_session:
+                    if not direct_session:
                         pg.execute("SET LOCAL search_path TO uth_library, pg_temp")
                         pg.execute("SET LOCAL TIME ZONE 'UTC'")
                         pg.execute("SET LOCAL statement_timeout TO '12s'")
