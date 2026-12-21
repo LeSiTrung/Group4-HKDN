@@ -418,8 +418,21 @@ def _recent_history(history):
     return list(reversed(selected))
 
 
+def _normalize_keep_alive(raw_value):
+    """Return integer for numeric keep_alive values (e.g. -1 or 0) as required by Ollama API."""
+    if isinstance(raw_value, int) and not isinstance(raw_value, bool):
+        return raw_value
+    text = str(raw_value or '').strip()
+    if not text:
+        return '30m'
+    if re.fullmatch(r'-?\d+', text):
+        return int(text)
+    return text
+
+
 def _resolve_ollama_options(opts):
-    keep_alive = os.getenv('LLM_KEEP_ALIVE', '').strip() or opts.get('keep_alive') or '30m'
+    raw_keep_alive = os.getenv('LLM_KEEP_ALIVE', '').strip() or opts.get('keep_alive') or '30m'
+    keep_alive = _normalize_keep_alive(raw_keep_alive)
     if os.getenv('LLM_NUM_CTX', '').strip():
         num_ctx = clamped_int('LLM_NUM_CTX', 3072, 1024, 16384)
     elif opts.get('num_ctx') is not None:
@@ -457,9 +470,9 @@ def _resolve_ollama_options(opts):
 
 def _cache_ttl_seconds(opts) -> int:
     if os.getenv('LLM_CACHE_TTL', '').strip():
-        return clamped_int('LLM_CACHE_TTL', 120, 0, 3600)
+        return clamped_int('LLM_CACHE_TTL', 120, 0, 86400)
     if opts.get('cache_ttl') is not None:
-        return max(0, min(3600, int(opts['cache_ttl'])))
+        return max(0, min(86400, int(opts['cache_ttl'])))
     return 120
 
 

@@ -33,7 +33,7 @@ COPY data/faq /app/data/faq
 COPY scripts/ha.py /app/scripts/ha.py
 COPY scripts/export_postgres_snapshot.py /app/scripts/export_postgres_snapshot.py
 COPY scripts/restore.py /app/scripts/restore.py
-COPY scripts/check_origin.py scripts/benchmark_load.py /app/scripts/
+COPY scripts/check_origin.py scripts/benchmark_load.py scripts/pg_ops_maintenance.py /app/scripts/
 COPY scripts/collect_opac.py /app/scripts/collect_opac.py
 COPY scripts/collect_dspace.py /app/scripts/collect_dspace.py
 COPY --from=frontend /build/dist /app/frontend/dist

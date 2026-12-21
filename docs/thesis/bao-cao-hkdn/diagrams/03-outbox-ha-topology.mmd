@@ -1,27 +1,27 @@
-%% Editable Mermaid Source — Hình 3.3: Kiến trúc Transactional Vector Outbox & HA Failover
+%% Editable Mermaid Source — Hình 3.3: Kiến trúc Transactional Vector Outbox & HA Failover (rev 0006_perf_indexes)
 flowchart TB
     subgraph Edge["Biên mạng Cloudflare (junndung.tech)"]
-        W["Cloudflare Worker<br/>Thăm dò /ready + khớp X-UTH-Cluster<br/>Chỉ thử lại GET/HEAD, bảo toàn POST/PUT/DELETE"]
+        W["Cloudflare Worker<br/>UTH_PRIMARY_ORIGIN + đệm /ready 10s + backoff thích nghi (30s→600s)<br/>Chỉ thử lại GET/HEAD, bảo toàn POST/PUT/DELETE"]
     end
 
     subgraph Nodes["Cụm Ứng dụng Chủ động – Dự phòng"]
-        N1["Nút Chính (laptop · uth.junndung.tech)<br/>FastAPI + Cloudflare Tunnel"]
-        N2["Nút Dự phòng (instabox · Cloud Container)<br/>FastAPI + Lịch tự động thu thập & gửi thư"]
+        N1["Nút Đám mây (instabox · uth-library:806cd0f)<br/>FastAPI Container + Outbox + Lịch tự động"]
+        N2["Nút Máy trạm (laptop · uth.junndung.tech)<br/>FastAPI + Cloudflare Tunnel (chế độ thủ công)"]
     end
 
-    subgraph PG["PostgreSQL 16 (Live HA uth_sync · Mã sẵn sàng uth_library rev 0004_outbox, 40 bảng)"]
-        TX["Đồng bộ HA Live (uth_sync + nodes)<br/>& Chế độ trực tiếp (uth_library: Trigger tăng catalog_revision & ghi vector_outbox)"]
-        OB["Mã sẵn sàng: Bảng hàng đợi vector_outbox<br/>FOR UPDATE SKIP LOCKED · Lease 60s · source_revision"]
-        RN["Bảng hiện diện nodes (live) / runtime_nodes (trực tiếp)<br/>Heartbeat mỗi 10s (quá 35s đánh dấu mất tín hiệu)"]
+    subgraph PG["PostgreSQL 16/17 trực tiếp (lược đồ uth_library · rev 0006_perf_indexes · 40 bảng)"]
+        TX["Giao dịch ACID (psycopg pipeline)<br/>Trigger tăng catalog_revision, cập nhật book_search (GIN + ISBN) & ghi vector_outbox"]
+        OB["Hàng đợi vector_outbox (live)<br/>FOR UPDATE SKIP LOCKED · Lease 60s · source_revision"]
+        RN["Bảng runtime_nodes & 14 chỉ mục hiệu năng (idx_audit_*, idx_messages_*)<br/>Heartbeat mỗi 10s (quá 35s đánh dấu mất tín hiệu)"]
     end
 
     subgraph Vec["Dịch vụ Tìm kiếm Ngữ nghĩa"]
-        QD[("Qdrant Server Dùng chung<br/>Cập nhật alias nguyên tử · Tự hạ cấp về FTS khi sự cố")]
+        QD[("Qdrant Server 1.20 (HNSW · MiniLM INT8)<br/>Cập nhật alias nguyên tử · Tự hạ cấp về GIN/FTS khi sự cố")]
     end
 
-    W -->|Ưu tiên khi sẵn sàng| N1
-    W -.->|Tự động chuyển khi N1 mất kết nối| N2
+    W -->|Ưu tiên live| N1
+    W -.->|Tự động dự phòng khi N1 gián đoạn| N2
     N1 & N2 --> TX
     N1 & N2 --> RN
     TX --> OB
-    OB -->|Worker rút lô 32 sự kiện| QD
+    OB -->|Worker rút lô sự kiện| QD

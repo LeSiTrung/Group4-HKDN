@@ -158,43 +158,55 @@ def list_books(
 ):
     with staff_database(request, user) as db:
         from_clause, where, params = _admin_books_filter_sql(db, q=q, kind=kind, published=published)
-        total = db.execute(f'SELECT COUNT(*) {from_clause}{where}', tuple(params)).fetchone()[0]
-        page = min(page, max(1, (total + page_size - 1) // page_size))
-        rows = db.execute(
-            f'SELECT b.* {from_clause}{where} ORDER BY b.id DESC LIMIT ? OFFSET ?',
-            (*params, page_size, (page - 1) * page_size),
-        ).fetchall()
-        stock_map = {}
-        active_loans_map = {}
+
+        def _fetch_admin_page(target_page: int):
+            offset = (target_page - 1) * page_size
+            sql = (
+                f"WITH page_rows AS ("
+                f"SELECT b.*, COUNT(*) OVER() AS _total_count "
+                f"{from_clause}{where} "
+                f"ORDER BY b.id DESC LIMIT ? OFFSET ?"
+                f") "
+                f"SELECT p.*, "
+                f"cs.total_copies AS _stock_total_copies, "
+                f"COALESCE(("
+                f"SELECT COUNT(*) FROM catalog_loans cl "
+                f"WHERE cl.book_id = p.id AND cl.status IN ('reserved','checked_out')"
+                f"), 0) AS _active_loans "
+                f"FROM page_rows p "
+                f"LEFT JOIN catalog_stock cs ON cs.book_id = p.id "
+                f"ORDER BY p.id DESC"
+            )
+            return db.execute(sql, (*params, page_size, offset)).fetchall()
+
+        # Guard against huge pages (e.g. page=10**30) overflowing 64-bit OFFSET before clamping.
+        if page <= 1_000_000:
+            rows = _fetch_admin_page(page)
+        else:
+            rows = []
+
         if rows:
-            ids = [r['id'] for r in rows]
-            placeholders = ','.join('?' for _ in ids)
-            stock_map = {
-                s['book_id']: int(s['total_copies'])
-                for s in db.execute(f'SELECT book_id, total_copies FROM catalog_stock WHERE book_id IN ({placeholders})', tuple(ids))
-            }
-            active_loans_map = {
-                s['book_id']: int(s['active_loans'])
-                for s in db.execute(
-                    f"SELECT book_id, COUNT(*) AS active_loans FROM catalog_loans WHERE book_id IN ({placeholders}) "
-                    "AND status IN ('reserved','checked_out') GROUP BY book_id",
-                    tuple(ids),
-                )
-            }
+            total = int(rows[0]['_total_count'])
+        else:
+            total = int(db.execute(f'SELECT COUNT(*) {from_clause}{where}', tuple(params)).fetchone()[0])
+            page = min(page, max(1, (total + page_size - 1) // page_size))
+            if total > 0:
+                rows = _fetch_admin_page(page)
+
+        items = []
+        for r in rows:
+            raw_row = dict(r)
+            stock_copies = raw_row.pop('_stock_total_copies', None)
+            active_loans = int(raw_row.pop('_active_loans', 0) or 0)
+            raw_row.pop('_total_count', None)
+            items.append({
+                **item(raw_row),
+                'revision': row_fingerprint(raw_row),
+                **({'stock_total_copies': int(stock_copies)} if stock_copies is not None else {}),
+                'active_loans': active_loans,
+            })
         return {
-            'items': [
-                {
-                    **item(r),
-                    'revision': row_fingerprint(dict(r)),
-                    **(
-                        {'stock_total_copies': stock_map[r['id']]}
-                        if r['id'] in stock_map
-                        else {}
-                    ),
-                    'active_loans': active_loans_map.get(r['id'], 0),
-                }
-                for r in rows
-            ],
+            'items': items,
             'total': total,
             'page': page,
             'page_size': page_size,

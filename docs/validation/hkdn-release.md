@@ -1,6 +1,27 @@
 # Hồ sơ nghiệm thu HKDN: Trợ lý Thư viện UTH
 
-## Cập nhật trước bàn giao production
+## Hồ sơ bàn giao cuối cùng & triển khai production live (PR #7–#10 · `d869139` · 21/12/2026)
+
+Bản bàn giao cuối trên nhánh `main` tại commit `d869139fabb89d2968fd0987a8bcd60e3a73b99a` (cây mã `806cd0f`, sau các đợt PR #7 `d193407`, PR #8 `2763a9b`, PR #9 `c60ee23` và PR #10 `d869139`) đã vượt qua **3/3 job GitHub Actions CI** ([Verify #50830045459](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50830045459)) và hoàn tất triển khai trực tiếp lên tên miền **`https://junndung.tech`** với đầy đủ cơ chế quay lui 3 tầng (Worker / Docker Instabox / Alembic).
+
+| Tiêu chí bàn giao cuối (`d869139`) | Kết quả | Bằng chứng tái lập & giới hạn |
+|---|---|---|
+| Kiểm thử tự động & CI (`main`) | **PASS** | **2.459** ca Pytest (PG 16 + OCR tiếng Việt), **398/398** Vitest (46 tệp), **22/22** Cloudflare Worker, **0** lỗi Ruff, **6/6** Compose, trình duyệt Chromium 320/390/1366/1440 px; [Verify #50830045459](https://github.com/LeSiTrung/Group4-HKDN/actions/runs/50830045459) PASS 3/3. |
+| Chất lượng AI, trích dẫn & thống kê | **PASS** | **92/92** `public-faqs` (trích dẫn 55/55, HTTPS 87/87, dữ kiện 39/39, từ chối an toàn 36/36), **49/49** đối thoại ngoại tuyến; 72 câu trên 44 FAQ: Hybrid RRF nâng `Recall@5` lên **92,36%** ($+6{,}02\%$, 95% CI $[+1{,}4\%, +11{,}3\%]$, $p=0{,}0340 < 0{,}05$), bảo toàn `Hit@1` (86,11%), vượt vectơ thuần ($p=0{,}0005$). |
+| An toàn AI (OWASP LLM Top 10 2025) | **PASS** | **62/62 (100%)** (30/30 bộ cơ sở + 32/32 bộ đặc trưng hóa mở rộng trên cả `offline` và `mock-llm`, `0` rò rỉ prompt hay bịa tiền phạt VNĐ; khắc phục toàn bộ 4 lỗ hổng vòng 1). |
+| Hiệu năng cục bộ & thực đo production | **PASS** | Đối chứng 50 người dùng: **5/5** lượt $\mathrm{p95} \le 500$ ms; live Supabase `EXPLAIN ANALYZE` GIN gợi ý học tập giảm **`1.671,19 → 28,95 ms`** ($57{,}7\times$); Instabox PG pipeline + warmup `1.219 → 219 ms`; Cloudflare Worker `3eff3701-...` (`UTH_PRIMARY_ORIGIN=instabox`) rút tra cứu lặp công khai `2.035,9 → 512,8–552,0 ms` (`ready;dur=0`). |
+| Triển khai live & toàn vẹn dữ liệu | **PASS (trong phạm vi)** | Supabase PostgreSQL `uth_library` nâng cấp sạch lên **`0006_perf_indexes`** (4 chỉ mục mới trên `audit`/`messages`, 27.969 đầu sách, 44 FAQ, mã băm `logistics` giữ nguyên `a1390e79...`); Instabox `uth-library:806cd0f` (144/144 manifest, `/data` 4,1 GiB trống, `pg_ops_maintenance.py health-check` `ok=true`); `deploy/cloudflare/check.mjs` **9/9 PASS** trên `https://junndung.tech`; laptop dự phòng thủ công `releases\806cd0f` (`Triggers: 0`). |
+| Hồ sơ bảo vệ HKDN | **PASS** | [Báo cáo PDF](../thesis/bao-cao-hkdn/main.pdf) + [Word đồng bộ](../thesis/bao-cao-hkdn/Bao-cao-HKDN-Nhom4-UTH.docx) + [Slide 12+4 Backup](../thesis/bao-cao-hkdn/bao-ve.pdf) + [Kịch bản 2 tầng & 21 câu phản biện](../thesis/bao-cao-hkdn/kich-ban.md). |
+| Thẩm định thủ thư, khảo sát SV & ILS thật | **NOT VERIFIED** | 12 mục quy định chờ LIC ký duyệt, chưa thu phiếu thực địa 12–20 sinh viên (`khao-sat.html`) / 2 thủ thư mù đôi (`review-template.csv`), chưa có API ghi vào ILS trường và Messenger còn ở `dev`. |
+| Benchmark staging & soak test 24–72 giờ | **OUT OF SCOPE** | Ngoài phạm vi đợt bàn giao theo yêu cầu. |
+
+- **SOFTWARE READY:** **PASS** (đầy đủ 2.459 Pytest, 398 Vitest, 22 Worker, 62/62 OWASP LLM, 92/92 RAG, CI 3/3 trên `d869139`).
+- **DEFENSE READY:** **PASS** (báo cáo, slide 12+4, bản Word, kịch bản demo 2 tầng + QR live và bằng chứng thống kê đã đồng bộ).
+- **PRODUCTION READINESS:** **PILOT READY (live trong phạm vi kiểm chứng trên `https://junndung.tech`)** — sẵn sàng vận hành thí điểm công khai chỉ đọc/tài khoản thử với quay lui 3 tầng; chuyển sang khai thác chính thức toàn trường sau khi hoàn tất 3 hạng mục `NOT VERIFIED` / `OUT OF SCOPE` nêu trên.
+
+---
+
+## Cập nhật trước bàn giao production (mốc PR #6 — lưu trữ lịch sử)
 
 [Xem ma trận mới và số liệu tái lập](hkdn-resilience.md) tại mốc ứng dụng `56c3e6b`. Hai cỡ trang đều đạt 5/5 khi có tải nền một CPU. Đã kiểm thêm GPU, phục hồi Qdrant, cảnh báo và kết nối lại PostgreSQL, quyền tác vụ nền và chuyển dự phòng với cùng một Worker. Kết quả trước đó được giữ bên dưới. Chỉ dùng [CI đúng SHA](https://github.com/LeSiTrung/Group4-HKDN/pull/6/checks) để chốt bản phát hành. **Production NO-GO** cho đến khi xác minh trên hạ tầng được phê duyệt.
 

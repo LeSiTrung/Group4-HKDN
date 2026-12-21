@@ -89,6 +89,6 @@ class Settings:
             clamped_int('LLM_NUM_CTX', 3072, 1024, 16384),
             clamped_int('LLM_NUM_THREAD', 0, 0, 64),
             clamped_int('RAG_FASTEMBED_THREADS', 0, 0, 32),
-            clamped_int('LLM_CACHE_TTL', 120, 0, 3600),
+            clamped_int('LLM_CACHE_TTL', 120, 0, 86400),
             tts_model_dir,
         )

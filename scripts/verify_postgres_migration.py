@@ -29,13 +29,17 @@ from migrate_to_postgres import (
 REQUIRED_INDEXES = (
     "book_search_fts",
     "book_search_isbns",
-    "book_search_title_trgm",
-    "book_search_author_trgm",
     "book_search_text_trgm",
     "book_search_admin_trgm",
     "knowledge_search_fts",
     "knowledge_search_text_trgm",
     "idx_vector_outbox_due",
+    "idx_audit_created_at",
+    "idx_audit_actor_id",
+    "idx_audit_action_pattern",
+    "idx_messages_gap_lookup",
+    "idx_messages_assistant_created",
+    "idx_catalog_loans_active_book",
 )
 
 
