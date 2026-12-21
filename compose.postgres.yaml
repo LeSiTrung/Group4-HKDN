@@ -19,9 +19,9 @@ services:
     command:
       - postgres
       - -c
-      - shared_buffers=256MB
+      - shared_buffers=384MB
       - -c
-      - effective_cache_size=768MB
+      - effective_cache_size=1536MB
       - -c
       - work_mem=16MB
       - -c
@@ -62,6 +62,7 @@ services:
       ENABLE_OUTBOX_WORKER: ${ENABLE_OUTBOX_WORKER:-true}
       QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
       QDRANT_USE_ALIASES: ${QDRANT_USE_ALIASES:-true}
+      QDRANT_ON_DISK: ${QDRANT_ON_DISK:-}
       COMPACT_BOOK_CHUNKS: ${COMPACT_BOOK_CHUNKS:-true}
       DATA_DIR: /var/lib/library/pg-${UTH_NODE:-instabox}
       ALLOWED_ORIGINS: ${UTH_ALLOWED_ORIGINS:-https://junndung.tech}

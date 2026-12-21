@@ -857,10 +857,8 @@ class VectorIndex:
 
     def rebuild(self, rows, namespace='knowledge', *, metadata_by_id=None):
         from qdrant_client.models import (
-            Distance,
             PointIdsList,
             PointStruct,
-            VectorParams,
         )
         with self._write_access():
             try:
@@ -947,7 +945,7 @@ class VectorIndex:
                                          for text in (payload['text'] for _, payload in batch)]
                         if not exists:
                             self._indexes_ensured.discard(collection)
-                            self.client.create_collection(collection, vectors_config=VectorParams(size=len(batch_vectors[0]), distance=Distance.COSINE))
+                            self._create_collection(collection, len(batch_vectors[0]))
                             self._ensure_payload_indexes(collection)
                             exists = True
                         self.client.upsert(collection, points=[PointStruct(id=chunk_id, vector=vector.tolist(), payload=payload)
@@ -978,6 +976,28 @@ class VectorIndex:
                 self._clear_persisted_sync(namespace)
                 raise
 
+    def _create_collection(self, collection, vector_size):
+        from qdrant_client.models import (
+            Distance,
+            HnswConfigDiff,
+            OptimizersConfigDiff,
+            VectorParams,
+        )
+
+        on_disk_env = os.getenv('QDRANT_ON_DISK', '').strip().lower()
+        if on_disk_env in ('0', 'false', 'no'):
+            self.client.create_collection(
+                collection,
+                vectors_config=VectorParams(size=vector_size, distance=Distance.COSINE, on_disk=False),
+                hnsw_config=HnswConfigDiff(on_disk=False),
+                optimizers_config=OptimizersConfigDiff(memmap_threshold=0),
+            )
+            return
+        self.client.create_collection(
+            collection,
+            vectors_config=VectorParams(size=vector_size, distance=Distance.COSINE),
+        )
+
     def _query_vector(self, question):
         # Cache embeddings, never retrieved rows. Filters and source validity are
         # reevaluated even on a hit. Keep raw questions out of cache keys.
@@ -992,24 +1012,24 @@ class VectorIndex:
                 self._query_vectors.move_to_end(key)
                 return list(hit[1])
         vector = next(model.query_embed(question)).tolist()
+        cache_ttl = clamped_int('RAG_QUERY_VECTOR_CACHE_TTL', 120, 30, 3600)
+        cache_max = clamped_int('RAG_QUERY_VECTOR_CACHE_SIZE', 128, 64, 4096)
         with self._vector_lock:
             if model is self._vector_model:
-                self._query_vectors[key] = (monotonic() + 120, tuple(vector))
+                self._query_vectors[key] = (monotonic() + cache_ttl, tuple(vector))
                 self._query_vectors.move_to_end(key)
-                if len(self._query_vectors) > 128:
+                if len(self._query_vectors) > cache_max:
                     self._query_vectors.popitem(last=False)
         return vector
 
     def upsert_source(self, namespace, document, *, meta=None, source_revision=0):
         """Incrementally replace all vector points for one published source."""
         from qdrant_client.models import (
-            Distance,
             FieldCondition,
             Filter,
             FilterSelector,
             MatchValue,
             PointStruct,
-            VectorParams,
         )
         source_id = document['id']
         row_hash = row_fingerprint(document)
@@ -1023,10 +1043,7 @@ class VectorIndex:
                 vectors = self._embed_batch(chunks)
                 if not exists:
                     self._indexes_ensured.discard(collection)
-                    self.client.create_collection(
-                        collection,
-                        vectors_config=VectorParams(size=len(vectors[0]), distance=Distance.COSINE),
-                    )
+                    self._create_collection(collection, len(vectors[0]))
                     self._ensure_payload_indexes(collection)
                     self._sync_alias(namespace, collection)
                     exists = True

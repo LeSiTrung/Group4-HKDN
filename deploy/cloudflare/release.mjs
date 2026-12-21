@@ -42,8 +42,9 @@ assert.ok(!target || ['--laptop', '--instabox', '--auto'].includes(target), 'Unk
 const previous = await current()
 const settings = await cf('/settings')
 const bindings = settings.bindings || []
+const allowedPlainTextBindings = ['UTH_ORIGIN', 'UTH_CLUSTER', 'UTH_INSTABOX_HOST', 'UTH_PRIMARY_ORIGIN', 'UTH_READY_CACHE_MS', 'UTH_PROBE_TIMEOUT_MS']
 assert.ok(bindings.every(b =>
-  (b.type === 'plain_text' && ['UTH_ORIGIN', 'UTH_CLUSTER', 'UTH_INSTABOX_HOST'].includes(b.name)) ||
+  (b.type === 'plain_text' && allowedPlainTextBindings.includes(b.name)) ||
   (b.type === 'secret_text' && ['UTH_ORIGIN_SECRET', 'UTH_PREFLIGHT_SECRET'].includes(b.name))
 ), 'Review existing bindings before updating')
 const hasOriginSelection = bindings.some(b => ['UTH_ORIGIN', 'UTH_CLUSTER'].includes(b.name))
@@ -71,11 +72,12 @@ else check()
 const preservedSecrets = bindings
   .filter(b => b.type === 'secret_text' && ['UTH_ORIGIN_SECRET', 'UTH_PREFLIGHT_SECRET'].includes(b.name))
   .map(b => ({ type: 'inherit', name: b.name }))
-const preservedHost = process.env.UTH_INSTABOX_HOST
-  ? [{ type: 'plain_text', name: 'UTH_INSTABOX_HOST', text: process.env.UTH_INSTABOX_HOST }]
-  : bindings
-      .filter(b => b.type === 'plain_text' && b.name === 'UTH_INSTABOX_HOST')
-      .map(b => ({ type: 'plain_text', name: b.name, text: b.text }))
+const preservedPlain = ['UTH_INSTABOX_HOST', 'UTH_PRIMARY_ORIGIN', 'UTH_READY_CACHE_MS', 'UTH_PROBE_TIMEOUT_MS'].flatMap(name => {
+  if (process.env[name]) return [{ type: 'plain_text', name, text: process.env[name] }]
+  return bindings
+    .filter(b => b.type === 'plain_text' && b.name === name)
+    .map(b => ({ type: 'plain_text', name: b.name, text: b.text }))
+})
 async function upload(origin) {
 const form = new FormData()
 const originBindings = target === '--auto' ? [
@@ -88,7 +90,7 @@ form.set(
     main_module: 'worker.mjs',
     compatibility_date: settings.compatibility_date,
     compatibility_flags: settings.compatibility_flags,
-    bindings: [...originBindings, ...preservedHost, ...preservedSecrets],
+    bindings: [...originBindings, ...preservedPlain, ...preservedSecrets],
     annotations: { 'workers/message': 'UTH ' + (process.env.GITHUB_SHA || 'local release') },
   }),
 )

@@ -137,3 +137,50 @@ def test_admin_books_single_cte_matches_stock_loans_and_revision(tmp_path, monke
         empty = client.get("/api/admin/books", params={"q": "nonexistent_xyz_99999"})
         assert empty.status_code == 200
         assert empty.json() == {"items": [], "total": 0, "page": 1, "page_size": 20}
+
+
+def test_ollama_keep_alive_normalization_and_extended_cache_ttl(monkeypatch):
+    from app.services import llm_service
+
+    assert llm_service._normalize_keep_alive("-1") == -1
+    assert llm_service._normalize_keep_alive(-1) == -1
+    assert llm_service._normalize_keep_alive("0") == 0
+    assert llm_service._normalize_keep_alive("30m") == "30m"
+    assert llm_service._normalize_keep_alive("") == "30m"
+    assert llm_service._normalize_keep_alive("--1") == "--1"
+
+    monkeypatch.setenv("LLM_KEEP_ALIVE", "-1")
+    keep_alive, _ = llm_service._resolve_ollama_options({})
+    assert keep_alive == -1
+
+    monkeypatch.setenv("LLM_CACHE_TTL", "7200")
+    assert llm_service._cache_ttl_seconds({}) == 7200
+    monkeypatch.setenv("LLM_CACHE_TTL", "999999")
+    assert llm_service._cache_ttl_seconds({}) == 86400
+
+
+def test_qdrant_create_collection_supports_in_ram_mode(monkeypatch, tmp_path):
+    from app.services.rag_service import VectorIndex
+
+    calls = []
+
+    class _FakeQdrantClient:
+        def create_collection(self, collection, **kwargs):
+            calls.append((collection, kwargs))
+
+    idx = VectorIndex(tmp_path / "vec")
+    idx.client = _FakeQdrantClient()
+
+    monkeypatch.setenv("QDRANT_ON_DISK", "false")
+    idx._create_collection("books_chunks_v2_test", 384)
+    assert len(calls) == 1
+    _, kwargs = calls[0]
+    assert kwargs["vectors_config"].on_disk is False
+    assert kwargs["hnsw_config"].on_disk is False
+    assert kwargs["optimizers_config"].memmap_threshold == 0
+
+    calls.clear()
+    monkeypatch.delenv("QDRANT_ON_DISK", raising=False)
+    idx._create_collection("books_chunks_v2_default", 384)
+    assert len(calls) == 1
+    assert "hnsw_config" not in calls[0][1]
