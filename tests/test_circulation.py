@@ -96,6 +96,34 @@ def circ_env(tmp_path, monkeypatch):
         }
 
 
+def test_admin_summary_counts_repeated_dates_and_history_across_filters(circ_env):
+    _, client, books = circ_env
+    reader = _register(client, 'loan-summary@example.test')
+    with client.app.state.db() as db:
+        records = [
+            ('checked_out', '2001-01-01'), ('checked_out', '2001-01-01'),
+            ('checked_out', '0000-00-00'), ('checked_out', today().isoformat()),
+            ('reserved', None), ('returned', '2001-01-01'), ('returned', '2001-02-01'),
+            ('cancelled', None),
+        ]
+        for index, (status, due_date) in enumerate(records):
+            user_id = reader['id']
+            if index:
+                user_id = db.execute(
+                    "INSERT INTO users(name,email,password_hash) VALUES ('Reader',?,'unused')",
+                    (f'summary{index}@example.test',),
+                ).lastrowid
+            db.execute('INSERT INTO catalog_loans(book_id,user_id,status,due_date) VALUES(?,?,?,?)',
+                       (books['print']['id'], user_id, status, due_date))
+        db.execute("UPDATE users SET role='admin' WHERE id=?", (reader['id'],))
+    _login(client, 'loan-summary@example.test')
+    result = client.get('/api/admin/circulation/loans?status=returned&page_size=1').json()
+    assert len(result['items']) == 1 and result['total'] == 2
+    assert result['summary'] == {
+        'active': 5, 'reserved': 1, 'checked_out': 4, 'overdue': 2, 'returned': 2, 'cancelled': 1,
+    }
+
+
 def test_health_exposes_circulation_and_catalog_attaches_stock(circ_env):
     _, client, books = circ_env
     health = client.get('/health').json()

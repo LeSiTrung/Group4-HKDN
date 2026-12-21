@@ -3,6 +3,7 @@ import { api } from '../services/chatApi.js'
 import { downloadBlob } from '../utils/download.js'
 import { safeFormula } from '../utils/formula.js'
 import { displayDate, Empty, ErrorNotice, Field, Icon, Modal } from './UI.jsx'
+import './adminOperations.css'
 
 const STATUS_FILTERS = [
   { id: 'all', label: 'Tất cả' },
@@ -58,7 +59,10 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
         setError('')
       }
     } catch (err) {
-      if (mounted.current && !signal.aborted && !err.aborted) setError(err.message)
+      if (mounted.current && !signal.aborted && !err.aborted) {
+        setData(null)
+        setError(err.message)
+      }
     } finally {
       if (mounted.current && !signal.aborted) setBusy(false)
     }
@@ -95,8 +99,8 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
   async function saveStock(event) {
     event.preventDefault()
     if (pending.current || !stockEdit) return
-    const parsed = Number.parseInt(stockValue, 10)
-    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 999) {
+    const parsed = Number(stockValue)
+    if (!stockValue.trim() || !Number.isInteger(parsed) || parsed < 0 || parsed > 999) {
       setStockError('Số bản phải nằm trong khoảng từ 0 đến 999.')
       return
     }
@@ -119,7 +123,8 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
     }
   }
 
-  const summary = data?.summary || { reserved: 0, checked_out: 0, overdue: 0, returned: 0, active: 0 }
+  const summary = data?.summary || { reserved: '—', checked_out: '—', overdue: '—', returned: '—' }
+  const currentPage = data?.page ?? page
   const items = data?.items || []
   const total = data?.total || 0
   const pages = Math.max(1, Math.ceil(total / (data?.page_size || 20)))
@@ -206,7 +211,7 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
           onChange={event => setQueryInput(event.target.value)}
         />
         <button type="submit" className="primary" disabled={busy}>Tìm kiếm</button>
-        {(query || statusFilter !== 'all') && (
+        {(query || queryInput || statusFilter !== 'all') && (
           <button
             type="button"
             className="secondary"
@@ -220,18 +225,18 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
         </button>
         {items.length > 0 && (
           <button type="button" className="secondary" disabled={busy} onClick={exportLoansCsv}>
-            <Icon name="download" size={15} /> Xuất CSV
+            <Icon name="download" size={15} /> Xuất CSV trang này
           </button>
         )}
       </form>
 
-      <div className="inline-actions" role="group" aria-label="Lọc trạng thái mượn trả">
+      <div className="inline-actions admin-pills" role="group" aria-label="Lọc trạng thái mượn trả">
         {STATUS_FILTERS.map(filter => (
           <button
             key={filter.id}
             type="button"
             aria-pressed={statusFilter === filter.id}
-            className={statusFilter === filter.id ? 'primary' : 'secondary'}
+            className={statusFilter === filter.id ? 'pill-button active' : 'pill-button'}
             onClick={() => { setStatusFilter(filter.id); setPage(1) }}
           >
             {filter.label}
@@ -242,15 +247,21 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
       <ErrorNotice>{error}</ErrorNotice>
       {notice && <div className="notice success-notice" role="status"><Icon name="check" /><span>{notice}</span></div>}
 
-      {!data && busy && <div className="loading-state" role="status">Đang tải danh sách mượn trả…</div>}
+      {busy && !pendingAction && !stockEdit && <div className="loading-state" role="status">Đang tải danh sách mượn trả…</div>}
+      {data && !busy && <div className="ops-summary" role="status">
+        <span>{total.toLocaleString('vi')} phiếu{query && ` khớp “${query}”`}</span>
+        <span>Thống kê phía trên áp dụng cho toàn bộ kho</span>
+      </div>}
 
       {data && items.length === 0 && (
         <div className="panel">
-          <Empty icon="book" title="Chưa có phiếu mượn trả nào">Các yêu cầu đăng ký, nhận sách, gia hạn và trả sách của bạn đọc sẽ hiển thị tại đây.</Empty>
+          {query || statusFilter !== 'all'
+            ? <Empty icon="search" title="Không có phiếu phù hợp">Thử từ khóa khác hoặc đặt lại bộ lọc.</Empty>
+            : <Empty icon="book" title="Chưa có phiếu mượn trả nào">Các yêu cầu đăng ký, nhận sách, gia hạn và trả sách của bạn đọc sẽ hiển thị tại đây.</Empty>}
         </div>
       )}
 
-      <div className="results-list">
+      <div className="results-list" aria-busy={busy}>
         {items.map(loan => {
           const tone = loan.overdue
             ? 'warning'
@@ -330,15 +341,16 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
 
       {pages > 1 && (
         <nav className="pagination" aria-label="Phân trang mượn trả">
-          <button type="button" className="secondary" disabled={busy || page <= 1} onClick={() => setPage(p => Math.max(1, p - 1))}>Trang trước</button>
-          <span aria-live="polite">Trang {page} / {pages}</span>
-          <button type="button" className="secondary" disabled={busy || page >= pages} onClick={() => setPage(p => Math.min(pages, p + 1))}>Trang sau</button>
+          <button type="button" className="secondary" disabled={busy || currentPage <= 1} onClick={() => setPage(currentPage - 1)}>Trang trước</button>
+          <span aria-live="polite">Trang {currentPage} / {pages}</span>
+          <button type="button" className="secondary" disabled={busy || currentPage >= pages} onClick={() => setPage(currentPage + 1)}>Trang sau</button>
         </nav>
       )}
 
       {pendingAction && (
         <Modal title={ACTION_META[pendingAction.action].title} onClose={() => { if (!busy) setPendingAction(null) }}>
           <p><strong>{pendingAction.loan.book?.title}</strong></p>
+          <p className="subtle">Mã phiếu #{pendingAction.loan.id}{pendingAction.loan.due_date && ` · Hạn trả ${displayDate(pendingAction.loan.due_date)}`}</p>
           <p>Bạn đọc: {pendingAction.loan.reader?.name} ({pendingAction.loan.reader?.email})</p>
           <div className="form-actions">
             <button type="button" className="secondary" disabled={busy} onClick={() => setPendingAction(null)}>Quay lại</button>

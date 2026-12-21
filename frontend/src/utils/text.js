@@ -57,3 +57,7 @@ export function safeTruncate(value, maxUnits, { wordBoundary = false } = {}) {
 
   return str.slice(0, cut).trimEnd()
 }
+
+export function foldSearch(value) {
+  return value.trim().toLocaleLowerCase('vi').normalize('NFD').replace(/\p{M}/gu, '').replaceAll('đ', 'd')
+}

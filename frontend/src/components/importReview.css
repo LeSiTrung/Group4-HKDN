@@ -1,0 +1,85 @@
+.import-modal .import-batch-tools {
+  align-items: end;
+  padding: 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.import-batch-tools > label,
+.import-page-tools > label {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.import-batch-tools > label {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.import-modal .import-page-tools { gap: 10px 14px; }
+.import-modal .import-page-tools small { color: var(--muted); }
+.import-modal .import-page-tools nav { font-variant-numeric: tabular-nums; }
+.import-modal .import-preview-list {
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scroll-padding-block: 12px;
+}
+.import-modal .import-overwrite {
+  border: 1px solid var(--warning-border);
+  border-radius: 8px;
+  padding: 12px;
+  background: var(--warning-bg);
+  color: var(--warning-ink);
+}
+@media (max-width: 600px) {
+  .import-modal :is(.import-batch-tools, .import-page-tools) > * {
+    flex-basis: 100%;
+    max-width: 100%;
+  }
+  .import-modal .import-page-tools nav { justify-content: space-between; }
+  .import-modal .import-page-tools button { min-height: 44px; }
+}
+
+.import-modal .book-columns {
+  min-width: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.book-columns summary { color: var(--primary); font-weight: 600; cursor: pointer; padding: 6px 0; }
+.book-columns fieldset { min-width: 0; border: 0; padding: 0; margin: 14px 0; }
+.book-columns legend { max-width: 100%; padding: 0 0 8px; font-weight: 600; }
+.book-columns fieldset label {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 42%); align-items: center;
+  gap: 10px; padding-block: 6px; border-top: 1px solid var(--line); font-size: 14px;
+}
+.book-columns label b { display: inline-block; min-width: 2em; color: var(--muted); }
+.book-columns label small { display: block; color: var(--warning-ink); }
+.book-columns .col-sample {
+  display: block; color: var(--muted); font-size: 12px; margin-top: 2px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.book-columns .col-hint {
+  margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; font-size: 13px;
+  border: 1px solid var(--warning-border); background: var(--warning-bg); color: var(--warning-ink);
+}
+.book-columns .inline-actions { flex-wrap: wrap; }
+.book-columns select { min-width: 0; }
+.import-modal .book-import-summary { display: flex; gap: 8px 18px; align-items: center; flex-wrap: wrap; color: var(--muted); font-size: 14px; }
+.book-import-summary strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) {
+  .book-columns fieldset label { grid-template-columns: minmax(0,1fr); gap: 4px; }
+  .book-columns .inline-actions button { width: 100%; }
+  .import-modal :is(.import-review-toolbar, .import-batch-tools, .import-page-tools, .form-actions, .inline-actions) { flex-wrap: wrap; min-width: 0; }
+  .import-modal .import-preview-list { max-height: none; overflow: visible; padding: 0; }
+  .import-modal .import-preview-card { padding: 12px; }
+  .import-modal .import-file-summary-item { flex-wrap: wrap; overflow-wrap: anywhere; }
+  .import-modal .import-file-summary-item strong { min-width: 0; }
+  .import-modal .import-defaults-box { min-width: 0; padding: 10px; }
+  .import-modal .import-defaults-box legend { max-width: 100%; }
+  .import-modal .form-actions > .inline-actions { width: 100%; }
+}

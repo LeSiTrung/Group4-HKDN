@@ -448,7 +448,8 @@ describe('Theme persistence, Admin 409 conflict, Mobile drawer, Modal drag guard
 
   it('supports mobile admin drawer navigation and focus trapping at 390px', async () => {
     vi.stubGlobal('matchMedia', query => ({
-      matches: query.includes('max-width: 700px'),
+      // Simulate a 390px phone for both the reader and staff breakpoints.
+      matches: Number(query.match(/max-width:\s*(\d+)px/)?.[1]) >= 390,
       addEventListener() {},
       removeEventListener() {},
     }))

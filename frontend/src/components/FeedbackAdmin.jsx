@@ -57,6 +57,12 @@ export default function FeedbackAdmin({ rows, loading, query, onQuery, onCreateK
               <div className="satisfaction-fill" style={{ width: `${positiveRate}%` }} />
             </div>
             <small className="subtle">Tổng đánh giá: Hữu ích: {positive} · Chưa hữu ích: {negative}. Kết quả theo bộ lọc: {rows.total}.</small>
+            {negative > 0 && (
+              <button type="button" className="text-button fit" disabled={loading}
+                onClick={() => onQuery({ rating: query.rating === '-1' ? '' : '-1', page: 1 })}>
+                {query.rating === '-1' ? 'Xem tất cả phản hồi' : `Rà soát ${negative} đánh giá chưa hữu ích`}
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -92,7 +98,7 @@ export default function FeedbackAdmin({ rows, loading, query, onQuery, onCreateK
       )}
       <nav className="inline-actions pagination" aria-label="Phân trang phản hồi">
         <button className="secondary" disabled={loading || query.page <= 1} onClick={() => onQuery({ ...query, page: query.page - 1 })}>Trang trước</button>
-        <span>Trang {query.page}{rows ? ` / ${pages}` : ''}</span>
+        <span aria-live="polite">Trang {query.page}{rows ? ` / ${pages}` : ''}</span>
         <button className="secondary" disabled={loading || !rows || query.page >= pages} onClick={() => onQuery({ ...query, page: query.page + 1 })}>Trang sau</button>
       </nav>
     </>

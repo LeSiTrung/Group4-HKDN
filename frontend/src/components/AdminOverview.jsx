@@ -1,3 +1,4 @@
+import './overview.css'
 import { useEffect, useRef, useState } from 'react'
 import { api, downloadApiFile } from '../services/chatApi.js'
 import { downloadBlob, localTodayIso } from '../utils/download.js'
@@ -291,18 +292,19 @@ function DailyTrendChart({ trend }) {
   const maxTotal = Math.max(1, ...trend.map(item => Number(item.total || 0)))
   const sumTotal = trend.reduce((sum, item) => sum + Number(item.total || 0), 0)
   return (
-    <div className="breakdown-block">
+    <article className="panel work-trend">
       <div className="inline-actions space-between">
-        <span className="eyebrow">XU HƯỚNG 7 NGÀY GẦN NHẤT</span>
+        <h3>Trả lời của chatbot · 7 ngày</h3>
         <small className="subtle">{sumTotal.toLocaleString('vi-VN')} lượt</small>
       </div>
+      {sumTotal === 0 && <p className="subtle">Chưa ghi nhận lượt trả lời trong giai đoạn này.</p>}
       <div className="trend-chart" role="list" aria-label="Xu hướng câu hỏi 7 ngày gần nhất">
         {trend.map(item => {
           const total = Number(item.total || 0)
           const resolved = Number(item.resolved || 0)
           const unresolved = Number(item.unresolved || 0)
-          const totalPct = total > 0 ? Math.max(10, Math.round((total / maxTotal) * 100)) : 0
-          const resolvedPct = total > 0 ? Math.round((resolved / total) * 100) : 0
+          const totalPct = total > 0 ? (total / maxTotal) * 100 : 0
+          const resolvedPct = total > 0 ? (resolved / total) * 100 : 0
           const unresolvedPct = total > 0 ? Math.max(0, 100 - resolvedPct) : 0
           const shortDate = typeof item.date === 'string' && item.date.length >= 10
             ? `${item.date.slice(8, 10)}/${item.date.slice(5, 7)}`
@@ -314,7 +316,7 @@ function DailyTrendChart({ trend }) {
               key={item.date}
               title={`${shortDate}: ${total} lượt (${resolved} đã giải quyết, ${unresolved} cần rà soát)`}
             >
-              <span className="trend-count">{total > 0 ? total : ''}</span>
+              <span className="trend-count">{total.toLocaleString('vi-VN')}</span>
               <div className="trend-track" aria-hidden="true">
                 {total > 0 && (
                   <div className="trend-bar-stack" style={{ height: `${totalPct}%` }}>
@@ -332,7 +334,18 @@ function DailyTrendChart({ trend }) {
         <span><i className="legend-dot legend-resolved" aria-hidden="true" />Đã giải quyết</span>
         <span><i className="legend-dot legend-unresolved" aria-hidden="true" />Cần bổ sung / dự phòng</span>
       </div>
-    </div>
+      <details>
+        <summary>Xem số liệu từng ngày</summary>
+        <table>
+          <caption className="sr-only">Số lượt trả lời theo ngày UTC</caption>
+          <thead><tr><th scope="col">Ngày</th><th scope="col">Tổng</th><th scope="col">Giải quyết</th><th scope="col">Rà soát</th></tr></thead>
+          <tbody>{trend.map(day => <tr key={day.date}>
+            <th scope="row">{day.date.slice(8)}/{day.date.slice(5, 7)}</th>
+            <td>{day.total}</td><td>{day.resolved}</td><td>{day.unresolved}</td>
+          </tr>)}</tbody>
+        </table>
+      </details>
+    </article>
   )
 }
 
@@ -373,22 +386,38 @@ function useRuntime(snapshot) {
   useEffect(() => {
     if (!snapshot) return
     let timer
+    let pending = false
+    let due = Date.now() + 15000
     const controller = new AbortController()
     const poll = async () => {
-      if (!document.hidden) {
-        try {
-          const data = await api('/admin/runtime', { signal: controller.signal })
-          if (!controller.signal.aborted) setSample({ snapshot, data, time: new Date() })
-        } catch {
-          if (!controller.signal.aborted) setSample(prev => ({
-            ...(prev?.snapshot === snapshot ? prev : {}), snapshot, stale: true,
-          }))
-        }
+      if (pending || document.hidden || controller.signal.aborted) return
+      pending = true
+      try {
+        const data = await api('/admin/runtime', { signal: controller.signal })
+        if (!controller.signal.aborted) setSample({ snapshot, data, time: new Date() })
+      } catch {
+        if (!controller.signal.aborted) setSample(prev => ({
+          ...(prev?.snapshot === snapshot ? prev : {}), snapshot, stale: true,
+        }))
+      } finally {
+        pending = false
+        due = Date.now() + 15000
+        schedule()
       }
-      if (!controller.signal.aborted) timer = setTimeout(poll, 15000)
     }
-    timer = setTimeout(poll, 15000)
-    return () => { clearTimeout(timer); controller.abort() }
+    function schedule() {
+      clearTimeout(timer)
+      if (!document.hidden && !pending && !controller.signal.aborted) {
+        timer = setTimeout(poll, Math.max(0, due - Date.now()))
+      }
+    }
+    schedule()
+    document.addEventListener('visibilitychange', schedule)
+    return () => {
+      document.removeEventListener('visibilitychange', schedule)
+      clearTimeout(timer)
+      controller.abort()
+    }
   }, [snapshot])
   return sample?.snapshot === snapshot ? sample : null
 }
@@ -399,7 +428,19 @@ function formatNodeLabel(name) {
   return String(name || 'Node')
 }
 
+function TechnicalSnapshot({ data }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <details className="json-disclosure" onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary>Xem dữ liệu kỹ thuật (JSON)</summary>
+      {open && <pre className="status-json">{JSON.stringify(data, null, 2)}</pre>}
+    </details>
+  )
+}
+
 export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, circulationEnabled = true }) {
+  const [reportError, setReportError] = useState('')
+  const [reportBusy, setReportBusy] = useState(false)
   const [backupBusy, setBackupBusy] = useState(false)
   const [backupError, setBackupError] = useState('')
   const [backupNotice, setBackupNotice] = useState('')
@@ -679,8 +720,25 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
     }
   }
 
+  const queue = [
+    circulationEnabled && ['circulation', 'Phiếu mượn quá hạn', overview?.operations?.circulation_overdue, 'loans'],
+    ['renewals', 'Gia hạn chờ xử lý', overview?.operations?.renewals_pending, 'clock'],
+    ['knowledge', 'Tri thức cần xác minh', overview?.knowledge?.needs_confirmation, 'book'],
+    ['gaps', 'Câu hỏi cần bổ sung', overview?.chatbot?.open_gaps, 'chat'],
+    ['jobs', 'Tác vụ thu thập lỗi', overview?.operations?.jobs_failed, 'refresh'],
+  ].filter(item => item && Number.isFinite(item[2]))
+  const trend = overview?.chatbot?.daily_trend
+  const hasTrend = Array.isArray(trend) && trend.length > 0
+  const reportData = { ...rows, runtime, database: database && { ...database, outbox }, retrieval }
+
+  function jump(id) {
+    const target = document.getElementById(id)
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView?.({ block: 'start' })
+  }
+
   return (
-    <>
+    <div className="uth-overview">
       {llm?.degraded && (
         <Notice>
           Mô hình AI đang tạm chuyển sang chế độ dự phòng có nguồn ({llm.degraded_reason || 'ngắt mạch bảo vệ'}). Câu hỏi vẫn được trả lời từ kho tri thức đã duyệt.
@@ -743,8 +801,34 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
           })}
         </section>
       )}
+      {(hasTrend || (onNavigateTab && queue.length > 0)) && (
+        <section className="work-pulse" aria-label="Theo dõi trong ca">
+          <DailyTrendChart trend={trend} />
+          {onNavigateTab && queue.length > 0 && (
+            <article className="panel work-queue">
+              <h3>Việc cần theo dõi</h3>
+              {queue.map(([target, label, count, icon]) => (
+                <button type="button" key={target} aria-label={label + ' ' + count.toLocaleString('vi-VN')} onClick={() => onNavigateTab(target)}>
+                  <Icon name={icon} size={17} />
+                  <span>{label}</span>
+                  <strong className={count > 0 ? 'pending-count' : ''}>{count.toLocaleString('vi-VN')}</strong>
+                  <Icon name="arrow" size={16} />
+                </button>
+              ))}
+            </article>
+          )}
+        </section>
+      )}
+      <nav className="work-index" aria-label="Chuyển nhanh trong tổng quan">
+        {overview && <button type="button" onClick={() => jump('overview-data')}>Phân tích</button>}
+        {(vectors || runtime) && <button type="button" onClick={() => jump('overview-host')}>Máy chủ</button>}
+        <button type="button" onClick={() => jump('overview-services')}>Dịch vụ</button>
+        <button type="button" onClick={() => jump('overview-ai')}>Kiểm tra AI</button>
+        <button type="button" onClick={() => jump('overview-backup')}>Chỉ mục &amp; sao lưu</button>
+        <button type="button" onClick={() => jump('overview-exports')}><Icon name="download" size={16} /> Xuất báo cáo</button>
+      </nav>
       {overview && (
-        <section className="showcase-grid" aria-label="Phân tích hoạt động và chất lượng dữ liệu dự án">
+        <section id="overview-data" tabIndex={-1} className="showcase-grid" aria-label="Phân tích hoạt động và chất lượng dữ liệu dự án">
           <article className="panel showcase-card">
             <div className="inline-actions space-between showcase-head">
               <h3>Hoạt động & Chất lượng Chatbot</h3>
@@ -800,7 +884,6 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
               <small>Chỉ tính lượt trả lời không dùng phương án dự phòng. Ngày tính theo UTC, có cả hôm nay.</small>
               {weekly.current.total > weekly.current.resolved && onNavigateTab && <button className="text-button" onClick={() => onNavigateTab('gaps')}>Rà soát câu hỏi chưa giải quyết</button>}
             </section>}
-            <DailyTrendChart trend={overview.chatbot?.daily_trend} />
             {overview.reader_demand && <section>
               <h3>Tài liệu nhiều bạn đọc đang lưu</h3>
               <p className="subtle">Tối đa 8 nhan đề công khai có ít nhất 3 người lưu. Số liệu phản ánh tủ sách hiện tại.</p>
@@ -879,7 +962,7 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
                 <dt>Lịch phục vụ / Gia hạn chờ</dt>
                 <dd>{overview.operations?.schedules_count ?? 0} lịch · {overview.operations?.renewals_pending ?? 0} chờ</dd>
               </div>
-              {overview.operations?.circulation_checked_out !== undefined && (
+              {circulationEnabled && overview.operations?.circulation_checked_out !== undefined && (
                 <div>
                   <dt>Mượn trả tích hợp</dt>
                   <dd className={(overview.operations?.circulation_overdue ?? 0) > 0 ? 'destructive-text' : ''}>
@@ -911,7 +994,7 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
         </section>
       )}
       {(vectors || runtime) && (
-        <section className="showcase-grid" aria-label="Trạng thái mô hình embedding và chỉ mục tìm kiếm">
+        <section id="overview-host" tabIndex={-1} className="showcase-grid" aria-label="Trạng thái mô hình embedding và chỉ mục tìm kiếm">
           {vectors && (
             <article className="panel showcase-card">
               <div className="inline-actions space-between showcase-head">
@@ -1124,7 +1207,7 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
           )}
         </section>
       )}
-      <section className="panel stack">
+      <section id="overview-services" tabIndex={-1} className="panel stack">
         <h3>Tình trạng dịch vụ & tích hợp</h3>
         <div className="health-grid health-grid-3">
           {healthItems.map(item => (
@@ -1138,8 +1221,8 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
           ))}
         </div>
       </section>
-      <AIDiagnostics busy={busy} />
-      <div className="showcase-grid">
+      <div id="overview-ai" tabIndex={-1}><AIDiagnostics busy={busy} /></div>
+      <div id="overview-backup" tabIndex={-1} className="showcase-grid">
         <div className="panel stack">
           <h3>Chỉ mục tìm kiếm</h3>
           <p className="subtle">Cập nhật chỉ mục sau khi kiểm duyệt nguồn. Mục chưa xuất bản hoặc hết hiệu lực không được dùng để trả lời.</p>
@@ -1180,7 +1263,7 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
         </div>
       </div>
       {audit.length > 0 && (
-        <section className="panel table-wrap">
+        <section className="panel table-wrap mobile-records">
           <div className="inline-actions space-between showcase-head">
             <h3>Nhật ký kiểm duyệt gần đây</h3>
             {onNavigateTab && (
@@ -1215,25 +1298,32 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
           </table>
         </section>
       )}
-      <details className="panel json-disclosure">
-        <summary>Xem dữ liệu kỹ thuật (JSON)</summary>
+      <section className="panel" id="overview-exports" tabIndex={-1}>
+        <h3>Báo cáo hệ thống</h3>
+        <ErrorNotice>{reportError}</ErrorNotice>
         <div className="inline-actions space-between">
           <p className="subtle">Khả năng và trạng thái được trả về trực tiếp từ máy chủ.</p>
           <div className="inline-actions">
-            {Array.isArray(overview?.chatbot?.daily_trend) && overview.chatbot.daily_trend.length > 0 && (
-              <><button type="button" className="secondary" onClick={() => { void exportReport(rows) }}>Báo cáo Excel</button>
+            {hasTrend && (
+              <><button type="button" className="secondary" disabled={reportBusy} onClick={async () => {
+                setReportBusy(true)
+                setReportError('')
+                try { await exportReport(reportData) }
+                catch { setReportError('Không thể tạo báo cáo Excel. Vui lòng thử lại.') }
+                finally { setReportBusy(false) }
+              }}>{reportBusy ? 'Đang tạo báo cáo…' : 'Báo cáo Excel'}</button>
               <button type="button" className="secondary" onClick={()=>window.print()}>In / lưu PDF</button>
               <button type="button" className="secondary" onClick={() => downloadTrendCsv(rows)}>
                 <Icon name="download" size={15} />Xuất xu hướng (CSV)
               </button></>
             )}
-            <button type="button" className="secondary" onClick={() => downloadStatusSnapshot(rows)}>
+            <button type="button" className="secondary" onClick={() => downloadStatusSnapshot(reportData)}>
               <Icon name="download" size={15} />Xuất báo cáo hệ thống (JSON)
             </button>
           </div>
         </div>
-        <pre className="status-json">{JSON.stringify(rows, null, 2)}</pre>
-      </details>
-    </>
+        <TechnicalSnapshot data={reportData} />
+      </section>
+    </div>
   )
 }

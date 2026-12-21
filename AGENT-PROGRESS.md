@@ -1,3 +1,19 @@
+# Nâng cấp nhập tài liệu và kho tri thức từ tệp · PR #9
+
+Tiếp nối `370d0a5` trên nhánh `feat/admin-workspace`. Đã nâng cấp bộ đọc tệp Excel/CSV và giao diện xem trước cho cả **Danh mục tài liệu** và **Kho tri thức**: tránh nhận nhầm tên cột (`Mã sách`, `Mã câu hỏi`, `Nhà xuất bản`), bỏ qua dòng tiêu đề bảng đơn ô, hiển thị dữ liệu mẫu (`VD: ...`) ngay dưới từng cột, cảnh báo trực tiếp trùng trường/thiếu cột bắt buộc, nhận diện đầy đủ nhãn `Dạng tài liệu` thật của OPAC UTH (`Sách truyền thống`, `Tài liệu số (Toàn văn)`, `Luận án, luận văn`, `Báo tạp chí`, `CD-ROM`), bảo toàn giá trị sai định dạng thay vì tự mặc định ngầm, khóa an toàn chế độ bản nháp khi tắt xuất bản, xóa lỗi trùng URL nội lô khi sửa dòng đầu và chỉ tính bản ghi đã có trong CSDL cho xác nhận ghi đè.
+
+Kiểm chứng cục bộ đạt: **98/98** pytest liên quan gồm 2 ca OCR tiếng Việt (`REQUIRE_VIE_OCR=1`, 0 skip), **382/382** Vitest (43 tệp), Vite build, Ruff, `verify_hkdn_evidence.py`, Chrome E2E 390/1366 px cho cả danh mục lẫn kho tri thức, và diễn tập dữ liệu thật thư viện UTH (98 sách thật qua XLSX/CSV/JSON/DOCX, 34 FAQ thật, 9 PDF chính thức của LIC, và Chrome E2E trên fixture cô lập 500 sách thật đối chiếu hiển thị trên trang tra cứu công khai; mọi server tạm đã tắt). Xem [sổ tay](docs/admin-workspace.md) và [hồ sơ + 6 ảnh kiểm chứng](docs/validation/admin-workspace/README.md). Kiểm tra CI theo SHA mới trên PR #9. Không merge `main`, không triển khai production, không bật tác vụ PowerShell tự động.
+
+# Tối ưu quản trị di động · PR #9
+
+Tiếp nối `99ffcdd`. Đã kiểm tra 13 phân hệ ở bốn chiều rộng điện thoại, bộ hồi quy 390/768/1366/1920, 379 Vitest và build Vite. Xem [ảnh và dữ liệu](docs/validation/admin-workspace/README.md). Bộ ảnh đầy đủ ở `output/admin8/mobile-ux.zip`. Kiểm tra CI theo SHA mới. Chưa thử điện thoại vật lý. Không merge, triển khai hoặc bật tác vụ tự động.
+
+# Cổng quản trị UTH · 21/12/2026
+
+Nhánh `feat/admin-workspace`, nền `2763a9b`. Đã cập nhật 13 phân hệ, [sổ tay](docs/admin-workspace.md), [ma trận, ảnh và phép đo](docs/validation/admin-workspace/README.md), chương 4 và slide 9. Vite build, 379 Vitest, 85 pytest theo phạm vi, Ruff và kiểm tra bằng chứng HKDN đạt. Đã kiểm tra bằng Chrome trên SQLite tạm. Bộ 104 ảnh ở `output/admin8/admin-104.zip` trên máy thực hiện. CI kiểm tra theo SHA của PR. Không merge hoặc triển khai.
+
+Còn cần kiểm chứng độ trễ đuôi khi mở tổng quan, các thao tác ghi theo từng vai trò và OCR, đồng bộ, RAG với dịch vụ tích hợp. Không bật tác vụ PowerShell tự động. Giữ nguyên các mốc lịch sử bên dưới.
+
 # Checkpoint tối ưu API UTH
 
 Đầu vào sạch: `391c74acb108298daa519d5a9e56638e13d0b94a`, từ native Codex **Kiểm tra tiến trình và dự án**. Nhánh cục bộ cloud `uth-api-perf-20261220`, không có remote. Không nhập đè bản tích hợp trước; không thay checkout Windows, không push hay deploy. Xem [báo cáo](docs/validation/2026-12-20-api-performance-review.md).

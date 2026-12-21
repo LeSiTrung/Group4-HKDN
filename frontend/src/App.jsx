@@ -1,3 +1,4 @@
+import AdminFinder from './components/AdminFinder.jsx'
 import Shortcuts from './components/Shortcuts.jsx'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, quoteBookTitle, resetApiSession } from './services/chatApi.js'
@@ -17,31 +18,31 @@ const navigation = [
 const demoLink = { id: 'demo-library', title: 'Thư viện mẫu', icon: 'book' }
 const adminGroups = [
   {
-    label: 'GIÁM SÁT DỰ ÁN',
+    label: 'ĐIỀU HÀNH',
     items: [
       { id: 'status', title: 'Tổng quan & Hệ thống', icon: 'monitor', adminOnly: true },
-      { id: 'feedback', title: 'Phản hồi chatbot', icon: 'thumb' },
-      { id: 'gaps', title: 'Khoảng trống tri thức', icon: 'info' },
+      { id: 'tasks', title: 'Công việc & đối chiếu', icon: 'check' },
+      { id: 'circulation', title: 'Quản lý mượn trả', icon: 'loans', requiresCirculation: true },
+      { id: 'renewals', title: 'Yêu cầu gia hạn', icon: 'refresh' },
+      { id: 'users', title: 'Tài khoản người dùng', icon: 'user', adminOnly: true },
+    ],
+  },
+  {
+    label: 'TÀI NGUYÊN',
+    items: [
+      { id: 'books', title: 'Danh mục tài liệu', icon: 'book' },
+      { id: 'knowledge', title: 'Kho tri thức', icon: 'file' },
+      { id: 'schedules', title: 'Lịch phục vụ', icon: 'clock' },
       { id: 'jobs', title: 'Thu thập dữ liệu', icon: 'globe', adminOnly: true },
       { id: 'sync', title: 'Đồng bộ OPAC / DSpace', icon: 'refresh', adminOnly: true },
+    ],
+  },
+  {
+    label: 'CHATBOT & KIỂM DUYỆT',
+    items: [
+      { id: 'feedback', title: 'Phản hồi chatbot', icon: 'thumb' },
+      { id: 'gaps', title: 'Khoảng trống tri thức', icon: 'info' },
       { id: 'audit', title: 'Nhật ký kiểm duyệt', icon: 'shield', adminOnly: true },
-    ],
-  },
-  {
-    label: 'QUẢN TRỊ NỘI DUNG',
-    items: [
-      { id: 'tasks', title: 'Công việc & đối chiếu', icon: 'clock' },
-      { id: 'knowledge', title: 'Kho tri thức', icon: 'sparkle' },
-      { id: 'books', title: 'Danh mục tài liệu', icon: 'book' },
-      { id: 'schedules', title: 'Lịch phục vụ', icon: 'clock' },
-    ],
-  },
-  {
-    label: 'VẬN HÀNH & TÀI KHOẢN',
-    items: [
-      { id: 'circulation', title: 'Quản lý mượn trả', icon: 'book', requiresCirculation: true },
-      { id: 'users', title: 'Tài khoản người dùng', icon: 'user', adminOnly: true },
-      { id: 'renewals', title: 'Yêu cầu gia hạn', icon: 'refresh' },
     ],
   },
 ]
@@ -147,7 +148,8 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [adminBadges, setAdminBadges] = useState({})
   const [themePref, setThemePref] = useState(getStoredTheme)
-  const [isMobile, setIsMobile] = useState(() => Boolean(window.matchMedia?.('(max-width: 700px)')?.matches))
+  const compactNav = isStaffRole(user?.role) ? '(max-width: 960px)' : '(max-width: 700px)'
+  const [isMobile, setIsMobile] = useState(() => Boolean(window.matchMedia?.(compactNav)?.matches))
   const [routeAnnouncement, setRouteAnnouncement] = useState('')
   const sidebar = useRef(null)
   const menuButton = useRef(null)
@@ -172,12 +174,13 @@ export default function App() {
   }, [themePref])
 
   useEffect(() => {
-    const media = window.matchMedia?.('(max-width: 700px)')
+    const media = window.matchMedia?.(compactNav)
+    setIsMobile(Boolean(media?.matches))
     if (!media?.addEventListener) return
     const changed = () => { setIsMobile(media.matches); setDrawer(false) }
     media.addEventListener('change', changed)
     return () => media.removeEventListener('change', changed)
-  }, [])
+  }, [compactNav])
 
   useEffect(() => {
     const expired = () => {
@@ -191,7 +194,11 @@ export default function App() {
 
   useEffect(() => {
     let ignore = false
-    if (route() === 'admin') void Admin.preload()
+    if (route() === 'admin') {
+      void Admin.preload()
+      // Load the route's code alongside session discovery. Data still waits for authorization.
+      void preloadAdminTab(adminSectionFromHash() || 'status')
+    }
     api('/auth/me')
       .then(data => { if (!ignore) { resetApiSession(data.sessionMarker); setUser(data.user) } })
       .catch(err => { if (!ignore && err.status !== 401 && !err.retryUntil) setError(err.message) })
@@ -504,6 +511,14 @@ export default function App() {
     if (user) setHistoryVersion(current => current + 1)
   }, [user])
 
+  const mobileAdminPicker = isMobile && isStaff && view === 'admin' && (
+    <select aria-label="Chuyển mục quản trị" value={effectiveAdminTab} onChange={event => navigateAdmin(event.target.value)}>
+      {visibleAdminGroups.map(group => <optgroup key={group.label} label={group.label}>
+        {group.items.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+      </optgroup>)}
+    </select>
+  )
+
   return (
     <div className={`app-shell ${isStaff ? 'is-admin-shell' : ''}`}>
       <div className="sr-only" aria-live="polite" aria-atomic="true">{routeAnnouncement}</div>
@@ -517,7 +532,7 @@ export default function App() {
               <img src={uthLogo} width="364" height="69" alt="" />
               <span className="brand-stack">
                 <span>Thư viện UTH</span>
-                <small className="brand-role">{isAdmin ? 'Cổng quản trị dự án' : 'Không gian nghiệp vụ thủ thư'}</small>
+                <small className="brand-role">{isAdmin ? 'Quản trị' : 'Không gian nghiệp vụ thủ thư'}</small>
               </span>
             </a>
             <nav className="admin-sidebar-nav" aria-label="Điều hướng quản trị">
@@ -661,6 +676,7 @@ export default function App() {
               {isMobile && isStaff && view === 'admin' ? (isAdmin ? 'Quản trị UTH' : 'Thủ thư UTH') : title}
             </strong>
           </div>
+          {isStaff && <AdminFinder groups={visibleAdminGroups} navigate={navigateAdmin} preload={preloadAdminTab} />}
           <div className="inline-actions topbar-tools">
             {!user && !sessionLoading && <button type="button" className="mobile-auth" aria-label="Mở đăng nhập" onMouseEnter={() => { void AuthModal.preload() }} onFocus={() => { void AuthModal.preload() }} onClick={() => setAuth(true)}>
               <Icon name="user" size={16} />Đăng nhập
@@ -688,14 +704,6 @@ export default function App() {
             </div>
           </div>
         </header>
-        {isMobile && isStaff && view === 'admin' &&
-          <div className="mobile-admin-jump">
-            <select aria-label="Chuyển mục quản trị" value={effectiveAdminTab} onChange={event => navigateAdmin(event.target.value)}>
-              {visibleAdminGroups.map(group => <optgroup key={group.label} label={group.label}>
-                {group.items.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
-              </optgroup>)}
-            </select>
-          </div>}
         <main id="main-content" tabIndex={-1} className={`main-content ${!isStaff && view === 'chat' ? 'chat-page' : ''}`}>
           <Shortcuts staff={isStaff}/>
           <div className="global-error">
@@ -728,7 +736,7 @@ export default function App() {
               {!isStaff && view === 'loans' && !sessionLoading && <Loans key={user?.id || 'guest'} user={user} circulationEnabled={circulationEnabled} configured={Boolean(health?.capabilities?.library_loans_configured)} renewalConfigured={Boolean(health?.capabilities?.library_configured)} demoEnabled={demoEnabled} onLogin={openAuthModal} />}
               {!isStaff && view === demoLink.id && <DemoLibrary key={user?.id || 'guest'} enabled={health ? Boolean(demoEnabled) : undefined} user={user} sessionLoading={sessionLoading} onLogin={openAuthModal} />}
               {view === 'account' && user && <Account key={user.id} user={user} health={health} onLogout={() => logout().catch(() => {})} onDeleted={() => { resetSession(); navigate('chat') }} />}
-              {view === 'admin' && isStaff && <Admin key={user.id} user={user} activeTab={effectiveAdminTab} onTabChange={navigateAdmin} onStatusSummary={setAdminBadges} circulationEnabled={circulationEnabled} />}
+              {view === 'admin' && isStaff && <Admin mobilePicker={mobileAdminPicker} key={user.id} user={user} activeTab={effectiveAdminTab} onTabChange={navigateAdmin} onStatusSummary={setAdminBadges} circulationEnabled={circulationEnabled} />}
             </Suspense>
           </ErrorBoundary>
           {(!sessionLoading && ['account', 'admin'].includes(view) && (!user || (view === 'admin' && !isStaff))) && (

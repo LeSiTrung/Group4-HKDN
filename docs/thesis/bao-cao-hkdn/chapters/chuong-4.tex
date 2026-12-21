@@ -115,7 +115,11 @@ Hình~\ref{fig:ui-reader} trình bày giao diện sản phẩm thực tế phía
 \label{fig:ui-reader}
 \end{figure}
 
-Ở phía vận hành nội bộ, Cổng quản trị được thiết kế tách biệt gồm \textbf{13 phân hệ} chia làm ba cụm nghiệp vụ: \emph{Giám sát dự án} (Tổng quan \& Hệ thống, Phản hồi chatbot, Khoảng trống tri thức, Thu thập dữ liệu, Đồng bộ OPAC / DSpace, Nhật ký kiểm duyệt), \emph{Quản trị nội dung} (Công việc \& đối chiếu, Kho tri thức, Danh mục tài liệu, Lịch phục vụ) và \emph{Vận hành \& Tài khoản} (Quản lý mượn trả, Tài khoản người dùng, Yêu cầu gia hạn). Trên nhánh chính (\texttt{267035f}), kiến trúc tách gói tải theo nhu cầu (\emph{lazy loading}) ở cấp định tuyến giúp giảm tổng dung lượng JavaScript khởi tạo từ 321,76~kB xuống \textbf{280,91~kB} (gói gốc \texttt{index.js} chỉ \textbf{57,70~kB}, nén gzip \textbf{20,12~kB}; tách 84,86~kB gói tuyến tải theo nhu cầu) và giảm 55,2\% dung lượng ảnh tải lần đầu (từ 209,66~kB xuống \textbf{93,84~kB}); đồng thời việc tách tiếp 13 phân hệ con quản trị giúp hạ kích thước gói chính trang quản trị từ 203,69~kB xuống \textbf{80,72~kB} (nén gzip từ 51,51~kB xuống \textbf{22,21~kB}, giảm 60,4\%).
+Cổng quản trị có \textbf{13 phân hệ} cho quản trị viên khi bật nghiệp vụ lưu thông. Nhóm \emph{Điều hành} gồm tổng quan, công việc, mượn trả, gia hạn và tài khoản. Nhóm \emph{Tài nguyên} gồm danh mục, kho tri thức, lịch phục vụ, thu thập và đồng bộ. Nhóm \emph{Chatbot và kiểm duyệt} gồm phản hồi, khoảng trống tri thức và nhật ký. Thủ thư chỉ thấy các chức năng được cấp. Máy chủ kiểm tra quyền trên từng yêu cầu.
+
+Từ tổng quan, cán bộ có thể mở danh sách nghiệp vụ liên quan đến chỉ số cần theo dõi. Phím Ctrl+K cho phép tìm tên phân hệ không dấu. Kho tri thức hiển thị 20 mục mỗi trang và hủy lựa chọn khi đổi bộ lọc. Bước xem trước nhập liệu yêu cầu xác nhận trước khi ghi đè. Kiểm thử giao diện dùng cơ sở dữ liệu tạm, tách biệt với dữ liệu thực nghiệm truy xuất.
+
+Trên nhánh chính (\texttt{267035f}), kiến trúc tách gói tải theo nhu cầu (\emph{lazy loading}) ở cấp định tuyến giúp giảm tổng dung lượng JavaScript khởi tạo từ 321,76~kB xuống \textbf{280,91~kB} (gói gốc \texttt{index.js} chỉ \textbf{57,70~kB}, nén gzip \textbf{20,12~kB}; tách 84,86~kB gói tuyến tải theo nhu cầu) và giảm 55,2\% dung lượng ảnh tải lần đầu (từ 209,66~kB xuống \textbf{93,84~kB}); đồng thời việc tách tiếp 13 phân hệ con quản trị giúp hạ kích thước gói chính trang quản trị từ 203,69~kB xuống \textbf{80,72~kB} (nén gzip từ 51,51~kB xuống \textbf{22,21~kB}, giảm 60,4\%).
 
 Cơ chế cải thiện chất lượng AI liên tục được hiện thực hóa qua vòng lặp khép kín bảo vệ quyền riêng tư tại Hình~\ref{fig:gap-loop} và giao diện quản trị thực tế tại Hình~\ref{fig:ui-admin}. Bất kỳ câu hỏi nào mà trợ lý chưa đủ căn cứ trả lời dứt điểm đều được gom nhóm theo nội dung vào danh sách ưu tiên để thủ thư mở biểu mẫu tạo nhanh bản nháp FAQ hoặc phiếu công việc đối chiếu; ngay khi mục tri thức mới được phê duyệt xuất bản, hệ thống tự động đóng khoảng trống tương ứng, đẩy sự kiện cập nhật chỉ mục vào hàng đợi và lưu vết kiểm toán đầy đủ.
 
@@ -148,7 +152,7 @@ Cơ chế cải thiện chất lượng AI liên tục được hiện thực h�
 \begin{figure}[H]
 \centering
 \includegraphics[width=\textwidth]{images/ui-admin-portal.png}
-\caption{Giao diện thực tế Cổng quản trị 13 phân hệ hiển thị 27.969 đầu sách, 44 mục tri thức và hàng đợi Khoảng trống}
+\caption{Cổng quản trị trên dữ liệu thử nghiệm, gồm thống kê và danh sách việc cần theo dõi}
 \label{fig:ui-admin}
 \end{figure}
 

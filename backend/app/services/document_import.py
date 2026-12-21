@@ -111,6 +111,7 @@ KNOWLEDGE_HEADER_MAP = {
     'question': 'question',
     'cau hoi': 'question',
     'cau hoi chinh': 'question',
+    'cau hoi thuong gap': 'question',
     'hoi': 'question',
     'faq': 'question',
     'noi dung cau hoi': 'question',
@@ -127,9 +128,11 @@ KNOWLEDGE_HEADER_MAP = {
     'answer': 'answer',
     'cau tra loi': 'answer',
     'tra loi': 'answer',
+    'giai dap': 'answer',
     'dap': 'answer',
     'noi dung': 'answer',
     'noi dung tra loi': 'answer',
+    'noi dung chi tiet': 'answer',
     'huong dan': 'answer',
     'chi tiet': 'answer',
     'category': 'category',
@@ -140,6 +143,7 @@ KNOWLEDGE_HEADER_MAP = {
     'source title': 'source_title',
     'source_title': 'source_title',
     'ten nguon': 'source_title',
+    'ten tai lieu': 'source_title',
     'nguon': 'source_title',
     'tai lieu nguon': 'source_title',
     'source': 'source_title',
@@ -147,6 +151,7 @@ KNOWLEDGE_HEADER_MAP = {
     'source_url': 'source_url',
     'url': 'source_url',
     'url nguon': 'source_url',
+    'duong dan nguon': 'source_url',
     'link': 'source_url',
     'lien ket': 'source_url',
     'duong dan': 'source_url',
@@ -185,6 +190,26 @@ KNOWLEDGE_HEADER_MAP = {
 
 BOOK_HEADER_MAP = {
     'title': 'title',
+    'ten an pham': 'title',
+    'nhan de chinh': 'title',
+    'ten giao trinh': 'title',
+    'tac gia chinh': 'author',
+    'nam phat hanh': 'year',
+    'publication year': 'year',
+    'duong dan nguon': 'source_url',
+    'duong dan bieu ghi': 'source_url',
+    'duong dan opac': 'source_url',
+    'duong dan dspace': 'source_url',
+    'url opac': 'source_url',
+    'url dspace': 'source_url',
+    'link opac': 'source_url',
+    'link dspace': 'source_url',
+    'link bieu ghi': 'source_url',
+    'tu khoa chu de': 'subjects',
+    'chu de tu khoa': 'subjects',
+    'tom tat noi dung': 'description',
+    'loai an pham': 'kind',
+    'phan loai tai lieu': 'kind',
     'nhan de': 'title',
     'ten sach': 'title',
     'ten tai lieu': 'title',
@@ -337,7 +362,23 @@ def _parse_list(value: Any, *, max_items: int, pattern: str = r'[;\n,]+') -> lis
     return out
 
 
-def _parse_status(value: Any, default: str = 'needs_confirmation') -> str:
+_STRUCTURED_DATE_RE = re.compile(
+    r'^(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}(?:[T\s]\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?'
+    r'|\d{1,2}[-/]\d{1,2}[-/]\d{4})$'
+)
+
+
+def _parse_structured_date(value: Any, default_iso: str | None = None) -> str | None:
+    if isinstance(value, str):
+        stripped = value.strip()
+        if not stripped:
+            return default_iso
+        if not _STRUCTURED_DATE_RE.fullmatch(stripped):
+            return stripped
+    return _parse_date_str(value, default_iso)
+
+
+def _parse_status(value: Any, default: str = 'needs_confirmation', *, structured: bool = False) -> str:
     folded = _fold_ascii(str(value or '')).strip()
     if not folded:
         return default
@@ -347,10 +388,29 @@ def _parse_status(value: Any, default: str = 'needs_confirmation') -> str:
         return 'reviewed_public'
     if folded in {'needs_confirmation', 'needs confirmation', 'can xac nhan', 'nhap', 'draft'}:
         return 'needs_confirmation'
+    if structured and _clean_text(value):
+        return _clean_text(value)[:80]
     return default
 
 
-def _parse_kind(value: Any, default: str = 'books') -> str:
+def _parse_kind(value: Any, default: str = 'books', *, structured: bool = False) -> str:
+    if structured and _clean_text(value):
+        key = _norm_header(value)
+        if key in {
+            'digital', 'tai lieu so', 'tai lieu so toan van', 'ebook', 'e book', 'ebook toan van',
+            'dien tu', 'sach dien tu', 'tai lieu dien tu', 'tai lieu dien tu toan van',
+            'giao trinh dien tu', 'luan van dien tu', 'dspace', 'so hoa', 'truc tuyen',
+            'pdf', 'so', 'toan van',
+        }:
+            return 'digital'
+        if key in {
+            'books', 'book', 'sach', 'sach in', 'sach truyen thong', 'in', 'giay', 'sach giay',
+            'truyen thong', 'sach in loai khac', 'tai lieu in', 'ban in', 'print',
+            'luan an luan van', 'luan van', 'luan an', 'khoa luan', 'bao tap chi',
+            'tap chi', 'an pham dinh ky', 'cd rom', 'cdrom', 'phim', 'giao trinh', 'bai giang',
+        }:
+            return 'books'
+        return _clean_text(value)[:80]
     folded = _fold_ascii(str(value or '')).strip()
     if not folded:
         return default
@@ -366,8 +426,9 @@ def _parse_year(value: Any) -> str:
         return ''
     if isinstance(value, float) and math.isfinite(value) and value.is_integer():
         value = int(value)
-    match = re.search(r'\b(1[89]\d{2}|20\d{2}|2100)\b', str(value))
-    return match.group(1) if match else ''
+    raw = str(value).strip()
+    match = re.fullmatch(r'(?:[Nn]ăm\s+)?([0-9]{4})(?:\.0+)?', raw)
+    return match.group(1) if match else raw[:80]
 
 
 def _append_url_fragment(base_url: str, fragment: str, *, replace: bool = False) -> str:
@@ -500,6 +561,11 @@ def _validate_zip_archive(raw: bytes, required_members: set[str], label: str) ->
 
 
 def _decode_text_bytes(raw: bytes) -> str:
+    if raw.startswith((b'\xff\xfe', b'\xfe\xff')):
+        try:
+            return raw.decode('utf-16')
+        except UnicodeDecodeError as exc:
+            raise DocumentImportError('Tệp UTF-16 không hợp lệ. Hãy lưu lại dưới dạng UTF-8.') from exc
     for encoding in ('utf-8-sig', 'utf-8', 'cp1258', 'cp1252'):
         try:
             return raw.decode(encoding)
@@ -508,23 +574,24 @@ def _decode_text_bytes(raw: bytes) -> str:
     return raw.decode('utf-8', errors='replace')
 
 
+def _header_field(cell, header_map):
+    norm = _norm_header(cell)
+    if not norm:
+        return None
+    if norm in header_map:
+        return header_map[norm]
+    # Avoid broad suffix matching that turns "Mã sách" into title or "Nhà xuất bản" into published.
+    plain = re.sub(r'\s*[(\[].*?[)\]]\s*$', '', str(cell)[:256].rstrip(' *'))
+    key = re.sub(r' (bat buoc|khong bat buoc|tuy chon|https|yyyy|dd mm yyyy)$', '', _norm_header(plain))
+    return header_map.get(key) or header_map.get(key.replace('_', ' '))
+
+
 def _map_headers(row: list[Any], header_map: dict[str, str]) -> dict[int, str]:
     mapping: dict[int, str] = {}
-    used_fields: set[str] = set()
     for idx, cell in enumerate(row):
-        norm = _norm_header(cell)
-        if not norm:
-            continue
-        field = header_map.get(norm)
-        if field is None:
-            # Handle headers like "Nhan đề *" or "URL nguồn (HTTPS)"
-            for key, mapped in header_map.items():
-                if norm.startswith(key + ' ') or norm.endswith(' ' + key):
-                    field = mapped
-                    break
-        if field and field not in used_fields:
+        field = _header_field(cell, header_map)
+        if field and field != 'ignore' and field not in mapping.values():
             mapping[idx] = field
-            used_fields.add(field)
     return mapping
 
 
@@ -532,18 +599,42 @@ def _extract_tabular_rows(
     rows: list[list[Any]],
     header_map: dict[str, str],
     origin_prefix: str,
+    layouts: list | None = None,
+    *,
+    allow_single_title: bool = False,
 ) -> list[dict[str, Any]]:
     if not rows:
         return []
-    header_idx = None
-    col_map: dict[int, str] = {}
-    for idx, row in enumerate(rows[:10]):
-        candidate = _map_headers(row, header_map)
-        if len(candidate) >= 2:
-            header_idx = idx
-            col_map = candidate
-            break
-    if header_idx is None:
+    candidates = [(idx, _map_headers(row, header_map)) for idx, row in enumerate(rows[:10])
+                  if any(_clean_text(value) for value in row)]
+    if not candidates:
+        return []
+    header_idx, col_map = next(
+        ((idx, fields) for idx, fields in candidates if len(fields) >= 2),
+        max(candidates, key=lambda pair: (len(pair[1]), sum(1 for v in rows[pair[0]] if _clean_text(v)) >= 2)),
+    )
+    if layouts is not None:
+        columns = []
+        for pos, value in enumerate(rows[header_idx]):
+            label = _clean_text(value)
+            if not label:
+                continue
+            mapped = _header_field(value, header_map)
+            sample = ''
+            for data_row in rows[header_idx + 1 : header_idx + 20]:
+                if pos < len(data_row):
+                    text = _clean_text(data_row[pos])
+                    if text:
+                        sample = (text[:59] + '…') if len(text) > 60 else text
+                        break
+            columns.append({
+                'name': label[:120], 'key': _norm_header(label)[:120], 'position': openpyxl.utils.get_column_letter(pos + 1),
+                'field': col_map.get(pos), 'duplicate': bool(mapped and mapped != 'ignore' and pos not in col_map),
+                'ignored': mapped == 'ignore', 'editable': bool(_norm_header(label)) and len(label) <= 120 and '=' not in label and '\n' not in label,
+                'sample': sample,
+            })
+        layouts.append({'sheet': origin_prefix, 'row': header_idx + 1, 'columns': columns})
+    if len(col_map) < 2 and not (allow_single_title and 'title' in col_map.values()):
         return []
 
     records: list[dict[str, Any]] = []
@@ -565,6 +656,9 @@ def _read_xlsx_records(
     raw: bytes,
     filename: str,
     header_map: dict[str, str],
+    layouts: list | None = None,
+    *,
+    allow_single_title: bool = False,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     _validate_zip_archive(raw, {'[Content_Types].xml', 'xl/workbook.xml'}, f'Excel ({filename})')
     warnings: list[str] = []
@@ -582,6 +676,8 @@ def _read_xlsx_records(
             if _norm_header(sheet_name) in _GUIDE_SHEET_NAMES and len(wb.sheetnames) > 1:
                 continue
             sheet = wb[sheet_name]
+            if layouts is not None and (sheet.max_column or 0) > MAX_XLSX_COLS:
+                warnings.append(f'{filename} ({sheet_name}): chỉ đọc {MAX_XLSX_COLS} cột đầu tiên.')
             sheet_rows: list[list[Any]] = []
             for row in sheet.iter_rows(
                 values_only=True,
@@ -592,7 +688,9 @@ def _read_xlsx_records(
                 if len(sheet_rows) >= MAX_ITEMS_PER_BATCH + 20:
                     warnings.append(f'{filename} ({sheet_name}): chỉ đọc tối đa {MAX_ITEMS_PER_BATCH} dòng dữ liệu đầu tiên.')
                     break
-            extracted = _extract_tabular_rows(sheet_rows, header_map, sheet_name)
+            extracted = _extract_tabular_rows(
+                sheet_rows, header_map, sheet_name, layouts, allow_single_title=allow_single_title,
+            )
             if extracted:
                 records.extend(extracted)
                 if len(records) >= MAX_ITEMS_PER_BATCH + 20:
@@ -613,29 +711,58 @@ def _read_csv_records(
     raw: bytes,
     filename: str,
     header_map: dict[str, str],
+    layouts: list | None = None,
+    *,
+    strict_cols: bool = False,
+    allow_single_title: bool = False,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     text = _decode_text_bytes(raw)
     if '\x00' in text:
         raise DocumentImportError(f'{filename}: tệp CSV chứa ký tự NUL không hợp lệ.')
+    # Excel may prepend a delimiter directive. Replace it with a blank line to retain row numbers.
+    directive = re.match(r'^sep=([,;\t|])\r?\n', text, re.IGNORECASE)
+    if directive:
+        text = '\n' + text[directive.end():]
     sample = text[:4096]
     delimiter = ','
     try:
         dialect = csv.Sniffer().sniff(sample, delimiters=',;\t|')
         delimiter = dialect.delimiter
     except csv.Error:
-        if sample.count(';') > sample.count(','):
-            delimiter = ';'
+        first = next((line for line in sample.splitlines() if line.strip()), '')
+        delimiter = max(',;\t|', key=first.count)
+    if directive:
+        delimiter = directive.group(1)
     rows: list[list[Any]] = []
-    reader = csv.reader(io.StringIO(text), delimiter=delimiter)
+    warnings: list[str] = []
+    wide_warned = False
+    reader = csv.reader(io.StringIO(text), delimiter=delimiter, strict=layouts is not None)
     try:
         for row in reader:
+            if layouts is not None and any(cell.strip() for cell in row[MAX_XLSX_COLS:]):
+                if strict_cols:
+                    raise DocumentImportError(f'{filename}: chỉ hỗ trợ tối đa {MAX_XLSX_COLS} cột. Hãy bỏ các cột không dùng.')
+                if not wide_warned:
+                    warnings.append(f'{filename}: tệp có nhiều hơn {MAX_XLSX_COLS} cột; chỉ đọc {MAX_XLSX_COLS} cột đầu tiên.')
+                    wide_warned = True
             rows.append(row[:MAX_XLSX_COLS])
             if len(rows) >= MAX_ITEMS_PER_BATCH + 20:
                 break
     except csv.Error as exc:
         raise DocumentImportError(f'{filename}: tệp CSV bị lỗi cú pháp.') from exc
-    records = _extract_tabular_rows(rows, header_map, 'CSV')
-    warnings = []
+    records = _extract_tabular_rows(
+        rows, header_map, 'CSV', layouts, allow_single_title=allow_single_title,
+    )
+    if layouts and records:
+        header_row = layouts[0]['row']
+        width = len(rows[header_row - 1])
+        if width < MAX_XLSX_COLS:
+            for number, row in enumerate(rows[header_row:], start=header_row + 1):
+                if any(cell.strip() for cell in row) and len(row) > width and any(cell.strip() for cell in row[width:]):
+                    raise DocumentImportError(
+                        f'{filename} · dòng {number}: có {len(row)} cột thay vì {width}. '
+                        'Kiểm tra dấu phân cách và đặt nội dung chứa dấu phân cách trong dấu ngoặc kép.'
+                    )
     if not records:
         warnings.append(f'{filename}: không tìm thấy dòng tiêu đề cột hợp lệ trong tệp CSV.')
     return records, warnings
@@ -1278,12 +1405,13 @@ def parse_uploaded_files(
 
     header_map = KNOWLEDGE_HEADER_MAP if target == 'knowledge' else BOOK_HEADER_MAP
     if defaults.get('column_map'):
+        allowed = set(header_map.values()) | {'ignore'}
         header_map = header_map.copy()
         for line in defaults['column_map'].splitlines():
             if not line.strip():
                 continue
             name, _, field = line.partition('=')
-            if not _norm_header(name) or field.strip() not in header_map.values():
+            if not _norm_header(name) or field.strip() not in allowed:
                 raise DocumentImportError('Ánh xạ cột không hợp lệ: ' + line[:80])
             header_map[_norm_header(name)] = field.strip()
     file_summaries: list[dict[str, Any]] = []
@@ -1307,6 +1435,7 @@ def parse_uploaded_files(
                 f'{safe_name}: chưa hỗ trợ định dạng "{ext or "không rõ"}". Hỗ trợ: .docx, .pdf, .xlsx, .csv, .json, .pptx, .txt, .md.'
             )
 
+        layouts = [] if ext in ('.xlsx', '.csv') else None
         ocr_meta: dict[str, Any] = {}
         if ext in ('.md', '.txt', '.pptx'):
             blocks = []
@@ -1332,9 +1461,14 @@ def parse_uploaded_files(
             recs = extract(blocks, Path(safe_name).stem)
             warns = [] if recs else [f'{safe_name}: không tìm thấy văn bản có thể nhập.']
         elif ext == '.xlsx':
-            recs, warns = _read_xlsx_records(raw, safe_name, header_map)
+            recs, warns = _read_xlsx_records(
+                raw, safe_name, header_map, layouts, allow_single_title=target == 'books',
+            )
         elif ext == '.csv':
-            recs, warns = _read_csv_records(raw, safe_name, header_map)
+            recs, warns = _read_csv_records(
+                raw, safe_name, header_map, layouts,
+                strict_cols=target == 'books', allow_single_title=target == 'books',
+            )
         elif ext == '.json':
             recs, warns = _read_json_records(raw, safe_name)
         elif ext == '.docx':
@@ -1349,6 +1483,7 @@ def parse_uploaded_files(
             'filename': safe_name,
             'format': ext.lstrip('.'),
             'extracted': len(recs),
+            **({'layouts': layouts} if layouts else {}),
             'warnings': warns,
             **ocr_meta,
         })
@@ -1396,11 +1531,13 @@ def parse_uploaded_files(
                 suffix = ' · '+locator[:120]
                 source_title = source_title[:200-len(suffix)]+suffix
             category = _clean_text(rec.get('category') or default_category)[:50] or 'general'
-            checked_at = _parse_date_str(rec.get('checked_at'), default_date) or default_date
-            status = _parse_status(rec.get('status'), default_status)
-            published = _parse_bool(rec.get('published'), default_published)
-            valid_from = _parse_date_str(rec.get('valid_from'), None)
-            valid_until = _parse_date_str(rec.get('valid_until'), None)
+            checked_at = _parse_structured_date(rec.get('checked_at'), default_date) or default_date
+            status = _parse_status(rec.get('status'), default_status, structured=ext in ('.csv', '.xlsx', '.json'))
+            publish_cell = rec.get('published')
+            # A spreadsheet cannot turn on publication when the operator selected drafts.
+            published = default_published and (not _clean_text(publish_cell) or _parse_bool(str(publish_cell)))
+            valid_from = _parse_structured_date(rec.get('valid_from'), None)
+            valid_until = _parse_structured_date(rec.get('valid_until'), None)
             verified_by = _clean_text(rec.get('verified_by') or default_verified_by or '')[:100] or None
             aliases = _parse_list(rec.get('aliases'), max_items=30, pattern=r'[;\n]+')
             keywords = _parse_list(rec.get('keywords'), max_items=40)
@@ -1428,6 +1565,19 @@ def parse_uploaded_files(
             except ValidationError as exc:
                 errors = _format_validation_errors(exc)
 
+            if status not in ('reviewed_public', 'needs_confirmation', 'verified'):
+                errors = [error for error in errors if not error.startswith('status:')]
+                errors.append(f'status: Trạng thái “{status[:32]}” không hợp lệ (chọn Cần xác nhận, Đã duyệt nguồn công khai hoặc Đã xác minh).')
+            if any(error.startswith('checked_at:') for error in errors):
+                errors = [error for error in errors if not error.startswith('checked_at:')]
+                errors.append(f'checked_at: Ngày đối chiếu “{str(checked_at)[:32]}” không hợp lệ hoặc ở tương lai.')
+            if any(error.startswith('valid_from:') for error in errors):
+                errors = [error for error in errors if not error.startswith('valid_from:')]
+                errors.append(f'valid_from: Ngày hiệu lực từ “{str(valid_from)[:32]}” không hợp lệ.')
+            if any(error.startswith('valid_until:') for error in errors):
+                errors = [error for error in errors if not error.startswith('valid_until:')]
+                errors.append(f'valid_until: Ngày hiệu lực đến “{str(valid_until)[:32]}” không hợp lệ.')
+
             key = knowledge_key(payload['question'], payload['source_url'])
             duplicate = not errors and (key in existing_k or key in seen_k)
             if not errors:
@@ -1443,10 +1593,15 @@ def parse_uploaded_files(
                 'data': payload,
             })
         else:
+            for field, limit, label in [('title', 500, 'Nhan đề'), ('author', 300, 'Tác giả'),
+                                        ('subjects', 1000, 'Chủ đề'), ('description', 8000, 'Mô tả')]:
+                if ext in ('.csv', '.xlsx', '.json') and len(_clean_text(rec.get(field))) > limit:
+                    raise DocumentImportError(f'{safe_name} · {origin}: {label} vượt {limit} ký tự. '
+                                              'Hãy rút gọn trong tệp để tránh mất dữ liệu.')
             title = _clean_text(rec.get('title') or '')[:500]
             author = _clean_text(rec.get('author') or '')[:300]
             year = _parse_year(rec.get('year'))
-            kind = _parse_kind(rec.get('kind'), default_kind)
+            kind = _parse_kind(rec.get('kind'), default_kind, structured=ext in ('.csv', '.xlsx', '.json'))
             subjects = _clean_text(rec.get('subjects') or '')[:1000]
             description = _clean_text(rec.get('description') or '')[:8000]
             raw_url = str(rec.get('source_url') or '').strip()
@@ -1460,8 +1615,10 @@ def parse_uploaded_files(
                     source_url = _append_url_fragment(default_source_url, f'{_slugify(stem, 20)}-{idx}-{digest}', replace=True)
             else:
                 source_url = ''
-            checked_at = _parse_date_str(rec.get('checked_at'), default_date) or default_date
-            published = _parse_bool(rec.get('published'), default_published)
+            checked_at = _parse_structured_date(rec.get('checked_at'), default_date) or default_date
+            publish_cell = rec.get('published')
+            # A spreadsheet cannot turn on publication when the operator selected drafts.
+            published = default_published and (not _clean_text(publish_cell) or _parse_bool(str(publish_cell)))
 
             payload = {
                 'title': title,
@@ -1480,6 +1637,16 @@ def parse_uploaded_files(
                 payload = validated.model_dump(mode='json')
             except ValidationError as exc:
                 errors = _format_validation_errors(exc)
+
+            if year and not re.fullmatch('[0-9]{4}', year):
+                errors = [error for error in errors if not error.startswith('year:')]
+                errors.append('year: Năm xuất bản phải gồm 4 chữ số hoặc để trống.')
+            if kind not in ('digital', 'books'):
+                errors = [error for error in errors if not error.startswith('kind:')]
+                errors.append('kind: Chọn sách in hoặc tài liệu số.')
+            if any(error.startswith('checked_at:') for error in errors):
+                errors = [error for error in errors if not error.startswith('checked_at:')]
+                errors.append(f'checked_at: Ngày đối chiếu “{checked_at[:32]}” không hợp lệ hoặc ở tương lai.')
 
             if payload['source_url'] and payload['source_url'] in seen_book_urls:
                 errors.append('source_url: URL biểu ghi bị trùng lặp trong cùng lô nhập.')
@@ -1650,7 +1817,7 @@ def build_books_template_xlsx() -> bytes:
         ('Nhan đề', 'Có', 'Tên tài liệu/sách (tối đa 500 ký tự).'),
         ('Tác giả', 'Không', 'Tên tác giả hoặc chủ biên (tối đa 300 ký tự).'),
         ('Năm xuất bản', 'Không', '4 chữ số (ví dụ: 2025), để trống nếu chưa rõ.'),
-        ('Loại tài liệu', 'Không', 'Nhập "Sách in" (books) hoặc "Tài liệu số" (digital). Mặc định: Sách in.'),
+        ('Loại tài liệu', 'Không', 'Nhập "Sách in" / "Sách truyền thống" (books) hoặc "Tài liệu số" / "Tài liệu số (Toàn văn)" (digital). Hỗ trợ cả nhãn OPAC (Luận án, luận văn; Báo tạp chí; CD-ROM). Mặc định: Sách in.'),
         ('Chủ đề', 'Không', 'Các chủ đề/từ khóa phân tách bằng dấu chấm phẩy (;).'),
         ('Mô tả', 'Không', 'Tóm tắt hoặc mô tả từ nguồn đối chiếu (tối đa 8.000 ký tự).'),
         ('URL nguồn', 'Có*', 'URL https://... duy nhất cho từng biểu ghi (OPAC/DSpace). Nếu bỏ trống, hệ thống tự gắn định danh từ URL mặc định.'),

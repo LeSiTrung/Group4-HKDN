@@ -66,6 +66,8 @@ export default function AuditAdmin({ rows, loading = false, query, onQuery }) {
   const pageSize = rows?.page_size || 25
   const pages = Math.max(1, Math.ceil(total / pageSize))
   const currentPage = rows?.page || query.page
+  const pendingSearch = searchInput.trim() !== (query.q || '')
+  const applyFilters = changes => onQuery({ ...query, q: searchInput.trim(), page: 1, ...changes })
 
   function buildParams(extra = {}) {
     return new URLSearchParams({
@@ -100,7 +102,7 @@ export default function AuditAdmin({ rows, loading = false, query, onQuery }) {
         className="panel stack"
         onSubmit={event => {
           event.preventDefault()
-          onQuery({ ...query, q: searchInput.trim(), page: 1 })
+          applyFilters({})
         }}
       >
         <div className="audit-filter-grid">
@@ -118,7 +120,7 @@ export default function AuditAdmin({ rows, loading = false, query, onQuery }) {
             <select
               aria-label="Lọc phân hệ nhật ký"
               value={query.category || 'all'}
-              onChange={event => onQuery({ ...query, category: event.target.value, page: 1 })}
+              onChange={event => applyFilters({ category: event.target.value })}
             >
               <option value="all">Tất cả phân hệ</option>
               <option value="knowledge">Kho tri thức</option>
@@ -137,7 +139,7 @@ export default function AuditAdmin({ rows, loading = false, query, onQuery }) {
             <select
               aria-label="Lọc theo cán bộ thực hiện"
               value={query.actor_id || ''}
-              onChange={event => onQuery({ ...query, actor_id: event.target.value, page: 1 })}
+              onChange={event => applyFilters({ actor_id: event.target.value })}
             >
               <option value="">Tất cả cán bộ</option>
               {actors.map(actor => (
@@ -151,21 +153,31 @@ export default function AuditAdmin({ rows, loading = false, query, onQuery }) {
             <input
               type="date"
               value={query.date_from || ''}
-              onChange={event => onQuery({ ...query, date_from: event.target.value, page: 1 })}
+              max={query.date_to || undefined}
+              onChange={event => {
+                if (event.target.validity.valid) applyFilters({ date_from: event.target.value })
+              }}
             />
           </Field>
           <Field label="Đến ngày">
             <input
               type="date"
               value={query.date_to || ''}
-              onChange={event => onQuery({ ...query, date_to: event.target.value, page: 1 })}
+              min={query.date_from || undefined}
+              onChange={event => {
+                if (event.target.validity.valid) applyFilters({ date_to: event.target.value })
+              }}
             />
           </Field>
         </div>
         <div className="inline-actions space-between">
           <div className="inline-actions">
             <button type="submit" className="primary" disabled={loading}>Lọc nhật ký</button>
-            {(query.q || query.category !== 'all' || query.actor_id || query.date_from || query.date_to) && (
+            <button type="button" className="secondary" disabled={loading} onClick={() => {
+              const today = localTodayIso()
+              applyFilters({ date_from: today, date_to: today })
+            }}>Hôm nay</button>
+            {(pendingSearch || query.q || query.category !== 'all' || query.actor_id || query.date_from || query.date_to) && (
               <button
                 type="button"
                 className="secondary"
@@ -178,16 +190,17 @@ export default function AuditAdmin({ rows, loading = false, query, onQuery }) {
               </button>
             )}
           </div>
-          <button type="button" className="secondary" disabled={loading || exporting} onClick={handleExportCsv}>
+          <button type="button" className="secondary" disabled={loading || exporting || pendingSearch || !total} onClick={handleExportCsv}>
             <Icon name="download" size={16} />{exporting ? 'Đang xuất…' : 'Xuất nhật ký (CSV)'}
           </button>
         </div>
+        {pendingSearch && <small role="status">Chọn “Lọc nhật ký” để áp dụng từ khóa trước khi xuất CSV.</small>}
       </form>
 
       <ErrorNotice>{exportError}</ErrorNotice>
 
       {rows && (
-        <div className={`panel table-wrap ${loading ? 'is-refreshing' : ''}`} role="region" aria-label="Bảng nhật ký kiểm duyệt hệ thống" tabIndex={0}>
+        <div className={`panel table-wrap mobile-records ${loading ? 'is-refreshing' : ''}`} role="region" aria-label="Bảng nhật ký kiểm duyệt hệ thống" tabIndex={0}>
           <table>
             <caption className="sr-only">Toàn bộ nhật ký kiểm duyệt hệ thống</caption>
             <thead>
