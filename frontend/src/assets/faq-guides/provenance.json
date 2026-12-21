@@ -1,0 +1,238 @@
+{
+  "rendering": "pypdfium2 from official LIC UTH PDFs; longest edge <=1400px; WebP quality=86; zero credential/login-example pages; whitespace-trimmed on portrait pages",
+  "count": 21,
+  "total_bytes": 1756272,
+  "items": [
+    {
+      "file": "opac-advanced.webp",
+      "title": "Tìm kiếm nâng cao AND / OR / NOT trên OPAC",
+      "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2024/10/2024.10.16_HD-khai-thac-tai-lieu-tren-OPAC.pdf#page=7",
+      "source_sha256": "028fe976ea21685fbd5e6bf840a9d7aa4493664e24f47831304833ff493d43ce",
+      "page": 7,
+      "width": 909,
+      "height": 1261,
+      "bytes": 93060,
+      "sha256": "39404bf2e551512d65b4ebb270408720a9d576c85f39dfc35ee1ea13500b30d7"
+    },
+    {
+      "file": "opac-call-number.webp",
+      "title": "Xem thông tin biểu ghi và ký hiệu kho xếp giá OPAC",
+      "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2024/10/2024.10.16_HD-khai-thac-tai-lieu-tren-OPAC.pdf#page=8",
+      "source_sha256": "028fe976ea21685fbd5e6bf840a9d7aa4493664e24f47831304833ff493d43ce",
+      "page": 8,
+      "width": 884,
+      "height": 1262,
+      "bytes": 103032,
+      "sha256": "e0c7729e08dc0dd6c66ce750a60c33bd5cc8ee7a5927ca0e3651531a01153427"
+    },
+    {
+      "file": "opac-my-loans.webp",
+      "title": "Xem sách đang mượn và đặt chỗ trong Trang cá nhân OPAC",
+      "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2024/10/2024.10.16_HD-khai-thac-tai-lieu-tren-OPAC.pdf#page=10",
+      "source_sha256": "028fe976ea21685fbd5e6bf840a9d7aa4493664e24f47831304833ff493d43ce",
+      "page": 10,
+      "width": 907,
+      "height": 1261,
+      "bytes": 102332,
+      "sha256": "d2f65040b91b3fbbc5e6a282b52b3ded0961f9108ef42caf38b16e0329dadfde"
+    },
+    {
+      "file": "opac-ebook-select.webp",
+      "title": "Chọn mục Tài liệu số (Toàn văn) trên OPAC",
+      "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2024/10/2024.10.16_HD-khai-thac-tai-lieu-tren-OPAC.pdf#page=11",
+      "source_sha256": "028fe976ea21685fbd5e6bf840a9d7aa4493664e24f47831304833ff493d43ce",
+      "page": 11,
+      "width": 884,
+      "height": 1260,
+      "bytes": 60734,
+      "sha256": "00e2b30a5b2e6eaab4177b9e91e736bd9521ec5c236c14f4e2fa6bb68b7be0eb"
+    },
+    {
+      "file": "opac-availability.webp",
+      "title": "Kiểm tra tình trạng tài liệu RỖI hay BẬN trên OPAC",
+      "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2024/11/1.HD-su-dung-thu-vien-va-khai-thac-hieu-qua-cac-CSDL-tai-nguyen-thong-tin-thu-vien.pdf#page=19",
+      "source_sha256": "a2e1bfcb91744de396dbcc65e954583b6e684e5209d9853b73a0c0bfed89a6cc",
+      "page": 19,
+      "width": 1400,
+      "height": 788,
+      "bytes": 77964,
+      "sha256": "def8c325d4d58a70ec682f5bdff8bc20762be0690508650f2b0f20c4d5f6d416"
+    },
+    {
+      "file": "opac-reserve.webp",
+      "title": "Đăng ký mượn sách đang rỗi trên OPAC",
+      "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2024/11/1.HD-su-dung-thu-vien-va-khai-thac-hieu-qua-cac-CSDL-tai-nguyen-thong-tin-thu-vien.pdf#page=20",
+      "source_sha256": "a2e1bfcb91744de396dbcc65e954583b6e684e5209d9853b73a0c0bfed89a6cc",
+      "page": 20,
+      "width": 1400,
+      "height": 788,
+      "bytes": 72184,
+      "sha256": "4e193e45ec45057018c7b907990f689adbe7838a615730d15b78a0abaa9187ea"
+    },
+    {
+      "file": "opac-ebook-download.webp",
+      "title": "Xem và tải toàn văn tài liệu số trên OPAC",
+      "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2024/11/1.HD-su-dung-thu-vien-va-khai-thac-hieu-qua-cac-CSDL-tai-nguyen-thong-tin-thu-vien.pdf#page=22",
+      "source_sha256": "a2e1bfcb91744de396dbcc65e954583b6e684e5209d9853b73a0c0bfed89a6cc",
+      "page": 22,
+      "width": 1400,
+      "height": 788,
+      "bytes": 51450,
+      "sha256": "e0acabdc28a1107f94885c3e4dc2fe3f156eaec8b987ead33b681b9bc539a2db"
+    },
+    {
+      "file": "dspace-register.webp",
+      "title": "Đăng ký tài khoản và đăng nhập Thư viện số DSpace",
+      "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2024/04/2024-Huong-dan-su-dung-Thu-vien-so-DSPACE.pdf#page=2",
+      "source_sha256": "a9bc31ed301cf8213677ab1d5d99f30849512ae346ce5ad59ca38f9c3159cc87",
+      "page": 2,
+      "width": 916,
+      "height": 976,
+      "bytes": 73412,
+      "sha256": "77d193b005fd35ae458a1ee1afc23b39536d522feff9e8e9139619b76646c30b"
+    },
+    {
+      "file": "dspace-search.webp",
+      "title": "Tìm kiếm tài liệu trên Thư viện số DSpace UTH",
+      "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2024/04/2024-Huong-dan-su-dung-Thu-vien-so-DSPACE.pdf#page=3",
+      "source_sha256": "a9bc31ed301cf8213677ab1d5d99f30849512ae346ce5ad59ca38f9c3159cc87",
+      "page": 3,
+      "width": 916,
+      "height": 1171,
+      "bytes": 79388,
+      "sha256": "048d225101a0d37b7322332694e56ad8d60ae81c735d1dcf0d9a10a14b5db343"
+    },
+    {
+      "file": "dspace-collections.webp",
+      "title": "Duyệt tài liệu theo bộ sưu tập trên DSpace",
+      "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2024/04/2024-Huong-dan-su-dung-Thu-vien-so-DSPACE.pdf#page=5",
+      "source_sha256": "a9bc31ed301cf8213677ab1d5d99f30849512ae346ce5ad59ca38f9c3159cc87",
+      "page": 5,
+      "width": 948,
+      "height": 768,
+      "bytes": 42682,
+      "sha256": "ffa112e347f9710393ba9127117a1c886db42ab8039bdb79918130353ad9f37b"
+    },
+    {
+      "file": "dspace-fulltext.webp",
+      "title": "Đăng nhập xem toàn văn tài liệu trên DSpace",
+      "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2024/04/2024-Huong-dan-su-dung-Thu-vien-so-DSPACE.pdf#page=7",
+      "source_sha256": "a9bc31ed301cf8213677ab1d5d99f30849512ae346ce5ad59ca38f9c3159cc87",
+      "page": 7,
+      "width": 901,
+      "height": 1171,
+      "bytes": 51530,
+      "sha256": "83b7c5db6a7204befd7b572ea8686f931af60eb010d08b6b3ed6c2af8116cbd7"
+    },
+    {
+      "file": "lic-campuses.webp",
+      "title": "Tổng quan 3 cơ sở Trung tâm Thông tin – Thư viện UTH",
+      "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2024/11/1.HD-su-dung-thu-vien-va-khai-thac-hieu-qua-cac-CSDL-tai-nguyen-thong-tin-thu-vien.pdf#page=4",
+      "source_sha256": "a2e1bfcb91744de396dbcc65e954583b6e684e5209d9853b73a0c0bfed89a6cc",
+      "page": 4,
+      "width": 1400,
+      "height": 788,
+      "bytes": 145072,
+      "sha256": "d077180ff3f54c008e06b6cac2e64c703f513cc36bdba5c1e0d75ed10c468428"
+    },
+    {
+      "file": "lic-reading-room.webp",
+      "title": "Không gian phòng đọc, học tập và nghiên cứu tại LIC UTH",
+      "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2024/11/1.HD-su-dung-thu-vien-va-khai-thac-hieu-qua-cac-CSDL-tai-nguyen-thong-tin-thu-vien.pdf#page=6",
+      "source_sha256": "a2e1bfcb91744de396dbcc65e954583b6e684e5209d9853b73a0c0bfed89a6cc",
+      "page": 6,
+      "width": 1400,
+      "height": 788,
+      "bytes": 100966,
+      "sha256": "92950f70b92680e536a62e0f8b6eafb8f7bc65c5724fb64427f836ab4efbd9d2"
+    },
+    {
+      "file": "lic-circulation.webp",
+      "title": "Quầy phục vụ mượn – trả tài liệu tại thư viện UTH",
+      "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2024/11/1.HD-su-dung-thu-vien-va-khai-thac-hieu-qua-cac-CSDL-tai-nguyen-thong-tin-thu-vien.pdf#page=7",
+      "source_sha256": "a2e1bfcb91744de396dbcc65e954583b6e684e5209d9853b73a0c0bfed89a6cc",
+      "page": 7,
+      "width": 1400,
+      "height": 788,
+      "bytes": 109446,
+      "sha256": "e5f49104ee6ff325dbdfeae855bd825535e0ad19701612166139b6e36d01b7c5"
+    },
+    {
+      "file": "lic-computers.webp",
+      "title": "Phòng máy tính và Internet phục vụ tra cứu học tập",
+      "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2024/11/1.HD-su-dung-thu-vien-va-khai-thac-hieu-qua-cac-CSDL-tai-nguyen-thong-tin-thu-vien.pdf#page=8",
+      "source_sha256": "a2e1bfcb91744de396dbcc65e954583b6e684e5209d9853b73a0c0bfed89a6cc",
+      "page": 8,
+      "width": 1400,
+      "height": 788,
+      "bytes": 93430,
+      "sha256": "cb3d69779e9faba54022f41beb765bb9db94edd6a66d3c3cf17ba020a33aefd0"
+    },
+    {
+      "file": "lic-hours.webp",
+      "title": "Lịch thời gian phục vụ tham khảo theo tài liệu LIC UTH",
+      "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2024/11/1.HD-su-dung-thu-vien-va-khai-thac-hieu-qua-cac-CSDL-tai-nguyen-thong-tin-thu-vien.pdf#page=12",
+      "source_sha256": "a2e1bfcb91744de396dbcc65e954583b6e684e5209d9853b73a0c0bfed89a6cc",
+      "page": 12,
+      "width": 1400,
+      "height": 788,
+      "bytes": 33830,
+      "sha256": "c2ab3ba0f160556aa7ecc03472c106e55a8ad4b319f0d43e7a86bb133c5ad380"
+    },
+    {
+      "file": "lic-databases.webp",
+      "title": "Danh mục cơ sở dữ liệu điện tử và học liệu tại LIC UTH",
+      "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2024/11/1.HD-su-dung-thu-vien-va-khai-thac-hieu-qua-cac-CSDL-tai-nguyen-thong-tin-thu-vien.pdf#page=16",
+      "source_sha256": "a2e1bfcb91744de396dbcc65e954583b6e684e5209d9853b73a0c0bfed89a6cc",
+      "page": 16,
+      "width": 1400,
+      "height": 788,
+      "bytes": 67878,
+      "sha256": "92ed842ed6658e32848956751d64a5709129e6eb495a9d84616dc9e3998a3954"
+    },
+    {
+      "file": "lic-proquest.webp",
+      "title": "Hướng dẫn truy cập CSDL ProQuest Central qua mạng nội bộ UTH",
+      "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2024/11/1.HD-su-dung-thu-vien-va-khai-thac-hieu-qua-cac-CSDL-tai-nguyen-thong-tin-thu-vien.pdf#page=24",
+      "source_sha256": "a2e1bfcb91744de396dbcc65e954583b6e684e5209d9853b73a0c0bfed89a6cc",
+      "page": 24,
+      "width": 1400,
+      "height": 788,
+      "bytes": 75420,
+      "sha256": "e3c0ec776f64cf1e355d2d2ff6c153eebac6863128a5898ec054300a1704a448"
+    },
+    {
+      "file": "lic-stinet.webp",
+      "title": "Mạng liên kết nguồn lực thông tin KH-CN TP.HCM (STINET)",
+      "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2024/11/1.HD-su-dung-thu-vien-va-khai-thac-hieu-qua-cac-CSDL-tai-nguyen-thong-tin-thu-vien.pdf#page=30",
+      "source_sha256": "a2e1bfcb91744de396dbcc65e954583b6e684e5209d9853b73a0c0bfed89a6cc",
+      "page": 30,
+      "width": 1400,
+      "height": 788,
+      "bytes": 49152,
+      "sha256": "7ce4f8751de62436e77b400cd76f598d410254e1c726ba5bfc163a53612b2165"
+    },
+    {
+      "file": "lic-open-resources.webp",
+      "title": "Nguồn học liệu mở và các cơ sở dữ liệu KH-CN truy cập tự do",
+      "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2024/11/1.HD-su-dung-thu-vien-va-khai-thac-hieu-qua-cac-CSDL-tai-nguyen-thong-tin-thu-vien.pdf#page=32",
+      "source_sha256": "a2e1bfcb91744de396dbcc65e954583b6e684e5209d9853b73a0c0bfed89a6cc",
+      "page": 32,
+      "width": 1400,
+      "height": 788,
+      "bytes": 97726,
+      "sha256": "16794ee996932c696deb5882598751b193725aabba1a496612dbc0fbacc7f966"
+    },
+    {
+      "file": "interlibrary-policy.webp",
+      "title": "Chính sách mượn liên thư viện UTH – Đại học Bách khoa",
+      "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2025/08/2025.07.08_Chinhsachmuonlienthuvien.pdf#page=1",
+      "source_sha256": "4ab82351804f0010522670b2632982546fd6ca21e272acaf8d02bfdc623f16e5",
+      "page": 1,
+      "width": 918,
+      "height": 1203,
+      "bytes": 175584,
+      "sha256": "014c04a7237260a3f72de65ced7005ecad9aaa6685c5e623b9626c3b31493729"
+    }
+  ]
+}
