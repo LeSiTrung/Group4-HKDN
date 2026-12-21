@@ -38,12 +38,36 @@ function resolveHosts(env = {}) {
 
 // Per isolate, keep only a successful probe, never a request or response.
 let lastReady
-let cooldown = { cluster: '', until: 0 }
+let cooldown = { cluster: '', node: '', until: 0, failures: 0 }
+const COOLDOWN_STEPS_MS = [30000, 120000, 300000, 600000]
+
+function boundedInt(value, fallback, min, max) {
+  const num = Number(value)
+  return Number.isFinite(num) ? Math.min(max, Math.max(min, Math.trunc(num))) : fallback
+}
+
+function nextCooldownMs(failures, env = {}) {
+  const maxMs = boundedInt(env.UTH_OFFLINE_MAX_COOLDOWN_MS, 600000, 30000, 3600000)
+  const index = Math.min(Math.max(0, failures - 1), COOLDOWN_STEPS_MS.length - 1)
+  return Math.min(COOLDOWN_STEPS_MS[index], maxMs)
+}
+
+function recordPrimaryFailure(cluster, primaryNode, now, env = {}) {
+  const prevFailures = cooldown.cluster === cluster && cooldown.node === primaryNode ? cooldown.failures : 0
+  const failures = prevFailures + 1
+  cooldown = {
+    cluster,
+    node: primaryNode,
+    failures,
+    until: now + nextCooldownMs(failures, env),
+  }
+}
 
 async function healthy(node, cluster, env = {}) {
   const hosts = resolveHosts(env)
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 3500)
+  const timeoutMs = boundedInt(env.UTH_PROBE_TIMEOUT_MS, 2000, 500, 5000)
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
   const headers = { 'X-UTH-Cluster': cluster, 'X-UTH-Edge-Probe': '1' }
   if (env.UTH_ORIGIN_SECRET) headers['X-UTH-Origin-Secret'] = env.UTH_ORIGIN_SECRET
   try {
@@ -67,21 +91,28 @@ async function healthy(node, cluster, env = {}) {
 async function automatic(request, url, cluster, env = {}) {
   if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(cluster)) return unavailable(url.pathname)
   const hosts = resolveHosts(env)
-  const resting = cooldown.cluster === cluster && cooldown.until > Date.now()
-  const order = resting ? ['instabox', 'laptop'] : ['laptop', 'instabox']
-  const started = Date.now()
-  const reusable = ['GET', 'HEAD'].includes(request.method) &&
-    (url.pathname === '/' || url.pathname.startsWith('/assets/') || url.pathname === '/api/catalog')
+  const primary = env.UTH_PRIMARY_ORIGIN === 'instabox' ? 'instabox' : 'laptop'
+  const secondary = primary === 'instabox' ? 'laptop' : 'instabox'
+  const now = Date.now()
+  const resting = cooldown.cluster === cluster && cooldown.node === primary && cooldown.until > now
+  const order = resting ? [secondary, primary] : [primary, secondary]
+  const started = now
+  const cacheMs = boundedInt(env.UTH_READY_CACHE_MS, 10000, 0, 30000)
+  const isRead = ['GET', 'HEAD'].includes(request.method)
+  const reusable = cacheMs > 0 && isRead && url.pathname !== '/ready'
   for (const node of order) {
     const cached = reusable && lastReady?.cluster === cluster && lastReady.node === node &&
       lastReady.host === hosts[node] && lastReady.until > Date.now()
     if (cached || await healthy(node, cluster, env)) {
       const checked = Date.now()
-      if (!cached) lastReady = { cluster, node, host: hosts[node], until: checked + 2000 }
+      if (!cached && cacheMs > 0) lastReady = { cluster, node, host: hosts[node], until: checked + cacheMs }
+      if (node === primary && cooldown.cluster === cluster && cooldown.node === primary && cooldown.failures > 0) {
+        cooldown = { cluster: '', node: '', until: 0, failures: 0 }
+      }
       const { response, originFailed } = await proxyWithStatus(request, new URL(url), false, hosts[node], cluster, env)
       if (originFailed || response.status >= 500) lastReady = undefined
-      if (!originFailed || !['GET', 'HEAD'].includes(request.method)) {
-        if (node === 'laptop' && originFailed) cooldown = { cluster, until: Date.now() + 30000 }
+      if (!originFailed || !isRead) {
+        if (node === primary && originFailed) recordPrimaryFailure(cluster, primary, Date.now(), env)
         response.headers.set('X-UTH-Origin', node)
         response.headers.append('Server-Timing', 'ready;dur=' + (checked - started) +
           ', upstream;dur=' + (Date.now() - checked))
@@ -90,7 +121,7 @@ async function automatic(request, url, cluster, env = {}) {
       await response.body?.cancel()
     }
     lastReady = undefined
-    if (node === 'laptop') cooldown = { cluster, until: Date.now() + 30000 }
+    if (node === primary) recordPrimaryFailure(cluster, primary, Date.now(), env)
   }
   return unavailable(url.pathname)
 }

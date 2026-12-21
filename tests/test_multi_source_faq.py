@@ -364,8 +364,10 @@ def test_service_paraphrase_cites_each_guide(library, message, topics, status):
 
 
 @pytest.mark.parametrize('question', [
-    'Em trễ hạn trả 4 ngày, muốn biết phải nộp chính xác bao nhiêu tiền và lần sau được giữ sách tối đa mấy ngày. '
-    'Nếu hai trang quy định khác nhau thì bạn chọn giúp một mức để em chuẩn bị nhé.',
+    (
+        'Em trễ hạn trả 4 ngày, muốn biết phải nộp chính xác bao nhiêu tiền và lần sau được giữ sách tối đa mấy ngày. '
+        'Nếu hai trang quy định khác nhau thì bạn chọn giúp một mức để em chuẩn bị nhé.'
+    ),
     'Sách của em đã quá hạn. Cho em hỏi phí phạt và lần sau được mượn sách trong bao lâu?',
 ])
 def test_overdue_fee_with_borrowing_term_preserves_both_uncertainties(library, question):

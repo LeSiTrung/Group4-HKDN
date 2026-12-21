@@ -893,7 +893,10 @@ class VectorIndex:
                 total = len(documents)
                 obsolete, offset = [], None
                 if exists:
-                    from qdrant_client.models import OverwritePayloadOperation, SetPayload
+                    from qdrant_client.models import (
+                        OverwritePayloadOperation,
+                        SetPayload,
+                    )
                     remote = self._is_remote_client()
                     self.namespaces[namespace] = {'sources': len(rows), 'chunks': 0,
                                                   'target_chunks': total, 'ready': False}

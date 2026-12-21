@@ -7,6 +7,8 @@ import './adminOperations.css'
 
 export default function BookAdmin({ rows, busy = false, error = '', modalError, clearModalError, query = { q: '', page: 1, published: 'all', kind: 'all' }, onQuery, onMutate, circulationEnabled = true }) {
   const [editing, setEditing] = useState(null)
+  const [editDirty, setEditDirty] = useState(false)
+  useEffect(() => { setEditDirty(false) }, [editing])
   const [indexing, setIndexing] = useState(null)
   const [removing, setRemoving] = useState(null)
   const [importing, setImporting] = useState(false)
@@ -388,8 +390,8 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
         </nav>
       )}
       {editing && (
-        <Modal title={editing.id ? 'Sửa biểu ghi tài liệu' : 'Thêm tài liệu vào danh mục'} onClose={() => { if (!busy) { clearModalError?.(); setEditing(null) } }}>
-          <form className="stack" key={editing.id ?? 'new'} onSubmit={save}>
+        <Modal title={editing.id ? 'Sửa biểu ghi tài liệu' : 'Thêm tài liệu vào danh mục'} unsavedChanges={editDirty} onClose={() => { if (!busy) { clearModalError?.(); setEditDirty(false); setEditing(null) } }}>
+          <form className="stack" key={editing.id ?? 'new'} onInput={() => setEditDirty(true)} onChange={() => setEditDirty(true)} onSubmit={save}>
             <Field label="Nhan đề"><input name="title" defaultValue={editing.title || ''} required maxLength={500} /></Field>
             <div className="form-grid">
               <Field label="Tác giả"><input name="author" defaultValue={editing.author || ''} maxLength={300} /></Field>

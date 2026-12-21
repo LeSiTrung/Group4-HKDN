@@ -13,8 +13,8 @@ from pydantic import BaseModel, Field, TypeAdapter
 from ..services.catalog import (
     filter_and_sort_books,
     paginate_books,
-    search_catalog_page,
     search_books_with_status,
+    search_catalog_page,
     smart_catalog_search,
 )
 from ..services.circulation import (

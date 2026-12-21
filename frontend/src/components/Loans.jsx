@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { api, pickSafeUrl } from '../services/chatApi.js'
 import { displayDate, Empty, ErrorNotice, ExternalLink, Field, formatCirculationBadge, Icon, Modal, Notice, Status } from './UI.jsx'
+import { BookDetails } from '@views'
 
 function createIdempotencyKey() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -37,11 +38,14 @@ function IntegratedCirculation({ user, onLogin }) {
   const [filter, setFilter] = useState('active')
   const [page, setPage] = useState(1)
   const [data, setData] = useState(null)
+  const [tabLoading, setTabLoading] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [actionError, setActionError] = useState('')
+  const [modalError, setModalError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [selected, setSelected] = useState(null)
+  const [detailId, setDetailId] = useState(null)
   const [refreshTick, setRefreshTick] = useState(0)
 
   const [quickQuery, setQuickQuery] = useState('')
@@ -85,6 +89,7 @@ function IntegratedCirculation({ user, onLogin }) {
     if (!user) return
     let ignore = false
     const controller = new AbortController()
+    setTabLoading(true)
     const qs = new URLSearchParams({ status: filter, page: String(page), page_size: '20' })
     api(`/circulation/loans?${qs}`, { signal: controller.signal })
       .then(payload => {
@@ -95,6 +100,9 @@ function IntegratedCirculation({ user, onLogin }) {
       })
       .catch(err => {
         if (!ignore && !err.aborted) setLoadError(err.message)
+      })
+      .finally(() => {
+        if (!ignore) setTabLoading(false)
       })
     return () => { ignore = true; controller.abort() }
   }, [user, filter, page, refreshTick])
@@ -123,7 +131,7 @@ function IntegratedCirculation({ user, onLogin }) {
   async function confirmAction() {
     if (pending.current || !selected) return
     pending.current = true
-    setBusy(true); setActionError(''); setNotice('')
+    setBusy(true); setActionError(''); setModalError(''); setNotice('')
     const { action, loan, book } = selected
     try {
       if (action === 'reserve') {
@@ -147,7 +155,7 @@ function IntegratedCirculation({ user, onLogin }) {
       }
     } catch (err) {
       if (mounted.current) {
-        setSelected(null)
+        setModalError(err.message)
         setActionError(err.message)
         setRefreshTick(v => v + 1)
       }
@@ -248,6 +256,7 @@ function IntegratedCirculation({ user, onLogin }) {
                     const isDigital = book.kind === 'digital'
                     const safeBookUrl = pickSafeUrl(book.url, book.source_url)
                     const circ = book.circulation
+                    const activeLoan = circ?.user_loan || items.find(entry => entry.book_id === book.id && ['reserved', 'checked_out'].includes(entry.status)) || null
                     const circBadge = !isDigital && circ ? formatCirculationBadge(circ, { showZeroTotal: true }) : null
                     return (
                       <article className="panel loan-card" key={book.id}>
@@ -255,7 +264,9 @@ function IntegratedCirculation({ user, onLogin }) {
                         <div>
                           <div className="inline-actions">
                             <span className="badge">{isDigital ? 'Tài liệu trực tuyến' : 'Tài liệu giấy'}</span>
-                            {circBadge && (
+                            {activeLoan ? (
+                              <span className="badge info">{activeLoan.status === 'reserved' ? 'Bạn đã đăng ký' : 'Bạn đang mượn'}</span>
+                            ) : circBadge && (
                               <span className={`badge ${circ.available > 0 ? 'success' : 'warning'}`} title={circBadge.title}>
                                 {circBadge.label}
                               </span>
@@ -265,6 +276,9 @@ function IntegratedCirculation({ user, onLogin }) {
                           <p className="subtle">{book.author || 'Chưa có tác giả'}{book.year ? ` · ${book.year}` : ''}</p>
                         </div>
                         <div className="inline-actions">
+                          <button type="button" className="text-button" onClick={() => setDetailId(book.id)}>
+                            Xem chi tiết <Icon name="arrow" size={14} />
+                          </button>
                           {isDigital ? (
                             safeBookUrl ? (
                               <ExternalLink className="primary" href={safeBookUrl}>
@@ -273,12 +287,14 @@ function IntegratedCirculation({ user, onLogin }) {
                             ) : (
                               <span className="subtle">Chưa có liên kết trực tuyến</span>
                             )
+                          ) : activeLoan ? (
+                            <span className="subtle">{activeLoan.status === 'reserved' ? 'Chờ nhận sách' : 'Đang trong danh sách mượn'}</span>
                           ) : (
                             <button
                               type="button"
                               className="primary"
                               disabled={busy || (circ && circ.available <= 0)}
-                              onClick={() => setSelected({ action: 'reserve', book })}
+                              onClick={() => { setModalError(''); setSelected({ action: 'reserve', book }) }}
                             >
                               Đăng ký mượn
                             </button>
@@ -315,9 +331,10 @@ function IntegratedCirculation({ user, onLogin }) {
           {notice && <div className="notice success-notice" role="status"><Icon name="check" /><span>{notice}</span></div>}
           <div id="loans-tabpanel" role="tabpanel" aria-labelledby={`loans-tab-${filter}`}>
           {!data && !error && <div className="loading-state" role="status">Đang tải danh sách sách của bạn…</div>}
+          {data && tabLoading && <p className="subtle inline-loading" role="status">Đang cập nhật danh sách…</p>}
 
           {data && (
-            <div className="results-list">
+            <div className={`results-list ${tabLoading ? 'is-refreshing' : ''}`}>
               {items.length === 0 ? (
                 <div className="panel">
                   <Empty icon="book" title="Chưa có tài liệu trong mục này">
@@ -420,16 +437,30 @@ function IntegratedCirculation({ user, onLogin }) {
       )}
 
       {selected && (
-        <Modal title={CIRC_ACTIONS[selected.action].title} onClose={() => { if (!busy) setSelected(null) }}>
+        <Modal title={CIRC_ACTIONS[selected.action].title} onClose={() => { if (!busy) { setModalError(''); setSelected(null) } }}>
           <p><strong>{selected.book?.title || selected.loan?.book?.title}</strong></p>
           <p>Thao tác sẽ được cập nhật trực tiếp vào tài khoản thư viện của bạn.</p>
+          <ErrorNotice>{modalError}</ErrorNotice>
           <div className="form-actions">
-            <button type="button" className="secondary" disabled={busy} onClick={() => setSelected(null)}>Quay lại</button>
+            <button type="button" className="secondary" disabled={busy} onClick={() => { setModalError(''); setSelected(null) }}>Quay lại</button>
             <button type="button" className="primary" disabled={busy} onClick={confirmAction}>
               {busy ? 'Đang xử lý…' : CIRC_ACTIONS[selected.action].confirm}
             </button>
           </div>
         </Modal>
+      )}
+      {detailId !== null && (
+        <Suspense fallback={null}>
+          <BookDetails
+            id={detailId}
+            user={user}
+            circulationEnabled
+            onLogin={onLogin}
+            onCirculationChanged={() => setRefreshTick(v => v + 1)}
+            onClose={() => setDetailId(null)}
+            onSelectBook={setDetailId}
+          />
+        </Suspense>
       )}
     </div>
   )

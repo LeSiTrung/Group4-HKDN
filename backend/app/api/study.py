@@ -48,16 +48,23 @@ def recommendations(request: Request, user: CurrentUser, field: str):
         )
         ranked = []
         if getattr(db, "postgres", False):
-            predicate = "catalog_terms(title || ' ' || subjects) && ?::text[]"
-            match = [token for phrase, _ in terms for token in phrase.split()]
+            ts_phrases = [
+                " <-> ".join(f"'{token}':AC" for token in phrase.split())
+                for phrase, _ in terms
+                if phrase.split()
+            ]
+            from_clause = "FROM books b JOIN book_search bs ON bs.book_id=b.id"
+            predicate = "bs.published=TRUE AND bs.search_vector @@ to_tsquery('simple', ?)"
+            match = " | ".join(f"({expr})" for expr in ts_phrases)
         else:
+            from_clause = "FROM books b"
             predicate = """b.id IN (
                 SELECT rowid FROM books_fts WHERE books_fts MATCH ?
                 UNION ALL SELECT id FROM books WHERE instr(title,'_') OR instr(subjects,'_')
             )"""
         for row in db.execute(
-            f"""SELECT id,title,author,year,kind,subjects FROM books b
-            WHERE {predicate} AND published=TRUE AND NOT EXISTS (
+            f"""SELECT b.id,b.title,b.author,b.year,b.kind,b.subjects {from_clause}
+            WHERE {predicate} AND b.published=TRUE AND NOT EXISTS (
                 SELECT 1 FROM study_shelf s WHERE s.user_id=? AND s.book_id=b.id
             )""",
             (match, user["id"]),

@@ -860,6 +860,36 @@ class DashboardSnapshot:
             return self.latest
 
 
+@router.get('/badges')
+def staff_badges(request: Request, user: StaffUser):
+    today_iso = today().isoformat()
+    with staff_database(request, user) as db:
+        drafts = int(db.execute('SELECT count(*) FROM knowledge WHERE published=FALSE').fetchone()[0])
+        open_gaps = int(db.execute(
+            'SELECT count(*) FROM messages m '
+            'INNER JOIN conversations c ON c.id=m.conversation_id '
+            'LEFT JOIN gap_resolutions g ON g.message_id=m.id '
+            f'WHERE ({_GAP_PREDICATE}) AND g.message_id IS NULL'
+        ).fetchone()[0])
+        renewals_pending = int(db.execute(
+            "SELECT count(*) FROM renewals WHERE state IN ('pending','uncertain')"
+        ).fetchone()[0])
+        circ_row = db.execute(
+            "SELECT count(*) FILTER (WHERE status='reserved'), "
+            "count(*) FILTER (WHERE status='checked_out' AND due_date IS NOT NULL AND due_date < ?) "
+            'FROM catalog_loans',
+            (today_iso,),
+        ).fetchone()
+        open_tasks = int(db.execute('SELECT count(*) FROM staff_tasks WHERE done=FALSE').fetchone()[0])
+    return {
+        'knowledge': drafts,
+        'gaps': open_gaps,
+        'renewals': renewals_pending,
+        'circulation': int(circ_row[0]) + int(circ_row[1]),
+        'tasks': open_tasks,
+    }
+
+
 @router.get('/status', dependencies=[Depends(require_admin)])
 def status(request: Request, user: AdminUser, refresh: bool = False):
     state = request.app.state

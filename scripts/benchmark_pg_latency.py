@@ -15,7 +15,6 @@ import psycopg
 from fastapi.testclient import TestClient
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
-
 from rehearse_postgres import COOKIE, require, seed
 
 
@@ -120,6 +119,7 @@ def measure_startup(app):
 
 async def run(master, name, delay_ms, startup):
     from app.main import create_app
+
     from scripts.migrate_to_postgres import migrate
 
     port = int(conninfo_to_dict(master).get("port", 5432))

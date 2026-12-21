@@ -147,6 +147,8 @@ export default function App() {
   const [deleting, setDeleting] = useState(null)
   const [busy, setBusy] = useState(false)
   const [adminBadges, setAdminBadges] = useState({})
+  const [badgeTick, setBadgeTick] = useState(0)
+  const refreshAdminBadges = useCallback(() => setBadgeTick(c => c + 1), [])
   const [themePref, setThemePref] = useState(getStoredTheme)
   const compactNav = isStaffRole(user?.role) ? '(max-width: 960px)' : '(max-width: 700px)'
   const [isMobile, setIsMobile] = useState(() => Boolean(window.matchMedia?.(compactNav)?.matches))
@@ -250,6 +252,26 @@ export default function App() {
       setAdminTab(fallback)
     }
   }, [isStaff, isAdmin, user?.role, view, adminTab])
+
+  useEffect(() => {
+    if (!isStaff) { setAdminBadges({}); return }
+    let ignore = false
+    const controller = new AbortController()
+    api('/admin/badges', { signal: controller.signal })
+      .then(data => {
+        if (!ignore && data && typeof data === 'object' && !Array.isArray(data)) {
+          setAdminBadges({
+            knowledge: Number(data.knowledge || 0),
+            gaps: Number(data.gaps || 0),
+            renewals: Number(data.renewals || 0),
+            circulation: Number(data.circulation || 0),
+            tasks: Number(data.tasks || 0),
+          })
+        }
+      })
+      .catch(() => {})
+    return () => { ignore = true; controller.abort() }
+  }, [isStaff, user?.id, badgeTick])
 
   useEffect(() => {
     if (!user || isStaffRole(user.role)) { setHistory([]); setHistorySearch(''); setHistoryError(''); setHistoryLoading(false); return }
@@ -498,6 +520,7 @@ export default function App() {
     setPendingPrompt({
       text: `Cho tôi biết thông tin và tóm tắt tài liệu ${quoteBookTitle(book.title)}`,
       bookId: book.id,
+      bookTitle: book.title || '',
       autoSend: true,
       id: Date.now(),
     })
@@ -514,7 +537,10 @@ export default function App() {
   const mobileAdminPicker = isMobile && isStaff && view === 'admin' && (
     <select aria-label="Chuyển mục quản trị" value={effectiveAdminTab} onChange={event => navigateAdmin(event.target.value)}>
       {visibleAdminGroups.map(group => <optgroup key={group.label} label={group.label}>
-        {group.items.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+        {group.items.map(item => {
+          const count = Number(adminBadges[item.id] || 0)
+          return <option key={item.id} value={item.id}>{item.title}{count > 0 ? ` (${count > 99 ? '99+' : count})` : ''}</option>
+        })}
       </optgroup>)}
     </select>
   )
@@ -736,7 +762,7 @@ export default function App() {
               {!isStaff && view === 'loans' && !sessionLoading && <Loans key={user?.id || 'guest'} user={user} circulationEnabled={circulationEnabled} configured={Boolean(health?.capabilities?.library_loans_configured)} renewalConfigured={Boolean(health?.capabilities?.library_configured)} demoEnabled={demoEnabled} onLogin={openAuthModal} />}
               {!isStaff && view === demoLink.id && <DemoLibrary key={user?.id || 'guest'} enabled={health ? Boolean(demoEnabled) : undefined} user={user} sessionLoading={sessionLoading} onLogin={openAuthModal} />}
               {view === 'account' && user && <Account key={user.id} user={user} health={health} onLogout={() => logout().catch(() => {})} onDeleted={() => { resetSession(); navigate('chat') }} />}
-              {view === 'admin' && isStaff && <Admin mobilePicker={mobileAdminPicker} key={user.id} user={user} activeTab={effectiveAdminTab} onTabChange={navigateAdmin} onStatusSummary={setAdminBadges} circulationEnabled={circulationEnabled} />}
+              {view === 'admin' && isStaff && <Admin mobilePicker={mobileAdminPicker} key={user.id} user={user} activeTab={effectiveAdminTab} onTabChange={navigateAdmin} onStatusSummary={setAdminBadges} onBadgesDirty={refreshAdminBadges} circulationEnabled={circulationEnabled} />}
             </Suspense>
           </ErrorBoundary>
           {(!sessionLoading && ['account', 'admin'].includes(view) && (!user || (view === 'admin' && !isStaff))) && (
@@ -750,11 +776,20 @@ export default function App() {
         </main>
         {isMobile && !isStaff && <nav className="mobile-nav" aria-label="Truy cập nhanh">
           {activeTab >= 0 && <span aria-hidden="true" className="tab-marker" style={{ '--tab': activeTab }} />}
-          {navigation.map(item => <a key={item.id} href={`#${item.id}`}
-            aria-current={view === item.id ? 'page' : undefined}
-            onClick={event => { event.preventDefault(); navigate(item.id) }}>
-            <Icon name={item.icon} size={21} />{item.short}
-          </a>)}
+          {navigation.map(item => {
+            const dueCount = item.id === 'loans' && reminder?.owner === user?.id ? Number(reminder?.count || 0) : 0
+            return (
+              <a key={item.id} href={`#${item.id}`}
+                aria-current={view === item.id ? 'page' : undefined}
+                onClick={event => { event.preventDefault(); navigate(item.id) }}>
+                <span className="mobile-nav-icon">
+                  <Icon name={item.icon} size={21} />
+                  {dueCount > 0 && <span className="mobile-nav-badge" aria-label={`${dueCount} sách sắp đến hạn`}>{dueCount > 9 ? '9+' : dueCount}</span>}
+                </span>
+                {item.short}
+              </a>
+            )
+          })}
         </nav>}
       </div>
       {auth && <AuthDialog onClose={() => setAuth(false)} onSuccess={resetSession} />}

@@ -18,8 +18,8 @@ def main():
             ALLOWED_ORIGINS='http://127.0.0.1:18137',
         )
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
-        from app.database.connection import Store
         from app.api.auth import password_hash
+        from app.database.connection import Store
         from app.main import app
 
         @app.middleware('http')

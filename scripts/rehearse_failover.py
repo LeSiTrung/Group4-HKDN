@@ -4,7 +4,6 @@ import asyncio
 import json
 import os
 import socket
-import subprocess
 import sys
 import tempfile
 import threading
@@ -14,7 +13,6 @@ from pathlib import Path
 
 import httpx
 import uvicorn
-
 from benchmark_isolated import require_disposable_postgres
 from check_origin import check
 
@@ -71,9 +69,12 @@ async def main():
         port, cluster = primary
         if cluster != standby[1]:
             raise RuntimeError("Different test clusters")
-        config = dict(
-            laptop=port, instabox=standby[0], cluster=cluster, expected=expected
-        )
+        config = {
+            "laptop": port,
+            "instabox": standby[0],
+            "cluster": cluster,
+            "expected": expected,
+        }
         process.stdin.write((json.dumps(config) + "\n").encode())
         await process.stdin.drain()
         if (await asyncio.wait_for(process.stdout.readline(), 30)).strip() != b"PASS":
@@ -119,7 +120,7 @@ async def main():
         process.stdin.close()
         try:
             await asyncio.wait_for(process.wait(), 5)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             process.kill()
             await process.wait()
     if process.returncode:

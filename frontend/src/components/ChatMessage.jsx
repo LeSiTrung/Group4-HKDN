@@ -293,7 +293,12 @@ const ChatMessage = memo(function ChatMessage({
           </div>
         )}
         {statusBadge && (
-          <div className="message-status"><Status value={statusBadge} /></div>
+          <div className="message-status">
+            <Status value={statusBadge} />
+            {item.mode === 'fallback' && (
+              <small className="subtle">Trích đoạn đối chiếu trực tiếp từ nguồn thư viện.</small>
+            )}
+          </div>
         )}
         {sourceLinks.length > 0 && (
           <div className="chat-source-group" role="group" aria-label={SOURCE_LABEL}>

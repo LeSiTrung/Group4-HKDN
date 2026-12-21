@@ -275,9 +275,8 @@ def test_staff_read_rechecks_session_account_and_role(direct_pair):
         ({"_session_token_hash": "expired"}, 401),
         ({"password_hash": "changed"}, 409),
     ]:
-        with pytest.raises(HTTPException) as exc:
-            with staff_database(request, {**user, **changes}):
-                pytest.fail("stale account granted access")
+        with pytest.raises(HTTPException) as exc, staff_database(request, {**user, **changes}):
+            pytest.fail("stale account granted access")
         assert exc.value.status_code == code
 
 

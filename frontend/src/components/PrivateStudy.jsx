@@ -1,10 +1,50 @@
 import { useEffect, useRef, useState } from 'react'
 import { excerpts, readStudyFile } from '../utils/studyText.js'
+import { ErrorNotice } from './UI.jsx'
+
+const VI_FLASHCARD_STOPWORDS = new Set([
+  'trong', 'những', 'nhiều', 'được', 'theo', 'không', 'cũng', 'người', 'nhưng',
+  'rằng', 'bằng', 'giữa', 'trước', 'phần', 'cách', 'trên', 'dưới', 'hoặc', 'nhằm',
+  'gồm', 'này', 'chỉ', 'đều', 'phải', 'đang', 'như', 'vào', 'đến', 'để', 'với',
+  'của', 'các', 'cho', 'một', 'khi', 'sau', 'từ', 'về', 'nếu', 'thì', 'tuy',
+  'rất', 'hơn', 'nhất', 'lại', 'còn', 'mỗi', 'mọi', 'nào', 'việc', 'điều', 'loại',
+  'nhóm', 'mức', 'thể', 'khả', 'năng', 'thông', 'trường', 'sinh', 'viên', 'thư',
+  'viện', 'tài', 'liệu', 'nội', 'dung', 'quy', 'định', 'hướng', 'dẫn', 'trình',
+  'this', 'that', 'with', 'from', 'have', 'were', 'been', 'will', 'their', 'about',
+  'which', 'there', 'where', 'when', 'what', 'into', 'than', 'then', 'also', 'such',
+])
+
+export function pickFlashcardKeyword(text) {
+  const words = String(text || '').match(/[\p{L}\p{N}-]{3,}/gu) || []
+  if (!words.length) return String(text || '').split(' ')[0] || ''
+  let best = ''
+  let bestScore = -1
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i]
+    const lower = word.toLocaleLowerCase('vi')
+    const isStop = VI_FLASHCARD_STOPWORDS.has(lower)
+    const isAcronym = /^[A-Z0-9-]{2,}$/.test(word) && /[A-Z]/.test(word)
+    const isMidCapitalized = i > 0 && /^\p{Lu}\p{Ll}{2,}/u.test(word)
+    const hasDigit = /\d/.test(word)
+    let score = Math.min(word.length, 14)
+    if (isStop) score -= 20
+    if (isAcronym) score += 8
+    if (isMidCapitalized) score += 5
+    if (hasDigit) score += 4
+    if (word.length >= 5 && !isStop) score += 3
+    if (score > bestScore) {
+      bestScore = score
+      best = word
+    }
+  }
+  return best || words[0]
+}
 
 export default function PrivateStudy() {
   const [docs, setDocs] = useState([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [query, setQuery] = useState('')
   const [result, setResult] = useState([])
   const [mode, setMode] = useState('')
@@ -12,6 +52,14 @@ export default function PrivateStudy() {
   const [progress, setProgress] = useState('')
   const abortRef = useRef(null)
   useEffect(() => () => abortRef.current?.abort(), [])
+  function cancelLoad() {
+    if (!abortRef.current) return
+    abortRef.current.abort()
+    abortRef.current = null
+    setBusy(false)
+    setProgress('')
+    setNotice('Đã dừng đọc tài liệu.')
+  }
   async function load(e) {
     const files = Array.from(e.target.files)
     e.target.value = ''
@@ -22,6 +70,7 @@ export default function PrivateStudy() {
     abortRef.current = controller
     setBusy(true)
     setError('')
+    setNotice('')
     setResult([])
     setDocs([])
     setQuery('')
@@ -66,8 +115,14 @@ export default function PrivateStudy() {
         PDF, DOCX, PPTX, TXT hoặc MD · tối đa 10 MiB mỗi tệp
         <input type="file" multiple disabled={busy} accept=".pdf,.pptx,.docx,.md,.txt" onChange={load} />
       </label>
-      {busy && <p role="status">{progress || 'Đang đọc trên thiết bị…'}</p>}
-      {error && <p role="alert">{error}</p>}
+      {busy && (
+        <div className="inline-actions" role="status">
+          <span>{progress || 'Đang đọc trên thiết bị…'}</span>
+          <button type="button" className="secondary compact-action" onClick={cancelLoad}>Dừng đọc</button>
+        </div>
+      )}
+      {notice && <p role="status" className="subtle">{notice}</p>}
+      <ErrorNotice>{error}</ErrorNotice>
       {docs.length > 0 && (
         <>
           <p>{docs.map((d) => d.name).join(' · ')}</p>
@@ -118,11 +173,11 @@ export default function PrivateStudy() {
                 </h3>
                 {!rows.length && <p>Không tìm thấy đoạn liên quan.</p>}
                 {rows.map((r, j) => {
-                  const key = r.text.match(/[\p{L}]{4,}/u)?.[0] || r.text.split(' ')[0]
+                  const key = pickFlashcardKeyword(r.text)
                   return mode === 'Thẻ ôn tập' ? (
                     <details key={j}>
                       <summary>
-                        {r.location} · {r.text.replaceAll(key, '____')}
+                        {r.location} · {key ? r.text.replaceAll(key, '____') : r.text}
                       </summary>
                       <p>{key}</p>
                     </details>

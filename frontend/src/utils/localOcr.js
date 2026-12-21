@@ -10,7 +10,7 @@ export async function localOcr() {
     workerPath,
     corePath,
     workerBlobURL: false,
-    cacheMethod: 'none',
+    cacheMethod: 'write',
   })
   return {
     async read(page) {

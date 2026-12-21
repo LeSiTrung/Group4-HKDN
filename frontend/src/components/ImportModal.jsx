@@ -614,6 +614,7 @@ export default function ImportModal({
       title={isKnowledge ? 'Nhập tri thức từ tệp (DOCX / PDF / Excel)' : 'Nhập danh mục tài liệu từ tệp (Excel / DOCX / PDF)'}
       className="import-modal"
       focusResetKey={Boolean(preview)}
+      unsavedChanges={Boolean(preview && modified)}
       onClose={() => { if (!activeBusy) { onClearError?.(); onClose() } }}
     >
       {!preview ? (

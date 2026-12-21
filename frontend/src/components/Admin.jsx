@@ -107,7 +107,7 @@ function ScheduleFormFields({ initial = null, closed, onWeekday }) {
   )
 }
 
-export default function Admin({ user, mobilePicker, activeTab, onTabChange, onStatusSummary, circulationEnabled = true }) {
+export default function Admin({ user, mobilePicker, activeTab, onTabChange, onStatusSummary, onBadgesDirty, circulationEnabled = true }) {
   const [panel, setPanel] = useState(null)
   function showPanel(kind, row) { setModalError(''); setPanel({ kind, row }) }
   const isAdmin = user?.role === 'admin'
@@ -128,8 +128,9 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
   const [modalError, setModalError] = useState('')
   const [notice, setNotice] = useState('')
   const [editing, setEditing] = useState(null)
+  const [knowledgeDirty, setKnowledgeDirty] = useState(false)
   const [conflict, setConflict] = useState(null)
-  useEffect(() => { setConflict(null) }, [editing])
+  useEffect(() => { setConflict(null); setKnowledgeDirty(false) }, [editing])
   const [removing, setRemoving] = useState(null)
   const [importingKnowledge, setImportingKnowledge] = useState(false)
   const [exportingKnowledge, setExportingKnowledge] = useState(false)
@@ -148,7 +149,9 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
   const [scheduleExtraDays, setScheduleExtraDays] = useState([])
   const [branchFilter, setBranchFilter] = useState('all')
   const [editingSchedule, setEditingSchedule] = useState(null)
+  const [scheduleDirty, setScheduleDirty] = useState(false)
   const [editScheduleClosed, setEditScheduleClosed] = useState(false)
+  useEffect(() => { setScheduleDirty(false) }, [editingSchedule])
   const [feedbackQuery, setFeedbackQuery] = useState({ rating: '', page: 1 })
   const [gapQuery, setGapQuery] = useState({ kind: 'all', state: 'open', q: '', page: 1 })
   const [bookQuery, setBookQuery] = useState({ q: '', page: 1, published: 'all', kind: 'all' })
@@ -299,6 +302,7 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
       if (!mounted.current) return false
       setNotice(typeof message === 'function' ? message(data) : message)
       setVersion(current => current + 1)
+      onBadgesDirty?.()
       return data ?? true
     } catch (err) {
       if (mounted.current) {
@@ -615,9 +619,9 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
         <Suspense fallback={panelFallback}>
           {tab === 'books' && <BookAdmin rows={rows} busy={busy || loading} error={error} modalError={modalError} clearModalError={clearModalError} query={bookQuery} onQuery={setBookQuery} onMutate={mutate} circulationEnabled={circulationEnabled} />}
           {tab === 'renewals' && <RenewalAdmin rows={rows} busy={busy} error={error} modalError={modalError} clearModalError={clearModalError} onMutate={mutate} />}
-          {tab === 'feedback' && <FeedbackAdmin key={version} rows={rows} loading={loading} query={feedbackQuery} onQuery={setFeedbackQuery} onCreateKnowledge={createKnowledgeFromFeedback} />}
+          {tab === 'feedback' && <FeedbackAdmin rows={rows} loading={loading} query={feedbackQuery} onQuery={setFeedbackQuery} onCreateKnowledge={createKnowledgeFromFeedback} />}
           {tab === 'gaps' && (
-            <KnowledgeGapAdmin key={version}
+            <KnowledgeGapAdmin
               rows={rows}
               loading={loading}
               busy={busy}
@@ -959,8 +963,8 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
       </section>
       )}
       {editing && (
-        <Modal title={editing.id ? 'Chỉnh sửa tri thức' : 'Thêm mục tri thức'} onClose={() => { if (!busy) { setModalError(''); setEditing(null) } }}>
-          <form className="stack" key={editing.id ?? 'new'} onSubmit={saveKnowledge}>
+        <Modal title={editing.id ? 'Chỉnh sửa tri thức' : 'Thêm mục tri thức'} unsavedChanges={knowledgeDirty} onClose={() => { if (!busy) { setModalError(''); setKnowledgeDirty(false); setEditing(null) } }}>
+          <form className="stack" key={editing.id ?? 'new'} onInput={() => setKnowledgeDirty(true)} onChange={() => setKnowledgeDirty(true)} onSubmit={saveKnowledge}>
             <div className="form-grid">
               <Field label="Tiêu đề"><input name="title" defaultValue={editing.title || ''} required maxLength={200} /></Field>
               <Field label="Danh mục"><input name="category" defaultValue={editing.category || 'general'} required maxLength={50} /></Field>
@@ -1040,8 +1044,8 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
         </Modal>
       )}
       {editingSchedule && (
-        <Modal title="Sửa lịch phục vụ" onClose={() => { if (!busy) { setModalError(''); setEditingSchedule(null) } }}>
-          <form className="stack" key={editingSchedule.id} onSubmit={saveScheduleEdit}>
+        <Modal title="Sửa lịch phục vụ" unsavedChanges={scheduleDirty} onClose={() => { if (!busy) { setModalError(''); setScheduleDirty(false); setEditingSchedule(null) } }}>
+          <form className="stack" key={editingSchedule.id} onInput={() => setScheduleDirty(true)} onChange={() => setScheduleDirty(true)} onSubmit={saveScheduleEdit}>
             <ScheduleFormFields initial={editingSchedule} closed={editScheduleClosed} />
             <label className="checkbox-field"><input type="checkbox" name="closed" checked={editScheduleClosed} onChange={event => setEditScheduleClosed(event.target.checked)} /><span>Nghỉ phục vụ cả ngày trong khoảng hiệu lực</span></label>
             <ErrorNotice>{modalError}</ErrorNotice>
