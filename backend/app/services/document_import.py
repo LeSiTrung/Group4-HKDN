@@ -197,11 +197,19 @@ BOOK_HEADER_MAP = {
     'nam phat hanh': 'year',
     'publication year': 'year',
     'duong dan nguon': 'source_url',
+    'duong dan bieu ghi': 'source_url',
+    'duong dan opac': 'source_url',
+    'duong dan dspace': 'source_url',
     'url opac': 'source_url',
     'url dspace': 'source_url',
     'link opac': 'source_url',
     'link dspace': 'source_url',
+    'link bieu ghi': 'source_url',
     'tu khoa chu de': 'subjects',
+    'chu de tu khoa': 'subjects',
+    'tom tat noi dung': 'description',
+    'loai an pham': 'kind',
+    'phan loai tai lieu': 'kind',
     'nhan de': 'title',
     'ten sach': 'title',
     'ten tai lieu': 'title',
@@ -388,11 +396,19 @@ def _parse_status(value: Any, default: str = 'needs_confirmation', *, structured
 def _parse_kind(value: Any, default: str = 'books', *, structured: bool = False) -> str:
     if structured and _clean_text(value):
         key = _norm_header(value)
-        if key in {'digital', 'tai lieu so', 'ebook', 'e book', 'dien tu', 'sach dien tu',
-                   'tai lieu dien tu', 'dspace', 'so hoa', 'truc tuyen', 'pdf', 'so'}:
+        if key in {
+            'digital', 'tai lieu so', 'tai lieu so toan van', 'ebook', 'e book', 'ebook toan van',
+            'dien tu', 'sach dien tu', 'tai lieu dien tu', 'tai lieu dien tu toan van',
+            'giao trinh dien tu', 'luan van dien tu', 'dspace', 'so hoa', 'truc tuyen',
+            'pdf', 'so', 'toan van',
+        }:
             return 'digital'
-        if key in {'books', 'book', 'sach', 'sach in', 'in', 'giay', 'sach giay', 'truyen thong',
-                   'sach in loai khac', 'tai lieu in', 'ban in', 'print'}:
+        if key in {
+            'books', 'book', 'sach', 'sach in', 'sach truyen thong', 'in', 'giay', 'sach giay',
+            'truyen thong', 'sach in loai khac', 'tai lieu in', 'ban in', 'print',
+            'luan an luan van', 'luan van', 'luan an', 'khoa luan', 'bao tap chi',
+            'tap chi', 'an pham dinh ky', 'cd rom', 'cdrom', 'phim', 'giao trinh', 'bai giang',
+        }:
             return 'books'
         return _clean_text(value)[:80]
     folded = _fold_ascii(str(value or '')).strip()
@@ -1801,7 +1817,7 @@ def build_books_template_xlsx() -> bytes:
         ('Nhan đề', 'Có', 'Tên tài liệu/sách (tối đa 500 ký tự).'),
         ('Tác giả', 'Không', 'Tên tác giả hoặc chủ biên (tối đa 300 ký tự).'),
         ('Năm xuất bản', 'Không', '4 chữ số (ví dụ: 2025), để trống nếu chưa rõ.'),
-        ('Loại tài liệu', 'Không', 'Nhập "Sách in" (books) hoặc "Tài liệu số" (digital). Mặc định: Sách in.'),
+        ('Loại tài liệu', 'Không', 'Nhập "Sách in" / "Sách truyền thống" (books) hoặc "Tài liệu số" / "Tài liệu số (Toàn văn)" (digital). Hỗ trợ cả nhãn OPAC (Luận án, luận văn; Báo tạp chí; CD-ROM). Mặc định: Sách in.'),
         ('Chủ đề', 'Không', 'Các chủ đề/từ khóa phân tách bằng dấu chấm phẩy (;).'),
         ('Mô tả', 'Không', 'Tóm tắt hoặc mô tả từ nguồn đối chiếu (tối đa 8.000 ký tự).'),
         ('URL nguồn', 'Có*', 'URL https://... duy nhất cho từng biểu ghi (OPAC/DSpace). Nếu bỏ trống, hệ thống tự gắn định danh từ URL mặc định.'),

@@ -119,3 +119,20 @@ def test_knowledge_column_layouts_draft_safety_and_strict_status_dates():
     assert all(item['valid'] and item['data']['published'] for item in published['items'])
 
 
+def test_real_uth_opac_document_kinds_and_multiline_quoted_csv():
+    csv_text = (
+        'Mã biểu ghi,Nhan đề chính,Tác giả chính,Nhà xuất bản,Năm phát hành,Dạng tài liệu,Từ khóa chủ đề,Tóm tắt nội dung,Link OPAC,Ngày đối chiếu\n'
+        'UTH-5712,"""Buông"" thể hiện khí phách và trí tuệ : Sống đẹp","Mênh Mông (Biên soạn)","Văn hóa - Thông tin",2013,"Sách truyền thống","Kỹ năng sống; Tiếng Việt","Thông tin xuất bản: H.: Văn hóa - Thông tin , 2013\nDạng tài liệu: Sách truyền thống\nDDC: 650",https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=5712,2026-10-31\n'
+        'UTH-27146,"Xử lý thiết bị thông minh ứng dụng IoT = IoT System","Trần Ngọc Hiệp; Nguyễn Thành Luân","UTH",2019,"Tài liệu số (Toàn văn)","Ebook; Điện tử viễn thông","Tóm tắt 1\nTóm tắt 2",https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=27146,2026-10-31\n'
+        'UTH-30001,"Luận văn quản trị cảng biển","Nguyễn Văn B","UTH",2024,"Luận án, luận văn","Cảng biển; Logistics","Mô tả luận văn",https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=30001,2026-10-31\n'
+        'UTH-30002,"Giao thông vận tải (2023)","Bộ GTVT","Bộ GTVT",2023,"Báo tạp chí","Tạp chí; GTVT","Xuất bản hàng tháng",https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=30002,2026-10-31\n'
+        'UTH-30003,"Tài liệu kèm đĩa","Thư viện UTH","UTH",2022,"CD-ROM","Đa phương tiện","Đĩa dữ liệu",https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=30003,2026-10-31\n'
+    )
+    result = parse('opac-real.csv', csv_text.encode('utf-8-sig'))
+    assert result['summary'] == {'total': 5, 'valid': 5, 'invalid': 0, 'duplicates': 0}
+    kinds = [item['data']['kind'] for item in result['items']]
+    assert kinds == ['books', 'digital', 'books', 'books', 'books']
+    assert result['items'][0]['data']['title'] == '"Buông" thể hiện khí phách và trí tuệ : Sống đẹp'
+    assert '\n' in result['items'][0]['data']['description']
+
+
