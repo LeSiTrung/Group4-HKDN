@@ -1,4 +1,4 @@
-# Track D7 HKDN thesis sources, figures, and compiled deliverables;
+# Track HKDN thesis sources, figures, and compiled deliverables;
 # keep LaTeX auxiliary/log files and Office lock files ignored.
 /*
 !/.gitignore

@@ -4,7 +4,7 @@
 \chapter{TỔNG QUAN BÀI TOÁN VÀ ĐƠN VỊ THỰC HIỆN}
 \label{chap:gioi-thieu}
 
-Chương mở đầu giới thiệu bối cảnh hoạt động thực tế của Trung tâm Thông tin -- Thư viện Trường Đại học Giao thông Vận tải TP.~Hồ Chí Minh (LIC UTH), phân tích những bất cập mà bạn đọc và cán bộ thư viện đang gặp phải trong quá trình tra cứu -- giải đáp học thuật hằng ngày, từ đó xác lập bài toán nghiên cứu của Đề tài D7, các ràng buộc kỹ thuật cốt lõi và đóng góp chính của báo cáo.
+Chương mở đầu giới thiệu bối cảnh hoạt động thực tế của Trung tâm Thông tin -- Thư viện Trường Đại học Giao thông Vận tải TP.~Hồ Chí Minh (LIC UTH), phân tích những bất cập mà bạn đọc và cán bộ thư viện đang gặp phải trong quá trình tra cứu -- giải đáp học thuật hằng ngày, từ đó xác lập bài toán nghiên cứu của đề tài, các ràng buộc kỹ thuật cốt lõi và đóng góp chính của báo cáo.
 
 \section{Giới thiệu đơn vị thực hiện và bối cảnh thực tiễn}
 
@@ -14,9 +14,9 @@ Qua khảo sát thực tế vận hành trong học kỳ doanh nghiệp, nhóm g
 
 Sự bùng nổ của các mô hình ngôn ngữ lớn (LLM) mở ra cơ hội xây dựng trợ lý hội thoại tự nhiên cho thư viện đại học~\cite{lund2023chatgpt}. Tuy vậy, các nghiên cứu gần đây trong lĩnh vực thông tin -- thư viện cũng cảnh báo rằng việc gắn trực tiếp một chatbot sinh tự do vào cổng thư viện tiềm ẩn rủi ro nghiêm trọng: mô hình dễ tự suy diễn mức tiền phạt quá hạn, nhầm lẫn lịch phục vụ giữa các cơ sở hoặc bịa đặt những nhan đề sách và đường dẫn tham khảo không hề tồn tại~\cite{adetayo2023library,ji2023hallucination}. Bên cạnh đó, việc gửi lịch sử trò chuyện và thói quen đọc sách của sinh viên ra các dịch vụ AI đám mây thương mại làm phát sinh chi phí duy trì theo lưu lượng và đặt ra lo ngại lớn về quyền riêng tư học thuật.
 
-\section{Phát biểu bài toán và yêu cầu của Đề tài D7}
+\section{Phát biểu bài toán và yêu cầu của đề tài}
 
-Xuất phát từ nhu cầu thực tiễn trên, dưới sự hướng dẫn của TS.~Đặng Nhân Cách và căn cứ khung chương trình Học kỳ Doanh nghiệp của nhà trường~\cite{hkdn-de-tai,hkdn-huong-dan}, nhóm thực hiện \textbf{Đề tài D7: Xây dựng hệ thống trợ lý ảo thư viện ứng dụng kiến trúc RAG lai cục bộ} thuộc nhóm định hướng \emph{Nâng cấp thư viện thông minh với trí tuệ nhân tạo}. Mục tiêu tổng quát của đề tài là thiết kế, hiện thực hóa và kiểm chứng một nền tảng web tích hợp trợ lý ảo thông minh giải quyết năm nhóm bài toán nghiệp vụ:
+Xuất phát từ nhu cầu thực tiễn trên, dưới sự hướng dẫn của TS.~Đặng Nhân Cách và căn cứ khung chương trình Học kỳ Doanh nghiệp của nhà trường~\cite{hkdn-de-tai,hkdn-huong-dan}, nhóm thực hiện đề tài \textbf{Xây dựng hệ thống trợ lý ảo thư viện ứng dụng kiến trúc RAG lai cục bộ} thuộc nhóm định hướng \emph{Nâng cấp thư viện thông minh với trí tuệ nhân tạo}. Mục tiêu tổng quát của đề tài là thiết kế, hiện thực hóa và kiểm chứng một nền tảng web tích hợp trợ lý ảo thông minh giải quyết năm nhóm bài toán nghiệp vụ:
 
 \begin{enumerate}
   \item \textbf{Tra cứu học thuật thống nhất đa nguồn}: hợp nhất tìm kiếm trên danh mục tài liệu hợp nhất gồm 27.969 biểu ghi công khai từ mục lục trực tuyến OPAC/MARC21 (sách in) và kho DSpace (tài liệu số), hỗ trợ truy vấn tiếng Việt có dấu hoặc không dấu, lọc nâng cao theo ngôn ngữ, chủ đề, nhà xuất bản, năm xuất bản, so sánh trực quan nhiều tài liệu và xuất trích dẫn chuẩn APA~7, IEEE, BibTeX.
@@ -28,16 +28,16 @@ Xuất phát từ nhu cầu thực tiễn trên, dưới sự hướng dẫn c�
 
 Xuyên suốt quá trình phát triển sản phẩm, nhóm tập trung tối ưu hóa trên \textbf{ba trụ cột trọng tâm} gồm \emph{bảo mật hệ thống}, \emph{độ chính xác bám nguồn của chatbot} và \emph{tốc độ phản hồi thời gian thực}. Ba nguyên tắc khoa học được duy trì nhất quán trong toàn bộ công trình~\cite{hkdn-huong-dan,owasp-llm-2025,wohlin2012ese}. Thứ nhất, nguyên tắc \emph{bám nguồn và an toàn từ chối} yêu cầu mọi câu trả lời chính sách phải gắn với nguồn công khai còn hiệu lực của LIC UTH hoặc chuyển sang trạng thái chờ xác nhận thay vì suy đoán. Thứ hai, nguyên tắc \emph{tự chủ hạ tầng và phòng thủ chiều sâu} bảo đảm toàn bộ mô hình nhúng, mô hình sinh ngôn ngữ, tổng hợp giọng nói và nhận dạng OCR đều vận hành cục bộ dưới sáu lớp kiểm soát an ninh. Thứ ba, nguyên tắc \emph{trung thực thực nghiệm} phân định rõ mốc cơ sở lịch sử (\texttt{267035f}), bản bàn giao sản xuất cuối cùng (\texttt{d869139}, 21/12/2026), các tích hợp chờ cấp phép ngoài và giao thức khảo sát bạn đọc chưa thu phiếu thật.
 
-Bảng~\ref{tab:related-comparison} đối sánh định tính giải pháp của Đề tài D7 với ba nhóm phương án phổ biến tại thư viện đại học nhằm làm rõ khoảng trống thực tiễn mà kiến trúc đề xuất giải quyết.
+Bảng~\ref{tab:related-comparison} đối sánh định tính giải pháp của đề tài với ba nhóm phương án phổ biến tại thư viện đại học nhằm làm rõ khoảng trống thực tiễn mà kiến trúc đề xuất giải quyết.
 
 \begin{table}[H]
 \centering
-\caption{Đối sánh định tính Trợ lý Thư viện UTH (Đề tài D7) với các nhóm giải pháp hiện hành}
+\caption{Đối sánh định tính Trợ lý Thư viện UTH với các nhóm giải pháp hiện hành}
 \label{tab:related-comparison}
 \small
 \begin{tabularx}{\textwidth}{L{2.9cm} C{2.3cm} C{2.5cm} C{2.5cm} Y}
 \toprule
-\textbf{Tiêu chí đánh giá} & \textbf{OPAC + DSpace truyền thống} & \textbf{Chatbot Cloud LLM (API)} & \textbf{RAG cơ bản không hậu kiểm} & \textbf{Trợ lý Thư viện UTH (Đề tài D7)} \\
+\textbf{Tiêu chí đánh giá} & \textbf{OPAC + DSpace truyền thống} & \textbf{Chatbot Cloud LLM (API)} & \textbf{RAG cơ bản không hậu kiểm} & \textbf{Trợ lý Thư viện UTH (Nhóm 4)} \\
 \midrule
 Tra cứu hợp nhất & Tách 2 cổng độc lập & Không gắn biên mục & Có, dễ sót từ khóa ngắn & Hợp nhất 27.969 biểu ghi OPAC/MARC + DSpace, lọc nâng cao \& trích dẫn APA/IEEE/BibTeX \\
 Chi phí vận hành AI & 0~đồng & Trả phí theo token & Trung bình -- cao & \textbf{0~đồng API} (MiniLM INT8, Qwen3-1.7B, Piper TTS, Tesseract chạy cục bộ) \\

@@ -1,4 +1,4 @@
-# Kịch bản bảo vệ Đề tài D7 trong 10 phút (12 Slide chính + 4 Backup Slides)
+# Kịch bản bảo vệ Đồ án HKDN trong 10 phút (12 Slide chính + 4 Backup Slides)
 
 ## 1. Chuẩn bị trước buổi trình bày
 

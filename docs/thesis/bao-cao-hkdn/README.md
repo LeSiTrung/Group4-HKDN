@@ -1,4 +1,4 @@
-# Hồ sơ bảo vệ Đề tài D7 — Nhóm 4 (Cập nhật 21/12/2026)
+# Hồ sơ bảo vệ Đồ án HKDN — Trợ lý Thư viện UTH (Nhóm 4, Cập nhật 21/12/2026)
 
 | Tài liệu | Bản trình bày | Nguồn chỉnh sửa |
 |---|---|---|
