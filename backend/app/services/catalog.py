@@ -548,25 +548,24 @@ def _postgres_candidates(db, terms, kind, limit=None, *, fuzzy=False, tsquery=No
         where_clauses.append(f"strpos(' ' || {text_col} || ' ', ?) > 0")
         params.append(f' {tok} ')
 
-    score_params = []
-    if isbn_list:
-        rank_parts.append('CASE WHEN bs.isbns && ?::text[] THEN 100.0 ELSE 0.0 END')
-        score_params.append(isbn_list)
-
-    rank_expr = ' + '.join(rank_parts) if rank_parts else '0.0'
-    # Build final SQL with score_params placed in ORDER BY (after WHERE) so parameter order matches.
+    effective_limit = limit if limit is not None else (1000 if fuzzy else None)
     cte_prefix = ('WITH ' + ', '.join(ctes) + ' ') if ctes else ''
     query = (
         f"{cte_prefix}"
         f"SELECT d.* FROM book_search bs "
         f"JOIN books_discovery d ON d.id = bs.book_id{from_extra} "
-        f"WHERE {' AND '.join(where_clauses)} "
-        f"ORDER BY ({rank_expr}) DESC, bs.book_id"
+        f"WHERE {' AND '.join(where_clauses)}"
     )
-    final_params = list(params) + score_params
-    effective_limit = limit if limit is not None else (1000 if fuzzy else None)
+    final_params = list(params)
     if effective_limit is not None:
-        query += ' LIMIT ?'
+        # Only rank and sort in SQL when truncating to top-K; unbounded calls are re-ranked in Python.
+        score_params = []
+        if isbn_list:
+            rank_parts.append('CASE WHEN bs.isbns && ?::text[] THEN 100.0 ELSE 0.0 END')
+            score_params.append(isbn_list)
+        rank_expr = ' + '.join(rank_parts) if rank_parts else '0.0'
+        query += f" ORDER BY ({rank_expr}) DESC, bs.book_id LIMIT ?"
+        final_params.extend(score_params)
         final_params.append(int(effective_limit))
     return db.execute(query, final_params).fetchall()
 

@@ -10,12 +10,19 @@ from contextlib import contextmanager
 from datetime import datetime
 
 import psycopg
+from psycopg.conninfo import conninfo_to_dict
 from psycopg_pool import ConnectionPool, PoolTimeout
 
 from ..config import clamped_int
-from .shared import Conflict, Unavailable, _check_connection, validate
+from .shared import (
+    Conflict,
+    Unavailable,
+    _check_connection,
+    _is_supabase_pooler_host,
+    validate,
+)
 
-EXPECTED_REVISION = "0006_perf_indexes"
+EXPECTED_REVISION = "0007_pg_perf_tuning"
 
 _CLOCK_EXPRESSIONS = {
     "strftime('%Y-%m-%dT%H:%M:%SZ','now')": "statement_timestamp()",
@@ -158,10 +165,46 @@ class PostgresSession:
             self._pipeline.sync()
 
 
-def _prepare_threshold():
-    if os.getenv("UTH_POSTGRES_PREPARE", "").strip().lower() in ("1", "true", "yes"):
+def _is_direct_session(dsn: str) -> bool:
+    """Return True when session-scoped GUCs and prepared statements persist per connection.
+
+    Transaction poolers (such as PgBouncer / Supabase Transaction Pooler) multiplex client
+    sessions across transactions, so they must keep per-transaction SET LOCAL and disable
+    protocol-level prepared statements unless explicitly overridden.
+    """
+    override = os.getenv("UTH_POSTGRES_TRANSACTION_POOLER", "").strip().lower()
+    if override in ("1", "true", "yes"):
+        return False
+    if override in ("0", "false", "no"):
+        return True
+    try:
+        info = conninfo_to_dict(dsn)
+    except (psycopg.Error, ValueError, TypeError):
+        return False
+    raw_host = info.get("host")
+    hosts = [part.strip() for part in str(raw_host).split(",")] if raw_host is not None else []
+    return not any(_is_supabase_pooler_host(host) for host in hosts)
+
+
+def _prepare_threshold(direct_session: bool):
+    explicit = os.getenv("UTH_POSTGRES_PREPARE", "").strip().lower()
+    if explicit in ("1", "true", "yes"):
+        return clamped_int("UTH_POSTGRES_PREPARE_THRESHOLD", 5, 0, 1000)
+    if explicit in ("0", "false", "no"):
+        return None
+    if direct_session:
         return clamped_int("UTH_POSTGRES_PREPARE_THRESHOLD", 5, 0, 1000)
     return None
+
+
+def _configure_direct_connection(conn) -> None:
+    """Apply session-scoped defaults once per physical connection in one pipeline RTT."""
+    with conn.pipeline():
+        conn.execute("SET search_path TO uth_library, pg_temp")
+        conn.execute("SET TIME ZONE 'UTC'")
+        conn.execute("SET statement_timeout TO '12s'")
+        conn.execute("SET lock_timeout TO '4s'")
+        conn.execute("SET jit TO off")
 
 
 class PostgresStore:
@@ -170,18 +213,22 @@ class PostgresStore:
     def __init__(self, dsn, *, node=None, min_size=None, max_size=None):
         self.node = node
         self.metrics = QueryMetrics()
+        validated_dsn = validate(dsn)
+        self._direct_session = _is_direct_session(validated_dsn)
+        self._prepare_threshold = _prepare_threshold(self._direct_session)
         resolved_min = clamped_int("UTH_POSTGRES_POOL_MIN", 2, 0, 16) if min_size is None else min_size
         resolved_max = clamped_int("UTH_POSTGRES_POOL_MAX", 10, 2, 32) if max_size is None else max_size
         resolved_min = min(resolved_min, resolved_max)
         self.pool = ConnectionPool(
-            validate(dsn),
+            validated_dsn,
             min_size=resolved_min,
             max_size=resolved_max,
             timeout=5,
             open=True,
+            configure=_configure_direct_connection if self._direct_session else None,
             kwargs={
                 "connect_timeout": 4,
-                "prepare_threshold": _prepare_threshold(),
+                "prepare_threshold": self._prepare_threshold,
                 "autocommit": True,
                 "row_factory": record_factory,
             },
@@ -213,11 +260,12 @@ class PostgresStore:
             with self.pool.connection() as pg, pg.pipeline() as pipe:
                 mode = " READ ONLY" if read_only or batch_read else ""
                 pg.execute("BEGIN ISOLATION LEVEL READ COMMITTED" + mode)
-                pg.execute("SET LOCAL search_path TO uth_library, pg_temp")
-                pg.execute("SET LOCAL TIME ZONE 'UTC'")
-                pg.execute("SET LOCAL statement_timeout TO '12s'")
-                if not batch_read:
-                    pg.execute("SET LOCAL lock_timeout TO '4s'")
+                if not self._direct_session:
+                    pg.execute("SET LOCAL search_path TO uth_library, pg_temp")
+                    pg.execute("SET LOCAL TIME ZONE 'UTC'")
+                    pg.execute("SET LOCAL statement_timeout TO '12s'")
+                    if not batch_read:
+                        pg.execute("SET LOCAL lock_timeout TO '4s'")
                 yield pg, None if batch_read else pipe
                 pg.execute("COMMIT")
         except (
@@ -243,8 +291,32 @@ class PostgresStore:
         with self._transaction(read_only=read_only) as (pg, pipe):
             yield PostgresSession(pg, pipe)
 
+    def _direct_read(self, query, params, *, fetch_all: bool):
+        """Execute a single read query in one autocommit statement on direct PostgreSQL."""
+        translated = _translate_sql(query, params)
+        started = time.perf_counter()
+        failed = False
+        try:
+            with self.pool.connection() as pg:
+                cursor = pg.execute(translated, params or None)
+                return cursor.fetchall() if fetch_all else cursor.fetchone()
+        except (
+            psycopg.errors.SerializationFailure,
+            psycopg.errors.DeadlockDetected,
+            psycopg.errors.LockNotAvailable,
+        ) as exc:
+            failed = True
+            raise Conflict from exc
+        except (PoolTimeout, psycopg.OperationalError) as exc:
+            failed = True
+            raise Unavailable("PostgreSQL unavailable") from exc
+        finally:
+            self.metrics.record((time.perf_counter() - started) * 1000.0, error=failed)
+
     def query_one(self, query, params=()):
-        """Execute a single read-only query in a single pipelined round trip."""
+        """Execute a single read-only query in a single round trip."""
+        if self._direct_session:
+            return self._direct_read(query, params, fetch_all=False)
         translated = _translate_sql(query, params)
         with self._transaction(batch_read=True) as (pg, _):
             cursor = pg.execute(translated, params or None)
@@ -252,6 +324,8 @@ class PostgresStore:
 
     def query_all(self, query, params=()):
         """Execute a single read-only query returning all rows in one round trip."""
+        if self._direct_session:
+            return self._direct_read(query, params, fetch_all=True)
         translated = _translate_sql(query, params)
         with self._transaction(batch_read=True) as (pg, _):
             cursor = pg.execute(translated, params or None)
@@ -289,6 +363,8 @@ class PostgresStore:
             "healthy": True,
             "cluster": self.cluster_id,
             "node": self.node,
+            "direct_session": self._direct_session,
+            "prepared_statements": self._prepare_threshold is not None,
             "pool": self.pool_stats(),
             "latency": self.metrics.snapshot(),
             **({"nodes": nodes} if nodes is not None else {}),

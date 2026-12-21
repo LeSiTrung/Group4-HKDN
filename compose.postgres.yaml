@@ -1,13 +1,56 @@
 # Direct PostgreSQL + Qdrant deployment override.
-# Usage:
+# Usage (external PostgreSQL):
 #   docker compose --env-file backend/.env --profile qdrant -f compose.yaml -f compose.postgres.yaml up -d --build
-# Ensure `scripts/migrate_to_postgres.py` has upgraded `uth_library` to `head` (0005_isbn) first.
+# Usage (self-hosted local PostgreSQL 16 + Qdrant on one server):
+#   docker compose --env-file backend/.env --profile qdrant --profile local-postgres -f compose.yaml -f compose.postgres.yaml up -d --build
+# Ensure `scripts/migrate_to_postgres.py` has upgraded `uth_library` to `head` (0007_pg_perf_tuning) first.
 # Operational notes:
-# - In 2-node HA where laptop and Instabox run separate local Qdrant instances, only one node should keep
-#   ENABLE_OUTBOX_WORKER=true (set ENABLE_OUTBOX_WORKER=false on the other node) unless both share one remote QDRANT_URL.
+# - Direct PostgreSQL sessions auto-enable prepared statements and session-level defaults (jit=off, search_path).
 # - Set COMPACT_BOOK_CHUNKS=false during cutover if reusing an existing non-compact Qdrant book collection (136k chunks).
 services:
+  postgres:
+    profiles: ["local-postgres"]
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-uth_library}
+      POSTGRES_USER: ${POSTGRES_USER:-uth_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-in-env}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - effective_cache_size=768MB
+      - -c
+      - work_mem=16MB
+      - -c
+      - maintenance_work_mem=128MB
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - jit=off
+      - -c
+      - max_connections=60
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - model
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-uth_app} -d ${POSTGRES_DB:-uth_library}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      options: {max-size: "10m", max-file: "3"}
+
   app:
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: false
     environment:
       UTH_NODE: ${UTH_NODE:-instabox}
       UTH_POSTGRES_URL: ${UTH_POSTGRES_URL:?Set the direct PostgreSQL DSN}
@@ -23,3 +66,6 @@ services:
       DATA_DIR: /var/lib/library/pg-${UTH_NODE:-instabox}
       ALLOWED_ORIGINS: ${UTH_ALLOWED_ORIGINS:-https://junndung.tech}
       COOKIE_SECURE: "true"
+
+volumes:
+  postgres_data:

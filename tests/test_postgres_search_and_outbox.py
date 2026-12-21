@@ -1011,3 +1011,123 @@ def test_study_recommendations_uses_book_search_fts(pg_dsn, sample_sqlite, tmp_p
         assert res.status_code == 200, res.text
         items = res.json()
         assert any(item['id'] == 1 for item in items)
+
+
+def test_0007_pg_perf_tuning_indexes_fillfactor_statement_triggers_and_direct_session(
+    pg_dsn, sample_sqlite, tmp_path, monkeypatch
+):
+    """Verify 0007_pg_perf_tuning migration, statement triggers, direct session, and admin books CTE."""
+    monkeypatch.setenv('LLM_PROVIDER', 'none')
+    monkeypatch.setenv('ENABLE_VECTORS', 'false')
+    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
+
+    store = PostgresStore(pg_dsn)
+    try:
+        status = store.status()
+        assert status['direct_session'] is True
+        assert status['prepared_statements'] is True
+
+        # Verify direct session configured jit=off & search_path once per connection.
+        assert store.query_one('SHOW jit')[0] == 'off'
+        assert 'uth_library' in store.query_one('SHOW search_path')[0]
+
+        # Verify unused trigram indexes were dropped and new perf indexes exist.
+        indexes = {
+            row[0]
+            for row in store.query_all(
+                "SELECT indexname FROM pg_indexes WHERE schemaname = 'uth_library'"
+            )
+        }
+        assert 'book_search_title_trgm' not in indexes
+        assert 'book_search_author_trgm' not in indexes
+        assert 'idx_audit_action_pattern' in indexes
+        assert 'idx_catalog_loans_active_book' in indexes
+
+        # Verify HOT fillfactor tuning on high-churn tables.
+        reloptions = dict(
+            store.query_all(
+                """
+                SELECT c.relname, coalesce(array_to_string(c.reloptions, ','), '')
+                FROM pg_class c
+                JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname = 'uth_library'
+                  AND c.relname IN ('runtime_nodes', 'vector_outbox', 'catalog_revision', 'knowledge_revision', 'catalog_stock')
+                """
+            )
+        )
+        assert 'fillfactor=70' in reloptions['runtime_nodes']
+        assert 'fillfactor=70' in reloptions['vector_outbox']
+        assert 'fillfactor=50' in reloptions['catalog_revision']
+        assert 'fillfactor=50' in reloptions['knowledge_revision']
+        assert 'fillfactor=80' in reloptions['catalog_stock']
+
+        # Verify set-based FOR EACH STATEMENT triggers handle bulk insert + bulk update cleanly.
+        with store.connect() as db:
+            db.execute(
+                """
+                INSERT INTO books(title, author, year, kind, subjects, description, source_url, checked_at, published)
+                SELECT 'Sách bulk PG ' || g, 'Tác giả ' || g, '2026', 'books',
+                       'Chủ đề ISBN 9786047700' || lpad(g::text, 3, '0'),
+                       'Mô tả tự động ' || g,
+                       'https://example.org/bulk-pg/' || g, '2026-12-22', TRUE
+                FROM generate_series(1, 50) g
+                """
+            )
+            assert db.execute("SELECT count(*) FROM book_search WHERE title_text LIKE 'sach bulk pg%'").fetchone()[0] == 50
+            db.execute(
+                "UPDATE books SET title = title || ' đã cập nhật' WHERE source_url LIKE 'https://example.org/bulk-pg/%'"
+            )
+            assert (
+                db.execute("SELECT count(*) FROM book_search WHERE title_text LIKE '%da cap nhat%'").fetchone()[0]
+                == 50
+            )
+            # Verify idx_audit_action_pattern and idx_catalog_loans_active_book plans.
+            db.execute("SET LOCAL enable_seqscan = off")
+            audit_plan = "\n".join(
+                r[0]
+                for r in db.execute(
+                    "EXPLAIN SELECT id FROM audit WHERE action LIKE 'book.%' ORDER BY id DESC LIMIT 20"
+                ).fetchall()
+            )
+            assert 'idx_audit_action_pattern' in audit_plan
+            loan_plan = "\n".join(
+                r[0]
+                for r in db.execute(
+                    "EXPLAIN SELECT count(*) FROM catalog_loans WHERE book_id = 1 AND status IN ('reserved', 'checked_out')"
+                ).fetchall()
+            )
+            assert 'idx_catalog_loans_active_book' in loan_plan
+
+        # Verify verify_postgres reports clean integrity at 0007_pg_perf_tuning.
+        report = verify_postgres(pg_dsn)
+        assert report['ok'] is True, report['errors']
+    finally:
+        store.close()
+
+    # Verify single-CTE GET /api/admin/books works end-to-end on PostgreSQL.
+    app = create_app(tmp_path / 'pg-admin-books', testing=True, postgres_url=pg_dsn)
+    with TestClient(app, headers={'X-Requested-With': 'LibraryAssistant'}) as client:
+        with app.state.db() as db:
+            db.execute("UPDATE users SET role='admin' WHERE id=1")
+        token = 'pg-admin-session-token'
+        token_hash = hashlib.sha256(token.encode()).hexdigest()
+        with app.state.db() as db:
+            db.execute("INSERT INTO sessions(token_hash, user_id, expires_at) VALUES (?, 1, 9999999999)", (token_hash,))
+        client.cookies.set('library_session', token)
+        res = client.get('/api/admin/books', params={'page': 1, 'page_size': 10})
+        assert res.status_code == 200, res.text
+        body = res.json()
+        assert body['total'] >= 58
+        assert len(body['items']) == 10
+        book1_res = client.get('/api/admin/books', params={'q': 'Kỹ thuật ô tô'})
+        assert book1_res.status_code == 200
+        book1 = next(it for it in book1_res.json()['items'] if it['id'] == 1)
+        assert book1['stock_total_copies'] == 2
+        assert book1['active_loans'] == 1
+        assert len(book1['revision']) == 64
+        # Huge page clamping still works without BIGINT overflow.
+        clamped = client.get('/api/admin/books', params={'page': 10**30, 'page_size': 10})
+        assert clamped.status_code == 200
+        assert clamped.json()['page'] >= 1
+        assert len(clamped.json()['items']) >= 1
+
