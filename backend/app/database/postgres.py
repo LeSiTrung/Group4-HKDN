@@ -254,20 +254,27 @@ class PostgresStore:
         started = time.perf_counter()
         failed = False
         try:
-            # A nested psycopg transaction context synchronizes the pipeline
-            # at each boundary. Queue BEGIN with the first statements instead.
-            # On error the pool's connection context rolls back before reuse.
-            with self.pool.connection() as pg, pg.pipeline() as pipe:
-                mode = " READ ONLY" if read_only or batch_read else ""
-                pg.execute("BEGIN ISOLATION LEVEL READ COMMITTED" + mode)
-                if not self._direct_session:
-                    pg.execute("SET LOCAL search_path TO uth_library, pg_temp")
-                    pg.execute("SET LOCAL TIME ZONE 'UTC'")
-                    pg.execute("SET LOCAL statement_timeout TO '12s'")
-                    if not batch_read:
-                        pg.execute("SET LOCAL lock_timeout TO '4s'")
-                yield pg, None if batch_read else pipe
-                pg.execute("COMMIT")
+            # On direct PostgreSQL connections (non-pooler), session-scoped GUCs are
+            # configured once per physical connection, so single read-only queries run
+            # as one autocommit statement without BEGIN / SET LOCAL / COMMIT overhead.
+            if self._direct_session and batch_read:
+                with self.pool.connection() as pg:
+                    yield pg, None
+            else:
+                # A nested psycopg transaction context synchronizes the pipeline
+                # at each boundary. Queue BEGIN with the first statements instead.
+                # On error the pool's connection context rolls back before reuse.
+                with self.pool.connection() as pg, pg.pipeline() as pipe:
+                    mode = " READ ONLY" if read_only or batch_read else ""
+                    pg.execute("BEGIN ISOLATION LEVEL READ COMMITTED" + mode)
+                    if not self._direct_session:
+                        pg.execute("SET LOCAL search_path TO uth_library, pg_temp")
+                        pg.execute("SET LOCAL TIME ZONE 'UTC'")
+                        pg.execute("SET LOCAL statement_timeout TO '12s'")
+                        if not batch_read:
+                            pg.execute("SET LOCAL lock_timeout TO '4s'")
+                    yield pg, None if batch_read else pipe
+                    pg.execute("COMMIT")
         except (
             psycopg.errors.SerializationFailure,
             psycopg.errors.DeadlockDetected,
@@ -291,45 +298,19 @@ class PostgresStore:
         with self._transaction(read_only=read_only) as (pg, pipe):
             yield PostgresSession(pg, pipe)
 
-    def _direct_read(self, query, params, *, fetch_all: bool):
-        """Execute a single read query in one autocommit statement on direct PostgreSQL."""
-        translated = _translate_sql(query, params)
-        started = time.perf_counter()
-        failed = False
-        try:
-            with self.pool.connection() as pg:
-                cursor = pg.execute(translated, params or None)
-                return cursor.fetchall() if fetch_all else cursor.fetchone()
-        except (
-            psycopg.errors.SerializationFailure,
-            psycopg.errors.DeadlockDetected,
-            psycopg.errors.LockNotAvailable,
-        ) as exc:
-            failed = True
-            raise Conflict from exc
-        except (PoolTimeout, psycopg.OperationalError) as exc:
-            failed = True
-            raise Unavailable("PostgreSQL unavailable") from exc
-        finally:
-            self.metrics.record((time.perf_counter() - started) * 1000.0, error=failed)
-
     def query_one(self, query, params=()):
         """Execute a single read-only query in a single round trip."""
-        if self._direct_session:
-            return self._direct_read(query, params, fetch_all=False)
         translated = _translate_sql(query, params)
         with self._transaction(batch_read=True) as (pg, _):
             cursor = pg.execute(translated, params or None)
-        return cursor.fetchone()
+            return cursor.fetchone()
 
     def query_all(self, query, params=()):
         """Execute a single read-only query returning all rows in one round trip."""
-        if self._direct_session:
-            return self._direct_read(query, params, fetch_all=True)
         translated = _translate_sql(query, params)
         with self._transaction(batch_read=True) as (pg, _):
             cursor = pg.execute(translated, params or None)
-        return cursor.fetchall()
+            return cursor.fetchall()
 
     def pool_stats(self) -> dict:
         stats = self.pool.get_stats()
