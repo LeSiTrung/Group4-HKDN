@@ -273,9 +273,13 @@ def _normalized_metadata_cached(text):
 def _normalized_metadata(text):
     if not text:
         return ''
-    if len(text) <= 256:
+    if len(text) <= 512:
         return _normalized_metadata_cached(text)
     return normalize_catalog(text)
+
+
+_normalized_metadata.cache_clear = _normalized_metadata_cached.cache_clear
+_normalized_metadata.cache_info = _normalized_metadata_cached.cache_info
 
 
 def catalog_tokens(text):
