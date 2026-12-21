@@ -17,7 +17,7 @@ flowchart LR
     end
 
     subgraph DataAI["Tầng Lưu trữ Kép & Mô hình AI Cục bộ"]
-        DB[("SQLite v4 WAL (FTS5) + Live PG 16 (uth_sync)<br/>Mã sẵn sàng: PG 16 (uth_library, GIN + pg_trgm)<br/>27.969 sách · 44 FAQ · 30 bảng (PG 40 bảng)")]
+        DB[("Live: PG 16/17 trực tiếp (uth_library rev 0006, GIN + pg_trgm)<br/>Đơn nút mặc định: SQLite v4 WAL (FTS5)<br/>27.969 sách · 44 FAQ · 30 bảng (PG 40 bảng, 14 idx_*)")]
         QDRANT[("Qdrant v1.20 + FastEmbed<br/>MiniLM INT8 ONNX · 74.538 điểm vectơ")]
         OLLAMA["Ollama v0.40 (qwen3:1.7b Q4_K_M)<br/>Làm ấm 1-token JSON + Bền hóa CUDA"]
         SPEECH["Piper TTS (VAIS1000 + LRU)<br/>& Tesseract OCR Tiếng Việt"]

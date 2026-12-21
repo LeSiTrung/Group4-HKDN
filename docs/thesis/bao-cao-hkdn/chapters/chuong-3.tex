@@ -4,7 +4,7 @@
 \chapter{PHÂN TÍCH YÊU CẦU VÀ THIẾT KẾ HỆ THỐNG}
 \label{chap:phan-tich-thiet-ke}
 
-Từ nền tảng lý thuyết đã xác lập ở Chương~\ref{chap:co-so-ly-thuyet}, chương này trình bày kết quả phân tích yêu cầu nghiệp vụ của LIC UTH, phân rã quyền hạn theo bốn nhóm vai trò người dùng, thiết kế kiến trúc mức Container theo mô hình C4 tích hợp sẵn sàng cao ở biên mạng, xây dựng lược đồ cơ sở dữ liệu 30 bảng ứng dụng trên SQLite~3 WAL song hành cùng kho đồng bộ live PostgreSQL~16 (\texttt{uth\_sync}) và thiết kế lược đồ trực tiếp \texttt{uth\_library} (40 bảng kèm \emph{Transactional Vector Outbox}), đồng thời đặc tả máy trạng thái lưu thông, đường ống Hybrid RAG bám nguồn và mô hình phòng thủ bảo mật sáu lớp.
+Từ nền tảng lý thuyết đã xác lập ở Chương~\ref{chap:co-so-ly-thuyet}, chương này trình bày kết quả phân tích yêu cầu nghiệp vụ của LIC UTH, phân rã quyền hạn theo bốn nhóm vai trò người dùng, thiết kế kiến trúc mức Container theo mô hình C4 tích hợp sẵn sàng cao ở biên mạng, xây dựng lược đồ cơ sở dữ liệu 30 bảng ứng dụng trên SQLite~3 WAL song hành cùng lược đồ PostgreSQL~16/17 quan hệ trực tiếp \texttt{uth\_library} (40 bảng, bản di trú \texttt{0006\_perf\_indexes} kèm \emph{Transactional Vector Outbox}, nâng cấp từ kho đồng bộ \texttt{uth\_sync} ban đầu), đồng thời đặc tả máy trạng thái lưu thông, đường ống Hybrid RAG bám nguồn và mô hình phòng thủ bảo mật sáu lớp.
 
 \section{Phân tích yêu cầu nghiệp vụ và phạm vi hệ thống}
 
@@ -19,11 +19,11 @@ Dựa trên kết quả khảo sát hệ thống tài liệu hướng dẫn côn
 \toprule
 \textbf{Nhóm yêu cầu} & \textbf{Phân hệ kiến trúc tương ứng} & \textbf{Hiện trạng kiểm chứng} \\
 \midrule
-1. Tra cứu học thuật đa nguồn & Dịch vụ danh mục, SQLite~3 FTS5 (chế độ PG~16 GIN mã sẵn sàng), Qdrant INT8 ONNX, làm giàu MARC21, bộ lọc nâng cao, trích dẫn APA~7 / IEEE / BibTeX & Đã xác minh trên 27.969 biểu ghi công khai (14.912 sách in, 13.057 tài liệu số; gồm 22.401 OPAC -- 22.334 có MARC21 -- và 5.568 DSpace); đạt 30/30 kiểm thử có AI. \\
+1. Tra cứu học thuật đa nguồn & Dịch vụ danh mục, SQLite~3 FTS5 và PostgreSQL~16/17 GIN (\texttt{book\_search\_fts} + \texttt{pg\_trgm}), Qdrant INT8 ONNX, làm giàu MARC21, bộ lọc nâng cao, trích dẫn APA~7 / IEEE / BibTeX & Đã xác minh trên 27.969 biểu ghi công khai (14.912 sách in, 13.057 tài liệu số; gồm 22.401 OPAC -- 22.334 có MARC21 -- và 5.568 DSpace); đạt 30/30 kiểm thử có AI và 5/5 lượt tải 50 người $\mathrm{p95} \le 500$~ms. \\
 2. Giờ mở cửa ba cơ sở & Bộ giải lịch theo cơ sở/thứ trong lõi hội thoại kết hợp bảng lịch ngoại lệ có khoảng ngày hiệu lực & Đã xác minh lịch chuẩn Cơ sở~1, Cơ sở~2 (An Khánh) và Cơ sở~3, kế thừa ngữ cảnh chuyển tiếp nhiều lượt, ưu tiên ngày lễ và từ chối cơ sở ngoài UTH. \\
 3. Lưu thông sách giấy \& tài liệu số & Phân hệ mượn trả sách giấy cục bộ nguyên tử (giữ liên kết nguồn OPAC), trợ lý gợi ý thao tác có xác nhận và cầu nối lưu thông chuẩn hóa & Đã xác minh vòng đời sách giấy trên tồn kho cục bộ, chốt chặn xóa tài khoản HTTP~409 và tách biệt tài liệu số; cầu nối ILS thật chờ LIC cấp phép API. \\
 4. Góc học tập, CSDL \& đa phương thức & Không gian \emph{Góc học tập} (6 ngành UTH, OCR riêng tư, thông báo OTP), kho 44 FAQ đã biên tập, bộ nhớ tự nguyện và Piper TTS & Đã xác minh cho OPAC, ProQuest, DOAJ, DOAB, STINET, đọc tệp OCR tiếng Việt cục bộ và bộ đệm âm thanh LRU. \\
-5. Quản trị 13 mục \& vận hành HA & Cổng quản trị Quản trị viên / Thủ thư, vòng lặp khoảng trống (giảm định danh), biên Cloudflare Worker + CSDL PostgreSQL~16 trực tiếp (\texttt{uth\_library}, nâng cấp từ kho \texttt{uth\_sync}) & Mốc đối chứng cơ sở \texttt{267035f} (1.982 Pytest, 297 Vitest, 21 Worker, 92/92 RAG, trích dẫn 55/55); bản cập nhật 21/12/2026 đã chuyển sản xuất sang \texttt{uth\_library} và mở rộng kiểm thử (xem Phụ lục Đối chiếu); Messenger (\emph{dev}), Zalo OA chưa live, Telegram chưa có. \\
+5. Quản trị 13 mục \& vận hành HA & Cổng quản trị Quản trị viên / Thủ thư (320--1920~px), nhập liệu ánh xạ cột OPAC/PDF, biên Cloudflare Worker + CSDL PostgreSQL~16/17 trực tiếp (\texttt{uth\_library}, rev \texttt{0006\_perf\_indexes}) & Bản bàn giao cuối \texttt{d869139} (21/12/2026) đang phục vụ live trên \texttt{junndung.tech}: 2.459 Pytest, 398 Vitest, 22 Worker, 92/92 RAG, 62/62 OWASP LLM; Messenger (\emph{dev}), Zalo OA chưa live, Telegram chưa có. \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -56,7 +56,7 @@ Khác với các nguyên mẫu chỉ chia hai mức người dùng cơ bản, h�
   & Mượn trả \& Cải thiện AI & Vận hành quầy mượn trả, điều chỉnh tồn kho sách giấy, đối soát yêu cầu gia hạn, rà soát phản hồi bạn đọc và đóng \emph{Khoảng trống tri thức}. \\
 \midrule
 \textbf{Quản trị viên} (Hệ thống)
-  & Hạ tầng \& Đồng bộ & Giám sát độ trễ p50/p95, trạng thái cụm HA, hàng đợi đồng bộ vectơ (\emph{Vector Outbox} ở chế độ PG~16 trực tiếp mã sẵn sàng), điều phối thu thập web và đồng bộ OPAC / DSpace. \\
+  & Hạ tầng \& Đồng bộ & Giám sát độ trễ p50/p95, trạng thái cụm HA, hàng đợi đồng bộ vectơ (\emph{Vector Outbox} trên PostgreSQL \texttt{uth\_library}), điều phối thu thập web và đồng bộ OPAC / DSpace. \\
   & An ninh \& Kiểm toán & Quản lý vòng đời tài khoản và vai trò người dùng, khóa tài khoản thu hồi phiên tức thời, sao lưu dữ liệu và tra cứu nhật ký kiểm duyệt. \\
 \bottomrule
 \end{tabularx}
@@ -87,16 +87,16 @@ Theo phương pháp mô hình hóa kiến trúc phần mềm C4 ở mức Contai
   \node[draw=uthnavy, very thick, rounded corners=6pt, fill=uthlight, fit=(gate)(api)(core), inner sep=9pt, label={[font=\footnotesize\bfseries,color=uthnavy,yshift=2pt]above:Container Ứng dụng (FastAPI, UID 10001)}] (appbox) {};
 \end{scope}
 
-% Cột 2: Biên mạng & Điều phối HA (tách dọc thoáng 1.25cm / -1.25cm)
-\node[proxy, left=1.35cm of appbox.west, yshift=1.25cm] (cf) {\textbf{Cloudflare Worker}\\Điều phối HA \texttt{/ready}\\Khớp \texttt{X-UTH-Cluster}};
-\node[proxy, left=1.35cm of appbox.west, yshift=-1.25cm] (caddy) {\textbf{Caddy v2 Proxy}\\TLS 1.3 tự động\\Ẩn truy vấn thô};
+% Cột 2: Biên mạng & Điều phối HA (tách dọc 1.95cm / -1.95cm tránh chồng khung cột 1)
+\node[proxy, left=1.35cm of appbox.west, yshift=1.95cm] (cf) {\textbf{Cloudflare Worker}\\Điều phối HA \texttt{/ready}\\Khớp \texttt{X-UTH-Cluster}};
+\node[proxy, left=1.35cm of appbox.west, yshift=-1.95cm] (caddy) {\textbf{Caddy v2 Proxy}\\TLS 1.3 tự động\\Ẩn truy vấn thô};
 
-% Cột 1: Kênh người dùng
-\node[client, left=1.25cm of cf, yshift=-0.10cm] (web) {\textbf{Giao diện Web SPA}\\React 19 + Vite 8\\(Trợ lý, Tra cứu, Học tập,\\Mượn trả, 13 mục Quản trị)};
-\node[ext, left=1.25cm of caddy, yshift=-0.10cm] (channels) {\textbf{Messenger \& Zalo OA}\\Messenger đã cấu hình (\emph{dev})\\Zalo OA chưa live; Telegram chưa có};
+% Cột 1: Kênh người dùng (tách rộng theo trục dọc, không bao giờ đè nhau)
+\node[client, left=1.25cm of cf, yshift=0.15cm, text width=3.55cm] (web) {\textbf{Giao diện Web SPA}\\React 19 + Vite 8\\Trợ lý, Tra cứu, Học tập,\\Mượn trả, 13 mục Quản trị};
+\node[ext, left=1.25cm of caddy, yshift=-0.15cm, text width=3.55cm] (channels) {\textbf{Messenger \& Zalo OA}\\Messenger cấu hình (\emph{dev})\\Zalo OA chưa live;\\Telegram chưa triển khai};
 
 % Cột 4: Kho dữ liệu kép & mô hình AI cục bộ
-\node[db, right=1.90cm of appbox.east, yshift=2.35cm] (rdb) {\textbf{Lưu trữ Quan hệ \& HA}\\SQLite 3 WAL + Live PG 16 \texttt{uth\_sync}\\(Mã sẵn sàng: PG 16 \texttt{uth\_library})};
+\node[db, right=1.90cm of appbox.east, yshift=2.35cm] (rdb) {\textbf{Lưu trữ Quan hệ \& HA}\\Live: PG 16/17 \texttt{uth\_library} (0006)\\Đơn nút: SQLite 3 WAL (FTS5)};
 \node[db, below=0.48cm of rdb] (qdrant) {\textbf{Qdrant + FastEmbed}\\MiniLM INT8 ONNX\\74.538 điểm vectơ};
 \node[client, draw=uthgreen, fill=uthmint, below=0.48cm of qdrant, text width=3.35cm, minimum height=0.96cm] (ollama) {\textbf{Dịch vụ Ollama Cục bộ}\\\texttt{qwen3:1.7b} (\texttt{Q4\_K\_M})\\KV Warm-up + Bền hóa CUDA};
 \node[subbox, draw=uthgreen, below=0.48cm of ollama, text width=3.35cm, minimum height=0.90cm] (speech) {\textbf{Giọng nói \& OCR Cục bộ}\\Piper TTS LRU + Tesseract Vie};
@@ -125,13 +125,13 @@ Theo phương pháp mô hình hóa kiến trúc phần mềm C4 ở mức Contai
 \label{fig:arch-overview}
 \end{figure}
 
-Điểm nhấn quan trọng của kiến trúc là khả năng thích ứng liền mạch giữa các quy mô triển khai: khi cài đặt tại một máy chủ vật lý của thư viện, hệ thống vận hành gọn nhẹ với Caddy~v2 cấp chứng chỉ TLS tự động và cơ sở dữ liệu SQLite~3 WAL nội bộ; khi triển khai phục vụ qua Internet trên tên miền \texttt{junndung.tech}, tầng biên Cloudflare Worker tự động giám sát sức khỏe hai nút ứng dụng đồng bộ qua kho PostgreSQL~16 live (\texttt{uth\_sync}), trong khi chế độ kết nối trực tiếp lược đồ \texttt{uth\_library} đã sẵn sàng trong mã nguồn nhánh chính (\texttt{267035f}) để chuyển đổi khi có kế hoạch bảo trì. Ở tầng kênh nhắn tin ngoại vi (đến ngày 19/12/2026), kênh Messenger đã hoàn tất cấu hình và xác minh webhook HTTPS trên \texttt{junndung.tech} (ứng dụng Meta \emph{UTH Library Bot}, Trang \emph{Trợ lý Thư viện UTH}, \texttt{messenger\_configured=true}) đang chạy ở chế độ phát triển (\emph{dev / Development Mode}, cho phép các tài khoản có vai trò trong ứng dụng nhắn thử trước khi mở \emph{Live Mode}); kênh Zalo OA đã có mã nguồn webhook và tự làm mới OAuth~v4 nhưng chưa live do chưa có tài khoản sản xuất (\texttt{zalo\_configured=false}), còn kênh Telegram chưa có (không triển khai trong mã nguồn).
+Điểm nhấn quan trọng của kiến trúc là khả năng thích ứng liền mạch giữa các quy mô triển khai: khi cài đặt tại một máy chủ vật lý của thư viện, hệ thống vận hành gọn nhẹ với Caddy~v2 cấp chứng chỉ TLS tự động và cơ sở dữ liệu SQLite~3 WAL nội bộ; khi triển khai phục vụ qua Internet trên tên miền \texttt{junndung.tech}, tầng biên Cloudflare Worker tự động giám sát sức khỏe hai nút ứng dụng kết nối trực tiếp lược đồ PostgreSQL~16/17 \texttt{uth\_library} (bản di trú \texttt{0006\_perf\_indexes}, đã hoàn tất chuyển đổi từ kho đồng bộ \texttt{uth\_sync} ban đầu). Ở tầng kênh nhắn tin ngoại vi (đến ngày 21/12/2026), kênh Messenger đã hoàn tất cấu hình và xác minh webhook HTTPS trên \texttt{junndung.tech} (ứng dụng Meta \emph{UTH Library Bot}, Trang \emph{Trợ lý Thư viện UTH}, \texttt{messenger\_configured=true}) đang chạy ở chế độ phát triển (\emph{dev / Development Mode}, cho phép các tài khoản có vai trò trong ứng dụng nhắn thử trước khi mở \emph{Live Mode}); kênh Zalo OA đã có mã nguồn webhook và tự làm mới OAuth~v4 nhưng chưa live do chưa có tài khoản sản xuất (\texttt{zalo\_configured=false}), còn kênh Telegram chưa có (không triển khai trong mã nguồn).
 
 \section{Thiết kế cơ sở dữ liệu quan hệ, chỉ mục toàn văn và \emph{Vector Outbox}}
 
 \subsection{Mô hình quan hệ thực thể (ERD) 30 bảng ứng dụng và mở rộng đa nút}
 
-Tầng lưu trữ quan hệ là nguồn sự thật duy nhất (\emph{single source of truth}) của toàn bộ nền tảng. Trên nhánh chính tại thời điểm đo (\texttt{267035f}), lược đồ SQLite~3 mặc định (bật chế độ WAL, phiên bản lược đồ nội bộ v4, kiểm tra ràng buộc khóa ngoại nghiêm ngặt, vùng đệm trang 32~MiB và ánh xạ bộ nhớ 128~MiB) gồm 30 bảng ứng dụng (bao gồm bảng \texttt{meta} lưu bộ đếm phiên bản \texttt{catalog\_revision}) cùng khung nhìn hợp nhất \texttt{books\_discovery}, các bảng ảo tìm kiếm toàn văn \texttt{books\_fts}/\texttt{books\_fts\_vocab} và 12 trigger tự động đồng bộ chỉ mục; trên hệ thống dự phòng khi khảo sát, hai nút đồng bộ trạng thái qua kho PostgreSQL~16 \texttt{uth\_sync} (\texttt{head}, \texttt{records}, \texttt{nodes}, \texttt{previews}, kết nối TLS \texttt{verify-full}). Song song đó, tùy chọn PostgreSQL~16 quan hệ trực tiếp (\texttt{uth\_library}, phiên bản di trú \texttt{0004\_outbox}, bật qua \texttt{UTH\_POSTGRES\_URL}) đã hoàn thiện trong mã nguồn nhánh chính (chưa chuyển đổi trên CSDL live), ánh xạ đầy đủ 30 bảng nghiệp vụ và bổ sung 9 bảng vận hành, tìm kiếm cùng hàng đợi vectơ (\texttt{runtime\_cluster}, \texttt{previews}, \texttt{catalog\_revision}, \texttt{book\_search}, \texttt{knowledge\_search}, \texttt{knowledge\_revision}, \texttt{runtime\_nodes}, \texttt{vector\_outbox}, \texttt{vector\_sync\_state}) cộng 1 bảng quản lý phiên bản \texttt{alembic\_version} -- tổng cộng 40 bảng ở mốc \texttt{0004\_outbox} (mở rộng từ 34 bảng ở mốc \texttt{0002\_runtime}). Hình~\ref{fig:erd-model} và Bảng~\ref{tab:sqlite-schema} thể hiện cấu trúc logic cùng các ràng buộc toàn vẹn cốt lõi.
+Tầng lưu trữ quan hệ là nguồn sự thật duy nhất (\emph{single source of truth}) của toàn bộ nền tảng. Lược đồ SQLite~3 mặc định (bật chế độ WAL, phiên bản lược đồ nội bộ v4, kiểm tra ràng buộc khóa ngoại nghiêm ngặt, vùng đệm trang 32~MiB và ánh xạ bộ nhớ 128~MiB) gồm 30 bảng ứng dụng (bao gồm bảng \texttt{meta} lưu bộ đếm phiên bản \texttt{catalog\_revision}) cùng khung nhìn hợp nhất \texttt{books\_discovery}, các bảng ảo tìm kiếm toàn văn \texttt{books\_fts}/\texttt{books\_fts\_vocab} và 12 trigger tự động đồng bộ chỉ mục. Trên môi trường sản xuất sẵn sàng cao \texttt{junndung.tech}, sau giai đoạn đầu đồng bộ hai nút qua kho JSON \texttt{uth\_sync}, hệ thống đã hoàn tất chuyển đổi sang lược đồ PostgreSQL~16/17 quan hệ trực tiếp \texttt{uth\_library} (phiên bản di trú hiện hành \texttt{0006\_perf\_indexes}, kết nối TLS \texttt{verify-full} qua \texttt{UTH\_POSTGRES\_URL}), ánh xạ đầy đủ 30 bảng nghiệp vụ và bổ sung 9 bảng vận hành, tìm kiếm cùng hàng đợi vectơ (\texttt{runtime\_cluster}, \texttt{previews}, \texttt{catalog\_revision}, \texttt{book\_search}, \texttt{knowledge\_search}, \texttt{knowledge\_revision}, \texttt{runtime\_nodes}, \texttt{vector\_outbox}, \texttt{vector\_sync\_state}) cộng 1 bảng quản lý phiên bản \texttt{alembic\_version} -- tổng cộng 40 bảng kèm 14 chỉ mục hiệu năng (\texttt{idx\_*}) và chỉ mục toàn văn \texttt{GIN}/\texttt{pg\_trgm}. Hình~\ref{fig:erd-model} và Bảng~\ref{tab:sqlite-schema} thể hiện cấu trúc logic cùng các ràng buộc toàn vẹn cốt lõi.
 
 \begin{figure}[H]
 \centering
@@ -161,7 +161,7 @@ Tầng lưu trữ quan hệ là nguồn sự thật duy nhất (\emph{single sou
 \draw[rel] ([xshift=-1.4cm]users.south) -- ++(0,-0.42) -| ([xshift=-0.45cm]study.west) -- (study.west);
 \draw[rel] (users.east) -- node[above, lbl]{1 : N} (ops.west);
 \draw[rel] ([yshift=-0.55cm]users.east) -- ++(0.92,0) |- ([yshift=0.38cm]circ.west);
-\draw[rel] (know.west) -- node[above, lbl]{liên kết đóng Gap} (conv.east);
+\draw[rel] (know.west) -- node[above=2pt, lbl]{đóng Gap} (conv.east);
 \draw[rel] (books.south) -- node[right, lbl]{1 : 1} (marc.north);
 \draw[rel] (books.west) -- ++(-0.92,0) |- ([yshift=0.38cm]circ.east);
 \draw[rel] ([yshift=-0.38cm]circ.west) -- ++(-0.92,0) |- ([yshift=0.25cm]study.east);
@@ -178,7 +178,7 @@ Tầng lưu trữ quan hệ là nguồn sự thật duy nhất (\emph{single sou
 
 \begin{table}[H]
 \centering
-\caption{Tổng hợp các nhóm thực thể dữ liệu và cơ chế bảo đảm toàn vẹn trên SQLite 3 WAL và chế độ PostgreSQL 16 trực tiếp (mã sẵn sàng)}
+\caption{Tổng hợp các nhóm thực thể dữ liệu và cơ chế bảo đảm toàn vẹn trên SQLite 3 WAL và PostgreSQL 16/17 trực tiếp (\texttt{uth\_library})}
 \label{tab:sqlite-schema}
 \small
 \begin{tabularx}{\textwidth}{L{3.5cm} L{3.6cm} Y}
@@ -197,33 +197,33 @@ Công việc, Sổ chống lặp \& Kiểm toán & Khóa chống lặp duy nhấ
 \end{tabularx}
 \end{table}
 
-\subsection{Thiết kế chuyển đổi dự phòng HA và chế độ \emph{Vector Outbox} sẵn sàng}
+\subsection{Thiết kế chuyển đổi dự phòng HA và \emph{Transactional Vector Outbox}}
 
-Vận hành liên tục trên tên miền thực tế \texttt{junndung.tech} với hai nút ứng dụng (\emph{nút chính} chạy trên máy trạm qua đường hầm bảo mật và \emph{nút dự phòng} trên hạ tầng container đám mây) đòi hỏi cơ chế điều phối biên mạng kết hợp đồng bộ trạng thái cấp cơ sở dữ liệu như thể hiện tại Hình~\ref{fig:outbox-ha-arch}.
+Vận hành liên tục trên tên miền thực tế \texttt{junndung.tech} với hai nút ứng dụng (\emph{nút đám mây} chạy trên hạ tầng container Instabox và \emph{nút máy trạm} khởi chạy theo nhu cầu qua đường hầm Cloudflare Tunnel) đòi hỏi cơ chế điều phối biên mạng kết hợp đồng bộ trạng thái cấp cơ sở dữ liệu như thể hiện tại Hình~\ref{fig:outbox-ha-arch}.
 
 \begin{figure}[H]
 \centering
 \resizebox{\textwidth}{!}{%
 \begin{tikzpicture}[
-  edgebox/.style={rectangle, draw=uthblue, very thick, rounded corners=5pt, fill=uthlight, text width=5.6cm, align=center, minimum height=1.10cm, font=\footnotesize},
-  nodebox/.style={rectangle, draw=uthnavy, thick, rounded corners=4pt, fill=white, text width=4.6cm, align=center, minimum height=1.10cm, font=\footnotesize},
-  pgbox/.style={rectangle, draw=uthgreen, thick, rounded corners=4pt, fill=uthmint, text width=4.05cm, align=center, minimum height=1.15cm, font=\footnotesize},
+  edgebox/.style={rectangle, draw=uthblue, very thick, rounded corners=5pt, fill=uthlight, text width=6.4cm, align=center, minimum height=1.18cm, font=\footnotesize},
+  nodebox/.style={rectangle, draw=uthnavy, thick, rounded corners=4pt, fill=white, text width=4.8cm, align=center, minimum height=1.12cm, font=\footnotesize},
+  pgbox/.style={rectangle, draw=uthgreen, thick, rounded corners=4pt, fill=uthmint, text width=4.15cm, align=center, minimum height=1.18cm, font=\footnotesize},
   vecbox/.style={cylinder, shape border rotate=90, aspect=0.22, draw=uthnavy, thick, fill=uthlight, text width=4.05cm, align=center, minimum height=1.18cm, font=\footnotesize},
   arrow/.style={-{Stealth[length=2.2mm]}, thick, color=uthnavy},
   farrow/.style={-{Stealth[length=2.2mm]}, dashed, thick, color=uthwarn},
   lbl/.style={font=\scriptsize, fill=white, inner sep=1.8pt}
 ]
 % Tầng 1: Biên mạng
-\node[edgebox] (worker) at (6.2, 0) {\textbf{Biên mạng Cloudflare Worker (\texttt{junndung.tech})}\\Kiểm tra \texttt{/ready} + đối chiếu mã cụm \texttt{X-UTH-Cluster}\\Chỉ thử lại \texttt{GET/HEAD}; không phát lại mù quáng thao tác ghi};
+\node[edgebox] (worker) at (6.2, 0) {\textbf{Biên mạng Cloudflare Worker (\texttt{junndung.tech})}\\Chọn nguồn chính (\texttt{UTH\_PRIMARY\_ORIGIN}) + đệm \texttt{/ready} 10~s\\Backoff thích nghi ($30\text{s} \to 600\text{s}$); không phát lại thao tác ghi};
 
-% Tầng 2: Hai nút ứng dụng (khoảng cách dọc 3.15cm thoáng đãng)
-\node[nodebox] (primary) at (2.4, -3.15) {\textbf{Nút Chính (\texttt{laptop})}\\FastAPI + Cloudflare Tunnel\\Ưu tiên phục vụ lưu lượng thường trực};
-\node[nodebox, draw=uthwarn, fill=uthpeach] (standby) at (10.0, -3.15) {\textbf{Nút Dự phòng (\texttt{instabox})}\\FastAPI Container Đám mây\\Đảm nhiệm lịch thu thập \& gửi thư tự động};
+% Tầng 2: Hai nút ứng dụng
+\node[nodebox] (primary) at (2.3, -3.20) {\textbf{Nút Đám mây (\texttt{instabox})}\\FastAPI Container (\texttt{uth-library:806cd0f})\\Đảm nhiệm outbox, lịch thu thập \& live 24/7};
+\node[nodebox, draw=uthwarn, fill=uthpeach] (standby) at (10.1, -3.20) {\textbf{Nút Máy trạm (\texttt{laptop})}\\FastAPI + Cloudflare Tunnel (thủ công)\\Tự động tiếp nhận dự phòng khi bật};
 
-% Tầng 3: PostgreSQL 16 (live uth_sync HA + mã sẵn sàng uth_library Outbox) + Qdrant
-\node[pgbox] (acid) at (0.6, -6.45) {\textbf{PostgreSQL 16 Đồng bộ HA}\\DB live: kho \texttt{uth\_sync} + \texttt{nodes}\\Mã sẵn sàng: lược đồ \texttt{uth\_library}};
-\node[pgbox] (outbox) at (6.2, -6.45) {\textbf{Mã sẵn sàng \texttt{vector\_outbox}}\\Trigger ghi cùng giao dịch; rút lô\\bằng \texttt{FOR UPDATE SKIP LOCKED}};
-\node[vecbox] (qdrant) at (11.8, -6.45) {\textbf{Qdrant Chỉ mục Vectơ}\\Đối chiếu \texttt{source\_revision};\\tự hạ cấp về FTS khi sự cố};
+% Tầng 3: PostgreSQL 16/17 trực tiếp (uth_library rev 0006) + Vector Outbox + Qdrant
+\node[pgbox] (acid) at (0.6, -6.50) {\textbf{PostgreSQL 16/17 (\texttt{uth\_library})}\\40 bảng (rev \texttt{0006\_perf\_indexes}),\\GIN + \texttt{pg\_trgm}, \texttt{psycopg} pipeline};
+\node[pgbox] (outbox) at (6.2, -6.50) {\textbf{Hàng đợi \texttt{vector\_outbox}}\\Trigger ghi cùng giao dịch; rút lô\\bằng \texttt{FOR UPDATE SKIP LOCKED}};
+\node[vecbox] (qdrant) at (11.8, -6.50) {\textbf{Qdrant Chỉ mục Vectơ}\\Đối chiếu \texttt{source\_revision};\\tự hạ cấp về FTS khi sự cố};
 
 % Luồng kết nối trực giao sạch không chạm viền
 \draw[arrow] ([xshift=-1.4cm]worker.south) -- ++(0,-0.45) -| node[pos=0.25, above, lbl]{Lưu lượng chính} (primary.north);
@@ -232,17 +232,17 @@ Vận hành liên tục trên tên miền thực tế \texttt{junndung.tech} v�
 \draw[arrow] ([xshift=-1.1cm]primary.south) -- ++(0,-0.60) -| ([xshift=-0.4cm]acid.north);
 \draw[arrow] ([xshift=-1.1cm]standby.south) -- ++(0,-0.85) -| ([xshift=0.7cm]acid.north);
 
-\draw[farrow] (acid.east) -- node[above, lbl]{Chế độ PG} (outbox.west);
-\draw[farrow] ([xshift=0.9cm]primary.south) -- ++(0,-0.42) -| ([xshift=-0.5cm]outbox.north);
+\draw[arrow] (acid.east) -- node[above, lbl]{Cùng GD} (outbox.west);
+\draw[arrow] ([xshift=0.9cm]primary.south) -- ++(0,-0.42) -| ([xshift=-0.5cm]outbox.north);
 \draw[farrow] ([xshift=0.2cm]standby.south) -- ++(0,-0.42) -| ([xshift=0.5cm]outbox.north);
-\draw[farrow] (outbox.east) -- node[above, lbl]{Lease 60s} (qdrant.west);
+\draw[arrow] (outbox.east) -- node[above, lbl]{Lease 60s} (qdrant.west);
 \end{tikzpicture}%
 }
-\caption[Kiến trúc dự phòng HA (\texttt{uth\_sync}) và thiết kế \emph{Transactional Vector Outbox} (\texttt{uth\_library})]{Kiến trúc chuyển đổi dự phòng Chủ động -- Dự phòng trên \texttt{junndung.tech} (CSDL live \texttt{uth\_sync}) và thiết kế mã sẵn sàng \emph{Transactional Vector Outbox} (\texttt{uth\_library})}
+\caption[Kiến trúc dự phòng HA và \emph{Transactional Vector Outbox} (\texttt{uth\_library})]{Kiến trúc chuyển đổi dự phòng Chủ động -- Dự phòng trên \texttt{junndung.tech} kết nối trực tiếp PostgreSQL \texttt{uth\_library} (\texttt{0006\_perf\_indexes}) và hàng đợi \emph{Transactional Vector Outbox}}
 \label{fig:outbox-ha-arch}
 \end{figure}
 
-Ở tầng biên mạng, Cloudflare Worker kiểm tra điểm cuối sẵn sàng \texttt{/ready} và xác thực tiêu đề định danh cụm \texttt{X-UTH-Cluster} để bảo đảm hai nút cùng trỏ về đúng một kho dữ liệu trước khi định tuyến yêu cầu. Worker chỉ tự động chuyển hướng thử lại đối với các truy vấn đọc an toàn (\texttt{GET}/\texttt{HEAD}) nhằm tránh nhân đôi giao dịch ghi khi đường truyền chập chờn, đồng thời áp dụng cơ chế tạm nghỉ thích nghi (khởi đầu 30~giây rồi tăng dần khi máy chính tắt kéo dài). Ở tầng cơ sở dữ liệu, từ mốc đối chứng \texttt{267035f} (đồng bộ hai nút qua kho PostgreSQL~16 \texttt{uth\_sync}), hệ thống triển khai thực tế ngày 21/12/2026 đã chuyển đổi hoàn toàn sang chế độ PostgreSQL~16 trực tiếp (\texttt{uth\_library}, đường nét đứt ở tầng dưới Hình~\ref{fig:outbox-ha-arch}): nhịp tim được ghi vào bảng \texttt{runtime\_nodes} và mọi biến động trên bảng sách hoặc kho tri thức đều sinh sự kiện trong \texttt{vector\_outbox} với số hiệu \texttt{source\_revision} tăng dần, bảo đảm chỉ mục Qdrant không bị dữ liệu cũ ghi đè.
+Ở tầng biên mạng, Cloudflare Worker kiểm tra điểm cuối sẵn sàng \texttt{/ready}, xác thực tiêu đề định danh cụm \texttt{X-UTH-Cluster} và hỗ trợ chọn nút ưu tiên qua biến \texttt{UTH\_PRIMARY\_ORIGIN} (đang cấu hình \texttt{instabox} khi máy trạm laptop vận hành ở chế độ thủ công). Worker giữ bộ đệm trạng thái \texttt{/ready} trong 10~giây cho các truy vấn đọc an toàn (\texttt{GET}/\texttt{HEAD}), không bao giờ phát lại tự động thao tác ghi, và áp dụng cơ chế tạm nghỉ thích nghi ($30\text{s} \to 120\text{s} \to 300\text{s} \to 600\text{s}$) khi nút chính tạm ngừng. Ở tầng cơ sở dữ liệu, hệ thống triển khai thực tế ngày 21/12/2026 đã chuyển đổi hoàn toàn từ kho \texttt{uth\_sync} cũ sang lược đồ PostgreSQL trực tiếp \texttt{uth\_library} (rev \texttt{0006\_perf\_indexes}): nhịp tim được ghi vào bảng \texttt{runtime\_nodes} và mọi biến động trên bảng sách hoặc kho tri thức đều sinh sự kiện trong \texttt{vector\_outbox} với số hiệu \texttt{source\_revision} tăng dần, bảo đảm chỉ mục Qdrant không bị dữ liệu cũ ghi đè.
 
 \section{Thiết kế máy trạng thái lưu thông và đường ống Hybrid RAG}
 
@@ -364,7 +364,7 @@ Bảng~\ref{tab:security-matrix} tổng hợp ma trận ánh xạ giữa các m�
 Dò mật khẩu, đánh cắp phiên \& lỗi TOCTOU & Băm Argon2 ($\ge 12$ ký tự) kèm \emph{dummy hash} chống lệch thời gian; lưu phiên SHA-256; cookie \texttt{HttpOnly}, \texttt{SameSite=Strict}, \texttt{Secure}; kiểm tra lại tài khoản trong mọi giao dịch ghi. & Kiểm thử đơn vị xác thực, thu hồi tức thời toàn bộ phiên khi khóa tài khoản, đổi mật khẩu hoặc khôi phục sao lưu (\texttt{TC-14}). \\
 Leo thang đặc quyền \& giả mạo CSRF & Phân quyền RBAC 4 vai trò; bắt buộc tiêu đề \texttt{X-Requested-With} và khớp tường minh \texttt{Origin}; cô lập dữ liệu hội thoại/mượn trả theo chủ sở hữu. & Quét tự động toàn bộ lược đồ OpenAPI đảm bảo 100\% điểm cuối quản trị chặn người dùng thường (\texttt{HTTP~401/403/404}). \\
 Quá tải gói tin \& nghẽn mạng Wi-Fi NAT & Cắt thân yêu cầu trước giải mã JSON (1~MiB chat, 256~KiB nhập lô/webhook, 64~KiB ghi khác); giới hạn 120 yêu cầu/phút/phiên và 1.200 yêu cầu/phút/IP. & Kiểm thử biên vượt dung lượng (\texttt{HTTP~413}), vượt tần suất (\texttt{HTTP~429}) và xung đột ghi đồng thời 2 tab (\texttt{HTTP~409}). \\
-Chèn mã độc XSS \& chèn chỉ thị gián tiếp & Chính sách CSP cấm kịch bản nội tuyến; dựng phần tử Markdown không dùng HTML thô; bọc bằng chứng RAG trong thẻ dữ liệu không tin cậy + ép JSON chỉ số câu. & 0 lỗ hổng chèn HTML thô trên 297 kiểm thử giao diện; 36/36 kịch bản từ chối/an toàn chỉ thị đạt 100\%. \\
+Chèn mã độc XSS \& chèn chỉ thị gián tiếp & Chính sách CSP cấm kịch bản nội tuyến; dựng phần tử Markdown không dùng HTML thô; bọc bằng chứng RAG trong thẻ dữ liệu không tin cậy + ép JSON chỉ số câu. & 0 lỗ hổng chèn HTML thô trên 398 kiểm thử giao diện; 36/36 kịch bản từ chối/an toàn chỉ thị và \textbf{62/62 (100\%)} bộ OWASP LLM Top~10 (2025)~\cite{owasp-llm-2025}. \\
 Giả mạo SSRF, DNS rebinding \& thất thoát sách & Chỉ thu thập HTTPS cổng 443 thuộc danh sách cho phép, kiểm tra IP unicast công khai, ghim IP + TLS SNI; chặn xóa tài khoản (\texttt{HTTP~409}) khi còn giữ sách giấy. & Kiểm thử chặn dải IP nội bộ/loopback khi thu thập web và kiểm thử bảo toàn nghĩa vụ trả sách (\texttt{TC-12}). \\
 Rò rỉ dữ liệu cá nhân (PII) trong nhật ký & Tắt nhật ký truy cập ở Caddy/Uvicorn; nhật ký cấu trúc chỉ ghi mã yêu cầu và độ trễ; loại bỏ phiên/token/OTP khi xuất bản sao trạng thái cơ sở dữ liệu. & Kiểm tra tự động cấu trúc nhật ký, hàng đợi khoảng trống ẩn danh (\texttt{TC-15}) và kiểm định bản xuất khôi phục. \\
 \bottomrule

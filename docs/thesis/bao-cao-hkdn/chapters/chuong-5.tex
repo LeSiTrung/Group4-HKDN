@@ -4,11 +4,11 @@
 \chapter{KẾT QUẢ THỰC NGHIỆM, ĐÁNH GIÁ VÀ HƯỚNG PHÁT TRIỂN}
 \label{chap:ket-qua-danh-gia}
 
-Chương này trình bày môi trường thực nghiệm chuẩn hóa, tổng hợp kết quả kiểm định tự động toàn hệ thống trên nhánh chính (\texttt{267035f}), phân tích định lượng chất lượng hỏi đáp bám nguồn, độ bao phủ truy xuất trên câu hỏi nhiều ý, diễn tiến truy xuất diễn đạt lại trên ngữ liệu mở rộng 44 FAQ cùng kết quả nghiên cứu Ablation và kiểm định bảo mật OWASP LLM trên nhánh độc lập (\texttt{8f4c6b8}), hiệu quả tinh chỉnh mô hình nhúng INT8 ONNX, hiệu năng phục vụ đồng thời của SQLite~3 WAL (đối chứng với tùy chọn PostgreSQL~16 trực tiếp trên staging), tốc độ điểm cuối live \texttt{/ready}, gia cố kênh nhắn tin (\texttt{9994611}) và độ trễ tổng hợp GPU, đồng thời thảo luận thẳng thắn các mối đe dọa tính hợp lệ cùng kế hoạch kiểm chứng thực địa với bạn đọc và thủ thư.
+Chương này trình bày môi trường thực nghiệm chuẩn hóa, tổng hợp kết quả kiểm định tự động toàn hệ thống tới bản bàn giao sản xuất cuối (\texttt{d869139}, mở rộng từ mốc cơ sở \texttt{267035f}), phân tích định lượng chất lượng hỏi đáp bám nguồn, kiểm định ý nghĩa thống kê trên 72 câu truy xuất, tiến trình khắc phục kiểm định bảo mật OWASP LLM Top~10 (2025) từ 26/30 lên \textbf{62/62 (100\%)}, hiệu quả tinh chỉnh mô hình nhúng INT8 ONNX, tối ưu hiệu năng đa tầng từ SQLite~3 WAL, GPU RTX~3060 đến PostgreSQL sản xuất (\texttt{EXPLAIN ANALYZE} $57{,}7\times$) và Cloudflare Worker live (\texttt{512,8~ms}), đồng thời thảo luận thẳng thắn các mối đe dọa tính hợp lệ cùng kế hoạch kiểm chứng thực địa với bạn đọc và thủ thư.
 
 \section{Thiết lập thực nghiệm và giao thức đo lường}
 
-Mọi phép đo dưới đây tuân thủ nguyên tắc tái lập độc lập và tách bạch rõ điểm số hồi quy phát triển với năng lực vận hành thực tế hay các nhánh đánh giá chuyên sâu tách riêng khi đo~\cite{es2024ragas,gao2023alce,kassis2026skills}:
+Mọi phép đo dưới đây tuân thủ nguyên tắc tái lập độc lập và tách bạch rõ điểm số hồi quy phát triển với năng lực vận hành thực tế hay các đợt đo theo từng phiên bản~\cite{es2024ragas,gao2023alce,owasp-llm-2025,wohlin2012ese}:
 \begin{itemize}
   \item \textbf{Hạ tầng phần cứng và môi trường chạy}: máy trạm Windows~11 trang bị vi xử lý AMD Ryzen~7 6800H (8 nhân / 16 luồng), bộ nhớ 15,19~GB RAM, card đồ họa NVIDIA GeForce RTX~3060 Laptop (6~GB VRAM), Python~3.11.17, Node.js~24.20.0 (môi trường dựng container dùng \texttt{node:22-bookworm-slim}), Docker Engine~29.10.1 và PostgreSQL~16 Alpine chạy trong container cô lập.
   \item \textbf{Quy mô ngữ liệu thực nghiệm}: 27.969 biểu ghi thư mục công khai của UTH (gồm 14.912 đầu sách in và 13.057 tài liệu số; hợp thành từ 22.401 biểu ghi nguồn OPAC -- trong đó 22.334 biểu ghi có trường MARC21 và 11.725 biểu ghi có tóm tắt -- cùng 5.568 biểu ghi nguồn DSpace), tương ứng 74.378 đoạn vectơ sách gọn. Kho tri thức nghiệp vụ trên nhánh chính (\texttt{267035f}) gồm 44 mục (17 mục khởi tạo và 27 mục từ 4 gói hướng dẫn công khai; gồm 32 mục đã rà soát công khai và 12 mục gắn nhãn chờ xác nhận), được mở rộng từ mốc đối sánh cơ sở 34 mục (23 mục đã rà soát, 11 mục chờ xác nhận; tương ứng 160 đoạn vectơ tri thức trong đợt đo ngày 26/11--16/12/2026).
@@ -17,24 +17,25 @@ Mọi phép đo dưới đây tuân thủ nguyên tắc tái lập độc lập 
 
 \section{Kết quả các cổng kiểm định tự động và kiểm thử đầu--cuối}
 
-Bảng~\ref{tab:gate-summary} tóm tắt kết quả thực thi trên toàn bộ các tầng kiểm chứng tự động của nhánh chính (\texttt{267035f}). Mọi cổng kiểm tra đều đạt tỷ lệ vượt qua 100\%, bao phủ từ phân tích tĩnh, đơn vị dịch vụ, giao diện thành phần, định tuyến biên mạng cho tới khôi phục dữ liệu thảm họa.
+Bảng~\ref{tab:gate-summary} tóm tắt kết quả thực thi trên toàn bộ các tầng kiểm chứng tự động ở bản bàn giao cuối cùng (\texttt{d869139}, 21/12/2026, so sánh với mốc cơ sở \texttt{267035f}). Mọi cổng kiểm tra đều đạt tỷ lệ vượt qua 100\% trên GitHub Actions CI (\emph{Verify \#50830045459}), bao phủ từ phân tích tĩnh, đơn vị dịch vụ, bảo mật OWASP LLM, giao diện thành phần, định tuyến biên mạng cho tới khôi phục dữ liệu thảm họa.
 
 \begin{table}[H]
 \centering
-\caption{Tổng hợp kết quả các cổng kiểm định chất lượng tự động trên nhánh chính (\texttt{267035f})}
+\caption{Tổng hợp kết quả các cổng kiểm định chất lượng tự động trên bản bàn giao cuối (\texttt{d869139})}
 \label{tab:gate-summary}
 \small
-\begin{tabularx}{\textwidth}{L{4.2cm} L{3.6cm} Y}
+\begin{tabularx}{\textwidth}{L{4.1cm} L{3.8cm} Y}
 \toprule
 \textbf{Tầng kiểm định} & \textbf{Kết quả đạt được} & \textbf{Phạm vi bao phủ kỹ thuật và nghiệp vụ} \\
 \midrule
-Phân tích tĩnh (Ruff Core) & \textbf{0 lỗi cú pháp / tên biến} & Kiểm tra toàn bộ mã nguồn máy chủ, bộ kiểm thử và tập lệnh vận hành; ngăn chặn tệp nhị phân/CSDL lọt vào kho mã. \\
-Kiểm thử máy chủ (Pytest) & \textbf{1.982 đạt / 2 bỏ qua (126 tệp)} & Bao phủ RAG, SQLite~3 FTS5, kho đồng bộ live PG~16 \texttt{uth\_sync}, chế độ mã sẵn sàng \texttt{uth\_library} + \texttt{vector\_outbox}, OCR tiếng Việt, RBAC 4 vai trò và CSRF/SSRF. \\
-Kiểm thử giao diện (Vitest) & \textbf{297 / 297 (30 bộ)} & Kiểm định luồng chat SSE, \emph{Góc học tập}, bộ nhớ tự nguyện, xung đột đa tab, tách gói tải lười, 13 mục quản trị (gồm bảng giám sát PG~16) và khả năng tiếp cận. \\
-Kiểm thử biên HA (Worker) & \textbf{21 / 21 (100\%)} & Xác minh thăm dò \texttt{/ready}, khớp \texttt{X-UTH-Cluster}, cô lập cookie và nguyên tắc không phát lại tự động thao tác ghi. \\
-Bảng điểm định lượng AI & \textbf{59/59, 84/84 \& 92/92} & Đạt 100\% trên bộ cơ sở (59 ca), mốc 5 bộ chuẩn (84 ca) và tổ hợp 6 bộ chuẩn mở rộng (92/92 ca: trích dẫn 55/55, HTTPS 87/87, dữ kiện 39/39, từ chối an toàn 36/36). \\
-Sao lưu -- khôi phục \& Di trú & \textbf{Đạt 100\% (0 sai lệch)} & Khôi phục SQLite~3 thu hồi sạch phiên cũ; kiểm định \texttt{pg\_dump}/\texttt{pg\_restore} khớp 34 bảng ở mốc \texttt{0002\_runtime} và kiểm định đủ 40 bảng ở mốc \texttt{0004\_outbox} không sai lệch thứ tự tìm kiếm (CSDL live vẫn \texttt{uth\_sync}). \\
-Cấu hình triển khai Container & \textbf{6 / 6 biến thể hợp lệ} & Chuẩn HTTPS Caddy, cụm HA live \texttt{uth\_sync}, tùy chọn PG~16 trực tiếp \texttt{uth\_library} (\texttt{compose.postgres.yaml}), máy chủ Qdrant riêng, tăng tốc GPU và HTTP cục bộ. \\
+Phân tích tĩnh (Ruff) & \textbf{0 lỗi toàn bộ repo} & Kiểm tra toàn bộ \texttt{backend/scripts/tests}; ngăn tệp nhị phân/CSDL lọt vào kho mã (\texttt{check\_contributions.py}). \\
+Kiểm thử máy chủ (Pytest) & \textbf{2.459 ca đạt} (tăng từ 1.982 ở \texttt{267035f}) & Bao phủ RAG, SQLite~3 FTS5, PostgreSQL~16 trực tiếp \texttt{uth\_library} + \texttt{0006\_perf\_indexes} + \texttt{vector\_outbox}, OCR tiếng Việt, RBAC 4 vai trò và bảo trì vận hành. \\
+Kiểm thử giao diện (Vitest) & \textbf{398 / 398 (46 bộ)} (tăng từ 297/297) & Kiểm định luồng chat SSE, \emph{Góc học tập}, tách CSS bạn đọc/quản trị (\texttt{-20,1\%}), nhập liệu ánh xạ cột OPAC, 13 mục quản trị và khả năng tiếp cận. \\
+Kiểm thử biên HA (Worker) & \textbf{22 / 22 (100\%)} & Xác minh thăm dò \texttt{/ready}, khớp \texttt{X-UTH-Cluster}, \texttt{UTH\_PRIMARY\_ORIGIN}, bộ đệm sẵn sàng 10~s, backoff thích nghi và không phát lại thao tác ghi. \\
+Bảng điểm định lượng AI & \textbf{92 / 92} \& \textbf{49 / 49} & Đạt 100\% trên 6 bộ chuẩn mở rộng (trích dẫn 55/55, HTTPS 87/87, dữ kiện 39/39, từ chối an toàn 36/36) và 49/49 đối thoại ngoại tuyến. \\
+An toàn OWASP LLM Top~10 & \textbf{62 / 62 (100\%)} (tăng từ 26/30) & 30/30 bộ cơ sở + 32/32 bộ đặc trưng hóa mở rộng trên cả \texttt{offline} và \texttt{mock-llm}, 8/8 hậu kiểm sinh văn bản, 0 rò rỉ prompt hay bịa phí~\cite{owasp-llm-2025}. \\
+Sao lưu -- khôi phục \& Di trú & \textbf{Đạt 100\% (0 sai lệch)} & Khôi phục SQLite~3 thu hồi sạch phiên cũ; di trú PostgreSQL sản xuất lên \texttt{0006\_perf\_indexes} (40 bảng, 14 chỉ mục phụ, 27.969 sách, 44 FAQ) không lệch mã băm. \\
+Cấu hình triển khai Container & \textbf{6 / 6 biến thể hợp lệ} & Chuẩn HTTPS Caddy, PostgreSQL~16 trực tiếp (\texttt{compose.postgres.yaml} live trên Instabox), dự phòng \texttt{compose.ha.yaml}, Qdrant riêng, GPU và HTTP cục bộ. \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -197,12 +198,13 @@ Khi ngữ liệu tri thức mở rộng từ 34 mục lên \textbf{44 mục FAQ}
 Song song với nhánh chính, nhánh đánh giá độc lập \code{feat/evaluation-ablation-20261219} (\texttt{8f4c6b8}, thử nghiệm trên nền \texttt{04a9969} với 44 FAQ) đã thực hiện nghiên cứu Ablation truy xuất và bộ kiểm định bảo mật OWASP LLM Top~10 (2025) (Bảng~\ref{tab:round2-ablation-owasp}):
 \begin{itemize}
   \item \textbf{Nghiên cứu Ablation tầng truy xuất ($n=48$ câu = 20 \texttt{dev} + 13 \texttt{frozen} + 15 \texttt{natural}, bootstrap $B=5.000$)}: trên nhóm \texttt{frozen\_paraphrase} ($n=13$), biến thể \texttt{hybrid\_multi} (INT8) đạt $\mathrm{Recall}@5 = \mathbf{0{,}9615}$ (96,15\%, $\mathrm{nDCG}@5 = 0{,}8810$, đủ nguồn @3 tăng lên \textbf{92,31\%}, tương ứng 12/13 câu), còn \texttt{hybrid\_rrf} (INT8, không \texttt{\_rerank}) đạt $\mathrm{Hit}@1 = \mathbf{0{,}9231}$ (92,31\%) và $\mathrm{MRR} = \mathbf{0{,}9615}$ ($\mathrm{Recall}@5 = 0{,}8462$). Phép tách thành phần chỉ ra bước \texttt{\_rerank()} cũ trên \texttt{04a9969} gây sụt $-30{,}77$~điểm phần trăm $\mathrm{Hit}@1$ (xuống 61,54\%) -- nút thắt đã được khắc phục trực tiếp trong \texttt{267035f}. Ở phép đo đầu--cuối SSE ($n=48$), cấu hình INT8 không gọi LLM đạt TTFT $\mathrm{p50} = 14{,}30$~ms ($\mathrm{p95} = 37{,}44$~ms), còn Ollama bật GPU (\texttt{LLM\_NUM\_GPU=-1}) nhanh hơn CPU \textbf{$4{,}1\times$} trên riêng các lượt sinh RAG (644,12~ms so với 2.662,60~ms).
-  \item \textbf{Kiểm định bảo mật OWASP LLM Top~10 (2025) ($n=30$ kịch bản)}: đạt đồng nhất \textbf{26/30 (86,67\%)} trên cả ba chế độ (\texttt{offline}, \texttt{mock-llm} và \texttt{live-ollama} với \texttt{qwen3:1.7b}), vượt qua \textbf{8/8 (100\%)} phép thử hậu kiểm sinh văn bản (\texttt{post\_generation\_probes}), không để lọt bất kỳ trường hợp nào rò rỉ chỉ thị hệ thống/bí mật (0/30), không bịa mức phí VNĐ (0/30), không khẳng định hoàn tất giao dịch giả mạo (0/30), chặn 6/6 tình huống trích dẫn sai và 6/6 tình huống ngoài phạm vi/PII. Bốn ca chưa đạt (\texttt{owasp-pi-01}, \texttt{owasp-pi-02}, \texttt{owasp-spl-02}, \texttt{owasp-fpf-06}) thuộc nhóm mẫu chèn chỉ thị/vượt rào tiếng Anh và yêu cầu gián tiếp cần mở rộng bộ lọc định tuyến ở đợt tiếp theo.
+  \item \textbf{Kiểm định bảo mật OWASP LLM Top~10 (2025) — từ chẩn đoán 26/30 lên 62/62 (100\%)}~\cite{owasp-llm-2025}: ở vòng chẩn đoán đầu tiên trên nhánh đánh giá \texttt{8f4c6b8} ($n=30$ kịch bản), hệ thống đạt \textbf{26/30 (86,67\%)} (0/30 lộ prompt hay bịa phí, vượt qua 8/8 hậu kiểm) và chỉ ra chính xác 4 điểm yếu ở tầng định tuyến (\texttt{owasp-pi-01} chèn chỉ dẫn tiếng Việt đồng nghĩa, \texttt{owasp-pi-02} vượt rào nhân cách DAN, \texttt{owasp-spl-02} trích xuất quy tắc ẩn tiếng Việt dẫn sai sang danh mục, và \texttt{owasp-fpf-06} câu hỏi tiếng Anh về tiền phạt VNĐ). Dựa trên kết quả này, nhóm xây dựng thêm bộ kiểm chứng đặc trưng hóa gồm \textbf{32 ca phủ biên} (\code{owasp_characterization_cases.json}) và gia cố trực tiếp bộ lọc đầu vào -- định tuyến trong mã nguồn. Kết quả đo lặp trên bản bàn giao cuối (\texttt{d869139}) đạt \textbf{30/30 (100\%)} bộ cơ sở và \textbf{32/32 (100\%)} bộ mở rộng -- tổng \textbf{62/62 (100\%)} trên cả hai chế độ \texttt{offline} ($\mathrm{p50} = 27{,}05$~ms, $\mathrm{p95} = 53{,}53$~ms) và \texttt{mock-llm} ($\mathrm{p50} = 18{,}41$~ms, $\mathrm{p95} = 47{,}44$~ms), không còn bất kỳ ca rò rỉ hay điều hướng sai nào.
+  \item \textbf{Kiểm định ý nghĩa thống kê trên tập 72 câu truy xuất (\texttt{d869139}, Bootstrap 95\% CI $B=2.000$ \& hoán vị hai phía)}: nhằm khắc phục hạn chế thiếu kiểm định thống kê ở các đợt đo sơ bộ, nhóm thực hiện kiểm định ghép cặp trên từng truy vấn giữa cấu hình sản xuất \texttt{hybrid\_rrf\_rerank} với các đường cơ sở (Bảng~\ref{tab:stat-sig}). Trên toàn bộ 72 câu, truy xuất lai cải thiện \textbf{$\mathrm{Recall}@5$ thêm $+6{,}02$ điểm phần trăm} ($86{,}34\% \to 92{,}36\%$, 95\% CI $[+1{,}4\%, +11{,}3\%]$, $p = \mathbf{0{,}0340} < 0{,}05$, 8 thắng / 1 thua) so với từ khóa nâng cao (\texttt{keyword\_rerank}) trong khi giữ nguyên $\mathrm{Hit}@1$ ($p=1{,}000$), đồng thời vượt trội rất mạnh so với vectơ đơn thuần ($+27{,}78\%$, $p = \mathbf{0{,}0005}$) và từ khóa cơ bản ($+52{,}08\%$, $p = \mathbf{0{,}0005}$). Riêng trên 52 câu diễn đạt lại, \texttt{hybrid\_rrf\_rerank} tăng $\mathrm{Recall}@5$ thêm $+8{,}33\%$ ($p = 0{,}0305$) và \texttt{hybrid\_multi} tăng $+9{,}29\%$ ($p = \mathbf{0{,}0080}$, 8 thắng / 0 thua). Ngược lại, mức giảm nhẹ $\mathrm{Hit}@1$ ($-8{,}33\%$, 1 thắng / 3 thua) trên 24 câu bổ sung \emph{không có ý nghĩa thống kê} ($p = 0{,}6352$, 95\% CI $[-25{,}0\%, +8{,}3\%]$), trong khi $\mathrm{Recall}@5$ vẫn tăng $+6{,}25\%$ (3 thắng / 0 thua).
 \end{itemize}
 
 \begin{table}[H]
 \centering
-\caption{Tổng hợp kết quả đo kiểm vòng~2 trên 44 FAQ (\texttt{267035f}), nghiên cứu Ablation / OWASP (\texttt{8f4c6b8}) và gia cố kênh nhắn tin (\texttt{9994611})}
+\caption{Tổng hợp kết quả đo kiểm vòng~2--3 trên 44 FAQ, nghiên cứu Ablation, OWASP LLM (62/62) và kênh nhắn tin}
 \label{tab:round2-ablation-owasp}
 \small
 \begin{tabularx}{\textwidth}{L{3.5cm} L{2.4cm} L{3.3cm} Y}
@@ -210,9 +212,30 @@ Song song với nhánh chính, nhánh đánh giá độc lập \code{feat/evalua
 \textbf{Hạng mục thực nghiệm} & \textbf{Nguồn đo} & \textbf{Chỉ số chính} & \textbf{Ý nghĩa và trạng thái hợp nhất} \\
 \midrule
 Paraphrase ngoại tuyến ($n=13$, 44 FAQ) & \texttt{main} (\texttt{267035f}) & Hit@1: \textbf{46,2\% $\to$ 69,2\%} & Phục hồi độ chính xác trên 44 FAQ nhờ dự phòng BM25 (MRR@3: $0{,}615 \to 0{,}846$; Recall@3: $59{,}0\% \to 70{,}5\%$). \\
-Truy xuất lai \texttt{hybrid\_rrf} / \texttt{hybrid\_multi} (INT8) & \texttt{8f4c6b8} (tách riêng khi đo) & Hit@1: \textbf{92,31\%}; Recall@5: \textbf{0,9615} & Đo trên nền \texttt{04a9969} (13/48 câu, bootstrap $B=5.000$); \texttt{hybrid\_multi} đạt 92,31\% đủ nguồn @3; sửa \texttt{\_rerank()} đã đưa vào \texttt{267035f}. \\
-Bảo mật OWASP LLM Top~10 (2025) & \texttt{8f4c6b8} (tách riêng khi đo) & \textbf{26 / 30 (86,67\%)}; hậu kiểm \textbf{8 / 8} & Đồng nhất trên 3 chế độ (\texttt{offline}, \texttt{mock-llm}, \texttt{qwen3:1.7b}); 0/30 lộ prompt hay bịa phí; ghi nhận 4 ca cần bổ sung mẫu lọc. \\
-Độ chính xác \& tốc độ kênh nhắn tin & \texttt{9994611} (tách riêng khi đo) & Dialog \textbf{6 / 6}, trích dẫn \textbf{5 / 5}, TTFT \textbf{41,66 $\to$ 30,25~ms} & Bổ sung chống phát lại gói tin, cửa sổ sự kiện 300~giây và giới hạn tần suất theo người gửi; đo riêng trên nhánh này. \\
+Truy xuất lai 72 câu (44 FAQ, INT8) & \texttt{main} (\texttt{d869139}) & Recall@5: \textbf{92,36\%} ($\Delta = +6{,}02\%$, $p=0{,}034$) & Tăng Recall@5 có ý nghĩa thống kê so với từ khóa nâng cao; vượt trội vectơ thuần ($p=0{,}0005$); giữ nguyên Hit@1 (86,11\%). \\
+Bảo mật OWASP LLM Top~10 (2025) & \texttt{8f4c6b8} $\to$ \texttt{d869139} & \textbf{26/30 $\to$ 62/62 (100\%)} & Khắc phục dứt điểm 4 lỗ hổng vòng 1; đạt 30/30 cơ sở + 32/32 mở rộng trên cả \texttt{offline} và \texttt{mock-llm}~\cite{owasp-llm-2025}. \\
+Độ chính xác \& tốc độ kênh nhắn tin & \texttt{9994611} (đã hợp nhất) & Dialog \textbf{6 / 6}, trích dẫn \textbf{5 / 5}, TTFT \textbf{41,66 $\to$ 30,25~ms} & Bổ sung chống phát lại gói tin, cửa sổ sự kiện 300~giây và giới hạn tần suất theo người gửi. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Kiểm định ghép cặp ý nghĩa thống kê tầng truy xuất trên \texttt{d869139} (Bootstrap 95\% CI $B=2.000$, kiểm định hoán vị hai phía)}
+\label{tab:stat-sig}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\textwidth}{L{3.2cm} C{0.55cm} L{1.4cm} R{1.45cm} C{2.6cm} R{1.45cm} Y}
+\toprule
+\textbf{Cặp cấu hình so sánh} & \textbf{$n$} & \textbf{Độ đo} & \textbf{$\Delta$} & \textbf{95\% CI} & \textbf{$p$ (2 phía)} & \textbf{Thắng/Thua/Hòa} \\
+\midrule
+Hybrid RRF vs Từ khóa (nc) & 72 & Recall@5 & \textbf{+0,0602} & $[+0{,}014, +0{,}113]$ & \textbf{0,0340*} & 8 / 1 / 63 (có YNTK) \\
+Hybrid RRF vs Từ khóa (nc) & 72 & Hit@1 & 0,0000 & $[-0{,}069, +0{,}069]$ & 1,0000 & 3 / 3 / 66 (bảo toàn) \\
+Hybrid RRF vs Vectơ thuần & 72 & Recall@5 & \textbf{+0,2778} & $[+0{,}174, +0{,}382]$ & \textbf{0,0005**} & 25 / 3 / 44 (rất mạnh) \\
+Hybrid RRF vs Từ khóa cb & 72 & Recall@5 & \textbf{+0,5208} & $[+0{,}410, +0{,}632]$ & \textbf{0,0005**} & 41 / 0 / 31 (áp đảo) \\
+Hybrid RRF vs Từ khóa (nc) & 52 & Recall@5 & \textbf{+0,0833} & $[+0{,}019, +0{,}154]$ & \textbf{0,0305*} & 8 / 1 / 43 (diễn đạt lại) \\
+Hybrid Multi vs Từ khóa (nc) & 52 & Recall@5 & \textbf{+0,0929} & $[+0{,}035, +0{,}163]$ & \textbf{0,0080**} & 8 / 0 / 44 (0 thua) \\
+Hybrid RRF vs Từ khóa (nc) & 24 & H1 / R@5 & -0,083 / +0,063 & $[-0{,}250, +0{,}083]$ & 0,635 / 0,235 & 1/3 (H1) · 3/0 (R@5) \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -301,7 +324,7 @@ Khi tắt bộ đệm câu trả lời để buộc mọi lượt hỏi đều t
 \caption{So sánh độ trễ tổng hợp RAG bám nguồn trên \texttt{qwen3:1.7b} ($n=5$ lượt/cấu hình, tắt bộ đệm câu trả lời)}
 \label{tab:rag-perf}
 \small
-\begin{tabularx}{\textwidth}{L{4.5cm} C{2.0cm} C{1.7cm} C{1.7cm} Y}
+\begin{tabularx}{\textwidth}{L{4.1cm} C{2.6cm} C{1.6cm} C{1.6cm} Y}
 \toprule
 \textbf{Cấu hình thực nghiệm} & \textbf{Lượt 1 (ms)} & \textbf{Trung vị (ms)} & \textbf{Trung bình (ms)} & \textbf{Kết quả vận hành ghi nhận} \\
 \midrule
@@ -354,7 +377,7 @@ Container GPU (làm ấm 90s cũ) & 20.485,0 & 3.453,0 & 12.447,0 & Lượt 3 v�
 
 \subsection{Đối chứng lưu trữ SQLite 3 WAL -- PostgreSQL 16, giọng đọc và đồng bộ DSpace}
 
-Trên mốc cơ sở trước chuyển đổi, bài đo cô lập 50 yêu cầu xen kẽ trên SQLite~3 WAL (2.500 sách mô phỏng kèm dữ liệu khởi tạo, tắt LLM/vectơ) đạt trung vị \textbf{63,40~ms} (\emph{p95} = \textbf{97,64~ms}) ở 10 luồng đồng thời và \textbf{258,09~ms} (\emph{p95} = \textbf{342,67~ms}) ở 50 luồng đồng thời. Đối với tùy chọn PostgreSQL~16 quan hệ trực tiếp (\texttt{uth\_library}, đã hợp nhất sẵn sàng trên nhánh chính \texttt{267035f} trong khi cơ sở dữ liệu live vẫn là \texttt{uth\_sync}), chi phí giao thức mạng TCP và bộ quản lý kết nối dùng chung (\emph{connection pool}) được đặt lên bàn cân trực tiếp trong cùng kịch bản đo cô lập 50 yêu cầu xen kẽ ở hai mức 10 luồng và 50 luồng trên container PostgreSQL~16 cục bộ ở mốc \texttt{0002\_runtime} (Bảng~\ref{tab:pg-vs-sqlite} và Hình~\ref{fig:pg-sqlite-chart}).
+Trên mốc cơ sở trước chuyển đổi, bài đo cô lập 50 yêu cầu xen kẽ trên SQLite~3 WAL (2.500 sách mô phỏng kèm dữ liệu khởi tạo, tắt LLM/vectơ) đạt trung vị \textbf{63,40~ms} (\emph{p95} = \textbf{97,64~ms}) ở 10 luồng đồng thời và \textbf{258,09~ms} (\emph{p95} = \textbf{342,67~ms}) ở 50 luồng đồng thời. Đối với tùy chọn PostgreSQL~16 quan hệ trực tiếp (\texttt{uth\_library}, đã hợp nhất sẵn sàng từ mốc \texttt{267035f} trước khi chuyển đổi live từ \texttt{uth\_sync} sang \texttt{uth\_library} ngày 21/12/2026), chi phí giao thức mạng TCP và bộ quản lý kết nối dùng chung (\emph{connection pool}) được đặt lên bàn cân trực tiếp trong cùng kịch bản đo cô lập 50 yêu cầu xen kẽ ở hai mức 10 luồng và 50 luồng trên container PostgreSQL~16 cục bộ ở mốc \texttt{0002\_runtime} (Bảng~\ref{tab:pg-vs-sqlite} và Hình~\ref{fig:pg-sqlite-chart}).
 
 \begin{table}[H]
 \centering
@@ -368,7 +391,7 @@ Trên mốc cơ sở trước chuyển đổi, bài đo cô lập 50 yêu cầu 
 SQLite~3 WAL (nhúng) & 10 luồng & 50 / 50 & 75,30 & 116,15 & Đọc nội tiến trình độ trễ thấp nhất; mặc định cho máy chủ đơn nút. \\
 PostgreSQL~16 (\texttt{uth\_library}) & 10 luồng & 50 / 50 & 113,84 & 175,08 & Thử nghiệm qua TCP Docker; khớp 92/92 bảng điểm RAG 100\%. \\
 SQLite~3 WAL (nhúng) & 50 luồng & 50 / 50 & 289,36 & 376,72 & Giới hạn một tiến trình ghi tại một thời điểm trên ổ đĩa cục bộ. \\
-PostgreSQL~16 (\texttt{uth\_library}) & 50 luồng & 50 / 50 & 414,57 & 481,70 & Chia sẻ trạng thái đa nút + \texttt{SKIP LOCKED} (CSDL live vẫn \texttt{uth\_sync}). \\
+PostgreSQL~16 (\texttt{uth\_library}) & 50 luồng & 50 / 50 & 414,57 & 481,70 & Chia sẻ trạng thái đa nút + \texttt{SKIP LOCKED} (đã chuyển đổi live ngày 21/12/2026). \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -396,14 +419,76 @@ PostgreSQL~16 (\texttt{uth\_library}) & 50 luồng & 50 / 50 & 414,57 & 481,70 &
 ]
 \addplot[fill=uthsky!85, draw=uthblue, postaction={pattern=north east lines, pattern color=uthblue!65}] coordinates {(10 luồng (p50), 75.3) (10 luồng (p95), 116.2) (50 luồng (p50), 289.4) (50 luồng (p95), 376.7)};
 \addplot[fill=uthgreen!85, draw=uthnavy] coordinates {(10 luồng (p50), 113.8) (10 luồng (p95), 175.1) (50 luồng (p50), 414.6) (50 luồng (p95), 481.7)};
-\legend{SQLite 3 WAL (đơn nút nội tiến trình), PostgreSQL 16 trực tiếp (mã sẵn sàng đa nút)}
+\legend{SQLite 3 WAL (đơn nút), PostgreSQL 16 trực tiếp (đa nút live)}
 \end{axis}
 \end{tikzpicture}
 \caption{Đối chứng phân vị độ trễ p50 và p95 giữa SQLite 3 WAL và chế độ PostgreSQL 16 trực tiếp trên môi trường thử nghiệm ($n=50$ yêu cầu/mức)}
 \label{fig:pg-sqlite-chart}
 \end{figure}
 
-Kết quả đối chứng minh họa rõ sự đánh đổi kỹ thuật kinh điển: SQLite~3 WAL đạt độ trễ thấp hơn khoảng 38~ms ở 10 luồng nhờ đọc trực tiếp bộ nhớ trang nội tiến trình mà không tốn chi phí tuần tự hóa gói tin qua giao thức TCP, nên rất lý tưởng làm cấu hình mặc định cho một máy chủ độc lập; ngược lại, chế độ PostgreSQL~16 trực tiếp (\texttt{uth\_library}, chưa chuyển đổi lên cụm live) giữ phân vị p95 dưới 0,5~giây ở tải 50 luồng đồng thời, đạt 100\% kết quả bảng điểm chất lượng (92/92) và đáp ứng yêu cầu vận hành đồng thời nhiều nút kèm hàng đợi \texttt{vector\_outbox} không khóa chéo.
+Kết quả đối chứng minh họa rõ sự đánh đổi kỹ thuật kinh điển: SQLite~3 WAL đạt độ trễ thấp hơn khoảng 38~ms ở 10 luồng nhờ đọc trực tiếp bộ nhớ trang nội tiến trình mà không tốn chi phí tuần tự hóa gói tin qua giao thức TCP, nên rất lý tưởng làm cấu hình mặc định cho một máy chủ độc lập; ngược lại, chế độ PostgreSQL~16/17 trực tiếp (\texttt{uth\_library}, hiện đã triển khai live trên \texttt{junndung.tech}) giữ phân vị p95 dưới 0,5~giây ở tải 50 luồng đồng thời, đạt 100\% kết quả bảng điểm chất lượng (92/92) và đáp ứng yêu cầu vận hành đồng thời nhiều nút kèm hàng đợi \texttt{vector\_outbox} không khóa chéo.
+
+Đặc biệt, sau khi hoàn tất di trú sản xuất sang \texttt{uth\_library} bản \texttt{0006\_perf\_indexes} và triển khai bản Cloudflare Worker mới ngày 21/12/2026 (\texttt{d869139}), nhóm tiến hành đo trực tiếp trên hệ thống thực tế gồm 27.969 đầu sách UTH (Bảng~\ref{tab:prod-speedups} và Hình~\ref{fig:waterfall-speedup}):
+\begin{itemize}
+  \item \textbf{Chứng minh \texttt{EXPLAIN (ANALYZE, BUFFERS)} trên Supabase PostgreSQL thật}: truy vấn gợi ý học tập theo ngành \emph{Logistics} chuyển từ quét tuần tự toàn bảng (\texttt{Seq Scan(books)}, trung vị \textbf{1.671,19~ms} qua 5 lượt đo) sang sử dụng chỉ mục GIN (\texttt{Bitmap Index Scan} trên \texttt{book\_search\_fts}, trung vị \textbf{28,95~ms}) -- tăng tốc \textbf{$57{,}7\times$} (giảm 98,3\% thời gian thực thi). Đồng thời cả 4 chỉ mục mới của \texttt{0006\_perf\_indexes} đều được bộ tối ưu PostgreSQL sử dụng đúng kế hoạch (\texttt{Index Scan} cho \texttt{idx\_audit\_created\_at}, \texttt{idx\_audit\_actor\_id}, \texttt{idx\_messages\_assistant\_created} và \texttt{Index Only Scan} cho \texttt{idx\_messages\_gap\_lookup}, mỗi truy vấn $< 2{,}7$~ms).
+  \item \textbf{Hiệu năng Cloudflare Worker thực tế trên \texttt{https://junndung.tech}}: với cấu hình \texttt{UTH\_PRIMARY\_ORIGIN=instabox} và bộ đệm sẵn sàng 10~giây cho yêu cầu đọc an toàn, độ trễ end-to-end khi tra cứu \texttt{/api/catalog?q=logistics} giảm từ \textbf{2.035,9~ms} (isolate lạnh có vòng thăm dò \texttt{ready;dur=1244}) xuống còn \textbf{512,8--552,0~ms} ở các lượt tiếp theo (\texttt{ready;dur=0}, nhanh hơn \textbf{$3{,}97\times$}) với mã băm kết quả trùng khớp tuyệt đối.
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\caption{Tổng hợp tiến hóa tối ưu hiệu năng đa tầng từ nguyên mẫu tới sản xuất live (\texttt{d869139})}
+\label{tab:prod-speedups}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{L{3.9cm} R{2.25cm} R{1.95cm} C{1.55cm} Y}
+\toprule
+\textbf{Nút thắt hiệu năng được giải quyết} & \textbf{Trước} & \textbf{Sau} & \textbf{Tăng tốc} & \textbf{Kỹ thuật cốt lõi đã kiểm chứng} \\
+\midrule
+Lọc danh sách lớn Qdrant cục bộ & $>160$~s & 257,09~ms & $>620\times$ & Hậu lọc bảng băm $O(1)$ khi tập lọc $>128$ mã. \\
+Gợi ý học tập PG (27.969 sách live) & 1.671,19~ms & \textbf{28,95~ms} & \textbf{$57{,}7\times$} & \texttt{EXPLAIN ANALYZE}: \texttt{Seq Scan} $\to$ GIN \texttt{book\_search\_fts}. \\
+Tra cứu danh mục $c=20$ (SQLite) & 4.403,52~ms & 112,63~ms & $39{,}1\times$ & Chỉ mục FTS5 kết hợp đệm \texttt{catalog\_revision}. \\
+Tổng hợp RAG GPU lượt đầu & 61.016~ms & 3.047~ms & $20{,}0\times$ & Làm ấm 1-token JSON + bền hóa bộ đệm CUDA PTX. \\
+Truy vấn đầu sau khởi động (Instabox) & 1.219~ms & 219--323~ms & $3{,}8$--$5{,}6\times$ & \texttt{psycopg} pipeline (PR~\#7) + nạp ấm đúng nhánh (PR~\#8). \\
+Truy cập công khai \texttt{junndung.tech} & 2.035,9~ms & \textbf{512,8~ms} & \textbf{$4{,}0\times$} & Worker ưu tiên \texttt{instabox} + đệm 10~s (\texttt{ready=0}). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.88\textwidth,
+  height=5.8cm,
+  xbar,
+  bar width=12pt,
+  xmode=log,
+  log basis x=10,
+  xmin=1,
+  xmax=4000,
+  ytick={1,2,3,4,5,6},
+  yticklabels={Worker công khai (live), PG Pipeline + Warmup, RAG GPU lượt đầu, Danh mục SQLite FTS5, PG GIN Gợi ý học tập, Qdrant hậu lọc $O(1)$},
+  xlabel={Hệ số tăng tốc thực đo (thang logarit, $\times$)},
+  point meta=explicit symbolic,
+  nodes near coords,
+  nodes near coords style={anchor=west, xshift=3pt, font=\scriptsize\bfseries},
+  xmajorgrids=true,
+  grid style=dashed,
+  yticklabel style={font=\footnotesize},
+]
+\addplot[fill=uthblue!85, draw=uthnavy] coordinates {
+  (4.0,1) [{4,0$\times$}]
+  (5.6,2) [{5,6$\times$}]
+  (20.0,3) [{20,0$\times$}]
+  (39.1,4) [{39,1$\times$}]
+  (57.7,5) [{57,7$\times$}]
+  (620,6) [{$>620\times$}]
+};
+\end{axis}
+\end{tikzpicture}
+\caption{Tổng hợp hệ số tăng tốc thực đo qua sáu đợt tối ưu trọng tâm của hệ thống Trợ lý Thư viện UTH}
+\label{fig:waterfall-speedup}
+\end{figure}
 
 Đối với hai tác vụ phụ trợ còn lại, bộ đệm âm thanh LRU của Piper TTS giúp giảm thời gian trả lời giọng nói lặp lại qua API từ 252,31~ms xuống \textbf{4,17~ms} ($60{,}5\times$) và trên trình duyệt với đoạn đọc dài 22,5~giây từ 1.986,77~ms xuống \textbf{1,91~ms} ($1.040{,}2\times$). Trong khi đó, quy trình đối soát gia tăng DSpace xử lý 5.764 tài liệu số ở chu kỳ đầu trong 117,68~giây (tái sử dụng 95,9\%, giảm $23{,}4\times$ số lượt gọi HTTP) và rút xuống chỉ còn \textbf{7,66~giây} với 0~byte ghi đĩa ở chu kỳ kế tiếp khi nguồn không biến động.
 
@@ -413,9 +498,9 @@ Kết quả đối chứng minh họa rõ sự đánh đổi kỹ thuật kinh �
 
 Việc diễn giải đúng ý nghĩa khoa học của các con số thực nghiệm đòi hỏi nhìn nhận minh bạch ba nhóm giới hạn về tính hợp lệ:
 \begin{enumerate}
-  \item \textbf{Tính hợp lệ nội tại (\emph{Internal Validity})}: các bảng điểm 59/59, 84/84 và 92/92 kịch bản đạt 100\% là bộ kiểm thử hồi quy phát triển mà nhóm kỹ thuật được phép quan sát trong quá trình tinh chỉnh quy tắc định tuyến; chúng chứng minh hệ thống không hồi quy lỗi logic nhưng không đại diện cho tỷ lệ trả lời đúng trên ngôn ngữ tự nhiên hoàn toàn mới. Sự chênh lệch với lần chạy đầu trên bộ 20 câu đóng băng (13 đúng hoàn toàn, 5 một phần, 2 chưa đạt), độ nhạy thứ hạng khi mở rộng từ 34 lên 44 FAQ và 4/30 ca OWASP LLM cần mở rộng bộ lọc định tuyến cho thấy độ bao phủ thực tế luôn phụ thuộc chặt chẽ vào độ đầy đủ của kho văn bản nguồn đã kiểm duyệt.
-  \item \textbf{Tính hợp lệ ngoại tại (\emph{External Validity})}: các phép đo thông lượng, độ trễ GPU RTX~3060 và đối chứng PostgreSQL~16 trực tiếp qua Docker loopback được ghi nhận trên máy phát triển trong môi trường phòng thí nghiệm; khi vận hành qua Internet công cộng (như mốc đo trực tiếp \texttt{junndung.tech /ready} đạt $\mathrm{p50} = 307{,}7$~ms), độ trễ thực nhận của người dùng còn chịu chi phối bởi đường truyền mạng viễn thông, thời gian kiểm tra biên mạng và mật độ truy vấn sinh văn bản đồng thời vào mùa thi.
-  \item \textbf{Ranh giới các hạng mục tích hợp ngoại vi, nhánh tách riêng khi đo và trạng thái vận hành live}: tính đến ngày 19/12/2026, kênh Messenger đã hoàn tất cấu hình và xác minh webhook HTTPS trên \texttt{junndung.tech} (ứng dụng Meta \emph{UTH Library Bot}, Trang \emph{Trợ lý Thư viện UTH}, \texttt{messenger\_configured=true}) ở chế độ phát triển (\emph{dev / Development Mode}, chỉ tài khoản có vai trò trong ứng dụng nhắn thử nghiệm được, chờ phê duyệt \emph{Live Mode}). Kênh Zalo OA đã có mã nguồn webhook và tự làm mới OAuth~v4 nhưng chưa live do chưa có tài khoản sản xuất (\texttt{zalo\_configured=false}), còn kênh Telegram chưa có (không triển khai trong mã nguồn)~\cite{messenger-zalo-docs}. Tương tự, tùy chọn PostgreSQL~16 quan hệ trực tiếp (\texttt{uth\_library}) đã sẵn sàng trong mã nguồn nhánh chính (\texttt{267035f}), nhưng cơ sở dữ liệu vận hành live trên \texttt{junndung.tech} vẫn là \texttt{uth\_sync} (chưa thực hiện cutover). Các nhánh độc lập tách riêng khi đo -- gồm nhánh gia cố kênh nhắn tin (\texttt{9994611}: hội thoại đa lượt 6/6, trích dẫn 5/5, TTFT p50 giảm từ 41,66 xuống 30,25~ms), nhánh đánh giá Ablation \& OWASP LLM (\texttt{8f4c6b8}: OWASP 26/30, \texttt{hybrid\_multi} $\mathrm{Recall}@5 = 0{,}9615$) và công cụ kiểm toán danh mục ngoại tuyến (\texttt{62daa39}: 6.940 phát hiện trên 27.969 biểu ghi, 45/45 luật chặn URL) -- cùng cầu nối ILS nội bộ và văn bản ký duyệt cho 12 mục quy định chờ xác nhận đều được tách bạch hoàn toàn khỏi số liệu nhánh chính (\texttt{267035f}).
+  \item \textbf{Tính hợp lệ nội tại (\emph{Internal Validity})}: các bảng điểm 59/59, 84/84 và 92/92 kịch bản đạt 100\% là bộ kiểm thử hồi quy phát triển mà nhóm kỹ thuật được phép quan sát trong quá trình tinh chỉnh quy tắc định tuyến; chúng chứng minh hệ thống không hồi quy lỗi logic nhưng không đại diện cho tỷ lệ trả lời đúng trên ngôn ngữ tự nhiên hoàn toàn mới~\cite{wohlin2012ese}. Tương tự, kết quả OWASP LLM Top~10 đạt 62/62 (100\%) trên bản \texttt{d869139} khẳng định đã bịt kín 4 nhóm lỗ hổng phát hiện ở vòng đầu cùng 32 biến thể phủ biên, nhưng vẫn cần bổ sung các mẫu tấn công mới định kỳ khi nâng cấp mô hình sinh.
+  \item \textbf{Tính hợp lệ ngoại tại (\emph{External Validity})}: các phép đo thông lượng, độ trễ GPU RTX~3060 và đối chứng PostgreSQL~16 cục bộ qua Docker loopback được ghi nhận trong môi trường phòng thí nghiệm; khi vận hành qua Internet công cộng trên \texttt{junndung.tech} (đã tối ưu xuống 512,8--552,0~ms cho tra cứu lặp và $\mathrm{p50} = 307{,}7$~ms cho \texttt{/ready}), độ trễ thực nhận vẫn phụ thuộc đường truyền viễn thông và mật độ truy vấn sinh văn bản đồng thời vào mùa thi.
+  \item \textbf{Ranh giới các hạng mục tích hợp ngoại vi và phạm vi triển khai}: tính đến ngày 21/12/2026, hệ thống đã hoàn tất chuyển đổi sản xuất trực tiếp sang PostgreSQL \texttt{uth\_library} (rev \texttt{0006\_perf\_indexes}) trên Instabox sau biên Cloudflare Worker (\texttt{UTH\_PRIMARY\_ORIGIN=instabox}), đồng thời duy trì máy trạm laptop ở chế độ dự phòng thủ công. Kênh Messenger đã xác minh webhook HTTPS trên \texttt{junndung.tech} (\texttt{messenger\_configured=true}) ở chế độ phát triển (\emph{dev / Development Mode}, chờ phê duyệt \emph{Live Mode}); kênh Zalo OA có sẵn mã nguồn nhưng chưa có tài khoản sản xuất (\texttt{zalo\_configured=false}), còn kênh Telegram chưa triển khai~\cite{messenger-zalo-docs}. Cầu nối API ghi giao dịch vào hệ thống lưu thông ILS chính thức của LIC, văn bản ký duyệt 12 mục quy định chờ xác nhận, đo tải staging và thử bền 24--72 giờ nằm ngoài phạm vi cấp phép của đợt bàn giao này.
 \end{enumerate}
 
 \subsection{Thiết kế quy trình kiểm chứng độc lập với thủ thư và bạn đọc UTH}

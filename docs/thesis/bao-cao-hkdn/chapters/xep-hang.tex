@@ -1,24 +1,25 @@
 \clearpage
-\section*{Xếp hạng lai trên PostgreSQL và Qdrant}
+\section*{Xếp hạng lai trên PostgreSQL và Qdrant kèm kiểm định thống kê}
 
-\noindent\textbf{Câu hỏi nghiên cứu.} Khi giữ nguyên tập tài liệu và câu hỏi, việc thêm truy xuất ngữ nghĩa có giúp xếp đúng nguồn lên trước và thu hồi đủ nguồn trong năm kết quả đầu không?
+\noindent\textbf{Câu hỏi nghiên cứu.} Khi giữ nguyên tập tài liệu và câu hỏi, việc thêm truy xuất ngữ nghĩa có giúp xếp đúng nguồn lên trước và thu hồi đủ nguồn trong năm kết quả đầu một cách có ý nghĩa thống kê hay không?
 
-\noindent\textbf{Thiết kế.} Nhóm dùng PostgreSQL~16, Qdrant~1.20 và mô hình UTH MiniLM INT8 với 44 mục FAQ được chia thành 228 đoạn. Tập 72 câu gồm 20 câu chuẩn, 13 câu diễn đạt lại, 15 câu tự nhiên và 24 câu bổ sung. Ba cấu hình chạy trên cùng bộ nhãn, tắt mô hình sinh. Hit@1 là tỷ lệ câu có kết quả đầu tiên phù hợp. MRR tính trung bình nghịch đảo vị trí nguồn phù hợp đầu tiên, gán 0 nếu không có. Recall@5 tính tỷ phần nguồn kỳ vọng tìm thấy trong năm kết quả đầu rồi lấy trung bình theo câu.
+\noindent\textbf{Thiết kế.} Nhóm dùng PostgreSQL~16, Qdrant~1.20 và mô hình UTH MiniLM INT8 với 44 mục FAQ được chia thành 228 đoạn. Tập 72 câu gồm 20 câu chuẩn, 13 câu diễn đạt lại, 15 câu tự nhiên và 24 câu bổ sung. Ba cấu hình chạy trên cùng bộ nhãn, tắt mô hình sinh. Nhóm bổ sung kiểm định ghép cặp trên từng truy vấn tại bản bàn giao cuối \texttt{d869139} bằng Bootstrap 95\% CI ($B=2.000$, hạt giống cố định \texttt{20261221}) và kiểm định hoán vị hai phía (\emph{two-sided paired permutation test}).
 
 \begin{center}
-\begin{tabular}{lrrr}
+\small
+\begin{tabular}{lrrrr}
 \toprule
-Cấu hình & Hit@1 & MRR & Recall@5 \\
+Cấu hình ($n=72$) & Hit@1 & MRR & Recall@5 & nDCG@5 \\
 \midrule
-Từ khóa & 86,11\% & 0,8894 & 86,34\% \\
-Vectơ & 52,78\% & 0,5579 & 54,86\% \\
-Lai & 86,11\% & 0,9051 & 92,36\% \\
+Từ khóa (nâng cao) & 86,11\% & 0,8894 & 86,34\% & 0,8487 \\
+Vectơ (UTH MiniLM INT8) & 52,78\% & 0,5579 & 54,86\% & 0,5332 \\
+\textbf{Lai (Hybrid RRF)} & \textbf{86,11\%} & \textbf{0,9051} & \textbf{92,36\%*} & \textbf{0,8849} \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-\noindent\textbf{Diễn giải.} So với chỉ dùng từ khóa, truy xuất lai giữ nguyên Hit@1 chung và tăng Recall@5 khoảng 6,02 điểm phần trăm. Nhưng trong nhóm 24 câu bổ sung, Hit@1 giảm từ 83,33\% xuống 75,00\%, MRR giảm từ 0,8889 xuống 0,8403, còn Recall@5 tăng từ 83,33\% lên 89,58\%. Nếu chỉ hiển thị kết quả đầu tiên, người dùng có thể gặp bất lợi dù năm kết quả chứa nhiều nguồn đúng hơn.
+\noindent\textbf{Diễn giải và ý nghĩa thống kê.} So với chỉ dùng từ khóa nâng cao, truy xuất lai giữ nguyên Hit@1 chung ($\Delta = 0{,}00\%$, $p = 1{,}000$) và tăng Recall@5 thêm \textbf{+6,02 điểm phần trăm} (95\% CI $[+1{,}4\%, +11{,}3\%]$, $p = \mathbf{0{,}0340} < 0{,}05$, 8 thắng / 1 thua / 63 hòa). So với vectơ đơn thuần, truy xuất lai vượt trội rất mạnh trên cả bốn độ đo ($p = \mathbf{0{,}0005}$). Riêng trên 52 câu diễn đạt lại, \texttt{hybrid\_rrf\_rerank} tăng Recall@5 $+8{,}33\%$ ($p = 0{,}0305$) và \texttt{hybrid\_multi} tăng $+9{,}29\%$ ($p = \mathbf{0{,}0080}$, 8 thắng / 0 thua). Trong nhóm 24 câu bổ sung, Hit@1 giảm từ 83,33\% xuống 75,00\% ($\Delta = -8{,}33\%$, 1 thắng / 3 thua) và MRR giảm từ 0,8889 xuống 0,8403, nhưng \textbf{chênh lệch này không có ý nghĩa thống kê} ($p = 0{,}6352$ và $p = 0{,}4968$, 95\% CI bao trùm 0), trong khi Recall@5 tăng từ 83,33\% lên 89,58\% (3 thắng / 0 thua). Do đó, hiển thị đồng thời top nguồn trích dẫn thay vì chỉ một liên kết đơn lẻ giúp người đọc khai thác tối đa lợi ích độ phủ của tìm kiếm lai.
 
-\noindent\textbf{Giới hạn.} Đây là phép đo xếp hạng, khác với phép kiểm URL sau khi chatbot ghép nguồn. Các cấu hình là những nhánh so sánh trong cùng đợt đo. Không dùng chênh lệch giữa chúng để kết luận hai phiên bản phần mềm có suy giảm hay không. Chưa có bằng chứng về ý nghĩa thống kê của chênh lệch trên câu hỏi mới.
+\noindent\textbf{Giới hạn.} Đây là phép đo xếp hạng, tách biệt với phép kiểm URL sau khi chatbot ghép nguồn. Vì tập 72 câu đã có phần tham gia rà soát hồi quy, kết quả kiểm định thống kê có giá trị trên đúng bộ ngữ liệu đánh giá này và vẫn cần một tập câu hỏi hoàn toàn mới do sinh viên UTH viết để kiểm định khả năng tổng quát hóa ngoài mẫu.
 
-{\small\noindent Dữ liệu: \code{docs/validation/hkdn-ai.json}. Đối chiếu tải và kết luận theo phiên bản bàn giao tại \code{docs/validation/hkdn-release.md}.\par}
+{\small\noindent Dữ liệu: \code{docs/validation/hkdn-ai.json} và \code{scripts/evaluate_ablation.py} trên \texttt{d869139}. Đối chiếu hồ sơ bàn giao tại \code{docs/validation/hkdn-release.md}.\par}
