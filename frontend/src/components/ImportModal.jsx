@@ -3,8 +3,10 @@ import { api, downloadApiFile, safeUrl } from '../services/chatApi.js'
 import { localTodayIso } from '../utils/download.js'
 import { safeTruncate } from '../utils/text.js'
 import { Empty, ErrorNotice, Field, Icon, Modal, Notice } from './UI.jsx'
+import './importReview.css'
 
 const MAX_FILES = 10
+const PREVIEW_PAGE_SIZE = 20
 function importKey(data, knowledge) {
   return JSON.stringify([data.source_url, knowledge && (data.question || '').normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase()])
 }
@@ -125,11 +127,16 @@ export default function ImportModal({
   const [reviewItems, setReviewItems] = useState([])
   const [expandedId, setExpandedId] = useState(null)
   const [filterMode, setFilterMode] = useState('all')
+  const [reviewPage, setReviewPage] = useState(1)
+  const [reviewSearch, setReviewSearch] = useState('')
+  const previewList = useRef(null)
   const [skipDuplicates, setSkipDuplicates] = useState(true)
   const [duplicateMode, setDuplicateMode] = useState('skip')
+  const [overwriteConfirmed, setOverwriteConfirmed] = useState(false)
   const [enableOcr, setEnableOcr] = useState(true)
   const [ocrInfo, setOcrInfo] = useState(null)
   const [jobs, setJobs] = useState([])
+  const [discardId, setDiscardId] = useState(null)
   const [queueNotice, setQueueNotice] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [backgroundId, setBackgroundId] = useState(null)
@@ -175,8 +182,15 @@ export default function ImportModal({
       originalURL: item.data.source_url,
     })), isKnowledge).map(item => ({ ...item, selected: Boolean(item.valid) && !item.duplicate }))
     setReviewItems(items)
+    setDiscardId(null)
     setFilterMode('all')
-    setExpandedId(items.find(item => !item.valid)?.index ?? null)
+    setReviewPage(1)
+    setReviewSearch('')
+    setBatchValue('')
+    setSkipDuplicates(true)
+    setDuplicateMode('skip')
+    setOverwriteConfirmed(false)
+    setExpandedId(items.slice(0, PREVIEW_PAGE_SIZE).find(item => !item.valid)?.index ?? null)
   }
 
   async function openJob(job) {
@@ -234,7 +248,9 @@ export default function ImportModal({
           setOcrInfo(data)
         }
       })
-      .catch(() => {})
+      .catch(() => {
+        if (!ignore) setOcrInfo({ configured: false, detail: 'Không kiểm tra được trạng thái OCR. Hãy đối chiếu các trang quét sau khi phân tích.' })
+      })
     return () => { ignore = true; controller.abort() }
   }, [])
 
@@ -251,15 +267,33 @@ export default function ImportModal({
 
   const activeBusy = busy || parsing || sending || suggesting
   const displayError = localError || error
+  const errorSummary = useRef(null)
+  useEffect(() => {
+    if (displayError) errorSummary.current?.focus()
+  }, [displayError])
+  const errorNotice = displayError && (
+    <div tabIndex={-1} ref={errorSummary}>
+      <ErrorNotice>{displayError}</ErrorNotice>
+    </div>
+  )
 
   function addSelectedFiles(fileList) {
+    if (activeBusy) return
     const incoming = Array.from(fileList || [])
     if (!incoming.length) return
     setLocalError('')
     onClearError?.()
     const merged = [...files]
+    const rejected = []
     for (const file of incoming) {
-      if (merged.some(existing => existing.name === file.name && existing.size === file.size)) continue
+      if (!file.size || !ACCEPT_ATTR.split(',').some(ext => file.name.toLowerCase().endsWith(ext))) {
+        rejected.push(file.name + (file.size ? ' (sai định dạng)' : ' (tệp rỗng)'))
+        continue
+      }
+      if (merged.some(existing => existing.name === file.name && existing.size === file.size && existing.lastModified === file.lastModified)) {
+        rejected.push(file.name + ' (đã chọn)')
+        continue
+      }
       merged.push(file)
     }
     if (merged.length > MAX_FILES) {
@@ -267,6 +301,7 @@ export default function ImportModal({
       setFiles(merged.slice(0, MAX_FILES))
       return
     }
+    if (rejected.length) setLocalError('Đã bỏ qua: ' + rejected.join(', '))
     setFiles(merged)
   }
 
@@ -296,7 +331,7 @@ export default function ImportModal({
     setLocalError('')
     onClearError?.()
     if (!files.length) {
-      setLocalError('Vui lòng chọn ít nhất một tệp (.docx, .pdf, .xlsx, .csv hoặc .json).')
+      setLocalError('Vui lòng chọn ít nhất một tệp được hỗ trợ.')
       return
     }
     const totalBytes = files.reduce((sum, file) => sum + (file.size || 0), 0)
@@ -385,6 +420,7 @@ export default function ImportModal({
   }
 
   function updateItemField(index, field, value) {
+    setOverwriteConfirmed(false)
     setReviewItems(current => classifyRows(current.map(item => {
       if (index === 'selected' ? !item.selected || !item.valid : item.index !== index) return item
       const nextData = { ...item.data, [field]: value }
@@ -401,12 +437,14 @@ export default function ImportModal({
   }
 
   function toggleItemSelected(index) {
+    setOverwriteConfirmed(false)
     setReviewItems(current => current.map(item => (
       item.index === index ? { ...item, selected: !item.selected } : item
     )))
   }
 
   function selectAllValid() {
+    setOverwriteConfirmed(false)
     setReviewItems(current => current.map(item => ({
       ...item,
       selected: Boolean(item.valid) && (isKnowledge ? (!skipDuplicates || !item.duplicate) : (duplicateMode !== 'skip' || !item.duplicate)),
@@ -414,6 +452,7 @@ export default function ImportModal({
   }
 
   function clearSelection() {
+    setOverwriteConfirmed(false)
     setReviewItems(current => current.map(item => ({ ...item, selected: false })))
   }
 
@@ -427,14 +466,29 @@ export default function ImportModal({
   }, [reviewItems])
 
   const filteredItems = useMemo(() => {
-    if (filterMode === 'valid') return reviewItems.filter(item => item.valid)
-    if (filterMode === 'invalid') return reviewItems.filter(item => !item.valid)
-    if (filterMode === 'duplicate') return reviewItems.filter(item => item.duplicate)
-    return reviewItems
-  }, [reviewItems, filterMode])
+    const needle = reviewSearch.trim().toLowerCase()
+    return reviewItems.filter(item => {
+      if (filterMode === 'valid' && !item.valid) return false
+      if (filterMode === 'invalid' && item.valid) return false
+      if (filterMode === 'duplicate' && !item.duplicate) return false
+      if (filterMode === 'selected' && !item.selected) return false
+      return !needle || [item.data.title, item.data.question, item.data.source_url, item.source_file]
+        .some(value => value?.toLowerCase().includes(needle))
+    })
+  }, [reviewItems, filterMode, reviewSearch])
+  const pages = Math.max(1, Math.ceil(filteredItems.length / PREVIEW_PAGE_SIZE))
+  const overwriteCount = !isKnowledge && duplicateMode === 'update'
+    ? reviewItems.filter(item => item.selected && item.valid && item.duplicate).length : 0
+  const page = Math.min(pages, reviewPage)
+  const visibleItems = filteredItems.slice((page - 1) * PREVIEW_PAGE_SIZE, page * PREVIEW_PAGE_SIZE)
+
+  function changePage(next) {
+    setReviewPage(next)
+    if (previewList.current) previewList.current.scrollTop = 0
+  }
 
   async function handleCommit() {
-    if (suggesting) return
+    if (activeBusy || (overwriteCount && !overwriteConfirmed)) return
     setLocalError('')
     onClearError?.()
     const chosen = reviewItems.filter(item => item.selected && item.valid).map(item => canPublish ? item.data : { ...item.data, published: false })
@@ -486,6 +540,7 @@ export default function ImportModal({
     <Modal
       title={isKnowledge ? 'Nhập tri thức từ tệp (DOCX / PDF / Excel)' : 'Nhập danh mục tài liệu từ tệp (Excel / DOCX / PDF)'}
       className="import-modal"
+      focusResetKey={Boolean(preview)}
       onClose={() => { if (!activeBusy) { onClearError?.(); onClose() } }}
     >
       {!preview ? (
@@ -505,9 +560,20 @@ export default function ImportModal({
               {job.error && <ErrorNotice>{job.error}</ErrorNotice>}
               <div className="inline-actions">
                 {job.state === 'ready' && <button type="button" disabled={activeBusy} className="primary" onClick={() => openJob(job)}>Mở kết quả</button>}
-                <button type="button" disabled={activeBusy} className="secondary" onClick={() => discardJob(job.id)}>
-                  {['running','queued'].includes(job.state) ? 'Hủy tác vụ' : 'Xóa kết quả'}
-                </button>
+                {discardId === job.id ? (
+                  <div className="inline-actions">
+                    <span role="alert">Hủy và xóa kết quả của lô này? Bạn sẽ phải tải lại tệp để phân tích.</span>
+                    <button type="button" className="secondary" disabled={activeBusy} onClick={() => setDiscardId(null)}>Giữ lại</button>
+                    <button type="button" className="danger" disabled={activeBusy} onClick={() => {
+                      setDiscardId(null)
+                      discardJob(job.id)
+                    }}>Xác nhận xóa tác vụ</button>
+                  </div>
+                ) : (
+                  <button type="button" disabled={activeBusy} className="secondary" onClick={() => setDiscardId(job.id)}>
+                    {['running','queued'].includes(job.state) ? 'Hủy tác vụ' : 'Xóa kết quả'}
+                  </button>
+                )}
               </div>
             </div>)}
           </section>}
@@ -562,7 +628,7 @@ export default function ImportModal({
             />
             <div className="upload-dropzone-icon"><Icon name="upload" size={26} /></div>
             <p className="upload-dropzone-title">Kéo thả tệp vào đây hoặc nhấn để chọn từ máy tính</p>
-            <p className="subtle">Tối đa {MAX_FILES} tệp · Tổng dung lượng ≤ 10 MiB · Định dạng: DOCX, PDF, XLSX, CSV, JSON</p>
+            <p className="subtle">Tối đa {MAX_FILES} tệp · Tổng dung lượng ≤ 10 MiB · DOCX, PDF, XLSX, CSV, JSON, PPTX, TXT, MD</p>
             <button
               type="button"
               className="secondary fit"
@@ -704,7 +770,7 @@ export default function ImportModal({
             <progress max={files.length} value={progress} aria-label="Tiến độ xử lý tệp" />
             <button type="button" className="secondary" onClick={() => queue.current?.abort()}>Dừng hàng đợi</button>
           </div>}
-          <ErrorNotice>{displayError}</ErrorNotice>
+          {errorNotice}
           <div className="form-actions">
             <button type="button" className="secondary" disabled={activeBusy} onClick={() => { onClearError?.(); onClose() }}>Hủy</button>
             <button type="button" className="secondary" disabled={activeBusy || !files.length} onClick={e => handleParse(e, true)}>
@@ -739,8 +805,15 @@ export default function ImportModal({
             <Notice>{preview.warnings.join(' · ')}</Notice>
           )}
 
-          <div className="inline-actions">
-            {stats.invalid>0 && <button type="button" className="secondary" onClick={async () => { const { invalidRows, report } = await import('../utils/report.js'); report(invalidRows(reviewItems), 'muc-can-sua') }}>Tải Excel các dòng lỗi</button>}
+          <div className="inline-actions import-batch-tools">
+            {stats.invalid>0 && <button type="button" className="secondary" disabled={activeBusy} onClick={async () => {
+              try {
+                const { invalidRows, report } = await import('../utils/report.js')
+                await report(invalidRows(reviewItems), 'muc-can-sua')
+              } catch {
+                setLocalError('Không tạo được tệp Excel. Hãy thử lại hoặc lọc các mục cần sửa.')
+              }
+            }}>Tải Excel các dòng lỗi</button>}
             <label>{isKnowledge?'Danh mục chung':'Tác giả chung'}<input maxLength={isKnowledge?50:200} value={batchValue} onChange={e=>setBatchValue(e.target.value)}/></label>
             <button type="button" className="secondary" disabled={!batchValue.trim()||!stats.selectedValid||activeBusy}
               onClick={() => updateItemField('selected', isKnowledge ? 'category' : 'author', batchValue.trim())}>Áp dụng cho mục đã chọn</button>
@@ -752,21 +825,22 @@ export default function ImportModal({
                 ['valid', `Hợp lệ (${stats.valid})`],
                 ['invalid', `Cần sửa (${stats.invalid})`],
                 ['duplicate', `Trùng nguồn (${stats.duplicates})`],
+                ['selected', `Đã chọn (${stats.selectedValid})`],
               ].map(([key, label]) => (
                 <button
                   key={key}
                   type="button"
                   className={`pill-button ${filterMode === key ? 'active' : ''}`}
                   aria-pressed={filterMode === key}
-                  onClick={() => setFilterMode(key)}
+                  onClick={() => { setFilterMode(key); changePage(1) }}
                 >
                   {label}
                 </button>
               ))}
             </div>
             <div className="inline-actions">
-              <button type="button" className="text-button" onClick={selectAllValid}>Chọn mục hợp lệ</button>
-              <button type="button" className="text-button" onClick={clearSelection}>Bỏ chọn</button>
+              <button type="button" className="text-button" disabled={activeBusy} onClick={selectAllValid}>Chọn mục hợp lệ</button>
+              <button type="button" className="text-button" disabled={activeBusy} onClick={clearSelection}>Bỏ chọn</button>
             </div>
           </div>
 
@@ -777,15 +851,31 @@ export default function ImportModal({
             </label>
           ) : (
             <Field label="Xử lý biểu ghi trùng URL nguồn">
-              <select value={duplicateMode} onChange={event => setDuplicateMode(event.target.value)}>
+              <select value={duplicateMode} disabled={activeBusy} onChange={event => {
+                setDuplicateMode(event.target.value)
+                setOverwriteConfirmed(false)
+              }}>
                 <option value="skip">Bỏ qua biểu ghi đã tồn tại</option>
                 <option value="update">Cập nhật đè biểu ghi đã tồn tại</option>
               </select>
             </Field>
           )}
 
-          <div className="import-preview-list" aria-label="Danh sách mục xem trước trước khi nhập">
-            {filteredItems.length ? filteredItems.map(item => {
+          <div className="inline-actions import-page-tools">
+            <label className="input-with-icon">
+              <Icon name="search" size={16} />
+              <input type="search" aria-label="Tìm trong bản xem trước" placeholder="Tiêu đề, câu hỏi, URL hoặc tệp"
+                value={reviewSearch} onChange={event => { setReviewSearch(event.target.value); changePage(1) }} />
+            </label>
+            <small role="status">{filteredItems.length} kết quả · Đã chọn {stats.selectedValid}/{stats.total} mục trên toàn lô</small>
+            {pages > 1 && <nav className="inline-actions" aria-label="Phân trang xem trước">
+              <button type="button" className="secondary" disabled={page === 1} onClick={() => changePage(page - 1)}>Trang trước</button>
+              <span aria-live="polite">Trang {page} / {pages}</span>
+              <button type="button" className="secondary" disabled={page === pages} onClick={() => changePage(page + 1)}>Trang sau</button>
+            </nav>}
+          </div>
+          <div ref={previewList} className="import-preview-list" role="region" tabIndex={0} aria-label="Danh sách mục xem trước trước khi nhập">
+            {visibleItems.length ? visibleItems.map(item => {
               const isExpanded = expandedId === item.index
               const pdf = files[item.filePosition]?.name.toLowerCase().endsWith('.pdf') ? files[item.filePosition] : null
               return (
@@ -825,6 +915,7 @@ export default function ImportModal({
                       <button
                         type="button"
                         className="secondary compact-action"
+                        aria-expanded={isExpanded}
                         onClick={() => setExpandedId(isExpanded ? null : item.index)}
                       >
                         {isExpanded ? 'Thu gọn' : 'Chỉnh sửa'}
@@ -948,7 +1039,14 @@ export default function ImportModal({
             )}
           </div>
 
-          <ErrorNotice>{displayError}</ErrorNotice>
+          {errorNotice}
+          {overwriteCount > 0 && (
+            <label className="checkbox-field import-overwrite">
+              <input type="checkbox" checked={overwriteConfirmed} disabled={activeBusy}
+                onChange={event => setOverwriteConfirmed(event.target.checked)} />
+              <span>Tôi đã rà soát và đồng ý cập nhật đè {overwriteCount} biểu ghi trùng nguồn đã chọn.</span>
+            </label>
+          )}
           <div className="form-actions space-between">
             <button
               type="button"
@@ -966,7 +1064,7 @@ export default function ImportModal({
               <button
                 type="button"
                 className="primary"
-                disabled={activeBusy || stats.selectedValid === 0}
+                disabled={activeBusy || stats.selectedValid === 0 || (overwriteCount > 0 && !overwriteConfirmed)}
                 onClick={handleCommit}
               >
                 <Icon name="check" size={16} />

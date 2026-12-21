@@ -1,5 +1,9 @@
 import { useMemo, useState } from 'react'
 import { displayDate, Empty, ErrorNotice, Field, Icon, Modal, Notice } from './UI.jsx'
+import './adminOperations.css'
+
+const PAGE_SIZE = 25
+const fold = text => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('đ', 'd')
 
 const ROLE_META = {
   admin: { label: 'Quản trị viên', tone: 'info', desc: 'Toàn quyền hệ thống, phân quyền tài khoản, giám sát AI, nhật ký & sao lưu.' },
@@ -22,17 +26,15 @@ const RBAC_MATRIX = [
 function generateStrongPassword() {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*'
   const bytes = new Uint8Array(16)
-  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
-    crypto.getRandomValues(bytes)
-  } else {
-    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256)
-  }
+  crypto.getRandomValues(bytes)
   return Array.from(bytes, b => alphabet[b % alphabet.length]).join('')
 }
 
 export default function UsersAdmin({ rows, currentUser, busy = false, modalError = '', clearModalError, onMutate }) {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('all')
+  const [sort, setSort] = useState('default')
+  const [page, setPage] = useState(1)
   const [creating, setCreating] = useState(false)
   const [newPassword, setNewPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -49,18 +51,38 @@ export default function UsersAdmin({ rows, currentUser, busy = false, modalError
     reader: allUsers.filter(r => r.role === 'reader').length,
     active: allUsers.filter(r => r.active).length,
     inactive: allUsers.filter(r => !r.active).length,
+    lockedReaders: allUsers.filter(r => r.role === 'reader' && !r.active).length,
   }), [allUsers])
 
-  const filteredUsers = useMemo(() => allUsers.filter(row => {
-    if (filter === 'admin' && row.role !== 'admin') return false
-    if (filter === 'librarian' && row.role !== 'librarian') return false
-    if (filter === 'reader' && row.role !== 'reader') return false
-    if (filter === 'active' && !row.active) return false
-    if (filter === 'inactive' && row.active) return false
-    const needle = search.trim().toLocaleLowerCase('vi')
-    if (!needle) return true
-    return `${row.name} ${row.email}`.toLocaleLowerCase('vi').includes(needle)
-  }), [allUsers, filter, search])
+  const indexed = useMemo(() => allUsers.map(row => ({
+    row, text: fold(`${row.name} ${row.email}`),
+  })), [allUsers])
+  const filteredUsers = useMemo(() => {
+    const needle = fold(search.trim())
+    const results = indexed.filter(({ row, text }) => {
+      if (ROLE_META[filter] && row.role !== filter) return false
+      if (filter === 'active' && !row.active) return false
+      if (filter === 'inactive' && row.active) return false
+      return text.includes(needle) || needle === `#${row.id}`
+    }).map(item => item.row)
+    if (sort === 'name') {
+      const collator = new Intl.Collator('vi')
+      results.sort((a, b) => collator.compare(a.name, b.name))
+    }
+    if (sort === 'loans') results.sort((a, b) => (b.active_loans || 0) - (a.active_loans || 0))
+    return results
+  }, [indexed, filter, search, sort])
+  const pages = Math.max(1, Math.ceil(filteredUsers.length / PAGE_SIZE))
+  const current = Math.min(page, pages)
+  const visible = filteredUsers.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE)
+
+  function closeCreate() {
+    if (busy) return
+    clearModalError?.()
+    setCreating(false)
+    setNewPassword('')
+    setShowPassword(false)
+  }
 
   async function handleCreate(event) {
     event.preventDefault()
@@ -122,7 +144,7 @@ export default function UsersAdmin({ rows, currentUser, busy = false, modalError
           ['all', 'Tổng tài khoản', counts.total, `${counts.active} hoạt động`],
           ['admin', 'Quản trị viên', counts.admin, 'Toàn quyền hệ thống'],
           ['librarian', 'Thủ thư', counts.librarian, 'Nghiệp vụ thư viện'],
-          ['reader', 'Bạn đọc', counts.reader, counts.inactive > 0 ? `${counts.inactive} đã khóa` : 'Không có tài khoản khóa'],
+          ['reader', 'Bạn đọc', counts.reader, counts.lockedReaders > 0 ? `${counts.lockedReaders} đã khóa` : 'Không có tài khoản khóa'],
         ].map(([key, label, value, sub]) => (
           <article key={key} className="panel kpi-card">
             <span className="kpi-label">{label}</span>
@@ -167,11 +189,12 @@ export default function UsersAdmin({ rows, currentUser, busy = false, modalError
             <input
               aria-label="Tìm tài khoản người dùng"
               value={search}
-              onChange={event => setSearch(event.target.value)}
-              placeholder="Tìm theo tên hoặc email…"
+              type="search"
+              onChange={event => { setSearch(event.target.value); setPage(1) }}
+              placeholder="Tên, email hoặc #ID…"
             />
           </label>
-          <select aria-label="Lọc vai trò hoặc trạng thái tài khoản" value={filter} onChange={event => setFilter(event.target.value)}>
+          <select aria-label="Lọc vai trò hoặc trạng thái tài khoản" value={filter} onChange={event => { setFilter(event.target.value); setPage(1) }}>
             <option value="all">Tất cả tài khoản ({counts.total})</option>
             <option value="admin">Quản trị viên ({counts.admin})</option>
             <option value="librarian">Thủ thư ({counts.librarian})</option>
@@ -195,7 +218,16 @@ export default function UsersAdmin({ rows, currentUser, busy = false, modalError
         </button>
       </div>
 
-      <div className="panel table-wrap" role="region" aria-label="Danh sách tài khoản người dùng" tabIndex={0}>
+      <div className="ops-summary">
+        <span role="status">{filteredUsers.length.toLocaleString('vi')} tài khoản</span>
+        {(search || filter !== 'all' || sort !== 'default') && <button type="button" className="text-button" onClick={() => { setSearch(''); setFilter('all'); setSort('default'); setPage(1) }}>Đặt lại</button>}
+        <select aria-label="Sắp xếp tài khoản" value={sort} onChange={event => { setSort(event.target.value); setPage(1) }}>
+          <option value="default">Mã tăng dần</option>
+          <option value="name">Họ tên A–Z</option>
+          <option value="loans">Nhiều phiếu nhất</option>
+        </select>
+      </div>
+      <div className="panel table-wrap ops-table" role="region" aria-label="Danh sách tài khoản người dùng" tabIndex={0}>
         <table>
           <caption className="sr-only">Danh sách tài khoản người dùng</caption>
           <thead>
@@ -208,7 +240,7 @@ export default function UsersAdmin({ rows, currentUser, busy = false, modalError
             </tr>
           </thead>
           <tbody>
-            {filteredUsers.map(row => {
+            {visible.map(row => {
               const roleInfo = ROLE_META[row.role] || ROLE_META.reader
               const isSelf = row.id === currentUser?.id
               const sessions = Number(row.active_sessions || 0)
@@ -217,6 +249,7 @@ export default function UsersAdmin({ rows, currentUser, busy = false, modalError
                 <tr key={row.id}>
                   <td>
                     <strong>{row.name}</strong>
+                    <small className="subtle"> #{row.id}</small>
                     <small className="block">{row.email}</small>
                     {(sessions > 0 || loans > 0) && (
                       <div className="inline-actions user-meta-pills">
@@ -267,8 +300,13 @@ export default function UsersAdmin({ rows, currentUser, busy = false, modalError
         {!filteredUsers.length && <Empty icon="user" title="Không có tài khoản phù hợp">Thay đổi từ khóa hoặc bộ lọc để xem tài khoản.</Empty>}
       </div>
 
+      {pages > 1 && <nav className="pagination" aria-label="Phân trang tài khoản">
+        <button className="secondary" disabled={current <= 1} onClick={() => setPage(current - 1)}>Trang trước</button>
+        <span aria-live="polite">Trang {current} / {pages}</span>
+        <button className="secondary" disabled={current >= pages} onClick={() => setPage(current + 1)}>Trang sau</button>
+      </nav>}
       {creating && (
-        <Modal title="Tạo tài khoản mới" onClose={() => { if (!busy) { clearModalError?.(); setCreating(false) } }}>
+        <Modal title="Tạo tài khoản mới" onClose={closeCreate}>
           <Notice>Cấp tài khoản Thủ thư cho cán bộ biên mục/lưu thông để tách biệt với quyền Quản trị hệ thống.</Notice>
           <form className="stack" onSubmit={handleCreate}>
             <Field label="Họ và tên">
@@ -307,6 +345,7 @@ export default function UsersAdmin({ rows, currentUser, busy = false, modalError
                 <button
                   type="button"
                   className="secondary compact-action"
+                  disabled={!globalThis.crypto?.getRandomValues || busy}
                   onClick={() => { setNewPassword(generateStrongPassword()); setShowPassword(true) }}
                 >
                   Tạo ngẫu nhiên
@@ -315,7 +354,7 @@ export default function UsersAdmin({ rows, currentUser, busy = false, modalError
             </Field>
             <ErrorNotice>{modalError}</ErrorNotice>
             <div className="form-actions">
-              <button type="button" className="secondary" disabled={busy} onClick={() => { clearModalError?.(); setCreating(false) }}>Hủy</button>
+              <button type="button" className="secondary" disabled={busy} onClick={closeCreate}>Hủy</button>
               <button type="submit" className="primary" disabled={busy}>{busy ? 'Đang tạo…' : 'Tạo tài khoản'}</button>
             </div>
           </form>

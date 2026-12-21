@@ -809,14 +809,19 @@ def list_admin_loans(
         'ORDER BY l.id DESC LIMIT ? OFFSET ?',
         (*params, page_size, (page - 1) * page_size),
     ).fetchall()
-    summary_rows = db.execute('SELECT status, due_date FROM catalog_loans').fetchall()
+    # Only open loans need date validation. Keep the same parsing as format_loan
+    # for legacy dates, without transferring one row per completed transaction.
+    summary_rows = db.execute(
+        "SELECT status, CASE WHEN status='checked_out' THEN due_date END AS due_date, "
+        "COUNT(*) AS amount FROM catalog_loans GROUP BY 1, 2"
+    ).fetchall()
     counts = {'reserved': 0, 'checked_out': 0, 'overdue': 0, 'returned': 0, 'cancelled': 0}
     for row in summary_rows:
         st = row['status']
         if st in counts:
-            counts[st] += 1
+            counts[st] += row['amount']
         if st == 'checked_out' and _overdue_info(st, row['due_date'], current_day)[0]:
-            counts['overdue'] += 1
+            counts['overdue'] += row['amount']
     counts['active'] = counts['reserved'] + counts['checked_out']
     book_ids = list({row['book_id'] for row in rows})
     stocks = _stock_map(db, book_ids, _default_copies(settings))

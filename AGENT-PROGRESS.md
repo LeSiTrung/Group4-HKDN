@@ -1,3 +1,9 @@
+# Cổng quản trị UTH · 21/12/2026
+
+Nhánh `feat/admin-workspace`, nền `2763a9b`. Đã cập nhật 13 phân hệ, [sổ tay](docs/admin-workspace.md), [ma trận, ảnh và phép đo](docs/validation/admin-workspace/README.md), chương 4 và slide 9. Vite build, 379 Vitest, 85 pytest theo phạm vi, Ruff và kiểm tra bằng chứng HKDN đạt. Đã kiểm tra bằng Chrome trên SQLite tạm. Bộ 104 ảnh ở `output/admin8/admin-104.zip` trên máy thực hiện. CI kiểm tra theo SHA của PR. Không merge hoặc triển khai.
+
+Còn cần kiểm chứng độ trễ đuôi khi mở tổng quan, các thao tác ghi theo từng vai trò và OCR, đồng bộ, RAG với dịch vụ tích hợp. Không bật tác vụ PowerShell tự động. Giữ nguyên các mốc lịch sử bên dưới.
+
 # Checkpoint tối ưu API UTH
 
 Đầu vào sạch: `391c74acb108298daa519d5a9e56638e13d0b94a`, từ native Codex **Kiểm tra tiến trình và dự án**. Nhánh cục bộ cloud `uth-api-perf-20261220`, không có remote. Không nhập đè bản tích hợp trước; không thay checkout Windows, không push hay deploy. Xem [báo cáo](docs/validation/2026-12-20-api-performance-review.md).

@@ -9,6 +9,7 @@ import '@fontsource-variable/lora'
 import './style.css'
 import './mobile.css'
 import './motion.css'
+import './admin.css'
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>

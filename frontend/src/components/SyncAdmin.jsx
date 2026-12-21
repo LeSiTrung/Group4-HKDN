@@ -57,14 +57,43 @@ export default function SyncAdmin({ rows, loading = false, onRefresh }) {
   const effectivePack = packs.some(pack => pack.name === selectedPack)
     ? selectedPack
     : (packs[0]?.name || '')
+  const pack = packs.find(item => item.name === effectivePack)
+  const packKey = JSON.stringify([effectivePack, pack?.sha256_prefix, pack?.modified_at, pack?.records, publishOpac])
+  const inventoryKey = JSON.stringify([dspace.inventory_checked_at, dspace.records_count, dspace.manifest?.complete, publishNewDspace])
+  const [reviewedPack, setReviewedPack] = useState(null)
+  const [reviewedInventory, setReviewedInventory] = useState(null)
+  const blocked = Boolean(loading || activeTask.running || opacBusy || dspaceBusy)
+  const dspaceChecked = reviewedInventory === inventoryKey && dspaceReport?.applied === false && Boolean(dspaceReport.summary)
+  const opacChecked = reviewedPack === packKey && opacReport?.applied === false && opacReport.pack === effectivePack
+  const withdrawnCount = Number(dspaceReport?.summary?.withdrawn || 0)
+  const mayReconcile = dspaceChecked && dspaceReport.collection_complete === true && (!withdrawnCount || confirmWithdrawals)
 
   useEffect(() => {
-    if (!activeTask?.running || !onRefresh) return
-    const timer = setInterval(() => onRefresh(), 4000)
+    setReviewedInventory(null)
+    setConfirmWithdrawals(false)
+    setDspaceReport(null)
+    setDspaceNotice('')
+    setDspaceError('')
+  }, [inventoryKey, activeTask.running])
+
+  useEffect(() => {
+    setReviewedPack(null)
+    setOpacReport(null)
+    setOpacNotice('')
+    setOpacError('')
+  }, [packKey])
+
+  useEffect(() => {
+    if (!activeTask?.running || !onRefresh || loading) return
+    const timer = setInterval(() => { if (!document.hidden) onRefresh() }, 4000)
     return () => clearInterval(timer)
-  }, [activeTask?.running, onRefresh])
+  }, [activeTask?.running, onRefresh, loading])
 
   async function runDspaceReconcile(apply) {
+    if (blocked || (apply && !mayReconcile)) return
+    setReviewedInventory(null)
+    setConfirmWithdrawals(false)
+    setDspaceReport(null)
     setDspaceBusy(apply ? 'apply' : 'dry-run')
     setDspaceError('')
     setDspaceNotice('')
@@ -74,11 +103,12 @@ export default function SyncAdmin({ rows, loading = false, onRefresh }) {
         body: {
           apply,
           publish_new: Boolean(publishNewDspace),
-          confirm_withdrawals: Boolean(confirmWithdrawals),
+          confirm_withdrawals: apply && confirmWithdrawals,
         },
       })
       setDspaceReport(report)
       if (apply) {
+        setReviewedPack(null)
         const s = report?.summary || {}
         setConfirmWithdrawals(false)
         setDspaceNotice(
@@ -86,6 +116,7 @@ export default function SyncAdmin({ rows, loading = false, onRefresh }) {
         )
         onRefresh?.()
       } else {
+        setReviewedInventory(inventoryKey)
         setDspaceNotice('Đã hoàn tất kiểm tra thử (dry-run). Chưa có thay đổi nào được ghi vào cơ sở dữ liệu.')
       }
     } catch (err) {
@@ -96,6 +127,9 @@ export default function SyncAdmin({ rows, loading = false, onRefresh }) {
   }
 
   async function runDspaceCollect() {
+    setReviewedInventory(null)
+    setDspaceReport(null)
+    setConfirmWithdrawals(false)
     setDspaceBusy('collect')
     setDspaceError('')
     setDspaceNotice('')
@@ -114,7 +148,9 @@ export default function SyncAdmin({ rows, loading = false, onRefresh }) {
   }
 
   async function runOpacPack(apply) {
-    if (!effectivePack) return
+    if (blocked || !effectivePack || (apply && !opacChecked)) return
+    setReviewedPack(null)
+    setOpacReport(null)
     setOpacBusy(apply ? 'apply' : 'dry-run')
     setOpacError('')
     setOpacNotice('')
@@ -129,9 +165,12 @@ export default function SyncAdmin({ rows, loading = false, onRefresh }) {
       })
       setOpacReport(report)
       if (apply) {
+        setReviewedInventory(null)
+        setConfirmWithdrawals(false)
         setOpacNotice(`Đã nhập gói OPAC "${effectivePack}": thêm ${report.imported ?? 0} biểu ghi mới, bỏ qua ${report.skipped_existing ?? 0} biểu ghi đã có.`)
         onRefresh?.()
       } else {
+        setReviewedPack(packKey)
         setOpacNotice(`Đã kiểm tra gói OPAC "${effectivePack}": sẵn sàng thêm ${report.new_count ?? 0} biểu ghi mới (${report.existing_count ?? 0} đã tồn tại).`)
       }
     } catch (err) {
@@ -144,12 +183,11 @@ export default function SyncAdmin({ rows, loading = false, onRefresh }) {
   const taskMeta = TASK_STATUS_META[activeTask?.status] || TASK_STATUS_META.idle
   const showTaskBanner = Boolean(activeTask?.running || (activeTask?.status && activeTask.status !== 'idle'))
   const dspaceSummary = dspaceReport?.summary || null
-  const withdrawnCount = Number(dspaceSummary?.withdrawn || 0)
 
   return (
     <div className={`stack ${loading ? 'is-refreshing' : ''}`}>
       <Notice>
-        Mọi thao tác đồng bộ OPAC và DSpace đều hỗ trợ chạy thử (dry-run) trước khi ghi vào CSDL, bảo vệ các chỉnh sửa thủ công của thủ thư và mặc định lưu bản ghi mới ở trạng thái bản nháp.
+        Chọn nguồn và cách xuất bản, sau đó chạy thử để xem các thay đổi trước khi ghi. Mặc định, biểu ghi mới được lưu dưới dạng bản nháp.
       </Notice>
 
       <section className="kpi-grid users-kpi-grid" aria-label="Thống kê nguồn đồng bộ danh mục">
@@ -257,7 +295,10 @@ export default function SyncAdmin({ rows, loading = false, onRefresh }) {
             <span>Xuất bản ngay các tài liệu DSpace mới nhập (khuyên tắt để duyệt thủ công trước)</span>
           </label>
 
-          {withdrawnCount > 0 && (
+          {dspaceChecked && !dspaceReport.collection_complete && (
+            <Notice>Bản chụp chưa đầy đủ. Hãy thu thập lại dữ liệu trước khi áp dụng đối soát.</Notice>
+          )}
+          {dspaceChecked && dspaceReport.collection_complete && withdrawnCount > 0 && (
             <label className="checkbox-field">
               <input
                 type="checkbox"
@@ -273,7 +314,7 @@ export default function SyncAdmin({ rows, loading = false, onRefresh }) {
             <button
               type="button"
               className="secondary"
-              disabled={!dspace.exists || Boolean(dspaceBusy) || Boolean(activeTask?.running)}
+              disabled={!dspace.exists || blocked}
               onClick={() => runDspaceReconcile(false)}
             >
               <Icon name="search" size={16} />
@@ -282,7 +323,7 @@ export default function SyncAdmin({ rows, loading = false, onRefresh }) {
             <button
               type="button"
               className="primary"
-              disabled={!dspace.exists || Boolean(dspaceBusy) || Boolean(activeTask?.running)}
+              disabled={!dspace.exists || blocked || !mayReconcile}
               onClick={() => runDspaceReconcile(true)}
             >
               <Icon name="check" size={16} />
@@ -291,7 +332,7 @@ export default function SyncAdmin({ rows, loading = false, onRefresh }) {
             <button
               type="button"
               className="secondary"
-              disabled={Boolean(dspaceBusy) || Boolean(activeTask?.running)}
+              disabled={blocked}
               onClick={runDspaceCollect}
             >
               <Icon name="refresh" size={16} />
@@ -410,7 +451,7 @@ export default function SyncAdmin({ rows, loading = false, onRefresh }) {
                 <button
                   type="button"
                   className="secondary"
-                  disabled={!effectivePack || Boolean(opacBusy)}
+                  disabled={!effectivePack || blocked}
                   onClick={() => runOpacPack(false)}
                 >
                   <Icon name="search" size={16} />
@@ -419,7 +460,7 @@ export default function SyncAdmin({ rows, loading = false, onRefresh }) {
                 <button
                   type="button"
                   className="primary"
-                  disabled={!effectivePack || Boolean(opacBusy)}
+                  disabled={!effectivePack || blocked || !opacChecked}
                   onClick={() => runOpacPack(true)}
                 >
                   <Icon name="upload" size={16} />

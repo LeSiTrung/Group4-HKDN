@@ -56,7 +56,7 @@ export default function KnowledgeGapAdmin({
               aria-pressed={active}
               className={`panel gap-summary-card ${active ? 'is-active' : ''}`}
               disabled={loading || busy}
-              onClick={() => onQuery({ ...query, state: 'open', kind: entry.key, page: 1 })}
+              onClick={() => onQuery({ q: searchInput.trim(), state: 'open', kind: entry.key, page: 1 })}
             >
               <span className="kpi-label">{entry.label}</span>
               <strong className="gap-summary-value">{Number(entry.value ?? 0).toLocaleString('vi-VN')}</strong>
@@ -113,7 +113,7 @@ export default function KnowledgeGapAdmin({
             aria-label="Lọc trạng thái xử lý khoảng trống"
             value={query.state || 'open'}
             disabled={loading}
-            onChange={event => onQuery({ ...query, state: event.target.value, page: 1 })}
+            onChange={event => onQuery({ ...query, q: searchInput.trim(), state: event.target.value, page: 1 })}
           >
             <option value="open">Chưa xử lý{hasSummary ? ` (${openCount})` : ''}</option>
             <option value="resolved">Đã xử lý / Bỏ qua{hasSummary ? ` (${resolvedCount})` : ''}</option>
@@ -125,7 +125,7 @@ export default function KnowledgeGapAdmin({
             aria-label="Lọc loại khoảng trống"
             value={query.kind}
             disabled={loading}
-            onChange={event => onQuery({ ...query, kind: event.target.value, page: 1 })}
+            onChange={event => onQuery({ ...query, q: searchInput.trim(), kind: event.target.value, page: 1 })}
           >
             <option value="all">Tất cả loại{hasSummary ? ` (${openCount})` : ''}</option>
             <option value="not_found">Chưa đủ thông tin{hasSummary ? ` (${summary.not_found})` : ''}</option>
@@ -135,6 +135,12 @@ export default function KnowledgeGapAdmin({
           </select>
         </Field>
         <button type="submit" className="secondary fit" disabled={loading}>Lọc</button>
+        {(searchInput || query.q || query.kind !== 'all' || (query.state || 'open') !== 'open') && (
+          <button type="button" className="text-button" disabled={loading} onClick={() => {
+            setSearchInput('')
+            onQuery({ q: '', kind: 'all', state: 'open', page: 1 })
+          }}>Đặt lại bộ lọc</button>
+        )}
       </form>
       {rows && (
         <div className={`results-list ${loading ? 'is-refreshing' : ''}`}>
