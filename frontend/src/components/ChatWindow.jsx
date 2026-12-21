@@ -151,6 +151,20 @@ function createStreamStore() {
   }
 }
 
+function stripMarkdownForSpeech(raw) {
+  return String(raw || '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/\[([^\]\n]+)\]\(https?:\/\/[^)\s]+\)/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^>\s?/gm, '')
+    .replace(/^\s*[-*•+]\s+/gm, '')
+    .replace(/[*_`~]+/g, '')
+    .replace(/\|/g, ', ')
+    .replace(/\s*\n+\s*/g, '. ')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+}
+
 const StreamPreview = memo(function StreamPreview({ store, busy, waitStage, scrollRef, nearBottom }) {
   const [stream, setStream] = useState(() => store.getState())
   useEffect(() => {
@@ -181,7 +195,7 @@ const StreamPreview = memo(function StreamPreview({ store, busy, waitStage, scro
           <path d="M12 5Q8 2 2 3V16Q8 15 12 18Q16 15 22 16V3Q16 2 12 5V18" />
           <path className="turning-page" d="M12 5Q16 2 22 3V16Q16 15 12 18Z" />
         </svg>
-        <span className="typing-label">{stream.text ? 'Đang lưu hội thoại…' : stream.status || waitingLabels[waitStage]}</span>
+        <span className="typing-label">{stream.text ? 'Đang tạo câu trả lời…' : stream.status || waitingLabels[waitStage]}</span>
       </div>
     </>
   )
@@ -220,6 +234,8 @@ export default function ChatWindow({
   const [error, setError] = useState('')
   const [suggestions, setSuggestions] = useState(() => initialGuest?.suggestions || [])
   const [listening, setListening] = useState(false)
+  const [interimTranscript, setInterimTranscript] = useState('')
+  const [attachedBook, setAttachedBook] = useState(null)
   const [speechView, setSpeechView] = useState(null)
   const [detailBookId, setDetailBookId] = useState(null)
   const [showScrollBottom, setShowScrollBottom] = useState(false)
@@ -232,6 +248,7 @@ export default function ChatWindow({
   const nearBottom = useRef(true)
   const recognition = useRef(null)
   const speech = useRef(null)
+  const viVoiceRef = useRef(null)
   const requestAbort = useRef(null)
   const end = useRef(null)
   const mounted = useRef(true)
@@ -239,7 +256,8 @@ export default function ChatWindow({
   const conversationVersion = useRef(0)
   const lastConsumedPrompt = useRef(null)
   const manualPrompt = useRef(null)
-  const draftBook = useRef(null)
+  const attachedBookRef = useRef(null)
+  attachedBookRef.current = attachedBook
   const messagesRef = useRef(messages)
   messagesRef.current = messages
 
@@ -250,6 +268,7 @@ export default function ChatWindow({
       try { active.abort() } catch { /* ignore */ }
     }
     setListening(false)
+    setInterimTranscript('')
   }, [])
 
   function clearSpeech() {
@@ -272,8 +291,16 @@ export default function ChatWindow({
 
   useEffect(() => {
     mounted.current = true
+    const synthesis = window.speechSynthesis
+    const syncVoices = () => {
+      const voices = synthesis?.getVoices?.().filter(v => v.localService && /^vi(?:-|$)/i.test(v.lang)) || []
+      viVoiceRef.current = voices.find(v => v.lang.toLowerCase() === 'vi-vn') || voices[0] || null
+    }
+    syncVoices()
+    synthesis?.addEventListener?.('voiceschanged', syncVoices)
     return () => {
       mounted.current = false
+      synthesis?.removeEventListener?.('voiceschanged', syncVoices)
       requestAbort.current?.abort()
       streamStore.reset()
       stopVoice()
@@ -284,7 +311,7 @@ export default function ChatWindow({
   useEffect(() => {
     const version = ++conversationVersion.current
     activeId.current = conversationId
-    draftBook.current = null
+    setAttachedBook(null)
     sending.current = false
     requestAbort.current?.abort()
     requestAbort.current = null
@@ -339,18 +366,21 @@ export default function ChatWindow({
     return () => { clearTimeout(first); clearTimeout(second) }
   }, [busy])
 
-  const keepDraft = useCallback((text, bookId) => {
-    draftBook.current = bookId ? { text, bookId } : null
+  const keepDraft = useCallback((text, bookId, bookTitle = '') => {
+    setAttachedBook(bookId ? { id: bookId, title: bookTitle || '' } : null)
     inputRef.current?.restoreIfEmpty(text)
   }, [])
 
   const send = useCallback(async (text, bookIdOrOptions) => {
     const question = text
     if (!question.trim() || sending.current || historyLoading || getServerRetryUntil()) return
-    const candidateBookId = Number.isSafeInteger(bookIdOrOptions) ? bookIdOrOptions
-      : bookIdOrOptions?.bookId ?? (draftBook.current?.text === question ? draftBook.current.bookId : null)
+    const explicitBookId = Number.isSafeInteger(bookIdOrOptions) ? bookIdOrOptions : bookIdOrOptions?.bookId
+    const retryIncomplete = Boolean(bookIdOrOptions && typeof bookIdOrOptions === 'object' && bookIdOrOptions.retryIncomplete)
+    const candidateBookId = explicitBookId ?? attachedBookRef.current?.id ?? null
     const targetBookId = Number.isSafeInteger(candidateBookId) && candidateBookId > 0 ? candidateBookId : null
-    draftBook.current = null
+    const targetBookTitle = (bookIdOrOptions && typeof bookIdOrOptions === 'object' && bookIdOrOptions.bookTitle)
+      || (attachedBookRef.current?.id === targetBookId ? attachedBookRef.current.title : '')
+    setAttachedBook(null)
     stopVoice()
     const version = conversationVersion.current
     const turn = {
@@ -359,13 +389,16 @@ export default function ChatWindow({
       ...(targetBookId ? { book_id: targetBookId } : {}),
       created_at: new Date().toISOString(),
     }
-    const previousMessages = messagesRef.current
+    const baseMessages = retryIncomplete && messagesRef.current.at(-1)?.role === 'assistant' && messagesRef.current.at(-1)?.incomplete
+      ? messagesRef.current.slice(0, messagesRef.current.at(-2)?.role === 'user' ? -2 : -1)
+      : messagesRef.current
+    const previousMessages = baseMessages
     sending.current = true
     nearBottom.current = true
     setShowScrollBottom(false)
     streamStore.reset()
     setBusy(true); setError(''); setSuggestions([])
-    setMessages(current => [...current, turn])
+    setMessages([...baseMessages, turn])
     inputRef.current?.clear()
     const controller = new AbortController()
     requestAbort.current = controller
@@ -443,11 +476,11 @@ export default function ChatWindow({
           setMessages(current => current.filter(item => item !== turn))
         }
         if (err.aborted) {
-          keepDraft(question, targetBookId)
+          keepDraft(question, targetBookId, targetBookTitle)
           setAnnouncement(hasPartial ? 'Đã dừng câu trả lời. Phần nội dung đã nhận vẫn được giữ lại.' : 'Đã dừng câu trả lời.')
         } else {
           if (!err.retryUntil) setError(err.message)
-          keepDraft(question, targetBookId)
+          keepDraft(question, targetBookId, targetBookTitle)
           if (err.code === 'chat_history_changed' && activeId.current) {
             try {
               const updated = await api(`/conversations/${activeId.current}`)
@@ -479,14 +512,15 @@ export default function ChatWindow({
     lastConsumedPrompt.current = pendingPrompt
     const text = pendingPrompt.text
     const bookId = pendingPrompt.bookId
+    const bookTitle = pendingPrompt.bookTitle || ''
     onConsumePrompt?.()
     if (manualPrompt.current === pendingPrompt) {
       manualPrompt.current = null
-      keepDraft(text, bookId)
+      keepDraft(text, bookId, bookTitle)
       inputRef.current?.focus()
-    } else if (pendingPrompt.autoSend) void send(text, bookId)
+    } else if (pendingPrompt.autoSend) void send(text, { bookId, bookTitle })
     else {
-      draftBook.current = bookId ? { text, bookId } : null
+      setAttachedBook(bookId ? { id: bookId, title: bookTitle } : null)
       inputRef.current?.setText(text)
       inputRef.current?.focus()
     }
@@ -509,16 +543,27 @@ export default function ChatWindow({
     }
     const instance = new SpeechRecognition()
     recognition.current = instance
-    instance.lang = 'vi-VN'; instance.interimResults = false; instance.maxAlternatives = 1
+    instance.lang = 'vi-VN'; instance.interimResults = true; instance.maxAlternatives = 1
     instance.onresult = event => {
-      const transcript = event?.results?.[0]?.[0]?.transcript
-      if (mounted.current && recognition.current === instance && transcript) {
-        inputRef.current?.appendText(transcript)
+      if (!mounted.current || recognition.current !== instance) return
+      let finalChunk = ''
+      let interimChunk = ''
+      const results = event?.results || []
+      const startIndex = Number.isInteger(event?.resultIndex) ? event.resultIndex : 0
+      for (let i = startIndex; i < results.length; i++) {
+        const res = results[i]
+        const text = res?.[0]?.transcript || ''
+        if (!text) continue
+        if (res.isFinal === false) interimChunk += text
+        else finalChunk += text
       }
+      setInterimTranscript(interimChunk.trim())
+      if (finalChunk) inputRef.current?.appendText(finalChunk)
     }
     instance.onerror = event => {
       if (mounted.current && recognition.current === instance) {
         setListening(false)
+        setInterimTranscript('')
         recognition.current = null
         setError(event?.error === 'not-allowed'
           ? 'Chưa được cấp quyền micro. Hãy cho phép micro trong cài đặt trình duyệt.'
@@ -528,6 +573,7 @@ export default function ChatWindow({
     instance.onend = () => {
       if (mounted.current && recognition.current === instance) {
         setListening(false)
+        setInterimTranscript('')
         recognition.current = null
       }
     }
@@ -544,7 +590,7 @@ export default function ChatWindow({
     const alreadySpeaking = speech.current?.item === item
     stopSpeech()
     if (alreadySpeaking) return
-    const text = String(item.content || '').replace(/\[([^\]\n]+)\]\(https?:\/\/[^)\s]+\)/g, '$1')
+    const text = stripMarkdownForSpeech(item.content)
     const current = { item }
     speech.current = current
     async function playServerSpeech() {
@@ -566,7 +612,7 @@ export default function ChatWindow({
     }
     const synthesis = window.speechSynthesis
     const voices = synthesis?.getVoices?.().filter(v => v.localService && /^vi(?:-|$)/i.test(v.lang)) || []
-    const chosenVoice = voices.find(v => v.lang.toLowerCase() === 'vi-vn') || voices[0]
+    const chosenVoice = viVoiceRef.current || voices.find(v => v.lang.toLowerCase() === 'vi-vn') || voices[0]
     if (!chosenVoice || !window.SpeechSynthesisUtterance) { void playServerSpeech(); return }
     const utterance = new window.SpeechSynthesisUtterance(text)
     current.utterance = utterance
@@ -617,8 +663,12 @@ export default function ChatWindow({
 
   const retryLastPrompt = useCallback(() => {
     if (busy || !lastRetryPrompt) return
-    void send(lastRetryPrompt.content, lastRetryPrompt.book_id)
-  }, [busy, lastRetryPrompt, send])
+    const lastAssistant = lastAssistantIndex >= 0 ? messagesRef.current[lastAssistantIndex] : null
+    void send(lastRetryPrompt.content, {
+      bookId: lastRetryPrompt.book_id,
+      retryIncomplete: Boolean(lastAssistant?.incomplete),
+    })
+  }, [busy, lastAssistantIndex, lastRetryPrompt, send])
 
   return (
     <section className="chat-workspace" aria-label="Trợ lý thư viện">
@@ -656,6 +706,7 @@ export default function ChatWindow({
             {messages.map((item, index) => {
               const playback = speechView?.item === item ? speechView : null
               const isLastAssistant = index === lastAssistantIndex
+              const needsBusyProp = isLastAssistant || Boolean(item.books?.length)
               return (
                 <ChatMessage
                   item={item}
@@ -666,7 +717,7 @@ export default function ChatWindow({
                   onRetry={isLastAssistant && lastRetryPrompt ? retryLastPrompt : undefined}
                   circulationEnabled={circulationEnabled}
                   onLogin={onLogin}
-                  busy={busy || sendPaused}
+                  busy={needsBusyProp ? (busy || sendPaused) : false}
                   key={item.id || `${item.role}-${index}`}
                   isSpeaking={Boolean(playback && !playback.error)}
                   speechControl={playback && (
@@ -710,7 +761,13 @@ export default function ChatWindow({
       </div>
       <div className="chat-bottom">
         <ErrorNotice>{error}</ErrorNotice>
-        {listening && <Notice>Đang nghe tiếng Việt… Nhấn dừng khi hoàn tất. Lời nói được chuyển thành chữ trước khi gửi; dịch vụ giọng nói phụ thuộc trình duyệt.</Notice>}
+        {listening && (
+          <Notice>
+            {interimTranscript
+              ? `Đang nghe: “${interimTranscript}”`
+              : 'Đang nghe tiếng Việt… Nhấn dừng khi hoàn tất. Lời nói được chuyển thành chữ trước khi gửi; dịch vụ giọng nói phụ thuộc trình duyệt.'}
+          </Notice>
+        )}
         {suggestions.length > 0 && (
           <div className="suggestions">
             {suggestions.map((text, index) => (
@@ -729,6 +786,8 @@ export default function ChatWindow({
           sendPaused={sendPaused}
           onVoice={voice}
           listening={listening}
+          attachedBook={attachedBook}
+          onClearBook={() => setAttachedBook(null)}
         />
         <p className="composer-note">
           {user
@@ -752,9 +811,9 @@ export default function ChatWindow({
                 setDetailBookId(null)
                 const text = `Cho tôi biết thông tin và tóm tắt tài liệu ${quoteBookTitle(book.title)}`
                 if (getServerRetryUntil()) {
-                  keepDraft(text, book.id)
+                  keepDraft(text, book.id, book.title)
                   inputRef.current?.focus()
-                } else void send(text, book.id)
+                } else void send(text, { bookId: book.id, bookTitle: book.title })
               }}
             />
           </Suspense>

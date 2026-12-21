@@ -406,7 +406,11 @@ async def chat_stream(payload: ChatRequest, request: Request, user: OptionalUser
         worker = asyncio.create_task(anyio.to_thread.run_sync(run_turn))
         try:
             while True:
-                event_name, event_data = await queue.get()
+                try:
+                    event_name, event_data = await asyncio.wait_for(queue.get(), timeout=15.0)
+                except TimeoutError:
+                    yield ': ping\n\n'
+                    continue
                 yield _sse_event(event_name, event_data)
                 if event_name in ('done', 'error'):
                     finished = True

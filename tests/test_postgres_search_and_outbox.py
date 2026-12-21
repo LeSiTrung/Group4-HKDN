@@ -898,8 +898,14 @@ def test_startup_warms_first_page_without_freezing_stock(pg_dsn, sample_sqlite, 
         db.execute("UPDATE uth_library.books SET title='Logistics' WHERE id=1")
     for key in ('UTH_DATABASE_URL', 'UTH_NODE', 'UTH_ORIGIN_SECRET', 'UTH_DEFENSE_DEMO', 'CRAWL_SEEDS'):
         monkeypatch.delenv(key, raising=False)
-    for key, value in dict(UTH_POSTGRES_URL=pg_dsn, CATALOG_WARMUP='true', ENABLE_VECTORS='false',
-                           LLM_PROVIDER='none', ENABLE_CIRCULATION='true', CRAWL_INTERVAL_HOURS='0').items():
+    for key, value in {
+        'UTH_POSTGRES_URL': pg_dsn,
+        'CATALOG_WARMUP': 'true',
+        'ENABLE_VECTORS': 'false',
+        'LLM_PROVIDER': 'none',
+        'ENABLE_CIRCULATION': 'true',
+        'CRAWL_INTERVAL_HOURS': '0',
+    }.items():
         monkeypatch.setenv(key, value)
     app = create_app(tmp_path / 'startup')
     with TestClient(app) as client:
@@ -980,3 +986,28 @@ def test_chat_profile_reads_live_session_and_prunes_expired_memory(pg_dsn, sampl
         with pytest.raises(HTTPException) as revoked:
             _reader_profile(app.state, user)
         assert revoked.value.status_code == 401
+
+
+def test_study_recommendations_uses_book_search_fts(pg_dsn, sample_sqlite, tmp_path, monkeypatch):
+    monkeypatch.setenv('LLM_PROVIDER', 'none')
+    monkeypatch.setenv('ENABLE_VECTORS', 'false')
+    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
+    with psycopg.connect(pg_dsn) as conn:
+        conn.execute(
+            "UPDATE uth_library.books SET title='Giáo trình Lập trình Python cơ bản', subjects='Công nghệ thông tin', published=TRUE WHERE id=1"
+        )
+        plan_rows = conn.execute(
+            "EXPLAIN SELECT b.id FROM uth_library.books b "
+            "JOIN uth_library.book_search bs ON bs.book_id=b.id "
+            "WHERE bs.published=TRUE AND bs.search_vector @@ to_tsquery('simple', '''lap'':AC <-> ''trinh'':AC | ''python'':AC')"
+        ).fetchall()
+        assert any('book_search' in row[0] for row in plan_rows)
+    app = create_app(tmp_path / 'study-rec-pg', testing=True, postgres_url=pg_dsn)
+    with TestClient(app, headers={'X-Requested-With': 'LibraryAssistant'}) as client:
+        assert client.post('/api/auth/register', json={
+            'name': 'PG Study Reader', 'email': 'pgstudy@example.test', 'password': 'synthetic-fixture-pass',
+        }).status_code == 201
+        res = client.get('/api/study-recommendations', params={'field': 'Công nghệ thông tin'})
+        assert res.status_code == 200, res.text
+        items = res.json()
+        assert any(item['id'] == 1 for item in items)

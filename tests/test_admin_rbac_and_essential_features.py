@@ -261,3 +261,37 @@ def test_audit_log_filtering_csv_export_expiring_alerts_and_backup(app_instance)
         assert conn.execute('SELECT count(*) FROM sessions').fetchone()[0] == 0
         actions = [r[0] for r in conn.execute('SELECT action FROM audit')]
         assert 'system.backup' in actions
+
+
+def test_staff_badges_accessible_to_admin_and_librarian_only(app_instance):
+    app, admin_client, _ = app_instance
+    lib = admin_client.post('/api/admin/users', json={
+        'name': 'Thủ thư Badge',
+        'email': 'badge.lib@ut.edu.vn',
+        'password': PASSWORD,
+        'role': 'librarian',
+    })
+    assert lib.status_code == 201
+    rdr = admin_client.post('/api/admin/users', json={
+        'name': 'Bạn đọc Badge',
+        'email': 'badge.reader@ut.edu.vn',
+        'password': PASSWORD,
+        'role': 'reader',
+    })
+    assert rdr.status_code == 201
+
+    admin_badges = admin_client.get('/api/admin/badges')
+    assert admin_badges.status_code == 200
+    payload = admin_badges.json()
+    assert set(payload.keys()) == {'knowledge', 'gaps', 'renewals', 'circulation', 'tasks'}
+    assert all(isinstance(v, int) and v >= 0 for v in payload.values())
+
+    with TestClient(app, headers=HEADERS) as lib_client:
+        assert lib_client.post('/api/auth/login', json={'email': 'badge.lib@ut.edu.vn', 'password': PASSWORD}).status_code == 200
+        lib_badges = lib_client.get('/api/admin/badges')
+        assert lib_badges.status_code == 200
+        assert lib_badges.json() == payload
+
+    with TestClient(app, headers=HEADERS) as reader_client:
+        assert reader_client.post('/api/auth/login', json={'email': 'badge.reader@ut.edu.vn', 'password': PASSWORD}).status_code == 200
+        assert reader_client.get('/api/admin/badges').status_code == 403

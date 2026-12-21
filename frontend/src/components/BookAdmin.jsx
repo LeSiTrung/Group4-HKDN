@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
-import { api, pickSafeUrl } from '../services/chatApi.js'
+import { api, downloadApiFile, pickSafeUrl } from '../services/chatApi.js'
 import { localTodayIso } from '../utils/download.js'
 import { displayDate, Empty, ErrorBoundary, ErrorNotice, ExternalLink, Field, Icon, Modal, Notice } from './UI.jsx'
 import { ImportModal, IndexingReview } from '@adminViews'
@@ -7,6 +7,8 @@ import './adminOperations.css'
 
 export default function BookAdmin({ rows, busy = false, error = '', modalError, clearModalError, query = { q: '', page: 1, published: 'all', kind: 'all' }, onQuery, onMutate, circulationEnabled = true }) {
   const [editing, setEditing] = useState(null)
+  const [editDirty, setEditDirty] = useState(false)
+  useEffect(() => { setEditDirty(false) }, [editing])
   const [indexing, setIndexing] = useState(null)
   const [removing, setRemoving] = useState(null)
   const [importing, setImporting] = useState(false)
@@ -21,6 +23,7 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
   const [stockBusy, setStockBusy] = useState(false)
   const [stockError, setStockError] = useState('')
   const [stockNotice, setStockNotice] = useState('')
+  const [exporting, setExporting] = useState(false)
   const [search, setSearch] = useState(query.q || '')
   const [localStatusFilter, setLocalStatusFilter] = useState('all')
   const [localKindFilter, setLocalKindFilter] = useState('all')
@@ -258,6 +261,30 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
               {bulkMode ? 'Xong chọn nhiều' : 'Chọn nhiều'}
             </button>
           )}
+          <button
+            type="button"
+            className="secondary extra-tool"
+            disabled={busy || exporting}
+            onClick={async () => {
+              setExporting(true)
+              setStockError('')
+              try {
+                const params = new URLSearchParams({
+                  ...(query.q ? { q: query.q } : {}),
+                  ...(kindFilter !== 'all' ? { kind: kindFilter } : {}),
+                  ...(statusFilter !== 'all' ? { published: statusFilter } : {}),
+                })
+                await downloadApiFile(`/admin/books/export${params.toString() ? `?${params}` : ''}`, `uth-danh-muc-${localTodayIso()}.xlsx`)
+                if (mounted.current) setStockNotice('Đã xuất danh mục tài liệu ra tệp Excel (.xlsx).')
+              } catch (err) {
+                if (mounted.current) setStockError(err.message)
+              } finally {
+                if (mounted.current) setExporting(false)
+              }
+            }}
+          >
+            <Icon name="download" size={16} />{exporting ? 'Đang xuất…' : 'Xuất Excel'}
+          </button>
           <button type="button" className="secondary extra-tool" disabled={busy} onMouseEnter={() => { void ImportModal.preload() }} onFocus={() => { void ImportModal.preload() }} onClick={openFileImport}><Icon name="upload" size={16} />Nhập từ tệp</button>
           <button type="button" className="secondary extra-tool" disabled={busy} onClick={openImport}><Icon name="download" size={16} />Nhập JSON</button>
           <button type="button" className="primary" disabled={busy} onClick={() => openEdit({})}><Icon name="plus" size={16} />Thêm tài liệu</button>
@@ -388,8 +415,8 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
         </nav>
       )}
       {editing && (
-        <Modal title={editing.id ? 'Sửa biểu ghi tài liệu' : 'Thêm tài liệu vào danh mục'} onClose={() => { if (!busy) { clearModalError?.(); setEditing(null) } }}>
-          <form className="stack" key={editing.id ?? 'new'} onSubmit={save}>
+        <Modal title={editing.id ? 'Sửa biểu ghi tài liệu' : 'Thêm tài liệu vào danh mục'} unsavedChanges={editDirty} onClose={() => { if (!busy) { clearModalError?.(); setEditDirty(false); setEditing(null) } }}>
+          <form className="stack" key={editing.id ?? 'new'} onInput={() => setEditDirty(true)} onChange={() => setEditDirty(true)} onSubmit={save}>
             <Field label="Nhan đề"><input name="title" defaultValue={editing.title || ''} required maxLength={500} /></Field>
             <div className="form-grid">
               <Field label="Tác giả"><input name="author" defaultValue={editing.author || ''} maxLength={300} /></Field>
@@ -466,10 +493,13 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
         <Modal title="Cập nhật số bản tài liệu giấy" onClose={() => { if (!stockBusy) setStockEdit(null) }}>
           <form className="stack" onSubmit={saveStock}>
             <p><strong>{stockEdit.title}</strong></p>
+            {Number(stockEdit.active_loans || 0) > 0 && (
+              <Notice>Hiện có {stockEdit.active_loans} bản đang được mượn/đăng ký. Tổng số bản tối thiểu hợp lệ là {stockEdit.active_loans}.</Notice>
+            )}
             <Field label="Tổng số bản giấy trong kho" hint="Nhập từ 0 đến 999 bản. Sau khi lưu, số bản sẽ do hệ thống cục bộ quản lý.">
               <input
                 type="number"
-                min={0}
+                min={Number(stockEdit.active_loans || 0)}
                 max={999}
                 value={stockValue}
                 onChange={event => setStockValue(event.target.value)}

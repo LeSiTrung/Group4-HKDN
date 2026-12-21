@@ -95,6 +95,9 @@ function validatePreviewData(target, data) {
 
 function PdfOriginal({ file, origin }) {
   const [url, setUrl] = useState('')
+  const isTouchOrSmall = typeof window !== 'undefined' && Boolean(
+    window.matchMedia?.('(pointer: coarse)')?.matches || window.matchMedia?.('(max-width: 768px)')?.matches,
+  )
   useEffect(() => {
     if (!(file instanceof Blob) || !URL.createObjectURL) return
     const href = URL.createObjectURL(new Blob([file], { type: 'application/pdf' }))
@@ -107,8 +110,12 @@ function PdfOriginal({ file, origin }) {
   if (!url || !url.startsWith('blob:')) return null
   const src = `${url}#page=${page}`
   return <aside className="original-pdf">
-    <a href={src} target="_blank" rel="noopener noreferrer">Mở PDF gốc · Trang {page}</a>
-    <iframe title="Đối chiếu PDF gốc" src={src} referrerPolicy="no-referrer" />
+    <a className={isTouchOrSmall ? 'secondary compact-action' : undefined} href={src} target="_blank" rel="noopener noreferrer">
+      Mở PDF gốc · Trang {page}
+    </a>
+    {isTouchOrSmall
+      ? <small className="subtle">Trên điện thoại/máy tính bảng, hãy mở PDF trong thẻ mới để đọc rõ từng trang.</small>
+      : <iframe title="Đối chiếu PDF gốc" src={src} referrerPolicy="no-referrer" />}
   </aside>
 }
 
@@ -130,6 +137,7 @@ export default function ImportModal({
   const [modified, setModified] = useState(false)
   const mappingPending = Object.keys(columnEdits).length > 0
   const [suggesting,setSuggesting] = useState(false)
+  const [batchField, setBatchField] = useState(() => (target === 'knowledge' ? 'category' : 'author'))
   const [batchValue,setBatchValue] = useState('')
   const [files, setFiles] = useState([])
   const [dragging, setDragging] = useState(false)
@@ -614,6 +622,7 @@ export default function ImportModal({
       title={isKnowledge ? 'Nhập tri thức từ tệp (DOCX / PDF / Excel)' : 'Nhập danh mục tài liệu từ tệp (Excel / DOCX / PDF)'}
       className="import-modal"
       focusResetKey={Boolean(preview)}
+      unsavedChanges={Boolean(preview && modified)}
       onClose={() => { if (!activeBusy) { onClearError?.(); onClose() } }}
     >
       {!preview ? (
@@ -914,9 +923,40 @@ export default function ImportModal({
                 setLocalError('Không tạo được tệp Excel. Hãy thử lại hoặc lọc các mục cần sửa.')
               }
             }}>Tải Excel các dòng lỗi</button>}
-            <label>{isKnowledge?'Danh mục chung':'Tác giả chung'}<input maxLength={isKnowledge?50:200} value={batchValue} onChange={e=>setBatchValue(e.target.value)}/></label>
+            <label>
+              Trường áp dụng hàng loạt
+              <select
+                aria-label="Chọn trường áp dụng hàng loạt"
+                value={batchField}
+                onChange={e => { setBatchField(e.target.value); setBatchValue('') }}
+              >
+                {isKnowledge ? (
+                  <>
+                    <option value="category">Danh mục chung</option>
+                    <option value="verified_by">Người / đơn vị xác minh</option>
+                    <option value="source_title">Tên nguồn chung</option>
+                  </>
+                ) : (
+                  <>
+                    <option value="author">Tác giả chung</option>
+                    <option value="subjects">Chủ đề chung</option>
+                    <option value="year">Năm xuất bản (4 số)</option>
+                  </>
+                )}
+              </select>
+            </label>
+            <label>
+              Giá trị áp dụng
+              <input
+                aria-label="Giá trị áp dụng hàng loạt"
+                maxLength={batchField === 'year' ? 4 : isKnowledge ? 100 : 200}
+                value={batchValue}
+                onChange={e => setBatchValue(e.target.value)}
+                placeholder={batchField === 'year' ? 'VD: 2025' : 'Nhập giá trị…'}
+              />
+            </label>
             <button type="button" className="secondary" disabled={!batchValue.trim()||!stats.selectedValid||activeBusy}
-              onClick={() => updateItemField('selected', isKnowledge ? 'category' : 'author', batchValue.trim())}>Áp dụng cho mục đã chọn</button>
+              onClick={() => updateItemField('selected', batchField, batchValue.trim())}>Áp dụng cho mục đã chọn</button>
           </div>
           <div className="inline-actions space-between import-review-toolbar">
             <div className="inline-actions" role="group" aria-label="Lọc mục xem trước">

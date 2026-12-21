@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { copyText } from '../utils/clipboard.js'
 import { displayDate, Empty, ErrorNotice, Field, Icon, Modal, Notice } from './UI.jsx'
 import './adminOperations.css'
 
@@ -20,7 +21,7 @@ const RBAC_MATRIX = [
   ['Tổng quan hệ thống, kiểm tra AI & cập nhật chỉ mục vector', true, false, false],
   ['Thu thập dữ liệu tự động (Crawler)', true, false, false],
   ['Quản lý tài khoản, tạo cán bộ & phân quyền vai trò', true, false, false],
-  ['Nhật ký kiểm duyệt toàn hệ thống & sao lưu CSDL SQLite', true, false, false],
+  ['Nhật ký kiểm duyệt toàn hệ thống & sao lưu CSDL', true, false, false],
 ]
 
 function generateStrongPassword() {
@@ -30,51 +31,105 @@ function generateStrongPassword() {
   return Array.from(bytes, b => alphabet[b % alphabet.length]).join('')
 }
 
-export default function UsersAdmin({ rows, currentUser, busy = false, modalError = '', clearModalError, onMutate }) {
-  const [search, setSearch] = useState('')
-  const [filter, setFilter] = useState('all')
+export default function UsersAdmin({ rows, currentUser, busy = false, modalError = '', clearModalError, query, onQuery, onMutate }) {
+  const serverPaginated = Boolean(rows && !Array.isArray(rows) && Array.isArray(rows.items) && onQuery)
+  const [search, setSearch] = useState(query?.q || '')
+  const [filter, setFilter] = useState(() => (
+    query?.role && query.role !== 'all' ? query.role : (query?.active && query.active !== 'all' ? query.active : 'all')
+  ))
   const [sort, setSort] = useState('default')
   const [page, setPage] = useState(1)
   const [creating, setCreating] = useState(false)
   const [newPassword, setNewPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
+  const [copiedPwd, setCopiedPwd] = useState(false)
+  const copyTimer = useRef(null)
   const [roleEditing, setRoleEditing] = useState(null)
   const [selectedRole, setSelectedRole] = useState('librarian')
   const [locking, setLocking] = useState(null)
 
-  const allUsers = Array.isArray(rows) ? rows : []
+  useEffect(() => () => clearTimeout(copyTimer.current), [])
 
-  const counts = useMemo(() => ({
-    total: allUsers.length,
-    admin: allUsers.filter(r => r.role === 'admin').length,
-    librarian: allUsers.filter(r => r.role === 'librarian').length,
-    reader: allUsers.filter(r => r.role === 'reader').length,
-    active: allUsers.filter(r => r.active).length,
-    inactive: allUsers.filter(r => !r.active).length,
-    lockedReaders: allUsers.filter(r => r.role === 'reader' && !r.active).length,
-  }), [allUsers])
+  const allUsers = Array.isArray(rows) ? rows : (Array.isArray(rows?.items) ? rows.items : [])
+
+  const counts = useMemo(() => {
+    if (rows && !Array.isArray(rows) && rows.summary) {
+      return {
+        total: Number(rows.summary.total ?? 0),
+        admin: Number(rows.summary.admin ?? 0),
+        librarian: Number(rows.summary.librarian ?? 0),
+        reader: Number(rows.summary.reader ?? 0),
+        active: Number(rows.summary.active ?? 0),
+        inactive: Number(rows.summary.inactive ?? 0),
+        lockedReaders: Number(rows.summary.locked_readers ?? 0),
+      }
+    }
+    return {
+      total: allUsers.length,
+      admin: allUsers.filter(r => r.role === 'admin').length,
+      librarian: allUsers.filter(r => r.role === 'librarian').length,
+      reader: allUsers.filter(r => r.role === 'reader').length,
+      active: allUsers.filter(r => r.active).length,
+      inactive: allUsers.filter(r => !r.active).length,
+      lockedReaders: allUsers.filter(r => r.role === 'reader' && !r.active).length,
+    }
+  }, [rows, allUsers])
 
   const indexed = useMemo(() => allUsers.map(row => ({
     row, text: fold(`${row.name} ${row.email}`),
   })), [allUsers])
   const filteredUsers = useMemo(() => {
     const needle = fold(search.trim())
-    const results = indexed.filter(({ row, text }) => {
-      if (ROLE_META[filter] && row.role !== filter) return false
-      if (filter === 'active' && !row.active) return false
-      if (filter === 'inactive' && row.active) return false
-      return text.includes(needle) || needle === `#${row.id}`
-    }).map(item => item.row)
+    const results = serverPaginated
+      ? [...allUsers]
+      : indexed.filter(({ row, text }) => {
+        if (ROLE_META[filter] && row.role !== filter) return false
+        if (filter === 'active' && !row.active) return false
+        if (filter === 'inactive' && row.active) return false
+        return text.includes(needle) || needle === `#${row.id}`
+      }).map(item => item.row)
     if (sort === 'name') {
       const collator = new Intl.Collator('vi')
       results.sort((a, b) => collator.compare(a.name, b.name))
     }
     if (sort === 'loans') results.sort((a, b) => (b.active_loans || 0) - (a.active_loans || 0))
     return results
-  }, [indexed, filter, search, sort])
-  const pages = Math.max(1, Math.ceil(filteredUsers.length / PAGE_SIZE))
-  const current = Math.min(page, pages)
-  const visible = filteredUsers.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE)
+  }, [serverPaginated, allUsers, indexed, filter, search, sort])
+  const totalCount = serverPaginated ? Number(rows.total ?? filteredUsers.length) : filteredUsers.length
+  const pageSize = serverPaginated ? Number(rows.page_size || PAGE_SIZE) : PAGE_SIZE
+  const pages = Math.max(1, Math.ceil(totalCount / pageSize))
+  const current = serverPaginated ? Number(rows.page || query?.page || 1) : Math.min(page, pages)
+  const visible = serverPaginated ? filteredUsers : filteredUsers.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE)
+
+  function applyFilter(nextFilter) {
+    setFilter(nextFilter)
+    if (serverPaginated) {
+      const nextRole = ROLE_META[nextFilter] ? nextFilter : 'all'
+      const nextActive = nextFilter === 'active' || nextFilter === 'inactive' ? nextFilter : 'all'
+      onQuery({ q: search.trim(), role: nextRole, active: nextActive, page: 1 })
+    } else {
+      setPage(1)
+    }
+  }
+
+  function applySearch(nextSearch) {
+    setSearch(nextSearch)
+    if (serverPaginated) {
+      onQuery({
+        q: nextSearch.trim(),
+        role: ROLE_META[filter] ? filter : 'all',
+        active: filter === 'active' || filter === 'inactive' ? filter : 'all',
+        page: 1,
+      })
+    } else {
+      setPage(1)
+    }
+  }
+
+  function turnPage(nextPage) {
+    if (serverPaginated) onQuery({ ...(query || {}), page: nextPage })
+    else setPage(nextPage)
+  }
 
   function closeCreate() {
     if (busy) return
@@ -82,6 +137,7 @@ export default function UsersAdmin({ rows, currentUser, busy = false, modalError
     setCreating(false)
     setNewPassword('')
     setShowPassword(false)
+    setCopiedPwd(false)
   }
 
   async function handleCreate(event) {
@@ -190,11 +246,11 @@ export default function UsersAdmin({ rows, currentUser, busy = false, modalError
               aria-label="Tìm tài khoản người dùng"
               value={search}
               type="search"
-              onChange={event => { setSearch(event.target.value); setPage(1) }}
+              onChange={event => applySearch(event.target.value)}
               placeholder="Tên, email hoặc #ID…"
             />
           </label>
-          <select aria-label="Lọc vai trò hoặc trạng thái tài khoản" value={filter} onChange={event => { setFilter(event.target.value); setPage(1) }}>
+          <select aria-label="Lọc vai trò hoặc trạng thái tài khoản" value={filter} onChange={event => applyFilter(event.target.value)}>
             <option value="all">Tất cả tài khoản ({counts.total})</option>
             <option value="admin">Quản trị viên ({counts.admin})</option>
             <option value="librarian">Thủ thư ({counts.librarian})</option>
@@ -219,8 +275,11 @@ export default function UsersAdmin({ rows, currentUser, busy = false, modalError
       </div>
 
       <div className="ops-summary">
-        <span role="status">{filteredUsers.length.toLocaleString('vi')} tài khoản</span>
-        {(search || filter !== 'all' || sort !== 'default') && <button type="button" className="text-button" onClick={() => { setSearch(''); setFilter('all'); setSort('default'); setPage(1) }}>Đặt lại</button>}
+        <span role="status">{totalCount.toLocaleString('vi')} tài khoản</span>
+        {(search || filter !== 'all' || sort !== 'default') && <button type="button" className="text-button" onClick={() => {
+          setSearch(''); setFilter('all'); setSort('default'); setPage(1)
+          if (serverPaginated) onQuery({ q: '', role: 'all', active: 'all', page: 1 })
+        }}>Đặt lại</button>}
         <select aria-label="Sắp xếp tài khoản" value={sort} onChange={event => { setSort(event.target.value); setPage(1) }}>
           <option value="default">Mã tăng dần</option>
           <option value="name">Họ tên A–Z</option>
@@ -301,9 +360,9 @@ export default function UsersAdmin({ rows, currentUser, busy = false, modalError
       </div>
 
       {pages > 1 && <nav className="pagination" aria-label="Phân trang tài khoản">
-        <button className="secondary" disabled={current <= 1} onClick={() => setPage(current - 1)}>Trang trước</button>
+        <button type="button" className="secondary" disabled={busy || current <= 1} onClick={() => turnPage(current - 1)}>Trang trước</button>
         <span aria-live="polite">Trang {current} / {pages}</span>
-        <button className="secondary" disabled={current >= pages} onClick={() => setPage(current + 1)}>Trang sau</button>
+        <button type="button" className="secondary" disabled={busy || current >= pages} onClick={() => turnPage(current + 1)}>Trang sau</button>
       </nav>}
       {creating && (
         <Modal title="Tạo tài khoản mới" onClose={closeCreate}>
@@ -346,10 +405,27 @@ export default function UsersAdmin({ rows, currentUser, busy = false, modalError
                   type="button"
                   className="secondary compact-action"
                   disabled={!globalThis.crypto?.getRandomValues || busy}
-                  onClick={() => { setNewPassword(generateStrongPassword()); setShowPassword(true) }}
+                  onClick={() => { setNewPassword(generateStrongPassword()); setShowPassword(true); setCopiedPwd(false) }}
                 >
                   Tạo ngẫu nhiên
                 </button>
+                {newPassword && (
+                  <button
+                    type="button"
+                    className="secondary compact-action"
+                    disabled={busy}
+                    onClick={async () => {
+                      try {
+                        await copyText(newPassword)
+                        setCopiedPwd(true)
+                        clearTimeout(copyTimer.current)
+                        copyTimer.current = setTimeout(() => setCopiedPwd(false), 2000)
+                      } catch { /* ignore clipboard errors */ }
+                    }}
+                  >
+                    <Icon name={copiedPwd ? 'check' : 'copy'} size={14} />{copiedPwd ? 'Đã chép' : 'Sao chép'}
+                  </button>
+                )}
               </div>
             </Field>
             <ErrorNotice>{modalError}</ErrorNotice>

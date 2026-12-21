@@ -893,7 +893,10 @@ class VectorIndex:
                 total = len(documents)
                 obsolete, offset = [], None
                 if exists:
-                    from qdrant_client.models import OverwritePayloadOperation, SetPayload
+                    from qdrant_client.models import (
+                        OverwritePayloadOperation,
+                        SetPayload,
+                    )
                     remote = self._is_remote_client()
                     self.namespaces[namespace] = {'sources': len(rows), 'chunks': 0,
                                                   'target_chunks': total, 'ready': False}
@@ -1104,12 +1107,22 @@ class VectorIndex:
             self._kind_payload_ready[collection] = False
             return False
         try:
-            sample, _ = self.client.scroll(collection, limit=1, with_payload=['kind'], with_vectors=False)
-            ready = bool(sample) and bool((sample[0].payload or {}).get('kind'))
+            sample, _ = self.client.scroll(collection, limit=10, with_payload=['kind'], with_vectors=False)
+            ready = bool(sample) and all(bool((pt.payload or {}).get('kind')) for pt in sample)
         except Exception:  # noqa: BLE001 - fall back safely if kind probe fails
             ready = False
         self._kind_payload_ready[collection] = ready
         return ready
+
+    def embed_texts(self, texts: list[str]):
+        """Serialize ONNX/fastembed encoding under VectorIndex.lock for admin utilities."""
+        if not texts:
+            return []
+        with self.lock:
+            model = self.model
+            if model is None:
+                return None
+            return list(model.embed(texts))
 
     def _query_collection_chunks(self, question, corpus, namespace, collection, *, source_ids=None, kind=None, limit=None):
         from qdrant_client.models import FieldCondition, Filter, MatchAny, MatchValue

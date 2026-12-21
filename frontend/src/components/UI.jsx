@@ -1,4 +1,4 @@
-import { cloneElement, Component, useEffect, useId, useRef } from 'react'
+import { cloneElement, Component, useEffect, useId, useRef, useState } from 'react'
 import { safeUrl } from '../services/chatApi.js'
 import { resetLazyViews } from './lazyViews.js'
 
@@ -123,7 +123,7 @@ export function ExternalLink({ href, children, fallback, className, target: _tar
   }
   return <a {...props} className={className} href={url} target="_blank" rel="noopener noreferrer">{children}</a>
 }
-export function Modal({ title, onClose, className = '', children, overline, focusResetKey }) {
+export function Modal({ title, onClose, className = '', children, overline, focusResetKey, unsavedChanges = false }) {
   const titleId = useId()
   const ref = useRef(null)
   const pointerDownInside = useRef(false)
@@ -131,16 +131,31 @@ export function Modal({ title, onClose, className = '', children, overline, focu
   const closeButton = useRef(null)
   const previousTitle = useRef(title)
   const previousFocusResetKey = useRef(focusResetKey)
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
+  useEffect(() => {
+    if (!unsavedChanges) setConfirmDiscard(false)
+  }, [unsavedChanges])
+  const requestClose = () => {
+    if (unsavedChanges && !confirmDiscard) {
+      setConfirmDiscard(true)
+      ref.current?.scrollTo?.({ top: 0, behavior: 'smooth' })
+      return
+    }
+    setConfirmDiscard(false)
+    onClose()
+  }
   useEffect(() => {
     // Keep focus in this dialog when its body changes without remounting it.
     if (previousFocusResetKey.current !== focusResetKey) {
       previousFocusResetKey.current = focusResetKey
+      setConfirmDiscard(false)
       ref.current.scrollTop = 0
       closeButton.current?.focus({ preventScroll: true })
     }
   }, [focusResetKey])
   useEffect(() => {
     if (previousTitle.current !== title && heading.current) {
+      setConfirmDiscard(false)
       ref.current.scrollTop = 0
       heading.current.focus({ preventScroll: true })
     }
@@ -188,7 +203,7 @@ export function Modal({ title, onClose, className = '', children, overline, focu
       ref={ref}
       className={`modal ${className}`.trim()}
       aria-labelledby={titleId}
-      onCancel={event => { event.preventDefault(); onClose() }}
+      onCancel={event => { event.preventDefault(); requestClose() }}
       onMouseDown={event => { pointerDownInside.current = event.target !== ref.current }}
       onClick={event => {
         const startedInside = pointerDownInside.current
@@ -196,14 +211,23 @@ export function Modal({ title, onClose, className = '', children, overline, focu
         if (!startedInside && event.target === ref.current) {
           const rect = ref.current.getBoundingClientRect()
           if (!event.detail || event.clientX < rect.left || event.clientX > rect.right ||
-              event.clientY < rect.top || event.clientY > rect.bottom) onClose()
+              event.clientY < rect.top || event.clientY > rect.bottom) requestClose()
         }
       }}
     >
       <div className="modal-head">
         {overline ? <div>{overline}<h2 id={titleId} ref={heading} tabIndex={-1}>{title}</h2></div> : <h2 id={titleId} ref={heading} tabIndex={-1}>{title}</h2>}
-        <button ref={closeButton} type="button" className="icon-button" aria-label="Đóng hộp thoại" onClick={onClose}><Icon name="close" /></button>
+        <button ref={closeButton} type="button" className="icon-button" aria-label="Đóng hộp thoại" onClick={requestClose}><Icon name="close" /></button>
       </div>
+      {confirmDiscard && (
+        <div className="notice warning-notice modal-discard-bar" role="alert">
+          <span>Bạn có thay đổi chưa lưu. Vẫn đóng hộp thoại?</span>
+          <div className="inline-actions">
+            <button type="button" className="secondary compact-action" onClick={() => setConfirmDiscard(false)}>Tiếp tục sửa</button>
+            <button type="button" className="danger compact-action" onClick={() => { setConfirmDiscard(false); onClose() }}>Đóng và bỏ thay đổi</button>
+          </div>
+        </div>
+      )}
       <div className="modal-body">{children}</div>
     </dialog>
   )
@@ -216,7 +240,7 @@ export function Status({ value }) {
   if (value === 'closed') return <span className="badge warning">Nghỉ phục vụ cả ngày</span>
   if (value === 'succeeded') return <span className="badge success">Đã xác nhận thành công</span>
   const labels = { answered: 'Đã có câu trả lời', clarify: 'Cần làm rõ', not_found: 'Chưa đủ thông tin', out_of_scope: 'Ngoài phạm vi hỗ trợ', catalog_not_found: 'Không tìm thấy tài liệu', record_summary: 'Mô tả từ biểu ghi', stopped: 'Đã dừng giữa chừng', interrupted: 'Phản hồi bị gián đoạn', verified: 'Đã xác minh', reviewed_public: 'Nguồn công khai đã duyệt', needs_confirmation: 'Cần xác nhận', draft: 'Bản nháp', fallback: 'Tra cứu dự phòng', faq: 'Kho tri thức', rag: 'AI có nguồn', catalog: 'Tra cứu danh mục', catalog_ai: 'AI tìm tài liệu', circulation: 'Mượn trả tài liệu', reserved: 'Đã đăng ký', checked_out: 'Đang mượn', returned: 'Đã trả', cancelled: 'Đã hủy', demo_reservation: 'Thư viện mẫu', confirmed: 'Đã xác nhận', renewed: 'Đã gia hạn theo phản hồi thư viện', pending: 'Chờ đối soát', uncertain: 'Chờ đối soát', failed: 'Thất bại', completed: 'Hoàn tất', done: 'Hoàn tất', running: 'Đang chạy', queued: 'Đang chờ' }
-  return <span className={`badge ${['verified', 'confirmed', 'renewed', 'done', 'completed', 'checked_out', 'returned'].includes(value) ? 'success' : ['needs_confirmation', 'pending', 'uncertain', 'failed', 'not_found', 'catalog_not_found', 'reserved', 'stopped', 'interrupted'].includes(value) ? 'warning' : ''}`}>{labels[value] || value || 'Chưa có trạng thái'}</span>
+  return <span className={`badge ${['verified', 'confirmed', 'renewed', 'done', 'completed', 'checked_out', 'returned'].includes(value) ? 'success' : ['needs_confirmation', 'pending', 'uncertain', 'failed', 'not_found', 'catalog_not_found', 'reserved', 'stopped', 'interrupted', 'fallback'].includes(value) ? 'warning' : ''}`}>{labels[value] || value || 'Chưa có trạng thái'}</span>
 }
 const SNAPSHOT_DISCLAIMER_RE = /(?:^|\s+)(?:Metadata được đọc trực tiếp từ bản ghi|Đây là bản chụp thông tin thư mục)[^\n]*?(?:\.(?=\s|$)|$)/gi
 

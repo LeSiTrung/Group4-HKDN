@@ -25,8 +25,8 @@ from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import Headers
 from starlette.middleware.gzip import GZipMiddleware
 
-from app.api.admin import crawl_job
-from app.api.admin import DashboardSnapshot, router as admin_router
+from app.api.admin import DashboardSnapshot, crawl_job
+from app.api.admin import router as admin_router
 from app.api.auth import router as auth_router
 from app.api.catalog import router as catalog_router
 from app.api.channels import (
@@ -43,7 +43,8 @@ from app.api.circulation import router as circulation_router
 from app.api.demo_reservations import router as demo_reservations_router
 from app.api.feedback_review import router as feedback_review_router
 from app.api.history import router as history_router
-from app.api.library import router as library_router, warm_catalog_page
+from app.api.library import router as library_router
+from app.api.library import warm_catalog_page
 from app.api.speech import router as speech_router
 from app.api.speech import speech_configured
 from app.api.study import router as study_router
@@ -57,7 +58,12 @@ from app.services.catalog_sync import SyncManager
 from app.services.import_queue import ImportQueue
 from app.services.integrations import close_client as close_integration_client
 from app.services.knowledge import has_published_knowledge, published_rows, seed, today
-from app.services.llm_service import check_model, circuit_state, provider_name, warm_model
+from app.services.llm_service import (
+    check_model,
+    circuit_state,
+    provider_name,
+    warm_model,
+)
 from app.services.llm_service import close_client as close_llm_client
 from app.services.rag_service import VectorIndex
 from app.services.retrieval import RetrievalMetrics
@@ -289,7 +295,8 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
         try:
             if postgres_url or shared_url:
                 from .services.shared_queue import SharedQueue
-                if not testing and (node or shared_url) and (not settings.secure_cookies or 'https://junndung.tech' not in settings.origins):
+                public_origin = os.getenv('PUBLIC_BASE_URL', 'https://junndung.tech').rstrip('/')
+                if not testing and (node or shared_url) and (not settings.secure_cookies or public_origin not in settings.origins):
                     raise ValueError('Shared mode requires secure cookies and the main site origin')
                 if postgres_url:
                     from .database.postgres import PostgresStore

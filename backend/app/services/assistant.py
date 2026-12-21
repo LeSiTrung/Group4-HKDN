@@ -455,6 +455,23 @@ def _requested_weekdays(q):
     return {labels[match] for match in re.findall(r'\b(?:' + HOURS_DAY + r')\b', q)}
 
 
+def _answer_lunar_holiday(question, q, *, qualify=None):
+    """Give an explicit LIC confirmation notice for lunar holidays without invoking fixed solar calendar rules."""
+    if not _LUNAR_CALENDAR.search(q) or re.search(r'\b(?:thu vien so|dspace|opac|thu vien mau|lien thu vien)\b', q):
+        return None
+    if not (asks_library_hours(q) or _HOLIDAY_SERVICE_HOURS.search(q)):
+        return None
+    if qualify is not None and not qualify():
+        return None
+    return result(
+        'Theo thông tin công khai của LIC UTH, thư viện nghỉ phục vụ vào các ngày lễ, Tết (bao gồm Tết Nguyên đán và Giỗ Tổ Hùng Vương theo âm lịch). '
+        'Vì lịch nghỉ Tết và các ngày lễ âm lịch thay đổi theo từng năm và thông báo nghỉ bù cụ thể của nhà trường, '
+        'bạn không nên dựa vào giờ phục vụ thường lệ mà hãy theo dõi thông báo mới nhất hoặc [liên hệ thư viện](https://lic.ut.edu.vn/lien-he/) trước khi đến.',
+        'needs_confirmation',
+        [_HOLIDAY_POLICY_SOURCE, _HOLIDAY_CONTACT_SOURCE],
+    )
+
+
 def _answer_fixed_holiday(state, question, q, offsets, campuses, clock_matches, *, qualify=None):
     """Don't apply a weekly schedule to a fixed public holiday without a dated LIC notice."""
     if _LUNAR_CALENDAR.search(q) or re.search(r'\b(?:thu vien so|dspace|opac|thu vien mau|lien thu vien)\b', q):
@@ -625,8 +642,8 @@ def _selected_reader_answer(state, question, q, load_published):
     return {**reply, '_summary_question': text} if reply is not None else None
 
 
-def _compound_holiday_card(state, question):
-    """Compose two explicit public questions without general retrieval or model use."""
+def _compound_holiday_card(state, question, *, load_published=None):
+    """Compose two explicit public questions (holiday or weekday hours + reader card) cleanly."""
     if len(question) > 600 or '://' in question or unquoted_text(question) != question:
         return None
     parts = [part.strip() for part in _COMPOUND_READER_BOUNDARY.split(question) if part.strip()]
@@ -660,19 +677,21 @@ def _compound_holiday_card(state, question):
         return card is not None
 
     offsets = {DAY_OFFSETS[match] for match in re.findall(r'\b(?:' + '|'.join(DAY_OFFSETS) + r')\b', q)}
-    holiday = _answer_fixed_holiday(
+    hours_reply = _answer_fixed_holiday(
         state, parts[h], q, offsets,
         tuple(sorted(branches)) or LIBRARY_CAMPUSES, _extract_clock_matches(parts[h]),
         qualify=qualify,
     )
-    if holiday is None or card is None:
+    if hours_reply is None:
+        hours_reply = _answer_lunar_holiday(parts[h], q, qualify=qualify)
+    if hours_reply is None or card is None:
         return None
     card_answer, card_status, card_refs = card
-    sections = [('Giờ phục vụ', holiday['answer'], holiday['sources']),
+    sections = [('Giờ phục vụ', hours_reply['answer'], hours_reply['sources']),
                 ('Giấy tờ vào thư viện', card_answer, card_refs)]
     if h != 0:
         sections.reverse()
-    statuses = {holiday['status'], card_status}
+    statuses = {hours_reply['status'], card_status}
     # Keep evidence visible when one of the two sections can answer and the other needs clarification.
     status = 'answered' if statuses == {'answered'} else 'needs_confirmation'
     return result(
@@ -2412,9 +2431,12 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         chosen = _selected_reader_answer(state, original_question, intent_q, turn_published_rows)
         if chosen is not None:
             return chosen
-        compound = _compound_holiday_card(state, original_question)
+        compound = _compound_holiday_card(state, original_question, load_published=turn_published_rows)
         if compound is not None:
             return compound
+        lunar = _answer_lunar_holiday(original_question, intent_q)
+        if lunar is not None:
+            return lunar
         card_guide = reader_card_guidance(
             original_question, history, is_courtesy=is_courtesy, selection_for=_reader_selection,
         )

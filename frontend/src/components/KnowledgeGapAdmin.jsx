@@ -13,6 +13,8 @@ export default function KnowledgeGapAdmin({
   onReopenGap,
 }) {
   const [searchInput, setSearchInput] = useState(query.q || '')
+  const [dismissingId, setDismissingId] = useState(null)
+  const [dismissNote, setDismissNote] = useState('')
   const pages = rows ? Math.max(1, Math.ceil(rows.total / rows.page_size)) : 1
   const hasSummary = Boolean(rows?.summary)
   const summary = rows?.summary || {
@@ -189,6 +191,14 @@ export default function KnowledgeGapAdmin({
                         >
                           Bỏ qua
                         </button>
+                        <button
+                          type="button"
+                          className="text-button"
+                          disabled={busy}
+                          onClick={() => { setDismissingId(item.message_id); setDismissNote('') }}
+                        >
+                          Bỏ qua kèm ghi chú
+                        </button>
                       </>
                     )}
                     {resolved && onReopenGap && (
@@ -203,6 +213,31 @@ export default function KnowledgeGapAdmin({
                     )}
                   </div>
                 </div>
+                {!resolved && dismissingId === item.message_id && onResolveGap && (
+                  <form
+                    className="notice warning-notice stack"
+                    onSubmit={async event => {
+                      event.preventDefault()
+                      await onResolveGap(item.message_id, 'dismissed', null, dismissNote.trim())
+                      setDismissingId(null)
+                      setDismissNote('')
+                    }}
+                  >
+                    <strong>Xác nhận bỏ qua câu hỏi này khỏi hàng đợi?</strong>
+                    <input
+                      type="text"
+                      aria-label="Ghi chú lý do bỏ qua"
+                      maxLength={300}
+                      placeholder="Ghi chú lý do bỏ qua (tùy chọn, VD: ngoài phạm vi thư viện)…"
+                      value={dismissNote}
+                      onChange={event => setDismissNote(event.target.value)}
+                    />
+                    <div className="inline-actions">
+                      <button type="button" className="secondary compact-action" disabled={busy} onClick={() => { setDismissingId(null); setDismissNote('') }}>Hủy</button>
+                      <button type="submit" className="primary compact-action" disabled={busy}>Xác nhận bỏ qua</button>
+                    </div>
+                  </form>
+                )}
                 <div><h3>Câu hỏi của bạn đọc</h3><p className="message-content">{item.question || 'Không có câu hỏi liền trước.'}</p></div>
                 <div><h3>Câu trả lời đã gửi</h3><p className="message-content">{item.answer}</p></div>
                 {resolved?.note && <div><h3>Ghi chú xử lý</h3><p className="message-content">{resolved.note}</p></div>}

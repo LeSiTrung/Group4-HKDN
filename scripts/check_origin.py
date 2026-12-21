@@ -32,9 +32,9 @@ def check(
                 continue
             data = response.json()
             if not isinstance(data, dict):
-                raise ValueError
+                raise TypeError
             bodies[path] = data
-        except (httpx.HTTPError, ValueError, RecursionError):
+        except (httpx.HTTPError, ValueError, TypeError, RecursionError):
             alerts.append(path + ":invalid_or_unreachable")
 
     def obj(value):

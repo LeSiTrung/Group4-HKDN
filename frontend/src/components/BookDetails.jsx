@@ -300,6 +300,11 @@ export default function BookDetails({
               <Icon name="bookmark" size={16} filled={saved} />
               {saved ? 'Đã lưu vào tủ sách' : 'Lưu vào tủ sách'}
             </button>
+            {user && book.id && (
+              <a className="text-button" href={'#study?book=' + encodeURIComponent(book.id)} onClick={onClose}>
+                Ghi chú trong Góc học tập <Icon name="arrow" size={14} />
+              </a>
+            )}
             {onAskAssistant && (
               <button type="button" className="primary" onClick={() => onAskAssistant(book)}>
                 <Icon name="chat" size={16} />

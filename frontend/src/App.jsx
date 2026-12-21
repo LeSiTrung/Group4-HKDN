@@ -1,11 +1,11 @@
-import AdminFinder from './components/AdminFinder.jsx'
 import Shortcuts from './components/Shortcuts.jsx'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, quoteBookTitle, resetApiSession } from './services/chatApi.js'
 import { useServerRetryUntil } from './services/serverCooldown.js'
 import ChatWindow, { clearGuestSession } from './components/ChatWindow.jsx'
+import SidebarHistory from './components/SidebarHistory.jsx'
 import { Empty, ErrorBoundary, ErrorNotice, Icon, Modal } from './components/UI.jsx'
-import { Account, Admin, AuthModal, Catalog, DemoLibrary, Loans, preloadAdminTab, Study } from '@views'
+import { Account, Admin, AdminFinder, AuthModal, Catalog, DemoLibrary, Loans, preloadAdminTab, Study } from '@views'
 import { applyTheme, getStoredTheme, revealTheme } from './utils/theme.js'
 import { firstInitial } from './utils/text.js'
 import uthLogo from './assets/uth-logo.png'
@@ -76,27 +76,6 @@ const THEME_META = {
   dark: { icon: 'moon', label: 'Giao diện tối', next: 'system' },
 }
 
-function groupHistory(items) {
-  const hasTimestamps = items.some(item => item.updated_at || item.created_at)
-  if (!hasTimestamps) return [{ label: '', items }]
-  const now = new Date()
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
-  const sevenDaysAgo = startOfToday - 6 * 86400000
-  const groups = { today: [], week: [], older: [] }
-  for (const item of items) {
-    const raw = item.updated_at || item.created_at
-    const ts = raw ? new Date(raw).getTime() : NaN
-    if (!Number.isNaN(ts) && ts >= startOfToday) groups.today.push(item)
-    else if (!Number.isNaN(ts) && ts >= sevenDaysAgo) groups.week.push(item)
-    else groups.older.push(item)
-  }
-  return [
-    { label: 'Hôm nay', items: groups.today },
-    { label: '7 ngày qua', items: groups.week },
-    { label: 'Cũ hơn', items: groups.older },
-  ].filter(group => group.items.length > 0)
-}
-
 function AuthDialog({ onClose, onSuccess }) {
   const [retried, setRetried] = useState(false)
   return (
@@ -136,7 +115,6 @@ export default function App() {
   const [error, setError] = useState('')
   const [deleteError, setDeleteError] = useState('')
   const [history, setHistory] = useState([])
-  const [historySearch, setHistorySearch] = useState('')
   const [historyError, setHistoryError] = useState('')
   const [historyVersion, setHistoryVersion] = useState(0)
   const [historyLoading, setHistoryLoading] = useState(false)
@@ -147,6 +125,8 @@ export default function App() {
   const [deleting, setDeleting] = useState(null)
   const [busy, setBusy] = useState(false)
   const [adminBadges, setAdminBadges] = useState({})
+  const [badgeTick, setBadgeTick] = useState(0)
+  const refreshAdminBadges = useCallback(() => setBadgeTick(c => c + 1), [])
   const [themePref, setThemePref] = useState(getStoredTheme)
   const compactNav = isStaffRole(user?.role) ? '(max-width: 960px)' : '(max-width: 700px)'
   const [isMobile, setIsMobile] = useState(() => Boolean(window.matchMedia?.(compactNav)?.matches))
@@ -234,6 +214,7 @@ export default function App() {
   useEffect(() => {
     if (!isStaff) return
     void Admin.preload()
+    void AdminFinder.preload()
     void Account.preload()
     const allowedTab = resolvePortalTabForRole(adminSectionFromHash(), user.role)
     if (view !== 'admin' && view !== 'account') {
@@ -252,7 +233,27 @@ export default function App() {
   }, [isStaff, isAdmin, user?.role, view, adminTab])
 
   useEffect(() => {
-    if (!user || isStaffRole(user.role)) { setHistory([]); setHistorySearch(''); setHistoryError(''); setHistoryLoading(false); return }
+    if (!isStaff) { setAdminBadges({}); return }
+    let ignore = false
+    const controller = new AbortController()
+    api('/admin/badges', { signal: controller.signal })
+      .then(data => {
+        if (!ignore && data && typeof data === 'object' && !Array.isArray(data)) {
+          setAdminBadges({
+            knowledge: Number(data.knowledge || 0),
+            gaps: Number(data.gaps || 0),
+            renewals: Number(data.renewals || 0),
+            circulation: Number(data.circulation || 0),
+            tasks: Number(data.tasks || 0),
+          })
+        }
+      })
+      .catch(() => {})
+    return () => { ignore = true; controller.abort() }
+  }, [isStaff, user?.id, badgeTick])
+
+  useEffect(() => {
+    if (!user || isStaffRole(user.role)) { setHistory([]); setHistoryError(''); setHistoryLoading(false); return }
     void Account.preload()
     let ignore = false
     setHistoryLoading(true)
@@ -305,11 +306,11 @@ export default function App() {
     if (isMobile && document.scrollingElement) document.scrollingElement.scrollTop = 0
   }, [isMobile, view, adminTab])
 
-  function navigate(next) {
+  const navigate = useCallback(next => {
     if (location.hash.slice(1).split('?')[0] !== next) location.hash = next
     setView(next)
     setDrawer(false)
-  }
+  }, [])
 
   const navigateAdmin = useCallback((nextTab = 'status') => {
     const safeTab = resolvePortalTabForRole(nextTab, user?.role || 'admin')
@@ -320,13 +321,23 @@ export default function App() {
     setDrawer(false)
   }, [user?.role])
 
-  function openChat(id = null) {
+  const openChat = useCallback((id = null) => {
     if (id === null) clearGuestSession()
     setOpenedId(id)
     setActiveId(id)
     setChatKey(current => current + 1)
     navigate('chat')
-  }
+  }, [navigate])
+
+  const refreshHistory = useCallback(() => {
+    setHistoryVersion(current => current + 1)
+  }, [])
+
+  const requestDeleteConversation = useCallback(item => {
+    setDrawer(false)
+    setDeleteError('')
+    setDeleting(item)
+  }, [])
 
   function resetSession(nextUser = null, marker = null) {
     try {
@@ -352,10 +363,8 @@ export default function App() {
     setBusy(false)
     setError('')
     setHistory([])
-    setHistorySearch('')
     setHistoryError('')
     setHistoryLoading(false)
-    setMatches(null)
     setReminder(null)
     setAdminBadges({})
     if (isStaffRole(nextUser?.role)) {
@@ -470,39 +479,16 @@ export default function App() {
     previousRouteKey.current = routeKey
   }, [isAdmin, isLibrarian, isStaff, title, view, effectiveAdminTab])
 
-  const [matches, setMatches] = useState(null)
-  useEffect(() => {
-    const q = historySearch.trim()
-    if (!q || !user || isStaffRole(user.role)) return
-    const controller = new AbortController()
-    const timer = setTimeout(async () => {
-      try {
-        const rows = await api('/conversations?q=' + encodeURIComponent(q), { signal: controller.signal })
-        if (!controller.signal.aborted) setMatches({ user, q, historyVersion, ids: new Set(rows.map(row => row.id)) })
-      } catch {
-        if (!controller.signal.aborted) setMatches({ user, q, historyVersion, failed: true })
-      }
-    }, 250)
-    return () => { clearTimeout(timer); controller.abort() }
-  }, [user, historySearch, historyVersion])
-  const currentMatches = matches?.user === user && matches?.historyVersion === historyVersion && matches?.q === historySearch.trim() ? matches : null
-  const filteredHistory = useMemo(() => {
-    const needle = historySearch.trim().toLocaleLowerCase('vi')
-    if (!needle) return history
-    return history.filter(item => currentMatches?.ids?.has(item.id) || String(item.title || '').toLocaleLowerCase('vi').includes(needle))
-  }, [history, historySearch, currentMatches])
-
-  const historyGroups = useMemo(() => groupHistory(filteredHistory), [filteredHistory])
-
   const handleAskAssistantFromBook = useCallback(book => {
     setPendingPrompt({
       text: `Cho tôi biết thông tin và tóm tắt tài liệu ${quoteBookTitle(book.title)}`,
       bookId: book.id,
+      bookTitle: book.title || '',
       autoSend: true,
       id: Date.now(),
     })
     navigate('chat')
-  }, [])
+  }, [navigate])
 
   const consumePrompt = useCallback(() => setPendingPrompt(null), [])
   const openAuthModal = useCallback(() => setAuth(true), [])
@@ -514,7 +500,10 @@ export default function App() {
   const mobileAdminPicker = isMobile && isStaff && view === 'admin' && (
     <select aria-label="Chuyển mục quản trị" value={effectiveAdminTab} onChange={event => navigateAdmin(event.target.value)}>
       {visibleAdminGroups.map(group => <optgroup key={group.label} label={group.label}>
-        {group.items.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+        {group.items.map(item => {
+          const count = Number(adminBadges[item.id] || 0)
+          return <option key={item.id} value={item.id}>{item.title}{count > 0 ? ` (${count > 99 ? '99+' : count})` : ''}</option>
+        })}
       </optgroup>)}
     </select>
   )
@@ -593,57 +582,18 @@ export default function App() {
                 </a>
               ))}
             </nav>
-            <div className="history-heading">
-              <span className="nav-label">TRÒ CHUYỆN GẦN ĐÂY</span>
-              {user && <button className="sidebar-icon" aria-label="Làm mới lịch sử" onClick={() => setHistoryVersion(current => current + 1)} disabled={historyLoading}><Icon name="refresh" size={14} /></button>}
-            </div>
-            {user && history.length > 0 && (
-              <div className="history-search">
-                <input
-                  type="search"
-                  aria-label="Tìm cuộc trò chuyện"
-                  placeholder="Tìm tiêu đề và nội dung…"
-                  maxLength={120}
-                  value={historySearch}
-                  onChange={event => setHistorySearch(event.target.value)}
-                />
-                {currentMatches?.failed && <small>Chỉ tìm được theo tiêu đề.</small>}
-                {historySearch.trim() && !currentMatches && <small>Đang tìm trong nội dung…</small>}
-              </div>
-            )}
-            <div className="history-list">
-              {sessionLoading ? (
-                <p className="sidebar-note">Đang kiểm tra phiên…</p>
-              ) : !user ? (
-                <p className="sidebar-note sidebar-empty-hint">Đăng nhập để lưu lịch sử trò chuyện.</p>
-              ) : (
-                <>
-                  {historyError && <p className="sidebar-note" role="alert">{historyError}</p>}
-                  {historyLoading && !history.length && <p className="sidebar-note">Đang tải lịch sử…</p>}
-                  {!historyLoading && !history.length && <p className="sidebar-note">Các cuộc trò chuyện của bạn sẽ xuất hiện ở đây.</p>}
-                  {!historyLoading && currentMatches && history.length > 0 && !filteredHistory.length && <p className="sidebar-note">Không tìm thấy hội thoại khớp từ khóa.</p>}
-                  {historyGroups.map(group => (
-                    <div className="history-group" key={group.label || 'all'}>
-                      {group.label && <span className="history-group-label">{group.label}</span>}
-                      {group.items.map(item => (
-                        <div className={`history-item ${activeId === item.id ? 'selected' : ''}`} key={item.id}>
-                          <button className="history-open" onClick={() => openChat(item.id)} title={item.title}>
-                            <Icon name="chat" size={15} /><span>{item.title}</span>
-                          </button>
-                          <button
-                            className="sidebar-icon history-delete"
-                            aria-label={`Xóa cuộc trò chuyện ${item.title}`}
-                            onClick={() => { setDrawer(false); setDeleteError(''); setDeleting(item) }}
-                          >
-                            <Icon name="trash" size={14} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  ))}
-                </>
-              )}
-            </div>
+            <SidebarHistory
+              user={user}
+              sessionLoading={sessionLoading}
+              history={history}
+              historyLoading={historyLoading}
+              historyError={historyError}
+              historyVersion={historyVersion}
+              activeId={activeId}
+              onRefresh={refreshHistory}
+              onOpenChat={openChat}
+              onRequestDelete={requestDeleteConversation}
+            />
           </>
         )}
         <div className="sidebar-bottom">
@@ -676,7 +626,11 @@ export default function App() {
               {isMobile && isStaff && view === 'admin' ? (isAdmin ? 'Quản trị UTH' : 'Thủ thư UTH') : title}
             </strong>
           </div>
-          {isStaff && <AdminFinder groups={visibleAdminGroups} navigate={navigateAdmin} preload={preloadAdminTab} />}
+          {isStaff && (
+            <Suspense fallback={null}>
+              <AdminFinder groups={visibleAdminGroups} navigate={navigateAdmin} preload={preloadAdminTab} />
+            </Suspense>
+          )}
           <div className="inline-actions topbar-tools">
             {!user && !sessionLoading && <button type="button" className="mobile-auth" aria-label="Mở đăng nhập" onMouseEnter={() => { void AuthModal.preload() }} onFocus={() => { void AuthModal.preload() }} onClick={() => setAuth(true)}>
               <Icon name="user" size={16} />Đăng nhập
@@ -736,7 +690,7 @@ export default function App() {
               {!isStaff && view === 'loans' && !sessionLoading && <Loans key={user?.id || 'guest'} user={user} circulationEnabled={circulationEnabled} configured={Boolean(health?.capabilities?.library_loans_configured)} renewalConfigured={Boolean(health?.capabilities?.library_configured)} demoEnabled={demoEnabled} onLogin={openAuthModal} />}
               {!isStaff && view === demoLink.id && <DemoLibrary key={user?.id || 'guest'} enabled={health ? Boolean(demoEnabled) : undefined} user={user} sessionLoading={sessionLoading} onLogin={openAuthModal} />}
               {view === 'account' && user && <Account key={user.id} user={user} health={health} onLogout={() => logout().catch(() => {})} onDeleted={() => { resetSession(); navigate('chat') }} />}
-              {view === 'admin' && isStaff && <Admin mobilePicker={mobileAdminPicker} key={user.id} user={user} activeTab={effectiveAdminTab} onTabChange={navigateAdmin} onStatusSummary={setAdminBadges} circulationEnabled={circulationEnabled} />}
+              {view === 'admin' && isStaff && <Admin mobilePicker={mobileAdminPicker} key={user.id} user={user} activeTab={effectiveAdminTab} onTabChange={navigateAdmin} onStatusSummary={setAdminBadges} onBadgesDirty={refreshAdminBadges} circulationEnabled={circulationEnabled} />}
             </Suspense>
           </ErrorBoundary>
           {(!sessionLoading && ['account', 'admin'].includes(view) && (!user || (view === 'admin' && !isStaff))) && (
@@ -750,11 +704,20 @@ export default function App() {
         </main>
         {isMobile && !isStaff && <nav className="mobile-nav" aria-label="Truy cập nhanh">
           {activeTab >= 0 && <span aria-hidden="true" className="tab-marker" style={{ '--tab': activeTab }} />}
-          {navigation.map(item => <a key={item.id} href={`#${item.id}`}
-            aria-current={view === item.id ? 'page' : undefined}
-            onClick={event => { event.preventDefault(); navigate(item.id) }}>
-            <Icon name={item.icon} size={21} />{item.short}
-          </a>)}
+          {navigation.map(item => {
+            const dueCount = item.id === 'loans' && reminder?.owner === user?.id ? Number(reminder?.count || 0) : 0
+            return (
+              <a key={item.id} href={`#${item.id}`}
+                aria-current={view === item.id ? 'page' : undefined}
+                onClick={event => { event.preventDefault(); navigate(item.id) }}>
+                <span className="mobile-nav-icon">
+                  <Icon name={item.icon} size={21} />
+                  {dueCount > 0 && <span className="mobile-nav-badge" aria-label={`${dueCount} sách sắp đến hạn`}>{dueCount > 9 ? '9+' : dueCount}</span>}
+                </span>
+                {item.short}
+              </a>
+            )
+          })}
         </nav>}
       </div>
       {auth && <AuthDialog onClose={() => setAuth(false)} onSuccess={resetSession} />}

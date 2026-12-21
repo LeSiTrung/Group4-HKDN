@@ -171,6 +171,10 @@ def _trim_reconcile_report(report: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _is_ha_store(store) -> bool:
+    return bool(store is not None and (hasattr(store, 'cluster') or getattr(store, 'node', None)))
+
+
 def reconcile_dspace_catalog(
     db_factory,
     settings,
@@ -182,7 +186,7 @@ def reconcile_dspace_catalog(
 ) -> dict[str, Any]:
     """Run read-only dry-run or guarded atomic DSpace reconciliation from DATA_DIR/uth-dspace."""
     dspace_dir = (Path(settings.data_dir).resolve() / 'uth-dspace').resolve()
-    if hasattr(getattr(db_factory, '__self__', None), 'cluster'):
+    if _is_ha_store(getattr(db_factory, '__self__', None)):
         raise SyncOperationError(409, 'Đối soát DSpace cần chạy trên bản sao bảo trì.')
     db_path = (Path(settings.data_dir).resolve() / 'library.sqlite3').resolve()
     if getattr(getattr(db_factory, '__self__', None), 'postgres', False):
@@ -253,7 +257,7 @@ def import_opac_pack(
     actor_id: int | None = None,
 ) -> dict[str, Any]:
     """Validate an OPAC staging pack (dry-run) and optionally import new records into SQLite."""
-    if apply and hasattr(getattr(db_factory, '__self__', None), 'cluster'):
+    if apply and _is_ha_store(getattr(db_factory, '__self__', None)):
         raise SyncOperationError(409, 'Nhập gói OPAC cần chạy trên bản sao bảo trì.')
     jsonl_path, manifest_path = _resolve_opac_pack(settings.data_dir, pack_name)
     try:
@@ -348,7 +352,7 @@ class SyncManager:
         refresh: str = 'lastmod',
         limit: int | None = None,
     ) -> dict[str, Any]:
-        if hasattr(getattr(app_state, 'store', None), 'cluster'):
+        if _is_ha_store(getattr(app_state, 'store', None)):
             raise SyncOperationError(409, 'Thu thập DSpace cần chạy trên bản sao bảo trì.')
         with self._lock:
             if self._state['running']:

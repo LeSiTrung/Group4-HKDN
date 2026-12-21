@@ -300,6 +300,9 @@ CREATE INDEX IF NOT EXISTS idx_schedules_lookup ON schedules(weekday,valid_from,
 CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status);
 CREATE INDEX IF NOT EXISTS idx_catalog_loans_user_status ON catalog_loans(user_id,status,id DESC);
 CREATE INDEX IF NOT EXISTS idx_catalog_loans_book_status ON catalog_loans(book_id,status);
+CREATE INDEX IF NOT EXISTS idx_audit_created_at ON audit(created_at DESC,id DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_actor_id ON audit(actor_id,id DESC);
+CREATE INDEX IF NOT EXISTS idx_messages_gap_lookup ON messages(role,status,mode,id);
 CREATE TABLE IF NOT EXISTS catalog_revision (id INTEGER PRIMARY KEY CHECK(id=1), value INTEGER NOT NULL);
 INSERT OR IGNORE INTO catalog_revision VALUES (1,0);
 """

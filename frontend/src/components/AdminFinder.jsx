@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react'
+import '../admin.css'
 import { Icon, Modal } from './UI.jsx'
 import { foldSearch } from '../utils/text.js'
 

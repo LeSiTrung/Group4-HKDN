@@ -15,10 +15,10 @@ Kiểm tra `http://127.0.0.1:18091/health`, `/ready` và trang chủ. Chuẩn b�
 | 0–1 phút | 1–2 | “Khi em hỏi về sách Python, số bản và phí trễ hạn, mỗi ý cần một loại bằng chứng.” Nêu giới hạn dữ liệu công khai và tồn kho cục bộ. |
 | 1–2 phút | 3–4 | Chỉ vào hai nhánh sau PostgreSQL. Giải thích ghi giao dịch và cập nhật vectơ bất đồng bộ. Với câu nhiều ý, minh họa cách ghép nguồn theo từng phần. |
 | 2–4 phút | 5–6 | So sánh dòng từ khóa và dòng lai. Trên cả bộ, Hit@1 bằng nhau. Riêng 24 câu bổ sung, Hit@1 giảm dù Recall@5 tăng. Giải thích 72/72 là độ phủ URL hồi quy. |
-| 4–5 phút | 7 | Đọc đường ngưỡng và điểm chậm nhất của bản sau, 451,34 ms. Nêu rõ đây là đối chứng lịch sử. Mở [ma trận của bản bàn giao](../../validation/hkdn-release.md) và đọc riêng trạng thái hiện tại. |
+| 4–5 phút | 7 | Đọc đường ngưỡng 500 ms và điểm chậm nhất bản sau (451,34 ms) trên đối chứng 50 users; bổ sung kết quả triển khai thật PR #7 (pipeline PostgreSQL giảm 869 → 349 ms trên Instabox) và PR #8 (nạp ấm giảm truy vấn đầu 1.219 → 323 ms, thực tế 60,8 ms laptop / 219 ms Instabox). |
 | 5–6 phút | 8 | Hỏi “Làm sao tra cứu sách trên OPAC?” rồi “Làm sao biết sách còn trên giá?”. Chỉ liên kết trong câu trả lời. Hỏi “Phí quá hạn là bao nhiêu?” và đối chiếu cảnh báo cần xác nhận. Nếu thiếu nguồn hoặc có số tiền vô căn cứ, ghi nhận lỗi ngay. |
-| 6–7 phút | 8 | Tìm đúng nhan đề đã chuẩn bị. Mở bản in, ghi nhận tồn, đặt mượn một lần, đối chiếu mã phiếu và tồn. Hủy đặt để hoàn nguyên. Nếu đã nhận sách, dùng luồng trả sách thử. Mở tài liệu số và phân biệt liên kết đọc với quyền mượn sách in. |
-| 7–8 phút | 8–9 | Trong Góc học tập, thử OCR với ảnh mẫu, so khớp dấu tiếng Việt. Quay lại cửa sổ bạn đọc để kiểm tra giới hạn quản trị. Ở phiên quản trị thử, mở bản nháp và đối chiếu nguồn. Không xuất bản. |
+| 6–7 phút | 8 | Tìm đúng nhan đề đã chuẩn bị. Mở bản in, ghi nhận tồn, đặt mượn một lần, đối chiếu mã phiếu và tồn. Hủy đặt để hoàn nguyên (nhấn mạnh bước xác nhận chống bấm nhầm). Mở tài liệu số và phân biệt liên kết đọc với quyền mượn sách in. |
+| 7–8 phút | 8–9 | Trong Góc học tập, thử OCR với ảnh mẫu và thẻ ôn tập chọn từ khóa. Chuyển sang phiên quản trị thử: bấm `Ctrl+K` tìm nhanh phân hệ, mở màn hình nhập tài liệu từ tệp minh họa bảng ánh xạ cột OPAC (đạt 98/98 dòng mẫu thật) và mở bản nháp đối chiếu nguồn. Không xuất bản. |
 | 8–10 phút | 10 | Nêu hai rủi ro còn lại là thẩm định chính sách và đối soát với hệ thống thật. Đọc ba kết luận nghiệm thu theo đúng phiên bản. Mời hội đồng chọn một câu hỏi ngoài bộ mẫu. |
 
 Sau buổi diễn, kiểm tra không có phiếu thử mới ở trạng thái mở, đăng xuất hai phiên và dùng Ctrl+C ở cửa sổ đã chạy máy chủ.
@@ -45,6 +45,9 @@ Sau buổi diễn, kiểm tra không có phiếu thử mới ở trạng thái m
 10. **Có thể khôi phục bằng cách chép đè bản sao lưu không?** Bản sao cũ có thể thiếu phiếu tạo sau thời điểm sao lưu. Phải phục hồi vào đích tách biệt, khóa hoặc đối soát phần phát sinh và phân biệt quay lui ứng dụng với khôi phục dữ liệu.
 11. **Có thể khẳng định toàn hệ thống không có dữ liệu cá nhân?** Không. Tài khoản và phiếu mượn cần định danh. Cần hạn chế ghi truy vấn thô, kiểm soát quyền đọc và rà soát văn bản người dùng tự nhập.
 12. **Kết quả nào còn thiếu trước triển khai?** Theo ma trận của commit bàn giao, đọc từng mục FAIL và NOT VERIFIED. Đo tải staging và thử bền 24–72 giờ nằm ngoài đợt này. Không suy ra phê duyệt triển khai từ bài bảo vệ.
+13. **Vì sao tra cứu trên mạng thật từng chậm ~870 ms–1,2 giây và nhóm đã xử lý thế nào?** Do hai nguyên nhân đo được trực tiếp: (1) gửi tuần tự lệnh thiết lập giao dịch tới Supabase qua mạng công cộng — khắc phục bằng `psycopg` pipeline (PR #7, giảm 869 → 349 ms); (2) truy vấn đầu tiên sau khởi động chưa được nạp ấm theo đúng nhánh chính xác + từ đồng nghĩa — khắc phục bằng nạp ấm gợi ý ID nhưng vẫn kiểm tra tồn kho theo từng yêu cầu (PR #8, giảm 1.219 → 323 ms).
+14. **Nhập hàng loạt từ tệp OPAC/PDF có rủi ro ghi đè hay sai định dạng không?** Không tự xuất bản. Bộ đọc phân tích ánh xạ từng cột tiếng Việt, nhận diện phân loại OPAC thực tế (98/98 dòng hợp lệ), đánh dấu trùng lặp theo nguồn/ISBN và cho phép cán bộ sửa trực tiếp từng dòng lỗi ngay trên bản xem trước trước khi lưu bản nháp.
+15. **Khi tắt máy phụ (laptop), Cloudflare Worker có làm chậm truy cập công khai không?** Worker sử dụng cache trạng thái `/ready` cho truy vấn đọc an toàn (tự failover nếu máy gặp lỗi), áp dụng cơ chế tạm nghỉ thích nghi (30s → 2p → 5p → 10p khi máy chính tắt kéo dài) và hỗ trợ cấu hình `UTH_PRIMARY_ORIGIN=instabox` để không tốn vòng chờ thăm dò máy đã tắt.
 
 ## Tự đánh giá theo góc nhìn hội đồng
 

@@ -1,25 +1,34 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
+import { localTodayIso } from '../utils/download.js'
+import { displayDate } from './UI.jsx'
 import './study.css'
 
 function Compare({ a, b }) {
   const [status, setStatus] = useState('')
+  const abortRef = useRef(null)
+  useEffect(() => () => abortRef.current?.abort(), [])
   async function compare() {
+    abortRef.current?.abort()
+    const controller = new AbortController()
+    abortRef.current = controller
     setStatus('Đang đối chiếu…')
     try {
-      const { label } = await api('/admin/tasks/compare/' + a.id + '/' + b.id, { method: 'POST', body: {} })
-      setStatus(
-        { CONFLICT: 'Có thể mâu thuẫn', COMPATIBLE: 'Có thể tương thích', UNKNOWN: 'Chưa đủ dữ liệu' }[
-          label
-        ] + ' · Cần nhân viên xác minh.',
-      )
+      const { label } = await api('/admin/tasks/compare/' + a.id + '/' + b.id, { method: 'POST', body: {}, signal: controller.signal })
+      if (!controller.signal.aborted) {
+        setStatus(
+          { CONFLICT: 'Có thể mâu thuẫn', COMPATIBLE: 'Có thể tương thích', UNKNOWN: 'Chưa đủ dữ liệu' }[
+            label
+          ] + ' · Cần nhân viên xác minh.',
+        )
+      }
     } catch (e) {
-      setStatus(e.message)
+      if (!controller.signal.aborted && !e.aborted) setStatus(e.message)
     }
   }
   return (
     <>
-      <button className="secondary" disabled={status === 'Đang đối chiếu…'} onClick={compare}>
+      <button type="button" className="secondary" disabled={status === 'Đang đối chiếu…'} onClick={compare}>
         Đối chiếu bằng AI
       </button>
       <p role="status">{status}</p>
@@ -29,8 +38,20 @@ function Compare({ a, b }) {
 
 export default function Tasks({ data, user, busy, mutate }) {
   const [title, setTitle] = useState('')
+  const [statusFilter, setStatusFilter] = useState('all')
+  const titleInputRef = useRef(null)
   if (!data?.items || !data.staff) return null
   const { items, staff, expiry, conflicts, pending } = data
+  const visibleItems = items.filter(item => (
+    statusFilter === 'open' ? !item.done : statusFilter === 'done' ? Boolean(item.done) : true
+  ))
+  function prefillTask(nextTitle) {
+    setTitle(nextTitle)
+    requestAnimationFrame(() => {
+      titleInputRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+      titleInputRef.current?.focus?.()
+    })
+  }
   return (
     <div className="study">
       <section className="panel">
@@ -65,11 +86,12 @@ export default function Tasks({ data, user, busy, mutate }) {
         </div>
         {[...expiry.knowledge_expired, ...expiry.knowledge_expiring].map((r) => (
           <button
+            type="button"
             className="text-button"
             key={r.id}
-            onClick={() => setTitle('Rà soát #' + r.id + ' · ' + r.title)}
+            onClick={() => prefillTask('Rà soát #' + r.id + ' · ' + r.title)}
           >
-            {r.title} · {r.valid_until}
+            {r.title} · {displayDate(r.valid_until)}
           </button>
         ))}
         <h3>{conflicts.length} cặp cùng câu hỏi, khác câu trả lời</h3>
@@ -89,7 +111,7 @@ export default function Tasks({ data, user, busy, mutate }) {
               </div>
             ))}
             <Compare a={a} b={b} />
-            <button className="secondary" onClick={() => setTitle('Đối chiếu #' + a.id + ' và #' + b.id)}>
+            <button type="button" className="secondary" onClick={() => prefillTask('Đối chiếu #' + a.id + ' và #' + b.id)}>
               Tạo việc đối chiếu
             </button>
           </details>
@@ -107,6 +129,7 @@ export default function Tasks({ data, user, busy, mutate }) {
           <label>
             Công việc
             <input
+              ref={titleInputRef}
               name="title"
               required
               maxLength={180}
@@ -127,7 +150,7 @@ export default function Tasks({ data, user, busy, mutate }) {
             </label>
             <label>
               Hạn xử lý
-              <input type="date" required name="deadline" />
+              <input type="date" required name="deadline" min={localTodayIso()} />
             </label>
             <button disabled={busy} className="primary">
               Giao việc
@@ -135,14 +158,27 @@ export default function Tasks({ data, user, busy, mutate }) {
           </div>
         </form>
         <div className="inline-actions">
+          <div className="inline-actions admin-pills" role="group" aria-label="Lọc trạng thái công việc">
+            {[
+              ['all', `Tất cả (${items.length})`],
+              ['open', `Chưa xong (${items.filter(t => !t.done).length})`],
+              ['done', `Đã xong (${items.filter(t => t.done).length})`],
+            ].map(([key, label]) => (
+              <button key={key} type="button" className={`pill-button ${statusFilter === key ? 'active' : ''}`} aria-pressed={statusFilter === key} onClick={() => setStatusFilter(key)}>
+                {label}
+              </button>
+            ))}
+          </div>
           <button
+            type="button"
             className="secondary"
+            disabled={!visibleItems.length}
             onClick={async () => {
               const { report } = await import('../utils/report.js')
               report(
                 [
                   ['Công việc', 'Phụ trách', 'Thời hạn', 'Kết luận'],
-                  ...items.map((t) => [t.title, t.name, t.deadline, t.resolution]),
+                  ...visibleItems.map((t) => [t.title, t.name, t.deadline, t.resolution]),
                 ],
                 'cong-viec-uth',
               )
@@ -150,15 +186,15 @@ export default function Tasks({ data, user, busy, mutate }) {
           >
             Xuất Excel công việc
           </button>
-          <button className="secondary" onClick={() => window.print()}>
+          <button type="button" className="secondary" onClick={() => window.print()}>
             In / lưu PDF
           </button>
         </div>
-        {items.map((t) => (
+        {visibleItems.map((t) => (
           <article className="study-entry" key={t.id}>
             <h3>{t.title}</h3>
             <p>
-              {t.name || 'Chưa phân công'} · {t.deadline}
+              {t.name || 'Chưa phân công'} · {displayDate(t.deadline)}
             </p>
             {t.done ? (
               <p>Đã xử lý · {t.resolution}</p>

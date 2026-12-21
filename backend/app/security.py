@@ -55,7 +55,7 @@ def _cache_control_for(path: str) -> bytes:
 
 def _body_limit_for(path: str) -> tuple[int, str]:
     if path in ('/api/admin/knowledge/import/parse', '/api/admin/books/import/parse'):
-        return 10_485_760, '10 MiB'
+        return 11_534_336, '11 MiB'
     if path in ('/api/admin/knowledge/import', '/api/admin/books/import/batch'):
         return 2_097_152, '2 MiB'
     if path in ('/api/chat', '/api/chat/stream'):
@@ -312,7 +312,13 @@ class RequestGate:
                 query_bytes = scope.get('query_string', b'') or b''
                 refresh_requested = _is_refresh_requested(query_bytes)
                 trusted_probe = trusted_edge and headers.get('x-uth-edge-probe') == '1'
-                if trusted_probe and not refresh_requested:
+                raw_client_host = (scope.get('client') or ('', 0))[0]
+                direct_loopback = (
+                    raw_client_host in ('127.0.0.1', '::1')
+                    and peer in ('127.0.0.1', '::1')
+                    and not headers.get('x-forwarded-for')
+                )
+                if (trusted_probe or direct_loopback) and not refresh_requested:
                     checks = []
                 elif path == '/ready' and refresh_requested:
                     checks = [((peer, 'ready_refresh'), 10), ((peer, 'probe'), 60)]

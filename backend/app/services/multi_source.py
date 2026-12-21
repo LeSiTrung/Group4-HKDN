@@ -6,7 +6,6 @@ from collections import Counter
 from .faq_bm25 import bm25
 from .rag_service import normalize, tokens
 
-
 # Each rule needs both a service and an action. Resolve the matching published
 # question at request time: IDs and row order vary across catalog imports.
 _SERVICE_GUIDES = (

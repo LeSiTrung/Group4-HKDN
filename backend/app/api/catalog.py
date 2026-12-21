@@ -1,3 +1,5 @@
+import csv
+import io
 import re
 import sqlite3
 from typing import Annotated, Literal
@@ -30,12 +32,14 @@ from ..services.circulation import attach_circulation_from_factory
 from ..services.document_import import (
     DocumentImportError,
     build_books_template_xlsx,
+    export_books_xlsx,
     parse_uploaded_files,
 )
 from ..services.editorial import book_preview, remember_batch
 from ..services.import_queue import preview_owner
+from ..services.knowledge import today
 from ..services.rag_service import row_fingerprint
-from .admin import audit
+from .admin import _csv_safe, audit
 from .auth import StaffUser, require_staff, staff_database
 
 router=APIRouter(tags=['curated catalog'])
@@ -107,6 +111,41 @@ def _admin_fts_expr(query):
     return '{title author subjects} : ' + ' + '.join(parts)
 
 
+def _admin_books_filter_sql(db, *, q: str = '', kind: str = 'all', published: str = 'all'):
+    q = q.strip()
+    clauses = []
+    params = []
+    if kind != 'all':
+        clauses.append('b.kind=?')
+        params.append(kind)
+    if published != 'all':
+        clauses.append('b.published=?')
+        params.append(published == 'published')
+    from_clause = 'FROM books b'
+    if q:
+        fts_expr = _admin_fts_expr(q)
+        if getattr(db, 'postgres', False):
+            folded = normalize_catalog(q)
+            if folded:
+                from_clause = 'FROM books b JOIN book_search bs ON bs.book_id=b.id'
+                escaped = folded.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+                clauses.append("bs.admin_text LIKE ? ESCAPE '\\'")
+                params.append(f'%{escaped}%')
+            else:
+                clauses.append("strpos(lower(b.title || ' ' || b.author || ' ' || b.subjects), ?) > 0")
+                params.append(q.lower())
+        elif fts_expr:
+            from_clause = 'FROM books b JOIN books_fts f ON f.rowid=b.id'
+            clauses.append('books_fts MATCH ?')
+            params.append(fts_expr)
+        else:
+            db.create_function('casefold', 1, str.casefold, deterministic=True)
+            clauses.append("instr(casefold(b.title||' '||b.author||' '||b.subjects),?)>0")
+            params.append(q.casefold())
+    where = (' WHERE ' + ' AND '.join(clauses)) if clauses else ''
+    return from_clause, where, params
+
+
 @router.get('/admin/books')
 def list_books(
     request: Request,
@@ -117,51 +156,30 @@ def list_books(
     kind: Literal['all', 'books', 'digital'] = 'all',
     published: Literal['all', 'published', 'draft'] = 'all',
 ):
-    q = q.strip()
-    with staff_database(request,user) as db:
-        clauses = []
-        params = []
-        if kind != 'all':
-            clauses.append('b.kind=?')
-            params.append(kind)
-        if published != 'all':
-            clauses.append('b.published=?')
-            params.append(published == 'published')
-        from_clause = 'FROM books b'
-        if q:
-            fts_expr = _admin_fts_expr(q)
-            if getattr(db, 'postgres', False):
-                folded = normalize_catalog(q)
-                if folded:
-                    from_clause = 'FROM books b JOIN book_search bs ON bs.book_id=b.id'
-                    escaped = folded.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
-                    clauses.append("bs.admin_text LIKE ? ESCAPE '\\'")
-                    params.append(f'%{escaped}%')
-                else:
-                    clauses.append("strpos(lower(b.title || ' ' || b.author || ' ' || b.subjects), ?) > 0")
-                    params.append(q.lower())
-            elif fts_expr:
-                from_clause = 'FROM books b JOIN books_fts f ON f.rowid=b.id'
-                clauses.append('books_fts MATCH ?')
-                params.append(fts_expr)
-            else:
-                db.create_function('casefold',1,str.casefold,deterministic=True)
-                clauses.append("instr(casefold(b.title||' '||b.author||' '||b.subjects),?)>0")
-                params.append(q.casefold())
-        where = (' WHERE ' + ' AND '.join(clauses)) if clauses else ''
-        total=db.execute(f'SELECT COUNT(*) {from_clause}{where}',tuple(params)).fetchone()[0]
-        page=min(page,max(1,(total+page_size-1)//page_size))
-        rows=db.execute(
+    with staff_database(request, user) as db:
+        from_clause, where, params = _admin_books_filter_sql(db, q=q, kind=kind, published=published)
+        total = db.execute(f'SELECT COUNT(*) {from_clause}{where}', tuple(params)).fetchone()[0]
+        page = min(page, max(1, (total + page_size - 1) // page_size))
+        rows = db.execute(
             f'SELECT b.* {from_clause}{where} ORDER BY b.id DESC LIMIT ? OFFSET ?',
-            (*params,page_size,(page-1)*page_size),
+            (*params, page_size, (page - 1) * page_size),
         ).fetchall()
         stock_map = {}
+        active_loans_map = {}
         if rows:
             ids = [r['id'] for r in rows]
             placeholders = ','.join('?' for _ in ids)
             stock_map = {
                 s['book_id']: int(s['total_copies'])
                 for s in db.execute(f'SELECT book_id, total_copies FROM catalog_stock WHERE book_id IN ({placeholders})', tuple(ids))
+            }
+            active_loans_map = {
+                s['book_id']: int(s['active_loans'])
+                for s in db.execute(
+                    f"SELECT book_id, COUNT(*) AS active_loans FROM catalog_loans WHERE book_id IN ({placeholders}) "
+                    "AND status IN ('reserved','checked_out') GROUP BY book_id",
+                    tuple(ids),
+                )
             }
         return {
             'items': [
@@ -173,6 +191,7 @@ def list_books(
                         if r['id'] in stock_map
                         else {}
                     ),
+                    'active_loans': active_loans_map.get(r['id'], 0),
                 }
                 for r in rows
             ],
@@ -180,6 +199,69 @@ def list_books(
             'page': page,
             'page_size': page_size,
         }
+
+
+@router.get('/admin/books/export')
+def export_books(
+    request: Request,
+    user: StaffUser,
+    q: Annotated[str, Query(max_length=500)] = '',
+    kind: Literal['all', 'books', 'digital'] = 'all',
+    published: Literal['all', 'published', 'draft'] = 'all',
+    format: Literal['xlsx', 'csv'] = 'xlsx',
+):
+    with staff_database(request, user) as db:
+        from_clause, where, params = _admin_books_filter_sql(db, q=q, kind=kind, published=published)
+        rows = db.execute(
+            f'SELECT b.* {from_clause}{where} ORDER BY b.id DESC LIMIT 10000',
+            tuple(params),
+        ).fetchall()
+        stock_map = {}
+        if rows:
+            ids = [r['id'] for r in rows]
+            for start in range(0, len(ids), 500):
+                chunk = ids[start:start + 500]
+                placeholders = ','.join('?' for _ in chunk)
+                for s in db.execute(f'SELECT book_id, total_copies FROM catalog_stock WHERE book_id IN ({placeholders})', tuple(chunk)):
+                    stock_map[s['book_id']] = int(s['total_copies'])
+        payload_rows = [
+            {
+                **item(r),
+                'source_url': r['source_url'],
+                **({'stock_total_copies': stock_map[r['id']]} if r['id'] in stock_map else {}),
+            }
+            for r in rows
+        ]
+    stamp = today().isoformat()
+    if format == 'csv':
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(['ID', 'NhanDe', 'TacGia', 'Nam', 'Loai', 'ChuDe', 'MoTa', 'UrlNguon', 'NgayDoiChieu', 'XuatBan', 'SoBanKho'])
+        for r in payload_rows:
+            writer.writerow([
+                r['id'],
+                _csv_safe(r.get('title', '')),
+                _csv_safe(r.get('author', '')),
+                _csv_safe(r.get('year', '')),
+                'digital' if r.get('kind') == 'digital' else 'books',
+                _csv_safe(r.get('subjects', '')),
+                _csv_safe(r.get('description', '')),
+                _csv_safe(r.get('source_url') or r.get('url') or ''),
+                _csv_safe(r.get('checked_at', '')),
+                'Có' if r.get('published') else 'Không',
+                r.get('stock_total_copies', ''),
+            ])
+        return Response(
+            content=('\ufeff' + buf.getvalue()).encode('utf-8'),
+            media_type='text/csv; charset=utf-8',
+            headers={'Content-Disposition': f'attachment; filename="uth-danh-muc-{stamp}.csv"'},
+        )
+    content = export_books_xlsx(payload_rows)
+    return Response(
+        content=content,
+        media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Content-Disposition': f'attachment; filename="uth-danh-muc-{stamp}.xlsx"'},
+    )
 
 
 @router.post('/admin/books',status_code=201)

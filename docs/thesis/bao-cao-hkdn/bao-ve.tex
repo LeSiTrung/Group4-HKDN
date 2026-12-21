@@ -78,19 +78,19 @@ Bộ câu này đã được dùng để tinh chỉnh. Muốn ước lượng ch
 
 \topic{HIỆU NĂNG}{Tra cứu lặp lại cần ít lượt lấy kết nối hơn}
 \col{.61}{\resizebox{\linewidth}{!}{\input{chapters/p95}}}\hfill
-\col{.36}{\detail{50 máy khách}{100 yêu cầu mỗi điểm. Bản đầu đạt ngưỡng 1/5 lượt, bản sau đạt 5/5 lượt.}
-\detail{Kiểm tra kết quả}{Cả hai phiên bản trả cùng nội dung JSON chuẩn hóa ở ba mức tải.}}
-\source{Đối chứng lịch sử, 2026-12-20-production-readiness.md. Truy vấn Python, 2.501 biểu ghi thử, tắt AI và vectơ.}
+\col{.36}{\detail{50 máy khách (đối chứng)}{100 yêu cầu/điểm: bản đầu đạt 1/5 lượt, bản sau đạt 5/5 lượt ($\le 500$~ms).}
+\detail{Mạng thật \& khởi động}{Pipeline PG giảm tra cứu Instabox $869 \to 349$~ms; nạp ấm giảm truy vấn đầu $1.219 \to 323$~ms (thực tế 60,8~ms laptop / 219~ms Instabox).}}
+\source{2026-12-20-production-readiness.md (6742458 vs be638ed) và nghiệm thu PR \#7 (d193407) -- PR \#8 (2763a9b).}
 
 \topic{TRÌNH DIỄN}{Từ câu hỏi đến biểu ghi và phiếu mượn}
 \begin{center}\includegraphics[width=.88\linewidth]{images/ui-reader-workspace.png}\end{center}
 \source{Giao diện bạn đọc lưu trong chương 4. Trình diễn trên dữ liệu thử, không ghi vào hệ thống lưu thông của trường.}
 
-\topic{QUẢN TRỊ}{Từ tổng quan đến công việc cần xử lý}
-\col{.66}{\includegraphics[width=\linewidth]{images/ui-admin-portal.png}}\hfill
-\col{.30}{\detail{Đầu ca}{Mở danh sách phiếu quá hạn hoặc yêu cầu gia hạn từ bảng theo dõi.}
-\detail{Tra cứu nhanh}{Nhấn Ctrl+K, gõ tên nghiệp vụ và nhấn Enter.}}
-\source{Ảnh thử nghiệm chương 4. Số liệu trên màn hình chỉ dùng để minh họa quy trình.}
+\topic{QUẢN TRỊ}{Từ tổng quan đến công việc và nhập liệu thực tế}
+\col{.64}{\includegraphics[width=\linewidth]{images/ui-admin-portal.png}}\hfill
+\col{.32}{\detail{13 phân hệ \& di động}{Đi thẳng tới phiếu quá hạn, gia hạn; phím Ctrl+K tìm nhanh theo quyền; đạt 320--1920~px.}
+\detail{Nhập tệp có ánh xạ cột}{Xem trước, sửa lỗi trực tiếp; đạt 98/98 dòng OPAC mẫu thực tế của LIC UTH.}}
+\source{Chương 4 và nghiệm thu PR \#9 (c60ee23). Số liệu trên ảnh chỉ minh họa quy trình.}
 
 \topic{KẾT LUẬN}{Điều kiện để đưa vào sử dụng}
 \detail{Đóng góp}{Trợ lý dẫn nguồn và hỗ trợ mượn trả. Thử nghiệm đo riêng thứ hạng và độ phủ nguồn.}

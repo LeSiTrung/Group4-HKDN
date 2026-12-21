@@ -15,7 +15,7 @@ from psycopg_pool import ConnectionPool, PoolTimeout
 from ..config import clamped_int
 from .shared import Conflict, Unavailable, _check_connection, validate
 
-EXPECTED_REVISION = "0005_isbn"
+EXPECTED_REVISION = "0006_perf_indexes"
 
 _CLOCK_EXPRESSIONS = {
     "strftime('%Y-%m-%dT%H:%M:%SZ','now')": "statement_timestamp()",
@@ -207,20 +207,19 @@ class PostgresStore:
         started = time.perf_counter()
         failed = False
         try:
-            with self.pool.connection() as pg:
-                # A nested psycopg transaction context synchronizes the pipeline
-                # at each boundary. Queue BEGIN with the first statements instead.
-                # On error the pool's connection context rolls back before reuse.
-                with pg.pipeline() as pipe:
-                    mode = " READ ONLY" if read_only or batch_read else ""
-                    pg.execute("BEGIN ISOLATION LEVEL READ COMMITTED" + mode)
-                    pg.execute("SET LOCAL search_path TO uth_library, pg_temp")
-                    pg.execute("SET LOCAL TIME ZONE 'UTC'")
-                    pg.execute("SET LOCAL statement_timeout TO '12s'")
-                    if not batch_read:
-                        pg.execute("SET LOCAL lock_timeout TO '4s'")
-                    yield pg, None if batch_read else pipe
-                    pg.execute("COMMIT")
+            # A nested psycopg transaction context synchronizes the pipeline
+            # at each boundary. Queue BEGIN with the first statements instead.
+            # On error the pool's connection context rolls back before reuse.
+            with self.pool.connection() as pg, pg.pipeline() as pipe:
+                mode = " READ ONLY" if read_only or batch_read else ""
+                pg.execute("BEGIN ISOLATION LEVEL READ COMMITTED" + mode)
+                pg.execute("SET LOCAL search_path TO uth_library, pg_temp")
+                pg.execute("SET LOCAL TIME ZONE 'UTC'")
+                pg.execute("SET LOCAL statement_timeout TO '12s'")
+                if not batch_read:
+                    pg.execute("SET LOCAL lock_timeout TO '4s'")
+                yield pg, None if batch_read else pipe
+                pg.execute("COMMIT")
         except (
             psycopg.errors.SerializationFailure,
             psycopg.errors.DeadlockDetected,

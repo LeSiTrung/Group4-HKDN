@@ -1,19 +1,25 @@
 """Reader self-service and admin circulation endpoints over the full physical catalog."""
 
+import csv
+import io
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from ..services.catalog import public_book
 from ..services.circulation import (
     build_book_circulation,
+    export_admin_loans,
     list_admin_loans,
     list_user_loans,
     reserve_book,
     transition_loan,
     update_book_stock,
 )
+from ..services.knowledge import today
+from .admin import _csv_safe
 from .auth import (
     CurrentUser,
     OptionalUser,
@@ -137,6 +143,37 @@ def admin_loans(
             page=page,
             page_size=page_size,
         )
+
+
+@router.get('/admin/circulation/loans/export')
+def export_loans_csv(
+    request: Request,
+    user: StaffUser,
+    q: Annotated[str, Query(max_length=200)] = '',
+    status: Literal['all', 'active', 'reserved', 'checked_out', 'overdue', 'returned', 'cancelled'] = 'all',
+):
+    with staff_database(request, user) as db:
+        loans = export_admin_loans(db, q=q, status_filter=status)
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(['MaPhieu', 'TrangThai', 'QuaHan', 'TenSach', 'BanDoc', 'Email', 'HanTra', 'NgayTra'])
+    for loan in loans:
+        writer.writerow([
+            loan['id'],
+            _csv_safe(loan['status']),
+            f"Quá hạn {loan['days_overdue']} ngày" if loan.get('overdue') else '',
+            _csv_safe((loan.get('book') or {}).get('title') or f"Tài liệu #{loan['book_id']}"),
+            _csv_safe((loan.get('reader') or {}).get('name') or f"#{loan['user_id']}"),
+            _csv_safe((loan.get('reader') or {}).get('email') or ''),
+            _csv_safe(loan.get('due_date') or ''),
+            _csv_safe(loan.get('returned_at') or ''),
+        ])
+    stamp = today().isoformat()
+    return Response(
+        content=('\ufeff' + buf.getvalue()).encode('utf-8'),
+        media_type='text/csv; charset=utf-8',
+        headers={'Content-Disposition': f'attachment; filename="uth-muon-tra-{stamp}.csv"'},
+    )
 
 
 @router.post('/admin/circulation/loans/{loan_id}/{action}')

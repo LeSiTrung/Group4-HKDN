@@ -27,7 +27,7 @@ from fastapi import (
     Request,
     UploadFile,
 )
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from psycopg.errors import UniqueViolation
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -290,9 +290,67 @@ def admin_ocr_status(request: Request, user: StaffUser):
 
 
 @router.get('/knowledge')
-def list_knowledge(request: Request, user: StaffUser):
+def list_knowledge(
+    request: Request,
+    user: StaffUser,
+    page: Annotated[int | None, Query(ge=1)] = None,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    q: Annotated[str, Query(max_length=200)] = '',
+    category: Annotated[str, Query(max_length=80)] = 'all',
+    status: Literal['all', 'draft', 'pending', 'returned', 'needs_confirmation', 'reviewed_public', 'verified'] = 'all',
+):
     with staff_database(request, user) as db:
-        return [{**decode_row(x), 'revision': editorial.revision(x)} for x in db.execute('SELECT k.*, r.state AS review_state, r.note AS review_note, r.submitter FROM knowledge k LEFT JOIN knowledge_review r ON k.id=r.knowledge_id ORDER BY k.id DESC')]
+        base_sql = (
+            'FROM knowledge k LEFT JOIN knowledge_review r ON k.id=r.knowledge_id'
+        )
+        if page is None and not q.strip() and category == 'all' and status == 'all':
+            return [
+                {**decode_row(x), 'revision': editorial.revision(x)}
+                for x in db.execute(
+                    f'SELECT k.*, r.state AS review_state, r.note AS review_note, r.submitter {base_sql} ORDER BY k.id DESC'
+                )
+            ]
+        clauses: list[str] = []
+        params: list = []
+        if category and category != 'all':
+            clauses.append('k.category=?')
+            params.append(category)
+        if status == 'draft':
+            clauses.append('k.published=FALSE')
+        elif status in ('pending', 'returned'):
+            clauses.append('r.state=?')
+            params.append(status)
+        elif status in ('needs_confirmation', 'reviewed_public', 'verified'):
+            clauses.append('k.status=?')
+            params.append(status)
+        needle = q.strip()
+        if needle:
+            escaped = needle.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+            like = f'%{escaped}%'
+            clauses.append(
+                "(k.title LIKE ? ESCAPE '\\' OR k.question LIKE ? ESCAPE '\\' OR k.answer LIKE ? ESCAPE '\\' OR k.category LIKE ? ESCAPE '\\')"
+            )
+            params.extend([like, like, like, like])
+        where = (' WHERE ' + ' AND '.join(clauses)) if clauses else ''
+        if page is None:
+            return [
+                {**decode_row(x), 'revision': editorial.revision(x)}
+                for x in db.execute(
+                    f'SELECT k.*, r.state AS review_state, r.note AS review_note, r.submitter {base_sql}{where} ORDER BY k.id DESC',
+                    tuple(params),
+                )
+            ]
+        total = int(db.execute(f'SELECT count(*) {base_sql}{where}', tuple(params)).fetchone()[0])
+        clamped_page = min(page, max(1, (total + page_size - 1) // page_size))
+        rows = [
+            {**decode_row(x), 'revision': editorial.revision(x)}
+            for x in db.execute(
+                f'SELECT k.*, r.state AS review_state, r.note AS review_note, r.submitter {base_sql}{where} ORDER BY k.id DESC LIMIT ? OFFSET ?',
+                (*params, page_size, (clamped_page - 1) * page_size),
+            )
+        ]
+        categories = [r[0] for r in db.execute('SELECT DISTINCT category FROM knowledge WHERE category IS NOT NULL ORDER BY category ASC')]
+        return {'items': rows, 'total': total, 'page': clamped_page, 'page_size': page_size, 'categories': categories}
 
 
 @router.post('/knowledge', status_code=201)
@@ -860,6 +918,36 @@ class DashboardSnapshot:
             return self.latest
 
 
+@router.get('/badges')
+def staff_badges(request: Request, user: StaffUser):
+    today_iso = today().isoformat()
+    with staff_database(request, user) as db:
+        drafts = int(db.execute('SELECT count(*) FROM knowledge WHERE published=FALSE').fetchone()[0])
+        open_gaps = int(db.execute(
+            'SELECT count(*) FROM messages m '
+            'INNER JOIN conversations c ON c.id=m.conversation_id '
+            'LEFT JOIN gap_resolutions g ON g.message_id=m.id '
+            f'WHERE ({_GAP_PREDICATE}) AND g.message_id IS NULL'
+        ).fetchone()[0])
+        renewals_pending = int(db.execute(
+            "SELECT count(*) FROM renewals WHERE state IN ('pending','uncertain')"
+        ).fetchone()[0])
+        circ_row = db.execute(
+            "SELECT count(*) FILTER (WHERE status='reserved'), "
+            "count(*) FILTER (WHERE status='checked_out' AND due_date IS NOT NULL AND due_date < ?) "
+            'FROM catalog_loans',
+            (today_iso,),
+        ).fetchone()
+        open_tasks = int(db.execute('SELECT count(*) FROM staff_tasks WHERE done=FALSE').fetchone()[0])
+    return {
+        'knowledge': drafts,
+        'gaps': open_gaps,
+        'renewals': renewals_pending,
+        'circulation': int(circ_row[0]) + int(circ_row[1]),
+        'tasks': open_tasks,
+    }
+
+
 @router.get('/status', dependencies=[Depends(require_admin)])
 def status(request: Request, user: AdminUser, refresh: bool = False):
     state = request.app.state
@@ -926,14 +1014,16 @@ def _build_status(state, connection, *, include_audit=True):
             f"count(*) FILTER (WHERE role='assistant' AND coalesce(nullif(status,''),'answered')='answered' AND {sources_len_expr} > 0) "
             'FROM messages'
         )
+        trend_start_day = (today_utc - timedelta(days=13)).isoformat()
+        trend_start_param = f'{trend_start_day}T00:00:00Z' if postgres else trend_start_day
         trend_query = db.execute(
             "SELECT substr(CAST(created_at AS TEXT), 1, 10) AS day, "
             'count(*) AS total, '
             "count(*) FILTER (WHERE coalesce(nullif(status,''),'answered')='answered' AND coalesce(nullif(mode,''),'faq')!='fallback') AS resolved, "
             "count(*) FILTER (WHERE status IN ('not_found','needs_confirmation','clarify') OR mode='fallback') AS unresolved "
-            "FROM messages WHERE role='assistant' AND substr(CAST(created_at AS TEXT), 1, 10) >= ? "
+            "FROM messages WHERE role='assistant' AND created_at >= ? "
             'GROUP BY day ORDER BY day ASC',
-            ((today_utc - timedelta(days=13)).isoformat(),),
+            (trend_start_param,),
         )
         modes_query = db.execute(
             "SELECT coalesce(nullif(mode,''),'faq') AS mode_key, count(*) "
@@ -1150,7 +1240,19 @@ def _build_status(state, connection, *, include_audit=True):
         'library': {'configured': bool(os.getenv('LIBRARY_LOANS_URL') and os.getenv('LIBRARY_RENEW_URL'))},
         'channels': channels,
         'audit': audit_rows,
-        **({'ha': state.store.status()} if hasattr(state.store, 'cluster') else {}),
+        'ha': (
+            {
+                **state.store.status(),
+                'cluster_id': str(getattr(state.store, 'cluster', '') or ''),
+                'direct_postgres': False,
+            }
+            if hasattr(state.store, 'cluster')
+            else {
+                'node': getattr(state.store, 'node', None) or getattr(state, 'node', None),
+                'cluster_id': str(getattr(state.store, 'cluster_id', '') or ''),
+                'direct_postgres': postgres,
+            }
+        ),
         'runtime': {
             **runtime_stats,
             'chat': state.chat_metrics.snapshot(),
@@ -1227,6 +1329,7 @@ def _build_audit_query(
     actor_id: int | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
+    postgres: bool = False,
 ) -> tuple[str, list]:
     clauses: list[str] = []
     params: list = []
@@ -1236,11 +1339,12 @@ def _build_audit_query(
         clauses.append('a.actor_id=?')
         params.append(actor_id)
     if date_from is not None:
-        clauses.append('substr(CAST(a.created_at AS TEXT), 1, 10) >= ?')
-        params.append(date_from.isoformat())
+        clauses.append('a.created_at >= ?')
+        params.append(f'{date_from.isoformat()}T00:00:00Z' if postgres else date_from.isoformat())
     if date_to is not None:
-        clauses.append('substr(CAST(a.created_at AS TEXT), 1, 10) <= ?')
-        params.append(date_to.isoformat())
+        next_day = (date_to + timedelta(days=1)).isoformat()
+        clauses.append('a.created_at < ?')
+        params.append(f'{next_day}T00:00:00Z' if postgres else next_day)
     needle = q.strip()
     if needle:
         escaped = needle.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
@@ -1266,9 +1370,12 @@ def list_audit_logs(
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 25,
 ):
-    where, params = _build_audit_query(q=q, category=category, actor_id=actor_id, date_from=date_from, date_to=date_to)
     base = 'FROM audit a LEFT JOIN users u ON u.id=a.actor_id'
     with admin_database(request, user) as db:
+        where, params = _build_audit_query(
+            q=q, category=category, actor_id=actor_id, date_from=date_from, date_to=date_to,
+            postgres=getattr(db, 'postgres', False),
+        )
         total = int(db.execute(f'SELECT count(*) {base}{where}', tuple(params)).fetchone()[0])
         clamped_page = min(page, max(1, (total + page_size - 1) // page_size))
         rows = [
@@ -1299,9 +1406,12 @@ def export_audit_csv(
     date_from: date | None = None,
     date_to: date | None = None,
 ):
-    where, params = _build_audit_query(q=q, category=category, actor_id=actor_id, date_from=date_from, date_to=date_to)
     base = 'FROM audit a LEFT JOIN users u ON u.id=a.actor_id'
     with admin_database(request, user) as db:
+        where, params = _build_audit_query(
+            q=q, category=category, actor_id=actor_id, date_from=date_from, date_to=date_to,
+            postgres=getattr(db, 'postgres', False),
+        )
         rows = db.execute(
             f'SELECT a.id, a.created_at, a.actor_id, u.name AS actor_name, u.role AS actor_role, a.action, a.target '
             f'{base}{where} ORDER BY a.id DESC LIMIT 5000',
@@ -1347,22 +1457,36 @@ def download_database_backup(request: Request, user: AdminUser):
             destination.execute('DELETE FROM channel_tokens')
             destination.execute('UPDATE study_mail SET challenge=NULL, issued=0, attempts=0')
             # Include the event in the exported snapshot. The live database
-            # records it only after the complete payload has been read back.
+            # records it once the snapshot file is verified ready to stream.
             audit(destination, user['id'], 'system.backup', stamp)
             destination.commit()
             destination.execute('VACUUM')
-        payload = tmp_path.read_bytes()
-    finally:
+        size_bytes = tmp_path.stat().st_size
+    except BaseException:
         for suffix in ('', '-wal', '-shm'):
             with suppress(OSError):
                 FilePath(str(tmp_path) + suffix).unlink()
+        raise
     with admin_database(request, user, write=True) as db:
         audit(db, user['id'], 'system.backup', stamp)
 
-    return Response(
-        content=payload,
+    def _stream_backup():
+        try:
+            with tmp_path.open('rb') as handle:
+                while chunk := handle.read(65536):
+                    yield chunk
+        finally:
+            for suffix in ('', '-wal', '-shm'):
+                with suppress(OSError):
+                    FilePath(str(tmp_path) + suffix).unlink()
+
+    return StreamingResponse(
+        _stream_backup(),
         media_type='application/x-sqlite3',
-        headers={'Content-Disposition': f'attachment; filename="uth-library-backup-{stamp}.sqlite3"'},
+        headers={
+            'Content-Disposition': f'attachment; filename="uth-library-backup-{stamp}.sqlite3"',
+            'Content-Length': str(size_bytes),
+        },
     )
 
 
@@ -1456,17 +1580,73 @@ def sync_opac_cache_clear(request: Request, user: AdminUser):
 
 
 @router.get('/users', dependencies=[Depends(require_admin)])
-def users(request: Request, user: AdminUser):
+def users(
+    request: Request,
+    user: AdminUser,
+    page: Annotated[int | None, Query(ge=1)] = None,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 25,
+    q: Annotated[str, Query(max_length=200)] = '',
+    role: Literal['all', 'admin', 'librarian', 'reader'] = 'all',
+    active: Literal['all', 'active', 'inactive'] = 'all',
+):
+    select_cols = (
+        'SELECT u.id, u.email, u.name, u.role, u.active, u.created_at, '
+        'coalesce(s.cnt, 0) AS active_sessions, coalesce(l.cnt, 0) AS active_loans '
+    )
+    from_joins = (
+        'FROM users u '
+        "LEFT JOIN (SELECT user_id, count(*) AS cnt FROM sessions WHERE expires_at > CAST(strftime('%s','now') AS INTEGER) GROUP BY user_id) s ON s.user_id=u.id "
+        "LEFT JOIN (SELECT user_id, count(*) AS cnt FROM catalog_loans WHERE status IN ('reserved','checked_out') GROUP BY user_id) l ON l.user_id=u.id"
+    )
+    clauses: list[str] = []
+    params: list = []
+    if role != 'all':
+        clauses.append('u.role=?')
+        params.append(role)
+    if active != 'all':
+        clauses.append('u.active=?')
+        params.append(active == 'active')
+    needle = q.strip()
+    if needle:
+        if needle.startswith('#') and needle[1:].isdigit():
+            clauses.append('u.id=?')
+            params.append(int(needle[1:]))
+        else:
+            escaped = needle.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+            like = f'%{escaped}%'
+            clauses.append("(u.name LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\')")
+            params.extend([like, like])
+    where = (' WHERE ' + ' AND '.join(clauses)) if clauses else ''
     with admin_database(request, user) as db:
-        return [
+        if page is None:
+            return [
+                dict(x)
+                for x in db.execute(f'{select_cols}{from_joins}{where} ORDER BY u.id', tuple(params))
+            ]
+        total = int(db.execute(f'SELECT count(*) FROM users u{where}', tuple(params)).fetchone()[0])
+        clamped_page = min(page, max(1, (total + page_size - 1) // page_size))
+        rows = [
             dict(x)
             for x in db.execute(
-                'SELECT u.id, u.email, u.name, u.role, u.active, u.created_at, '
-                "(SELECT count(*) FROM sessions s WHERE s.user_id=u.id AND s.expires_at > CAST(strftime('%s','now') AS INTEGER)) AS active_sessions, "
-                "(SELECT count(*) FROM catalog_loans l WHERE l.user_id=u.id AND l.status IN ('reserved','checked_out')) AS active_loans "
-                'FROM users u ORDER BY u.id'
+                f'{select_cols}{from_joins}{where} ORDER BY u.id LIMIT ? OFFSET ?',
+                (*params, page_size, (clamped_page - 1) * page_size),
             )
         ]
+        summary_row = db.execute(
+            "SELECT count(*), count(*) FILTER (WHERE role='admin'), count(*) FILTER (WHERE role='librarian'), "
+            "count(*) FILTER (WHERE role='reader'), count(*) FILTER (WHERE active=TRUE), "
+            "count(*) FILTER (WHERE active=FALSE), count(*) FILTER (WHERE role='reader' AND active=FALSE) FROM users"
+        ).fetchone()
+        summary = {
+            'total': int(summary_row[0]),
+            'admin': int(summary_row[1]),
+            'librarian': int(summary_row[2]),
+            'reader': int(summary_row[3]),
+            'active': int(summary_row[4]),
+            'inactive': int(summary_row[5]),
+            'locked_readers': int(summary_row[6]),
+        }
+        return {'items': rows, 'total': total, 'page': clamped_page, 'page_size': page_size, 'summary': summary}
 
 
 class AdminCreateUser(Registration):
@@ -1648,13 +1828,67 @@ def delete_schedule(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)], 
 
 
 @router.get('/renewals')
-def renewal_states(request: Request, user: StaffUser):
+def renewal_states(
+    request: Request,
+    user: StaffUser,
+    page: Annotated[int | None, Query(ge=1)] = None,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    state: Literal['all', 'pending', 'completed'] = 'all',
+    q: Annotated[str, Query(max_length=200)] = '',
+):
+    clauses: list[str] = []
+    params: list = []
+    if state == 'pending':
+        clauses.append("state IN ('pending','uncertain')")
+    elif state == 'completed':
+        clauses.append("state NOT IN ('pending','uncertain')")
+    needle = q.strip()
+    if needle:
+        if needle.startswith('#') and needle[1:].isdigit():
+            clauses.append('user_id=?')
+            params.append(int(needle[1:]))
+        else:
+            escaped = needle.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+            like = f'%{escaped}%'
+            clauses.append("(idempotency_key LIKE ? ESCAPE '\\' OR CAST(loan_id AS TEXT) LIKE ? ESCAPE '\\')")
+            params.extend([like, like])
+    where = (' WHERE ' + ' AND '.join(clauses)) if clauses else ''
     with staff_database(request, user) as db:
         order = 'issued_order' if getattr(db, 'postgres', False) else 'rowid'
-        rows = [dict(r) for r in db.execute(f'SELECT idempotency_key,user_id,loan_id,state,result FROM renewals ORDER BY {order} DESC LIMIT 100')]
+        if page is None:
+            rows = [
+                dict(r)
+                for r in db.execute(
+                    f'SELECT idempotency_key,user_id,loan_id,state,result FROM renewals{where} ORDER BY {order} DESC LIMIT 500',
+                    tuple(params),
+                )
+            ]
+            for row in rows:
+                row['result'] = json.loads(row['result']) if row['result'] else None
+            return rows
+        total = int(db.execute(f'SELECT count(*) FROM renewals{where}', tuple(params)).fetchone()[0])
+        clamped_page = min(page, max(1, (total + page_size - 1) // page_size))
+        rows = [
+            dict(r)
+            for r in db.execute(
+                f'SELECT idempotency_key,user_id,loan_id,state,result FROM renewals{where} ORDER BY {order} DESC LIMIT ? OFFSET ?',
+                (*params, page_size, (clamped_page - 1) * page_size),
+            )
+        ]
+        summary_row = db.execute(
+            "SELECT count(*), count(*) FILTER (WHERE state IN ('pending','uncertain')) FROM renewals"
+        ).fetchone()
     for row in rows:
         row['result'] = json.loads(row['result']) if row['result'] else None
-    return rows
+    all_total = int(summary_row[0])
+    pending_total = int(summary_row[1])
+    return {
+        'items': rows,
+        'total': total,
+        'page': clamped_page,
+        'page_size': page_size,
+        'summary': {'total': all_total, 'pending': pending_total, 'completed': all_total - pending_total},
+    }
 
 
 class Reconciliation(BaseModel):
@@ -1848,10 +2082,12 @@ def restore_version(row_id: RecordId, version_id: RecordId, request: Request, us
 def find_similar(request: Request, user: StaffUser):
     with staff_database(request, user) as db:
         rows = [dict(row) for row in db.execute('SELECT id,question,title FROM knowledge ORDER BY id DESC')]
-    model = request.app.state.vectors.model
+    vectors = request.app.state.vectors
+    semantic = vectors.model is not None
     try:
-        pairs = editorial.similar_questions(rows, model)
+        embed_fn = vectors.embed_texts if semantic else None
+        pairs = editorial.similar_questions(rows, None, embed_fn=embed_fn)
     except (RuntimeError, ValueError, OSError):
-        model = None
+        semantic = False
         pairs = editorial.similar_questions(rows, None)
-    return {'pairs': pairs, 'semantic': model is not None, 'truncated': False, 'scanned': len(rows)}
+    return {'pairs': pairs, 'semantic': semantic, 'truncated': False, 'scanned': len(rows)}

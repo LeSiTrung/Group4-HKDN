@@ -321,13 +321,13 @@ test('laptop demo mode rewrites library_session among multiple Set-Cookie header
   assert.deepEqual(res.headers.getSetCookie(), ['uth_demo_session=abc; Secure; HttpOnly; Path=/'])
 })
 
-test('reuse a healthy origin briefly for public reads only', async t => {
+test('reuse a healthy origin briefly for idempotent reads while writes and /ready always probe fresh', async t => {
   let now = 1000
   t.mock.method(Date, 'now', () => now)
   let probes = 0
   const cluster = '71111111-e354-41c4-8041-0f4aeef53df1'
   t.mock.method(globalThis, 'fetch', async req => {
-    if (req.url.endsWith('/ready')) {
+    if (req.url.endsWith('/ready') && req.headers.get('X-UTH-Edge-Probe') === '1') {
       probes++
       return readiness('laptop', cluster)
     }
@@ -338,11 +338,57 @@ test('reuse a healthy origin briefly for public reads only', async t => {
   await run('/')
   const asset = await run('/assets/app.js')
   assert.match(asset.headers.get('Server-Timing'), /ready;dur=.*upstream;dur=/)
+  await run('/api/admin/status')
+  await run('/api/auth/me')
   assert.equal(probes, 1)
-  now += 2100
+  now += 10100
   await run('/api/catalog')
   assert.equal(probes, 2)
   await run('/api/chat', 'POST')
-  await run('/api/admin/status')
+  assert.equal(probes, 3)
+  await run('/ready')
   assert.equal(probes, 4)
+})
+
+test('adaptive backoff slows repeated offline laptop probes and UTH_PRIMARY_ORIGIN prefers instabox', async t => {
+  let now = 500000
+  t.mock.method(Date, 'now', () => now)
+  const cluster = '81111111-e354-41c4-8041-0f4aeef53df1'
+  let laptopProbes = 0
+  let laptopOnline = false
+  t.mock.method(globalThis, 'fetch', async req => {
+    const isInstabox = req.url.startsWith(upstream)
+    if (req.url.endsWith('/ready')) {
+      if (!isInstabox) {
+        laptopProbes++
+        if (!laptopOnline) throw Error('offline')
+      }
+      return readiness(isInstabox ? 'instabox' : 'laptop', req.headers.get('X-UTH-Cluster') || cluster)
+    }
+    return new Response('ok')
+  })
+  const env = { ...auto, UTH_CLUSTER: cluster }
+  // 1st failure -> 30s cooldown
+  assert.equal((await worker.fetch(new Request(site + '/api/catalog'), env)).headers.get('X-UTH-Origin'), 'instabox')
+  assert.equal(laptopProbes, 1)
+  now += 31000
+  // 2nd consecutive failure -> 120s cooldown
+  assert.equal((await worker.fetch(new Request(site + '/api/catalog'), env)).headers.get('X-UTH-Origin'), 'instabox')
+  assert.equal(laptopProbes, 2)
+  now += 60000
+  // Still inside 120s cooldown -> skips laptop probe completely
+  assert.equal((await worker.fetch(new Request(site + '/api/catalog'), env)).headers.get('X-UTH-Origin'), 'instabox')
+  assert.equal(laptopProbes, 2)
+  // Once laptop recovers after cooldown, consecutive failure counter resets
+  now += 61000
+  laptopOnline = true
+  assert.equal((await worker.fetch(new Request(site + '/api/catalog'), env)).headers.get('X-UTH-Origin'), 'laptop')
+  assert.equal(laptopProbes, 3)
+
+  // Explicit UTH_PRIMARY_ORIGIN=instabox serves from instabox with zero laptop probes
+  const instaboxFirst = { ...auto, UTH_CLUSTER: '91111111-e354-41c4-8041-0f4aeef53df1', UTH_PRIMARY_ORIGIN: 'instabox' }
+  laptopProbes = 0
+  laptopOnline = false
+  assert.equal((await worker.fetch(new Request(site + '/api/catalog'), instaboxFirst)).headers.get('X-UTH-Origin'), 'instabox')
+  assert.equal(laptopProbes, 0)
 })

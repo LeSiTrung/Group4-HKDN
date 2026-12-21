@@ -257,7 +257,7 @@ export default function SyncAdmin({ rows, loading = false, onRefresh }) {
             </span>
           </div>
           <p className="subtle">
-            Đối chiếu thư mục bản chụp <code>uth-dspace</code> với bảng danh mục trong SQLite để thêm tài liệu mới, cập nhật siêu dữ liệu và chuyển tài liệu không còn khả dụng về bản nháp.
+            Đối chiếu thư mục bản chụp <code>uth-dspace</code> với bảng danh mục trong cơ sở dữ liệu để thêm tài liệu mới, cập nhật siêu dữ liệu và chuyển tài liệu không còn khả dụng về bản nháp.
           </p>
 
           <dl className="metric-pairs">

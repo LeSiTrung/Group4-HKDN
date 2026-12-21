@@ -1,12 +1,24 @@
 import { forwardRef, memo, useEffect, useId, useImperativeHandle, useRef, useState } from 'react'
 import { Icon } from './UI.jsx'
 
-const ChatInput = memo(forwardRef(function ChatInput({ draftKey, onSend, onStop, busy, sendPaused = false, canStop = false, onVoice, listening }, ref) {
+const ChatInput = memo(forwardRef(function ChatInput({
+  draftKey,
+  onSend,
+  onStop,
+  busy,
+  sendPaused = false,
+  canStop = false,
+  onVoice,
+  listening,
+  attachedBook = null,
+  onClearBook,
+}, ref) {
   const [value, setValue] = useState('')
   const [isMobileViewport, setIsMobileViewport] = useState(() => Boolean(window.matchMedia?.('(max-width: 700px)')?.matches))
   const [isCoarsePointer, setIsCoarsePointer] = useState(() => Boolean(window.matchMedia?.('(pointer: coarse)')?.matches))
   const textareaRef = useRef(null)
   const hintId = useId()
+  const speechSupported = typeof window !== 'undefined' && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition)
   useEffect(() => {
     const mobileMedia = window.matchMedia?.('(max-width: 700px)')
     const coarseMedia = window.matchMedia?.('(pointer: coarse)')
@@ -77,6 +89,17 @@ const ChatInput = memo(forwardRef(function ChatInput({ draftKey, onSend, onStop,
 
   return (
     <form className="composer" aria-label="Gửi câu hỏi" onSubmit={event => { event.preventDefault(); submitText() }}>
+      {attachedBook && (
+        <div className="composer-context-chip" role="status">
+          <Icon name="book" size={14} />
+          <span>Đang hỏi về: <strong>{attachedBook.title || `Tài liệu #${attachedBook.id}`}</strong></span>
+          {onClearBook && (
+            <button type="button" className="icon-button" aria-label="Bỏ ngữ cảnh tài liệu" onClick={onClearBook}>
+              <Icon name="close" size={13} />
+            </button>
+          )}
+        </div>
+      )}
       <label className="sr-only" htmlFor="chat-question">Câu hỏi của bạn</label>
       <textarea
         ref={textareaRef}
@@ -100,6 +123,11 @@ const ChatInput = memo(forwardRef(function ChatInput({ draftKey, onSend, onStop,
           {sendPaused
             ? 'Bạn vẫn có thể soạn câu hỏi. Gửi khi hết thời gian chờ.'
             : isCoarsePointer ? 'Enter để xuống dòng' : <><kbd>Enter</kbd> để gửi · <kbd>Shift + Enter</kbd> để xuống dòng</>}
+          {value.length >= 1000 && (
+            <span className="composer-counter">
+              {' · '}{value.length.toLocaleString('vi-VN')} ký tự
+            </span>
+          )}
         </span>
         <div className="inline-actions">
           {busy && canStop && onStop && (
@@ -114,6 +142,7 @@ const ChatInput = memo(forwardRef(function ChatInput({ draftKey, onSend, onStop,
             onClick={onVoice}
             aria-label={listening ? 'Dừng ghi âm' : 'Nhập bằng giọng nói'}
             aria-pressed={listening}
+            title={listening ? 'Dừng ghi âm' : speechSupported ? 'Nhập bằng giọng nói tiếng Việt' : 'Trình duyệt hiện tại chưa hỗ trợ nhập giọng nói'}
             disabled={busy}
           >
             <Icon name={listening ? 'stop' : 'mic'} />

@@ -265,9 +265,21 @@ def normalize_catalog(text):
 
 
 @lru_cache(maxsize=65536)
-def _normalized_metadata(text):
+def _normalized_metadata_cached(text):
     # Content keys reuse Unicode work while edits and withdrawals stay visible.
     return normalize_catalog(text)
+
+
+def _normalized_metadata(text):
+    if not text:
+        return ''
+    if len(text) <= 512:
+        return _normalized_metadata_cached(text)
+    return normalize_catalog(text)
+
+
+_normalized_metadata.cache_clear = _normalized_metadata_cached.cache_clear
+_normalized_metadata.cache_info = _normalized_metadata_cached.cache_info
 
 
 def catalog_tokens(text):

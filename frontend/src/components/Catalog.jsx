@@ -31,6 +31,18 @@ const popularTopics = [
   'Trí tuệ nhân tạo',
 ]
 
+const advancedFilterLabels = {
+  author: v => `Tác giả: ${v}`,
+  publisher: v => `NXB: ${v}`,
+  subject: v => `Chuyên ngành: ${v}`,
+  campus: v => `Cơ sở ${v}`,
+  language: v => (v === 'vi' ? 'Tiếng Việt' : v === 'en' ? 'Tiếng Anh' : `Ngôn ngữ: ${v}`),
+  material: v => ({ 'giao trinh': 'Giáo trình', 'luan van': 'Luận văn', 'khoa luan': 'Khóa luận' }[v] || v),
+  available: () => 'Chỉ sách còn bản',
+  rerank: () => 'Xếp hạng lại AI',
+}
+const kindLabels = { books: 'Sách và tài liệu khác', digital: 'Tài liệu số' }
+
 function parseCatalogHash() {
   const hash = location.hash || ''
   const queryIndex = hash.indexOf('?')
@@ -99,6 +111,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
   const [detailId, setDetailId] = useState(null)
   const [bookmarks, setBookmarks] = useState(() => getBookmarks())
   const [showSaved, setShowSaved] = useState(false)
+  const [confirmClearSaved, setConfirmClearSaved] = useState(false)
   const [copiedId, setCopiedId] = useState(null)
   const [userLoans, setUserLoans] = useState({})
   const [borrowTarget, setBorrowTarget] = useState(null)
@@ -235,7 +248,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
     }
   }
 
-  async function search(params, page = 1, { pageTrigger = null } = {}) {
+  async function search(params, page = 1, { pageTrigger = null, keepPrevious = false } = {}) {
     if (searching.current) return
     searching.current = true
     const controller = new AbortController()
@@ -243,8 +256,10 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
     setSubmitted(params)
     setBusy(true); setError('')
     setPageError(''); setPageMove(null)
-    if (!pageTrigger) {
+    if (!pageTrigger && !keepPrevious) {
       setResult(null)
+      writeHash(params, page)
+    } else if (!pageTrigger) {
       writeHash(params, page)
     }
     try {
@@ -274,6 +289,40 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
         if (mounted.current) setBusy(false)
       }
     }
+  }
+
+  function cancelSearch() {
+    if (!abortRef.current) return
+    abortRef.current.abort()
+    abortRef.current = null
+    searching.current = false
+    setBusy(false)
+    setLiveStatus('Đã hủy lượt tra cứu.')
+  }
+
+  function rerunWithPatch(patch) {
+    const q = (query.trim() || submitted?.q || '').trim()
+    if (!q || !submitted) return
+    abortRef.current?.abort()
+    abortRef.current = null
+    searching.current = false
+    const nextParams = { ...currentParams(q), ...patch }
+    if (nextParams.sort === 'relevance') delete nextParams.sort
+    if (nextParams.sort && nextParams.sort !== 'relevance') delete nextParams.rerank
+    for (const k of [...extraKeys, 'year_from', 'year_to']) {
+      if (!nextParams[k]) delete nextParams[k]
+    }
+    void search(nextParams, 1, { keepPrevious: true })
+  }
+
+  function removeFilterChip(key) {
+    if (key === 'field') { setField('all'); rerunWithPatch({ field: 'all' }); return }
+    if (key === 'kind') { setKind('all'); rerunWithPatch({ kind: 'all' }); return }
+    if (key === 'sort') { setSort('relevance'); rerunWithPatch({ sort: 'relevance' }); return }
+    if (key === 'year_from') { setYearFrom(''); rerunWithPatch({ year_from: '' }); return }
+    if (key === 'year_to') { setYearTo(''); rerunWithPatch({ year_to: '' }); return }
+    setFilters(current => ({ ...current, [key]: '' }))
+    rerunWithPatch({ [key]: '' })
   }
 
   function currentParams(overrideQ) {
@@ -385,6 +434,26 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
     Object.keys(advancedValues(submitted)).length
   )
   const hasFilters = Boolean(filterCount || hasAppliedFilters)
+  const hasPendingFilterChanges = Boolean(submitted) && (
+    query.trim() !== submitted.q ||
+    field !== submitted.field ||
+    kind !== submitted.kind ||
+    sort !== (submitted.sort || 'relevance') ||
+    yearFrom.trim() !== (submitted.year_from || '') ||
+    yearTo.trim() !== (submitted.year_to || '') ||
+    JSON.stringify(activeAdvanced) !== JSON.stringify(advancedValues(submitted))
+  )
+  const activeFilterChips = [
+    ...(field !== 'all' ? [{ key: 'field', label: `Tìm theo: ${fieldLabels[field] || field}` }] : []),
+    ...(kind !== 'all' ? [{ key: 'kind', label: kindLabels[kind] || kind }] : []),
+    ...(sort !== 'relevance' ? [{ key: 'sort', label: `Sắp xếp: ${sortLabels[sort] || sort}` }] : []),
+    ...(yearFrom.trim() ? [{ key: 'year_from', label: `Từ năm ${yearFrom.trim()}` }] : []),
+    ...(yearTo.trim() ? [{ key: 'year_to', label: `Đến năm ${yearTo.trim()}` }] : []),
+    ...Object.entries(activeAdvanced).map(([k, v]) => ({
+      key: k,
+      label: advancedFilterLabels[k] ? advancedFilterLabels[k](v) : `${k}: ${v}`,
+    })),
+  ]
   const savedIds = new Set(bookmarks.map(b => String(b.id)))
 
   return (
@@ -400,7 +469,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
           className="secondary saved-toggle"
           aria-expanded={showSaved}
           aria-controls="catalog-saved-panel"
-          onClick={() => setShowSaved(open => !open)}
+          onClick={() => { setShowSaved(open => !open); setConfirmClearSaved(false) }}
         >
           <Icon name="bookmark" size={16} filled={bookmarks.length > 0} />
           Tủ sách đã lưu ({bookmarks.length})
@@ -411,12 +480,28 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
         <section id="catalog-saved-panel" className="panel saved-panel" aria-label="Tủ sách đã lưu">
           <div className="section-heading compact-heading">
             <h2>Tủ sách đã lưu ({bookmarks.length})</h2>
-            {bookmarks.length > 0 && (
-              <button type="button" className="text-button destructive-text" onClick={() => setBookmarks(clearBookmarks())}>
-                Xóa tất cả
-              </button>
-            )}
+            <div className="inline-actions">
+              {user && (
+                <a className="text-button" href="#study">Mở Góc học tập <Icon name="arrow" size={14} /></a>
+              )}
+              {bookmarks.length > 0 && !confirmClearSaved && (
+                <button type="button" className="text-button destructive-text" onClick={() => setConfirmClearSaved(true)}>
+                  Xóa tất cả
+                </button>
+              )}
+            </div>
           </div>
+          {confirmClearSaved && bookmarks.length > 0 && (
+            <div className="notice warning-notice inline-confirm-bar" role="alert">
+              <span>Xóa toàn bộ {bookmarks.length} tài liệu đã lưu trên thiết bị này?</span>
+              <div className="inline-actions">
+                <button type="button" className="secondary compact-action" onClick={() => setConfirmClearSaved(false)}>Hủy</button>
+                <button type="button" className="danger compact-action" onClick={() => { setBookmarks(clearBookmarks()); setConfirmClearSaved(false); setLiveStatus('Đã xóa toàn bộ tài liệu đã lưu.') }}>
+                  Xác nhận xóa
+                </button>
+              </div>
+            </div>
+          )}
           {bookmarks.length === 0 ? (
             <p className="subtle">Nhấn “Lưu sách” ở kết quả tra cứu hoặc trong cuộc trò chuyện để giữ danh sách tài liệu tham khảo của bạn.</p>
           ) : (
@@ -429,6 +514,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
                   </div>
                   <div className="inline-actions">
                     <button type="button" className="text-button" onMouseEnter={() => { void BookDetails.preload() }} onFocus={() => { void BookDetails.preload() }} onClick={() => setDetailId(item.id)}>Chi tiết</button>
+                    {user && <a className="text-button" href={'#study?book=' + encodeURIComponent(item.id)}>Ghi chú học tập</a>}
                     <button type="button" className="text-button" onClick={() => quickCopyCitation(item)}>
                       {copiedId === item.id ? 'Đã chép APA' : 'Trích dẫn APA'}
                     </button>
@@ -503,11 +589,35 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
           <button className="primary" disabled={busy || !query.trim()}>
             <Icon name="search" size={18} />{busy ? 'Đang tìm…' : 'Tra cứu'}
           </button>
+          {busy && (
+            <button type="button" className="secondary" onClick={cancelSearch}>Hủy tìm</button>
+          )}
           {hasFilters && (
             <button type="button" className="secondary" onClick={clearFilters}>Xóa bộ lọc</button>
           )}
         </div>
       </form>
+
+      {hasPendingFilterChanges && !busy && (
+        <p className="subtle" role="status">Bạn vừa thay đổi điều kiện lọc — nhấn <strong>Tra cứu</strong> để áp dụng.</p>
+      )}
+      {activeFilterChips.length > 0 && (
+        <div className="active-filter-chips" role="group" aria-label="Bộ lọc đang áp dụng">
+          {activeFilterChips.map(chip => (
+            <span className="filter-chip" key={chip.key}>
+              <span>{chip.label}</span>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={`Bỏ lọc ${chip.label}`}
+                onClick={() => removeFilterChip(chip.key)}
+              >
+                <Icon name="close" size={12} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
 
       {field === 'smart' && <p className="subtle">Ví dụ “Tôi muốn học quản lý kho từ đầu” hoặc “Tìm theo tác giả Nguyễn Văn An”.</p>}
 
@@ -534,7 +644,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
       )}
       {local && !result.warning && <Notice>Thông tin được lưu từ mục lục thư viện, không phản ánh tình trạng mượn hiện tại hoặc số bản còn trên kệ.</Notice>}
       {result?.warning && !circulationEnabled && <Notice>{result.warning}</Notice>}
-      {busy && <div className="loading-state" role="status">Đang tra cứu tài liệu…</div>}
+      {busy && !result && <div className="loading-state" role="status">Đang tra cứu tài liệu…</div>}
       {result?.guidance && <Empty icon="chat" title="Bạn đang hỏi cách sử dụng thư viện">Trợ lý có thể hướng dẫn quy trình tra cứu và mượn sách. <a href="#chat">Hỏi Trợ lý thư viện</a></Empty>}
 
       {result && !result.guidance && (
@@ -549,6 +659,25 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
           )}
           <div className="section-heading">
             <h2 className="catalog-results-heading" ref={resultsHeading} tabIndex={-1}>{semanticMessage && !total ? 'Danh mục đã đối chiếu' : `${Number(total).toLocaleString('vi-VN')} tài liệu · Danh mục đã đối chiếu`}</h2>
+            <div className="inline-actions">
+              {busy && <span className="subtle inline-loading" role="status">Đang cập nhật kết quả…</span>}
+              <label className="catalog-quick-sort">
+                <span className="sr-only">Sắp xếp nhanh kết quả</span>
+                <select
+                  aria-label="Sắp xếp nhanh kết quả"
+                  value={sort}
+                  disabled={busy}
+                  onChange={event => {
+                    const nextSort = event.target.value
+                    setSort(nextSort)
+                    if (nextSort !== 'relevance') setFilters(current => (current.rerank ? { ...current, rerank: '' } : current))
+                    rerunWithPatch({ sort: nextSort, ...(nextSort !== 'relevance' ? { rerank: '' } : {}) })
+                  }}
+                >
+                  {Object.entries(sortLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>
+            </div>
           </div>
           {semanticMessage && !total && (
             <div role="status">
@@ -590,8 +719,10 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
                     {cleanBookDescription(item.description) && <p className="catalog-description">{cleanBookDescription(item.description)}</p>}
                     {item.marc_match && <small className="subtle block">{item.marc_match === 'subjects' ? 'Khớp chủ đề OPAC' : 'Khớp mô tả nội dung OPAC'} · {displayDate(item.marc?.checked_at)}</small>}
                     {item.checked_at && <small className="subtle block">Đối chiếu: {displayDate(item.checked_at)}</small>}
+                    {circBadge && circ?.stock_default && !activeLoan && (
+                      <small className="subtle block">Website chưa xác nhận số bản thực tế tại quầy.</small>
+                    )}
                     <div className="inline-actions catalog-actions">
-                      {user && local && item.id && <a className="text-button" href={'#study?book=' + encodeURIComponent(item.id)}>Lưu vào tủ sách</a>}
                       {circulationEnabled && local && item.id && isDigital && safeBookUrl && (
                         <ExternalLink className="primary compact-action" href={safeBookUrl}>
                           Đọc trực tuyến <Icon name="link" size={15} />

@@ -1,6 +1,7 @@
 import { createElement } from 'react'
 import AccountView from '../src/components/Account.jsx'
 import AdminView from '../src/components/Admin.jsx'
+import AdminFinderView from '../src/components/AdminFinder.jsx'
 import CatalogView from '../src/components/Catalog.jsx'
 import LoansView from '../src/components/Loans.jsx'
 import DemoLibraryView from '../src/components/DemoLibrary.jsx'
@@ -21,6 +22,7 @@ function eagerView(getComponent) {
 
 export const Account = eagerView(() => AccountView)
 export const Admin = eagerView(() => AdminView)
+export const AdminFinder = eagerView(() => AdminFinderView)
 export const Catalog = eagerView(() => CatalogView)
 export const Loans = eagerView(() => LoansView)
 export const DemoLibrary = eagerView(() => DemoLibraryView)

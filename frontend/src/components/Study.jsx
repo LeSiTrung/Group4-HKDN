@@ -3,17 +3,19 @@ import { api } from '../services/chatApi.js'
 import { CITATION_STYLES, formatCitation } from '../utils/citations.js'
 import { downloadBlob } from '../utils/download.js'
 import { getBookmarks, subscribeBookmarks } from '../utils/bookmarks.js'
+import { displayDate, ErrorNotice, Icon } from './UI.jsx'
 import { PrivateStudy } from '@views'
 import './study.css'
 
 const sections = ['Tổng quan', 'Tủ sách', 'Nghiên cứu', 'Đọc tệp riêng']
 const groups = ['Muốn đọc', 'Đang đọc', 'Đã đọc', 'Ôn thi', 'Đồ án']
 function ShelfEntry({ book, save, busy }) {
+  const [confirmRemove, setConfirmRemove] = useState(false)
   return (
     <article className="study-entry">
       <h3>{book.title}</h3>
       <span>
-        {book.author} {book.year}
+        {[book.author, book.year].filter(Boolean).join(' · ')}
       </span>
       <form
         onSubmit={(e) => {
@@ -39,9 +41,17 @@ function ShelfEntry({ book, save, busy }) {
           <button disabled={busy} className="secondary">
             Lưu thay đổi
           </button>
-          <button type="button" className="text-button" disabled={busy} onClick={() => save(book.id)}>
-            Bỏ khỏi tủ
-          </button>
+          {!confirmRemove ? (
+            <button type="button" className="text-button destructive-text" disabled={busy} onClick={() => setConfirmRemove(true)}>
+              Bỏ khỏi tủ
+            </button>
+          ) : (
+            <span className="inline-actions" role="alert">
+              <small>Bỏ tài liệu này khỏi tủ?</small>
+              <button type="button" className="secondary compact-action" disabled={busy} onClick={() => setConfirmRemove(false)}>Hủy</button>
+              <button type="button" className="danger compact-action" disabled={busy} onClick={() => { setConfirmRemove(false); save(book.id) }}>Xác nhận bỏ</button>
+            </span>
+          )}
         </div>
       </form>
     </article>
@@ -60,8 +70,10 @@ export default function Study({ user, circulation, login, history, resume }) {
   const [style, setStyle] = useState('apa')
   const [term, setTerm] = useState('')
   const [books, setBooks] = useState(null)
-  const [busy, setBusy] = useState(false)
+  const [busyCount, setBusyCount] = useState(0)
+  const busy = busyCount > 0
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [updates, setUpdates] = useState(null)
   const [field, setField] = useState('')
   const [suggested, setSuggested] = useState(null)
@@ -69,26 +81,34 @@ export default function Study({ user, circulation, login, history, resume }) {
   const [verifyMail, setVerifyMail] = useState(false)
   const [code, setCode] = useState('')
   const mail = (action) =>
-    run(async (signal, isCurrent) => {
+    run('mail', async (signal, isCurrent) => {
       const { enabled } = await api('/study-mail', { method: 'PUT', body: { action, code }, signal })
       if (!isCurrent()) return
       setVerifyMail(action === 'request')
       setCode('')
       setUpdates((prev) => ({ ...prev, mail_enabled: enabled }))
+      setNotice(
+        action === 'disable'
+          ? 'Đã tắt bản tin email.'
+          : action === 'request'
+            ? 'Đã gửi mã xác nhận 6 chữ số tới email của bạn.'
+            : 'Đã bật bản tin email theo chủ đề.',
+      )
     })
   const [topic, setTopic] = useState('')
   const [summary, setSummary] = useState(null)
   const [prompt, setPrompt] = useState('')
   const [font, setFont] = useState(16)
   const [local, setLocal] = useState(getBookmarks)
-  const runSeq = useRef(0)
-  const runAbort = useRef(null)
+  const runSeqs = useRef({})
+  const runAborts = useRef({})
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
     return () => {
       mounted.current = false
-      runAbort.current?.abort()
+      for (const controller of Object.values(runAborts.current)) controller?.abort()
+      runAborts.current = {}
     }
   }, [])
   useEffect(() => {
@@ -119,39 +139,45 @@ export default function Study({ user, circulation, login, history, resume }) {
     if (circulation) load('/circulation/loans?status=active&page_size=50', (data) => setSummary(data.summary))
     return () => controller.abort()
   }, [user, circulation, bookParam])
-  async function run(action) {
-    const seq = ++runSeq.current
-    runAbort.current?.abort()
+  async function run(channel, action) {
+    const seq = (runSeqs.current[channel] || 0) + 1
+    runSeqs.current[channel] = seq
+    runAborts.current[channel]?.abort()
     const controller = new AbortController()
-    runAbort.current = controller
-    setBusy(true)
+    runAborts.current[channel] = controller
+    setBusyCount(c => c + 1)
     setError('')
-    const isCurrent = () => mounted.current && runSeq.current === seq && !controller.signal.aborted
+    setNotice('')
+    const isCurrent = () => mounted.current && runSeqs.current[channel] === seq && !controller.signal.aborted
     try {
       await action(controller.signal, isCurrent)
     } catch (e) {
       if (isCurrent() && !e.aborted) setError(e.message)
     } finally {
-      if (runAbort.current === controller) runAbort.current = null
-      if (mounted.current && runSeq.current === seq) setBusy(false)
+      if (runAborts.current[channel] === controller) delete runAborts.current[channel]
+      if (mounted.current) setBusyCount(c => Math.max(0, c - 1))
     }
   }
-  const follow = (topic, follow) =>
-    run(async (signal, isCurrent) => {
-      await api('/topics', { method: 'PUT', body: { topic, follow }, signal })
+  const follow = (nextTopic, shouldFollow) =>
+    run('topic', async (signal, isCurrent) => {
+      await api('/topics', { method: 'PUT', body: { topic: nextTopic, follow: shouldFollow }, signal })
       if (!isCurrent()) return
       setSuggested(null)
       setTopic('')
       const next = await api('/study-updates', { signal })
-      if (isCurrent()) setUpdates(next)
+      if (isCurrent()) {
+        setUpdates(next)
+        setNotice(shouldFollow ? `Đã theo dõi chủ đề “${nextTopic}”.` : `Đã bỏ theo dõi chủ đề “${nextTopic}”.`)
+      }
     })
   const save = (id, body) =>
-    run(async (signal, isCurrent) => {
+    run(`shelf:${id}`, async (signal, isCurrent) => {
       const data = await api('/shelf/' + id, { method: body ? 'PUT' : 'DELETE', body, signal })
       if (!isCurrent()) return
       setShelf(data)
       setSuggested((prev) => prev && prev.filter((item) => !data.some((saved) => saved.id === item.id)))
       if (!data.some((b) => b.collection === filter)) setFilter('')
+      setNotice(body ? 'Đã lưu thay đổi vào tủ sách.' : 'Đã bỏ tài liệu khỏi tủ sách.')
     })
   const add = (book) => (!user ? login() : save(book.id, { collection: groups[0], note: '' }))
   const entries = shelf || []
@@ -231,7 +257,13 @@ export default function Study({ user, circulation, login, history, resume }) {
           </button>
         </div>
       </div>
-      {error && <p role="alert">{error}</p>}
+      <ErrorNotice>{error}</ErrorNotice>
+      {notice && (
+        <div className="notice success-notice" role="status">
+          <Icon name="check" />
+          <span>{notice}</span>
+        </div>
+      )}
       {!user && section < 2 && (
         <button className="secondary" onClick={login}>
           Đăng nhập để lưu tủ sách
@@ -271,7 +303,7 @@ export default function Study({ user, circulation, login, history, resume }) {
                 onSubmit={(e) => {
                   e.preventDefault()
                   setSuggested(null)
-                  run(async (signal, isCurrent) => {
+                  run('recommend', async (signal, isCurrent) => {
                     const data = await api('/study-recommendations?field=' + encodeURIComponent(field), { signal })
                     if (isCurrent()) setSuggested(data)
                   })
@@ -353,7 +385,7 @@ export default function Study({ user, circulation, login, history, resume }) {
             {summary?.overdue > 0 && <p>{summary.overdue} khoản mượn quá hạn</p>}
             {summary?.due_soon?.map((b) => (
               <p key={b.title + b.due_date}>
-                {b.title} · Hạn trả {b.due_date}
+                {b.title} · Hạn trả {displayDate(b.due_date)}
               </p>
             ))}
             {!summary?.overdue && !summary?.due_soon?.length && (
@@ -366,7 +398,7 @@ export default function Study({ user, circulation, login, history, resume }) {
               <p key={i}>
                 Lịch nghỉ · {s.branch} ·{' '}
                 {['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ Nhật'][s.weekday]} ·{' '}
-                {s.valid_from} – {s.valid_until} {s.note}
+                {displayDate(s.valid_from)} – {displayDate(s.valid_until)} {s.note}
               </p>
             ))}
             {(updates?.news || []).map((n, i) => (
@@ -495,7 +527,7 @@ export default function Study({ user, circulation, login, history, resume }) {
               e.preventDefault()
               setBooks(null)
               setPrompt(term)
-              run(async (signal, isCurrent) => {
+              run('research', async (signal, isCurrent) => {
                 const data = await api('/catalog?source=local&rerank=true&q=' + encodeURIComponent(term.trim()), { signal })
                 if (isCurrent()) setBooks(data.items)
               })

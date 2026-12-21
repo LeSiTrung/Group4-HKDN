@@ -35,39 +35,43 @@ async def trial(url):
         )) for _ in range(50)]
         for size, path in [(20, "/api/catalog?q=Python"),
                            (5, "/api/catalog?q=Python&source=local&field=all&page_size=5")]:
-            async def request(client):
+            async def request(client, _path=path, _size=size):
                 started = perf_counter()
                 code = digest = None
                 try:
-                    response = await client.get(path)
+                    response = await client.get(_path)
                     elapsed = perf_counter() - started
                     code = response.status_code
                     data = response.json()
                     digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
-                    valid = (code == 200 and data["page"] == 1 and data["page_size"] == size
+                    valid = (code == 200 and data["page"] == 1 and data["page_size"] == _size
                              and data["source"] == "local" and data["total"] == 250
-                             and len(data["items"]) == size
-                             and len({book["id"] for book in data["items"]}) == size
+                             and len(data["items"]) == _size
+                             and len({book["id"] for book in data["items"]}) == _size
                              and all("python" in book["title"].lower() for book in data["items"]))
                 except (httpx.HTTPError, ValueError, KeyError, TypeError):
                     valid = False
                     elapsed = perf_counter() - started
-                return dict(elapsed_ms=round(elapsed * 1000, 3), http_status=code,
-                            mode=digest, ok=valid)
+                return {
+                    "elapsed_ms": round(elapsed * 1000, 3),
+                    "http_status": code,
+                    "mode": digest,
+                    "ok": valid,
+                }
 
             probes = [await request(clients[0]) for _ in range(4)]
             phases = []
             for users in (10, 25, 50):
-                async def user(client):
-                    return [await request(client) for _ in range(100 // users)]
+                async def user(client, _users=users, _request=request):
+                    return [await _request(client) for _ in range(100 // _users)]
 
                 started = perf_counter()
                 results = await asyncio.gather(*(user(client) for client in clients[:users]))
                 rows = [row for batch in results for row in batch]
                 stats = summarize(rows, perf_counter() - started)
-                phases.append(dict(users=users, **stats, samples_ms=[r["elapsed_ms"] for r in rows]))
+                phases.append({"users": users, **stats, "samples_ms": [r["elapsed_ms"] for r in rows]})
                 print(size, users, stats["p95_ms"], stats["failed"], flush=True)
-            report[path] = dict(probes=probes, phases=phases)
+            report[path] = {"probes": probes, "phases": phases}
     return report
 
 

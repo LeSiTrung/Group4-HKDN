@@ -169,8 +169,16 @@ def recover_outbox(state, container, url):
             or any(final[k] for k in ("pending", "processing", "failed"))
             or any(ns["missing"] or ns["orphans"] for ns in parity.values())):
         raise RuntimeError(f"Incomplete recovery: {withdrawal}, {final}, {parity}")
-    return dict(deferred=failure, during_outage=pending, ready_ms=ready_ms, synced_ms=synced_ms,
-                retry=retry, withdrawal=withdrawal, final=final, parity=parity)
+    return {
+        "deferred": failure,
+        "during_outage": pending,
+        "ready_ms": ready_ms,
+        "synced_ms": synced_ms,
+        "retry": retry,
+        "withdrawal": withdrawal,
+        "final": final,
+        "parity": parity,
+    }
 
 
 def run(export, *, recovery=False):
