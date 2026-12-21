@@ -41,6 +41,7 @@ export function lazyWithPreload(loader) {
 
 export const Account = lazyWithPreload(() => import('./Account.jsx'))
 export const Admin = lazyWithPreload(() => import('./Admin.jsx'))
+export const AdminFinder = lazyWithPreload(() => import('./AdminFinder.jsx'))
 export const Catalog = lazyWithPreload(() => import('./Catalog.jsx'))
 export const Loans = lazyWithPreload(() => import('./Loans.jsx'))
 export const DemoLibrary = lazyWithPreload(() => import('./DemoLibrary.jsx'))

@@ -2,16 +2,25 @@ import { pickSafeUrl, safeUrl } from '../services/chatApi.js'
 
 export const BOOKMARKS_STORAGE_KEY = 'uth_library_bookmarks_v1'
 const BOOKMARKS_EVENT = 'uth-bookmarks-changed'
+let cachedRaw = undefined
+let cachedItems = []
 
 // Same-tab updates use a custom event. Other tabs notify us through storage.
 export function subscribeBookmarks(sync) {
   const onStorage = event => {
-    if (event.key === BOOKMARKS_STORAGE_KEY || event.key === null) sync()
+    if (event.key === BOOKMARKS_STORAGE_KEY || event.key === null) {
+      cachedRaw = undefined
+      sync()
+    }
   }
-  window.addEventListener(BOOKMARKS_EVENT, sync)
+  const onChange = () => {
+    cachedRaw = undefined
+    sync()
+  }
+  window.addEventListener(BOOKMARKS_EVENT, onChange)
   window.addEventListener('storage', onStorage)
   return () => {
-    window.removeEventListener(BOOKMARKS_EVENT, sync)
+    window.removeEventListener(BOOKMARKS_EVENT, onChange)
     window.removeEventListener('storage', onStorage)
   }
 }
@@ -19,13 +28,21 @@ export function subscribeBookmarks(sync) {
 export function getBookmarks() {
   try {
     const raw = window.localStorage.getItem(BOOKMARKS_STORAGE_KEY)
-    if (!raw) return []
+    if (raw === cachedRaw) return cachedItems
+    if (!raw) {
+      cachedRaw = raw
+      cachedItems = []
+      return cachedItems
+    }
     const parsed = JSON.parse(raw)
     if (!Array.isArray(parsed)) {
       try { window.localStorage.removeItem(BOOKMARKS_STORAGE_KEY) } catch { /* ignore */ }
-      return []
+      cachedRaw = null
+      cachedItems = []
+      return cachedItems
     }
-    return parsed
+    cachedRaw = raw
+    cachedItems = parsed
       .filter(item => (
         item
         && typeof item === 'object'
@@ -44,17 +61,28 @@ export function getBookmarks() {
         checked_at: typeof item.checked_at === 'string' ? item.checked_at : '',
         savedAt: typeof item.savedAt === 'string' ? item.savedAt : '',
       }))
+    return cachedItems
   } catch {
     try { window.localStorage.removeItem(BOOKMARKS_STORAGE_KEY) } catch { /* ignore */ }
-    return []
+    cachedRaw = null
+    cachedItems = []
+    return cachedItems
   }
 }
 
 function saveBookmarks(items) {
   const bounded = items.slice(0, 100)
   try {
-    if (bounded.length === 0) window.localStorage.removeItem(BOOKMARKS_STORAGE_KEY)
-    else window.localStorage.setItem(BOOKMARKS_STORAGE_KEY, JSON.stringify(bounded))
+    if (bounded.length === 0) {
+      window.localStorage.removeItem(BOOKMARKS_STORAGE_KEY)
+      cachedRaw = null
+      cachedItems = []
+    } else {
+      const serialized = JSON.stringify(bounded)
+      window.localStorage.setItem(BOOKMARKS_STORAGE_KEY, serialized)
+      cachedRaw = serialized
+      cachedItems = bounded
+    }
     window.dispatchEvent(new Event(BOOKMARKS_EVENT))
   } catch {
     // Ignore storage quota/privacy mode failures.

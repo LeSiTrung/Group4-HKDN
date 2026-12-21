@@ -706,6 +706,7 @@ export default function ChatWindow({
             {messages.map((item, index) => {
               const playback = speechView?.item === item ? speechView : null
               const isLastAssistant = index === lastAssistantIndex
+              const needsBusyProp = isLastAssistant || Boolean(item.books?.length)
               return (
                 <ChatMessage
                   item={item}
@@ -716,7 +717,7 @@ export default function ChatWindow({
                   onRetry={isLastAssistant && lastRetryPrompt ? retryLastPrompt : undefined}
                   circulationEnabled={circulationEnabled}
                   onLogin={onLogin}
-                  busy={busy || sendPaused}
+                  busy={needsBusyProp ? (busy || sendPaused) : false}
                   key={item.id || `${item.role}-${index}`}
                   isSpeaking={Boolean(playback && !playback.error)}
                   speechControl={playback && (
