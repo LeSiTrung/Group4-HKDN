@@ -1240,7 +1240,19 @@ def _build_status(state, connection, *, include_audit=True):
         'library': {'configured': bool(os.getenv('LIBRARY_LOANS_URL') and os.getenv('LIBRARY_RENEW_URL'))},
         'channels': channels,
         'audit': audit_rows,
-        **({'ha': state.store.status()} if hasattr(state.store, 'cluster') else {}),
+        'ha': (
+            {
+                **state.store.status(),
+                'cluster_id': str(getattr(state.store, 'cluster', '') or ''),
+                'direct_postgres': False,
+            }
+            if hasattr(state.store, 'cluster')
+            else {
+                'node': getattr(state.store, 'node', None) or getattr(state, 'node', None),
+                'cluster_id': str(getattr(state.store, 'cluster_id', '') or ''),
+                'direct_postgres': postgres,
+            }
+        ),
         'runtime': {
             **runtime_stats,
             'chat': state.chat_metrics.snapshot(),
@@ -1306,11 +1318,6 @@ def _build_status(state, connection, *, include_audit=True):
                 'circulation_overdue': circulation_overdue,
             },
             'expiring': expiring_report['summary'],
-        },
-        'ha': {
-            'node': getattr(state, 'node', None),
-            'cluster_id': str(getattr(state.store, 'cluster_id', '') or getattr(state.store, 'cluster', '') or ''),
-            'direct_postgres': postgres,
         },
     }
 

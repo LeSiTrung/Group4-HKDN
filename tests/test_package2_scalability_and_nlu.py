@@ -134,9 +134,26 @@ def test_books_and_loans_exports_neutralize_formulas_and_stream_backup(pkg2_env)
         assert conn.execute('SELECT count(*) FROM sessions').fetchone()[0] == 0
         assert conn.execute("SELECT count(*) FROM audit WHERE action='system.backup'").fetchone()[0] >= 1
 
-    # Status exposes ha metadata block
+    # Status exposes ha metadata block and preserves SharedStore.status()
     status = client.get('/api/admin/status').json()
     assert 'ha' in status and 'direct_postgres' in status['ha']
+
+    class _FakeSharedStore:
+        cluster = 'cluster-123'
+
+        @staticmethod
+        def status():
+            return {'node': 'instabox', 'revision': 7, 'nodes': [{'name': 'instabox', 'online': True}]}
+
+    original_store = app.state.store
+    app.state.store = _FakeSharedStore()
+    try:
+        ha_shared = client.get('/api/admin/status?refresh=true').json()['ha']
+        assert ha_shared['node'] == 'instabox'
+        assert ha_shared['revision'] == 7
+        assert ha_shared['cluster_id'] == 'cluster-123'
+    finally:
+        app.state.store = original_store
 
 
 def test_lunar_holiday_and_compound_weekday_card_nlu(pkg2_env):
