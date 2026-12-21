@@ -511,6 +511,14 @@ export default function App() {
     if (user) setHistoryVersion(current => current + 1)
   }, [user])
 
+  const mobileAdminPicker = isMobile && isStaff && view === 'admin' && (
+    <select aria-label="Chuyển mục quản trị" value={effectiveAdminTab} onChange={event => navigateAdmin(event.target.value)}>
+      {visibleAdminGroups.map(group => <optgroup key={group.label} label={group.label}>
+        {group.items.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+      </optgroup>)}
+    </select>
+  )
+
   return (
     <div className={`app-shell ${isStaff ? 'is-admin-shell' : ''}`}>
       <div className="sr-only" aria-live="polite" aria-atomic="true">{routeAnnouncement}</div>
@@ -696,14 +704,6 @@ export default function App() {
             </div>
           </div>
         </header>
-        {isMobile && isStaff && view === 'admin' &&
-          <div className="mobile-admin-jump">
-            <select aria-label="Chuyển mục quản trị" value={effectiveAdminTab} onChange={event => navigateAdmin(event.target.value)}>
-              {visibleAdminGroups.map(group => <optgroup key={group.label} label={group.label}>
-                {group.items.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
-              </optgroup>)}
-            </select>
-          </div>}
         <main id="main-content" tabIndex={-1} className={`main-content ${!isStaff && view === 'chat' ? 'chat-page' : ''}`}>
           <Shortcuts staff={isStaff}/>
           <div className="global-error">
@@ -736,7 +736,7 @@ export default function App() {
               {!isStaff && view === 'loans' && !sessionLoading && <Loans key={user?.id || 'guest'} user={user} circulationEnabled={circulationEnabled} configured={Boolean(health?.capabilities?.library_loans_configured)} renewalConfigured={Boolean(health?.capabilities?.library_configured)} demoEnabled={demoEnabled} onLogin={openAuthModal} />}
               {!isStaff && view === demoLink.id && <DemoLibrary key={user?.id || 'guest'} enabled={health ? Boolean(demoEnabled) : undefined} user={user} sessionLoading={sessionLoading} onLogin={openAuthModal} />}
               {view === 'account' && user && <Account key={user.id} user={user} health={health} onLogout={() => logout().catch(() => {})} onDeleted={() => { resetSession(); navigate('chat') }} />}
-              {view === 'admin' && isStaff && <Admin key={user.id} user={user} activeTab={effectiveAdminTab} onTabChange={navigateAdmin} onStatusSummary={setAdminBadges} circulationEnabled={circulationEnabled} />}
+              {view === 'admin' && isStaff && <Admin mobilePicker={mobileAdminPicker} key={user.id} user={user} activeTab={effectiveAdminTab} onTabChange={navigateAdmin} onStatusSummary={setAdminBadges} circulationEnabled={circulationEnabled} />}
             </Suspense>
           </ErrorBoundary>
           {(!sessionLoading && ['account', 'admin'].includes(view) && (!user || (view === 'admin' && !isStaff))) && (

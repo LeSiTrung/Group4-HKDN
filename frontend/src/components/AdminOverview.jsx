@@ -1263,7 +1263,7 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
         </div>
       </div>
       {audit.length > 0 && (
-        <section className="panel table-wrap">
+        <section className="panel table-wrap mobile-records">
           <div className="inline-actions space-between showcase-head">
             <h3>Nhật ký kiểm duyệt gần đây</h3>
             {onNavigateTab && (

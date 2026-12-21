@@ -1,3 +1,7 @@
+# Tối ưu quản trị di động · PR #9
+
+Tiếp nối `99ffcdd`. Đã kiểm tra 13 phân hệ ở bốn chiều rộng điện thoại, bộ hồi quy 390/768/1366/1920, 379 Vitest và build Vite. Xem [ảnh và dữ liệu](docs/validation/admin-workspace/README.md). Bộ ảnh đầy đủ ở `output/admin8/mobile-ux.zip`. Kiểm tra CI theo SHA mới. Chưa thử điện thoại vật lý. Không merge, triển khai hoặc bật tác vụ tự động.
+
 # Cổng quản trị UTH · 21/12/2026
 
 Nhánh `feat/admin-workspace`, nền `2763a9b`. Đã cập nhật 13 phân hệ, [sổ tay](docs/admin-workspace.md), [ma trận, ảnh và phép đo](docs/validation/admin-workspace/README.md), chương 4 và slide 9. Vite build, 379 Vitest, 85 pytest theo phạm vi, Ruff và kiểm tra bằng chứng HKDN đạt. Đã kiểm tra bằng Chrome trên SQLite tạm. Bộ 104 ảnh ở `output/admin8/admin-104.zip` trên máy thực hiện. CI kiểm tra theo SHA của PR. Không merge hoặc triển khai.

@@ -227,7 +227,7 @@ export default function UsersAdmin({ rows, currentUser, busy = false, modalError
           <option value="loans">Nhiều phiếu nhất</option>
         </select>
       </div>
-      <div className="panel table-wrap ops-table" role="region" aria-label="Danh sách tài khoản người dùng" tabIndex={0}>
+      <div className="panel table-wrap mobile-records ops-table account-records" role="region" aria-label="Danh sách tài khoản người dùng" tabIndex={0}>
         <table>
           <caption className="sr-only">Danh sách tài khoản người dùng</caption>
           <thead>
@@ -259,7 +259,7 @@ export default function UsersAdmin({ rows, currentUser, busy = false, modalError
                     )}
                   </td>
                   <td><span className={`badge ${roleInfo.tone}`}>{roleInfo.label}</span></td>
-                  <td>{row.created_at ? displayDate(row.created_at) : '—'}</td>
+                  <td><span className="mobile-date-label">Ngày tạo </span>{row.created_at ? displayDate(row.created_at) : '—'}</td>
                   <td><span className={`badge ${row.active ? 'success' : 'warning'}`}>{row.active ? 'Hoạt động' : 'Đã khóa'}</span></td>
                   <td>
                     {isSelf ? (

@@ -80,7 +80,7 @@ export default function RenewalAdmin({ rows, busy = false, error = '', modalErro
         {(filter !== 'all' || search) && <button type="button" className="text-button" onClick={() => { setFilter('all'); setSearch('') }}>Đặt lại</button>}
       </div>}
       {rows && (filteredRows.length ? (
-        <div className="panel table-wrap ops-table" role="region" aria-label="Bảng yêu cầu gia hạn và trạng thái đối soát" tabIndex={0}>
+        <div className="panel table-wrap mobile-records ops-table" role="region" aria-label="Bảng yêu cầu gia hạn và trạng thái đối soát" tabIndex={0}>
           <table>
             <caption className="sr-only">Yêu cầu gia hạn và trạng thái đối soát</caption>
             <thead><tr><th scope="col">Yêu cầu</th><th scope="col">Bạn đọc / khoản mượn</th><th scope="col">Kết quả</th><th scope="col">Thao tác</th></tr></thead>

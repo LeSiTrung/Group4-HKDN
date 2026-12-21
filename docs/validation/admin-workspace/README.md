@@ -13,6 +13,20 @@ So sánh giao diện tại `2763a9b` với nhánh `feat/admin-workspace`. Hai b�
 | Cải thiện tốc độ nhất quán | NOT VERIFIED | Trung vị giảm nhẹ. Có mẫu chậm hơn bản gốc. |
 | Production, benchmark staging, soak 24–72 giờ | OUT OF SCOPE | Không phát hành hoặc thay đổi dữ liệu thật. |
 
+## Kiểm tra bổ sung cho điện thoại sau 99ffcdd
+
+Chạy `node frontend/scripts/admin-workspace.mjs output/admin8/mobile-final --mobile` với cùng máy chủ thử nghiệm. [Dữ liệu 52 màn hình](mobile-metrics.json) gồm 13 phân hệ trên 320 × 640, 360 × 800, 390 × 844 và 430 × 932. Chỉ số firstRecordY là tọa độ mép trên của thẻ đầu tiên tính từ mép trên vùng hiển thị, đơn vị CSS px. Cả bốn kích thước đều hiển thị phần đầu thẻ ngay khi mở danh mục và kho tri thức.
+
+| 390 × 844 | Bản 99ffcdd | Bản tối ưu di động |
+|---|---|---|
+| Danh mục | [Trước](current-books-390.png) | [Sau](mobile-books-390.png) |
+| Kho tri thức | [Trước](current-knowledge-390.png) | [Sau](mobile-knowledge-390.png) |
+| Tổng quan | [Trước](current-status-390.png) | [Sau](mobile-status-390.png) |
+
+Bộ thử kiểm tra tràn ngang toàn trang, chiều rộng các thẻ chuyển từ bảng và một số nút. Thử mở công cụ nhập, mở biểu mẫu sách và FAQ, nhập tiêu đề khi giảm chiều cao xuống 390 px rồi đóng bằng Esc. Chuyển trang sách bằng nút cuối danh sách, xác nhận tiêu điểm và thẻ đầu trang mới trong tầm nhìn. Dữ liệu kiểm thử thay đổi khi tạo bản nháp. Mỗi màn hình danh mục có thêm một yêu cầu có chủ đích để kiểm tra trang 2. Thời gian trong tệp di động không dùng so sánh hiệu năng. Chrome mô phỏng kích thước màn hình, chưa kiểm chứng bàn phím hệ điều hành, Safari hoặc thiết bị thật.
+
+Các số đo đối chứng ban đầu bên dưới thuộc lần kiểm tra trước tối ưu di động.
+
 ## Bằng chứng giao diện
 
 | Màn hình | Trước | Sau |

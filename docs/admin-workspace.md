@@ -2,6 +2,13 @@
 
 Mở `#admin` sau khi đăng nhập. Dùng Ctrl+K hoặc ⌘K, gõ từ khóa có dấu hoặc không dấu, di chuyển bằng ↑ ↓ rồi nhấn Enter. Esc đóng hộp thoại. Trên điện thoại dùng danh sách phân hệ ngay dưới thanh trên cùng. Bảng chọn chỉ liệt kê chức năng được cấp cho phiên hiện tại.
 
+## Dùng trên điện thoại
+
+- Chọn phân hệ ở đầu trang. Nút mũi tên vòng tròn bên cạnh tải lại dữ liệu của phân hệ hiện tại.
+- Trong **Danh mục tài liệu**, chạm **Nhập tài liệu** để mở lịch sử, nhập tệp hoặc JSON. Tìm theo nhan đề bằng phím tìm kiếm trên bàn phím hoặc nút kính lúp. Bộ lọc có hai hàng theo trạng thái và loại tài liệu.
+- Trong **Kho tri thức**, chạm **Công cụ** để mở nhập, xuất, đối chiếu câu trùng và danh sách chờ duyệt. Khi chuyển trang bằng các nút cuối danh sách, màn hình trở về đầu kết quả. Kiểm tra tổng số mục đang chọn trước khi thao tác hàng loạt.
+- Ở **Tài khoản người dùng**, xem vai trò, trạng thái và ngày tạo trên cùng thẻ. Các thao tác đổi vai trò và khóa nằm bên dưới thông tin của đúng tài khoản. Ở **Nhật ký kiểm duyệt**, mỗi sự kiện hiển thị thành một thẻ.
+
 ## Đầu ca
 
 1. Quản trị viên xem **Tổng quan & Hệ thống**. Từ **Việc cần theo dõi**, mở từng hàng để xử lý. Dải bảy ngày có bảng số liệu đọc được bằng bàn phím. Khi xuất hiện cảnh báo về mẫu cũ, kiểm tra kết nối và làm mới trước khi báo cáo.

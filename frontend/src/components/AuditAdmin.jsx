@@ -200,7 +200,7 @@ export default function AuditAdmin({ rows, loading = false, query, onQuery }) {
       <ErrorNotice>{exportError}</ErrorNotice>
 
       {rows && (
-        <div className={`panel table-wrap ${loading ? 'is-refreshing' : ''}`} role="region" aria-label="Bảng nhật ký kiểm duyệt hệ thống" tabIndex={0}>
+        <div className={`panel table-wrap mobile-records ${loading ? 'is-refreshing' : ''}`} role="region" aria-label="Bảng nhật ký kiểm duyệt hệ thống" tabIndex={0}>
           <table>
             <caption className="sr-only">Toàn bộ nhật ký kiểm duyệt hệ thống</caption>
             <thead>

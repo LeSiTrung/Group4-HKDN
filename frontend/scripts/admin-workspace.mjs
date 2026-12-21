@@ -71,18 +71,20 @@ try {
       if (r.url().includes('/api/admin/'))
         calls.push(r.url().split('/api/admin/')[1])
     })
-    for (const width of [1366, 390, 768, 1920]) {
-      await p.setViewportSize({
-        width,
-        height:
-          width === 390
-            ? 844
-            : width === 768
-              ? 1024
-              : width === 1366
-                ? 768
-                : 1080,
-      })
+    const mobile = process.argv.includes('--mobile')
+    const heights = {
+      320: 640,
+      360: 800,
+      390: 844,
+      430: 932,
+      768: 1024,
+      1366: 768,
+      1920: 1080,
+    }
+    for (const width of mobile
+      ? [320, 360, 390, 430]
+      : [1366, 390, 768, 1920]) {
+      await p.setViewportSize({ width, height: heights[width] })
       let start = Date.now(),
         count = calls.length
       await p.goto(base + '/?size=' + width + '#admin', {
@@ -141,8 +143,69 @@ try {
         const extra = await p.evaluate(
           () => document.documentElement.scrollWidth - innerWidth,
         )
-        samples.push({ width, id, ms, extra, calls: calls.slice(count) })
+        const sample = { width, id, ms, extra, calls: calls.slice(count) }
+        samples.push(sample)
+        if (mobile) {
+          sample.clipped = await panel
+            .locator(
+              '.mobile-records, .catalog-admin-toolbar button, .ops-jump, .section-heading button',
+            )
+            .evaluateAll((nodes) =>
+              nodes
+                .filter(
+                  (n) => n.clientWidth && n.scrollWidth > n.clientWidth + 2,
+                )
+                .map((n) => n.className),
+            )
+          if (['books', 'knowledge'].includes(id)) {
+            const first = panel.locator('.knowledge-card').first()
+            await first.waitFor()
+            sample.firstRecordY = Math.round((await first.boundingBox()).y)
+            if (sample.firstRecordY >= heights[width])
+              throw Error('First record below fold')
+          }
+        }
         await p.screenshot({ path: dest + '/' + id + '-' + width + '.png' })
+        if (mobile && ['knowledge', 'books'].includes(id)) {
+          const toggle = panel.locator('.mobile-tools-toggle')
+          await toggle.click()
+          await panel.getByRole('button', { name: 'Nhập từ tệp' }).waitFor()
+          await toggle.click()
+          await panel
+            .getByRole('button', {
+              name: id === 'books' ? 'Thêm tài liệu' : 'Thêm tri thức',
+            })
+            .click()
+          await p.locator('dialog[open]').waitFor()
+          await p.setViewportSize({ width, height: 390 })
+          const field = p.locator('dialog[open] input[name="title"]')
+          await field.fill('Kiểm tra trên điện thoại')
+          await field.scrollIntoViewIfNeeded()
+          await p.screenshot({
+            path: dest + '/form-' + id + '-' + width + '.png',
+          })
+          await p.keyboard.press('Escape')
+          await p.locator('dialog[open]').waitFor({ state: 'hidden' })
+          await p.setViewportSize({ width, height: heights[width] })
+          if (id === 'books') {
+            await panel.getByRole('button', { name: 'Trang sau' }).click()
+            await panel
+              .locator('.pagination')
+              .getByText(/^Trang 2 /)
+              .waitFor({ timeout: 5000 })
+            await p.waitForFunction(
+              () => document.activeElement?.classList.contains('ops-summary'),
+              null,
+              { timeout: 5000 },
+            )
+            const first = await panel
+              .locator('.knowledge-card')
+              .first()
+              .boundingBox()
+            if (first.y < 54 || first.y >= heights[width])
+              throw Error('First result outside viewport after pagination')
+          }
+        }
         fs.writeFileSync(
           dest + '/metrics.json',
           JSON.stringify({ errors, samples }, null, 2),
@@ -150,7 +213,7 @@ try {
         console.log(width, id, ms, extra, calls.length - count)
       }
     }
-    if (!process.argv.includes('--baseline')) {
+    if (!mobile && !process.argv.includes('--baseline')) {
       p.setDefaultTimeout(5000)
       await p.keyboard.press('Control+k')
       await p
@@ -161,11 +224,14 @@ try {
       await p.locator('.admin-sidebar-nav a[href="#admin/books"]').click()
       await p.getByLabel('Tìm trong danh mục quản trị').fill('Logistics')
       await p.getByRole('button', { name: 'Tìm danh mục' }).click()
+      // The first matching title also appears before filtering. Verify the actual result count.
+      await p.getByText('7.000 tài liệu khớp “Logistics”', { exact: true }).waitFor()
       await p
         .getByText('Quản trị Logistics · Tập 27996', { exact: true })
         .first()
         .waitFor()
       await p.getByRole('button', { name: 'Trang sau' }).click()
+      await p.getByText('Trang 2 / 350', { exact: true }).waitFor()
       await p
         .getByText('Quản trị Logistics · Tập 27916', { exact: true })
         .first()
@@ -192,7 +258,7 @@ try {
       dest + '/metrics.json',
       JSON.stringify({ errors, samples }, null, 2),
     )
-    if (errors.length || samples.some((s) => s.extra))
+    if (errors.length || samples.some((s) => s.extra || s.clipped?.length))
       throw Error(JSON.stringify(errors) + ' Check metrics.json for overflow')
   }
 } finally {

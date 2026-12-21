@@ -1,0 +1,533 @@
+{
+  "errors": [],
+  "samples": [
+    {
+      "width": 320,
+      "id": "status",
+      "ms": 1205,
+      "extra": 0,
+      "calls": [
+        "status"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 320,
+      "id": "knowledge",
+      "ms": 400,
+      "extra": 0,
+      "calls": [
+        "knowledge"
+      ],
+      "clipped": [],
+      "firstRecordY": 576
+    },
+    {
+      "width": 320,
+      "id": "books",
+      "ms": 347,
+      "extra": 0,
+      "calls": [
+        "books?page=1&page_size=20"
+      ],
+      "clipped": [],
+      "firstRecordY": 541
+    },
+    {
+      "width": 320,
+      "id": "circulation",
+      "ms": 384,
+      "extra": 0,
+      "calls": [
+        "circulation/loans?status=all&page=1&page_size=20"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 320,
+      "id": "users",
+      "ms": 374,
+      "extra": 0,
+      "calls": [
+        "users"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 320,
+      "id": "renewals",
+      "ms": 331,
+      "extra": 0,
+      "calls": [
+        "renewals"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 320,
+      "id": "feedback",
+      "ms": 336,
+      "extra": 0,
+      "calls": [
+        "feedback?page=1&page_size=20&insights=true"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 320,
+      "id": "gaps",
+      "ms": 65,
+      "extra": 0,
+      "calls": [
+        "gaps?page=1&page_size=20&kind=all"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 320,
+      "id": "tasks",
+      "ms": 341,
+      "extra": 0,
+      "calls": [
+        "tasks"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 320,
+      "id": "schedules",
+      "ms": 58,
+      "extra": 0,
+      "calls": [
+        "schedules"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 320,
+      "id": "jobs",
+      "ms": 53,
+      "extra": 0,
+      "calls": [
+        "jobs"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 320,
+      "id": "sync",
+      "ms": 406,
+      "extra": 0,
+      "calls": [
+        "sync"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 320,
+      "id": "audit",
+      "ms": 334,
+      "extra": 0,
+      "calls": [
+        "audit?page=1&page_size=25"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 360,
+      "id": "status",
+      "ms": 307,
+      "extra": 0,
+      "calls": [
+        "status"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 360,
+      "id": "knowledge",
+      "ms": 88,
+      "extra": 0,
+      "calls": [
+        "knowledge"
+      ],
+      "clipped": [],
+      "firstRecordY": 576
+    },
+    {
+      "width": 360,
+      "id": "books",
+      "ms": 82,
+      "extra": 0,
+      "calls": [
+        "books?page=1&page_size=20"
+      ],
+      "clipped": [],
+      "firstRecordY": 541
+    },
+    {
+      "width": 360,
+      "id": "circulation",
+      "ms": 353,
+      "extra": 0,
+      "calls": [
+        "circulation/loans?status=all&page=1&page_size=20"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 360,
+      "id": "users",
+      "ms": 62,
+      "extra": 0,
+      "calls": [
+        "users"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 360,
+      "id": "renewals",
+      "ms": 72,
+      "extra": 0,
+      "calls": [
+        "renewals"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 360,
+      "id": "feedback",
+      "ms": 55,
+      "extra": 0,
+      "calls": [
+        "feedback?page=1&page_size=20&insights=true"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 360,
+      "id": "gaps",
+      "ms": 54,
+      "extra": 0,
+      "calls": [
+        "gaps?page=1&page_size=20&kind=all"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 360,
+      "id": "tasks",
+      "ms": 65,
+      "extra": 0,
+      "calls": [
+        "tasks"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 360,
+      "id": "schedules",
+      "ms": 56,
+      "extra": 0,
+      "calls": [
+        "schedules"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 360,
+      "id": "jobs",
+      "ms": 58,
+      "extra": 0,
+      "calls": [
+        "jobs"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 360,
+      "id": "sync",
+      "ms": 90,
+      "extra": 0,
+      "calls": [
+        "sync"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 360,
+      "id": "audit",
+      "ms": 65,
+      "extra": 0,
+      "calls": [
+        "audit?page=1&page_size=25"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 390,
+      "id": "status",
+      "ms": 323,
+      "extra": 0,
+      "calls": [
+        "status"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 390,
+      "id": "knowledge",
+      "ms": 88,
+      "extra": 0,
+      "calls": [
+        "knowledge"
+      ],
+      "clipped": [],
+      "firstRecordY": 450
+    },
+    {
+      "width": 390,
+      "id": "books",
+      "ms": 100,
+      "extra": 0,
+      "calls": [
+        "books?page=1&page_size=20"
+      ],
+      "clipped": [],
+      "firstRecordY": 517
+    },
+    {
+      "width": 390,
+      "id": "circulation",
+      "ms": 368,
+      "extra": 0,
+      "calls": [
+        "circulation/loans?status=all&page=1&page_size=20"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 390,
+      "id": "users",
+      "ms": 83,
+      "extra": 0,
+      "calls": [
+        "users"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 390,
+      "id": "renewals",
+      "ms": 77,
+      "extra": 0,
+      "calls": [
+        "renewals"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 390,
+      "id": "feedback",
+      "ms": 67,
+      "extra": 0,
+      "calls": [
+        "feedback?page=1&page_size=20&insights=true"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 390,
+      "id": "gaps",
+      "ms": 95,
+      "extra": 0,
+      "calls": [
+        "gaps?page=1&page_size=20&kind=all"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 390,
+      "id": "tasks",
+      "ms": 96,
+      "extra": 0,
+      "calls": [
+        "tasks"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 390,
+      "id": "schedules",
+      "ms": 66,
+      "extra": 0,
+      "calls": [
+        "schedules"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 390,
+      "id": "jobs",
+      "ms": 63,
+      "extra": 0,
+      "calls": [
+        "jobs"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 390,
+      "id": "sync",
+      "ms": 97,
+      "extra": 0,
+      "calls": [
+        "sync"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 390,
+      "id": "audit",
+      "ms": 84,
+      "extra": 0,
+      "calls": [
+        "audit?page=1&page_size=25"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 430,
+      "id": "status",
+      "ms": 312,
+      "extra": 0,
+      "calls": [
+        "status"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 430,
+      "id": "knowledge",
+      "ms": 89,
+      "extra": 0,
+      "calls": [
+        "knowledge"
+      ],
+      "clipped": [],
+      "firstRecordY": 450
+    },
+    {
+      "width": 430,
+      "id": "books",
+      "ms": 103,
+      "extra": 0,
+      "calls": [
+        "books?page=1&page_size=20"
+      ],
+      "clipped": [],
+      "firstRecordY": 517
+    },
+    {
+      "width": 430,
+      "id": "circulation",
+      "ms": 355,
+      "extra": 0,
+      "calls": [
+        "circulation/loans?status=all&page=1&page_size=20"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 430,
+      "id": "users",
+      "ms": 62,
+      "extra": 0,
+      "calls": [
+        "users"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 430,
+      "id": "renewals",
+      "ms": 66,
+      "extra": 0,
+      "calls": [
+        "renewals"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 430,
+      "id": "feedback",
+      "ms": 64,
+      "extra": 0,
+      "calls": [
+        "feedback?page=1&page_size=20&insights=true"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 430,
+      "id": "gaps",
+      "ms": 65,
+      "extra": 0,
+      "calls": [
+        "gaps?page=1&page_size=20&kind=all"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 430,
+      "id": "tasks",
+      "ms": 65,
+      "extra": 0,
+      "calls": [
+        "tasks"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 430,
+      "id": "schedules",
+      "ms": 57,
+      "extra": 0,
+      "calls": [
+        "schedules"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 430,
+      "id": "jobs",
+      "ms": 59,
+      "extra": 0,
+      "calls": [
+        "jobs"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 430,
+      "id": "sync",
+      "ms": 80,
+      "extra": 0,
+      "calls": [
+        "sync"
+      ],
+      "clipped": []
+    },
+    {
+      "width": 430,
+      "id": "audit",
+      "ms": 70,
+      "extra": 0,
+      "calls": [
+        "audit?page=1&page_size=25"
+      ],
+      "clipped": []
+    }
+  ]
+}

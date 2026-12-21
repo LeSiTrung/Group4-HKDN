@@ -52,6 +52,21 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
 
   const pages = rows ? Math.max(1, Math.ceil((rows.total ?? books.length) / (rows.page_size || 20))) : 1
   const currentPage = rows?.page || query.page
+  const resultsRef = useRef(null)
+  const requestedPage = useRef(null)
+  useEffect(() => {
+    if (busy || requestedPage.current == null) return
+    if (requestedPage.current === currentPage && !error) {
+      resultsRef.current?.focus({ preventScroll: true })
+      resultsRef.current?.scrollIntoView?.({ block: 'start' })
+    }
+    requestedPage.current = null
+  }, [busy, currentPage, error])
+  function turnPage(page) {
+    requestedPage.current = page
+    setSelectedIds([])
+    onQuery?.({ ...query, page })
+  }
   const filtered = query.q || statusFilter !== 'all' || kindFilter !== 'all'
   function resetFilters() {
     setSearch('')
@@ -65,8 +80,7 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
     event.preventDefault()
     const page = Number(new FormData(event.currentTarget).get('page'))
     if (!Number.isInteger(page) || page < 1 || page > pages || page === currentPage || busy) return
-    setSelectedIds([])
-    onQuery?.({ ...query, page })
+    turnPage(page)
   }
 
   function setPublishedFilter(val) {
@@ -221,7 +235,7 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
         <form className="admin-search-form" onSubmit={event => { event.preventDefault(); setSelectedIds([]); setSearch(search.trim()); onQuery?.({ ...query, q: search.trim(), page: 1 }) }}>
           <div className="input-with-icon">
             <Icon name="search" />
-            <input type="search" aria-label="Tìm trong danh mục quản trị" value={search} maxLength={500} onChange={event => setSearch(event.target.value)} placeholder="Tìm nhan đề, tác giả, chủ đề…" />
+            <input type="search" aria-label="Tìm trong danh mục quản trị" value={search} maxLength={500} onChange={event => setSearch(event.target.value)} enterKeyHint="search" placeholder="Nhan đề, tác giả, chủ đề…" />
           </div>
           <div className="inline-actions admin-search-actions">
             {(search || query.q) && (
@@ -229,7 +243,7 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
                 Xóa tìm
               </button>
             )}
-            <button className="secondary" disabled={busy}>Tìm danh mục</button>
+            <button className="secondary book-search-submit" aria-label="Tìm danh mục" disabled={busy}><Icon name="search" size={18} /><span>Tìm danh mục</span></button>
           </div>
         </form>
         <div className="inline-actions">
@@ -244,8 +258,8 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
               {bulkMode ? 'Xong chọn nhiều' : 'Chọn nhiều'}
             </button>
           )}
-          <button type="button" className="secondary" disabled={busy} onMouseEnter={() => { void ImportModal.preload() }} onFocus={() => { void ImportModal.preload() }} onClick={openFileImport}><Icon name="upload" size={16} />Nhập từ tệp</button>
-          <button type="button" className="secondary" disabled={busy} onClick={openImport}><Icon name="download" size={16} />Nhập JSON</button>
+          <button type="button" className="secondary extra-tool" disabled={busy} onMouseEnter={() => { void ImportModal.preload() }} onFocus={() => { void ImportModal.preload() }} onClick={openFileImport}><Icon name="upload" size={16} />Nhập từ tệp</button>
+          <button type="button" className="secondary extra-tool" disabled={busy} onClick={openImport}><Icon name="download" size={16} />Nhập JSON</button>
           <button type="button" className="primary" disabled={busy} onClick={() => openEdit({})}><Icon name="plus" size={16} />Thêm tài liệu</button>
         </div>
       </div>
@@ -270,7 +284,7 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
           </button>
         ))}
       </div>
-      {rows && <div className="ops-summary">
+      {rows && <div className="ops-summary" ref={resultsRef} tabIndex={-1}>
         <span aria-live="polite">{(rows.total ?? books.length).toLocaleString('vi')} tài liệu{query.q && ` khớp “${query.q}”`}</span>
         {filtered && <button type="button" className="text-button" disabled={busy} onClick={resetFilters}>Xóa tất cả bộ lọc</button>}
         {onQuery && pages > 3 && (
@@ -356,8 +370,10 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
                   </button>
                 )}
                 <button className="secondary compact-action" aria-label={`Gợi ý biên mục ${book.title}`} onMouseEnter={() => { void IndexingReview.preload() }} onFocus={() => { void IndexingReview.preload() }} onClick={() => openIndexing(book)} disabled={busy}>Gợi ý biên mục</button>
-                <button className="icon-button" aria-label={`Sửa tài liệu ${book.title}`} onClick={() => openEdit(book)} disabled={busy}><Icon name="edit" size={18} /></button>
-                <button className="icon-button destructive-text" aria-label={`Xóa tài liệu ${book.title}`} onClick={() => openRemove(book)} disabled={busy}><Icon name="trash" size={18} /></button>
+                <span className="record-actions">
+                  <button className="icon-button" aria-label={`Sửa tài liệu ${book.title}`} onClick={() => openEdit(book)} disabled={busy}><Icon name="edit" size={18} /></button>
+                  <button className="icon-button destructive-text" aria-label={`Xóa tài liệu ${book.title}`} onClick={() => openRemove(book)} disabled={busy}><Icon name="trash" size={18} /></button>
+                </span>
               </div>
             </article>
           )) : <Empty title="Chưa có biểu ghi phù hợp">{filtered ? 'Thử từ khóa khác hoặc xóa bộ lọc.' : 'Thêm hoặc nhập tài liệu có nguồn đối chiếu để bạn đọc tra cứu.'}</Empty>}
@@ -365,9 +381,9 @@ export default function BookAdmin({ rows, busy = false, error = '', modalError, 
       )}
       {rows && (
         <nav className="inline-actions pagination" aria-label="Phân trang danh mục quản trị">
-          <button className="secondary" disabled={busy || !onQuery || currentPage <= 1} onClick={() => { setSelectedIds([]); onQuery?.({ ...query, page: currentPage - 1 }) }}>Trang trước</button>
+          <button className="secondary" disabled={busy || !onQuery || currentPage <= 1} onClick={() => turnPage(currentPage - 1)}>Trang trước</button>
           <span aria-live="polite">Trang {currentPage} / {pages}</span>
-          <button className="secondary" disabled={busy || !onQuery || currentPage >= pages} onClick={() => { setSelectedIds([]); onQuery?.({ ...query, page: currentPage + 1 }) }}>Trang sau</button>
+          <button className="secondary" disabled={busy || !onQuery || currentPage >= pages} onClick={() => turnPage(currentPage + 1)}>Trang sau</button>
           <small className="subtle">{rows.total} biểu ghi</small>
         </nav>
       )}

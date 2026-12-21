@@ -107,7 +107,7 @@ function ScheduleFormFields({ initial = null, closed, onWeekday }) {
   )
 }
 
-export default function Admin({ user, activeTab, onTabChange, onStatusSummary, circulationEnabled = true }) {
+export default function Admin({ user, mobilePicker, activeTab, onTabChange, onStatusSummary, circulationEnabled = true }) {
   const [panel, setPanel] = useState(null)
   function showPanel(kind, row) { setModalError(''); setPanel({ kind, row }) }
   const isAdmin = user?.role === 'admin'
@@ -134,9 +134,11 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
   const [importingKnowledge, setImportingKnowledge] = useState(false)
   const [exportingKnowledge, setExportingKnowledge] = useState(false)
   const [knowledgeBulkMode, setKnowledgeBulkMode] = useState(false)
+  const [toolsOpen, setToolsOpen] = useState(false)
   const [selectedKnowledgeIds, setSelectedKnowledgeIds] = useState([])
   const [bulkDeletingKnowledge, setBulkDeletingKnowledge] = useState(false)
   const [knowledgeOrder, setKnowledgeOrder] = useState('default')
+  const resultsRef = useRef(null)
   const [knowledgePage, setKnowledgePage] = useState(1)
   const [primaryDay, setPrimaryDay] = useState(0)
   const [filter, setFilter] = useState('all')
@@ -171,6 +173,7 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
     setImportingKnowledge(false)
     setBulkDeletingKnowledge(false)
     setKnowledgeBulkMode(false)
+    setToolsOpen(false)
     setSelectedKnowledgeIds([])
   }, [])
 
@@ -478,6 +481,11 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
   const pageCount = Math.max(1, Math.ceil(knowledge.length / 20))
   const currentPage = Math.min(pageCount, knowledgePage)
   const pageRows = knowledge.slice((currentPage - 1) * 20, currentPage * 20)
+  function turnKnowledgePage(page) {
+    setKnowledgePage(page)
+    resultsRef.current?.focus({ preventScroll: true })
+    resultsRef.current?.scrollIntoView?.({ block: 'start' })
+  }
   function clearFilters() {
     setSearch('')
     setCategoryFilter('all')
@@ -503,12 +511,18 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
   const importedJobDrafts = tab === 'jobs' && Array.isArray(rows)
     ? rows.reduce((sum, row) => sum + Number(row.imported || 0), 0)
     : 0
+  const refreshButton = (
+    <button className="secondary panel-refresh" aria-label="Làm mới" onClick={() => {
+      refreshStatus.current = tab === 'status'
+      handleRefresh()
+    }} disabled={loading || busy}><Icon name="refresh" size={16} /><span>Làm mới</span></button>
+  )
   const currentMeta = TAB_META[tab] || { title: tabs.find(item => item.id === tab)?.label || 'Quản trị', description: '' }
 
   return (
     <div className="content-page admin-page">
+      {mobilePicker && <div className="mobile-admin-jump">{mobilePicker}{refreshButton}</div>}
       <div className="page-heading admin-page-heading">
-
         <h1>{currentMeta.title}</h1>
         {currentMeta.description && <p>{currentMeta.description}</p>}
       </div>
@@ -546,15 +560,18 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
           </Empty>
         </div>
       ) : (
-      <section id={`panel-${tab}`} role={controlled ? undefined : 'tabpanel'} aria-labelledby={controlled ? undefined : `tab-${tab}`}>
+      <section id={`panel-${tab}`} data-tools-open={toolsOpen} role={controlled ? undefined : 'tabpanel'} aria-labelledby={controlled ? undefined : `tab-${tab}`}>
         <div className="section-heading">
           <h2>{tabs.find(item => item.id === tab)?.label || 'Quản trị'}</h2>
           <div className="inline-actions">
             {tab === 'status' && <small className="subtle">Tự cập nhật mỗi phút khi đang xem</small>}
-            <button className="secondary" onClick={() => {
-              refreshStatus.current = tab === 'status'
-              handleRefresh()
-            }} disabled={loading || busy}><Icon name="refresh" size={16} />Làm mới</button>
+            {!mobilePicker && refreshButton}
+            {['knowledge', 'books'].includes(tab) && (
+              <button type="button" className="secondary mobile-tools-toggle" aria-expanded={toolsOpen}
+                aria-controls={`tools-${tab}`} onClick={() => setToolsOpen(open => !open)}>
+                {tab === 'books' ? 'Nhập tài liệu' : 'Công cụ'}<Icon name="chevronDown" size={16} />
+              </button>
+            )}
             {tab === 'knowledge' && (
               <>
                 {knowledge.length > 0 && (
@@ -568,10 +585,10 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
                     {knowledgeBulkMode ? 'Xong chọn nhiều' : 'Chọn nhiều'}
                   </button>
                 )}
-                <button type="button" className="secondary" onClick={handleExportKnowledge} disabled={busy || exportingKnowledge}>
+                <button type="button" className="secondary extra-tool" onClick={handleExportKnowledge} disabled={busy || exportingKnowledge}>
                   <Icon name="download" size={16} />{exportingKnowledge ? 'Đang xuất…' : 'Xuất Excel'}
                 </button>
-                <button type="button" className="secondary" onMouseEnter={() => { void ImportModal.preload() }} onFocus={() => { void ImportModal.preload() }} onClick={() => { setModalError(''); setImportingKnowledge(true) }} disabled={busy}>
+                <button type="button" className="secondary extra-tool" onMouseEnter={() => { void ImportModal.preload() }} onFocus={() => { void ImportModal.preload() }} onClick={() => { setModalError(''); setImportingKnowledge(true) }} disabled={busy}>
                   <Icon name="upload" size={16} />Nhập từ tệp
                 </button>
                 <button className="primary" onClick={() => { setModalError(''); setEditing({}) }} disabled={busy}><Icon name="plus" size={16} />Thêm tri thức</button>
@@ -579,7 +596,7 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
             )}
           </div>
         </div>
-        {['knowledge', 'books'].includes(tab) && <div className="inline-actions editorial-tools">
+        {['knowledge', 'books'].includes(tab) && <div id={`tools-${tab}`} className="inline-actions editorial-tools">
           <button className="secondary compact-action" onMouseEnter={() => { void Editorial.preload() }} onFocus={() => { void Editorial.preload() }} onClick={() => showPanel('imports')}>Lịch sử nhập liệu</button>
           {tab === 'knowledge' && <>
             <button className="secondary compact-action" onMouseEnter={() => { void Editorial.preload() }} onFocus={() => { void Editorial.preload() }} onClick={() => showPanel('similar')}>Tìm câu hỏi trùng</button>
@@ -646,7 +663,7 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
                 <option value="verified">Đã xác minh</option>
               </select>
             </div>
-            {Array.isArray(rows) && <div className="admin-results">
+            {Array.isArray(rows) && <div className="admin-results" ref={resultsRef} tabIndex={-1}>
               <span aria-live="polite"><strong>{knowledge.length}</strong> / {rows.length} mục</span>
               {(search || filter !== 'all' || categoryFilter !== 'all' || knowledgeOrder !== 'default') &&
                 <button className="text-button" onClick={clearFilters}>Đặt lại bộ lọc</button>}
@@ -734,11 +751,20 @@ export default function Admin({ user, activeTab, onTabChange, onStatusSummary, c
                       >
                         {row.published ? 'Gỡ xuất bản' : 'Xuất bản'}
                       </button>}
-                      <button className="icon-button" aria-label={`Sửa ${row.title}`} onClick={() => { setModalError(''); setEditing(row) }}><Icon name="edit" size={18} /></button>
-                      <button className="icon-button destructive-text" aria-label={`Thu hồi ${row.title}`} onClick={() => { setModalError(''); setRemoving({ path: `knowledge/${row.id}`, title: row.title, kind: 'knowledge' }) }}><Icon name="trash" size={18} /></button></>}
+                      <span className="record-actions">
+                        <button className="icon-button" aria-label={`Sửa ${row.title}`} onClick={() => { setModalError(''); setEditing(row) }}><Icon name="edit" size={18} /></button>
+                        <button className="icon-button destructive-text" aria-label={`Thu hồi ${row.title}`} onClick={() => { setModalError(''); setRemoving({ path: `knowledge/${row.id}`, title: row.title, kind: 'knowledge' }) }}><Icon name="trash" size={18} /></button>
+                      </span></>}
                     </div>
                   </article>
                 )) : <Empty title="Không có mục phù hợp">Thêm mục tri thức, nhập từ tệp hoặc thay đổi bộ lọc để tiếp tục.</Empty>}
+                {pageCount > 1 && (
+                  <nav className="inline-actions pagination" aria-label="Phân trang kho tri thức">
+                    <button className="secondary" disabled={currentPage === 1} onClick={() => turnKnowledgePage(currentPage - 1)}>Trang trước</button>
+                    <span aria-live="polite">{currentPage} / {pageCount}</span>
+                    <button className="secondary" disabled={currentPage === pageCount} onClick={() => turnKnowledgePage(currentPage + 1)}>Trang sau</button>
+                  </nav>
+                )}
               </div>
             )}
           </>
