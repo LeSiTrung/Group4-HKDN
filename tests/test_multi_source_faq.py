@@ -434,14 +434,18 @@ def test_paraphrase_v2_covers_expected_urls_without_citation_padding(library, mo
         assert reply['status'] in ('answered', 'needs_confirmation'), case['id']
 
 
-def test_lic_reader_questions_and_aliases(library):
+@pytest.mark.parametrize('name', ['public-library-2026-12-16.json', 'public-library-2026-12-22.json'])
+def test_lic_reader_questions_and_aliases(library, name):
     client, _ = library
-    pack = Path(__file__).resolve().parents[1] / 'data/faq/public-library-2026-12-16.json'
+    pack = Path(__file__).resolve().parents[1] / 'data/faq' / name
     failures = []
     for item in json.loads(pack.read_text(encoding='utf8')):
         expected = 'needs_confirmation' if item['status'] == 'needs_confirmation' else 'answered'
         for message in [item['question'], *item['aliases']]:
             reply = client.post('/api/chat', json={'message': message}).json()
+            # A wording shared by the three campus entries gets one joined answer.
+            if len(reply['sources']) == 3 and item['answer'].split('. ')[0] in reply['answer']:
+                continue
             if (reply.get('status') != expected or item['answer'] not in reply.get('answer', '')
                     or item['source_url'] not in [s['url'] for s in reply.get('sources', [])]):
                 failures.append((message, reply.get('status'), reply.get('answer', '')[:35]))
@@ -459,6 +463,47 @@ def test_reader_questions_in_conversation(library, message, evidence):
     assert reply['status'] == 'answered' and evidence in reply['answer'], reply
     if ';' in message:
         assert len(reply['sources']) == 2
+
+
+@pytest.mark.parametrize(('message', 'evidence'), [
+    ('Luận văn có mang về được không ạ', 'chỉ đọc tại thư viện'),
+    ('Mượn 2 cuốn trùng tên cho bạn được không', 'không được cùng tên sách'),
+    ('cao học có cần cọc tiền không', 'gấp đôi giá trị tài liệu'),
+    ('Trả xong có mượn lại ngay được không', '7–10 ngày'),
+    ('STINET có miễn phí không vậy', 'không thu phí'),
+    ('Sao thẻ của em bị khóa vậy', 'thẻ của người khác'),
+    ('Cơ sở 3 có bao nhiêu máy tính', '27 máy tính'),
+    ('Khi nào thẻ thư viện bị khoá?', 'thẻ của người khác'),
+    ('thu vien co ban giao trinh khong', 'phòng phát hành'),
+])
+def test_lic_rules_are_found_from_other_wordings(library, message, evidence):
+    client, _ = library
+    reply = client.post('/api/chat', json={'message': message}).json()
+    assert evidence in reply['answer'] and len(reply['sources']) == 1 and not reply['books'], reply['answer']
+
+
+def test_a_fact_kept_per_campus_is_answered_for_all_three(library):
+    client, _ = library
+    reply = client.post('/api/chat', json={'message': 'Phòng đọc có bao nhiêu chỗ ngồi?'}).json()
+    assert [n in reply['answer'] for n in ('261 chỗ', '84 chỗ', '322 chỗ')] == [True] * 3
+    assert reply['answer'].count('cần thư viện xác nhận') == 1 and len(reply['sources']) == 3
+
+
+@pytest.mark.parametrize(('message', 'unwanted'), [
+    ('Tìm sách về ổ cắm điện', 'bàn ghế tự học'), ('Sách điều hòa không khí', 'bàn ghế tự học'),
+    # "bản" (copy) and "bán" (sell) differ only by an accent.
+    ('Hỗ trợ xuất bản giáo trình ở thư viện UTH', 'phòng phát hành'), ('Thư viện có bản giáo trình kinh tế vĩ mô không?', 'phòng phát hành'),
+    ('Tìm luận văn logistics', 'chỉ đọc tại thư viện'), ('Trả trễ có bị khóa thẻ không', 'thẻ của người khác'),
+])
+def test_searches_and_loan_questions_keep_their_own_route(library, message, unwanted):
+    client, _ = library
+    assert unwanted not in client.post('/api/chat', json={'message': message}).json()['answer']
+
+
+def test_a_reviewed_rule_and_a_loan_rule_are_answered_together(library):
+    client, _ = library
+    answer = client.post('/api/chat', json={'message': 'Mượn sách cần đặt cọc không và mượn được mấy cuốn?'}).json()['answer']
+    assert 0 <= answer.find('đặt cọc gấp đôi') < answer.find('tối đa 5 cuốn')
 
 
 def test_followup_sequences_keep_scope_and_sources(library):

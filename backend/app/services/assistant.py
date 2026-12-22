@@ -69,7 +69,13 @@ from .llm_service import (
 )
 from .overdue_comparison import compare_published_overdue_fees
 from .rag_service import keyword_search, normalize, tokens
-from .reader_help import answer_each_part, citations, reader_help, wanted_question
+from .reader_help import (
+    answer_each_part,
+    citations,
+    reader_help,
+    reviewed_service,
+    wanted_question,
+)
 from .reader_id_guidance import mentioned_reader_credentials, reader_card_guidance
 from .recommendations import is_recommendation_request, recommend_books
 from .retrieval import expand_library_terms, retrieve_knowledge
@@ -2154,6 +2160,19 @@ def _reader_guide(row):
     return text
 
 
+def _reviewed_reply(rows):
+    pending = any(row['status'] == 'needs_confirmation' for row in rows)
+    text = '\n\n'.join(row['answer'] for row in rows)
+    if len(rows) > 1:
+        # Say a caveat the entries share once, after the last of them.
+        sentences = [re.split(r'(?<=[.!?])\s+', row['answer']) for row in rows]
+        shared = [line for line in sentences[0] if all(line in other for other in sentences[1:])]
+        text = '\n'.join('- ' + ' '.join(s for s in lines if s not in shared) for lines in sentences)
+        text += '\n\n' + ' '.join(shared) if shared else ''
+    return result(text, 'needs_confirmation' if pending else 'answered',
+                  [source(row) for row in rows])
+
+
 def _direct_guide(query, ranked):
     """Use the complete reviewed guide when only conversational words are extra."""
     if len(ranked) != 1:
@@ -2647,6 +2666,17 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
                 'mức phí áp dụng cho khoản mượn của mình.',
                 'needs_confirmation', fees, suggestions=['Tôi đang nợ bao nhiêu phí?', 'Đóng phí trễ hạn ở đâu?'],
             )
+    may_be_reviewed = (
+        book_id is None and not raw_opac_id and original_question == unquoted_text(original_question)
+        and not _OUTSIDE_TASK.search(intent_q)
+        and (not _NON_LIBRARY_SERVICE.search(intent_q) or _LIBRARY_SERVICE_CUE.search(intent_q))
+    )
+    # The reader's own words, before synonyms are added for retrieval.
+    reviewed_q = normalize(original_question)
+    if may_be_reviewed:
+        reviewed = reviewed_service(original_question, reviewed_q, turn_published_rows())
+        if reviewed:
+            return _reviewed_reply(reviewed)
     if book_id is None and not raw_opac_id and question == unquoted:
         both = _depth < 2 and answer_each_part(
             state, original_question, history, user, turn_published_rows, source,
@@ -2660,6 +2690,10 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
             reply = result(help_.answer, help_.status, citations(help_, turn_published_rows(), source),
                            suggestions=help_.suggestions, mode=help_.mode)
             return {**reply, 'circulation_action': help_.action} if help_.action else reply
+        if may_be_reviewed:
+            reviewed = reviewed_service(original_question, reviewed_q, turn_published_rows(), by_keyword=True)
+            if reviewed:
+                return _reviewed_reply(reviewed)
     criteria = parse_book_criteria(original_question) if book_id is None else {'has_concrete': False}
     group_room_info = (book_id is None and _is_group_room_info_query(intent_q, history))
     if (not book_id and not raw_opac_id and question == unquoted

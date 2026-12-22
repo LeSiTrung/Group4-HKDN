@@ -52,6 +52,10 @@ def strip_marks(text):
     return text.encode('ascii', 'ignore').decode('ascii')
 
 
+# Reviewed entries in these categories name one narrow subject, so their own wording has to select them.
+SERVICE_CATEGORIES = frozenset({'desk_rules', 'facilities', 'web_resources', 'about'})
+
+
 def normalize(text):
     text = unicodedata.normalize('NFD', text.lower().replace('đ', 'd'))
     if not text.isascii():
