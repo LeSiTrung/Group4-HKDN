@@ -45,6 +45,7 @@ from app.api.feedback_review import router as feedback_review_router
 from app.api.history import router as history_router
 from app.api.library import router as library_router
 from app.api.library import warm_catalog_page
+from app.api.payments import router as payments_router
 from app.api.speech import router as speech_router
 from app.api.speech import speech_configured
 from app.api.study import router as study_router
@@ -52,7 +53,7 @@ from app.config import ROOT, Settings
 from app.database.connection import Store
 from app.database.shared import Conflict, Unavailable
 from app.security import RequestGate, validation_error
-from app.services import study_mail
+from app.services import study_mail, vnpay
 from app.services.assistant import answer_question
 from app.services.catalog import seed_books, semantic_catalog
 from app.services.catalog_sync import SyncManager
@@ -610,6 +611,7 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
         app.include_router(demo_reservations_router, prefix='/api')
     if settings.circulation:
         app.include_router(circulation_router, prefix='/api')
+        app.include_router(payments_router, prefix='/api')
 
     @app.get('/health')
     def health():
@@ -651,6 +653,7 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
                 'circulation': settings.circulation,
                 'catalog_warmup': getattr(app.state, 'catalog_warmup', 'disabled'),
                 'password_email': study_mail.configured(),
+                'fee_payment': 'vnpay_sandbox' if settings.circulation and vnpay.configured() else None,
                 'speech_configured': speech_configured(settings.data_dir, settings.tts_model_dir),
                 'vectors': app.state.vectors.status(),
                 'llm_provider': provider_name(),

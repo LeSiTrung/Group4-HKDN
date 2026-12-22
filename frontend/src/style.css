@@ -1254,6 +1254,16 @@ table code { background: var(--code-bg); color: var(--ink); border: 1px solid va
 }
 .due-alert { border-color: var(--warning-border); background: var(--warning-bg); }
 .due-alert strong, .due-alert .fee-alert-icon { color: var(--warning-ink); }
+.payment-result { display: flex; align-items: center; gap: 14px; border-color: var(--warning-border); background: var(--warning-bg); }
+.payment-result > div { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.payment-result strong { font-size: 16px; color: var(--warning-ink); }
+.payment-result p { margin: 0; font-size: 14px; }
+.payment-result small { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.payment-result .fee-alert-icon { color: var(--warning-ink); }
+.payment-result.success { border-color: var(--success-border); background: var(--success-bg); }
+.payment-result.success :is(strong, .fee-alert-icon) { color: var(--success-ink); }
+.payment-result.error { border-color: var(--danger-border); background: var(--danger-bg); }
+.payment-result.error :is(strong, .fee-alert-icon) { color: var(--danger-ink); }
 .due-alert ul { margin: 0; padding: 0; list-style: none; font-size: 14px; }
 .loan-tabs { margin: 22px 0 14px; }
 .loan-guide > summary { display: flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; font-weight: 600; list-style: none; }
@@ -1330,6 +1340,9 @@ table code { background: var(--code-bg); color: var(--ink); border: 1px solid va
   .loan-slip > strong { font-size: 17px; }
   .chat-loan-facts { flex-direction: column; align-items: flex-start; gap: 8px; }
   .fee-alert { flex-wrap: wrap; align-items: flex-start; }
+  .payment-result { align-items: flex-start; }
+  .payment-result > button:not(.icon-button) { order: 1; width: 100%; }
+  .payment-result:has(> button:not(.icon-button)) { flex-wrap: wrap; }
   .reader-kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
   .reader-kpi-grid > .kpi-card { padding: 11px 9px; text-align: center; }
   .reader-kpi-grid .kpi-value { font-size: 20px; }

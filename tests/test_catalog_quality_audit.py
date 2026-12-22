@@ -1689,7 +1689,8 @@ def test_real_repo_data_dir_and_lic_manifest_read_only():
     dir_report = audit.audit_inputs([data_dir], current_year=2026)
     assert dir_report["summary"]["total_records"] == 1
     assert dir_report["summary"]["total_findings"] == 0
-    assert len(dir_report["provenance"]["skipped_files"]) == 6
+    # One LIC manifest and every FAQ pack are recognized and left out of the book audit.
+    assert len(dir_report["provenance"]["skipped_files"]) == 1 + len(list((data_dir / "faq").glob("*library*.json")))
 
     manifest_report = audit.audit_inputs([manifest_path], current_year=2026)
     assert _sha256(manifest_path) == manifest_sha_before

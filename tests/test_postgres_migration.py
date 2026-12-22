@@ -128,6 +128,8 @@ def test_upgrade_existing_schema_and_rollback(target):
         assert fee_columns(pg) == 5
         assert pg.execute("SELECT hold_until FROM catalog_loans").fetchone() == (None,)
         assert pg.execute("SELECT count(*) FROM password_resets").fetchone() == (0,)
+        assert pg.execute("SELECT count(*) FROM fee_payments").fetchone() == (0,)
+        assert pg.execute("SELECT count(*) FROM fee_payment_loans").fetchone() == (0,)
         assert pg.execute("SELECT fee_status, fee_amount FROM catalog_loans").fetchone() == ("none", 0)
     from app.database.postgres import PostgresStore
 
@@ -295,6 +297,39 @@ def test_postgres_late_fee_blocks_borrowing_until_one_desk_settles_it(direct_pai
     listing = desk.get("/api/admin/circulation/loans", params={"status": "all"}).json()
     assert listing["fees"]["paid"] == {"count": 1, "amount": 4000}
     assert reader.post("/api/circulation/books/10/reserve").status_code == 201
+
+
+def test_postgres_vnpay_confirmation_settles_a_fee_once_across_nodes(direct_pair, monkeypatch):
+    from test_fee_payments import SECRET, TMN, result, sign
+
+    monkeypatch.setenv("VNPAY_TMN_CODE", TMN)
+    monkeypatch.setenv("VNPAY_HASH_SECRET", SECRET)
+    reader, desk = direct_pair
+    _promote_to_desk(desk)
+    with reader.app.state.db() as db:
+        db.execute("UPDATE catalog_loans SET status='returned' WHERE book_id=10")
+    loan = reader.post("/api/circulation/books/10/reserve").json()["loan"]["id"]
+    desk.post(f"/api/admin/circulation/loans/{loan}/checkout")
+    with reader.app.state.db() as db:
+        db.execute("UPDATE catalog_loans SET due_date=? WHERE id=?", ((today() - timedelta(days=7)).isoformat(), loan))
+    desk.post(f"/api/admin/circulation/loans/{loan}/return")
+    payment = reader.post("/api/circulation/fees/pay").json()
+    assert payment["amount"] == 7000
+
+    # Each node receives VNPAY's call, and the desk presses "collect" at the same moment.
+    call = sign(result(payment["ref"], 7000))
+    with ThreadPoolExecutor(5) as workers:
+        calls = [workers.submit(client.get, "/api/payments/vnpay/ipn", params=call) for client in (reader, desk) * 2]
+        cash = workers.submit(desk.post, f"/api/admin/circulation/loans/{loan}/fee", json={"outcome": "paid"})
+        codes = sorted(c.result().json()["RspCode"] for c in calls)
+        cash = cash.result().status_code
+    assert codes == ["00", "02", "02", "02"] and cash in (200, 409)
+    view = desk.get("/api/admin/circulation/payments").json()
+    assert view["items"][0]["status"] == ("review" if cash == 200 else "paid") and view["items"][0]["loans"] == [loan]
+    listing = desk.get("/api/admin/circulation/loans").json()["fees"]
+    assert listing["paid"] == {"count": 1, "amount": 7000}
+    assert listing["online"] == {"total": 1, "review": 1 if cash == 200 else 0}
+    assert reader.get("/api/circulation/loans").json()["summary"]["borrow_block"] is None
 
 
 def test_postgres_two_nodes_release_an_expired_hold_once(direct_pair):

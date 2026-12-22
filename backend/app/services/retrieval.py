@@ -12,6 +12,7 @@ from .catalog import _rrf_float, normalize_catalog
 from .faq_bm25 import bm25
 from .multi_source import related_guide
 from .rag_service import (
+    SERVICE_CATEGORIES,
     chunk_text,
     keyword_search,
     normalize,
@@ -259,7 +260,9 @@ def retrieve_knowledge(question, rows, vectors=None, *, index_rows=None):
         weights = {token: 1 + math.log((len(rows) + 1) / (frequency[token] + 1)) for token in terms}
         total = sum(weights.values()) or 1
         supp_cap = min(0.84, ranked[0][1] - 0.01) if ranked else 0.84
-        for row in rows:
+        # Shared everyday words must not pull in an entry about one narrow subject.
+        broad = [row for row in rows if row.get('category') not in SERVICE_CATEGORIES]
+        for row in broad:
             row_id = row['id']
             matched = terms & content[row_id]
             specific = matched - _SUPPLEMENT_GENERIC
@@ -274,7 +277,7 @@ def retrieve_knowledge(question, rows, vectors=None, *, index_rows=None):
         if not lexical and len(query_tokens) >= 6:
             # Long natural paraphrase with no tight lexical hit: gate BM25 candidates by
             # >=3 specific domain tokens and >=1 metadata token to preserve abstention safety.
-            for pos, row_id in enumerate(_bm25_rank(question, rows)[:5]):
+            for pos, row_id in enumerate(_bm25_rank(question, broad)[:5]):
                 matched = terms & content[row_id]
                 specific = matched - _SUPPLEMENT_GENERIC
                 if len(specific) >= 3 and len(terms & metadata[row_id]) >= 1:

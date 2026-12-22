@@ -42,6 +42,8 @@ REQUIRED_INDEXES = (
     "idx_catalog_loans_active_book",
     "idx_catalog_loans_unpaid_fee",
     "idx_catalog_loans_waiting",
+    "idx_fee_payments_user",
+    "idx_fee_payment_loans_loan",
 )
 
 

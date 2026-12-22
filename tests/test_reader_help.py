@@ -265,6 +265,48 @@ def test_every_half_of_a_two_part_question_is_answered(ask, question, expected):
     assert len(lines) == len(set(lines)), 'nothing is said twice'
 
 
+@pytest.fixture
+def vnpay_on(monkeypatch):
+    monkeypatch.setenv('VNPAY_TMN_CODE', 'UTHTEST1')
+    monkeypatch.setenv('VNPAY_HASH_SECRET', 'reader-help-only-secret')
+
+
+@pytest.mark.parametrize('question', [
+    'Đóng phí trễ hạn ở đâu?', 'Đóng phí qua VNPAY được không?', 'Thanh toán VNPAY thế nào?', 'Quét mã QR đóng phạt được không?',
+    'Thư viện có thanh toán online không?', 'VNPAY có trừ tiền thật không?', 'nộp phạt bằng thẻ ngân hàng được ko',
+])
+def test_paying_online_is_described_only_when_it_is_switched_on(ask, question, monkeypatch):
+    off = ask(question)
+    assert 'trực tiếp tại quầy' in off['answer'] and 'chưa nhận thanh toán trực tuyến' in off['answer'], off['answer']
+    monkeypatch.setenv('VNPAY_TMN_CODE', 'UTHTEST1')
+    monkeypatch.setenv('VNPAY_HASH_SECRET', 'reader-help-only-secret')
+    on = ask(question)
+    assert 'qua VNPAY ngay trên website' in on['answer'] and 'không trừ tiền thật' in on['answer'], on['answer']
+    assert '5.000đ' in on['answer'] and 'chưa nhận thanh toán trực tuyến' not in on['answer']
+    assert on['sources']
+
+
+@pytest.mark.parametrize('question', [
+    'Em đã thanh toán phí mà chưa thấy cập nhật', 'Thanh toán VNPAY bị lỗi thì sao?', 'VNPAY chưa xác nhận thì làm gì?',
+    'Tôi vừa đóng phí mà vẫn báo nợ', 'Bị trừ tiền nhưng phí chưa đổi', 'Lỡ đóng phí hai lần thì sao?', 'Giao dịch thất bại thì làm sao',
+])
+def test_a_payment_that_did_not_register_gets_next_steps(ask, question, vnpay_on):
+    reply = ask(question)
+    assert 'Đừng thanh toán lại ngay' in reply['answer'] and 'mã giao dịch' in reply['answer'], reply['answer']
+    assert reply['status'] == 'needs_confirmation' and reply['sources']
+
+
+def test_payment_trouble_without_vnpay_warns_about_transfers(ask):
+    answer = ask('Em đã chuyển khoản phí phạt mà chưa cập nhật')['answer']
+    assert 'chưa nhận thanh toán trực tuyến' in answer and 'hỏi lại thư viện trước' in answer
+
+
+def test_fee_answers_name_both_ways_to_pay_when_vnpay_is_on(ask, vnpay_on):
+    for question in ('Phí trễ hạn là bao nhiêu?', 'Sách bị trễ hạn thì làm sao?', 'Còn nợ phí có mượn tiếp được không?'):
+        answer = ask(question)['answer']
+        assert 'qua VNPAY hoặc tại quầy' in answer, answer
+
+
 @pytest.mark.parametrize(('question', 'unwanted'), [
     # "và" inside a title or between two actions does not make two questions.
     ('Sách cơ sở dữ liệu và giải thuật mượn được bao lâu?', 'gia hạn được 1 lần'),

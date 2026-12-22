@@ -13,7 +13,7 @@ Mở `#admin` sau khi đăng nhập. Dùng Ctrl+K hoặc ⌘K, gõ từ khóa c�
 
 1. Quản trị viên xem **Tổng quan & Hệ thống**. Từ **Việc cần theo dõi**, mở từng hàng để xử lý. Dải bảy ngày có bảng số liệu đọc được bằng bàn phím. Khi xuất hiện cảnh báo về mẫu cũ, kiểm tra kết nối và làm mới trước khi báo cáo.
 2. Thủ thư mở **Công việc & đối chiếu**, rà soát nội dung chờ duyệt và nguồn cần xác nhận. Kiểm tra **Lịch phục vụ** trước khi thay đổi giờ mở cửa.
-3. Trong **Quản lý mượn trả**, đối chiếu bạn đọc, tài liệu, hạn trả và số bản. Tổng toàn kho vẫn giữ nguyên khi lọc danh sách. Khi bạn đọc đến quầy, nhập mã phiếu (ví dụ `#12`) để tìm, kiểm tra bản sách rồi xác nhận giao hoặc nhận lại. Sách trả trễ sẽ hiện số ngày và số tiền: thu tại quầy rồi ghi nhận, hoặc miễn phí kèm lý do. Phiếu đăng ký quá hạn nhận sách sẽ tự hủy và trả lại số bản. Xử lý **Yêu cầu gia hạn** theo từng phiếu. Nếu thư viện tắt nghiệp vụ mượn trả, liên hệ quản trị viên để xác nhận cấu hình.
+3. Trong **Quản lý mượn trả**, đối chiếu bạn đọc, tài liệu, hạn trả và số bản. Tổng toàn kho vẫn giữ nguyên khi lọc danh sách. Khi bạn đọc đến quầy, nhập mã phiếu (ví dụ `#12`) để tìm, kiểm tra bản sách rồi xác nhận giao hoặc nhận lại. Sách trả trễ sẽ hiện số ngày và số tiền: thu tại quầy rồi ghi nhận, hoặc miễn phí kèm lý do. Khi bạn đọc đóng phí qua VNPAY, phiếu tự chuyển sang **Đã đóng phí**. Bảng **Giao dịch VNPAY thử nghiệm** tự mở nếu có giao dịch cần đối soát. Phiếu đăng ký quá hạn nhận sách sẽ tự hủy và trả lại số bản. Xử lý **Yêu cầu gia hạn** theo từng phiếu. Nếu thư viện tắt nghiệp vụ mượn trả, liên hệ quản trị viên để xác nhận cấu hình.
 
 ## Bổ sung và kiểm duyệt
 

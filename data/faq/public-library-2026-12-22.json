@@ -1,0 +1,503 @@
+[
+  {
+    "title": "Tài liệu chỉ đọc tại chỗ",
+    "question": "Tài liệu nào của thư viện chỉ được đọc tại chỗ?",
+    "aliases": [
+      "Luận văn có được mượn về nhà không",
+      "Tạp chí thư viện có mượn về được không",
+      "Sách nào không được mang về nhà",
+      "Có được mượn khóa luận về nhà không"
+    ],
+    "keywords": [
+      "chỉ đọc tại chỗ",
+      "luận văn về",
+      "luận văn có mang về",
+      "mang luận văn",
+      "khóa luận có mang về",
+      "tạp chí có mang về",
+      "mượn luận văn",
+      "luận án về",
+      "tạp chí về",
+      "mượn tạp chí",
+      "khóa luận về",
+      "mượn khóa luận",
+      "không được mang về"
+    ],
+    "answer": "Các tài liệu chỉ đọc tại thư viện gồm luận án, luận văn, khóa luận, tạp chí, CD-ROM và giáo trình tiếng Anh chuyên ngành. Bạn mang tài liệu đến quầy để ghi mượn đọc tại chỗ, rồi trả lại sau khi đọc.",
+    "category": "desk_rules",
+    "source_url": "https://lic.ut.edu.vn/quy-dinh-muon-tra-tai-lieu/",
+    "source_title": "LIC UTH — Quy định mượn – trả, mục 2.2",
+    "checked_at": "2026-12-22",
+    "status": "reviewed_public",
+    "published": true
+  },
+  {
+    "title": "Số tài liệu đọc tại chỗ",
+    "question": "Mỗi lần được lấy mấy cuốn để đọc tại chỗ?",
+    "aliases": [
+      "Đọc tại chỗ được mượn mấy cuốn",
+      "Ngồi đọc ở thư viện được lấy bao nhiêu cuốn",
+      "Số lượng sách đọc tại chỗ là bao nhiêu"
+    ],
+    "keywords": [
+      "cuốn để đọc tại chỗ",
+      "đọc tại chỗ được",
+      "đọc tại chỗ mấy cuốn",
+      "đọc tại chỗ tối đa"
+    ],
+    "answer": "Mỗi lần đọc tại chỗ, bạn được lấy 2 cuốn tiếng Việt và 1 cuốn ngoại văn. Hãy ghi mượn ở quầy trước khi đọc và không mang tài liệu ra khỏi phòng đọc.",
+    "category": "desk_rules",
+    "source_url": "https://lic.ut.edu.vn/noi-quy-thu-vien/",
+    "source_title": "LIC UTH — Nội quy thư viện, Điều 4",
+    "checked_at": "2026-12-22",
+    "status": "reviewed_public",
+    "published": true
+  },
+  {
+    "title": "Tự vào kho tìm sách",
+    "question": "Có được tự vào kho sách để tìm sách không?",
+    "aliases": [
+      "Tự lấy sách trên kệ được không",
+      "Tìm sách trong kho thế nào",
+      "Vào kho sách lấy sách được không"
+    ],
+    "keywords": [
+      "vào kho",
+      "kho sách",
+      "tự lấy sách",
+      "sơ đồ kho",
+      "tự lên kệ"
+    ],
+    "answer": "Được. Bạn tra cứu trên máy tính hoặc tìm trực tiếp trong kho. Hãy xem sơ đồ bố trí kho và bảng chỉ dẫn ở đầu mỗi dãy kệ, rồi mang sách đến quầy để thủ thư ghi mượn.",
+    "category": "desk_rules",
+    "source_url": "https://lic.ut.edu.vn/noi-quy-thu-vien/",
+    "source_title": "LIC UTH — Nội quy thư viện, Điều 4–5",
+    "checked_at": "2026-12-22",
+    "status": "reviewed_public",
+    "published": true
+  },
+  {
+    "title": "Viết vẽ vào sách",
+    "question": "Viết hoặc vẽ vào sách thư viện thì bị xử lý thế nào?",
+    "aliases": [
+      "Lỡ viết vào sách thư viện thì sao",
+      "Highlight vào sách mượn có bị phạt không",
+      "Ghi chú bằng bút chì vào sách thư viện được không"
+    ],
+    "keywords": [
+      "viết vào sách",
+      "vẽ vào sách",
+      "viết lên sách",
+      "vẽ lên sách",
+      "highlight",
+      "tô màu vào sách",
+      "ghi chú vào sách",
+      "gạch chân vào sách"
+    ],
+    "answer": "Bạn không nên viết, vẽ hay tô màu vào sách thư viện. Nội quy ghi mức phạt 10.000đ mỗi trang, còn trang Quy định mượn – trả yêu cầu bồi thường như sách hư hỏng. Nếu đã lỡ, bạn báo thủ thư khi trả để biết mức áp dụng.",
+    "category": "desk_rules",
+    "source_url": "https://lic.ut.edu.vn/noi-quy-thu-vien/",
+    "source_title": "LIC UTH — Nội quy thư viện, Điều 7",
+    "checked_at": "2026-12-22",
+    "status": "needs_confirmation",
+    "published": true
+  },
+  {
+    "title": "Khi nào thẻ bị khóa",
+    "question": "Khi nào thẻ thư viện bị khóa?",
+    "aliases": [
+      "Vì sao thẻ thư viện của em bị khóa",
+      "Vi phạm gì thì bị khóa thẻ thư viện",
+      "Bị khóa thẻ thư viện vì lý do gì"
+    ],
+    "keywords": [
+      "khóa thẻ",
+      "thẻ bị khóa",
+      "mở lại thẻ",
+      "thẻ thư viện bị khóa"
+    ],
+    "answer": "Quy định của LIC nêu hai trường hợp khóa thẻ: dùng thẻ của người khác để mượn tài liệu, và làm hư hỏng tài liệu từ lần thứ hai. Nếu thẻ bị khóa, bạn mang thẻ đến quầy để được kiểm tra và hướng dẫn mở lại.",
+    "category": "desk_rules",
+    "source_url": "https://lic.ut.edu.vn/quy-dinh-muon-tra-tai-lieu/",
+    "source_title": "LIC UTH — Quy định mượn – trả, mục 4.3; Nội quy thư viện, Điều 7",
+    "checked_at": "2026-12-22",
+    "status": "reviewed_public",
+    "published": true
+  },
+  {
+    "title": "Mượn lại sách vừa trả",
+    "question": "Vừa trả sách xong có được mượn lại ngay cuốn đó không?",
+    "aliases": [
+      "Trả sách rồi mượn lại cuốn cũ được không",
+      "Bao lâu thì được mượn lại sách vừa trả",
+      "Mượn lại sách vừa trả phải chờ mấy ngày"
+    ],
+    "keywords": [
+      "mượn lại ngay",
+      "mượn lại cuốn",
+      "mượn lại sách",
+      "sách vừa trả",
+      "vừa trả xong"
+    ],
+    "answer": "Trang Quy định mượn – trả ghi hai lần mượn cùng một tài liệu cách nhau 7–10 ngày. Website này không tự chặn việc mượn lại, nên thủ thư là người quyết định khi giao sách. Nếu chỉ cần thêm thời gian, bạn gia hạn trước ngày đến hạn.",
+    "category": "desk_rules",
+    "source_url": "https://lic.ut.edu.vn/quy-dinh-muon-tra-tai-lieu/",
+    "source_title": "LIC UTH — Quy định mượn – trả, mục 3",
+    "checked_at": "2026-12-22",
+    "status": "needs_confirmation",
+    "published": true
+  },
+  {
+    "title": "Mượn hai cuốn trùng tên",
+    "question": "Có được mượn hai cuốn giống nhau cùng lúc không?",
+    "aliases": [
+      "Mượn 2 cuốn cùng tên được không",
+      "Mượn hai bản của một cuốn sách được không",
+      "Mượn hai quyển trùng nhan đề được không"
+    ],
+    "keywords": [
+      "cuốn giống nhau",
+      "cuốn cùng tên",
+      "quyển cùng tên",
+      "cuốn trùng tên",
+      "cùng tên sách",
+      "trùng nhan đề",
+      "hai bản của một cuốn",
+      "2 bản của một cuốn"
+    ],
+    "answer": "Không. Khi mượn về nhà, hai cuốn không được cùng tên sách. Nếu mượn cho nhóm, mỗi bạn mượn một cuốn bằng thẻ của mình.",
+    "category": "desk_rules",
+    "source_url": "https://lic.ut.edu.vn/dich-vu-thu-vien/phuc-vu-muon-tra-tai-lieu/",
+    "source_title": "LIC UTH — Phục vụ mượn – trả tài liệu",
+    "checked_at": "2026-12-22",
+    "status": "reviewed_public",
+    "published": true
+  },
+  {
+    "title": "Đặt cọc khi mượn sách",
+    "question": "Học viên cao học mượn sách về nhà có phải đặt cọc không?",
+    "aliases": [
+      "Mượn sách có phải đặt cọc không",
+      "Học viên vừa làm vừa học mượn sách thế nào",
+      "Nghiên cứu sinh mượn sách có cần đặt cọc không",
+      "Tiền đặt cọc mượn sách là bao nhiêu"
+    ],
+    "keywords": [
+      "đặt cọc",
+      "tiền cọc",
+      "cọc tiền",
+      "phải cọc"
+    ],
+    "answer": "Trang Quy định mượn – trả yêu cầu học viên cao học, học viên vừa làm vừa học và nghiên cứu sinh đặt cọc gấp đôi giá trị tài liệu. Thư viện hoàn lại tiền khi bạn trả đủ. Quy định này không nêu đặt cọc với sinh viên. Bạn hỏi thủ thư mức áp dụng trước khi mượn.",
+    "category": "desk_rules",
+    "source_url": "https://lic.ut.edu.vn/quy-dinh-muon-tra-tai-lieu/",
+    "source_title": "LIC UTH — Quy định mượn – trả, mục 2.1",
+    "checked_at": "2026-12-22",
+    "status": "needs_confirmation",
+    "published": true
+  },
+  {
+    "title": "Máy lạnh và ổ cắm",
+    "question": "Thư viện có máy lạnh và ổ cắm điện không?",
+    "aliases": [
+      "Thư viện có ổ cắm sạc laptop không",
+      "Thư viện có máy lạnh không",
+      "Sạc điện thoại ở thư viện được không",
+      "Phòng đọc có ổ điện không"
+    ],
+    "keywords": [
+      "có máy lạnh",
+      "phòng máy lạnh",
+      "có điều hòa",
+      "máy điều hòa",
+      "ổ cắm",
+      "ổ cắm điện",
+      "ổ điện",
+      "sạc laptop",
+      "sạc điện thoại",
+      "sạc pin"
+    ],
+    "answer": "Có. Trang giới thiệu của LIC cho biết thư viện có máy lạnh, ổ cắm điện, bàn ghế tự học và máy tính nối mạng. Vị trí ổ cắm ở từng phòng, bạn hỏi thủ thư khi đến.",
+    "category": "facilities",
+    "source_url": "https://lic.ut.edu.vn/tong-quan/",
+    "source_title": "LIC UTH — Tổng quan",
+    "checked_at": "2026-12-22",
+    "status": "reviewed_public",
+    "published": true
+  },
+  {
+    "title": "Phòng đọc cơ sở 1",
+    "question": "Phòng đọc cơ sở 1 Bình Thạnh có bao nhiêu chỗ ngồi?",
+    "aliases": [
+      "Thư viện Bình Thạnh có bao nhiêu máy tính",
+      "Phòng đọc cơ sở 1 rộng không",
+      "Cơ sở 1 có mấy chỗ ngồi học",
+      "Phòng đọc có bao nhiêu chỗ ngồi",
+      "Thư viện có bao nhiêu chỗ ngồi",
+      "Thư viện có bao nhiêu máy tính"
+    ],
+    "keywords": [
+      "bao nhiêu chỗ ngồi",
+      "mấy chỗ ngồi",
+      "bao nhiêu máy tính",
+      "chỗ ngồi cơ sở 1",
+      "cơ sở 1 có bao nhiêu chỗ",
+      "cơ sở 1 có bao nhiêu máy tính",
+      "máy tính cơ sở 1",
+      "phòng đọc bình thạnh"
+    ],
+    "answer": "**Cơ sở 1 (Bình Thạnh):** 261 chỗ ngồi và 40 máy tính nối Internet. Số liệu lấy từ trang giới thiệu cơ sở của LIC, trang chưa ghi ngày cập nhật nên cần thư viện xác nhận.",
+    "category": "facilities",
+    "source_url": "https://lic.ut.edu.vn/co-so-binh-thanh/",
+    "source_title": "LIC UTH — Cơ sở Bình Thạnh",
+    "checked_at": "2026-12-22",
+    "status": "needs_confirmation",
+    "published": true
+  },
+  {
+    "title": "Phòng đọc cơ sở 2",
+    "question": "Phòng đọc cơ sở 2 Thủ Đức có bao nhiêu chỗ ngồi?",
+    "aliases": [
+      "Thư viện Thủ Đức có bao nhiêu máy tính",
+      "Phòng đọc cơ sở 2 rộng không",
+      "Cơ sở 2 có mấy chỗ ngồi học",
+      "Phòng đọc có bao nhiêu chỗ ngồi",
+      "Thư viện có bao nhiêu chỗ ngồi",
+      "Thư viện có bao nhiêu máy tính"
+    ],
+    "keywords": [
+      "bao nhiêu chỗ ngồi",
+      "mấy chỗ ngồi",
+      "bao nhiêu máy tính",
+      "chỗ ngồi cơ sở 2",
+      "cơ sở 2 có bao nhiêu chỗ",
+      "cơ sở 2 có bao nhiêu máy tính",
+      "máy tính cơ sở 2",
+      "phòng đọc thủ đức"
+    ],
+    "answer": "**Cơ sở 2 (Thủ Đức):** 84 chỗ ngồi và 22 máy tính nối Internet. Số liệu lấy từ trang giới thiệu cơ sở của LIC, trang chưa ghi ngày cập nhật nên cần thư viện xác nhận.",
+    "category": "facilities",
+    "source_url": "https://lic.ut.edu.vn/co-so-tp-thu-duc/",
+    "source_title": "LIC UTH — Cơ sở TP. Thủ Đức",
+    "checked_at": "2026-12-22",
+    "status": "needs_confirmation",
+    "published": true
+  },
+  {
+    "title": "Phòng đọc cơ sở 3",
+    "question": "Phòng đọc cơ sở 3 Quận 12 có bao nhiêu chỗ ngồi?",
+    "aliases": [
+      "Thư viện Quận 12 có bao nhiêu máy tính",
+      "Phòng đọc cơ sở 3 rộng không",
+      "Cơ sở 3 có mấy chỗ ngồi học",
+      "Phòng đọc có bao nhiêu chỗ ngồi",
+      "Thư viện có bao nhiêu chỗ ngồi",
+      "Thư viện có bao nhiêu máy tính"
+    ],
+    "keywords": [
+      "bao nhiêu chỗ ngồi",
+      "mấy chỗ ngồi",
+      "bao nhiêu máy tính",
+      "chỗ ngồi cơ sở 3",
+      "cơ sở 3 có bao nhiêu chỗ",
+      "cơ sở 3 có bao nhiêu máy tính",
+      "máy tính cơ sở 3",
+      "phòng đọc quận 12"
+    ],
+    "answer": "**Cơ sở 3 (Quận 12):** 322 chỗ ngồi và 27 máy tính nối Internet. Số liệu lấy từ trang giới thiệu cơ sở của LIC, trang chưa ghi ngày cập nhật nên cần thư viện xác nhận.",
+    "category": "facilities",
+    "source_url": "https://lic.ut.edu.vn/co-so-quan-12/",
+    "source_title": "LIC UTH — Cơ sở Quận 12",
+    "checked_at": "2026-12-22",
+    "status": "needs_confirmation",
+    "published": true
+  },
+  {
+    "title": "Mua giáo trình của trường",
+    "question": "Mua giáo trình của trường ở đâu?",
+    "aliases": [
+      "Thư viện có bán giáo trình không",
+      "Mua sách giáo trình UTH ở đâu",
+      "Phòng phát hành sách ở đâu"
+    ],
+    "keywords": [
+      "mua giáo trình",
+      "mua sách giáo trình",
+      "có bán giáo trình",
+      "thư viện bán giáo trình",
+      "bán sách giáo trình",
+      "phòng phát hành"
+    ],
+    "answer": "Trang giới thiệu các cơ sở của LIC ghi thư viện có phòng phát hành giáo trình và tài liệu chuyên ngành. Bạn hỏi quầy thư viện tại cơ sở mình học về đầu sách còn bán, giá và giờ phục vụ trước khi đến.",
+    "category": "desk_rules",
+    "source_url": "https://lic.ut.edu.vn/co-so-binh-thanh/",
+    "source_title": "LIC UTH — Cơ sở Bình Thạnh",
+    "checked_at": "2026-12-22",
+    "status": "needs_confirmation",
+    "published": true
+  },
+  {
+    "title": "STINET",
+    "question": "STINET là gì và dùng có mất phí không?",
+    "aliases": [
+      "Tra cứu STINET có miễn phí không",
+      "Mạng liên kết thư viện khoa học công nghệ TP.HCM là gì",
+      "STINET có tài liệu gì"
+    ],
+    "keywords": [
+      "stinet là gì",
+      "stinet miễn phí",
+      "stinet có miễn phí",
+      "stinet có mất phí",
+      "stinet có tài liệu",
+      "mạng liên kết nguồn lực"
+    ],
+    "answer": "STINET là mạng liên kết thông tin khoa học và công nghệ của 44 đơn vị tại TP.HCM. Mạng có kết quả nghiên cứu, sách, luận văn, luận án, tạp chí và tài liệu hội thảo, chia sẻ cho thành viên và không thu phí. Bạn truy cập tại https://stinet.gov.vn/.",
+    "category": "web_resources",
+    "source_url": "https://lic.ut.edu.vn/thong-tin-cac-tai-lieu-co-ban-quyen-da-duoc-xay-dung-va-trien-khai-tren-cac-he-thong-cua-nha-truong/",
+    "source_title": "LIC UTH — Tài liệu có bản quyền trên các hệ thống của trường, mục 4",
+    "checked_at": "2026-12-22",
+    "status": "reviewed_public",
+    "published": true
+  },
+  {
+    "title": "Dùng cơ sở dữ liệu ngoài trường",
+    "question": "Ở nhà truy cập cơ sở dữ liệu của thư viện được không?",
+    "aliases": [
+      "Cơ sở dữ liệu nào dùng được ngoài mạng trường",
+      "Không ở trường thì dùng cơ sở dữ liệu nào",
+      "Truy cập cơ sở dữ liệu thư viện từ xa thế nào"
+    ],
+    "keywords": [
+      "ngoài mạng trường",
+      "cơ sở dữ liệu ở nhà",
+      "cơ sở dữ liệu từ xa",
+      "csdl ở nhà",
+      "ở nhà truy cập cơ sở dữ liệu"
+    ],
+    "answer": "Tùy nguồn. ProQuest Central cần mạng của trường hoặc kết nối VPN. EBOOK UT–XD và Giant ebook cần tài khoản do thư viện cấp. VJOL, tạp chí JTST và các nguồn mở truy cập qua Internet. Thông tin theo thông báo năm 2022, nên bạn hỏi thư viện nếu không vào được.",
+    "category": "web_resources",
+    "source_url": "https://lic.ut.edu.vn/thong-bao-ve-viec-khai-thac-cac-co-so-du-lieu/",
+    "source_title": "LIC UTH — Thông báo 12/TB-TTTV về khai thác cơ sở dữ liệu (06/09/2022)",
+    "checked_at": "2026-12-22",
+    "status": "needs_confirmation",
+    "published": true
+  },
+  {
+    "title": "Bài báo khoa học tiếng Việt",
+    "question": "Tìm bài báo khoa học tiếng Việt ở đâu?",
+    "aliases": [
+      "Tìm tạp chí khoa học Việt Nam ở đâu",
+      "VJOL là gì",
+      "Tạp chí khoa học công nghệ giao thông vận tải đọc ở đâu"
+    ],
+    "keywords": [
+      "vjol",
+      "jtst",
+      "bài báo khoa học tiếng việt",
+      "bài báo tiếng việt",
+      "tạp chí khoa học việt nam",
+      "tạp chí của trường"
+    ],
+    "answer": "LIC giới thiệu hai nguồn: VJOL, cơ sở dữ liệu tạp chí khoa học Việt Nam trực tuyến, và JTST, tạp chí Khoa học và Công nghệ Giao thông vận tải của trường. Bạn mở trang LIC, chọn Tài nguyên thư viện rồi chọn nguồn cần đọc.",
+    "category": "web_resources",
+    "source_url": "https://lic.ut.edu.vn/thong-bao-ve-viec-khai-thac-cac-co-so-du-lieu/",
+    "source_title": "LIC UTH — Thông báo 12/TB-TTTV về khai thác cơ sở dữ liệu (06/09/2022)",
+    "checked_at": "2026-12-22",
+    "status": "reviewed_public",
+    "published": true
+  },
+  {
+    "title": "Sách của Nhà xuất bản Xây dựng",
+    "question": "Đọc sách điện tử của Nhà xuất bản Xây dựng ở đâu?",
+    "aliases": [
+      "Ebook UT XD là gì",
+      "Đăng nhập ebook.ut.edu.vn thế nào",
+      "Sách điện tử ngành xây dựng đọc ở đâu"
+    ],
+    "keywords": [
+      "ebook ut xd là gì",
+      "đăng nhập ebook ut",
+      "sách điện tử của nhà xuất bản xây dựng",
+      "sách điện tử ngành xây dựng",
+      "ebook.ut.edu.vn"
+    ],
+    "answer": "Bạn đọc tại https://ebook.ut.edu.vn/. Nguồn này có giáo trình, sách nghiên cứu, tiêu chuẩn và quy chuẩn về xây dựng, kiến trúc, môi trường, cơ điện. Bạn cần tài khoản do thư viện cấp, nên hãy hỏi thủ thư nếu chưa có.",
+    "category": "web_resources",
+    "source_url": "https://lic.ut.edu.vn/thong-tin-cac-tai-lieu-co-ban-quyen-da-duoc-xay-dung-va-trien-khai-tren-cac-he-thong-cua-nha-truong/",
+    "source_title": "LIC UTH — Tài liệu có bản quyền trên các hệ thống của trường, mục 2",
+    "checked_at": "2026-12-22",
+    "status": "reviewed_public",
+    "published": true
+  },
+  {
+    "title": "Mẫu báo cáo thực tập",
+    "question": "Tải mẫu bìa báo cáo thực tập tốt nghiệp ở đâu?",
+    "aliases": [
+      "Hướng dẫn viết báo cáo thực tập tốt nghiệp ở đâu",
+      "Mẫu báo cáo thực tập UTH tải ở đâu",
+      "Thư viện có mẫu bìa báo cáo thực tập không"
+    ],
+    "keywords": [
+      "mẫu bìa",
+      "mẫu báo cáo",
+      "bìa báo cáo",
+      "viết báo cáo thực tập",
+      "mẫu báo cáo thực tập"
+    ],
+    "answer": "Bạn tải mẫu bìa và hướng dẫn viết báo cáo thực tập tốt nghiệp ở mục Tài nguyên trên trang LIC. Hai tệp này cập nhật ngày 18/06/2022. Hãy hỏi khoa trước khi dùng, vì khoa có thể có mẫu riêng.",
+    "category": "web_resources",
+    "source_url": "https://lic.ut.edu.vn/tai-nguyen/",
+    "source_title": "LIC UTH — Tài nguyên tải về",
+    "checked_at": "2026-12-22",
+    "status": "reviewed_public",
+    "published": true
+  },
+  {
+    "title": "Người ngoài trường",
+    "question": "Người ngoài trường có dùng dịch vụ của thư viện được không?",
+    "aliases": [
+      "Không phải sinh viên UTH có vào thư viện được không",
+      "Khách ngoài trường vào đọc sách được không",
+      "Sinh viên trường khác vào thư viện UTH được không"
+    ],
+    "keywords": [
+      "người ngoài trường",
+      "khách ngoài trường",
+      "không phải sinh viên uth",
+      "trường khác vào",
+      "trường khác đọc sách"
+    ],
+    "answer": "Có thể, nhưng bạn cần hỏi trước. Trang Thư viện điện tử ghi thư viện phục vụ cả cá nhân ngoài trường có nhu cầu, còn Nội quy chỉ nêu người đang học tập và làm việc tại UTH. Hãy liên hệ thư viện về thủ tục, giấy tờ và chi phí trước khi đến.",
+    "category": "desk_rules",
+    "source_url": "https://lic.ut.edu.vn/thu-vien-dien-tu/",
+    "source_title": "LIC UTH — Thư viện điện tử, Đối tượng phục vụ",
+    "checked_at": "2026-12-22",
+    "status": "needs_confirmation",
+    "published": true
+  },
+  {
+    "title": "Lịch sử thư viện UTH",
+    "question": "Thư viện UTH thành lập năm nào?",
+    "aliases": [
+      "Lịch sử thư viện UTH",
+      "Thư viện trường thành lập khi nào",
+      "Trung tâm Thông tin Thư viện có từ khi nào"
+    ],
+    "keywords": [
+      "thư viện uth thành lập",
+      "thư viện thành lập",
+      "thư viện trường thành lập",
+      "thư viện được thành lập",
+      "lịch sử thư viện",
+      "lịch sử hình thành thư viện"
+    ],
+    "answer": "Thư viện có từ năm 1991, khi trường còn là Phân hiệu Đại học Hàng hải. Cuối năm 2021, Thư viện sáp nhập với Trung tâm Dữ liệu và Công nghệ thông tin thành Trung tâm Thông tin – Thư viện hiện nay.",
+    "category": "about",
+    "source_url": "https://lic.ut.edu.vn/lich-su-hinh-thanh/",
+    "source_title": "LIC UTH — Lịch sử hình thành",
+    "checked_at": "2026-12-22",
+    "status": "reviewed_public",
+    "published": true
+  }
+]

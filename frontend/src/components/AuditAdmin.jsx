@@ -45,6 +45,7 @@ const AUDIT_ACTION_LABELS = {
   'circulation.admin.renew': 'Thủ thư gia hạn',
   'circulation.admin.cancel': 'Thủ thư hủy đăng ký',
   'circulation.fee.paid': 'Thu phí trễ hạn',
+  'circulation.fee.online': 'Đóng phí trễ hạn qua VNPAY',
   'circulation.fee.waived': 'Miễn phí trễ hạn',
   'circulation.stock.update': 'Chỉnh số bản sách',
   'renewal.reconcile': 'Đối soát gia hạn',

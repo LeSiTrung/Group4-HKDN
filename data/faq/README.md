@@ -30,3 +30,21 @@ Sau khi khung giờ chung được xác nhận cho chatbot, câu hỏi giờ ph�
 - [Hướng dẫn DSpace](https://lic.ut.edu.vn/wp-content/uploads/2024/04/2024-Huong-dan-su-dung-Thu-vien-so-DSPACE.pdf) mô tả đăng ký ở trang 1–2, bộ sưu tập ở trang 3 và đăng nhập để xem tài liệu ở trang 7.
 
 Với SQLite độc lập, sao lưu và chạy `python -m app.cli import-knowledge ../data/faq/public-library-2026-12-16.json` từ backend. Với hai máy dùng chung PostgreSQL, chỉ nhập một lần qua kho chung. Không chạy CLI SQLite trên bản sao cục bộ của kho chung.
+
+## Quy định và tiện ích từ LIC ngày 22/12/2026
+
+[Gói 20 câu hỏi](public-library-2026-12-22.json) bổ sung các nội dung bạn đọc hay hỏi mà các gói trước chưa có. Trình thu thập của dự án đọc lại 60 trang công khai của LIC trong ngày. Nội dung quy định không đổi so với bản chụp ngày 01/11/2026.
+
+| Nhóm (`category`) | Nội dung |
+| --- | --- |
+| `desk_rules` | Tài liệu chỉ đọc tại chỗ, số cuốn đọc tại chỗ, tự vào kho tìm sách, viết vẽ vào sách, khóa thẻ, mượn lại sách vừa trả, mượn hai cuốn trùng tên, đặt cọc, mua giáo trình, người ngoài trường |
+| `facilities` | Máy lạnh và ổ cắm, số chỗ ngồi và máy tính của từng cơ sở |
+| `web_resources` | STINET, truy cập từ ngoài trường, bài báo tiếng Việt, sách của Nhà xuất bản Xây dựng, mẫu báo cáo thực tập |
+| `about` | Lịch sử thư viện |
+
+- Mỗi mục là bản tóm tắt ngắn kèm liên kết tới trang gốc. Nhóm không chép nguyên văn trang LIC.
+- Chín mục mang trạng thái `needs_confirmation` vì các trang LIC ghi khác nhau hoặc không có ngày cập nhật. Thủ thư cần duyệt trước khi bỏ nhãn này.
+- Bốn nhóm trên dùng **từ khóa** để nhận ra câu hỏi. Mỗi mục nói về một chủ đề hẹp, nên từ khóa phải là cụm từ riêng của chủ đề đó, ví dụ “đặt cọc” hoặc “khóa thẻ”. Tránh từ chung như “sách” hay “mượn”.
+- Ba mục về chỗ ngồi dùng chung cách hỏi “Phòng đọc có bao nhiêu chỗ ngồi”, nên chatbot trả lời gộp cả ba cơ sở.
+
+Nhập gói từ thư mục `backend` bằng `python -m app.cli import-knowledge ../data/faq/public-library-2026-12-22.json` sau khi sao lưu.

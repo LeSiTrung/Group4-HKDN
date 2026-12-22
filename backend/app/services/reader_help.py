@@ -4,9 +4,10 @@ Every figure comes from the rules this website enforces, never from a model. The
 disagree on the fee and the loan term, so those answers stay "needs_confirmation" and say so.
 """
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
-from . import study_mail
+from . import study_mail, vnpay
 from .circulation import (
     format_vnd,
     hold_days,
@@ -16,7 +17,7 @@ from .circulation import (
     self_service,
     user_summary,
 )
-from .rag_service import normalize
+from .rag_service import SERVICE_CATEGORIES, normalize
 from .reader_id_guidance import _CARD_GUIDE as _CARD_PAGE
 
 _LOAN_PAGE = ('LIC UTH — Phục vụ mượn – trả tài liệu',
@@ -89,6 +90,7 @@ class Rules:
     self_service: bool
     hold_days: int = 0
     fee_max: int = 0
+    pay_online: bool = False
 
     @classmethod
     def of(cls, settings):
@@ -100,6 +102,7 @@ class Rules:
             self_service(settings),
             hold_days(settings),
             late_fee_max(settings),
+            vnpay.configured(),
         )
 
     def fee_for(self, days):
@@ -150,7 +153,7 @@ def _late_fee(q, rules):
         f'{_late_example(q, rules)}\n'
         f'{cap}'
         '- Phí tính từ ngày sau hạn trả đến ngày thư viện nhận lại sách.\n'
-        '- Bạn trả sách và đóng phí tại quầy mượn–trả.\n'
+        f'{"- Bạn trả sách tại quầy, rồi đóng phí qua VNPAY hoặc tại quầy." if rules.pay_online else "- Bạn trả sách và đóng phí tại quầy mượn–trả."}\n'
         '- Khi còn sách quá hạn hoặc còn nợ phí, bạn chưa thể mượn thêm hay gia hạn.\n\n'
         f'{_FEE_CAVEAT}',
         'needs_confirmation', (_RULES_PAGE, _LOAN_RULES_PAGE), ('fees',),
@@ -166,7 +169,7 @@ def _late_return(q, rules):
         'Cách xử lý:\n'
         '1. Mang sách và thẻ bạn đọc đến quầy mượn–trả.\n'
         '2. Thủ thư nhận sách và chốt số ngày trễ.\n'
-        '3. Đóng phí tại quầy. Sau đó bạn mượn lại bình thường.\n\n'
+        f'3. Đóng phí {"qua VNPAY hoặc " if rules.pay_online else ""}tại quầy. Sau đó bạn mượn lại bình thường.\n\n'
         'Sách đã quá hạn thì không gia hạn được. '
         f'{_FEE_CAVEAT}',
         'needs_confirmation', (_RULES_PAGE, _LOAN_PAGE), ('fees', 'borrowing_guide'),
@@ -174,7 +177,22 @@ def _late_return(q, rules):
     )
 
 
+_SANDBOX = 'Cổng VNPAY trên website đang ở **chế độ thử nghiệm**, không trừ tiền thật.'
+
+
 def _pay_fee(q, rules):
+    if rules.pay_online:
+        return Help(
+            '**Bạn đóng phí trễ hạn qua VNPAY ngay trên website, hoặc tại quầy thư viện.**\n\n'
+            '1. Trả sách tại quầy trước để thủ thư chốt số tiền.\n'
+            '2. Mở mục **Sách đang mượn** và bấm nút đóng phí **qua VNPAY**.\n'
+            '3. Trên trang VNPAY, chọn quét mã QR hoặc thẻ ngân hàng.\n'
+            '4. Quay lại website và kiểm tra phiếu đã ghi “Đã đóng phí”.\n\n'
+            f'VNPAY nhận từ {format_vnd(vnpay.MIN_AMOUNT)} mỗi lần. Khoản nhỏ hơn, bạn đóng tại quầy.\n\n'
+            f'{_SANDBOX} Đừng chuyển khoản cho người tự xưng là thủ thư qua tin nhắn.',
+            'needs_confirmation', (_RULES_PAGE, _CONTACT_PAGE), ('fees',),
+            ['Tôi đang nợ bao nhiêu phí?', 'Thanh toán VNPAY bị lỗi thì sao?'],
+        )
     return Help(
         '**Bạn đóng phí trễ hạn trực tiếp tại quầy thư viện.** Website chưa nhận thanh toán trực tuyến.\n\n'
         '1. Mở mục **Sách đang mượn** để xem số tiền và mã phiếu.\n'
@@ -186,11 +204,36 @@ def _pay_fee(q, rules):
     )
 
 
+def _payment_trouble(q, rules):
+    if not rules.pay_online:
+        return Help(
+            '**Website chưa nhận thanh toán trực tuyến**, nên phí trễ hạn chỉ đóng tại quầy.\n\n'
+            'Nếu bạn đã đóng tại quầy mà phiếu chưa ghi “Đã đóng phí”, hãy đọc mã phiếu cho thủ thư kiểm tra. '
+            'Nếu ai đó yêu cầu bạn chuyển khoản phí thư viện, bạn hỏi lại thư viện trước:\n'
+            f'{CONTACT_LINES}',
+            'needs_confirmation', (_CONTACT_PAGE,), ('fees',),
+            ['Đóng phí trễ hạn ở đâu?', 'Tôi đang nợ bao nhiêu phí?'],
+        )
+    return Help(
+        '**Bạn mở mục Sách đang mượn để xem phí đã được ghi nhận chưa. Đừng thanh toán lại ngay.**\n\n'
+        '- **Phiếu ghi “Đã đóng phí”:** khoản phí đã xong.\n'
+        '- **Đã thanh toán nhưng phí chưa đổi:** chờ vài phút rồi tải lại trang. Phí tự cập nhật khi VNPAY xác nhận.\n'
+        f'- **Thanh toán lỗi, bị hủy hoặc quá {vnpay.EXPIRE_MINUTES} phút:** phí vẫn giữ nguyên. Bạn bấm đóng phí để thử lại.\n'
+        '- **Thanh toán hai lần, hoặc phiếu báo cần đối soát:** mang thẻ đến quầy và đọc mã giao dịch cho thủ thư.\n\n'
+        f'{_SANDBOX}\n\n'
+        f'Vẫn chưa xong, bạn liên hệ:\n{CONTACT_LINES}',
+        'needs_confirmation', (_CONTACT_PAGE,), ('fees',),
+        ['Tôi đang nợ bao nhiêu phí?', 'Đóng phí trễ hạn ở đâu?'],
+    )
+
+
 def _owing_blocks(q, rules):
     locked = re.search(r'\b(?:khoa|cam|chan|dinh chi)\b', q)
     return Help(
         f'{"**Có, bạn tạm thời chưa mượn thêm được.**" if locked else "**Chưa được.**"} Khi còn sách quá hạn hoặc còn nợ phí trễ hạn, bạn chưa thể đăng ký mượn thêm hay gia hạn.\n\n'
-        'Bạn trả sách và đóng phí tại quầy. Thủ thư ghi nhận xong là bạn mượn tiếp được ngay.',
+        + ('Bạn trả sách tại quầy, rồi đóng phí qua VNPAY hoặc tại quầy. Phí được ghi nhận xong là bạn mượn tiếp được ngay.'
+           if rules.pay_online else
+           'Bạn trả sách và đóng phí tại quầy. Thủ thư ghi nhận xong là bạn mượn tiếp được ngay.'),
         'needs_confirmation', (_RULES_PAGE,), ('fees',),
         ['Tôi đang nợ bao nhiêu phí?', 'Đóng phí trễ hạn ở đâu?'],
     )
@@ -220,7 +263,14 @@ def _my_fee(q, rules, state, user):
         fee = loan['fee']
         note = 'đã trả sách, chưa đóng phí' if fee['status'] == 'unpaid' else 'chưa trả sách, phí còn tăng mỗi ngày'
         lines.append(f'- **{loan["book"]["title"]}** (phiếu #{loan["id"]}): trễ {fee["days"]} ngày, {format_vnd(fee["amount"])} — {note}')
-    lines += ['', 'Bạn trả sách và đóng phí tại quầy thư viện, rồi đọc mã phiếu cho thủ thư.']
+    unpaid = summary['unpaid_fees']
+    lines += ['', (
+        f'Bạn đóng được **{format_vnd(unpaid)}** qua VNPAY trong mục **Sách đang mượn**, hoặc đóng tại quầy.'
+        + (' Phần còn lại chốt sau khi bạn trả sách.' if summary['accruing_fees'] else '')
+        + ' Cổng VNPAY đang ở chế độ thử nghiệm, không trừ tiền thật.'
+        if summary['pay_online'] else
+        'Bạn trả sách và đóng phí tại quầy thư viện, rồi đọc mã phiếu cho thủ thư.'
+    )]
     return Help('\n'.join(lines), mode='circulation', suggestions=['Đóng phí trễ hạn ở đâu?'],
                 action={'type': 'my_loans', 'loans': loans, 'summary': summary})
 
@@ -315,7 +365,7 @@ def _renewal(q, rules):
     if re.search(rf'\b{_LATE}\b', q) and not re.search(r'\b(?:chua|truoc khi|sap|gan) (?:\w+ )?(?:qua han|tre han|het han)\b', q):
         return Help(
             '**Không. Sách đã quá hạn thì không gia hạn được.**\n\n'
-            'Bạn mang sách đến quầy để trả và đóng phí trễ hạn. Sau đó, nếu sách còn bản, bạn đăng ký mượn lại như bình thường.\n\n'
+            'Bạn mang sách đến quầy để trả, rồi đóng phí trễ hạn. Sau đó, nếu sách còn bản, bạn đăng ký mượn lại như bình thường.\n\n'
             f'Lần sau, bạn gia hạn trước ngày đến hạn để giữ sách thêm {rules.renew_days} ngày. '
             'Chưa có giao dịch gia hạn nào được thực hiện từ câu hỏi này.',
             'needs_confirmation', (_HELP_PAGE,), ('renewal',),
@@ -695,6 +745,13 @@ _YES_NO = r'(?:duoc|dc|co|khong|ko|k|hong)'
 _HOW = r'(?:the nao|nhu the nao|lam sao|ra sao|cach|kieu gi|o dau|cho nao|lam gi|huong dan)'
 _SELF = r'(?:toi|minh|em|e)'
 
+_PAID = r'(?:thanh toan|chuyen khoan|dong (?:phi|phat|tien)|nop (?:phi|phat|tien)|tra (?:phi|tien phat)|quet (?:ma|qr))'
+_PAYMENT_TROUBLE = _asks(
+    rf'\b(?:da|vua|moi|lo) {_PAID}\b(?!.*\bmuon (?:tiep|them|sach)\b).*\b(?:chua|khong thay|van|sao|hai lan|2 lan)\b',
+    r'\b(?:thanh toan|vnpay|giao dich|dong phi)\b.*\b(?:that bai|loi|khong thanh cong|chua thanh cong|khong duoc|bi huy|het han|bi treo|dang cho|doi soat|chua cap nhat|chua xac nhan)\b',
+    r'\b(?:bi |da )?tru tien\b.*\b(?:chua|hai lan|2 lan|nhung|ma)\b', r'\b(?:dong|thanh toan) (?:phi )?(?:nham|du|thua|hai lan|2 lan)\b.*\b(?:phi|sao|hoan|tra lai|lam)\b',
+    r'\bhoan (?:tien|phi)\b.*\b(?:phi|phat|vnpay|thanh toan)\b')
+
 # Ordered: the first match decides, so narrower questions come before broader ones.
 _TOPICS = (
     (_forgot_card, _asks(r'\b(?:quen|mat|khong (?:co|mang|dem|cam))(?: (?:mang|dem|cam|theo))* the\b.*\b(?:muon|tra|nhan|vao)\b.*\b(?:khong|ko|k|sao|the nao)\b',
@@ -711,7 +768,7 @@ _TOPICS = (
                        r'^(?:sai|nham) (?:roi|bet)$',
                        r'^(?:(?:toi|minh|em) )?(?:khong|chua|ko) hieu(?: (?:gi|y ban|cau tra loi|lam|ban noi gi))*$',
                        r'^(?:(?:khong phai|dau phai) (?:cai|y) (?:nay|do|vay))$')),
-    (_fee_dispute, _asks(r'\b(?:phat|phi|tien phat)\b.*\b(?:oan|nham|sai|vo ly|khong dung|khieu nai)\b', r'\b(?:khieu nai|mien|giam|xin mien|xin giam)\b.*\b(?:phi|phat|tien phat)\b')),
+    (_fee_dispute, _asks(r'\b(?:phat|phi|tien phat)\b.*\b(?:oan|nham|sai|vo ly|khong dung|khieu nai)\b', r'\b(?:khieu nai|mien(?! phi\b(?! (?:tre|phat|qua)))|giam|xin mien|xin giam)\b.*\b(?:phi|phat|tien phat)\b')),
     (_site_account, _asks(r'\b(?:tai khoan|mat khau)\b.*\b(?:web|website|trang (?:web )?nay|o day|tren day)\b',
                           rf'^(?:(?:{_SELF}|lam sao|lam the nao|cach|muon|de|cho|hoi|bi|lo|vua) )*(?:quen|doi|dat lai|lay lai|khong nho) (?:lai )?mat khau(?: (?:dang nhap|roi|thi|cua (?:toi|minh|em)))*(?: (?:lam sao|lam gi|the nao|nhu the nao|phai lam sao|phai lam gi|sao|o dau|kieu gi|duoc khong|a|vay|bay gio))*$',
                           r'^(?:(?:toi|minh|em|lam sao|lam the nao|cach|muon|de|cho|hoi) )*(?:dang k[iy]|tao|mo|lap) tai khoan(?: (?:nhu )?(?:the nao|lam sao|o dau|kieu gi|ra sao|ban doc|moi))*(?: a)?$')),
@@ -724,8 +781,13 @@ _TOPICS = (
     (_owing_blocks, _asks(rf'\b(?:no (?:phi|tien|phat)|chua dong (?:phi|phat|tien)|con phi|{_LATE}) .*\b(?:muon|dang ky)(?: \w+)? (?:tiep|them|sach|cuon|nua|khac|moi).*\b{_YES_NO}\b',
                           r'\bno (?:phi|tien|phat)\b.*\bmuon\b',
                           rf'\b(?:{_LATE}|no phi|no tien)\b.*\b(?:khoa|cam|chan|dinh chi) (?:the|tai khoan|muon)\b')),
+    (_payment_trouble, _PAYMENT_TROUBLE),
     (_pay_fee, _asks(r'\b(?:dong|nop|tra|thanh toan) (?:tien )?(?:phi|phat|tien phat|phi phat|phi tre han|phi qua han)(?: tre han| qua han)?\b.*\b(?:o dau|cho nao|online|truc tuyen|chuyen khoan|momo|the nao|bang cach nao|lam sao|qua mang|bang gi)\b',
                      r'\b(?:thanh toan|chuyen khoan|momo|quet ma)\b.*\b(?:phi|phat)\b',
+                     r'\b(?:dong|nop|tra) (?:tien )?(?:phi|phat|no)\b.*\b(?:vnpay|qr|the ngan hang|ngan hang|vi dien tu)\b',
+                     r'\b(?:thu vien|website|web)\b.*\b(?:thanh toan|tra tien) (?:online|truc tuyen|qua mang|bang (?:the|qr|vnpay|momo))\b',
+                     r'^(?:(?:thanh toan|dong tien|tra tien|cach|huong dan|co|dung|qua|bang) )*(?:vnpay|(?:quet )?(?:ma )?qr)(?: (?:the nao|nhu the nao|lam sao|duoc khong|khong|a|la gi))*$',
+                     r'\bvnpay\b.*\b(?:toi thieu|it nhat|tien that|tru tien|mat phi|an toan|thu nghiem|sandbox)\b',
                      r'\b(?:phi|phat|tien phat)\b.*\b(?:dong|nop|tra) o dau\b')),
     (_renewal, _asks(rf'\bgia han\b.*(?:\b(?:may lan|bao nhieu (?:lan|ngay)|may ngay|{_HOW}|web|website|online|truc tuyen|them|duoc)\b)',
                      rf'\b{_HOW}\b.*\bgia han\b', rf'\b{_LATE}\b.*\bgia han\b',
@@ -771,7 +833,7 @@ _TOPICS = (
                            rf'^(?:(?:{_SELF}|cach|huong dan|lam sao|de|co the|muon|can|cho|xin|hoi) )*(?:dang k[iy] )?muon (?:sach|tai lieu) (?:online|truc tuyen|qua mang)(?: (?:the nao|nhu the nao|lam sao|ra sao|duoc khong|o dau|a))*$',
                            rf'^(?:(?:{_SELF}|muon|can|cho|xin|hoi) )*muon (?:muon|dang k[iy] muon) sach(?: (?:thoi|nhe|a|thu vien))*$')),
     (_return_book, _asks(rf'^(?:{_SELF} )?(?:muon|can) tra (?:sach|tai lieu)(?: (?:thoi|nhe|a))*$',
-                        rf'\btra (?:{_ITEM}|lai sach)\b(?!.*\b(?:{_LATE}|phi|phat|tien|khi nao|bao gio|han|cham|bao lau|may ngay)\b).*\b(?:{_HOW}|mang|can|co so|khong|ho|giup)\b')),
+                        rf'\btra (?:{_ITEM}|lai sach)\b(?!.*\b(?:{_LATE}|muon lai|phi|phat|tien|khi nao|bao gio|han|cham|bao lau|may ngay)\b).*\b(?:{_HOW}|mang|can|co so|khong|ho|giup)\b')),
     (_contact, _asks(r'\b(?:gap|noi chuyen (?:voi|cung)|lien he|goi|nhan tin (?:cho|voi)|chat voi|hoi)(?: truc tiep)? (?:voi )?(?:thu thu|nhan vien|can bo thu vien|nguoi that|nguoi phu trach|thu vien)\b(?!.*\b(?:mo cua|gio|sach)\b)',
                      r'\b(?:sdt|so dien thoai|dien thoai|hotline|email|mail|zalo|facebook|fanpage)\b(?: \w+){0,2}? (?:thu vien|lic|thu thu)\b',
                      r'\bthu vien\b.*\b(?:sdt|so dien thoai|hotline|email|zalo|fanpage)\b')),
@@ -792,7 +854,7 @@ _TOPICS = (
 _UNCONFIRMED = {topic: pattern for topic, pattern in _TOPICS
                 if topic in (_facility, _outside_reader, _volunteer, _tet, _library_card)}
 _READS_DATA = {_my_fee, _catalog_size}
-_FEE_TOPICS = {_late_fee, _fee_dispute, _due_today, _late_return, _pay_fee, _owing_blocks, _my_fee}
+_FEE_TOPICS = {_late_fee, _fee_dispute, _due_today, _late_return, _pay_fee, _payment_trouble, _owing_blocks, _my_fee}
 _POLICY_CATEGORY = {_late_fee: 'fees', _due_today: 'fees', _max_books: 'policy', _loan_term: 'policy', _renewal: 'renewal'}
 _FOLLOWUP_FEE = re.compile(
     r'^(?:(?:vay|the|con|thi) )*(?:muc )?(?:phi|tien phat|phi phat)(?: (?:do|nay|ay))?(?: thi)?(?: la)? (?:bao nhieu|nhieu)'
@@ -874,7 +936,7 @@ def answer_each_part(state, question, history, user, load_published, cite, ask_e
         if _LOOKUP.search(q) or _WHICH_BOOKS.search(q):
             return None
         topic = None if _leaves(q) else _clause_topic(q)
-        if topic is None and not _ELSEWHERE.search(q):
+        if topic is None and not _ELSEWHERE.search(q) and not reviewed_service(clause, q, rows, by_keyword=True):
             return None
         if topic in _READS_DATA or (topic in _FEE_TOPICS and not rules.fee):
             return None
@@ -923,12 +985,76 @@ def _library_has_answered(topic, q, rows):
     return False
 
 
+_POLITE = re.compile(rf'^(?:(?:cho|xin|vay|a|da) )*(?:{_SELF} )?(?:(?:xin )?hoi )?(?:la )?(?:{_SELF} )?')
+
+
+def _core(text):
+    return re.sub(r'(?: (?:a|nhe|vay|the|ban|ad|admin))+$', '', _POLITE.sub('', normalize(text), count=1))
+
+
+def _words(text):
+    return re.findall(r'[^\W_]+', unicodedata.normalize('NFC', text).casefold())
+
+
+def _spelling(word):
+    # "khoá" and "khóa" are the same word: compare the letters, then the marks wherever they sit.
+    letters = unicodedata.normalize('NFD', word)
+    return ([c for c in letters if not unicodedata.combining(c)], sorted(c for c in letters if unicodedata.combining(c)))
+
+
+def _same_word(typed, word):
+    """Without accents "bán" and "bản" look alike, so accents count whenever the reader typed them."""
+    return normalize(typed) == normalize(word) and (typed.isascii() or _spelling(typed) == _spelling(word))
+
+
+def _core_words(text):
+    words, core = _words(text), _core(text).split()
+    folded = [normalize(word) for word in words]
+    start = next((i for i in range(len(words)) if folded[i:i + len(core)] == core), 0)
+    return words[start:start + len(core)] if core else words
+
+
+def _says(typed, phrase):
+    return any(all(map(_same_word, typed[i:], phrase)) for i in range(len(typed) - len(phrase) + 1))
+
+
+def reviewed_service(question, q, rows, *, by_keyword=False):
+    """The reviewed entries this question is about: usually one, or none.
+
+    "Mượn", "sách" and "tài liệu" in a rule question otherwise read as a title search. An exact question or
+    alias always counts; a keyword counts only when every clause of the question names the same entry.
+    Entries that share the wording, such as the same fact for each campus, answer together.
+    """
+    if len(q.split()) > 30 or '://' in question or question.count('?') > 1 or '\n' in question.strip():
+        return []
+    rows = [row for row in rows if row['category'] in SERVICE_CATEGORIES]
+    if not by_keyword:
+        asked, core = _core_words(question), _core(question)
+        found = [row for row in rows if any(core == _core(text) and _says(asked, _core_words(text))
+                                            for text in (row['question'], *row['aliases']))]
+        return found if len(found) <= 3 else []
+    if _LOOKUP.search(q) or _WHICH_BOOKS.search(q) or _PRESSURE.search(q):
+        return []
+    clauses = [words for part in _SPLIT.split(question) if part and (words := _words(part))]
+    if not clauses:
+        return []
+    scored = []
+    for row in rows:
+        keywords = [_words(keyword) for keyword in row['keywords']]
+        hits = [sum(_says(clause, keyword) for keyword in keywords) for clause in clauses]
+        if all(hits):
+            scored.append((sum(hits), row))
+    best = max((score for score, _ in scored), default=0)
+    found = [row for score, row in scored if score == best]
+    return found if len(found) <= 3 and len({row['category'] for row in found}) == 1 else []
+
+
 def reader_help(state, q, question, history, user, load_published):
     """Answer one everyday borrowing or library question, or return None to let other routes decide."""
     settings = state.settings
     if (not getattr(settings, 'circulation', False) or not q or len(q.split()) > 30
             or question.count('?') > 1 or '://' in question or '\n' in question.strip()
-            or _PRESSURE.search(q) or _leaves(q) or _LOOKUP.search(q) or _WHICH_BOOKS.search(q)
+            or (_PRESSURE.search(q) and not _PAYMENT_TROUBLE.search(q)) or _leaves(q) or _LOOKUP.search(q) or _WHICH_BOOKS.search(q)
             or len(_ENGLISH.findall(q)) >= 2):
         return None
     spoken = question.casefold()

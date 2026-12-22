@@ -32,3 +32,11 @@
   .ops-summary button, .ops-jump input { min-height: 44px; }
   .ops-summary > select { flex: 1 1 180px; }
 }
+
+.fee-payments > summary > .badge { margin-left: 4px; }
+.fee-payments > p { margin: 12px 0 0; font-size: 13.5px; }
+.fee-payment-list { display: grid; margin: 12px 0 0; padding: 0; list-style: none; }
+.fee-payment-list > li { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 12px; align-items: start; padding: 11px 0; border-top: 1px solid var(--line); }
+.fee-payment-list > li > .badge { justify-self: start; }
+.fee-payment-list small { display: block; margin-top: 3px; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .fee-payment-list > li { grid-template-columns: 1fr; gap: 6px; } }

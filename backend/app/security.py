@@ -148,6 +148,15 @@ def _client_peer(scope, headers: Headers, *, trusted_edge: bool) -> str:
     return (scope.get('client') or ('unknown',))[0]
 
 
+def client_ip(request) -> str:
+    """The caller's address as the rate limiter sees it, or loopback when it is not an IP address."""
+    peer = _client_peer(request.scope, request.headers, trusted_edge=_has_valid_origin_secret(request.headers))
+    try:
+        return str(ipaddress.ip_address(peer))
+    except ValueError:
+        return '127.0.0.1'
+
+
 class RequestGate:
     def __init__(self, app, settings, *, session_verifier=None):
         self.app, self.settings = app, settings

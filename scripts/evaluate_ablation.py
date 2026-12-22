@@ -54,7 +54,6 @@ from app.services.retrieval import (
     retrieve_knowledge,
 )
 
-from scripts.compare_faq import corpus as load_faq_corpus
 from scripts.compare_faq import labels as load_compare_labels
 from scripts.evaluate_independent import EXPECTED_HASH as INDEPENDENT_EXPECTED_SHA256
 from scripts.evaluate_independent import load_dataset as load_independent_dataset
@@ -550,15 +549,20 @@ def canonical_sha256(obj: Any) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
+# The published study ran on the 44 FAQs collected up to this pack. Later packs are left out so
+# the reported numbers stay reproducible; evaluate_rag_quality.py covers the whole current corpus.
+STUDY_LAST_PACK = "public-library-2026-12-16.json"
+
+
 def load_corpus_variant(*, exclude_dec16: bool = False) -> list[dict[str, Any]]:
-    """Load the Git-tracked public FAQ corpus with deterministic 1-based IDs."""
+    """Load the study's Git-tracked public FAQ corpus with deterministic 1-based IDs."""
     directory = ROOT / "data/faq"
     pack_paths = [
         directory / "library.json",
         *sorted(
             p
             for p in directory.glob("public-library-*.json")
-            if not (exclude_dec16 and "2026-12-16" in p.name)
+            if p.name <= STUDY_LAST_PACK and not (exclude_dec16 and p.name == STUDY_LAST_PACK)
         ),
     ]
     rows: list[dict[str, Any]] = []
@@ -566,6 +570,10 @@ def load_corpus_variant(*, exclude_dec16: bool = False) -> list[dict[str, Any]]:
         for entry in json.loads(path.read_text(encoding="utf-8")):
             rows.append({"aliases": [], "keywords": [], **entry, "id": len(rows) + 1})
     return rows
+
+
+def load_faq_corpus() -> list[dict[str, Any]]:
+    return load_corpus_variant()
 
 
 def load_natural_paraphrase_group(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, str]]:
@@ -2628,7 +2636,7 @@ def run_ablation(
             "reviewed_public_count": sum(1 for r in rows if r["status"] == "reviewed_public"),
             "needs_confirmation_count": sum(1 for r in rows if r["status"] == "needs_confirmation"),
             "corpus_sha256": corpus_sha256,
-            "sources": ["data/faq/library.json", "data/faq/public-library-*.json"],
+            "sources": ["data/faq/library.json", f"data/faq/public-library-*.json (through {STUDY_LAST_PACK})"],
         },
         "benchmark": {
             "counts": benchmark["counts"],

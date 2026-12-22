@@ -2,3 +2,4 @@
 tests/evaluation/independent-library-2026-11-07.json -text
 
 .githooks/* text eol=lf
+deploy/backup/* text eol=lf
