@@ -21,7 +21,6 @@ import sys
 import time
 import warnings
 from datetime import UTC, datetime, timedelta
-from http.cookiejar import CookieJar, DefaultCookiePolicy
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -313,13 +312,26 @@ def _others(db):
     }
 
 
+def site_client(origin, **options):
+    """Talk to the site inside this container."""
+    import httpx
+
+    def keep_session(response):
+        # The cookie is marked Secure, so httpx would not send it over plain HTTP. It never leaves the container.
+        for cookie in response.cookies.jar:
+            client.headers["Cookie"] = f"{cookie.name}={cookie.value}"
+
+    client = httpx.Client(base_url=HOST, headers={**HEADERS, "Origin": origin}, timeout=120,
+                          event_hooks={"response": [keep_session]}, **options)
+    return client
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--public", action="store_true", required=True, help="Work on the site this container serves")
     parser.add_argument("--remove", action="store_true", help="Remove the demo readers and everything they own")
     parser.add_argument("--origin", default=(os.getenv("ALLOWED_ORIGINS") or HOST).split(",")[0].strip())
     args = parser.parse_args()
-    import httpx
     from app.config import Settings
     from app.database.postgres import PostgresStore
 
@@ -327,11 +339,6 @@ def main():
     if not args.remove and len(secret) < 12:
         parser.error("The password on standard input needs at least 12 characters")
     store = PostgresStore(os.environ["UTH_POSTGRES_URL"], min_size=1, max_size=2)
-
-    def open_client():
-        # The session cookie is marked Secure, and this request stays inside the container.
-        jar = CookieJar(DefaultCookiePolicy(secure_protocols=("http", "https")))
-        return httpx.Client(base_url=HOST, headers={**HEADERS, "Origin": args.origin}, cookies=jar, timeout=120)
 
     try:
         with store.connect() as db:
@@ -341,7 +348,7 @@ def main():
         if args.remove:
             print("Đã gỡ dữ liệu mẫu.")
         else:
-            print(seed_demo(store.connect, open_client, Settings.load(), secret, public=True))
+            print(seed_demo(store.connect, lambda: site_client(args.origin), Settings.load(), secret, public=True))
         with store.connect() as db:
             after = _others(db)
         print("Dữ liệu khác:", after)

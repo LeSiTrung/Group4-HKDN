@@ -3,6 +3,7 @@
 import os
 from uuid import uuid4
 
+import httpx
 import psycopg
 import pytest
 from app.database.connection import Store
@@ -87,6 +88,19 @@ def test_the_password_is_kept_between_runs(tmp_path):
     demo_data.write_accounts(card, secret, 'http://127.0.0.1:18091', {'pickup': 16, 'overdue': 19})
     assert demo_data.password(card) == secret and '#16' in card.read_text(encoding='utf-8')
     assert len(secret) >= 12
+
+
+def test_the_public_run_keeps_a_secure_session_over_plain_http():
+    seen = []
+
+    def site(request):
+        seen.append(request.headers.get('cookie'))
+        return httpx.Response(200, headers={'Set-Cookie': 'uth_session=abc; HttpOnly; Secure; SameSite=Strict; Path=/'} if len(seen) == 1 else {})
+
+    client = demo_data.site_client('https://junndung.tech', transport=httpx.MockTransport(site))
+    client.post('/api/auth/login', json={})
+    client.get('/api/auth/me')
+    assert seen == [None, 'uth_session=abc']
 
 
 def test_an_address_that_belongs_to_somebody_else_stops_the_run(folder):
