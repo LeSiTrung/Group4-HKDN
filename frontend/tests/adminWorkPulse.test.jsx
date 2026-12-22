@@ -27,6 +27,15 @@ it('routes from live counts, hides disabled loans and focuses the requested sect
   expect(screen.getByRole('table', { name: 'Số lượt trả lời theo ngày UTC' })).toBeTruthy()
 })
 
+it('separates answers that point to the librarian from questions left unanswered', () => {
+  const day = { date: '2026-12-22', total: 5, resolved: 2, unresolved: 3, caveated: 2 }
+  const { container } = render(<AdminOverview rows={{ overview: { chatbot: { daily_trend: [day] } } }} />)
+  expect(screen.getByTitle('22/12: 5 lượt (2 trọn vẹn, 2 kèm lưu ý, 1 chưa trả lời được)')).toBeTruthy()
+  expect(['resolved', 'caveated', 'unresolved'].map(part => container.querySelector(`.trend-bar-${part}`).style.height)).toEqual(['40%', '40%', '20%'])
+  const cells = [...container.querySelectorAll('details td')].slice(0, 4)
+  expect(cells.map(cell => cell.textContent)).toEqual(['5', '2', '2', '1'])
+})
+
 it('pauses hidden runtime polling, resumes once when overdue and cancels on unmount', async () => {
   vi.useFakeTimers()
   const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)

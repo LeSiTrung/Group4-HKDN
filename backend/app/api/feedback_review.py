@@ -17,7 +17,9 @@ router = APIRouter(prefix='/admin', tags=['administration'], dependencies=[Depen
 _GAP_PREDICATE = (
     "m.role='assistant' AND "
     "(m.status IN ('not_found','needs_confirmation','clarify') OR m.mode='fallback') "
-    "AND m.content NOT LIKE 'Mình đã nhận đầy đủ tin nhắn%'"
+    "AND m.content NOT LIKE 'Mình đã nhận đầy đủ tin nhắn%' "
+    # A copy count or a loan to confirm is work for the desk. Writing an FAQ entry would not answer it.
+    "AND NOT (m.status='needs_confirmation' AND m.mode IN ('catalog','circulation'))"
 )
 _PRECEDING_USER_SQL = (
     "coalesce((SELECT CASE WHEN previous.role='user' THEN substr(previous.content, 1, 2000) ELSE '' END "

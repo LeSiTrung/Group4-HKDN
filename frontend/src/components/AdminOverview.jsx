@@ -304,8 +304,9 @@ function DailyTrendChart({ trend }) {
           const resolved = Number(item.resolved || 0)
           const unresolved = Number(item.unresolved || 0)
           const totalPct = total > 0 ? (total / maxTotal) * 100 : 0
-          const resolvedPct = total > 0 ? (resolved / total) * 100 : 0
-          const unresolvedPct = total > 0 ? Math.max(0, 100 - resolvedPct) : 0
+          const caveated = Number(item.caveated || 0)
+          const missing = Math.max(0, unresolved - caveated)
+          const share = count => `${total > 0 ? (count / total) * 100 : 0}%`
           const shortDate = typeof item.date === 'string' && item.date.length >= 10
             ? `${item.date.slice(8, 10)}/${item.date.slice(5, 7)}`
             : item.date
@@ -314,14 +315,15 @@ function DailyTrendChart({ trend }) {
               className="trend-col"
               role="listitem"
               key={item.date}
-              title={`${shortDate}: ${total} lượt (${resolved} đã giải quyết, ${unresolved} cần rà soát)`}
+              title={`${shortDate}: ${total} lượt (${resolved} trọn vẹn, ${caveated} kèm lưu ý, ${missing} chưa trả lời được)`}
             >
               <span className="trend-count">{total.toLocaleString('vi-VN')}</span>
               <div className="trend-track" aria-hidden="true">
                 {total > 0 && (
                   <div className="trend-bar-stack" style={{ height: `${totalPct}%` }}>
-                    {unresolved > 0 && <div className="trend-bar-unresolved" style={{ height: `${unresolvedPct}%` }} />}
-                    {resolved > 0 && <div className="trend-bar-resolved" style={{ height: `${resolvedPct}%` }} />}
+                    {missing > 0 && <div className="trend-bar-unresolved" style={{ height: share(missing) }} />}
+                    {caveated > 0 && <div className="trend-bar-caveated" style={{ height: share(caveated) }} />}
+                    {resolved > 0 && <div className="trend-bar-resolved" style={{ height: share(resolved) }} />}
                   </div>
                 )}
               </div>
@@ -331,17 +333,18 @@ function DailyTrendChart({ trend }) {
         })}
       </div>
       <div className="trend-legend">
-        <span><i className="legend-dot legend-resolved" aria-hidden="true" />Đã giải quyết</span>
-        <span><i className="legend-dot legend-unresolved" aria-hidden="true" />Cần bổ sung / dự phòng</span>
+        <span><i className="legend-dot legend-resolved" aria-hidden="true" />Trả lời trọn vẹn</span>
+        <span><i className="legend-dot legend-caveated" aria-hidden="true" />Kèm lưu ý hỏi lại thủ thư</span>
+        <span><i className="legend-dot legend-unresolved" aria-hidden="true" />Chưa trả lời được</span>
       </div>
       <details>
         <summary>Xem số liệu từng ngày</summary>
         <table>
           <caption className="sr-only">Số lượt trả lời theo ngày UTC</caption>
-          <thead><tr><th scope="col">Ngày</th><th scope="col">Tổng</th><th scope="col">Giải quyết</th><th scope="col">Rà soát</th></tr></thead>
+          <thead><tr><th scope="col">Ngày</th><th scope="col">Tổng</th><th scope="col">Trọn vẹn</th><th scope="col">Kèm lưu ý</th><th scope="col">Chưa được</th></tr></thead>
           <tbody>{trend.map(day => <tr key={day.date}>
             <th scope="row">{day.date.slice(8)}/{day.date.slice(5, 7)}</th>
-            <td>{day.total}</td><td>{day.resolved}</td><td>{day.unresolved}</td>
+            <td>{day.total}</td><td>{day.resolved}</td><td>{day.caveated || 0}</td><td>{Math.max(0, day.unresolved - (day.caveated || 0))}</td>
           </tr>)}</tbody>
         </table>
       </details>

@@ -1037,7 +1037,8 @@ def _build_status(state, connection, *, include_audit=True):
             "SELECT substr(CAST(created_at AS TEXT), 1, 10) AS day, "
             'count(*) AS total, '
             "count(*) FILTER (WHERE coalesce(nullif(status,''),'answered')='answered' AND coalesce(nullif(mode,''),'faq')!='fallback') AS resolved, "
-            "count(*) FILTER (WHERE status IN ('not_found','needs_confirmation','clarify') OR mode='fallback') AS unresolved "
+            "count(*) FILTER (WHERE status IN ('not_found','needs_confirmation','clarify') OR mode='fallback') AS unresolved, "
+            "count(*) FILTER (WHERE status='needs_confirmation' AND coalesce(mode,'')<>'fallback') AS caveated "
             "FROM messages WHERE role='assistant' AND created_at >= ? "
             'GROUP BY day ORDER BY day ASC',
             (trend_start_param,),
@@ -1144,7 +1145,7 @@ def _build_status(state, connection, *, include_audit=True):
         citation_rate_pct = round((cited_messages / answered_messages) * 100.0, 1) if answered_messages else None
         trend_days = [(today_utc - timedelta(days=offset)).isoformat() for offset in range(6, -1, -1)]
         trend_by_day = {
-            row[0]: {'total': int(row[1]), 'resolved': int(row[2]), 'unresolved': int(row[3])}
+            row[0]: {'total': int(row[1]), 'resolved': int(row[2]), 'unresolved': int(row[3]), 'caveated': int(row[4])}
             for row in trend_query
         }
         daily_trend = [
@@ -1153,6 +1154,8 @@ def _build_status(state, connection, *, include_audit=True):
                 'total': trend_by_day.get(day, {}).get('total', 0),
                 'resolved': trend_by_day.get(day, {}).get('resolved', 0),
                 'unresolved': trend_by_day.get(day, {}).get('unresolved', 0),
+                # Answered, with a note to check at the desk. Part of 'unresolved'.
+                'caveated': trend_by_day.get(day, {}).get('caveated', 0),
             }
             for day in trend_days
         ]

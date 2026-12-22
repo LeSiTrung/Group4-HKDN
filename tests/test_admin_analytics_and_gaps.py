@@ -91,6 +91,12 @@ def test_admin_status_reports_resolution_rate_daily_trend_and_latency_percentile
     assert sum(day['total'] for day in trend) == 4
     assert sum(day['resolved'] for day in trend) == 2
     assert sum(day['unresolved'] for day in trend) == 2
+    assert sum(day['caveated'] for day in trend) == 0
+
+    # An answer that asks the reader to check with a librarian still counts as unresolved, but is told apart.
+    seed_turn(client, 'Có được mang nước vào không?', 'Bạn nên hỏi lại thủ thư.', status='needs_confirmation', mode='faq')
+    today = client.get('/api/admin/status').json()['overview']['chatbot']['daily_trend'][-1]
+    assert (today['total'], today['resolved'], today['unresolved'], today['caveated']) == (5, 2, 3, 1)
 
 
 def test_knowledge_gaps_requires_admin(client):
