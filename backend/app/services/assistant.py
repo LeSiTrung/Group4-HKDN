@@ -73,6 +73,18 @@ from .circulation import (
     user_summary,
 )
 from .everyday import everyday_reply, restate, tidy, without_introduction
+from .followup import (
+    READ_ONLINE,
+    asks_for_more,
+    continued_search,
+    cut_to_list,
+    from_english,
+    picked_number,
+    read_refinement,
+    selected_book,
+    spell_position,
+    standalone,
+)
 from .knowledge import published_rows, today
 from .llm_service import (
     MAX_MODEL_MESSAGE_CHARS,
@@ -93,6 +105,7 @@ from .named_title import (
     titled_books,
 )
 from .overdue_comparison import compare_published_overdue_fees
+from .own_account import own_question, own_reply, still_owing, why_not_borrow
 from .rag_service import keyword_search, normalize, tokens
 from .reader_help import (
     answer_each_part,
@@ -106,11 +119,13 @@ from .reader_id_guidance import mentioned_reader_credentials, reader_card_guidan
 from .recommendations import is_recommendation_request, recommend_books
 from .retrieval import expand_library_terms, retrieve_knowledge
 from .topic_request import (
+    book_year,
     covers_topic,
     describe,
     drop_lookalikes,
     find_stock_books,
     find_topic_books,
+    is_kind,
     parse_stock_request,
     parse_topic_request,
     typed_query,
@@ -2040,7 +2055,8 @@ def _try_circulation_assist(state, question: str, intent_q: str, unquoted: str, 
         for idx, loan in enumerate(loans, 1):
             book_title = loan['book']['title']
             if loan['status'] == 'reserved':
-                status_text = f'Đã đăng ký (chờ nhận sách) · phiếu #{loan["id"]}'
+                kept = f' · giữ đến {_format_iso_vn(loan["pickup_by"])}' if loan.get('pickup_by') else ''
+                status_text = f'Đã đăng ký (chờ nhận sách) · phiếu #{loan["id"]}{kept}'
             elif loan['overdue']:
                 status_text = f'Quá hạn {loan["days_overdue"]} ngày (hạn trả {_format_iso_vn(loan["due_date"])}){_fee_suffix(loan)}'
             else:
@@ -2109,7 +2125,13 @@ def _try_circulation_assist(state, question: str, intent_q: str, unquoted: str, 
             target_ids = {b['id'] for b in target_books}
             matched_loans = [loan for loan in active_loans if loan['book_id'] in target_ids]
             if not matched_loans and (quoted or rest_clean):
-                needle = normalize_catalog(quoted or re.sub(r'^(?:cuon|quyen|sach|tai lieu)\s+', '', rest_clean))
+                position = book_position(spell_position(question, len(active_loans)))
+                listed = next((bool(re.match(r'\*\*Bạn có \d+ cuốn đang', turn.get('content') or '')) for turn in reversed((history or [])[-8:])
+                               if turn['role'] == 'assistant' and (turn.get('book_ids') or re.match(r'\*\*Bạn có \d+ cuốn đang', turn.get('content') or ''))), True)
+                if position and position <= len(active_loans) and listed:
+                    # The numbers are those of the loans just listed, not of a book search.
+                    matched_loans = [active_loans[position - 1]]
+                needle = '' if matched_loans else normalize_catalog(quoted or re.sub(r'^(?:cuon|quyen|sach|tai lieu)\s+', '', rest_clean))
                 if needle:
                     matched_loans = [loan for loan in active_loans if needle in normalize_catalog(loan['book']['title'])]
             if len(matched_loans) == 1:
@@ -2787,6 +2809,168 @@ def _books_and_services_reply(state, question, user, depth):
             'suggestions': [*(listing.get('suggestions') or [])[:2], *suggestions][:3]}
 
 
+_LISTED = 5
+
+
+def _refined_reply(state, wanted):
+    """Run the last search again with every filter typed since: "chỉ sách giấy", "từ năm 2020", "còn cuốn nào khác"."""
+    rows, status = search_books_with_status(state, wanted.topic, kind='digital' if wanted.kind == 'digital' else 'all')
+    found = drop_lookalikes(wanted.topic, rows)
+    close = [book for book in found if covers_topic(wanted.topic, book) or names_topic(wanted.topic, [book])]
+    # Books found by meaning alone are kept when no record names the topic, as in the first search.
+    found = periodicals_last(wanted.topic, subject_first(wanted.topic, close or found[:20]))
+    limits, name = [], wanted.label or 'tài liệu'
+    if wanted.words:
+        found = [book for book in found if is_kind(book, wanted.label, wanted.words)] or found
+        name = wanted.label if any(is_kind(book, wanted.label, wanted.words) for book in found) else 'tài liệu'
+    if wanted.kind in ('books', 'loan'):
+        found = [book for book in found if book['kind'] != 'digital' and not (wanted.kind == 'loan' and reads_on_site(book))]
+        limits.append('sách giấy' if wanted.kind == 'books' else 'mượn về nhà được')
+    elif wanted.kind == 'digital':
+        found = [book for book in found if book['kind'] == 'digital']
+        limits.append('tài liệu số')
+    if wanted.since or wanted.until:
+        found = [book for book in found if (wanted.since or 1) <= book_year(book) <= (wanted.until or 9999)]
+        limits.append(f'năm {wanted.since}' if wanted.since == wanted.until else
+                      ' '.join(filter(None, (f'từ năm {wanted.since}' if wanted.since else '', f'đến năm {wanted.until}' if wanted.until else ''))))
+    if wanted.language:
+        found = [book for book in found if in_language(book, wanted.language)]
+        limits.append({'anh': 'tiếng Anh', 'viet': 'tiếng Việt'}[wanted.language])
+    if wanted.level:
+        easy = re.compile(r'\b(?:nhap mon|can ban|co ban|dai cuong|can thiet|bat dau|gioi thieu|introduction|beginners?|basics?|fundamentals?|essentials?|first|starting out)\b')
+        hard = re.compile(r'\b(?:nang cao|chuyen sau|advanced|expert|professional)\b')
+        pattern = hard if 'nâng cao' in wanted.level else easy
+        fitting = [book for book in (found if close else []) if pattern.search(normalize_catalog(book['title']))]
+        found = fitting or found
+    if wanted.newest:
+        found = sorted(found, key=book_year, reverse=True)
+    distinct, titles = [], set()
+    for book in found:
+        key = (normalize_catalog(book['title']), book['kind'])
+        if key not in titles:
+            titles.add(key)
+            distinct.append(book)
+    left = [book for book in distinct if book['id'] not in wanted.shown] if wanted.more else distinct
+    books, context = left[:_LISTED], {'context_query': f'Tìm sách {wanted.topic}'}
+    limit = f' ({", ".join(limits)})' if limits else ''
+    if not books:
+        opening = (f'Bạn đã xem hết tài liệu về **{wanted.topic}**{limit} trong danh mục của website.' if wanted.more and distinct else
+                   f'Mình chưa thấy tài liệu nào về **{wanted.topic}**{limit} trong danh mục của website.')
+        return {**result(f'{opening} Bạn thử bỏ bớt điều kiện, đổi từ khóa, hoặc tìm trực tiếp trên OPAC.',
+                         'needs_confirmation' if status else 'not_found',
+                         [{'title': 'Mở OPAC thư viện', 'url': _OPAC_HOME_URL, 'checked_at': None}], [f'Tìm sách {wanted.topic}'], 'catalog'), 'books': [], **context}
+    order = ' khác' if wanted.more else ' mới nhất' if wanted.newest else ''
+    level = f' {wanted.level}' if wanted.level else ''
+    if wanted.level and not fitting:
+        lead = (f'Mình chưa thấy cuốn nào về **{wanted.topic}** ghi rõ là {wanted.level}. Dưới đây là {len(books)} {name} cùng chủ đề{limit}. '
+                'Bạn xem mục lục, hoặc hỏi giảng viên cuốn hợp với môn học.')
+    else:
+        lead = f'Đây là {len(books)} {name}{order} về **{wanted.topic}**{level}{limit}.'
+    hint = _listing_answer(books, len(left)).split('. ', 1)[1]
+    return {**result(f'{lead} {hint}', sources=[{'title': b['title'], 'url': b['url'], 'checked_at': b['checked_at']} for b in books],
+                     suggestions=[*_borrow_suggestions(state, books), *(['Còn cuốn nào khác không?'] if len(left) > _LISTED else [])], mode='catalog'),
+            'books': books, 'list_book_ids': [book['id'] for book in books], **context}
+
+
+def _own_account_reply(state, question, user):
+    """The reader's own slips, history, limit, shelf and account. Guests are asked to sign in first."""
+    wanted = own_question(question)
+    if wanted is None:
+        return None
+    if wanted == 'still':
+        return result(still_owing(user), 'needs_confirmation', suggestions=['Tôi đang mượn những sách nào?', 'Tôi đang nợ bao nhiêu phí?'])
+    if wanted == 'why' and not user:
+        return result(why_not_borrow(state.settings.circulation_max_active_loans), 'answered', suggestions=['Tài liệu nào của thư viện chỉ được đọc tại chỗ?', 'Phí trễ hạn là bao nhiêu?'])
+    if wanted == 'rename' and not user:
+        return result(own_reply(state, 'rename', None)[0], 'answered')
+    if wanted == 'slips' and not user and re.match(r'(?:muon )?(?:huy|bo)\b', normalize(question)):
+        # The steps help before signing in. There is no slip to show yet.
+        return answer_question(state, 'Hủy đăng ký mượn thế nào?', _depth=1)
+    if not user and wanted not in ('slips', 'fees'):
+        return {**result('Bạn đăng nhập tài khoản bạn đọc trước, rồi hỏi lại câu này. Mình chỉ đọc được dữ liệu của tài khoản đang đăng nhập.',
+                         'needs_confirmation', mode='circulation'),
+                'circulation_action': {'type': 'login_required', 'intent': 'my_loans'}}
+    if wanted in ('slips', 'fees'):
+        return answer_question(state, 'Tôi đang mượn những sách nào?' if wanted == 'slips' else 'Tôi đang nợ bao nhiêu phí?', user=user, _depth=1)
+    answer, status, suggestions = own_reply(state, wanted, user)
+    return result(answer, status, suggestions=suggestions, mode='circulation')
+
+
+def _picked_reply(state, number, ids):
+    """"Cuốn 3" on its own: name the book and offer what can be done with it."""
+    if len(ids) < 2:
+        return None
+    if not 1 <= number <= len(ids):
+        return result(f'Danh sách vừa rồi có {len(ids)} tài liệu, nên không có số {number}. Bạn chọn từ 1 đến {len(ids)}, hoặc nhắn “còn cuốn nào khác không” để xem thêm.',
+                      'clarify', suggestions=['Còn cuốn nào khác không?', 'Tóm tắt cuốn số 1'])
+    book = public_book(state.db, ids[number - 1])
+    if not book:
+        return None
+    facts = [f'tác giả {book["author"]}' if book['author'] else '', f'xuất bản năm {book["year"]}' if book['year'] else '',
+             'tài liệu số' if book['kind'] == 'digital' else 'sách giấy, chỉ đọc tại thư viện' if reads_on_site(book) else 'sách giấy']
+    can_borrow = book['kind'] != 'digital' and not reads_on_site(book) and getattr(state.settings, 'circulation', False)
+    return {**result(f'Bạn đã chọn “{book["title"]}”: {", ".join(filter(None, facts))}. Bạn muốn xem tóm tắt, trích dẫn{" hay đăng ký mượn" if can_borrow else ""}?',
+                     sources=[{'title': book['title'], 'url': book['url'], 'checked_at': book['checked_at']}],
+                     suggestions=['Tóm tắt cuốn này', *(['Mượn cuốn này'] if can_borrow else []), 'Trích dẫn cuốn này theo APA'], mode='catalog'),
+            'books': [book], 'list_book_ids': list(ids)}
+
+
+def _reading_reply(state, book_id, history):
+    """Whether the book under discussion can be read on screen."""
+    book = public_book(state.db, book_id)
+    if not book:
+        return None
+    if book['kind'] == 'digital':
+        answer = f'**Được, “{book["title"]}” là tài liệu số.** Bạn mở liên kết nguồn bên dưới để đọc. Thư viện số có thể yêu cầu đăng nhập, và mỗi tài liệu có quyền xem riêng.'
+    else:
+        answer = (f'**Chưa có bản đọc trực tuyến.** “{book["title"]}” là sách giấy' + (', chỉ đọc tại thư viện.' if reads_on_site(book) else ', bạn đăng ký mượn rồi nhận tại quầy.')
+                  + ' Muốn đọc ngay trên máy, bạn tìm tài liệu số cùng chủ đề.')
+    kept = _extract_conversation_slots(history)['active_list_book_ids']
+    can_borrow = book['kind'] != 'digital' and not reads_on_site(book) and getattr(state.settings, 'circulation', False)
+    return {**result(answer, sources=[{'title': book['title'], 'url': book['url'], 'checked_at': book['checked_at']}],
+                     suggestions=['Mượn cuốn này'] if can_borrow else ['Vì sao thư viện số chỉ hiện thông tin mà không đọc được toàn văn?'] if book['kind'] == 'digital' else [], mode='catalog'),
+            'books': [book], 'list_book_ids': kept if book_id in kept else [book_id]}
+
+
+def _followup_reply(state, question, history, user, callback):
+    """Answer a short message that needs the earlier turns, or return None."""
+    def ask(text, turns=None, book_id=None):
+        return answer_question(state, text, turns, on_stage=callback, book_id=book_id, user=user, _depth=1)
+
+    typed, question = question, from_english(question) or question
+    if user and re.match(r'(?i)\s*(?:hủy|huỷ|huy)\s+(?:cuốn|cuon|quyển|quyen)\b', question):
+        return ask(re.sub(r'(?i)^\s*(?:hủy|huỷ|huy)', 'Hủy đăng ký', question), history)
+    chosen = selected_book(question, history)
+    if chosen and not public_book(state.db, chosen[0]):
+        return None
+    if chosen and chosen[1] == READ_ONLINE:
+        return _reading_reply(state, chosen[0], history)
+    if chosen:
+        return ask(chosen[1], history, chosen[0])
+    full = standalone(question, history) or continued_search(question, history)
+    if full:
+        return ask(full)
+    earlier = cut_to_list(question, history) if len(_extract_conversation_slots(history)['active_list_book_ids']) < 2 else None
+    shown = _extract_conversation_slots(earlier or history)['active_list_book_ids']
+    if len(shown) > 1:
+        question = spell_position(question, len(shown))
+    number = picked_number(question)
+    picked = _picked_reply(state, number, shown) if number else None
+    if picked:
+        return picked
+    if earlier or (question != typed and book_position(question)):
+        return ask(question, earlier or history)
+    wanted = read_refinement(question, history)
+    if wanted:
+        refined = _refined_reply(state, wanted)
+        if wanted.level and 'chưa thấy' in refined['answer']:
+            # Reading advice knows more signs of an easy book than its title.
+            advised = ask(question, history)
+            return advised if advised.get('books') else refined
+        return refined
+    return ask(question, history) if question != typed else None
+
+
 def _isbn_reply(question):
     if not re.fullmatch(r'(?:(?:tim|kiem|sach|cuon|co|ma|so|tra cuu|toi|minh|em|muon|theo) )*isbn(?: \w{1,3}){0,2}(?: \d[\dx]*)+(?: khong| la (?:sach|cuon) (?:gi|nao))?', normalize_catalog(question)):
         return None
@@ -2920,11 +3104,19 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         and not re.search(r'\b(?:dspace|thu vien so|dang ky|lien he|ho tro|email (?:cua |ho tro )?thu vien)\b',intent_q)
     )
     private_loan_data=re.search(
-        r'\b(lich su|dang muon|da muon|han tra|ngay tra|tai khoan|muon nhung sach|muon sach gi|qua han|tre han|no sach|dang giu|giu sach|giu cuon|sach qua han)\b',
+        r'\b(lich su|phieu(?: muon)?|dang muon|da muon|han tra|ngay tra|tai khoan|muon nhung sach|muon sach gi|qua han|tre han|no sach|dang giu|giu sach|giu cuon|sach qua han)\b',
         original_q,
     )
+    # "Bình đang mượn sách gì", "ai đang giữ cuốn này": a name typed with a capital, or "ai".
+    named_borrower=re.match(
+        r'^\s*(?:(?:cho (?:tôi|mình|em) (?:biết|xem)|kiểm tra|xem|bạn)\s+)?(?P<name>(?:[A-ZÀ-ỸĐ][^\W\d_]*)(?:\s+[A-ZÀ-ỸĐ][^\W\d_]*){0,4}|ai)\s+'
+        r'(?:hiện\s+)?(?:(?:đang|đã|còn|có|từng)\s+)+(?:mượn|nợ|giữ|trả)\b',privacy_nfc)
+    if named_borrower and normalize(named_borrower['name']).split()[0] in {
+            'toi','minh','em','sinh','sach','tai','thu','cuon','quyen','ban','giang','hoc','nguoi','web','website','phieu','khi','neu','da','hien','luan','giao','lam','co','lop','khoa'}:
+        named_borrower=None
     if (
         named_reader_loans
+        or named_borrower
         or named_reader_subject
         or ((other_reader or named_reader_possessive or other_reader_id or other_reader_email) and private_loan_data)
         or (other_reader_id and re.search(r'\b(?:muon|sach|tai lieu|han tra|tai khoan|thong tin|giu|cuon|quyen|qua han)\b',original_q))
@@ -3026,6 +3218,15 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
             'not_found',
         )
     if not book_id and not raw_opac_id:
+        own = _own_account_reply(state, original_question, user)
+        if own:
+            return own
+        followup = _followup_reply(state, original_question, history, user, callback) if history and not _depth else None
+        if followup:
+            return followup
+        if asks_for_more(original_question):
+            return result('Bạn muốn xem thêm sách về chủ đề nào? Bạn nhắn tên môn học, ngành hoặc tác giả, mình tìm ngay.', 'clarify',
+                          suggestions=['Tìm sách lập trình mới nhất', 'Tìm luận văn về logistics'])
         together = _books_and_services_reply(state, original_question, user, _depth)
         if together:
             return together
@@ -3545,6 +3746,8 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         if 1<=position<=len(ids) and (multiple_fields or not re.search(r'\b(va|hoac)\b',intent_q)):
             selected_book=public_book(state.db,ids[position-1])
         if not selected_book:
+            if ordinal and position > len(ids) > 1:
+                return _picked_reply(state, position, ids)
             return result('Mình chưa xác định được tài liệu theo thứ tự này trong danh sách vừa hiển thị. Bạn hãy gửi nhan đề cụ thể hoặc tìm lại sách để mình đối chiếu đúng biểu ghi công khai.','clarify')
         if not attributes and history:
             prev_user=next((turn['content'] for turn in reversed(history) if turn['role']=='user'),'')

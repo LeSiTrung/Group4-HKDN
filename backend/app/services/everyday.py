@@ -36,11 +36,21 @@ def _pairs(question):
 _REPEATED = re.compile(r'([aăâeêoôơuưyhnáàảãạắằẳẵặấầẩẫậéèẻẽẹếềểễệóòỏõọốồổỗộớờởỡợúùủũụứừửữựýỳỷỹỵ])(?<!\bie)\1{2,}(?=\W|$)', re.IGNORECASE)
 
 
+_CHANGED_MIND = re.compile(r'^\s*(?:thôi|thoi|à thôi|a thoi|bỏ đi|bo di|thôi bỏ đi|thoi bo di|quên đi|quen di|khoan|khoan đã|nhầm|nham|à nhầm|a nham|nhầm rồi|à không|a khong)(?: (?:rồi|roi|nha|nhé))?\s*[,.;]\s*(?P<rest>(?:tìm|tim|cho|sách|sach|giáo trình|giao trinh|luận văn|luan van|mình cần|mình muốn|tôi cần|tôi muốn|em cần|em muốn)\b.+)$', re.IGNORECASE)
+_SHORT_NO = re.compile(r'\s+(?:k|ko|kh|hok|hem|hông|hong|hk)\s*(?=[?.!]*\s*$)', re.IGNORECASE)
+_ASKS_YES_NO = re.compile(r'^(?:(?:thu vien|truong|ben|ban|ad|shop|o day|the|vay|minh|toi|em) )*(?:co|con)\b|\b(?:duoc|dc|con|co) (?:k|ko|kh|hok|hem|hong|hk)$')
+
+
 def tidy(question):
     """"Giờ mở cửaaaa" is "giờ mở cửa"."""
     if '://' in question:
         return question
-    return _REPEATED.sub(r'\1', question)
+    question = _REPEATED.sub(r'\1', question)
+    # "Thôi, tìm sách X": the first word drops the last request, the rest is the new one.
+    changed = _CHANGED_MIND.match(question)
+    if changed and len(changed['rest'].split()) >= 2:
+        question = changed['rest']
+    return _SHORT_NO.sub(' không', question) if len(question.split()) <= 10 and _ASKS_YES_NO.search(normalize(question)) else question
 
 
 # --- Opening hours without the word "thư viện": "7h sáng tới được chưa", "noel có nghỉ không". ---
@@ -117,6 +127,13 @@ _SAME_AS = tuple((re.compile(rf'^(?:{pattern})$'), plain) for pattern, plain in 
     (r'(?:hom nay|bua nay|nay)', 'Hôm nay thư viện mở cửa không?'),
     (r'(?:mai|ngay mai)', 'Ngày mai thư viện mở cửa không?'),
     (r'(?:giup|giup (?:minh|toi|em|voi)|can giup|can ho tro|ho tro|(?:ban |bot |chatbot )?(?:co the |biet )?(?:giup|ho tro|lam)(?: (?:minh|toi|em))?(?: duoc)? (?:nhung )?(?:gi|viec gi|dieu gi|cai gi)(?: (?:cho )?(?:minh|toi|em))?(?: duoc)?|huong dan su dung|cach dung chatbot)', 'Bạn làm được gì?'),
+    (r'(?:neu )?(?:quen|khong|lo quen) (?:tra(?: sach)?|gia han)(?: (?:sach|dung han|kip))*(?: (?:thi )?(?:sao|lam sao|bi gi|co sao khong|the nao))?', 'Trả sách trễ thì sao?'),
+    (r'(?:tra )?(?:tre|qua han)(?: han)? (?:bao nhieu|may)(?: (?:ngay|hom))? (?:thi |moi |la )*(?:bi )?(?:phat|tinh phi|dong phi|dong phat)', 'Phí trễ hạn là bao nhiêu?'),
+    (r'(?:sach|cuon) (?:(?:minh|toi|em) )?dang muon (?:xem )?(?:o dau|cho nao)', 'Tôi đang mượn những sách nào?'),
+    (rf'(?:sinh vien |{_WHO} )?(?:neu )?(?:dang|con) (?:muon|giu|no)(?: (?:sach|\d cuon|may cuon|cuon khac))* (?:thi |ma )?(?:co )?(?:duoc |the )?muon (?:them|tiep|nua)(?: (?:sach|cuon khac))?(?: duoc)?(?: (?:khong|ko|k))?', 'Mượn được tối đa mấy cuốn?'),
+    (r'(?:dong|nop|tra|thanh toan) (?:tien|phi|tien phat|phi phat|phi tre han)(?: (?:the nao|o dau|bang cach nao|kieu gi|sao|cho ai|cho nao|nhu the nao|bang gi))?', 'Đóng phí trễ hạn ở đâu?'),
+    (r'(?:(?:dong|nop|tra|thanh toan)(?: (?:tien|phi|phat))? )?(?:bang |qua )?(?:momo|zalo ?pay|vnpay|chuyen khoan|the ngan hang|quet (?:ma )?qr|qr)(?: (?:co )?(?:duoc|dc))? (?:khong|ko|k)', 'Đóng phí trễ hạn online được không?'),
+    (r'(?:di )?(?:xe buyt|xe bus|bus|xe bus so|xe buyt so)(?: (?:so )?(?:nao|may))?(?: (?:toi|den|qua|di|ghe))?(?: (?:thu vien|truong|do|uth))?|(?:tu )?.{0,30}(?:di|toi|den) (?:thu vien|truong) (?:bang )?(?:xe buyt|xe bus)(?: (?:nao|so may))?|(?:chi|ban do|xem) (?:duong|ban do)(?: (?:di|toi|den))?|duong di', 'Thư viện UTH ở đâu?'),
     # English
     (r'(?:what (?:are|is) )?(?:the |your |uth )*(?:library )?(?:opening|working|service|business) (?:hours|time|times)(?: (?:of|for) the library)?',
      'Thư viện mở cửa lúc mấy giờ?'),
@@ -165,6 +182,11 @@ _EN_TOPIC_BOOKS = re.compile(r'^(?P<topic>(?!co |sach |tim |nhung |cac |thu )[a-
 _VIETNAMESE_WORD = re.compile(r'\b(?:sach|tim|muon|cho|khong|thu vien|tai lieu|nao|ve|cua|trong|goi y|giao trinh)\b')
 
 
+_WHEN = {'mai': 'ngày mai', 'ngay mai': 'ngày mai', 'sang mai': 'sáng mai', 'chieu mai': 'chiều mai', 'hom nay': 'hôm nay', 'nay': 'hôm nay',
+         'chieu nay': 'chiều nay', 'sang nay': 'sáng nay', 'toi nay': 'tối nay', 'cuoi tuan': 'thứ Bảy', 'thu bay': 'thứ Bảy', 'chu nhat': 'chủ nhật'}
+_VISIT = re.compile(rf'^(?:(?:the|vay|{_WHO}|thi) )*(?P<when>{"|".join(sorted(_WHEN, key=len, reverse=True))}) (?:{_WHO} )?(?:toi|den|qua|ghe|len|ra)(?: (?:thu vien|quay|do))? (?:lay|nhan|tra|muon)(?: (?:sach|cuon do|no))?(?: (?:co )?(?:duoc|dc|kip))? (?:khong|ko|k|chua)$')
+
+
 def restate(question):
     """Return the plain question this one means, or None."""
     if len(question) > 160 or '\n' in question.strip() or '://' in question or question.count('?') > 1 or re.search(r'["“”«»]', question):
@@ -180,6 +202,9 @@ def restate(question):
         book = _EN_ASK_BOOK.match(text) or _EN_TOPIC_BOOKS.match(text)
         if book and not _VIETNAMESE_WORD.search(text) and question.isascii():
             return f'Tìm sách {book["topic"]}'
+    visit = _VISIT.match(core) or _VISIT.match(q)
+    if visit:
+        return f'Thư viện {_WHEN[visit["when"]]} có mở cửa không?'
     asked = _open_question(question)
     return asked if asked and normalize(asked) != q else None
 

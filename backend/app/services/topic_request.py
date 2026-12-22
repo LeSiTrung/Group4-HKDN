@@ -208,7 +208,7 @@ def _fold_marks(text):
     return text.replace('oá', 'óa').replace('oà', 'òa').replace('uý', 'úy')
 
 
-def _is_kind(book, label, words):
+def is_kind(book, label, words):
     # OPAC files every thesis under one form, so only the title and subjects say which kind it is.
     record = [book['title'], book.get('subjects') or '']
     if label == 'tạp chí':
@@ -217,7 +217,7 @@ def _is_kind(book, label, words):
     return any(word in text for word in words)
 
 
-def _year(book):
+def book_year(book):
     match = re.search(r'\b(?:19|20)\d{2}\b', book.get('year') or '')
     year = int(match[0]) if match else 0
     # A few records carry a year that has not come yet. That is a typing slip, not the newest title.
@@ -302,19 +302,19 @@ def find_topic_books(state, request):
     rows = drop_lookalikes(request.topic, rows)
     rank = _closeness(request.topic)
     if request.year:
-        rows = [b for b in rows if (_year(b) >= request.year if request.since else _year(b) == request.year)]
+        rows = [b for b in rows if (book_year(b) >= request.year if request.since else book_year(b) == request.year)]
     ranked = sorted(rows, key=rank)
     close = [book for book in ranked if rank(book) < 2]
     pool = close or ranked
     chosen, related = pool, []
     if request.words:
-        chosen = [book for book in ranked if _is_kind(book, request.label, request.words)]
+        chosen = [book for book in ranked if is_kind(book, request.label, request.words)]
         near = [book for book in chosen if rank(book) < 2]
         chosen = near or chosen
         if len(chosen) < LIMIT and request.label in _THESES:
             others = tuple(word for word in _THESES if word not in request.words)
             shown = {book['id'] for book in chosen}
-            related = [book for book in pool if book['id'] not in shown and _is_kind(book, '', others)]
+            related = [book for book in pool if book['id'] not in shown and is_kind(book, '', others)]
         if not chosen and not related and request.label in _THESES:
             # Many records of the digital library do not say what kind of thesis they are.
             related = [book for book in pool if book['kind'] == 'digital' and covers_topic(request.topic, book)]
@@ -324,8 +324,8 @@ def find_topic_books(state, request):
             not practice.search(normalize_catalog(book['title'])), reads_on_site(book)))
     if request.newest:
         # Without a close title the tail of the list is weak, so only its best rows may move up.
-        chosen = sorted(chosen if close else chosen[:20], key=_year, reverse=True)
-        related = sorted(related, key=_year, reverse=True)
+        chosen = sorted(chosen if close else chosen[:20], key=book_year, reverse=True)
+        related = sorted(related, key=book_year, reverse=True)
     distinct, titles = [], set()
     for book in chosen + related:
         # The same thesis is often recorded once per volume or once on paper and once online.
@@ -353,7 +353,7 @@ def describe(request, books, total, extra):
         lead = f'Chưa có biểu ghi nào ghi rõ là {name} về **{request.topic}**{period}. Đây là {len(books)} tài liệu gần nhất'
     if own and extra:
         lead += f', kèm {len(extra)} đề tài tốt nghiệp cùng chủ đề'
-    years = [year for book in books if (year := _year(book))]
+    years = [year for book in books if (year := book_year(book))]
     if len(years) > 1 and min(years) != max(years):
         lead += f', xuất bản từ {min(years)} đến {max(years)}'
     notes = []
