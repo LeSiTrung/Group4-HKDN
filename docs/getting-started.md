@@ -86,7 +86,7 @@ Pop-Location
 ./.venv/Scripts/python.exe -m app.cli create-admin --email admin@example.org --name "Quản trị viên"
 ```
 
-**Mượn trả tài liệu tích hợp.** Luồng mượn trả tài liệu giấy được bật mặc định (`ENABLE_CIRCULATION=true`). Sau khi đăng nhập, bạn đọc có thể đăng ký, nhận, gia hạn, hủy hoặc trả sách giấy từ `#catalog`, `#loans` hoặc nhờ chatbot mượn giúp trong `#chat`; tài liệu số hiển thị nút **Đọc trực tuyến**. Quản trị viên theo dõi khoản quá hạn, xác nhận nhận/trả và chỉnh số bản kho tại `#admin/circulation`, đồng thời xem độ trễ và xử lý câu hỏi chưa trả lời được tại `#admin/status` và `#admin/gaps`. Nếu cần thử riêng chế độ cũ tách biệt khỏi danh mục, đặt `ENABLE_DEMO_RESERVATIONS=true` trong một `DATA_DIR` riêng.
+**Mượn trả tài liệu tích hợp.** Luồng mượn trả tài liệu giấy được bật mặc định (`ENABLE_CIRCULATION=true`). Sau khi đăng nhập, bạn đọc có thể đăng ký, hủy hoặc gia hạn sách giấy từ `#catalog`, `#loans` hoặc nhờ chatbot mượn giúp trong `#chat`; tài liệu số hiển thị nút **Đọc trực tuyến**. Thủ thư hoặc quản trị viên tìm theo mã phiếu, xác nhận giao và nhận lại sách, thu hoặc miễn phí trễ hạn và chỉnh số bản kho tại `#admin/circulation`. Muốn thử toàn bộ vòng đời bằng một tài khoản, đặt `CIRCULATION_SELF_SERVICE=true`. Mức phí đặt bằng `CIRCULATION_LATE_FEE_PER_DAY` (đồng mỗi cuốn mỗi ngày, `0` để tắt). Quản trị viên xem độ trễ và xử lý câu hỏi chưa trả lời được tại `#admin/status` và `#admin/gaps`. Nếu cần thử riêng chế độ cũ tách biệt khỏi danh mục, đặt `ENABLE_DEMO_RESERVATIONS=true` trong một `DATA_DIR` riêng.
 
 ## Phát triển và kiểm thử
 

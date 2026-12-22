@@ -1,3 +1,18 @@
+# Mượn trả tại quầy, phí trễ hạn, câu trả lời chatbot và kiểm tra nội dung xuất bản · 22/12/2026
+
+Nhánh `feat/loan-fees-chat-ux` từ `ba3610a` (`main`). Chưa đẩy, chưa merge, chưa triển khai.
+
+- **Mượn trả:** Thủ thư xác nhận giao và nhận lại sách theo mã phiếu. Bạn đọc đăng ký, hủy và gia hạn trên web. `CIRCULATION_SELF_SERVICE=true` bật lại luồng một tài khoản cho buổi demo.
+- **Phí trễ hạn:** `CIRCULATION_LATE_FEE_PER_DAY` (mặc định 1.000đ, `0` là tắt). Phí tạm tính khi sách chưa về, chốt khi nhận lại, thu hoặc miễn tại quầy và ghi nhật ký. Còn sách quá hạn hoặc nợ phí thì tạm dừng mượn và gia hạn. PostgreSQL thêm bản di trú `0008_late_fees`; SQLite tự thêm cột khi khởi động.
+- **Chatbot (`reader_help.py`):** Trả lời trực tiếp các câu về mượn, trả, gia hạn, phí, thẻ và mã phiếu theo cấu hình đang chạy. Câu có hai hoặc ba ý được trả lời đủ từng ý. Các câu trả lời mở đầu bằng kết luận, sau đó là các bước.
+- **Kiểm tra nội dung (`content_guard.py`):** Từ chối xuất bản mục có câu ra lệnh cho AI, nêu đúng câu cần sửa. Không báo nhầm trên 34 mục tri thức và 27.969 sách hiện có.
+- **Hiệu năng:** Nạp sẵn chủ đề gợi ý khi khởi động. Lần tìm đầu “Hàng hải” trên bản sao PostgreSQL giảm từ 1.379 ms xuống 138 ms.
+- **Giao diện:** Trang Sách đang mượn, quầy mượn trả, thẻ sách trong chat, tra cứu và Góc học tập hiển thị hạn trả, phí và việc cần làm.
+- **Kiểm chứng:** 2.573 Pytest đạt, 2 ca bỏ qua (cần Tesseract tiếng Việt); 420/420 Vitest (49 bộ); 92/92 RAG (`public-faqs`, trích dẫn 55/55); 49/49 hội thoại; OWASP 62/62 ở `offline`, `mock-llm`, `live-ollama`; 6/6 luồng Chrome và Edge; axe 0 lỗi, 0 tràn ngang trên các trang đã quét ở 320–1.440 px; Ruff sạch.
+- **Kỳ vọng kiểm thử đã đổi theo hành vi mới:** câu chữ về thời hạn mượn và gia hạn, nhãn tình trạng sách, thao tác giao nhận do thủ thư thực hiện, vị trí ô sắp xếp và hộp thoại bỏ thay đổi trong `multi_browser_e2e.mjs`.
+- **Cần thư viện xác nhận:** Mức phí áp dụng. Các trang LIC đang ghi 500đ và 1.000đ.
+- **Khi triển khai:** Chạy `alembic upgrade head` trước khi mở bản mới. Muốn quay lại bản cũ thì hạ di trú về `0007_pg_perf_tuning`, thao tác này xóa dữ liệu phí.
+
 # Hoàn thiện giao diện, phông chữ tiếng Việt, giám sát máy chủ đơn và báo cáo Word · 22/12/2026
 
 Nhánh `polish/ui-ux-server-perf` từ `472bfc9` (`main`). Đã hoàn tất gói cải thiện toàn diện không thêm tính năng mới:

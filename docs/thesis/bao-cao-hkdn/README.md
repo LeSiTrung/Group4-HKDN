@@ -6,7 +6,7 @@
 | Báo cáo HKDN (Word đồng bộ) | [DOCX khổ A4](Bao-cao-HKDN-Nhom4-UTH.docx) | Sinh đồng bộ từ cùng số liệu bản bàn giao `d869139` |
 | Slide trình chiếu ngoại tuyến | [PDF 16:9 (12 + 4 Backup Slides)](bao-ve.pdf) | [LaTeX](bao-ve.tex) |
 | Trình diễn & phản biện | [Kịch bản 10 phút, Demo 2 tầng, 21 câu hỏi](kich-ban.md) | Markdown |
-| Kiến trúc & giao diện | [Đường ghi PostgreSQL 0006](images/08-postgres.png), [Bạn đọc](images/ui-reader-workspace.png), [Quản trị](images/ui-admin-portal.png), [Nhập OPAC & Mobile](images/ui-admin-import-mobile.png), [QR Live](images/qr-junndung-tech.png) | [Mermaid](diagrams/08-postgres.mmd), TikZ Chương 3–5 |
+| Kiến trúc & giao diện | [Đường ghi PostgreSQL 0006](images/08-postgres.png), [Bạn đọc](images/ui-reader-workspace.png), [Mượn trả & phí trễ hạn](images/ui-loans-late-fees.png), [Quản trị](images/ui-admin-portal.png), [Nhập OPAC & Mobile](images/ui-admin-import-mobile.png), [QR Live](images/qr-junndung-tech.png) | [Mermaid](diagrams/08-postgres.mmd), TikZ Chương 3–5 |
 | Độ trễ & kiểm định thống kê | [Phụ lục đối chiếu](chapters/doi-chieu.tex), [Phụ lục xếp hạng](chapters/xep-hang.tex) | [Biểu đồ p95](chapters/p95.tex), [Hồ sơ nghiệm thu](../../validation/hkdn-release.md) |
 
 ## Cách đọc kết quả

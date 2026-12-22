@@ -59,7 +59,7 @@ Mở ứng dụng tại `http://127.0.0.1:8000`, kiểm tra sức khỏe tại `
 | Đo tỷ lệ lỗi ký tự OCR trên PDF tiếng Việt tự tạo | `backend/.venv/Scripts/python.exe scripts/evaluate_ocr.py` |
 | Chạy kiểm thử & dựng frontend | `Push-Location frontend; npm.cmd test; npm.cmd run build; Pop-Location` |
 | Đánh giá hội thoại ngoại tuyến (49 ca) | `backend/.venv/Scripts/python.exe scripts/evaluate.py --output tmp/evaluation-offline.json` |
-| Chấm bảng điểm chất lượng RAG (84 ca FAQ công khai) | `backend/.venv/Scripts/python.exe scripts/evaluate_rag_quality.py --profile public-faqs --output tmp/rag-scorecard.json` |
+| Chấm bảng điểm chất lượng RAG (92 ca FAQ công khai) | `backend/.venv/Scripts/python.exe scripts/evaluate_rag_quality.py --profile public-faqs --output tmp/rag-scorecard.json` |
 | Kiểm tra quy ước commit và tệp theo dõi | `backend/.venv/Scripts/python.exe scripts/check_contributions.py` |
 | Kiểm tra trạng thái mô hình & chỉ mục (từ `backend/`) | `./.venv/Scripts/python.exe -m app.cli model-status` |
 
@@ -83,7 +83,7 @@ Kịch bản `scripts/evaluate_ocr.py` dùng phông DejaVu Sans hoặc Arial. T�
 4. **Phiên bản** hiển thị nội dung trước các lần sửa. Khôi phục thay thế nội dung hiện tại bằng bản nháp, tạm ngừng xuất bản cho đến khi duyệt lại. Nếu người khác đã sửa mục đang mở, giao diện giữ nội dung bạn đang soạn để đối chiếu. Sao chép phần cần giữ rồi mở lại bản mới nhất trước khi lưu. **Tìm câu hỏi trùng** đối chiếu toàn bộ kho tri thức, hiển thị 50 cặp tương đồng nhất đạt ngưỡng. Khi mô hình chưa nạp, hệ thống so khớp từ và ký tự. Cán bộ tự quyết định cách xử lý.
 5. **Lịch sử nhập liệu** cho phép quản trị viên hoàn tác lô nhập từ giao diện. Thủ thư chỉ thấy lô của mình. Hệ thống kiểm tra cả lô trong một giao dịch và từ chối hoàn tác nếu dữ liệu đã thay đổi hoặc có liên kết như tồn kho, mượn trả, kiểm duyệt. Lịch sử và phiên bản chỉ ghi nhận thao tác từ khi cập nhật ứng dụng.
 
-SQLite local tạo hoặc nâng lược đồ khi khởi động. PostgreSQL trực tiếp yêu cầu schema `uth_library` ở revision Alembic `0005_isbn`; ứng dụng kiểm tra revision khi khởi động, không tự chạy migration. [Sao lưu và khôi phục](docs/operations.md) trước khi cập nhật. Để dùng OCR trên máy chủ Linux cần có `tesseract-ocr-osd`, `tesseract-ocr-vie`, `tesseract-ocr-eng` và các gói Python trong `backend/requirements.txt`. Với Docker, dựng lại ảnh ứng dụng để nhận các gói mới.
+SQLite local tạo hoặc nâng lược đồ khi khởi động. PostgreSQL trực tiếp yêu cầu schema `uth_library` ở revision Alembic `0008_late_fees`; ứng dụng kiểm tra revision khi khởi động, không tự chạy migration. [Sao lưu và khôi phục](docs/operations.md) trước khi cập nhật. Để dùng OCR trên máy chủ Linux cần có `tesseract-ocr-osd`, `tesseract-ocr-vie`, `tesseract-ocr-eng` và các gói Python trong `backend/requirements.txt`. Với Docker, dựng lại ảnh ứng dụng để nhận các gói mới.
 
 Bạn đọc đăng nhập sẽ thấy số sách sắp đến hạn trong ba ngày tới trên thanh điều hướng và danh sách cụ thể tại **Sách đang mượn** khi dùng phân hệ mượn trả nội bộ. Thông báo chỉ xuất hiện trong ứng dụng. Trang **Tổng quan** so sánh tỷ lệ tự giải quyết của hai khoảng bảy ngày theo UTC, bao gồm ngày hiện tại.
 
