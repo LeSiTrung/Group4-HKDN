@@ -1,3 +1,17 @@
+# Bộ trình diễn, hỏi còn sách và tài liệu đọc tại chỗ · 22/12/2026
+
+Nhánh `feat/defense-kit` từ `bdbcd6e` (`main`). Không đổi lược đồ.
+
+- **Hỏi còn sách hay không (`topic_request.py`):** Câu “sách X còn không”, “còn mấy bản X” được trả lời thẳng từ danh mục và kho của website: số bản còn, trạng thái, bản số nếu có. Câu “luận văn về X”, “sách về X” chỉ nêu tài liệu khớp chủ đề. Không gọi mô hình AI.
+- **Đọc tại chỗ:** Luận văn, luận án, khóa luận, tạp chí và CD-ROM hiện **Đọc tại thư viện**, không có nút mượn. API đăng ký trả `422 read_on_site`. Loại tài liệu lấy từ dòng “Dạng tài liệu” của OPAC.
+- **Giờ mở cửa:** Hiểu câu ngắn như “17h còn mở không?”, “chủ nhật mở không”. Khi ba cơ sở có cùng giờ thì chỉ nói một lần.
+- **`reader_help.py`:** Thêm nhiều cách hỏi thường ngày về mượn, trả, cơ sở vật chất và sách đã đặt.
+- **Tổng quan quản trị:** Biểu đồ bảy ngày tách ba nhóm: trả lời trọn vẹn, kèm lưu ý hỏi lại thủ thư, chưa trả lời được. Hàng đợi câu hỏi cần bổ sung không còn nhận câu hỏi về sách.
+- **Trang HTML gửi `no-transform`:** Cloudflare không còn chèn script bị chính sách nội dung chặn, nên hết lỗi trong console.
+- **Bộ trình diễn:** `scripts/defense.ps1 -Demo` và `-Reset`, `scripts/demo_data.py` (năm tài khoản ở máy trình chiếu, ba tài khoản bạn đọc trên trang thật, xóa bằng một lệnh), `scripts/record_demo.mjs` quay video. Các tài khoản trong `ACCOUNTS` là dữ liệu mẫu, không tính vào số liệu sử dụng.
+- **Kiểm chứng:** 2.722 Pytest đạt trong 152 tệp, 2 ca bỏ qua (cần Tesseract tiếng Việt), gồm nhóm chạy trên PostgreSQL 16 riêng cho kiểm thử; 437/437 Vitest (51 bộ); 92/92 RAG (`public-faqs`, trích dẫn 55/55, p50 37,3 ms, p95 63,1 ms); 49/49 hội thoại; OWASP 62/62 ở `offline`, `mock-llm`, `live-ollama`; 6/6 luồng Chrome và Edge; Ruff sạch.
+- **Kỳ vọng kiểm thử đã đổi:** không có. Chỉ thêm ca mới.
+
 # Đóng phí VNPAY sandbox, FAQ từ LIC và sao lưu tự động · 22/12/2026
 
 Nhánh `feat/vnpay-email-lic-faq` từ `93f53df` (`main`).

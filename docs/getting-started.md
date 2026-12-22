@@ -88,6 +88,12 @@ Pop-Location
 
 **Mượn trả tài liệu tích hợp.** Luồng mượn trả tài liệu giấy được bật mặc định (`ENABLE_CIRCULATION=true`). Sau khi đăng nhập, bạn đọc có thể đăng ký, hủy hoặc gia hạn sách giấy từ `#catalog`, `#loans` hoặc nhờ chatbot mượn giúp trong `#chat`; tài liệu số hiển thị nút **Đọc trực tuyến**. Thủ thư hoặc quản trị viên tìm theo mã phiếu, xác nhận giao và nhận lại sách, thu hoặc miễn phí trễ hạn và chỉnh số bản kho tại `#admin/circulation`. Muốn thử toàn bộ vòng đời bằng một tài khoản, đặt `CIRCULATION_SELF_SERVICE=true`. Mức phí đặt bằng `CIRCULATION_LATE_FEE_PER_DAY` (đồng mỗi cuốn mỗi ngày, `0` để tắt). Quản trị viên xem độ trễ và xử lý câu hỏi chưa trả lời được tại `#admin/status` và `#admin/gaps`. Nếu cần thử riêng chế độ cũ tách biệt khỏi danh mục, đặt `ENABLE_DEMO_RESERVATIONS=true` trong một `DATA_DIR` riêng.
 
+## Bộ trình diễn có sẵn dữ liệu
+
+`./scripts/defense.ps1 -Build -Demo` mở bản riêng tại `http://127.0.0.1:18091` với năm tài khoản mẫu, phiếu mượn, phí trễ hạn và lịch sử trò chuyện. Mật khẩu và mã phiếu nằm trong `output/bao-ve/tai-khoan-demo.txt` (không đưa vào Git). `./scripts/defense.ps1 -Reset` đưa các tài khoản này về trạng thái đầu và giữ nguyên dữ liệu khác. `node scripts/record_demo.mjs --ffmpeg <đường dẫn ffmpeg>` quay lại video trình diễn từ bản này.
+
+Trên máy chủ, `python scripts/demo_data.py --public` tạo ba tài khoản bạn đọc trong danh sách `ACCOUNTS`, còn `--public --remove` xóa chúng cùng mọi dữ liệu đi kèm. Khi thống kê người dùng thật, bỏ các tài khoản trong danh sách này.
+
 ## Phát triển và kiểm thử
 
 API chính chạy cổng 8000. Để có chế độ tự tải lại cho React, chạy `npm run dev` từ `frontend` và mở [Vite](http://localhost:5173). Vite chuyển yêu cầu API đến backend.

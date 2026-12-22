@@ -5,6 +5,7 @@
 | **Báo cáo hiện hành** | [Word khổ A4](Bao-cao-HKDN-Nhom4-UTH.docx) | Chính tệp Word |
 | Slide | [PDF 16:9, 12 slide chính và 4 slide phụ](bao-ve.pdf) | [LaTeX](bao-ve.tex) |
 | Kịch bản | [Lời dẫn 10 phút, sự cố, 22 câu hỏi phản biện](kich-ban.md) | Markdown |
+| Dữ liệu và video trình diễn | `./scripts/defense.ps1 -Demo`, `output/bao-ve/video-demo.mp4` (không đưa vào Git) | [Hướng dẫn](../../getting-started.md#bộ-trình-diễn-có-sẵn-dữ-liệu) |
 | Ảnh giao diện | [Bạn đọc](images/ui-reader-workspace.png), [Mượn trả và phí trễ hạn](images/ui-loans-late-fees.png), [Quản trị](images/ui-admin-portal.png), [Nhập tệp và di động](images/ui-admin-import-mobile.png), [Mã QR](images/qr-junndung-tech.png) | |
 | Sơ đồ | [Đường ghi PostgreSQL](images/08-postgres.png) | [Mermaid](diagrams/): `04` và `08` là bản hiện hành, các tệp còn lại đi cùng bản LaTeX |
 | Bản LaTeX lưu trữ | [PDF](main.pdf) | [Tệp chính](main.tex), [các chương](chapters/) |

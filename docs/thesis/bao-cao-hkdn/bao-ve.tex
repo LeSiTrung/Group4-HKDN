@@ -199,21 +199,21 @@ Chỉ tìm theo từ khóa & 86,11\% & 0,8894 & 86,34\% & 0,8487 \\
 \textbf{Mời Hội đồng hỏi thử}\par
 “Gợi ý giáo trình logistics”\par
 “17h còn mở không?”\par
-“Trả sách trễ thì sao?”}
+“Mượn luận văn về nhà được không?”}
 \source{Báo cáo Chương 4, Hình 4.2. Ảnh chụp trên dữ liệu thử nghiệm.}
 
 %==============================================================================
 % SLIDE 10: MƯỢN TRẢ & PHÍ TRỄ HẠN
 %==============================================================================
 \topic{TRÌNH DIỄN · MƯỢN TRẢ}{Đăng ký trên web, nhận và trả sách tại quầy theo mã phiếu}
-\begin{center}\includegraphics[width=.68\linewidth]{images/ui-loans-late-fees.png}\end{center}
+\begin{center}\includegraphics[width=.66\linewidth]{images/ui-loans-late-fees.png}\end{center}
 \vspace{-1mm}
 {\fontsize{15.5}{20}\selectfont
 \noindent\colt{.23}{\detail{Giữ sách 3 ngày}{Quá hạn chưa nhận thì phiếu tự hủy, bản sách trở lại kho.}}\hfill%
-\colt{.23}{\detail{Mượn 14 ngày}{Gia hạn một lần thêm 7 ngày, tối đa 5 cuốn.}}\hfill%
+\colt{.23}{\detail{Mượn 14 ngày}{Gia hạn một lần thêm 7 ngày, tối đa 5 cuốn. Luận văn đọc tại chỗ.}}\hfill%
 \colt{.23}{\detail{Trả trễ có phí}{1.000 đồng mỗi cuốn mỗi ngày. Đóng tại quầy hoặc qua VNPAY thử nghiệm.}}\hfill%
 \colt{.23}{\detail{Chưa xong thì tạm dừng}{Còn sách quá hạn hoặc nợ phí thì chưa mượn thêm được.}}}
-\source{Báo cáo Chương 3, Hình 3.4 và Chương 4, Hình 4.6. Mức phí và thời gian giữ sách cần thư viện xác nhận. VNPAY chạy ở môi trường thử nghiệm, không thu tiền thật.}
+\source{Báo cáo Chương 3, Hình 3.4 và Chương 4, Hình 4.6. Mức phí, thời gian giữ sách chờ thư viện xác nhận. VNPAY thử nghiệm không thu tiền thật.}
 
 %==============================================================================
 % SLIDE 11: CỔNG QUẢN TRỊ
@@ -222,11 +222,11 @@ Chỉ tìm theo từ khóa & 86,11\% & 0,8894 & 86,34\% & 0,8487 \\
 \noindent\col{.63}{\includegraphics[width=\linewidth]{images/ui-admin-portal.png}}\hfill%
 \col{.34}{%
 \fontsize{16.5}{21.5}\selectfont
-\detail{Việc cần làm nằm ngay đầu trang}{Phiếu chờ giao, sách quá hạn, câu hỏi chatbot chưa trả lời được.}
+\detail{Việc cần làm nằm ngay đầu trang}{Phiếu chờ giao, sách quá hạn, câu hỏi chatbot chưa trả lời được và câu còn phải hỏi lại thủ thư.}
 \detail{Nhập tài liệu từ tệp}{Excel, CSV, Word và PDF. Ánh xạ cột tiếng Việt, sửa lỗi ngay trên bản xem trước. 98/98 dòng OPAC mẫu hợp lệ.}
 \detail{Phân quyền và nhật ký}{Thủ thư lo nghiệp vụ. Quản trị viên quản lý tài khoản và cấp mã đặt lại mật khẩu dùng một lần.}
 }
-\source{Báo cáo Chương 4, Hình 4.4. Dữ liệu thử nghiệm gồm 27.969 biểu ghi và 44 mục tri thức.}
+\source{Báo cáo Chương 4, Hình 4.4. Dữ liệu trình diễn gồm 27.969 biểu ghi và 64 mục tri thức.}
 
 %==============================================================================
 % SLIDE 12: KẾT LUẬN
@@ -235,7 +235,7 @@ Chỉ tìm theo từ khóa & 86,11\% & 0,8894 & 86,34\% & 0,8487 \\
 \noindent\kpi{27.969}{Biểu ghi UTH}{14.912 sách in · 13.057 số}\hfill%
 \kpi{92,36\%}{Recall@5}{72 câu, từ khóa đạt 86,34\%}\hfill%
 \kpi{62 / 62}{Ca tấn công OWASP LLM}{không lộ chỉ thị hệ thống}\hfill%
-\kpi{3.079}{Kiểm thử tự động}{2.646 máy chủ · 433 giao diện}
+\kpi{3.159}{Kiểm thử tự động}{2.722 máy chủ · 437 giao diện}
 \vspace{7mm}
 
 \noindent\colt{.48}{\detail{Còn thiếu}{Thủ thư duyệt 21 mục chờ xác nhận, chốt mức phí và thời gian giữ sách. Chưa có khảo sát sinh viên thật. Chưa nối hệ thống mượn trả đang dùng của trường.}}\hfill%
@@ -299,8 +299,8 @@ Kết hợp vs từ khóa nâng cao & 24 & Recall@5 & +0,0625 & -- & 0,235 & 0,7
 \backup{4}{Kiểm thử, sao lưu và quay lui}
 \noindent\colt{.48}{%
 \detail{Đã kiểm thử}{
-• 2.646 ca máy chủ, 2 ca cần gói nhận dạng chữ tiếng Việt được bỏ qua\par
-• 433 ca giao diện, 6/6 luồng trên Chrome và Edge\par
+• 2.722 ca máy chủ, 2 ca cần gói nhận dạng chữ tiếng Việt được bỏ qua\par
+• 437 ca giao diện, 6/6 luồng trên Chrome và Edge\par
 • 92/92 kịch bản hỏi đáp, 62/62 ca tấn công OWASP LLM\par
 • Giao diện từ 320 đến 1.440 px, sáng và tối, không tràn ngang}
 \vspace{3mm}
