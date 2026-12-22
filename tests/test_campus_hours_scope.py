@@ -156,3 +156,21 @@ def test_explicit_holiday_date_correction_does_not_hijack_other_contexts(client,
     reply = _hours_payload(client.post(path, json={'message': message, 'history': history}), path)
     assert 'Quốc khánh' not in reply['answer'] and 'Ngày Chiến thắng' not in reply['answer']
     assert not any('vanban.chinhphu.vn' in ref['url'] for ref in reply['sources'])
+
+
+def test_short_still_open_questions_ask_about_the_library(client, monkeypatch):
+    monkeypatch.setattr('app.services.assistant.today', lambda: date(2026, 12, 21))
+    for question in ('17h còn mở không?', '17:00 còn mở không', '5h chiều còn mở không', '5h chieu con mo ko'):
+        reply = client.post('/api/chat', json={'message': question}).json()
+        assert reply['status'] == 'answered' and 'lúc 17:00' in reply['answer'], (question, reply['answer'])
+        assert 'Có, mở cửa đến 18:30' in reply['answer'] and reply['sources'], (question, reply['answer'])
+    for question, day in (('chủ nhật mở không', 'Chủ nhật'), ('thứ 7 còn mở không', 'Thứ Bảy'), ('mai mở không', 'Thứ Ba 22/12/2026')):
+        reply = client.post('/api/chat', json={'message': question}).json()
+        assert reply['status'] == 'answered' and day in reply['answer'], (question, reply['answer'])
+
+
+def test_still_open_rewrite_leaves_other_questions_alone():
+    from app.services.retrieval import expand_library_terms
+
+    for question in ('Cuốn này còn mở bán không', 'Phòng gym mở không', 'Mở tài khoản không được', 'Link không mở được', 'Kho mở là gì'):
+        assert 'mở cửa' not in expand_library_terms(question).lower(), question

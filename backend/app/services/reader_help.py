@@ -123,8 +123,8 @@ def _late_example(q, rules):
     if not _RANGE.search(q):
         days = _count(rf'\b{_NUMBER} ngay\b', q)
         if days is None:
-            weeks = _count(rf'\b{_NUMBER} tuan\b', q)
-            days = weeks * 7 if weeks else None
+            weeks, months = _count(rf'\b{_NUMBER} tuan\b', q), _count(rf'\b{_NUMBER} thang\b', q)
+            days = weeks * 7 if weeks else months * 30 if months else 15 if re.search(r'\bnua thang\b', q) else None
         books = _count(rf'\b{_NUMBER} (?:cuon|quyen|sach|tai lieu|giao trinh)\b', q)
     if days:
         books = books or 1
@@ -182,8 +182,12 @@ _SANDBOX = 'Cổng VNPAY trên website đang ở **chế độ thử nghiệm**,
 
 def _pay_fee(q, rules):
     if rules.pay_online:
+        lead = '**Bạn đóng phí trễ hạn qua VNPAY ngay trên website, hoặc tại quầy thư viện.**'
+        if re.search(r'\b(?:app|ung dung|momo|zalopay|dien thoai)\b', q):
+            lead = ('**Hiện chưa quét được bằng app ngân hàng thật**, vì cổng VNPAY trên website đang chạy thử nghiệm. '
+                    'Bạn dùng thẻ thử nghiệm của VNPAY, hoặc đóng phí tại quầy thư viện.')
         return Help(
-            '**Bạn đóng phí trễ hạn qua VNPAY ngay trên website, hoặc tại quầy thư viện.**\n\n'
+            f'{lead}\n\n'
             '1. Trả sách tại quầy trước để thủ thư chốt số tiền.\n'
             '2. Mở mục **Sách đang mượn** và bấm nút đóng phí **qua VNPAY**.\n'
             '3. Trên trang VNPAY, chọn quét mã QR hoặc thẻ ngân hàng.\n'
@@ -633,6 +637,32 @@ def _fee_dispute(q, rules):
 
 
 def _site_account(q, rules):
+    if re.search(r'\b(?:khoa|chan|vo hieu)\b', q):
+        return Help(
+            '**Bạn liên hệ thư viện để mở lại tài khoản.** Chỉ quản trị viên mở khóa được.\n\n'
+            '- Nếu website báo “Bạn gửi quá nhanh”, đó không phải là khóa. Bạn chờ một phút rồi đăng nhập lại.\n'
+            '- Nếu quên mật khẩu, bạn chọn **Quên mật khẩu?** ở khung đăng nhập.\n\n'
+            f'{CONTACT_LINES}',
+            'answered', (_CONTACT_PAGE,), ('hours_contact',), ['Quên mật khẩu tài khoản web thì làm sao?'],
+        )
+    if re.search(r'\b(?:xoa|huy|dong)\b', q):
+        return Help(
+            '**Được. Bạn tự xóa tài khoản trong mục Tài khoản.**\n\n'
+            '1. Trả hết sách, hủy phiếu chờ nhận và đóng phí còn nợ.\n'
+            '2. Mở **Tài khoản**, kéo xuống phần **Xóa tài khoản**.\n'
+            '3. Nhập mật khẩu để xác nhận.\n\n'
+            'Xóa rồi không khôi phục được. Nếu cần giữ lại dữ liệu, bạn tải về trước ở cùng mục.',
+            'answered', (_CONTACT_PAGE,), ('hours_contact',), ['Tôi đang mượn những sách nào?', 'Tôi đang nợ bao nhiêu phí?'],
+        )
+    if re.search(r'\b(?:doi|thay|cap nhat)\b.*\bmat khau\b', q) and not re.search(r'\b(?:quen|mat (?:mat khau|roi)|khong nho)\b', q):
+        return Help(
+            '**Bạn đổi mật khẩu trong mục Tài khoản.**\n\n'
+            '1. Đăng nhập, rồi mở **Tài khoản**.\n'
+            '2. Ở phần **Đổi mật khẩu**, nhập mật khẩu hiện tại và mật khẩu mới ít nhất 12 ký tự.\n'
+            '3. Bấm **Cập nhật mật khẩu**. Các thiết bị khác phải đăng nhập lại.\n\n'
+            'Nếu không nhớ mật khẩu cũ, bạn chọn **Quên mật khẩu?** ở khung đăng nhập. OPAC và Thư viện số dùng mật khẩu riêng.',
+            'answered', (_CONTACT_PAGE,), ('hours_contact',), ['Quên mật khẩu tài khoản web thì làm sao?', 'Quên mật khẩu OPAC thì làm sao?'],
+        )
     if re.search(r'\b(?:quen|mat|doi|dat lai|khong nho)\b.*\bmat khau\b', q):
         first = (
             '1. Bấm **Đăng nhập**, chọn **Quên mật khẩu?**, nhập email rồi bấm **Gửi mã**.\n'
@@ -677,9 +707,10 @@ def _catalog_size(q, rules, state, user):
 
 _FACILITIES = (
     (r'(?:wifi|wi fi|mang khong day)', 'wifi'),
-    (r'(?:may in|in an|in tai lieu|photocopy|may photo|may scan)', 'máy in và photocopy'),
+    (r'(?:may in|in an|in (?:photo )?tai lieu|photocopy|may photo|in photo|photo (?:sach|tai lieu)|may scan)', 'máy in và photocopy'),
     (r'(?:o cam|o dien|sac (?:laptop|dien thoai|may|pin)|cho sac)', 'ổ cắm sạc'),
     (r'(?:may lanh|dieu hoa)', 'máy lạnh'),
+    (r'(?:cho ngoi|con cho (?:trong|khong)|dong nguoi|(?<!ve )dong khong|vang khong)', 'số chỗ ngồi còn trống'),
     (r'(?:tu (?:gui|de|khoa) (?:do|balo|ba lo|cap)|gui (?:do|balo|ba lo|cap)|cho de (?:do|balo|ba lo|cap)|tu do ca nhan)', 'tủ gửi đồ'),
     (r'(?:gui xe|bai xe|do xe|dau xe|cho de xe)', 'chỗ gửi xe'),
     (r'(?:muon|thue) (?:laptop|may tinh xach tay|may tinh bang|ipad)', 'việc mượn laptop hoặc máy tính bảng'),
@@ -737,6 +768,130 @@ def _library_card(q, rules):
     )
 
 
+def _privacy(q, rules):
+    return Help(
+        '**Thông tin của bạn chỉ dùng cho tài khoản và việc mượn trả.**\n\n'
+        '- Mật khẩu được mã hóa một chiều, nên không ai đọc lại được, kể cả quản trị viên.\n'
+        '- Bạn đọc khác không xem được khoản mượn hay lịch sử chat của bạn.\n'
+        '- Thủ thư thấy tên, email và phiếu mượn để phục vụ tại quầy. Câu hỏi mình chưa trả lời được có thể được xem lại để bổ sung FAQ.\n'
+        '- Bạn tải dữ liệu, xóa lịch sử chat hoặc xóa tài khoản trong mục **Tài khoản**.\n\n'
+        'Đừng nhắn mật khẩu, mã đặt lại hay số thẻ ngân hàng vào khung chat.',
+        'answered', (_CONTACT_PAGE,), ('hours_contact',), ['Xóa tài khoản thế nào?', 'Đổi mật khẩu ở đâu?'],
+    )
+
+
+_OFFICES = (
+    (r'(?:hoc phi|mien giam hoc phi|no hoc phi)', 'học phí'),
+    (r'(?:diem chuan|xet tuyen|tuyen sinh|nguyen vong|hoc ba)', 'tuyển sinh'),
+    # "Chắc lịch thì gọi" reads the same as "lịch thi" once the accents are gone.
+    (r'(?:lich thi(?= (?:hoc k[iy]|cuoi k[iy]|giua k[iy]|k[iy]|mon|khi nao|o dau|bao gio|ket thuc|lai|hk)|$)|lich hoc|thoi khoa bieu|dang ky (?:mon|hoc phan|tin chi)|bang diem|xem diem|diem thi|diem ren luyen)', 'lịch học, lịch thi và điểm'),
+    (r'(?:hoc bong|ky tuc xa|ktx|bao hiem y te|giay xac nhan sinh vien|nghia vu quan su)', 'công tác sinh viên'),
+)
+
+
+def _other_office(q, rules):
+    name = next(label for pattern, label in _OFFICES if re.search(rf'\b{pattern}\b', q))
+    return Help(
+        f'Mình chỉ hỗ trợ việc của thư viện, nên không có thông tin về **{name}**.\n\n'
+        'Bạn xem trên trang trường https://ut.edu.vn/ hoặc gửi câu hỏi qua cổng hỗ trợ https://support.ut.edu.vn/.',
+        'not_found', (), (), ['Thư viện mở cửa lúc mấy giờ hôm nay?', 'Mượn sách trên website thế nào?'],
+    )
+
+
+def _damaged(q, rules):
+    return Help(
+        '**Có thể phải bồi thường. Bạn báo thư viện ngay, đừng tự dán hoặc sửa sách.**\n\n'
+        '1. Mang sách và thẻ đến quầy, chỉ rõ chỗ rách hoặc hỏng.\n'
+        '2. Thủ thư xem mức độ rồi báo cách xử lý: sửa lại, bồi thường hoặc mua đúng ấn bản để thay.\n'
+        '3. Chờ thủ thư xác nhận số tiền trước khi mua sách thay thế.\n\n'
+        'Quy định của LIC nêu việc khóa thẻ khi làm hỏng tài liệu từ lần thứ hai. '
+        'Nếu sách đã rách sẵn khi nhận, bạn báo ngay tại quầy trước khi ghi mượn.',
+        'needs_confirmation', (_LOAN_RULES_PAGE, _RULES_PAGE), ('library_rules:mat sach',),
+        ['Làm mất sách thư viện thì phải làm sao?', 'Số điện thoại thư viện là gì?'],
+    )
+
+
+def _thesis_loan(q, rules):
+    lead = '**Không mượn về nhà được.** ' if re.search(r'\b(?:muon|mang|dem)\b', q) else ''
+    return Help(
+        f'{lead}Luận văn, khóa luận, luận án, tạp chí và CD-ROM chỉ đọc tại thư viện. Trên website, các tài liệu này có nhãn **Đọc tại thư viện**.\n\n'
+        '1. Tìm đề tài trên website, ví dụ “Luận văn về logistics”.\n'
+        '2. Mang thẻ đến quầy và ghi mượn đọc tại chỗ.\n'
+        '3. Trả lại quầy sau khi đọc xong.\n\n'
+        'Nhiều đề tài có bản số trên [Thư viện số](https://thuvienso.ut.edu.vn/home). Quyền đọc toàn văn tùy tài khoản của bạn.',
+        'answered', (_LOAN_RULES_PAGE,), ('desk_rules:doc tai cho',),
+        ['Luận văn về logistics', 'Mỗi lần được lấy mấy cuốn để đọc tại chỗ?'],
+    )
+
+
+def _loan_rules(q, rules):
+    fee = f'- Trả trễ: {format_vnd(rules.fee)} mỗi cuốn, mỗi ngày.\n' if rules.fee else ''
+    hold = f'- Đăng ký xong, website giữ sách {rules.hold_days} ngày để bạn đến nhận.\n' if rules.hold_days else ''
+    return Help(
+        '**Quy định mượn sách trên website:**\n\n'
+        f'- Mượn tối đa {rules.max_loans} cuốn cùng lúc, mỗi cuốn {rules.loan_days} ngày.\n'
+        f'- Gia hạn 1 lần, thêm {rules.renew_days} ngày, khi sách chưa quá hạn.\n'
+        f'{hold}{fee}'
+        '- Luận văn, khóa luận, tạp chí và CD-ROM chỉ đọc tại thư viện.\n'
+        '- Xuất trình thẻ của chính bạn khi nhận và trả sách.\n\n'
+        'Các trang quy định của LIC ghi thời hạn và mức phí khác nhau, nên thủ thư xác nhận mức áp dụng tại quầy.',
+        'needs_confirmation', (_LOAN_RULES_PAGE, _RULES_PAGE), ('policy', 'fees'),
+        ['Mượn sách trên website thế nào?', 'Phí trễ hạn là bao nhiêu?', 'Gia hạn sách thế nào?'],
+    )
+
+
+def _citation(q, rules):
+    return Help(
+        '**Website tạo sẵn trích dẫn cho từng tài liệu.** Bạn không phải tự gõ.\n\n'
+        '1. Tìm tài liệu trong **Tra cứu tài liệu** và bấm **Xem chi tiết**.\n'
+        '2. Kéo xuống phần **Trích dẫn tài liệu**, chọn kiểu APA hoặc kiểu khoa bạn yêu cầu.\n'
+        '3. Bấm sao chép rồi dán vào danh mục tham khảo.\n\n'
+        'Trên danh sách kết quả, nút **Trích dẫn** chép nhanh theo kiểu APA. '
+        'Bạn đối chiếu lại tên tác giả và năm với tài liệu trước khi nộp bài.',
+        'answered', (), (), ['Tìm giáo trình logistics', 'Tải mẫu bìa báo cáo thực tập tốt nghiệp ở đâu?'],
+    )
+
+
+def _dress(q, rules):
+    return Help(
+        '**Bạn nên mặc đồng phục của trường khi đến thư viện.** Thông báo của LIC áp dụng từ 10/06/2024 yêu cầu sinh viên '
+        'mặc áo sơ mi hoặc áo thun đồng phục.\n\n'
+        'Mình chưa thấy quy định riêng về quần, váy hay dép, và chưa xác nhận thông báo này còn áp dụng. '
+        f'Bạn hỏi thư viện nếu cần chắc chắn:\n{CONTACT_LINES}',
+        'needs_confirmation', (_RULES_PAGE,), ('policy:dong phuc',),
+        ['Vào thư viện UTH cần thẻ gì?', 'Thư viện mở cửa lúc mấy giờ hôm nay?'],
+    )
+
+
+def _deposit(q, rules):
+    return Help(
+        'Mình chưa có hướng dẫn đã xác nhận về thủ tục **nộp lưu chiểu luận văn, khóa luận**.\n\n'
+        f'Bạn hỏi khoa quản lý và thư viện trước khi in bản nộp:\n{CONTACT_LINES}',
+        'needs_confirmation', (_CONTACT_PAGE,), ('support:lien he',),
+        ['Tải mẫu bìa báo cáo thực tập tốt nghiệp ở đâu?', 'Luận văn mượn về nhà được không?'],
+    )
+
+
+def _pickup_by_other(q, rules):
+    return Help(
+        '**Bạn nên tự đến nhận.** Quy định của LIC yêu cầu mỗi người xuất trình thẻ của chính mình khi mượn sách, '
+        'nên thủ thư có thể không giao cho người khác. Mình là chatbot nên không lấy sách thay bạn được.\n\n'
+        + (f'Website giữ sách {rules.hold_days} ngày kể từ hôm đăng ký. ' if rules.hold_days else '')
+        + f'Nếu không đến kịp, bạn gọi thư viện để hỏi trước:\n{CONTACT_LINES}',
+        'needs_confirmation', (_LOAN_RULES_PAGE, _CONTACT_PAGE), ('library_rules:the cua ban',),
+        ['Muốn hủy đăng ký mượn thì làm sao?', 'Thư viện mở cửa lúc mấy giờ hôm nay?'],
+    )
+
+
+def _bag(q, rules):
+    return Help(
+        'Nội quy không nhắc đến **ba lô, túi xách**. Danh sách vật dụng được mang vào phòng đọc gồm laptop, sách, vở và dụng cụ học tập.\n\n'
+        'Bạn hỏi thủ thư ở cửa phòng đọc về chỗ để ba lô, và giữ ví, điện thoại bên mình.',
+        'needs_confirmation', (_RULES_PAGE,), ('library_rules:laptop',),
+        ['Có được mang laptop vào phòng đọc không?', 'Mang đồ ăn vào thư viện được không?'],
+    )
+
+
 def _asks(*patterns):
     return re.compile('|'.join(patterns))
 
@@ -754,8 +909,25 @@ _PAYMENT_TROUBLE = _asks(
 
 # Ordered: the first match decides, so narrower questions come before broader ones.
 _TOPICS = (
+    (_other_office, _asks(rf'^(?!.*\b(?:sach|tai lieu|giao trinh|luan van|tim)\b).*\b(?:{"|".join(p for p, _ in _OFFICES)})\b(?!.*\b(?:sach|tai lieu|thu vien|luan van|giao trinh)\b)')),
+    (_loan_rules, _asks(r'\b(?:quy dinh|noi quy|dieu kien|chinh sach|luat)(?: (?:moi nhat|hien hanh|hien tai|chung|cua thu vien|thu vien|uth|ve|khi|viec))* muon(?: (?:va )?tra)?(?: (?:sach|tai lieu))?(?: (?:sach|tai lieu|moi nhat|hien hanh|cua thu vien|o thu vien|thu vien|uth|la gi|the nao|nhu the nao|ra sao|gi|co nhung gi|a))*$')),
+    (_citation, _asks(r'^(?!.*\b(?:sach|tim|giao trinh) (?:ve )?).*\b(?:trich dan|trich nguon|danh muc tham khao|apa|mla|ieee|bibtex)\b.*\b(?:the nao|lam sao|cach|kieu|chuan|o dau|giup|huong dan|theo|apa|mla|ieee)\b',
+                      r'\b(?:cach|lam sao|huong dan|tao) (?:de )?(?:ghi |viet |lam |tao )?(?:trich dan|tai lieu tham khao|danh muc tham khao)\b')),
+    (_dress, _asks(r'\b(?:mac|dien|di)\b.*\b(?:quan (?:short|dui|jean|ngan)|vay(?: ngan)?|dep (?:le|lao)|ao (?:ba lo|thun|khoac)|do ngu|dong phuc)\b.*\b(?:thu vien|phong doc|duoc|khong)\b',
+                   r'\b(?:trang phuc|quy dinh an mac|an mac)\b.*\b(?:thu vien|phong doc|the nao|khong)\b')),
+    (_deposit, _asks(r'\bnop (?:luu chieu|(?:quyen |cuon |ban )?(?:luan van|luan an|khoa luan|do an(?: tot nghiep)?))\b(?!.*\btre\b)', r'\b(?:luan van|luan an|khoa luan|do an tot nghiep)(?: tot nghiep)?(?: \w+){0,3} nop\b')),
+    (_thesis_loan, _asks(r'\b(?:tai lieu|sach|loai|cuon)\b(?: \w+){0,4} (?:chi |phai )(?:duoc |cho |cho phep )?(?:doc|xem) (?:tai cho|tai thu vien|o thu vien)\b', r'\bmuon (?:\w+ )?(?:luan van|khoa luan|luan an|do an tot nghiep|tap chi|cd rom)(?: tot nghiep| thac si| tien si)?(?: (?:ve|ve nha|o dau|the nao|duoc khong|ve duoc khong|co duoc khong|ve nha duoc khong|a))*$',
+                         r'\b(?:luan van|khoa luan|luan an|tap chi|cd rom)(?: tot nghiep| thac si| tien si)? (?:co )?(?:con )?(?:duoc |cho |the )?(?:muon|mang ve|dem ve)(?: (?:ve|nha|ve nha|o dau|the nao|duoc|khong|a))*$')),
+    (_pickup_by_other, _asks(r'\b(?:nho|nguoi khac|ban (?:be|minh|cung lop)|ban)\b.*\b(?:lay|nhan) (?:sach |ho |giup |gium |dum )*(?:sach|ho|giup|gium|dum)\b(?!.*\btra\b)',
+                             r'\b(?:lay|nhan) sach (?:ho|giup|gium|dum|thay)\b')),
+    (_damaged, _asks(r'\b(?:lam |bi |lo )*(?:rach|uot|hong|hu|ban|gay)(?: mat)? (?:mot |vai )?(?:trang )?(?:sach|cuon sach|tai lieu)\b.*\b(?:sao|phat|den|boi thuong|the nao|lam gi|khong)\b',
+                     r'\b(?:sach|tai lieu)\b(?: \w+){0,3} (?:bi )?(?:rach|uot|hong|gay bia|bung gay)\b.*\b(?:sao|phat|den|boi thuong|the nao|lam gi)\b(?!.*\btruoc khi muon\b)')),
+    (_privacy, _asks(r'\b(?:thong tin|du lieu|lich su(?: chat| muon)?)(?: ca nhan)?(?: cua)? (?:toi|minh|em|ca nhan|nguoi dung|ban doc)\b.*\b(?:lo|bao mat|an toan|ai xem|luu|rieng tu|bi xem|chia se)\b',
+                     r'\b(?:bao mat|quyen rieng tu|rieng tu)\b.*\b(?:thong tin|du lieu|the nao|khong|web|website)\b')),
+    (_bag, _asks(r'\b(?:mang|dem|deo|xach|de)\b.*\b(?:ba lo|balo|tui xach|cap sach|vali)\b.*\b(?:vao|phong doc|thu vien|duoc|khong)\b(?<!tu gui)')),
     (_forgot_card, _asks(r'\b(?:quen|mat|khong (?:co|mang|dem|cam))(?: (?:mang|dem|cam|theo))* the\b.*\b(?:muon|tra|nhan|vao)\b.*\b(?:khong|ko|k|sao|the nao)\b',
-                         r'\b(?:muon|tra|nhan) (?:sach|tai lieu)\b.*\b(?:quen|mat|khong (?:co|mang|dem|cam))(?: (?:mang|dem|cam|theo))* the\b',
+                         r'\b(?:muon|tra|nhan) (?:sach|tai lieu)\b.*\b(?:quen|mat|khong (?:co|mang|dem|cam)|chua (?:co|lam|nhan))(?: (?:mang|dem|cam|theo))* the\b',
+                         r'\bchua (?:co|lam|nhan)(?: duoc)? the\b.*\b(?:muon|tra|nhan|vao)\b.*\b(?:khong|ko|k|sao|the nao)\b',
                          r'\b(?:quen|mat) (?:mang )?the(?: thi)? (?:phai )?(?:lam sao|lam gi|the nao|sao)\b')),
     (_slip_code, _asks(r'\b(?:ma phieu|so phieu|ma muon)\b.*\b(?:la gi|la sao|o dau|xem|lay|quen|mat|de lam gi|khong nho)\b',
                        r'\b(?:quen|mat|khong nho|xem|tim) (?:lai )?(?:ma phieu|so phieu|phieu muon)\b')),
@@ -770,6 +942,8 @@ _TOPICS = (
                        r'^(?:(?:khong phai|dau phai) (?:cai|y) (?:nay|do|vay))$')),
     (_fee_dispute, _asks(r'\b(?:phat|phi|tien phat)\b.*\b(?:oan|nham|sai|vo ly|khong dung|khieu nai)\b', r'\b(?:khieu nai|mien(?! phi\b(?! (?:tre|phat|qua)))|giam|xin mien|xin giam)\b.*\b(?:phi|phat|tien phat)\b')),
     (_site_account, _asks(r'\b(?:tai khoan|mat khau)\b.*\b(?:web|website|trang (?:web )?nay|o day|tren day)\b',
+                          r'\btai khoan(?: (?:cua )?(?:toi|minh|em))? (?:dang |bi )+(?:khoa|chan|vo hieu(?: hoa)?)\b', r'^(?:(?:toi|minh|em|sao|vi sao|tai sao) )*bi (?:khoa|chan) tai khoan\b',
+                          r'\b(?:xoa|huy) (?:luon )?tai khoan\b(?!.*\b(?:opac|dspace|thu vien so)\b)',
                           rf'^(?:(?:{_SELF}|lam sao|lam the nao|cach|muon|de|cho|hoi|bi|lo|vua) )*(?:quen|doi|dat lai|lay lai|khong nho) (?:lai )?mat khau(?: (?:dang nhap|roi|thi|cua (?:toi|minh|em)))*(?: (?:lam sao|lam gi|the nao|nhu the nao|phai lam sao|phai lam gi|sao|o dau|kieu gi|duoc khong|a|vay|bay gio))*$',
                           r'^(?:(?:toi|minh|em|lam sao|lam the nao|cach|muon|de|cho|hoi) )*(?:dang k[iy]|tao|mo|lap) tai khoan(?: (?:nhu )?(?:the nao|lam sao|o dau|kieu gi|ra sao|ban doc|moi))*(?: a)?$')),
     (_catalog_size, _asks(r'\bthu vien\b(?: \w+){0,3} bao nhieu (?:dau |cuon |quyen )?(?:sach|tai lieu|an pham)(?: (?:vay|the|a|tat ca))*$',
@@ -787,6 +961,7 @@ _TOPICS = (
                      r'\b(?:dong|nop|tra) (?:tien )?(?:phi|phat|no)\b.*\b(?:vnpay|qr|the ngan hang|ngan hang|vi dien tu)\b',
                      r'\b(?:thu vien|website|web)\b.*\b(?:thanh toan|tra tien) (?:online|truc tuyen|qua mang|bang (?:the|qr|vnpay|momo))\b',
                      r'^(?:(?:thanh toan|dong tien|tra tien|cach|huong dan|co|dung|qua|bang) )*(?:vnpay|(?:quet )?(?:ma )?qr)(?: (?:the nao|nhu the nao|lam sao|duoc khong|khong|a|la gi))*$',
+                     r'\bvnpay\b.*\b(?:app|ung dung|ngan hang|momo|zalopay|dien thoai|quet)\b', r'\b(?:quet|qr)\b.*\bvnpay\b',
                      r'\bvnpay\b.*\b(?:toi thieu|it nhat|tien that|tru tien|mat phi|an toan|thu nghiem|sandbox)\b',
                      r'\b(?:phi|phat|tien phat)\b.*\b(?:dong|nop|tra) o dau\b')),
     (_renewal, _asks(rf'\bgia han\b.*(?:\b(?:may lan|bao nhieu (?:lan|ngay)|may ngay|{_HOW}|web|website|online|truc tuyen|them|duoc)\b)',
@@ -799,18 +974,23 @@ _TOPICS = (
                          rf'\b{_NOT_RETURNED}\b(?!.*\b(?:phi|phat|tien|bao nhieu|nhieu)\b).*\b(?:lam gi|lam sao|phai sao|thi sao|the nao|xu ly|co sao|bi gi|bi sao)\b')),
     (_late_fee, _asks(rf'\b{_NOT_RETURNED}\b.*\b(?:phi|phat|tien)\b',
                       rf'\b{_LATE}\b.*\b{_MONEY}\b', rf'\b{_MONEY}\b.*\b{_LATE}\b',
-                      r'\b(?:phi|tien|muc) (?:phat|tre han|tra tre|qua han|tra cham)\b.*\b(?:bao nhieu|the nao|nhieu|may|tinh)\b')),
+                      r'\b(?:phi|tien|muc) (?:phat|tre han|tra tre|qua han|tra cham|tre)\b.*\b(?:bao nhieu|the nao|nhieu|may|tinh)\b',
+                      rf'\b(?:phi|tien phat)\b.*\btre {_NUMBER} (?:ngay|tuan|thang)\b',
+                      rf'\btre (?:{_NUMBER}|nua) (?:ngay|tuan|thang)\b.*\b(?:phat|phi|dong) (?:\w+ )?(?:bao nhieu|may|nhieu)\b')),
     (_cancel, _asks(r'\b(?:huy|bo|rut) (?:phieu |yeu cau |viec )?(?:dang k[iy]|dat (?:cho|muon|truoc)|phieu)(?: muon)?\b.*\b(?:lam sao|the nao|o dau|cach|duoc|khong|kieu gi)\b',
-                    r'\b(?:cach|lam sao|muon) (?:de )?huy (?:dang k[iy]|dat cho|phieu)\b')),
+                    r'\b(?:cach|lam sao|muon) (?:de )?huy (?:dang k[iy]|dat cho|phieu)\b',
+                    r'\b(?:dang k[iy]|dat)(?: muon| cho)?(?: sach| tai lieu)?(?: \w+){0,2} (?:roi|xong|nham)?\b.*\b(?:muon |can |gio )?(?:huy|khong (?:muon|can) nua|doi y)\b')),
     (_no_pickup, _asks(r'\b(?:dang k[iy]|dat)\b.*\b(?:khong|chua|quen) (?:\w+ )?(?:den |toi |di |ra )?(?:lay|nhan)\b',
                        r'\bgiu (?:sach |phieu )?cho\b.*\b(?:bao lau|may ngay|bao nhieu ngay|(?:den|toi) (?:khi nao|bao gio|ngay nao))\b',
                        r'\b(?:bao lau|may ngay|bao nhieu ngay|khi nao|bao gio)\b.*\b(?:phai|can) (?:den |toi |di |ra )?(?:quay )?(?:lay|nhan) sach\b',
                        r'\bphieu (?:\w+ ){0,3}(?:tu huy|bi huy|het han)\b')),
     (_after_reserve, _asks(r'\b(?:dang k[iy](?: muon)?|dat (?:cho|muon))(?: sach)? (?:xong|roi|thanh cong)\b.*\b(?:lam gi|the nao|lam sao|o dau|khi nao|sao|bao gio)\b',
                            r'\bsau khi (?:dang k[iy]|dat)(?: muon| cho)?\b.*\b(?:lam gi|the nao|lam sao|o dau)\b',
-                           r'\b(?:nhan|lay) sach (?:da )?(?:dang k[iy]|dat)\b.*\b(?:o dau|the nao|lam sao|khi nao)\b')),
+                           r'\b(?:nhan|lay) sach (?:da )?(?:dang k[iy]|dat)\b.*\b(?:o dau|the nao|lam sao|khi nao)\b',
+                           rf'\b(?:sach|cuon)(?: sach)?(?: {_SELF})? (?:da |vua |moi )?(?:dang k[iy]|dat)(?: muon| truoc)?\b.*\b(?:khi nao|bao gio|o dau)\b.*\b(?:lay|nhan|co|duoc)\b',
+                           r'\b(?:sach|cuon)(?: sach)? (?:toi|minh|em) (?:da |vua |moi )?(?:dang k[iy]|dat)(?: muon| truoc| cho)?(?: (?:con|co|duoc|giu))+ khong\b')),
     (_borrow_for_friend, _asks(r'\bmuon (?:sach )?(?:ho|giup|dum) (?:cho )?(?:ban|nguoi khac|ban be)\b.*\b(?:duoc|khong|the nao)\b')),
-    (_outside_reader, _asks(rf'\b(?:cuu sinh vien|sinh vien (?:da )?(?:tot nghiep|ra truong)|nguoi ngoai(?: truong)?|sinh vien truong khac|khach (?:ngoai|vang lai))\b.*\bmuon\b.*\b{_YES_NO}\b')),
+    (_outside_reader, _asks(r'\b(?:tot nghiep|ra truong)(?: roi| xong)?\b.*\bmuon (?:duoc )?(?:sach|tai lieu)\b.*\b(?:khong|chua|nua)\b', rf'\b(?:cuu sinh vien|sinh vien (?:da )?(?:tot nghiep|ra truong)|nguoi ngoai(?: truong)?|sinh vien truong khac|khach (?:ngoai|vang lai))\b.*\bmuon\b.*\b{_YES_NO}\b')),
     (_semester, _asks(r'\bmuon\b.*\b(?:ca|suot|het|tron|nguyen) (?:hoc ky|hoc ki|ky|ki|nam hoc|nam)\b')),
     (_max_books, _asks(rf'\bmuon {_NUMBER} (?:cuon|quyen|sach)(?: sach)?(?: (?:cung luc|mot luc|mot lan|1 lan|1 luc))? (?:thi )?(?:co )?(?:duoc|dc) (?:khong|ko|k)\b',
                        r'\bmuon\b(?: \w+){0,4}? (?:toi da|nhieu nhat|duoc|bao nhieu|may)(?: \w+){0,3}? (?:cuon|quyen|sach|tai lieu)\b',
@@ -848,12 +1028,16 @@ _TOPICS = (
     (_evening, _asks(r'\bthu vien\b(?!.*\b\d{1,2} ?(?:h|gio)\b).*\b(?:buoi toi|ban dem|ca dem|24 24|24 7)\b')),
     (_tet, _asks(r'\btet\b.*\bnghi\b.*\b(?:ngay nao|khi nao|bao gio|may ngay|bao lau|tu ngay)\b',
                  r'\b(?:nghi|lich) tet\b.*\b(?:ngay nao|khi nao|bao gio|may ngay|bao lau|the nao)\b')),
-    (_facility, _asks(rf'\b(?:thu vien|co|cho|cho nao|o dau|duoc)\b.*\b(?:{"|".join(p for p, _ in _FACILITIES)})\b.*',
-                      rf'\b(?:{"|".join(p for p, _ in _FACILITIES)})\b.*\b(?:thu vien|khong|o dau)\b')),
+    (_facility, _asks(rf'^(?!.*\b(?:qua dem|rua xe|thue xe|xe om)\b).*\b(?:thu vien|co|con|cho|cho nao|o dau|duoc)\b.*\b(?:{"|".join(p for p, _ in _FACILITIES)})\b.*',
+                      rf'^(?!.*\b(?:qua dem|rua xe|thue xe|xe om)\b).*\b(?:{"|".join(p for p, _ in _FACILITIES)})\b.*\b(?:thu vien|khong|o dau)\b')),
 )
 _UNCONFIRMED = {topic: pattern for topic, pattern in _TOPICS
-                if topic in (_facility, _outside_reader, _volunteer, _tet, _library_card)}
+                if topic in (_facility, _outside_reader, _volunteer, _tet, _library_card, _bag)}
 _READS_DATA = {_my_fee, _catalog_size}
+# The knowledge base has its own entry for these; its exact wording wins over the shorter answer here.
+_DEFERS = {_damaged, _dress, _bag, _thesis_loan}
+# These answer even when the question holds a word that usually belongs to another route.
+_ALWAYS_HERE = {_forgot_card, _damaged, _thesis_loan, _deposit, _citation, _facility}
 _FEE_TOPICS = {_late_fee, _fee_dispute, _due_today, _late_return, _pay_fee, _payment_trouble, _owing_blocks, _my_fee}
 _POLICY_CATEGORY = {_late_fee: 'fees', _due_today: 'fees', _max_books: 'policy', _loan_term: 'policy', _renewal: 'renewal'}
 _FOLLOWUP_FEE = re.compile(
@@ -874,7 +1058,7 @@ def _mentions_fee(history):
 
 
 def _leaves(q):
-    return _LEAVE.search(q) and topic_for(q) is not _forgot_card
+    return _LEAVE.search(q) and topic_for(q) not in _ALWAYS_HERE
 
 
 def topic_for(q):
@@ -978,6 +1162,8 @@ def _library_has_answered(topic, q, rows):
     for row in rows:
         if row['status'] == 'verified' and row['category'] == category:
             return True
+        if topic in _DEFERS and q in [normalize(text) for text in (row['question'], *row['aliases'])]:
+            return True
         if row['status'] in ('verified', 'reviewed_public'):
             asked = [normalize(text) for text in (row['question'], *row['aliases'])]
             if q in asked or (pattern and any(pattern.search(text) for text in asked)):
@@ -1058,6 +1244,9 @@ def reader_help(state, q, question, history, user, load_published):
             or len(_ENGLISH.findall(q)) >= 2):
         return None
     spoken = question.casefold()
+    if 'đồ án' in spoken:
+        # Without accents a graduation project looks like food.
+        q = re.sub(r'\bdo an\b', 'doan', q)
     if 'muộn' in spoken and 'mượn' not in spoken:
         # Without accents "trả muộn" (late) looks like "mượn" (borrow).
         q = re.sub(r'\bmuon\b', 'cham', q)

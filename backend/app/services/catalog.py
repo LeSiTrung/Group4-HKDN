@@ -54,6 +54,7 @@ _SPACED_SEARCH_TERM=re.compile(_QUOTED_TEXT+r'|(?P<term>(?<![\w+#])(?:p\s+y\s+t\
 _QUESTION_CLAUSE=re.compile(_QUOTED_TEXT+r'|(?P<end>[.!?;](?=\s|$)|\n)')
 _TOPIC_REFINEMENT=r'^(?:(?:toi|minh|em) )?(?:muon )?tap trung (?:vao|ve) (.+)$'
 _SEARCH_NOISE={'tim','sach','tai','lieu','theo','quyen','cuon','tac','gia','chu','de','nguoi'}
+CONTENT_NOISE=frozenset(STOP|_SEARCH_NOISE)
 _ENGLISH_STOP=frozenset({'a','an','the','to','of','for','in','on','with','and'})
 _ENGLISH_PREPOSITIONS=frozenset({'the','of','for','with','and'})
 _RESOURCE_NAMES=r'proquest|stinet|doab|doaj|co so du lieu'

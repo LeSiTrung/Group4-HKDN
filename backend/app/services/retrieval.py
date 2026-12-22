@@ -5,6 +5,7 @@ import math
 import os
 import re
 import threading
+import unicodedata
 from collections import Counter
 from functools import lru_cache
 
@@ -68,8 +69,20 @@ _RERANK_FUNCTION_WORDS = frozenset({
 })
 
 
+_WHEN = (
+    r'(?:hom nay|ngay mai|mai|bay gio|gio nay|luc nay|hien gio|hien tai|(?:sang|trua|chieu|toi)(?: nay| mai)?|cuoi tuan|buoi|'
+    r'thu (?:hai|ba|tu|nam|sau|bay|[2-7])|t[2-7]|chu nhat|cn|luc|tam|khoang|sau|\d{1,2}(?:(?:h|g)(?:\d{2})?|(?: \d{2})?(?: gio)?)(?: ruoi| \d{2})?)'
+)
+_STILL_OPEN = re.compile(
+    rf'^(?:(?:{_WHEN}|thu vien|tv|uth|vay|the|thi|ad|oi|cho hoi) )*(?:(?:co|con|van|da) )*mo (?:khong|ko|k|hong|chua|nua)(?: (?:khong|a|ad|vay|nhi|ban|em|the))*$'
+)
+
+
 def expand_library_terms(text):
     normalized = normalize(text)
+    if _STILL_OPEN.fullmatch(normalized):
+        # "17h còn mở không" leaves out what is open. Here it can only be the library.
+        text = re.sub(r'\b(mở|mo)\b', r'\1 cửa', unicodedata.normalize('NFC', text), count=1, flags=re.IGNORECASE)
     if _OPAC_PASSWORD.fullmatch(normalized):
         return 'Quên mật khẩu OPAC thì làm sao?'
     if _OPAC_EMPTY.fullmatch(normalized):

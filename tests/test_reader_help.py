@@ -83,6 +83,35 @@ def test_loan_rules_are_answered_with_a_figure_and_a_caveat(ask, question, expec
 
 
 @pytest.mark.parametrize(('question', 'expected'), [
+    ('Phí trễ 1 tháng là bao nhiêu', '**30.000đ**'),
+    ('trễ nửa tháng phạt bao nhiêu', '**15.000đ**'),
+    ('Quy định mượn sách của thư viện', 'Mượn tối đa 5 cuốn'),
+    ('Mượn luận văn về nhà được không?', '**Không mượn về nhà được.**'),
+    ('Luận văn còn mượn được không', '**Không mượn về nhà được.**'),
+    ('Làm rách sách có bị phạt không', 'đừng tự dán'),
+    ('Nhờ bạn lấy sách giùm được không', '**Bạn nên tự đến nhận.**'),
+    ('Mình muốn mượn sách mà chưa có thẻ thì sao?', 'thẻ'),
+    ('Mình bị khoá tài khoản web thì sao', 'liên hệ thư viện để mở lại'),
+    ('Đổi mật khẩu ở đâu', 'Cập nhật mật khẩu'),
+    ('Xoá tài khoản được không', 'tự xóa tài khoản'),
+    ('Thông tin của mình có bị lộ không', 'không ai đọc lại được'),
+    ('Làm sao để trích dẫn tài liệu theo APA', 'tạo sẵn trích dẫn'),
+    ('Mặc quần short vào thư viện được không', 'đồng phục'),
+    ('Có được mang balo vào phòng đọc không', 'ba lô, túi xách'),
+    ('Khoá luận nộp cho thư viện thế nào', 'nộp lưu chiểu'),
+    ('Học phí ngành logistics bao nhiêu', '**học phí**'),
+    ('Điểm chuẩn UTH năm nay', '**tuyển sinh**'),
+    ('Còn chỗ ngồi không', '**số chỗ ngồi còn trống**'),
+    ('Sách tôi đặt còn không', 'Sách đang mượn'),
+    ('Đặt sách rồi muốn huỷ thì sao', 'hủy'),
+])
+def test_everyday_wordings_reach_the_right_topic(ask, question, expected):
+    reply = ask(question)
+    assert expected in reply['answer']
+    assert not reply.get('books')
+
+
+@pytest.mark.parametrize(('question', 'expected'), [
     ('Mượn sách trên web này như thế nào?', 'nhận sách tại quầy'),
     ('Đăng ký mượn xong thì làm gì tiếp?', 'đọc mã phiếu'),
     ('Đăng ký mượn rồi mà không đến lấy thì sao?', 'phiếu tự hủy'),

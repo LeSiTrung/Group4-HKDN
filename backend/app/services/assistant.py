@@ -52,11 +52,13 @@ from .catalog import (
     unquoted_text,
 )
 from .circulation import (
+    READ_ON_SITE,
     attach_circulation,
     build_book_circulation,
     format_vnd,
     list_user_loans,
     locally_managed_book_ids,
+    reads_on_site,
     user_summary,
 )
 from .knowledge import published_rows, today
@@ -79,6 +81,15 @@ from .reader_help import (
 from .reader_id_guidance import mentioned_reader_credentials, reader_card_guidance
 from .recommendations import is_recommendation_request, recommend_books
 from .retrieval import expand_library_terms, retrieve_knowledge
+from .topic_request import (
+    describe,
+    drop_lookalikes,
+    find_stock_books,
+    find_topic_books,
+    parse_stock_request,
+    parse_topic_request,
+    typed_query,
+)
 
 _STAGE_CALLBACK: ContextVar = ContextVar('_assistant_stage_callback', default=None)
 _PUBLISHER_LINE = re.compile(r'(?im)^\s*Thông tin xuất bản\s*:\s*(.+?)\s*$')
@@ -931,8 +942,8 @@ def answer_library_hours(state, question, q, history, *, get_published_rows=None
                     sources=with_dir,
                 )
             return result(
-                f'{WEEKDAY_LABELS[weekday]}, lúc {clock}{location}:\n'
-                + campus_hours(f'{line_verdict}.', campuses=campuses, addresses=addresses),
+                f'{WEEKDAY_LABELS[weekday]}, lúc {clock}{location}: {line_verdict}.\n\n'
+                + campus_hours(WEEKLY_LINE, campuses=campuses, addresses=addresses),
                 sources=with_dir,
             )
         return result(
@@ -1008,6 +1019,14 @@ def answer_library_hours(state, question, q, history, *, get_published_rows=None
             f'chưa xác nhận được lúc {clock} (hướng dẫn LIC 2024/11 chưa ghi rõ giờ nghỉ trưa; khung giờ {hours}).'
             if uncertain else f'{default_verdict} (theo hướng dẫn LIC 2024/11).'
         )
+        if not clock_overrides:
+            # Every campus keeps the same hours, so the verdict is said once.
+            return result(
+                f'{label}, lúc {clock}{location}: {usual}\n\n'
+                + campus_hours(WEEKLY_LINE, campuses=campuses, addresses=addresses),
+                'needs_confirmation' if uncertain else 'answered',
+                final_sources,
+            )
         return result(
             f'{label}, lúc {clock}{location}:\n' + campus_hours(usual, clock_overrides, campuses, addresses=addresses),
             'needs_confirmation' if uncertain else 'answered',
@@ -1676,6 +1695,7 @@ _OWN_LOANS_QUERY = re.compile(
     r'(?:(?:ma )?(?:toi|minh|em|e) )?(?:dang borrowtoken|da dang ky borrowtoken|dang giu cho)'
     r'(?: (?:nhung )?(?:sach|tai lieu|cuon) (?:nao|gi)| (?:sach |cuon )?(?:gi|nao)| cua (?:toi|minh|em))?'
     r'(?: khong| a| nhe| voi)?$'
+    r'|^(?:toi|minh|em) (?:co |con |dang )+(?:sach|cuon|tai lieu)(?: sach)?(?: nao)? chua (?:tra|returntoken)(?: khong| a| vay)*$'
 )
 _OWN_DUE_QUERY = re.compile(
     r'^(?:(?:(?:xem|kiem tra|cho (?:toi|minh|em|e) (?:xem|biet)) )?'
@@ -2013,6 +2033,15 @@ def _try_circulation_assist(state, question: str, intent_q: str, unquoted: str, 
                     'kind': 'digital',
                     'read_online_url': book['url'],
                 },
+            }
+        if circ['read_on_site'] and not circ['user_loan']:
+            return {
+                **result(f'**“{book["title"]}” không cho mượn về nhà.** {READ_ON_SITE}', 'answered', cite,
+                         ['Tài liệu nào của thư viện chỉ được đọc tại chỗ?', 'Thư viện mở cửa lúc mấy giờ hôm nay?'],
+                         'circulation'),
+                'books': [enriched],
+                'list_book_ids': [book['id']],
+                'context_query': 'Tìm theo nhan đề ' + book['title'],
             }
         if not user:
             if circ['available'] <= 0:
@@ -2391,27 +2420,72 @@ def _list_overview(state, q, shown, attributes, user):
             lines += ['', f'{len(books) - len(years)} cuốn chưa ghi năm xuất bản nên không được so sánh.']
         number = chosen[0][0]
         return {**result('\n'.join(lines), 'answered', cite, [f'Tóm tắt cuốn số {number}', f'Mượn cuốn số {number}'], 'catalog'), **common}
+    books, lines, first, unconfirmed = _stock_lines(state, books, user)
+    return {**result('\n'.join(lines), 'needs_confirmation' if unconfirmed else 'answered', cite,
+                     [f'Mượn cuốn số {first}'] if first else [], 'catalog'),
+            'books': books, 'list_book_ids': common['list_book_ids']}
+
+
+def _stock_lines(state, books, user):
+    """One line per book saying whether it can be borrowed, and the number of the first one that can."""
     with state.db() as db:
         books = attach_circulation(db, books, state.settings, user['id'] if user else None)
         managed = locally_managed_book_ids(db, [b['id'] for b in books if b['kind'] != 'digital'])
     lines, first, unconfirmed = [], None, False
     for number, book in enumerate(books, 1):
+        # Editions of a textbook share one title, so the year tells them apart.
+        year = re.search(r'\b(?:19|20)\d{2}\b', book['year'] or '')
+        name = f'{number}. **{book["title"]}**' + (f' ({year[0]})' if year else '')
         if book['kind'] == 'digital':
-            lines.append(f'{number}. **{book["title"]}**: tài liệu trực tuyến, không cần mượn bản giấy.')
+            lines.append(f'{name}: tài liệu trực tuyến, không cần mượn bản giấy.')
+            continue
+        if reads_on_site(book):
+            lines.append(f'{name}: chỉ đọc tại thư viện, không cho mượn về.')
             continue
         stock = book['circulation']
         if stock['available'] and first is None:
             first = number
         if book['id'] in managed:
-            lines.append(f'{number}. **{book["title"]}**: còn {stock["available"]}/{stock["total_copies"]} bản.')
+            lines.append(f'{name}: còn {stock["available"]}/{stock["total_copies"]} bản.')
         else:
             unconfirmed = True
-            lines.append(f'{number}. **{book["title"]}**: '
+            lines.append(f'{name}: '
                          + ('đăng ký được trên website.' if stock['available'] else 'đã đủ lượt đăng ký, tạm thời chưa mượn được.'))
     if unconfirmed:
         lines += ['', 'Với sách chưa ghi số bản, bạn hỏi thủ thư hoặc xem tại kệ để biết chắc còn sách.']
-    return {**result('\n'.join(lines), 'needs_confirmation' if unconfirmed else 'answered', cite,
-                     [f'Mượn cuốn số {first}'] if first else [], 'catalog'), **common}
+    return books, lines, first, unconfirmed
+
+
+def _stock_reply(state, question, user):
+    """Answer "sách X còn không" with the copies of X, not with titles that share a word."""
+    topic = parse_stock_request(question) if getattr(state.settings, 'circulation', False) else ''
+    if not topic:
+        return None
+    printed, digital, close = find_stock_books(state, topic)
+    books = printed or (digital if close else [])
+    context = {'context_query': f'Tìm sách {topic}'}
+    if not books:
+        return {**result(f'Mình chưa thấy sách nào về **{topic}** trong danh mục của website. '
+                         'Bạn thử tên ngắn hơn, hoặc tìm trực tiếp trên OPAC.', 'not_found',
+                         [{'title': 'Mở OPAC thư viện', 'url': _OPAC_HOME_URL, 'checked_at': None}],
+                         [f'Tìm sách {topic}'], 'catalog'), 'books': [], **context}
+    context['list_book_ids'] = [book['id'] for book in books]
+    cite = [{'title': b['title'], 'url': b['url'], 'checked_at': b['checked_at']} for b in books]
+    if not printed:
+        return {**result(f'Mình chỉ thấy bản đọc trực tuyến về **{topic}**, không thấy sách giấy. '
+                         'Bạn mở được từ thẻ tài liệu, tùy quyền truy cập của tài khoản.', 'answered', cite, ['Tóm tắt cuốn số 1'] if len(books) > 1 else [], 'catalog'), 'books': books, **context}
+    books, lines, first, unconfirmed = _stock_lines(state, books, user)
+    ready = sum(book['circulation']['available'] > 0 and not reads_on_site(book) for book in books)
+    if not close:
+        lead = f'Mình chưa thấy cuốn nào có tên chứa “{topic}”. Đây là các cuốn gần nhất:'
+    elif not ready:
+        lead = f'**Hiện chưa có cuốn nào về {topic} mượn về được.**'
+    elif ready == len(books):
+        lead = f'**{"Bạn đăng ký mượn được cuốn này." if ready == 1 else f"Bạn đăng ký mượn được cả {ready} cuốn về {topic} dưới đây."}**'
+    else:
+        lead = f'**Bạn đăng ký mượn được {ready} trong {len(books)} cuốn về {topic} dưới đây.**'
+    return {**result('\n'.join([lead, '', *lines]), 'needs_confirmation' if unconfirmed else 'answered', cite,
+                     [f'Mượn cuốn số {first}'] if first else [], 'catalog'), 'books': books, **context}
 
 
 def _listing_answer(books, total):
@@ -2424,9 +2498,42 @@ def _listing_answer(books, total):
     years = [int(match[0]) for book in books if (match := re.search(r'\b(?:19|20)\d{2}\b', book['year'] or ''))]
     if len(years) > 1 and min(years) != max(years):
         lead += f', xuất bản từ {min(years)} đến {max(years)}'
-    hint = ('Bấm vào thẻ sách để xem chi tiết hoặc đăng ký mượn.' if print_count else
+    on_site = sum(reads_on_site(book) for book in books)
+    hint = ('Các bản giấy này chỉ đọc tại thư viện. Bấm vào thẻ tài liệu để xem chi tiết.' if on_site and on_site == print_count else
+            'Bấm vào thẻ sách để xem chi tiết hoặc đăng ký mượn.' if print_count else
             'Bấm vào thẻ tài liệu để xem chi tiết và điều kiện đọc trực tuyến.')
     return f'{lead}. {hint}'
+
+
+def _borrow_suggestions(state, books):
+    suggestions = ['Tóm tắt cuốn số 1'] if len(books) > 1 else []
+    number = next((n for n, book in enumerate(books, 1) if book['kind'] != 'digital' and not reads_on_site(book)), None)
+    if number and getattr(state.settings, 'circulation', False):
+        suggestions.append(f'Mượn cuốn số {number}')
+    return suggestions
+
+
+def _topic_books_reply(state, question, depth):
+    """Search for a named kind of document, the newest titles or exam practice on a topic."""
+    request = parse_topic_request(question)
+    if request is None:
+        return None
+    if request.kind == 'digital' and not request.newest and not request.year:
+        return answer_question(state, f'Tìm tài liệu số về {request.topic}', _depth=depth + 1) if depth < 2 else None
+    books, total, extra, semantic_status = find_topic_books(state, request)
+    context = {'context_query': f'Tìm sách {request.topic}'}
+    if not books:
+        if request.label in ('bài báo', 'tạp chí'):
+            return None
+        name = request.label or 'tài liệu'
+        return {**result(f'Mình chưa thấy {name} nào về **{request.topic}** trong danh mục của website. '
+                         'Bạn thử từ khóa ngắn hơn, hoặc tìm trực tiếp trên OPAC và Thư viện số.',
+                         'needs_confirmation' if semantic_status else 'not_found',
+                         [{'title': 'Mở OPAC thư viện', 'url': _OPAC_HOME_URL, 'checked_at': None}],
+                         [f'Tìm sách {request.topic}'], 'catalog'), 'books': [], **context}
+    return {**result(describe(request, books, total, extra), 'answered',
+                     [{'title': b['title'], 'url': b['url'], 'checked_at': b['checked_at']} for b in books],
+                     _borrow_suggestions(state, books), 'catalog'), 'books': books, **context}
 
 
 def answer_question(state, question, history=None, *, on_stage=None, book_id=None, user=None, _depth=0):
@@ -2677,6 +2784,10 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         reviewed = reviewed_service(original_question, reviewed_q, turn_published_rows())
         if reviewed:
             return _reviewed_reply(reviewed)
+        # "Luận văn về logistics" names a topic. A rule that mentions theses must not answer it.
+        topical = _stock_reply(state, original_question, user) or _topic_books_reply(state, original_question, _depth)
+        if topical is not None:
+            return topical
     if book_id is None and not raw_opac_id and question == unquoted:
         both = _depth < 2 and answer_each_part(
             state, original_question, history, user, turn_published_rows, source,
@@ -3232,6 +3343,8 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
                     books = exact_bare
                 else:
                     books,semantic_status=search_books_with_status(state,query)
+                    if not attributes:
+                        books=drop_lookalikes(typed_query(original_question,query),books)
             attribute=direct[0] if direct else (book_attribute(intent_q) or (attributes[0] if attributes else None) or ('shelf' if asks_ddc else None))
             if direct and attribute not in attributes:
                 attributes=[attribute,*attributes]
@@ -3289,6 +3402,9 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
                     else:
                         lines=[]
                         for book,circ in local_checked:
+                            if circ['read_on_site']:
+                                lines.append(f"• {book['title']}: Chỉ đọc tại thư viện, không cho mượn về.")
+                                continue
                             lines.append(f"• {book['title']}: Hệ thống thư viện hiện còn {circ['available']}/{circ['total_copies']} bản (đang theo dõi mượn trả tại cơ sở dữ liệu web).")
                         unknown = [b['title'] for b in books if b['kind'] != 'digital' and b.get('id') not in managed_ids]
                         for title in unknown:
@@ -3312,10 +3428,7 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
                         status = 'answered'
                 suggestions=[]
                 if not recommendation and not attributes and not selected_book and len(books)>1:
-                    suggestions=['Cuốn nào mới nhất?','Tóm tắt cuốn số 1']
-                    borrowable=next((number for number,book in enumerate(books,1) if book['kind']!='digital'),None)
-                    if borrowable and getattr(state.settings,'circulation',False):
-                        suggestions.append(f'Mượn cuốn số {borrowable}')
+                    suggestions=['Cuốn nào mới nhất?',*_borrow_suggestions(state,books)]
                 if recommendation and not attribute and not (borrowing and natural):
                     if not recommendation['level']:
                         suggestions.append('Em mới học')
