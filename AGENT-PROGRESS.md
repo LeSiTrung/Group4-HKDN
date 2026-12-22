@@ -13,14 +13,16 @@ Nhánh `feat/defense-kit` từ `bdbcd6e` (`main`). Không đổi lược đồ.
   - “Gia hạn sách giúp mình” liệt kê phiếu gia hạn được, không còn trả lời quy định chung.
   - Mọi cách hỏi theo tác giả đều tìm trong trường tác giả. “Sách cùng tác giả” dùng cuốn đang hiển thị. “Sách của ngành X” được hiểu là chủ đề.
   - “Trích dẫn cuốn số 1” trả APA 7 và IEEE. “Còn không?” nói rõ sách chưa kiểm kê vẫn đăng ký được.
+  - Trích dẫn chỉ ghi người viết: bỏ học vị, “(Chủ biên)”, người dịch và giảng viên hướng dẫn. Trang web và máy chủ cho kết quả giống nhau trên cả 27.969 biểu ghi.
+  - Bảng so sánh tài liệu bỏ nhãn kỹ thuật “Thesis”, “Article” và không hiện dòng kệ với tài liệu số.
   - Yêu cầu viết hộ luận văn, bài tập được từ chối kèm gợi ý tài liệu.
   - Trang **Sách đang mượn** chờ phản hồi `/health` đầu tiên rồi mới gọi API, nên không còn báo mất kết nối lúc mới mở.
   - Đọc tệp riêng không còn tách rời chữ tiếng Việt trong PDF. Thẻ ôn tập ưu tiên che số tiền, mốc thời gian.
   - Lỗi nhập tệp hiện bằng tiếng Việt. Nhật ký có nhãn cho việc giao và hoàn tất công việc.
   - Gỡ dữ liệu mẫu trả lại đúng số dòng tồn kho ban đầu.
-- **Kiểm chứng:** 2.742 Pytest đạt trong 153 tệp, 2 ca bỏ qua (cần Tesseract tiếng Việt), gồm nhóm chạy trên PostgreSQL 16 riêng cho kiểm thử; 439/439 Vitest (51 bộ); 92/92 RAG (`public-faqs`, trích dẫn 55/55, p50 38,3 ms, p95 66,3 ms); 49/49 hội thoại; OWASP 62/62 ở `offline`, `mock-llm`, `live-ollama`; 6/6 luồng Chrome và Edge; Ruff sạch.
+- **Kiểm chứng:** 2.752 Pytest đạt trong 153 tệp, 2 ca bỏ qua (cần Tesseract tiếng Việt), gồm nhóm chạy trên PostgreSQL 16 riêng cho kiểm thử; 445/445 Vitest (51 bộ); 92/92 RAG (`public-faqs`, trích dẫn 55/55, p50 38,0 ms, p95 62,9 ms); 49/49 hội thoại; OWASP 62/62 ở `offline`, `mock-llm`, `live-ollama`; 6/6 luồng Chrome và Edge; Ruff sạch.
 - **Diễn tập trên bản sao cơ sở dữ liệu thật:** mượn, trả, phí, xác nhận VNPAY giả lập đều đạt. Tạo dữ liệu mẫu hai lần liên tiếp rồi gỡ, số tài khoản, phiếu mượn, hội thoại, kho và danh mục của người khác giữ nguyên. Ảnh container trước đó vẫn chạy được trên cùng lược đồ. Lần đầu lộ lỗi không gửi lại cookie `Secure`, đã sửa và thêm test.
-- **Kỳ vọng kiểm thử đã đổi:** không có. Chỉ thêm ca mới.
+- **Kỳ vọng kiểm thử đã đổi:** một ca trong `frontend/tests/upgrades.test.jsx`. Mẫu IEEE nay có dấu phẩy sau tên tác giả, đúng quy cách IEEE. Kỳ vọng cũ thiếu dấu này.
 
 # Đóng phí VNPAY sandbox, FAQ từ LIC và sao lưu tự động · 22/12/2026
 

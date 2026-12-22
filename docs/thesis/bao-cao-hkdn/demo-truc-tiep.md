@@ -8,12 +8,21 @@ Dùng khi bạn tự tay thao tác trên `https://junndung.tech` cho Hội đồ
 
 ## 1. Chuẩn bị
 
+### Tối hôm trước
+
+Máy chủ dùng gói miễn phí nên tự nghỉ sau 8 giờ chạy liền. Mỗi lần như vậy trang web ngừng khoảng 2 giờ và không bật sớm được. Để giờ bảo vệ không rơi vào lúc đó:
+
+1. Tập xong, mở `output/bao-ve/quan-ly-web.cmd`, chọn **4** để tắt máy chủ.
+2. Sáng hôm sau, trước giờ bảo vệ khoảng một giờ, chọn **5** để bật lại. Máy chủ bắt đầu một lượt 8 giờ mới.
+3. Chạy thử bản trên máy tính một lần: `./scripts/defense.ps1 -Build -Demo`. Đây là phương án dự phòng khi trang web ngừng.
+
 ### Trước giờ bảo vệ 30 phút
 
-1. Đặt lại dữ liệu trên web: mở `output/bao-ve/dat-lai-du-lieu-web.cmd` và đợi dòng "Đã đặt lại". Phiếu giữ sách chỉ có hạn ba ngày và mỗi lần tập làm dữ liệu thay đổi, nên hãy chạy tệp này đúng ngày bảo vệ.
-2. Dùng mạng riêng cho máy trình chiếu, ví dụ phát 4G từ điện thoại. Khách dùng chung một mạng cũng dùng chung giới hạn 120 lượt mỗi phút.
-3. Mở Microsoft Edge hoặc Chrome, phóng to 125%, tắt thông báo. Muốn thử nhập bằng giọng nói thì cho phép micro trước.
-4. Mở bốn cửa sổ tách biệt và đăng nhập sẵn. Tạo hồ sơ trình duyệt riêng cho mỗi tài khoản, vì các cửa sổ ẩn danh dùng chung phiên đăng nhập.
+1. Mở `output/bao-ve/quan-ly-web.cmd`, chọn **1**. Máy chủ phải còn chạy được ít nhất ba giờ nữa, nếu không hãy xem mục "Tối hôm trước".
+2. Cũng trong tệp đó, chọn **2** để đặt lại dữ liệu và đợi dòng "Đã đặt lại". Phiếu giữ sách chỉ có hạn ba ngày và mỗi lần tập làm dữ liệu thay đổi, nên hãy làm bước này đúng ngày bảo vệ.
+3. Dùng mạng riêng cho máy trình chiếu, ví dụ phát 4G từ điện thoại. Khách dùng chung một mạng cũng dùng chung giới hạn 120 lượt mỗi phút.
+4. Mở Microsoft Edge hoặc Chrome, phóng to 125%, tắt thông báo. Muốn thử nhập bằng giọng nói thì cho phép micro trước.
+5. Mở bốn cửa sổ tách biệt và đăng nhập sẵn. Tạo hồ sơ trình duyệt riêng cho mỗi tài khoản, vì các cửa sổ ẩn danh dùng chung phiên đăng nhập.
 
 | Cửa sổ | Người dùng | Dùng ở phần |
 |---|---|---|
@@ -36,9 +45,9 @@ Dùng khi bạn tự tay thao tác trên `https://junndung.tech` cho Hội đồ
 |---|---|---|---|
 | A1 ★ | Mở trang chủ. Bấm biểu tượng màn hình ở góc phải để đổi nền sáng, tối. | Lời chào, sáu câu hỏi gợi ý. | "Sinh viên hỏi được ngay, không cần tài khoản." |
 | A2 ★ | `Gợi ý giáo trình logistics` | Năm thẻ sách, mỗi thẻ có tác giả, năm và liên kết nguồn. | "Sách lấy từ danh mục thư viện, không phải do AI nghĩ ra." |
-| A3 ★ | `Tóm tắt cuốn số 1` rồi `Cuốn số 1 còn không?` | Trợ lý hiểu "cuốn số 1" là cuốn vừa liệt kê. | "Trợ lý nhớ ngữ cảnh nên không phải gõ lại tên sách." |
-| A4 | `Trích dẫn cuốn số 1` | Trích dẫn APA 7 và IEEE. | "Sao chép thẳng vào tiểu luận." |
-| A5 | `Sách cùng tác giả cuốn số 2` | Các tài liệu khác có tên tác giả đó. | |
+| A3 ★ | `Cuốn số 1 còn không?` rồi `Trích dẫn cuốn số 1` | Trợ lý hiểu "cuốn số 1" là cuốn vừa liệt kê, sau đó đưa trích dẫn APA 7 và IEEE. | "Trợ lý nhớ ngữ cảnh nên không phải gõ lại tên sách. Trích dẫn sao chép thẳng vào tiểu luận." |
+| A4 | `Sách cùng tác giả cuốn số 2` | Các tài liệu khác có tên tác giả đó. | |
+| A5 | `Tìm tài liệu cho đồ án học máy`, rồi `Tóm tắt cuốn số 1` và `So sánh cuốn số 1 và cuốn số 2` | Từ khóa nên tra, bốn tài liệu, phần tóm tắt lấy từ biểu ghi và bảng đối chiếu hai tài liệu. | "Phần tóm tắt lấy nguyên từ biểu ghi. Cuốn nào chưa có thì trợ lý nói chưa có." |
 | A6 ★ | `17h còn mở không?` | Trả lời theo ngày hôm nay, kèm lịch, địa chỉ, ảnh hướng dẫn và nguồn. Vào Chủ nhật, trợ lý báo nghỉ. | "Quy định lấy từ tài liệu của thư viện, có nguồn để mở ra đối chiếu." |
 | A7 | `Quên mật khẩu OPAC thì làm sao? Tìm tài liệu số và tải ebook thế nào?` | Hai phần trả lời riêng, có ảnh từng bước. | "Một câu có hai ý thì trả lời đủ hai ý." |
 | A8 | `Có 2 cuốn trễ 3 ngày thì đóng bao nhiêu?` | 6.000 đồng, có cách tính. | "Phép tính do máy chủ làm, không giao cho mô hình AI." |
@@ -98,7 +107,7 @@ Cổng đang ở chế độ thử nghiệm, không trừ tiền thật. Nói đ
 
 | Bước | Thao tác | Màn hình hiện | Lời nói |
 |---|---|---|---|
-| D1 ★ | Ở cửa sổ Quốc Bình, hỏi `Mình còn nợ phí không?` | 12.000 đồng, kèm phiếu và số ngày trễ. | |
+| D1 ★ | Ở cửa sổ Quốc Bình, hỏi `Mình còn nợ phí không?` | 12.000 đồng, kèm phiếu và số ngày trễ. Nếu chưa làm C3 và C4 thì là 17.000 đồng. | |
 | D2 ★ | Mở **Sách đang mượn**, bấm **Đóng 12.000đ qua VNPAY**. | Trang của VNPAY. | "Website không nhận và không lưu số thẻ." |
 | D3 ★ | Chọn **Thẻ nội địa và tài khoản ngân hàng**, chọn **NCB**. Số thẻ `9704198526191432198`, tên `NGUYEN VAN A`, ngày `07/15`, mã OTP `123456`. | Trang thanh toán thành công rồi quay về website. | "Đây là thẻ mẫu do VNPAY công bố." |
 | D4 ★ | Chờ vài giây. | "Đã đóng 12.000đ qua VNPAY". | "Máy chủ chỉ ghi nhận khi VNPAY gửi xác nhận có chữ ký. Sửa địa chỉ trên trình duyệt không xóa được nợ." |
@@ -146,7 +155,7 @@ Bước này gây ấn tượng nhất với Hội đồng. Hãy tập ít nhấ
 
 | Tình huống | Cách xử lý |
 |---|---|
-| Mất mạng | Chạy `./scripts/defense.ps1 -Build -Demo` và mở `http://127.0.0.1:18091`. Mọi phần đều dùng được trừ D, tìm theo nghĩa và đọc bằng giọng máy chủ. |
+| Mất mạng, hoặc trang web báo lỗi 503 | Chạy `./scripts/defense.ps1 -Build -Demo` và mở `http://127.0.0.1:18091`. Mọi phần đều dùng được trừ D, tìm theo nghĩa và đọc bằng giọng máy chủ. |
 | VNPAY không phản hồi | Bấm hủy để quay về. Khoản phí vẫn còn. Mở `video-vnpay.mp4`. |
 | Báo "quá nhiều yêu cầu" | Đợi một phút, hoặc đổi sang mạng khác. |
 | Câu trả lời chậm | Câu cần mô hình AI tổng hợp mất vài giây. Chuyển sang câu về giờ mở cửa trong lúc chờ. |
@@ -156,7 +165,7 @@ Bước này gây ấn tượng nhất với Hội đồng. Hãy tập ít nhấ
 ## 9. Sau buổi bảo vệ
 
 1. Gỡ mục tri thức ở phần 7 nếu còn.
-2. Chạy lại `output/bao-ve/dat-lai-du-lieu-web.cmd`, hoặc `xoa-du-lieu-web.cmd` để xóa hẳn ba tài khoản.
+2. Mở `output/bao-ve/quan-ly-web.cmd`, chọn **2** để đặt lại dữ liệu hoặc **3** để xóa hẳn ba tài khoản.
 3. Đăng xuất bốn cửa sổ.
 
 Ba tài khoản bạn đọc trên web là dữ liệu nhóm tạo để trình diễn. Nếu Hội đồng hỏi, hãy nói đúng như vậy và không tính các phiếu mượn, câu hỏi, đánh giá này vào số người dùng thật.
@@ -166,7 +175,7 @@ Ba tài khoản bạn đọc trên web là dữ liệu nhóm tạo để trình 
 | Nhóm tính năng | Bước |
 |---|---|
 | Hỏi đáp có nguồn, ảnh hướng dẫn, nhiều ý trong một câu | A2, A6, A7 |
-| Nhớ ngữ cảnh, tóm tắt, trích dẫn, sách cùng tác giả | A3, A4, A5 |
+| Nhớ ngữ cảnh, trích dẫn, sách cùng tác giả, tóm tắt, so sánh | A3, A4, A5 |
 | Từ chối câu ngoài phạm vi và câu chèn lệnh | A11, A12, A13 |
 | Đọc thành tiếng, nhập bằng giọng nói, chữ lớn, tương phản cao | A14, B9 |
 | Tra cứu, bộ lọc, tìm theo nghĩa, tìm nhanh | A15 đến A19 |
