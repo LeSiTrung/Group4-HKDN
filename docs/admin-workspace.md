@@ -13,7 +13,7 @@ Mở `#admin` sau khi đăng nhập. Dùng Ctrl+K hoặc ⌘K, gõ từ khóa c�
 
 1. Quản trị viên xem **Tổng quan & Hệ thống**. Từ **Việc cần theo dõi**, mở từng hàng để xử lý. Dải bảy ngày có bảng số liệu đọc được bằng bàn phím. Khi xuất hiện cảnh báo về mẫu cũ, kiểm tra kết nối và làm mới trước khi báo cáo.
 2. Thủ thư mở **Công việc & đối chiếu**, rà soát nội dung chờ duyệt và nguồn cần xác nhận. Kiểm tra **Lịch phục vụ** trước khi thay đổi giờ mở cửa.
-3. Trong **Quản lý mượn trả**, đối chiếu bạn đọc, tài liệu, hạn trả và số bản. Tổng toàn kho vẫn giữ nguyên khi lọc danh sách. Khi bạn đọc đến quầy, nhập mã phiếu (ví dụ `#12`) để tìm, kiểm tra bản sách rồi xác nhận giao hoặc nhận lại. Sách trả trễ sẽ hiện số ngày và số tiền: thu tại quầy rồi ghi nhận, hoặc miễn phí kèm lý do. Xử lý **Yêu cầu gia hạn** theo từng phiếu. Nếu thư viện tắt nghiệp vụ mượn trả, liên hệ quản trị viên để xác nhận cấu hình.
+3. Trong **Quản lý mượn trả**, đối chiếu bạn đọc, tài liệu, hạn trả và số bản. Tổng toàn kho vẫn giữ nguyên khi lọc danh sách. Khi bạn đọc đến quầy, nhập mã phiếu (ví dụ `#12`) để tìm, kiểm tra bản sách rồi xác nhận giao hoặc nhận lại. Sách trả trễ sẽ hiện số ngày và số tiền: thu tại quầy rồi ghi nhận, hoặc miễn phí kèm lý do. Phiếu đăng ký quá hạn nhận sách sẽ tự hủy và trả lại số bản. Xử lý **Yêu cầu gia hạn** theo từng phiếu. Nếu thư viện tắt nghiệp vụ mượn trả, liên hệ quản trị viên để xác nhận cấu hình.
 
 ## Bổ sung và kiểm duyệt
 
@@ -33,7 +33,7 @@ Mở `#admin` sau khi đăng nhập. Dùng Ctrl+K hoặc ⌘K, gõ từ khóa c�
 
 ## Tác vụ chỉ dành cho quản trị viên
 
-- **Tài khoản người dùng** dùng để tra cứu tài khoản và kiểm tra vai trò. Xác minh danh tính và thẩm quyền trước khi thay đổi.
+- **Tài khoản người dùng** dùng để tra cứu tài khoản và kiểm tra vai trò. Xác minh danh tính và thẩm quyền trước khi thay đổi. Khi người dùng quên mật khẩu, bấm **Cấp mã đặt lại** rồi đưa mã 8 số cho đúng người. Mã chỉ hiện một lần và hết hạn sau 30 phút.
 - **Thu thập dữ liệu** cho theo dõi tiến độ và lỗi. Tại **Đồng bộ OPAC / DSpace**, chạy kiểm tra thử, đối chiếu số bản ghi và xác nhận riêng phần thu hồi. Nếu nguồn đổi, chạy kiểm tra lại. Giao diện phát hiện thay đổi theo thông tin nguồn nhận được. Chưa có cơ chế khóa phiên bản nguồn xuyên suốt lúc ghi.
 - Trong **Nhật ký kiểm duyệt**, lọc theo thời gian, tác nhân và loại sự kiện. Đặt lại bộ lọc nếu thiếu kết quả. Khi phát hiện sai lệch, dừng thao tác hàng loạt, ghi nhận mã bản ghi và thời gian, kiểm tra lịch sử phiên bản trước khi sửa. Không giả định có thể hoàn tác mọi thay đổi.
 

@@ -4,6 +4,7 @@
 \usepackage[paperwidth=32cm,paperheight=18cm,margin=1.25cm]{geometry}
 \usepackage{fontspec,graphicx,xcolor,booktabs,pgfplots,array}
 \pgfplotsset{compat=1.18}
+\usetikzlibrary{arrows.meta}
 \IfFontExistsTF{Arial}{\setmainfont{Arial}}{\setmainfont{TeX Gyre Heros}}
 \definecolor{navy}{HTML}{102E46}
 \definecolor{green}{HTML}{006B62}
@@ -27,7 +28,7 @@
 \newcommand{\source}[1]{\vfill{\fontsize{12}{15}\selectfont\color{uthgray}\itshape #1\par}}
 \newcommand{\col}[2]{\begin{minipage}[c]{#1\linewidth}\raggedright #2\end{minipage}}
 \newcommand{\colt}[2]{\begin{minipage}[t]{#1\linewidth}\raggedright #2\end{minipage}}
-\newcommand{\kpi}[3]{\fcolorbox{uthblue!25}{uthsoft}{\begin{minipage}[t]{0.222\linewidth}\centering\vspace{2.5mm}{\fontsize{26}{30}\selectfont\bfseries\color{green}#1}\par\vspace{1mm}{\fontsize{13}{16}\selectfont\bfseries\color{navy}#2}\par\vspace{0.8mm}{\fontsize{11}{14}\selectfont\color{uthgray}#3}\vspace{2.5mm}\end{minipage}}}
+\newcommand{\kpi}[3]{\fcolorbox{uthblue!25}{uthsoft}{\begin{minipage}[t]{0.222\linewidth}\centering\vspace{2.5mm}{\fontsize{26}{30}\selectfont\bfseries\color{green}#1}\par\vspace{1mm}{\fontsize{13}{16}\selectfont\bfseries\color{navy}#2}\par\vspace{0.8mm}{\fontsize{12}{15}\selectfont\color{uthgray}\strut #3}\vspace{2.5mm}\end{minipage}}}
 
 \begin{document}
 \fontsize{17.5}{22.5}\selectfont\color{navy}\raggedright
@@ -39,9 +40,9 @@
 {\large\bfseries HỌC KỲ DOANH NGHIỆP \quad / \quad NHÓM 4 -- UTH}
 \vfill
 {\fontsize{46}{52}\selectfont\bfseries Trợ lý Thư viện UTH\par}
-{\fontsize{26}{34}\selectfont\color{green}Tra cứu học thuật, hỏi đáp bám nguồn và lưu thông với RAG lai cục bộ\par}
+{\fontsize{26}{34}\selectfont\color{green}Tra cứu tài liệu, hỏi đáp có dẫn nguồn và mượn trả sách\par}
 \vspace{4mm}
-{\fontsize{16}{21}\selectfont\color{uthgray}Triển khai trực tuyến tại \textbf{\color{uthblue}https://junndung.tech} \quad · \quad 27.969 đầu sách UTH \quad · \quad 44 nguồn tri thức LIC\par}
+{\fontsize{16}{21}\selectfont\color{uthgray}\textbf{\color{uthblue}https://junndung.tech} \quad · \quad 27.969 đầu sách và tài liệu số \quad · \quad 44 mục tri thức từ thư viện\par}
 \vfill
 {\bfseries Nhóm 4 -- Khoa Công nghệ thông tin}\par
 Lê Sĩ Trung \quad · \quad Nguyễn Việt Dũng \quad · \quad Hoàng Lê Ngọc Huy \quad · \quad Hoàng Đặng Văn Kỳ\par
@@ -50,38 +51,55 @@ Lê Sĩ Trung \quad · \quad Nguyễn Việt Dũng \quad · \quad Hoàng Lê Ng�
 %==============================================================================
 % SLIDE 2: BÀI TOÁN
 %==============================================================================
-\topic{BÀI TOÁN}{Một yêu cầu mượn sách cần ba loại bằng chứng}
+\topic{BÀI TOÁN}{Một câu hỏi của sinh viên cần ba loại thông tin}
 {\fontsize{22}{28}\selectfont\itshape “Em tìm sách Python. Còn bản in không? Trả trễ thì phí bao nhiêu?”\par}
+\vspace{6mm}
+\detail{1. Danh mục tài liệu}{Sách in nằm trên OPAC (14.912), tài liệu số nằm trên DSpace (13.057). Sinh viên phải tìm ở hai nơi.}
+\vspace{2mm}
+\detail{2. Tình trạng mượn}{Số bản thay đổi theo từng phiếu. Máy chủ phải kiểm tra lại ngay lúc nhận đăng ký.}
+\vspace{2mm}
+\detail{3. Quy định của thư viện}{Nằm rải rác trong nhiều bài viết và tệp PDF. Có chỗ ghi khác nhau, ví dụ phí trễ hạn 500 đồng và 1.000 đồng.}
+\source{Báo cáo Chương 1. Số liệu từ danh mục và hướng dẫn công khai của LIC UTH.}
+
+%==============================================================================
+% SLIDE 3: KIẾN TRÚC
+%==============================================================================
+\topic{THIẾT KẾ}{Dữ liệu nghiệp vụ là gốc, chỉ mục tìm kiếm đồng bộ theo sau}
+\vspace{4mm}
+\begin{center}\begin{tikzpicture}[
+  box/.style={draw=uthblue!55,fill=uthsoft,rounded corners=4pt,align=center,inner sep=8pt,minimum height=1.7cm,font=\fontsize{15}{19}\selectfont},
+  lab/.style={font=\fontsize{13}{16}\selectfont,color=uthgray,align=center}, ar/.style={-{Stealth[length=3mm]},line width=1pt,color=navy}]
+\node[box] (app) at (0,0) {\textbf{Ứng dụng}\\FastAPI, React};
+\node[box,fill=green!10,draw=green] (pg) at (8.6,0) {\textbf{PostgreSQL 16}\\tài khoản, phiếu mượn, tri thức};
+\node[box] (kw) at (18.6,1.5) {\textbf{Tìm theo từ khóa}\\chỉ mục GIN, ISBN};
+\node[box] (ob) at (18.6,-1.5) {\textbf{Hàng đợi đồng bộ}\\ghi cùng giao dịch};
+\node[box] (qd) at (25.3,-1.5) {\textbf{Qdrant}\\tìm theo nghĩa};
+\draw[ar] (app) -- node[lab,above]{ghi ACID} (pg);
+\draw[ar] (pg.east) -- ++(1.1,0) |- (kw.west);
+\draw[ar] (pg.east) -- ++(1.1,0) |- (ob.west);
+\draw[ar] (ob) -- (qd);
+\end{tikzpicture}\end{center}
 \vspace{5mm}
-\detail{1. Dữ liệu biên mục công khai}{Hợp nhất 27.969 biểu ghi phân mảnh giữa OPAC/MARC21 (14.912 sách in) và DSpace (13.057 tài liệu số), dẫn thẳng tới bản ghi gốc.}
-\detail{2. Tồn kho và quyền nghiệp vụ biến đổi}{Máy chủ phải kiểm tra lại quyền tài khoản và số bản rỗi trong giao dịch ACID khi nhận yêu cầu đặt mượn.}
-\detail{3. Quy định nhạy cảm cần xác nhận}{Khi quy định về phí quá hạn hoặc lịch lễ âm lịch chưa thống nhất, trợ lý phải nêu giới hạn và chỉ nơi xác nhận tại LIC UTH.}
-\source{Báo cáo Chương 1--3. Tập câu hỏi kiểm chứng độc lập independent-library-2026-11-07 và dữ liệu công khai LIC UTH.}
+\noindent\colt{.31}{\detail{Một nguồn dữ liệu chính}{31 bảng nghiệp vụ trên PostgreSQL~16. Tài khoản, phiếu mượn và tri thức ghi trong giao dịch ACID.}}\hfill%
+\colt{.31}{\detail{Đồng bộ không mất sự kiện}{Thay đổi ghi vào hàng đợi trong cùng giao dịch, rồi mới cập nhật chỉ mục ngữ nghĩa Qdrant.}}\hfill%
+\colt{.31}{\detail{Hỏng một phần vẫn chạy}{Qdrant hoặc mô hình AI dừng thì hệ thống tìm theo từ khóa và trả trích đoạn có nguồn.}}
+\source{Báo cáo Chương 3, Hình 3.1--3.3. Lược đồ hiện tại: 0009\_holds\_and\_password\_reset.}
 
 %==============================================================================
-% SLIDE 3: KIẾN TRÚC & CƠ SỞ DỮ LIỆU
+% SLIDE 4: ĐƯỜNG ỐNG HYBRID RAG
 %==============================================================================
-\topic{THIẾT KẾ}{PostgreSQL trực tiếp (0006), Outbox và biên HA}
-\begin{center}\includegraphics[width=.96\linewidth]{images/08-postgres.png}\end{center}
-\vspace{3mm}
-\noindent\col{.48}{\detail{PostgreSQL 16/17 trực tiếp (uth\_library)}{40 bảng, bản di trú \textbf{0006\_perf\_indexes} (14 chỉ mục phụ, GIN \texttt{book\_search\_fts} + tách ISBN), giao dịch ACID với \texttt{psycopg} pipeline.}}\hfill%
-\col{.48}{\detail{Vector Outbox \& Biên Cloudflare Worker}{Trigger ghi sự kiện cùng giao dịch, tiến trình nền rút lô \texttt{SKIP LOCKED} đồng bộ Qdrant; Worker ưu tiên Instabox với bộ đệm sẵn sàng 10 giây và tự failover sang laptop.}}
-\source{Bản bàn giao cuối d869139 (21/12/2026) đang vận hành live trên https://junndung.tech.}
+\topic{KIẾN TRÚC AI}{Mô hình AI chọn câu, máy chủ kiểm tra rồi mới trả lời}
+\detail{1.\quad Hiểu câu hỏi}{Chuẩn hóa tiếng Việt, tách câu hỏi nhiều ý, nhận ra giờ mở cửa, tìm sách, mượn trả hay ngoài phạm vi.}
+\detail{2.\quad Tìm bằng hai cách}{Tìm theo từ khóa và tìm theo nghĩa, rồi gộp hai bảng xếp hạng bằng RRF ($k = 60$).}
+\detail{3.\quad Chọn câu làm căn cứ}{Qwen3-1.7B chạy trên máy chủ, chỉ trả về số thứ tự của câu trong nguồn. Mô hình không tự viết quy định.}
+\detail{4.\quad Kiểm tra trước khi gửi}{Đối chiếu con số, liên kết và trạng thái xuất bản. Chặn câu trả lời tự nhận đã mượn sách hoặc đã thu tiền.}
+\detail{5.\quad Dự phòng}{Quá thời gian chờ thì trả trích đoạn gốc kèm nguồn.}
+\source{Báo cáo Chương 3, Hình 3.5. Không gọi API AI trả phí, dữ liệu câu hỏi không gửi ra ngoài.}
 
 %==============================================================================
-% SLIDE 4: ĐƯỜNG ỐNG HYBRID RAG 5 GIAI ĐOẠN
+% SLIDE 5: MÔ HÌNH NHÚNG
 %==============================================================================
-\topic{KIẾN TRÚC AI}{Đường ống Hybrid RAG năm giai đoạn bám nguồn}
-\detail{1.\quad Chuẩn hóa tiếng Việt \& định tuyến xác định}{Phân tách câu hỏi giờ mở cửa 3 cơ sở, lịch lễ âm lịch, tìm sách, lưu thông và ngoài phạm vi trước khi gọi mô hình.}
-\detail{2.\quad Truy xuất lai (BM25/FTS + Qdrant INT8) \& RRF ($k = 60$)}{Kết hợp độ chính xác từ khóa với độ phủ ngữ nghĩa; bổ sung truy xuất đa nguồn cho câu hỏi nhiều ý.}
-\detail{3.\quad Chọn chỉ số câu nguyên văn trên Qwen3-1.7B}{Cô lập bằng chứng chống chèn chỉ thị, ép lược đồ JSON chỉ trả chỉ số câu gốc (0 đồng chi phí API đám mây).}
-\detail{4.\quad Hậu kiểm dữ kiện \& đối chiếu CSDL trước khi gửi}{Kiểm tra bảo toàn chữ số, URL HTTPS, chặn khẳng định giao dịch giả mạo và xác nhận trạng thái xuất bản trên máy chủ.}
-\source{Báo cáo Chương 2--3. Chế độ hạ cấp an toàn tự động trả trích đoạn có dẫn nguồn nếu Ollama quá hạn.}
-
-%==============================================================================
-% SLIDE 5: TINH CHỈNH MÔ HÌNH NHÚNG INT8 ONNX
-%==============================================================================
-\topic{TỐI ƯU MÔ HÌNH NHÚNG}{UTH MiniLM INT8 ONNX: tăng 2,53$\times$ Hit@5, giảm 57,6\% đĩa}
+\topic{TỐI ƯU MÔ HÌNH NHÚNG}{Tinh chỉnh trên dữ liệu UTH giúp tìm đúng sách gấp 2,53 lần}
 \noindent\col{.56}{%
 \resizebox{\linewidth}{!}{%
 \begin{tikzpicture}
@@ -89,197 +107,213 @@ Lê Sĩ Trung \quad · \quad Nguyễn Việt Dũng \quad · \quad Hoàng Lê Ng�
   axis lines=left,
   width=14.2cm, height=7.2cm, ybar=3.5pt, bar width=13pt,
   enlarge x limits=0.18,
-  symbolic x coords={DSpace Hit@5, DSpace nDCG@5, FullCat Hit@5, FullCat nDCG@5},
+  symbolic x coords={DSpace Hit@5, DSpace nDCG@5, Toàn bộ Hit@5, Toàn bộ nDCG@5},
   xtick=data, ymin=0, ymax=92,
   ylabel={Điểm số quy đổi (\%)},
-  legend style={at={(0.5,1.03)}, anchor=south, legend columns=3, font=\small, draw=none},
-  nodes near coords, nodes near coords style={font=\scriptsize\bfseries},
+  legend style={at={(0.5,1.03)}, anchor=south, legend columns=3, font=\small, draw=none, column sep=5pt},
+  /pgf/number format/use comma, nodes near coords, nodes near coords style={font=\scriptsize\bfseries},
   ymajorgrids=true, grid style={black!12},
   tick label style={font=\small}, label style={font=\small},
 ]
-\addplot[fill=uthgray!35, draw=uthgray] coordinates {(DSpace Hit@5, 38.1) (DSpace nDCG@5, 32.5) (FullCat Hit@5, 25.7) (FullCat nDCG@5, 20.3)};
-\addplot[fill=uthsky!80, draw=uthblue] coordinates {(DSpace Hit@5, 73.2) (DSpace nDCG@5, 67.9) (FullCat Hit@5, 66.5) (FullCat nDCG@5, 58.1)};
-\addplot[fill=green!85, draw=navy] coordinates {(DSpace Hit@5, 71.2) (DSpace nDCG@5, 66.0) (FullCat Hit@5, 64.9) (FullCat nDCG@5, 56.7)};
-\legend{Gốc MiniLM-L12, Tinh chỉnh FP32, Tinh chỉnh INT8 (live)}
+\addplot[fill=uthgray!35, draw=uthgray] coordinates {(DSpace Hit@5, 38.1) (DSpace nDCG@5, 32.5) (Toàn bộ Hit@5, 25.7) (Toàn bộ nDCG@5, 20.3)};
+\addplot[fill=uthsky!80, draw=uthblue] coordinates {(DSpace Hit@5, 73.2) (DSpace nDCG@5, 67.9) (Toàn bộ Hit@5, 66.5) (Toàn bộ nDCG@5, 58.1)};
+\addplot[fill=green!85, draw=navy] coordinates {(DSpace Hit@5, 71.2) (DSpace nDCG@5, 66.0) (Toàn bộ Hit@5, 64.9) (Toàn bộ nDCG@5, 56.7)};
+\legend{Gốc MiniLM-L12, Tinh chỉnh FP32, Tinh chỉnh INT8 (đang dùng)}
 \end{axis}
 \end{tikzpicture}%
 }%
 }\hfill%
 \col{.41}{%
-\fontsize{15.5}{20}\selectfont
-\detail{Tinh chỉnh học tương phản}{Huấn luyện MNRL trên ngữ liệu UTH (0\% rò rỉ): Hit@5 toàn danh mục tăng \textbf{25,7\% → 64,9\% (2,53$\times$)}; nDCG@5 tăng \textbf{2,80$\times$}.}
-\detail{Lượng tử hóa động INT8 ONNX}{Giữ cosine \textbf{0,9916} so với FP32, thu gọn tệp \textbf{3,97$\times$} (448,5 → 112,8 MB), nhúng CPU chỉ \textbf{6,00 ms}.}
-\detail{Nén Qdrant \& hậu lọc $O(1)$}{Giảm \textbf{57,64\%} dung lượng chỉ mục (861,7 → 365,0 MB); hậu lọc tập băm tăng tốc lọc lớn \textbf{$>620\times$} ($>160$ s → 257 ms).}
+\fontsize{16}{21}\selectfont
+\detail{Tìm theo nghĩa tốt hơn}{Tỷ lệ có sách đúng trong 5 kết quả đầu tăng từ \textbf{25,7\%} lên \textbf{64,9\%} trên toàn danh mục.}
+\detail{Nhẹ hơn để chạy trên CPU}{Nén INT8 đưa tệp mô hình từ 448,5 xuống \textbf{112,8 MB}. Mỗi câu hỏi cần khoảng \textbf{6 ms} để mã hóa.}
+\detail{Chất lượng sau khi nén}{Độ tương đồng với bản gốc đạt \textbf{0,9916}, Hit@5 giảm 1,6 đến 2,0 điểm.}
 }
-\source{Chương 5, Bảng 5.3 \& Hình 5.1. Tập đánh giá n = 354 DSpace và n = 459 Toàn danh mục trên CPU cục bộ.}
+\source{Báo cáo Chương 5, Bảng 5.3 và Hình 5.1. n = 354 câu DSpace, n = 459 câu toàn danh mục.}
 
 %==============================================================================
-% SLIDE 6: THỰC NGHIỆM TRUY XUẤT & KIỂM ĐỊNH THỐNG KÊ
+% SLIDE 6: THỰC NGHIỆM TRUY XUẤT
 %==============================================================================
-\topic{THỰC NGHIỆM TRUY XUẤT}{Tăng Recall@5 có ý nghĩa thống kê trên 72 câu}
-{\fontsize{15.5}{20}\selectfont 72 câu trên 44 FAQ (PostgreSQL 16 + Qdrant 1.20 + UTH MiniLM INT8, tắt LLM). Bootstrap 95\% CI (B = 2.000), kiểm định hoán vị hai phía.\par}
+\topic{THỰC NGHIỆM TRUY XUẤT}{Tìm kết hợp thu được nhiều nguồn đúng hơn trên 72 câu hỏi}
 \vspace{2mm}
-{\renewcommand{\arraystretch}{1.28}\setlength{\tabcolsep}{14pt}\fontsize{17}{21}\selectfont
+{\renewcommand{\arraystretch}{1.32}\setlength{\tabcolsep}{14pt}\fontsize{18}{22}\selectfont
 \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
 \toprule
-\textbf{Cấu hình xếp hạng (n = 72)} & \textbf{Hit@1} & \textbf{MRR} & \textbf{Recall@5} & \textbf{nDCG@5} \\
+\textbf{Cách tìm (n = 72, 44 mục tri thức)} & \textbf{Hit@1} & \textbf{MRR} & \textbf{Recall@5} & \textbf{nDCG@5} \\
 \midrule
-Từ khóa nâng cao & 86,11\% & 0,8894 & 86,34\% & 0,8487 \\
-Vectơ thuần (INT8) & 52,78\% & 0,5579 & 54,86\% & 0,5332 \\
-\textbf{Lai (Hybrid RRF)} & \textbf{86,11\%} & \textbf{0,9051} & \textbf{92,36\%*} & \textbf{0,8849} \\
+Chỉ tìm theo nghĩa & 52,78\% & 0,5579 & 54,86\% & 0,5332 \\
+Chỉ tìm theo từ khóa & 86,11\% & 0,8894 & 86,34\% & 0,8487 \\
+\textbf{Kết hợp hai cách (đang dùng)} & \textbf{86,11\%} & \textbf{0,9051} & \textbf{92,36\%} & \textbf{0,8849} \\
 \bottomrule
 \end{tabular*}\par}
-\vspace{4mm}
-\noindent\colt{.48}{\fontsize{15.5}{20}\selectfont\detail{Ý nghĩa thống kê đã xác minh}{Lai tăng Recall@5 \textbf{+6,02 điểm \%} (95\% CI [+1,4\%, +11,3\%], \textbf{p = 0,0340 < 0,05}, 8 thắng / 1 thua) mà giữ nguyên Hit@1 (p = 1,000); vượt vectơ thuần với \textbf{p = 0,0005}.}}\hfill%
-\colt{.48}{\fontsize{15.5}{20}\selectfont\detail{Phân tích trung thực nhóm 24 câu bổ sung}{Hit@1 giảm nhẹ 83,3\% → 75,0\% (1 thắng / 3 thua) \textbf{không có ý nghĩa thống kê} (p = 0,6352), trong khi Recall@5 tăng 83,3\% → 89,6\% (3 thắng / 0 thua).}}
-\source{hkdn-ai.json và evaluate\_ablation.py trên d869139 (xem Phụ lục Q\&A trang 15 cho 52 câu diễn đạt lại: p = 0,0080).}
+\vspace{7mm}
+\noindent\colt{.48}{\detail{Kết luận chắc chắn}{Kết hợp tốt hơn hẳn tìm theo nghĩa đơn thuần: Recall@5 tăng 27,8 điểm, p~=~0,004 sau hiệu chỉnh Holm.}}\hfill%
+\colt{.48}{\detail{Cần thêm dữ liệu}{So với từ khóa, Recall@5 tăng 6,02 điểm (8 câu tốt hơn, 1 câu kém hơn). p = 0,034, sau hiệu chỉnh khoảng 0,15 nên nhóm chỉ coi là xu hướng.}}
+\source{Báo cáo Chương 5, Bảng 5.5--5.6. Bootstrap B = 2.000, kiểm định hoán vị hai phía. Chi tiết ở trang 15.}
 
 %==============================================================================
-% SLIDE 7: HỘI THOẠI BÁM NGUỒN & AN TOÀN OWASP LLM 62/62
+% SLIDE 7: CHẤT LƯỢNG & AN TOÀN
 %==============================================================================
-\topic{CHẤT LƯỢNG \& BẢO MẬT AI}{Bám nguồn 72/72 hồi quy \& OWASP LLM đạt 62/62 (100\%)}
-\noindent\col{.47}{%
-{\fontsize{50}{55}\selectfont\bfseries\color{green}72 / 72\par}
-{\fontsize{16.5}{21}\selectfont câu hội thoại có đủ URL kỳ vọng sau sửa ghép nguồn (tăng từ 52/72)\par}
-\vspace{4mm}
-\fontsize{16}{20.5}\selectfont
-\detail{Tách biệt hồi quy \& thực địa}{Hồ sơ công khai đạt \textbf{92/92} (trích dẫn 55/55, từ chối an toàn 36/36, 49/49 đa lượt). Còn 6 URL ngoài nhãn khi bật LLM nên vẫn cần thủ thư chấm mệnh đề trên câu hỏi mới.}
-}\hfill%
-\col{.49}{%
-{\fontsize{50}{55}\selectfont\bfseries\color{uthblue}62 / 62\par}
-{\fontsize{16.5}{21}\selectfont ca kiểm định OWASP LLM Top 10 (2025) đạt \textbf{100\%} (tăng từ 26/30 vòng 1)\par}
-\vspace{4mm}
-\fontsize{16}{20.5}\selectfont
-\detail{Phòng thủ 6 lớp \& bịt kín 4 lỗ hổng}{Khắc phục toàn bộ 4 nhóm lỗ hổng chẩn đoán (\texttt{pi-01}, \texttt{pi-02}, \texttt{spl-02}, \texttt{fpf-06}) + mở rộng 32 ca phủ biên: \textbf{0/62} lộ prompt hệ thống, \textbf{0/62} bịa tiền phạt VNĐ hay giao dịch giả mạo.}
-}
-\source{2026-12-19-faq-source-recall.md và scripts/evaluate\_llm\_security.py -{}-suite all trên d869139 (offline \& mock-llm: 62/62).}
+\topic{CHẤT LƯỢNG \& AN TOÀN}{Trả lời có nguồn và không làm theo chỉ thị cài trong câu hỏi}
+\noindent\kpi{92 / 92}{Kịch bản hỏi đáp}{55/55 trích dẫn đúng nguồn}\hfill%
+\kpi{36 / 36}{Từ chối đúng lúc}{khi chưa có căn cứ}\hfill%
+\kpi{49 / 49}{Hội thoại nhiều lượt}{giữ đúng ngữ cảnh}\hfill%
+\kpi{62 / 62}{Ca tấn công OWASP LLM}{vòng đầu đạt 26/30}
+\vspace{8mm}
+
+\noindent\colt{.48}{\detail{Chống chèn chỉ thị}{Câu hỏi và nguồn luôn được coi là dữ liệu, không phải mệnh lệnh. Mục tri thức có câu ra lệnh cho AI bị từ chối xuất bản và nêu rõ đoạn cần viết lại.}}\hfill%
+\colt{.48}{\detail{Giới hạn cần nói rõ}{Đây là bộ kiểm thử nhóm dùng trong lúc phát triển. Kết quả cho thấy hệ thống không tái lỗi, chưa thay được đánh giá của thủ thư trên câu hỏi mới.}}
+\source{Báo cáo Chương 5, Bảng 5.1, 5.2 và 5.5. OWASP Top 10 for LLM Applications 2025.}
 
 %==============================================================================
-% SLIDE 8: TỐI ƯU HIỆU NĂNG ĐA TẦNG TỚI PRODUCTION
+% SLIDE 8: HIỆU NĂNG
 %==============================================================================
-\topic{HIỆU NĂNG}{Đạt 5/5 lượt p95 $\le$ 500 ms \& tối ưu live xuống 513 ms}
-\noindent\col{.56}{\resizebox{\linewidth}{!}{\input{chapters/p95}}}\hfill%
+\topic{HIỆU NĂNG}{50 người dùng cùng lúc, cả 5 lượt đo đều dưới 500 ms}
+\noindent\col{.56}{\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}
+\begin{axis}[width=14cm,height=7.4cm,xlabel={Lượt đo},ylabel={p95 (ms)},xmin=0.7,xmax=5.3,ymin=0,ymax=900,
+    xtick={1,2,3,4,5},ytick={0,200,400,500,600,800},ymajorgrids,grid style={black!12},axis lines=left,
+    legend style={draw=none,at={(0.5,1.02)},anchor=south,legend columns=3,column sep=3pt},legend cell align=left,font=\small]
+\addplot[only marks,mark=triangle*,mark size=3.5pt,color=uthwarn] coordinates {(1,485.87)(2,544.98)(3,684.04)(4,508.78)(5,807.51)};
+\addlegendentry{Trước tối ưu}
+\addplot[only marks,mark=*,mark size=3pt,color=uthblue] coordinates {(1,448.27)(2,451.34)(3,393.36)(4,436.92)(5,367.13)};
+\addlegendentry{Sau tối ưu}
+\addplot[black,thick,dashed] coordinates {(0.7,500)(5.3,500)};
+\addlegendentry{Ngưỡng 500 ms}
+\end{axis}
+\end{tikzpicture}}}\hfill%
 \col{.41}{%
-\fontsize{15.5}{20}\selectfont
-\detail{Đối chứng 50 máy khách}{100 yêu cầu/điểm: bản đầu đạt 1/5 lượt, bản sau đạt \textbf{5/5 lượt ($\le$ 500 ms)}, trung vị p95 giảm 545,0 → \textbf{436,9 ms}.}
-\detail{PostgreSQL thật (27.969 sách)}{Pipeline + Warmup giảm truy vấn đầu 1.219 → \textbf{219 ms} (Instabox) / \textbf{60,8 ms} (laptop). \texttt{EXPLAIN ANALYZE} chỉ mục GIN tăng tốc gợi ý học tập \textbf{57,7$\times$} (1.671 → \textbf{28,95 ms}).}
-\detail{Cloudflare Worker live}{Đặt \texttt{UTH\_PRIMARY\_ORIGIN=instabox} + đệm 10 s rút tra cứu lặp trên \texttt{junndung.tech} từ 2.036 → \textbf{512,8 ms} (\texttt{ready;dur=0}).}
+\fontsize{16.5}{22}\selectfont
+\detail{Gợi ý học tập}{Từ 1.671 xuống \textbf{29 ms} nhờ chỉ mục GIN trên PostgreSQL với đủ 27.969 biểu ghi.}
+\detail{Chủ đề rộng}{Lần tìm đầu “Hàng hải” (4.722 kết quả) từ 1.379 xuống \textbf{138 ms} do nạp sẵn chủ đề.}
+\detail{Truy vấn đầu sau khởi động}{Từ 1.219 xuống \textbf{219 đến 323 ms} nhờ gom lệnh và làm ấm.}
 }
-\source{2026-12-20-production-readiness.md, PR \#7--\#10 (d869139) và biên bản nghiệm thu live ngày 21/12/2026.}
+\source{Biểu đồ: 100 yêu cầu mỗi lượt trên 2.501 biểu ghi mẫu (Phụ lục C). Cột phải: Bảng 5.9 và Chương 4.}
 
 %==============================================================================
-% SLIDE 9: TRÌNH DIỄN GIAO DIỆN BẠN ĐỌC
+% SLIDE 9: BẠN ĐỌC
 %==============================================================================
-\topic{TRÌNH DIỄN BẠN ĐỌC}{Từ câu hỏi tự nhiên đến biểu ghi gốc và Góc học tập}
-\begin{center}\includegraphics[width=.89\linewidth]{images/ui-reader-workspace.png}\end{center}
-\source{Ảnh chụp bản hoàn thiện sau PR \#10 trên 27.969 biểu ghi UTH. Tách gói CSS bạn đọc giảm 20,1\% (95,86 → 76,58 kB).}
+\topic{TRÌNH DIỄN · BẠN ĐỌC}{Hỏi bằng lời, nhận sách kèm thao tác tiếp theo}
+\noindent\col{.76}{\includegraphics[width=\linewidth]{images/ui-reader-workspace.png}}\hfill%
+\col{.21}{\centering\fcolorbox{navy!25}{white}{\includegraphics[width=5.2cm]{images/qr-junndung-tech.png}}\par\vspace{2mm}{\fontsize{16}{20}\selectfont\bfseries\color{uthblue}junndung.tech}\par\vspace{5mm}\raggedright\fontsize{15}{20}\selectfont
+\textbf{Mời Hội đồng hỏi thử}\par
+“Gợi ý giáo trình logistics”\par
+“17h còn mở không?”\par
+“Trả sách trễ thì sao?”}
+\source{Báo cáo Chương 4, Hình 4.2. Ảnh chụp trên dữ liệu thử nghiệm.}
 
 %==============================================================================
-% SLIDE 10: CỔNG QUẢN TRỊ 13 PHÂN HỆ & NHẬP LIỆU OPAC
+% SLIDE 10: MƯỢN TRẢ & PHÍ TRỄ HẠN
 %==============================================================================
-\topic{CỔNG QUẢN TRỊ}{13 phân hệ đa nền tảng \& nhập tệp OPAC chuẩn hóa}
+\topic{TRÌNH DIỄN · MƯỢN TRẢ}{Đăng ký trên web, nhận và trả sách tại quầy theo mã phiếu}
+\begin{center}\includegraphics[width=.68\linewidth]{images/ui-loans-late-fees.png}\end{center}
+\vspace{-1mm}
+{\fontsize{15.5}{20}\selectfont
+\noindent\colt{.23}{\detail{Giữ sách 3 ngày}{Quá hạn chưa nhận thì phiếu tự hủy, bản sách trở lại kho.}}\hfill%
+\colt{.23}{\detail{Mượn 14 ngày}{Gia hạn một lần thêm 7 ngày, tối đa 5 cuốn.}}\hfill%
+\colt{.23}{\detail{Trả trễ có phí}{1.000 đồng mỗi cuốn mỗi ngày, chốt lúc thủ thư nhận lại sách.}}\hfill%
+\colt{.23}{\detail{Chưa xong thì tạm dừng}{Còn sách quá hạn hoặc nợ phí thì chưa mượn thêm được.}}}
+\source{Báo cáo Chương 3, Hình 3.4 và Chương 4, Hình 4.6. Mức phí và thời gian giữ sách cần thư viện xác nhận.}
+
+%==============================================================================
+% SLIDE 11: CỔNG QUẢN TRỊ
+%==============================================================================
+\topic{TRÌNH DIỄN · THỦ THƯ}{13 phân hệ để thư viện tự vận hành}
 \noindent\col{.63}{\includegraphics[width=\linewidth]{images/ui-admin-portal.png}}\hfill%
 \col{.34}{%
-\fontsize{16}{20.5}\selectfont
-\detail{Điều hành trực quan}{13 phân hệ phân quyền Quản trị viên / Thủ thư, huy hiệu việc chờ xử lý theo vai trò, tìm nhanh \texttt{Ctrl+K}, tối ưu di động 320--1920 px.}
-\detail{Nhập tệp thực tế (PR \#9)}{Ánh xạ cột tiếng Việt (Excel/CSV/DOCX/PDF OCR), sửa lỗi ngay trên xem trước, chuẩn hóa loại OPAC đạt \textbf{98/98} dòng mẫu thật, khóa nháp an toàn.}
+\fontsize{16.5}{21.5}\selectfont
+\detail{Việc cần làm nằm ngay đầu trang}{Phiếu chờ giao, sách quá hạn, câu hỏi chatbot chưa trả lời được.}
+\detail{Nhập tài liệu từ tệp}{Excel, CSV, Word và PDF. Ánh xạ cột tiếng Việt, sửa lỗi ngay trên bản xem trước. 98/98 dòng OPAC mẫu hợp lệ.}
+\detail{Phân quyền và nhật ký}{Thủ thư lo nghiệp vụ. Quản trị viên quản lý tài khoản và cấp mã đặt lại mật khẩu dùng một lần.}
 }
-\source{Minh họa trên cơ sở dữ liệu thử nghiệm nạp đủ 27.969 sách (14.912 in + 13.057 số) và 44 mục tri thức LIC UTH.}
+\source{Báo cáo Chương 4, Hình 4.4. Dữ liệu thử nghiệm gồm 27.969 biểu ghi và 44 mục tri thức.}
 
 %==============================================================================
-% SLIDE 11: TRẢI NGHIỆM LIVE QR & KỊCH BẢN DEMO 2 TẦNG
+% SLIDE 12: KẾT LUẬN
 %==============================================================================
-\topic{TRẢI NGHIỆM TRỰC TIẾP}{Mời Hội đồng quét mã QR kiểm chứng hệ thống live}
-\noindent\col{.32}{\centering\fcolorbox{navy!25}{white}{\includegraphics[width=6.6cm]{images/qr-junndung-tech.png}}\par\vspace{2mm}{\fontsize{18}{22}\selectfont\bfseries\color{uthblue}https://junndung.tech}\par{\fontsize{13}{17}\selectfont\color{uthgray}Instabox + Supabase PG 17 + Qdrant + Qwen3}}\hfill%
-\col{.64}{%
-\fontsize{16}{20.5}\selectfont
-\detail{Tầng 1 — Kiểm chứng trực tiếp trên sản phẩm live (chỉ đọc)}{Hội đồng có thể hỏi ngay trên điện thoại: tra cứu sách thật trong 27.969 đầu sách, hỏi giờ mở cửa 3 cơ sở hoặc lịch nghỉ Tết Nguyên đán (trạng thái \texttt{needs\_confirmation} + nguồn LIC).}
-\detail{Tầng 2 — Demo thao tác ghi an toàn trên máy cục bộ (Plan B)}{Chạy \texttt{./scripts/defense.ps1} độc lập để trình diễn đặt mượn / hủy đặt sách giấy, OCR tiếng Việt riêng tư, \texttt{Ctrl+K} quản trị và nhập tệp CSV OPAC thật mà không làm bẩn CSDL sản xuất.}
-\detail{Đảm bảo sẵn sàng khi mất mạng}{Toàn bộ mã nguồn, danh mục thử 27.969 sách, báo cáo PDF và minh chứng đều chạy ngoại tuyến 100\% ngay trên máy thuyết trình.}
-}
-\source{Kịch bản bảo vệ 2 tầng (kich-ban.md). Kiểm chứng live ngày 21/12/2026 đạt 9/9 kiểm tra công khai.}
+\topic{KẾT LUẬN}{Đã chạy được trọn vòng, còn chờ thư viện xác nhận}
+\noindent\kpi{27.969}{Biểu ghi UTH}{14.912 sách in · 13.057 số}\hfill%
+\kpi{92,36\%}{Recall@5}{72 câu, từ khóa đạt 86,34\%}\hfill%
+\kpi{62 / 62}{Ca tấn công OWASP LLM}{không lộ chỉ thị hệ thống}\hfill%
+\kpi{3.025}{Kiểm thử tự động}{2.601 máy chủ · 424 giao diện}
+\vspace{7mm}
 
-%==============================================================================
-% SLIDE 12: KẾT LUẬN, KPI TỔNG HỢP & LỘ TRÌNH CHUYỂN GIAO
-%==============================================================================
-\topic{KẾT LUẬN}{Kết quả đạt được và lộ trình triển khai tại LIC UTH}
-\noindent\kpi{27.969}{Đầu sách UTH}{14.912 in · 13.057 số}\hfill%
-\kpi{92,36\%}{Recall@5 (72 câu)}{+6,02\% · p = 0,034}\hfill%
-\kpi{62 / 62}{OWASP LLM 2025}{100\% · 0 lỗ hổng}\hfill%
-\kpi{513 ms}{Live junndung.tech}{5/5 p95 $\le$ 500 ms}
-\vspace{4.5mm}
-\noindent\colt{.48}{\fontsize{15.5}{20}\selectfont\detail{Đóng góp đã kiểm chứng}{Hoàn thiện trọn vẹn 5/5 mục tiêu đề tài: RAG lai bám nguồn, INT8 ONNX tăng 2,53$\times$, quản trị 13 phân hệ, di trú live \texttt{uth\_library} (0006), đạt 2.459 Pytest / 398 Vitest / 22 Worker (CI PASS 3/3).}}\hfill%
-\colt{.48}{\fontsize{15.5}{20}\selectfont\detail{Lộ trình 3 bước chuyển giao cho LIC UTH}{1. Thủ thư duyệt 12 mục quy định \& chấm mù đôi 43 cặp ($\kappa$).\par 2. Chạy thí điểm 12--20 sinh viên (SUS, phiếu \texttt{khao-sat.html}).\par 3. Đưa cụm container vào hạ tầng trường \& kết nối API ILS.}}
+\noindent\colt{.48}{\detail{Còn thiếu}{Thủ thư duyệt 12 mục quy định, xác nhận mức phí và thời gian giữ sách. Chưa có khảo sát sinh viên thật. Chưa nối hệ thống mượn trả đang dùng của trường.}}\hfill%
+\colt{.48}{\detail{Ba bước tiếp theo}{1. Hai thủ thư chấm 43 cặp câu hỏi và nguồn.\par 2. Cho 12 đến 20 sinh viên dùng thử, đo bằng thang SUS.\par 3. Cài trên máy chủ của trường và nối API khi được phép.}}
 \vfill
-{\fontsize{20}{25}\selectfont\bfseries\color{navy}Xin trân trọng cảm ơn Quý Thầy Cô Hội đồng — Kính mời đặt câu hỏi phản biện!}
+{\fontsize{20}{25}\selectfont\bfseries\color{navy}Xin cảm ơn Quý Thầy Cô. Kính mời Hội đồng đặt câu hỏi.}
 
 %==============================================================================
-% BACKUP SLIDE 13: ĐỐI SÁNH GIẢI PHÁP & CHI PHÍ VẬN HÀNH
+% SLIDE 13 (BACKUP): ĐỐI SÁNH
 %==============================================================================
-\backup{1}{Đối sánh giải pháp và bài toán chi phí hạ tầng}
-{\renewcommand{\arraystretch}{1.25}\setlength{\tabcolsep}{8pt}\fontsize{14.5}{18.5}\selectfont
+\backup{1}{So với các cách làm khác}
+{\renewcommand{\arraystretch}{1.3}\setlength{\tabcolsep}{8pt}\fontsize{15}{19}\selectfont
 \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lllll@{}}
 \toprule
-\textbf{Tiêu chí} & \textbf{OPAC + DSpace} & \textbf{Cloud LLM API} & \textbf{RAG cơ bản} & \textbf{Trợ lý Thư viện UTH} \\
+\textbf{Tiêu chí} & \textbf{OPAC + DSpace} & \textbf{Chatbot dùng API} & \textbf{RAG cơ bản} & \textbf{Trợ lý Thư viện UTH} \\
 \midrule
-Tra cứu hợp nhất & Tách 2 cổng & Không gắn kho & Có, dễ sót mã & \textbf{27.969 sách OPAC/MARC + DSpace} \\
-Chi phí API AI & 0 đồng & Theo token & Cao & \textbf{0 đồng/tháng (cục bộ 100\%)} \\
-Quyền riêng tư & Nội bộ & Gửi dữ liệu ra ngoài & Phụ thuộc hãng & \textbf{Nội bộ, tắt log PII, OCR tại máy} \\
-Chống ảo giác & Không hội thoại & Dễ bịa phí/sách & Dễ trộn số liệu & \textbf{Chọn câu JSON + hậu kiểm (62/62)} \\
-Mượn trả \& Quản trị & Chỉ trên ILS & Không & Không & \textbf{ACID 409 + 13 phân hệ + nhập OPAC} \\
+Tra cứu & Hai cổng riêng & Không gắn kho sách & Có, dễ sót mã sách & \textbf{Một nơi, 27.969 biểu ghi} \\
+Chi phí gọi AI & Không có & Theo lượt dùng & Tùy mô hình & \textbf{0 đồng, chạy trên máy chủ} \\
+Dữ liệu câu hỏi & Nội bộ & Gửi ra ngoài & Tùy nhà cung cấp & \textbf{Ở lại máy chủ} \\
+Khi không có căn cứ & Không trả lời & Dễ tự suy diễn & Dễ trộn số liệu & \textbf{Nêu giới hạn, chỉ nơi hỏi} \\
+Mượn trả, quản trị & Trên hệ thống riêng & Không & Không & \textbf{Có, cùng một trang web} \\
 \bottomrule
 \end{tabular*}\par}
-\vspace{4mm}
-{\fontsize{16}{20.5}\selectfont\detail{Khả năng chuyển giao vào máy chủ trường}{Toàn bộ ngăn xếp (FastAPI + PostgreSQL 16 + Qdrant + Ollama \texttt{qwen3:1.7b}) đóng gói Docker Compose chuẩn; chạy mượt trên 1 máy chủ nội bộ 4--8 vCPU / 8--16 GB RAM (tùy chọn GPU 6 GB VRAM) mà không phát sinh phí thuê bao AI.}}
+\vspace{6mm}
+\detail{Yêu cầu máy chủ}{Đóng gói bằng Docker Compose. Chạy trên một máy 4 đến 8 vCPU, 8 đến 16 GB RAM, không bắt buộc có GPU.}
 \source{Báo cáo Chương 1, Bảng 1.1 và Chương 4, Bảng 4.2.}
 
 %==============================================================================
-% BACKUP SLIDE 14: NHẬP LIỆU OPAC THỰC TẾ & DI ĐỘNG 390 PX
+% SLIDE 14 (BACKUP): NHẬP LIỆU & DI ĐỘNG
 %==============================================================================
-\backup{2}{Nhập liệu OPAC thực tế (98/98) và tối ưu di động 390 px}
-\begin{center}\includegraphics[width=.75\linewidth]{images/ui-admin-import-mobile.png}\end{center}
-\source{Chương 4, Hình 4.5. Kiểm thử dữ liệu thật UTH: 98/98 CSV OPAC, 34/34 FAQ Excel, 9/9 PDF LIC (20/20 trang quét phục hồi OCR tiếng Việt).}
+\backup{2}{Nhập danh mục từ tệp và giao diện điện thoại}
+\begin{center}\includegraphics[width=.70\linewidth]{images/ui-admin-import-mobile.png}\end{center}
+\source{Báo cáo Chương 4, Hình 4.5. Dữ liệu thật: 98/98 dòng CSV OPAC, 34/34 câu hỏi Excel, 9/9 tệp PDF của LIC.}
 
 %==============================================================================
-% BACKUP SLIDE 15: KIỂM ĐỊNH THỐNG KÊ CHI TIẾT 4 NHÓM TRUY VẤN
+% SLIDE 15 (BACKUP): KIỂM ĐỊNH THỐNG KÊ
 %==============================================================================
-\backup{3}{Chi tiết kiểm định ghép cặp ý nghĩa thống kê (d869139)}
-{\renewcommand{\arraystretch}{1.24}\setlength{\tabcolsep}{6pt}\fontsize{14}{18}\selectfont
-\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lclrrrr@{}}
+\backup{3}{Kiểm định từng cặp cấu hình và hiệu chỉnh Holm}
+{\renewcommand{\arraystretch}{1.26}\setlength{\tabcolsep}{6pt}\fontsize{14.5}{18.5}\selectfont
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lclrrrrr@{}}
 \toprule
-\textbf{Cặp cấu hình so sánh} & \textbf{n} & \textbf{Độ đo} & \textbf{$\Delta$} & \textbf{95\% CI} & \textbf{p (2 phía)} & \textbf{Thắng / Thua} \\
+\textbf{So sánh} & \textbf{n} & \textbf{Độ đo} & \textbf{$\Delta$} & \textbf{95\% CI} & \textbf{p} & \textbf{p (Holm)} & \textbf{Thắng / Thua} \\
 \midrule
-Hybrid RRF vs Từ khóa nâng cao & 72 & Recall@5 & \textbf{+0,0602} & [+0,014, +0,113] & \textbf{0,0340*} & 8 / 1 \\
-Hybrid RRF vs Từ khóa nâng cao & 72 & Hit@1 & 0,0000 & [-0,069, +0,069] & 1,0000 & 3 / 3 \\
-Hybrid RRF vs Vectơ thuần & 72 & Recall@5 & \textbf{+0,2778} & [+0,174, +0,382] & \textbf{0,0005**} & 25 / 3 \\
-Hybrid RRF vs Từ khóa cơ bản & 72 & Recall@5 & \textbf{+0,5208} & [+0,410, +0,632] & \textbf{0,0005**} & 41 / 0 \\
-Hybrid RRF vs Từ khóa nâng cao & 52 & Recall@5 & \textbf{+0,0833} & [+0,019, +0,154] & \textbf{0,0305*} & 8 / 1 \\
-Hybrid Multi vs Từ khóa nâng cao & 52 & Recall@5 & \textbf{+0,0929} & [+0,035, +0,163] & \textbf{0,0080**} & \textbf{8 / 0} \\
-Hybrid RRF vs Từ khóa nâng cao & 24 & H1 / R@5 & -0,083 / +0,063 & [-0,250, +0,083] & 0,635 / 0,235 & 1/3 · 3/0 \\
+Kết hợp vs từ khóa nâng cao & 72 & Recall@5 & +0,0602 & [+0,014, +0,113] & 0,0340 & 0,153 & 8 / 1 \\
+Kết hợp vs từ khóa nâng cao & 72 & Hit@1 & 0,0000 & [-0,069, +0,069] & 1,0000 & 1,000 & 3 / 3 \\
+Kết hợp vs tìm theo nghĩa & 72 & Recall@5 & \textbf{+0,2778} & [+0,174, +0,382] & 0,0005 & \textbf{0,004} & 25 / 3 \\
+Kết hợp vs từ khóa cơ bản & 72 & Recall@5 & \textbf{+0,5208} & [+0,410, +0,632] & 0,0005 & \textbf{0,004} & 41 / 0 \\
+Kết hợp vs từ khóa nâng cao & 52 & Recall@5 & +0,0833 & [+0,019, +0,154] & 0,0305 & 0,153 & 8 / 1 \\
+Kết hợp nhiều ý vs từ khóa nâng cao & 52 & Recall@5 & \textbf{+0,0929} & [+0,035, +0,163] & 0,0080 & \textbf{0,048} & 8 / 0 \\
+Kết hợp vs từ khóa nâng cao & 24 & Hit@1 & -0,0833 & [-0,250, +0,083] & 0,6352 & 1,000 & 1 / 3 \\
+Kết hợp vs từ khóa nâng cao & 24 & Recall@5 & +0,0625 & -- & 0,235 & 0,705 & 3 / 0 \\
 \bottomrule
 \end{tabular*}\par}
-\vspace{3.5mm}
-{\fontsize{15.5}{20}\selectfont\detail{Kết luận khoa học}{Bổ sung ngữ nghĩa giúp tăng độ phủ Recall@5 có ý nghĩa thống kê trên cả tập 72 câu lẫn 52 câu diễn đạt lại; trên 24 câu bổ sung, biến động nhỏ của Hit@1 không có ý nghĩa thống kê và được bù bằng 3 thắng / 0 thua ở Recall@5.}}
-\source{Chương 5, Bảng 5.6 (tab:stat-sig) và Phụ lục Xếp hạng. Bootstrap B = 2.000, seed 20261221.}
+\vspace{4mm}
+\detail{Cách đọc}{Tám phép so sánh cùng lúc làm tăng khả năng gặp kết quả ngẫu nhiên, nên nhóm hiệu chỉnh theo Holm. Ba dòng in đậm vẫn đạt mức 0,05.}
+\source{Báo cáo Chương 5, Bảng 5.6 và Phụ lục D. Bootstrap B = 2.000, hạt giống 20261221.}
 
 %==============================================================================
-% BACKUP SLIDE 16: MA TRẬN NGHIỆM THU CUỐI & QUY TRÌNH QUAY LUI 3 TẦNG
+% SLIDE 16 (BACKUP): NGHIỆM THU & VẬN HÀNH
 %==============================================================================
-\backup{4}{Ma trận nghiệm thu bản bàn giao cuối (d869139) \& Quay lui}
-\noindent\colt{.53}{%
-\fontsize{15.5}{20}\selectfont
-\detail{Trạng thái nghiệm thu (21/12/2026)}{
-• \textbf{SOFTWARE READY (PASS):} 2.459 Pytest, 398 Vitest, 22 Worker, 0 lỗi Ruff, 92/92 RAG, 62/62 OWASP LLM, CI Verify PASS 3/3.\par
-• \textbf{DEFENSE READY (PASS):} Báo cáo LaTeX/PDF/Word đồng bộ, 12+4 slide, kịch bản demo 2 tầng + QR live.\par
-• \textbf{PRODUCTION PILOT (PASS phạm vi kiểm chứng):} Live trên \texttt{junndung.tech} (Instabox + Supabase PG 0006 + Worker 3eff3701); \emph{OUT OF SCOPE:} staging load \& soak 24--72 giờ.}
+\backup{4}{Kiểm thử, sao lưu và quay lui}
+\noindent\colt{.48}{%
+\detail{Đã kiểm thử}{
+• 2.601 ca máy chủ, 2 ca cần gói nhận dạng chữ tiếng Việt được bỏ qua\par
+• 424 ca giao diện, 6/6 luồng trên Chrome và Edge\par
+• 92/92 kịch bản hỏi đáp, 62/62 ca tấn công OWASP LLM\par
+• Giao diện từ 320 đến 1.440 px, sáng và tối, không tràn ngang}
+\vspace{3mm}
+\detail{Chưa thực hiện}{Thử tải 24 đến 72 giờ liên tục, khảo sát sinh viên và thẩm định của thủ thư.}
 }\hfill%
-\colt{.43}{%
-\fontsize{15.5}{20}\selectfont
-\detail{Kế hoạch quay lui 3 tầng đã bảo toàn}{
-1. \textbf{Cloudflare Worker:} Chuyển lại version \texttt{a4060062-...} trong 5 giây.\par
-2. \textbf{Container Instabox:} Giữ ảnh \texttt{uth-library:7f0b48d} và \texttt{compose.instabox.yaml.before-806cd0f}.\par
-3. \textbf{PostgreSQL:} Hạ \texttt{alembic} \texttt{0006 → 0005} (chỉ gỡ 4 chỉ mục phụ, không mất 1 dòng dữ liệu nào).}
+\colt{.48}{%
+\detail{Khi nâng cấp}{
+1. Sao lưu cơ sở dữ liệu bằng \texttt{pg\_dump}.\par
+2. Nâng lược đồ bằng Alembic. Ứng dụng từ chối chạy khi sai phiên bản lược đồ.\par
+3. Thay container ứng dụng, kiểm tra trạng thái và vài luồng chính.}
+\vspace{3mm}
+\detail{Khi cần quay lui}{Chạy lại ảnh container trước đó và hạ lược đồ về đúng phiên bản của ảnh đó. Bản sao lưu dùng khi dữ liệu bị sai, sau khi đối soát các phiếu mới phát sinh.}
 }
-\source{docs/validation/hkdn-release.md và output/release-806cd0f/NGHIEM-THU-10.md.}
+\source{Báo cáo Chương 4 và Chương 5, Bảng 5.1. Quy trình: docs/operations.md.}
 
 \end{document}

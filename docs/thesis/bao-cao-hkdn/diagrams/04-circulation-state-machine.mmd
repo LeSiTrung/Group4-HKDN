@@ -4,7 +4,7 @@ stateDiagram-v2
     [*] --> LocalStock: Tồn kho cục bộ catalog_stock [0..999] (mặc định 3 bản; circulation_opac_sync = False; giữ source_url OPAC)
     LocalStock --> reserved: Bạn đọc đăng ký mượn (BEGIN IMMEDIATE, còn bản rỗi, <= 5 khoản mở, không quá hạn, không nợ phí)
     reserved --> checked_out: Thủ thư giao sách theo mã phiếu (+14 ngày hạn trả)
-    reserved --> cancelled: Bạn đọc / Thủ thư hủy đăng ký (hoàn 1 bản kho)
+    reserved --> cancelled: Bạn đọc / Thủ thư hủy, hoặc quá 3 ngày chưa nhận (hoàn 1 bản kho)
     checked_out --> checked_out: Gia hạn 1 lần (+7 ngày, chưa quá hạn, không nợ phí)
     checked_out --> returned: Thủ thư nhận lại sách (hoàn 1 bản kho)
     returned --> unpaid: Trễ hạn, chốt phí = số ngày trễ × mức phí
