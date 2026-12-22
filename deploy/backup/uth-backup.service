@@ -1,0 +1,14 @@
+[Unit]
+Description=Back up the UTH library database
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+# Set User, UTH_BACKUP_DIR and ExecStart for the server before installing.
+User=uth
+Environment=UTH_BACKUP_DIR=/srv/uth-library/backups
+ExecStart=/srv/uth-library/uth-backup.sh
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=15min

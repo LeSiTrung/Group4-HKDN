@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily UTH library backup at 02:00 Vietnam time
+
+[Timer]
+OnCalendar=*-*-* 02:00:00 Asia/Ho_Chi_Minh
+# Runs the missed backup as soon as the server is up again.
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target
