@@ -10,12 +10,12 @@ const jsonResp = (value, status = 200) => ({ ok: status < 400, status, json: asy
 const REF = 'UTH1797920000A1B2C3D4'
 const owing = {
   reserved: 0, checked_out: 0, active: 0, overdue: 0, returned: 2, max_active_loans: 5, loan_days: 14, renew_days: 7,
-  late_fee_per_day: 1000, unpaid_fees: 6000, accruing_fees: 0, pay_online: true, pay_online_min: 5000,
-  borrow_block: 'Bạn còn 6.000đ phí trễ hạn chưa đóng. Hãy đóng phí qua VNPAY hoặc tại quầy thư viện trước khi mượn thêm hoặc gia hạn.',
+  late_fee_per_day: 1000, unpaid_fees: 12000, accruing_fees: 0, pay_online: true, pay_online_min: 10000,
+  borrow_block: 'Bạn còn 12.000đ phí trễ hạn chưa đóng. Hãy đóng phí qua VNPAY hoặc tại quầy thư viện trước khi mượn thêm hoặc gia hạn.',
 }
 const clear = { ...owing, unpaid_fees: 0, pay_online: false, borrow_block: null }
 const page = summary => jsonResp({ items: [], total: 0, page: 1, page_size: 20, summary })
-const result = (status, extra) => jsonResp({ ref: REF, amount: 6000, status, reason: null, sandbox: true, ...extra })
+const result = (status, extra) => jsonResp({ ref: REF, amount: 12000, status, reason: null, sandbox: true, ...extra })
 
 function serve(routes) {
   fetch.mockImplementation(async url => {
@@ -32,9 +32,9 @@ const open = () => render(<Loans user={{ id: 1, name: 'Bạn đọc' }} circulat
 describe('Paying late fees through the VNPAY sandbox', () => {
   it('opens the gateway once and says that no real money moves', async () => {
     const go = vi.spyOn(payment, 'openGateway').mockImplementation(() => {})
-    serve({ '/api/circulation/fees/pay': jsonResp({ ref: REF, amount: 6000, url: 'https://sandbox.vnpayment.vn/x' }, 201), '/api/circulation/loans': () => page(owing) })
+    serve({ '/api/circulation/fees/pay': jsonResp({ ref: REF, amount: 12000, url: 'https://sandbox.vnpayment.vn/x' }, 201), '/api/circulation/loans': () => page(owing) })
     open()
-    const button = await screen.findByRole('button', { name: 'Đóng 6.000đ qua VNPAY' })
+    const button = await screen.findByRole('button', { name: 'Đóng 12.000đ qua VNPAY' })
     expect(screen.getByText(/không trừ tiền thật/)).toBeTruthy()
     fireEvent.click(button); fireEvent.click(button)
     await waitFor(() => expect(go).toHaveBeenCalledWith('https://sandbox.vnpayment.vn/x'))
@@ -43,7 +43,7 @@ describe('Paying late fees through the VNPAY sandbox', () => {
     expect(screen.getByRole('button', { name: 'Đang mở VNPAY…' }).disabled).toBe(true)
     const back = new Event('pageshow'); Object.defineProperty(back, 'persisted', { value: true })
     fireEvent(window, back)
-    expect((await screen.findByRole('button', { name: 'Đóng 6.000đ qua VNPAY' })).disabled).toBe(false)
+    expect((await screen.findByRole('button', { name: 'Đóng 12.000đ qua VNPAY' })).disabled).toBe(false)
   })
 
   it('shows the reason when the server refuses, and sends small fees to the desk', async () => {
@@ -54,7 +54,7 @@ describe('Paying late fees through the VNPAY sandbox', () => {
     unmount()
     serve({ '/api/circulation/loans': () => page({ ...owing, unpaid_fees: 3000, pay_online: false }) })
     open()
-    expect(await screen.findByText(/VNPAY nhận từ 5\.000đ\. Khoản này bạn đóng tại quầy/)).toBeTruthy()
+    expect(await screen.findByText(/VNPAY nhận từ 10\.000đ\. Khoản này bạn đóng tại quầy/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: /qua VNPAY/ })).toBeNull()
   })
 
@@ -67,14 +67,14 @@ describe('Paying late fees through the VNPAY sandbox', () => {
       '/api/circulation/loans': () => page(asked > 1 ? clear : owing),
     })
     open()
-    expect(await screen.findByText('Đang chờ VNPAY xác nhận 6.000đ')).toBeTruthy()
+    expect(await screen.findByText('Đang chờ VNPAY xác nhận 12.000đ')).toBeTruthy()
     expect(window.location.search).toBe(''); expect(window.location.hash).toBe('#loans')
     await vi.advanceTimersByTimeAsync(2100)
-    expect(await screen.findByText('Đã đóng 6.000đ qua VNPAY')).toBeTruthy()
+    expect(await screen.findByText('Đã đóng 12.000đ qua VNPAY')).toBeTruthy()
     expect(await screen.findByText(/đăng ký mượn và gia hạn tiếp/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: /qua VNPAY/ })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Đóng kết quả thanh toán' }))
-    expect(screen.queryByText('Đã đóng 6.000đ qua VNPAY')).toBeNull()
+    expect(screen.queryByText('Đã đóng 12.000đ qua VNPAY')).toBeNull()
   })
 
   it('never claims success while the confirmation is missing', async () => {
@@ -108,8 +108,8 @@ describe('Paying late fees through the VNPAY sandbox', () => {
   })
 
   it('loads the staff list on demand and opens it when money needs a person', async () => {
-    const item = { ref: REF, amount: 6000, status: 'review', created_at: '2026-12-22T03:00:00Z', settled_at: '2026-12-22T03:05:00Z', reason: null, reader: { name: 'An', email: 'an@example.test' }, transaction_no: '14226112', bank_code: 'NCB', loans: [7, 9] }
-    fetch.mockImplementation(async () => jsonResp({ items: [item], total: 1, page: 1, page_size: 10, counts: { review: { count: 1, amount: 6000 } } }))
+    const item = { ref: REF, amount: 12000, status: 'review', created_at: '2026-12-22T03:00:00Z', settled_at: '2026-12-22T03:05:00Z', reason: null, reader: { name: 'An', email: 'an@example.test' }, transaction_no: '14226112', bank_code: 'NCB', loans: [7, 9] }
+    fetch.mockImplementation(async () => jsonResp({ items: [item], total: 1, page: 1, page_size: 10, counts: { review: { count: 1, amount: 12000 } } }))
     const { unmount } = render(<FeePayments online={{ total: 4, review: 0 }} />)
     expect(screen.getByText('4 giao dịch')).toBeTruthy()
     expect(fetch).not.toHaveBeenCalled()

@@ -282,7 +282,7 @@ def test_paying_online_is_described_only_when_it_is_switched_on(ask, question, m
     monkeypatch.setenv('VNPAY_HASH_SECRET', 'reader-help-only-secret')
     on = ask(question)
     assert 'qua VNPAY ngay trên website' in on['answer'] and 'không trừ tiền thật' in on['answer'], on['answer']
-    assert '5.000đ' in on['answer'] and 'chưa nhận thanh toán trực tuyến' not in on['answer']
+    assert '10.000đ' in on['answer'] and 'chưa nhận thanh toán trực tuyến' not in on['answer']
     assert on['sources']
 
 
