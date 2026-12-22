@@ -320,6 +320,7 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
                 </p>
                 <p className="subtle">
                   Mã phiếu #{loan.id}
+                  {loan.pickup_by ? ` · Giữ đến hết ngày ${displayDate(loan.pickup_by)}` : ''}
                   {loan.due_date ? ` · Hạn trả ${displayDate(loan.due_date)}` : ''}
                   {loan.returned_at ? ` · Hoàn tất ${displayDate(loan.returned_at)}` : ''}
                 </p>

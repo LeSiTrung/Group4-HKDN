@@ -45,7 +45,7 @@ function dueText(loan) {
 /** What a confirmation changes, in the reader's terms. */
 function consequence({ action, loan }, summary) {
   if (action === 'reserve') {
-    return `Bạn đến quầy nhận sách sau khi đăng ký.${summary?.loan_days ? ` Hạn trả là ${summary.loan_days} ngày kể từ hôm nhận.` : ''}`
+    return `Bạn đến quầy nhận sách ${summary?.hold_days ? `trong ${summary.hold_days} ngày, quá hạn phiếu tự hủy` : 'sau khi đăng ký'}.${summary?.loan_days ? ` Hạn trả là ${summary.loan_days} ngày kể từ hôm nhận.` : ''}`
   }
   if (action === 'renew' && loan?.due_date && summary?.renew_days) {
     return `Hạn trả mới: ${displayDate(addDays(loan.due_date, summary.renew_days))}. Mỗi cuốn chỉ gia hạn một lần.`
@@ -57,9 +57,9 @@ function consequence({ action, loan }, summary) {
 function LoanSteps({ summary }) {
   const steps = [
     ['Đăng ký trên web', summary?.max_active_loans ? `Tìm sách và bấm Đăng ký mượn. Tối đa ${summary.max_active_loans} cuốn cùng lúc.` : 'Tìm sách và bấm Đăng ký mượn.'],
-    ['Nhận sách tại quầy', `Mang thẻ, đọc mã phiếu cho thủ thư.${summary?.loan_days ? ` Mượn ${summary.loan_days} ngày.` : ''}`],
+    ['Nhận sách tại quầy', `${summary?.hold_days ? `Đến trong ${summary.hold_days} ngày. ` : ''}Mang thẻ, đọc mã phiếu cho thủ thư.${summary?.loan_days ? ` Mượn ${summary.loan_days} ngày.` : ''}`],
     ['Gia hạn khi cần', summary?.renew_days ? `Bấm Gia hạn trước ngày đến hạn để thêm ${summary.renew_days} ngày, 1 lần mỗi cuốn.` : 'Bấm Gia hạn trước ngày đến hạn.'],
-    ['Trả sách tại quầy', summary?.late_fee_per_day ? `Trả trễ đóng ${formatVnd(summary.late_fee_per_day)} mỗi cuốn, mỗi ngày.` : 'Kiểm tra phiếu đã ghi Đã trả trước khi về.'],
+    ['Trả sách tại quầy', summary?.late_fee_per_day ? `Trả trễ đóng ${formatVnd(summary.late_fee_per_day)} mỗi cuốn, mỗi ngày${summary.late_fee_max ? `, tối đa ${formatVnd(summary.late_fee_max)}` : ''}.` : 'Kiểm tra phiếu đã ghi Đã trả trước khi về.'],
   ]
   return <ol className="loan-steps">{steps.map(([title, text], index) => (
     <li key={title}><span className="loan-step-number" aria-hidden="true">{index + 1}</span><div><strong>{title}</strong><p>{text}</p></div></li>
@@ -230,7 +230,7 @@ function IntegratedCirculation({ user, onLogin }) {
             <div>
               <strong>{owed > 0 ? `Phí trễ hạn: ${formatVnd(owed)}` : 'Bạn chưa thể mượn thêm sách'}</strong>
               <p>{summary.borrow_block}</p>
-              {summary.accruing_fees > 0 && <small>Phí tăng {formatVnd(summary.late_fee_per_day)} mỗi cuốn, mỗi ngày cho đến khi bạn trả sách.</small>}
+              {summary.accruing_fees > 0 && <small>Phí tăng {formatVnd(summary.late_fee_per_day)} mỗi cuốn, mỗi ngày cho đến khi bạn trả sách{summary.late_fee_max ? `, tối đa ${formatVnd(summary.late_fee_max)} mỗi cuốn` : ''}.</small>}
             </div>
             {filter !== (summary.overdue > 0 ? 'overdue' : 'unpaid_fee') && <button type="button" className="secondary compact-action"
               onClick={() => { setFilter(summary.overdue > 0 ? 'overdue' : 'unpaid_fee'); setPage(1) }}>
@@ -331,7 +331,10 @@ function IntegratedCirculation({ user, onLogin }) {
                         {loan.book?.year ? ` · ${loan.book.year}` : ''}
                       </p>
                       {loan.status === 'reserved' && (
-                        <p className="subtle">Đăng ký ngày {displayDate(loan.reserved_at)}</p>
+                        <>
+                          {loan.pickup_by && <p className="loan-due"><strong>Nhận sách đến hết ngày:</strong> {displayDate(loan.pickup_by)}</p>}
+                          <p className="subtle">Đăng ký ngày {displayDate(loan.reserved_at)}</p>
+                        </>
                       )}
                       {loan.status === 'checked_out' && (
                         <>
@@ -343,7 +346,7 @@ function IntegratedCirculation({ user, onLogin }) {
                         <p className="subtle">Đã trả ngày {displayDate(loan.returned_at)}{loan.due_date ? ` · Hạn trước đó ${displayDate(loan.due_date)}` : ''}</p>
                       )}
                       {loan.status === 'cancelled' && (
-                        <p className="subtle">Đã hủy đăng ký ngày {displayDate(loan.returned_at || loan.reserved_at)}</p>
+                        <p className="subtle">{loan.expired ? 'Phiếu tự hủy vì quá hạn nhận sách' : 'Đã hủy đăng ký'} ngày {displayDate(loan.returned_at || loan.reserved_at)}</p>
                       )}
                       {loan.fee && <p className={`loan-fee ${feeIsOwed(loan.fee) ? 'owed' : ''}`}>{feeText(loan.fee)}</p>}
                       {hint && <p className="loan-hint"><Icon name="arrow" size={13} />{hint}</p>}

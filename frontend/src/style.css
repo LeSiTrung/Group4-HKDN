@@ -851,6 +851,7 @@ html:has(dialog[open]), html:has(.sidebar.is-open) { overflow: hidden; }
 .auth-modal .notice span, .auth-modal .notice a { display: block; margin-top: 4px; color: inherit; }
 .auth-modal .password-toggle { position: absolute; right: 2px; border-radius: 8px; }
 .auth-modal .auth-submit { border-radius: 11px; margin-top: 5px; min-height: 48px; font-size: 15px; }
+.auth-modal .auth-forgot { justify-self: end; align-self: flex-end; min-height: 44px; margin: -10px 0 -12px; padding: 4px 6px; }
 
 .auth-submit svg, .welcome-search svg { transition: transform .2s ease; }
 @media (hover: hover) {

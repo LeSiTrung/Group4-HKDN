@@ -7,7 +7,7 @@ import CirculationActionCard from '../src/components/CirculationActionCard.jsx'
 import CirculationAdmin from '../src/components/CirculationAdmin.jsx'
 import Loans from '../src/components/Loans.jsx'
 import Study from '../src/components/Study.jsx'
-import { addDays, daysUntil, deskHint, feeText } from '../src/utils/loans.js'
+import { addDays, daysUntil, deskHint, feeText, loanBadge, pickupText } from '../src/utils/loans.js'
 
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn())
@@ -50,6 +50,7 @@ describe('loan helpers', () => {
     expect(feeText(returnedLate.fee)).toBe('Phí trễ hạn chưa đóng: 3.000đ (trễ 3 ngày)')
     expect(feeText({ ...returnedLate.fee, status: 'paid' })).toBe('Đã đóng phí trễ hạn 3.000đ')
     expect(feeText({ ...returnedLate.fee, status: 'waived' })).toContain('miễn phí')
+    expect(feeText({ ...overdue.fee, days: 40, amount: 20000 })).toBe('Phí trễ hạn đến hôm nay: 20.000đ (mức tối đa)')
   })
 
   it('sends the reader to the desk only when the site cannot finish the step', () => {
@@ -57,6 +58,40 @@ describe('loan helpers', () => {
     expect(deskHint({ ...overdue, can_return: true })).toBeNull()
     expect(deskHint({ status: 'reserved', can_checkout: false })).toContain('mã phiếu')
     expect(deskHint(returnedLate)).toBeNull()
+  })
+})
+
+describe('pickup deadline', () => {
+  const waiting = {
+    id: 21, book_id: 101, status: 'reserved', reserved_at: '2026-12-20T03:00:00Z', pickup_by: '2026-12-23', expired: false,
+    renewed: false, overdue: false, days_overdue: 0, fee: null,
+    can_checkout: false, can_cancel: true, can_renew: false, can_return: false, book,
+  }
+  const expired = { ...waiting, id: 20, status: 'cancelled', returned_at: '2026-12-19T03:00:00Z', pickup_by: null, expired: true, can_cancel: false }
+
+  it('names the last pickup day everywhere and says why a slip closed itself', async () => {
+    expect(pickupText(waiting)).toBe('nhận sách đến hết ngày 23/12/2026')
+    expect(pickupText({ ...waiting, pickup_by: null })).toBe('chờ nhận sách')
+    expect(loanBadge(expired).label).toBe('Hết hạn nhận')
+    expect(loanBadge({ ...expired, expired: false }).label).toBe('Đã hủy')
+
+    fetch.mockImplementation(async () => json({
+      items: [waiting, expired], total: 2, page: 1, page_size: 20,
+      summary: { ...summary, reserved: 1, checked_out: 0, overdue: 0, accruing_fees: 0, borrow_block: null, hold_days: 3 },
+    }))
+    render(<Loans user={user} circulationEnabled />)
+    expect((await screen.findByText('Nhận sách đến hết ngày:')).parentElement.textContent).toContain('23/12/2026')
+    expect(screen.getByText('Phiếu tự hủy vì quá hạn nhận sách ngày 19/12/2026')).toBeTruthy()
+    expect(screen.getByText(/Đến trong 3 ngày\. Mang thẻ/)).toBeTruthy()
+    cleanup()
+
+    render(<CirculationActionCard user={user} action={{ type: 'my_loans', loans: [waiting] }} />)
+    expect(screen.getByText('Đã đăng ký · nhận sách đến hết ngày 23/12/2026')).toBeTruthy()
+    cleanup()
+
+    fetch.mockImplementation(async () => json({ items: [waiting], total: 1, page: 1, page_size: 20, summary: { reserved: 1 } }))
+    render(<CirculationAdmin />)
+    expect(await screen.findByText(/Giữ đến hết ngày 23\/12\/2026/)).toBeTruthy()
   })
 })
 

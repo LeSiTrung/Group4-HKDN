@@ -20,14 +20,21 @@ export function loanBadge(loan) {
   if (loan.status === 'reserved') return { tone: 'info', label: 'Đã đăng ký' }
   if (loan.status === 'checked_out') return { tone: 'success', label: 'Đang mượn' }
   if (loan.status === 'returned') return { tone: 'success', label: 'Đã trả' }
+  if (loan.expired) return { tone: 'warning', label: 'Hết hạn nhận' }
   return { tone: '', label: 'Đã hủy' }
 }
+
+/** How long a reserved copy waits, for the status line of a slip. */
+export const pickupText = loan => loan.pickup_by ? `nhận sách đến hết ngày ${displayDate(loan.pickup_by)}` : 'chờ nhận sách'
 
 /** One plain sentence about the late fee of a loan, or null when there is none. */
 export function feeText(fee) {
   if (!fee) return null
   const amount = formatVnd(fee.amount)
-  if (fee.status === 'accruing') return `Phí trễ hạn đến hôm nay: ${amount} (${fee.days} ngày × ${formatVnd(fee.rate)})`
+  if (fee.status === 'accruing') {
+    const capped = fee.amount < fee.days * fee.rate
+    return `Phí trễ hạn đến hôm nay: ${amount} (${capped ? 'mức tối đa' : `${fee.days} ngày × ${formatVnd(fee.rate)}`})`
+  }
   if (fee.status === 'unpaid') return `Phí trễ hạn chưa đóng: ${amount} (trễ ${fee.days} ngày)`
   if (fee.status === 'paid') return `Đã đóng phí trễ hạn ${amount}${fee.settled_at ? ` ngày ${displayDate(fee.settled_at)}` : ''}`
   return `Đã được miễn phí trễ hạn ${amount}`

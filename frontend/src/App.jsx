@@ -76,7 +76,7 @@ const THEME_META = {
   dark: { icon: 'moon', label: 'Giao diện tối', next: 'system' },
 }
 
-function AuthDialog({ onClose, onSuccess }) {
+function AuthDialog({ onClose, onSuccess, emailCodes }) {
   const [retried, setRetried] = useState(false)
   return (
     <ErrorBoundary onReset={AuthModal.reset} renderFallback={retry => (
@@ -94,7 +94,7 @@ function AuthDialog({ onClose, onSuccess }) {
       </Modal>
     )}>
       <Suspense fallback={null}>
-        <AuthModal onClose={onClose} onSuccess={onSuccess} />
+        <AuthModal onClose={onClose} onSuccess={onSuccess} emailCodes={emailCodes} />
       </Suspense>
     </ErrorBoundary>
   )
@@ -741,7 +741,7 @@ export default function App() {
           })}
         </nav>}
       </div>
-      {auth && <AuthDialog onClose={() => setAuth(false)} onSuccess={resetSession} />}
+      {auth && <AuthDialog onClose={() => setAuth(false)} onSuccess={resetSession} emailCodes={Boolean(health?.capabilities?.password_email)} />}
       {!isStaff && deleting && (
         <Modal title="Xóa cuộc trò chuyện?" onClose={() => { if (!busy) { setDeleting(null); setDeleteError('') } }}>
           <p><strong>{deleting.title}</strong></p>

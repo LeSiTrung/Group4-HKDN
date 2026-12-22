@@ -4,7 +4,7 @@ import { cleanBookDescription, displayDate, ErrorNotice, ExternalLink, formatCir
 import { CITATION_STYLES, formatCitation } from '../utils/citations.js'
 import { subscribeBookmarks, isBookmarked, toggleBookmark } from '../utils/bookmarks.js'
 import { copyText } from '../utils/clipboard.js'
-import { deskHint, feeIsOwed, feeText } from '../utils/loans.js'
+import { deskHint, feeIsOwed, feeText, pickupText } from '../utils/loans.js'
 
 export default function BookDetails({
   id,
@@ -226,7 +226,7 @@ export default function BookDetails({
                       {userLoan && (
                         <p className="subtle">
                           {userLoan.status === 'reserved'
-                            ? 'Trạng thái của bạn: Đã đăng ký, chờ nhận sách.'
+                            ? `Trạng thái của bạn: Đã đăng ký, ${pickupText(userLoan)}.`
                             : userLoan.overdue
                               ? `Trạng thái của bạn: Quá hạn ${userLoan.days_overdue} ngày (hạn trả ${displayDate(userLoan.due_date)}) — vui lòng trả sách.`
                               : `Trạng thái của bạn: Đang mượn · Hạn trả ${displayDate(userLoan.due_date)}${userLoan.renewed ? ' (đã gia hạn)' : ''}.`}

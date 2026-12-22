@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, pickSafeUrl, safeUrl } from '../services/chatApi.js'
-import { deskHint, feeIsOwed, feeText, loanBadge } from '../utils/loans.js'
+import { deskHint, feeIsOwed, feeText, loanBadge, pickupText } from '../utils/loans.js'
 import { displayDate, ErrorNotice, ExternalLink, formatCirculationBadge, Icon } from './UI.jsx'
 
 /** The code a reader gives at the desk, with any late fee and what to do next. */
@@ -222,12 +222,12 @@ export default function CirculationActionCard({ action, user, onLogin, book = nu
     const label = loan.overdue
       ? `Quá hạn ${loan.days_overdue} ngày`
       : loan.status === 'reserved'
-        ? 'Đã đăng ký'
+        ? `Đã đăng ký · ${pickupText(loan)}`
         : loan.status === 'checked_out'
           ? `Đang mượn · hạn ${displayDate(loan.due_date)}`
           : loan.status === 'returned'
             ? 'Đã trả sách'
-            : 'Đã hủy đăng ký'
+            : loan.expired ? 'Hết hạn nhận sách' : 'Đã hủy đăng ký'
     return (
       <div className="chat-circulation-card">
         <div className="chat-circulation-head">
@@ -292,7 +292,7 @@ export default function CirculationActionCard({ action, user, onLogin, book = nu
               <strong>{loan.book?.title || `Tài liệu #${loan.book_id}`}</strong>
               <small className="subtle block">
                 {loan.status === 'reserved'
-                  ? 'Đã đăng ký · Chờ nhận sách'
+                  ? `Đã đăng ký · ${pickupText(loan)}`
                   : loan.status === 'returned'
                     ? `Đã trả ngày ${displayDate(loan.returned_at)}`
                   : loan.overdue
