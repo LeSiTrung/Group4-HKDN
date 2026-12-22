@@ -292,9 +292,10 @@ def test_direct_quoted_co_attributes_and_mixed_nlu_regressions(tmp_path, monkeyp
         r_shelf = client.post('/api/chat', json={'message': 'Cho tôi hỏi sách "Giáo trình lập trình python" có ở kệ nào không?'}).json()
         assert r_shelf['status'] == 'answered' and r_shelf['mode'] == 'catalog' and '005.133' in r_shelf['answer'], r_shelf
 
-        # Mixed book search + closing hours returns clarify.
+        # Mixed book search + closing hours answers both halves.
         r_mix = client.post('/api/chat', json={'message': 'Tìm sách Python và cho biết thư viện mấy giờ đóng cửa'}).json()
-        assert r_mix['status'] == 'clarify' and not r_mix['books'], r_mix
+        assert [book['title'] for book in r_mix['books']] == ['Giáo trình lập trình python'], r_mix
+        assert '18:30' in r_mix['answer'] and 'tài liệu phù hợp' in r_mix['answer'], r_mix
 
         # Combined lookup + leading-ordinal attribute resolves the exact book year.
         r_ord = client.post('/api/chat', json={'message': 'Tìm sách về cơ học đất và cuốn đầu tiên xuất bản năm nào?'}).json()

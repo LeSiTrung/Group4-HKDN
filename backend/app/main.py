@@ -575,6 +575,14 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
         async def unavailable(request, exc):
             return JSONResponse({'detail': 'Kho dữ liệu tạm thời mất kết nối.'}, status_code=503)
 
+        # PostgreSQL refuses NUL characters and out-of-range numbers that SQLite stores as they are.
+        from psycopg import DataError
+
+        @app.exception_handler(DataError)
+        async def unusable_value(request, exc):
+            logger.warning('database_rejected_value', extra={'path': request.url.path, 'error_type': type(exc).__name__})
+            return JSONResponse({'detail': 'Nội dung có ký tự hoặc giá trị không hợp lệ. Hãy kiểm tra rồi gửi lại.'}, status_code=422)
+
     app.add_exception_handler(Exception, unhandled_error)
     app.state.settings = settings
     app.state.metrics = metrics

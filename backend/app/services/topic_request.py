@@ -111,6 +111,8 @@ def parse_topic_request(question):
         pairs = _cut(pairs, text, newest.span())
         text = _folded(pairs)
     year = _YEAR.search(text)
+    # "Sách xuất bản năm 2023 về logistics" keeps the topic behind the year.
+    dated_first = bool(year and re.match(r' (?:ve|noi ve|chu de|nganh) ', text[year.end():]))
     if year:
         pairs = _cut(pairs, text, year.span())
         text = _folded(pairs)
@@ -138,7 +140,7 @@ def parse_topic_request(question):
     if digital and re.match(r'tieng (?:anh|viet|nhat|trung|phap|han) ', topic):
         return None
     label, words = _KINDS.get(raw_kind, ('', ()))
-    if not label and not digital and not newest and not exam:
+    if not label and not digital and not newest and not exam and not dated_first:
         # A plain "sách X" already has its own route.
         return None
     return TopicRequest(
@@ -287,7 +289,7 @@ def _closeness(topic):
     return rank
 
 
-def _covers(topic, book):
+def covers_topic(topic, book):
     """Whether the title or subjects hold nearly every word of the topic."""
     wanted = set(normalize_catalog(topic).split()) - CONTENT_NOISE
     held = set(normalize_catalog(f"{book['title']} {book.get('subjects') or ''}").split())
@@ -315,7 +317,7 @@ def find_topic_books(state, request):
             related = [book for book in pool if book['id'] not in shown and _is_kind(book, '', others)]
         if not chosen and not related and request.label in _THESES:
             # Many records of the digital library do not say what kind of thesis they are.
-            related = [book for book in pool if book['kind'] == 'digital' and _covers(request.topic, book)]
+            related = [book for book in pool if book['kind'] == 'digital' and covers_topic(request.topic, book)]
     if request.exam:
         practice = re.compile(r'\b(?:on tap|on thi|luyen|de thi|bai tap|test|tests|practice|trac nghiem)\b')
         chosen = sorted(chosen, key=lambda book: (

@@ -166,7 +166,7 @@ def test_assistant_campus_extraction_preserves_clock_and_date(tmp_path, monkeypa
     assert 'cơ sở 1' in r2['answer'].lower() and '15:30' in r2['answer']
 
     r3 = assistant.answer_question(state, 'Cơ sở 1 14/02 có mở cửa không?')
-    assert r3['status'] == 'clarify'
+    assert r3['status'] == 'answered' and 'Chủ nhật 14/02/2027' in r3['answer'] and 'nghỉ phục vụ' in r3['answer']
     assert 'cơ sở 1, 2 hay 3' not in r3['answer'].lower()
 
     history = [{'role': 'user', 'content': 'Thư viện mở cửa lúc mấy giờ hôm nay?'}]

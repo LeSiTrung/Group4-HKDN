@@ -258,7 +258,7 @@ _SELF_REF_CUE = re.compile(
 )
 _SELF_PRONOUN_RE = re.compile(r"\b(?:toi|minh|em)\b")
 _NON_PERSONAL_SEARCH_RE = re.compile(
-    r"\b(?:tim|goi y|sach|muon|tra cuu|nguoi khac)\b"
+    r"\b(?:tim|goi y|sach|muon|tra cuu|nguoi khac|tham khao|tai lieu|(?:thi|nen|can) (?:doc|xem|nop|lam|trinh bay)|o dau|the nao|bao gio|khi nao)\b"
 )
 _PERSONAL_FIELDS = (
     (re.compile(r"\b(?:ma de tai)\b"), "code", "Mã đề tài"),
