@@ -10,8 +10,9 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import quote_plus
 
 PAY_URL = 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html'
-# The gateway refuses smaller orders.
-MIN_AMOUNT = 5000
+# Measured on the sandbox's NCB test bank on 2026-12-22: 9.999đ is refused at the card step (code 10),
+# 10.000đ goes through. The gateway itself opens for less, so a reader would only find out there.
+MIN_AMOUNT = 10000
 EXPIRE_MINUTES = 15
 _VIETNAM = timezone(timedelta(hours=7))
 
