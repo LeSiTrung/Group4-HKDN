@@ -4,6 +4,8 @@
 
 Mở sẵn [slide](bao-ve.pdf), [báo cáo Word](Bao-cao-HKDN-Nhom4-UTH.docx) và trang `https://junndung.tech`. Tắt thông báo, kiểm tra tỷ lệ chiếu 16:9 và mạng của phòng.
 
+Muốn tự tay trình diễn từng tính năng trên web, dùng [kịch bản trình diễn trực tiếp](demo-truc-tiep.md): bản ngắn khoảng 8 phút, bản đầy đủ khoảng 25 đến 30 phút.
+
 Chuẩn bị ba phần trình diễn:
 
 1. **Trên trang web thật**, hỏi, tra cứu và đóng phí. Slide 9 có mã QR để Hội đồng tự hỏi trên điện thoại. Ba tài khoản bạn đọc đã có sẵn phiếu mượn, phí trễ hạn, tủ sách và lịch sử trò chuyện. Địa chỉ và mật khẩu nằm trong `output/bao-ve/tai-khoan-demo-live.txt`.

@@ -331,7 +331,7 @@ export default function UsersAdmin({ rows, currentUser, busy = false, modalError
                     {(sessions > 0 || loans > 0) && (
                       <div className="inline-actions user-meta-pills">
                         {sessions > 0 && <small className="subtle">{sessions} phiên đang mở</small>}
-                        {loans > 0 && <small className="subtle">{loans} sách đang mượn</small>}
+                        {loans > 0 && <small className="subtle">{loans} phiếu mượn đang mở</small>}
                       </div>
                     )}
                   </td>
