@@ -26,7 +26,7 @@ Muốn làm trọn vòng mượn trả bằng một tài khoản, đặt `CIRCUL
 | 3:15–4:00 | 7 | 92/92 kịch bản, 62/62 ca tấn công. Vòng đầu chỉ đạt 26/30, nhóm sửa rồi thêm 32 ca mới. Nêu giới hạn của bộ kiểm thử. |
 | 4:00–4:45 | 8 | 50 người dùng cùng lúc, cả 5 lượt đo có p95 dưới 500 ms. Gợi ý học tập từ 1.671 xuống 29 ms. |
 | 4:45–6:00 | 9 | Mời Hội đồng quét mã. Hỏi “Gợi ý giáo trình logistics”, “17h còn mở không?”, “Trả sách trễ thì sao?”. Mở nguồn của một câu trả lời. |
-| 6:00–7:45 | 10 | Trên máy trình chiếu: bạn đọc đăng ký mượn, đọc mã phiếu. Bên quản trị tìm mã phiếu, xác nhận giao, rồi nhận lại. Chỉ vào ảnh để nói về sách quá hạn và phí. |
+| 6:00–7:45 | 10 | Trên máy trình chiếu: bạn đọc đăng ký mượn, đọc mã phiếu. Bên quản trị tìm mã phiếu, xác nhận giao, rồi nhận lại. Chỉ vào ảnh để nói về sách quá hạn, phí và cách đóng qua VNPAY thử nghiệm. |
 | 7:45–8:45 | 11 | Mở **Việc cần theo dõi**, rồi nhập tệp CSV và dừng ở bản xem trước. Nếu còn thời gian, cấp mã đặt lại mật khẩu cho tài khoản bạn đọc. |
 | 8:45–10:00 | 12 | Kết quả, phần còn thiếu và ba bước tiếp theo. Mời Hội đồng đặt câu hỏi. |
 
@@ -47,7 +47,7 @@ Sau buổi trình bày, đăng xuất cả hai phiên và dừng bản ở máy 
 2. **Sinh viên đăng ký rồi không đến lấy?** Phiếu giữ sách ba ngày. Quá hạn thì hệ thống tự hủy, trả bản sách về kho và ghi nhật ký. Số ngày là cấu hình, cần thư viện xác nhận.
 3. **Phí trễ hạn tính thế nào?** Số ngày quá hạn nhân mức phí, mặc định 1.000 đồng mỗi cuốn mỗi ngày. Khi thủ thư nhận lại sách, số tiền được chốt. Đổi mức phí về sau không làm đổi khoản cũ. Có thể đặt mức tối đa.
 4. **Vì sao là 1.000 đồng?** Trang của thư viện có chỗ ghi 500 đồng, có chỗ ghi 1.000 đồng. Nhóm để thành cấu hình, chatbot luôn nhắc hỏi lại thủ thư.
-5. **Có đóng phí trực tuyến không?** Chưa. Việc này cần tài khoản nhận tiền chính thức của trường. Hiện thủ thư thu tại quầy rồi ghi nhận trên hệ thống.
+5. **Có đóng phí trực tuyến không?** Có luồng qua VNPAY ở môi trường thử nghiệm, không trừ tiền thật. Máy chủ chỉ ghi nhận khi VNPAY gửi xác nhận có chữ ký hợp lệ, nên sửa địa chỉ trên trình duyệt không xóa được phí. Muốn thu thật, trường cần hợp đồng với VNPAY và tài khoản nhận tiền.
 6. **Bạn đọc có thể tự bấm đã trả không?** Không. Chỉ thủ thư hoặc quản trị viên xác nhận giao và nhận lại.
 7. **Có ghi sang hệ thống mượn trả đang dùng của trường không?** Chưa. Website quản lý kho riêng và dẫn liên kết OPAC để đối chiếu. Muốn nối cần thư viện cấp quyền API và thống nhất cách đối soát.
 
@@ -68,8 +68,8 @@ Sau buổi trình bày, đăng xuất cả hai phiên và dừng bản ở máy 
 17. **Vì sao yêu cầu cả 5 lượt dưới 500 ms, không dùng trung vị?** Trung vị che mất lượt chậm. Nhóm đo 100 yêu cầu mỗi lượt với 50 người dùng, trên 2.501 biểu ghi mẫu.
 18. **Quên mật khẩu thì làm thế nào?** Quản trị viên xác minh người yêu cầu rồi cấp mã 8 số, dùng một lần trong 30 phút. Khi cấu hình máy chủ thư, bạn đọc tự nhận mã qua email.
 19. **Dữ liệu cá nhân được bảo vệ ra sao?** Mật khẩu và mã đặt lại đều lưu dạng băm. Hàng đợi câu hỏi chưa trả lời được không kèm tên người hỏi. Tệp đọc riêng chỉ xử lý trong trình duyệt.
-20. **Sao lưu và khôi phục thế nào?** Dùng `pg_dump`, khôi phục vào cơ sở dữ liệu riêng rồi đối soát phiếu mới phát sinh trước khi thay *(slide 16)*.
-21. **Còn thiếu gì để dùng chính thức?** Thư viện duyệt 12 mục quy định, mức phí và thời gian giữ sách. Hai thủ thư chấm 43 cặp câu hỏi và nguồn. Thử với 12 đến 20 sinh viên. Thử tải dài 24 đến 72 giờ trên máy chủ của trường.
+20. **Sao lưu và khôi phục thế nào?** Cơ sở dữ liệu tự sao lưu lúc 02:00 mỗi ngày, đọc lại để kiểm tra và giữ 14 bản. Khi cần, khôi phục vào cơ sở dữ liệu riêng rồi đối soát phiếu mới phát sinh trước khi thay *(slide 16)*.
+21. **Còn thiếu gì để dùng chính thức?** Thư viện duyệt 21 mục chờ xác nhận, mức phí và thời gian giữ sách. Hai thủ thư chấm 43 cặp câu hỏi và nguồn. Thử với 12 đến 20 sinh viên. Thử tải dài 24 đến 72 giờ trên máy chủ của trường.
 22. **Mỗi người làm phần nào?** Trả lời theo bảng phân công ở đầu báo cáo. Mỗi thành viên nên mở được một tệp mã hoặc một ca kiểm thử thuộc phần mình.
 
 ## 5. Điểm dễ bị hỏi lại

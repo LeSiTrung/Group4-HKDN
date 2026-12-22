@@ -11,10 +11,10 @@
 
 ## Bản nào là bản hiện hành
 
-- Báo cáo Word, slide và kịch bản mô tả hệ thống ở lược đồ `0009_holds_and_password_reset`: giao nhận tại quầy, giữ sách ba ngày, phí trễ hạn, đặt lại mật khẩu và kiểm tra nội dung trước khi xuất bản.
+- Báo cáo Word, slide và kịch bản mô tả hệ thống ở lược đồ `0010_fee_payments`: giao nhận tại quầy, giữ sách ba ngày, phí trễ hạn, đóng phí qua VNPAY thử nghiệm, đặt lại mật khẩu và kiểm tra nội dung trước khi xuất bản.
 - `main.tex`, `chapters/` và `main.pdf` là bản LaTeX ngày 21/12/2026, giữ lại để tra cứu nguồn biểu đồ và phụ lục. Bản này không có các phần mới ở trên. Nộp bản Word.
 - Kết quả 72 câu truy xuất được trình bày kèm p sau hiệu chỉnh Holm. Tìm kết hợp hơn hẳn tìm theo nghĩa. So với từ khóa nâng cao, mức tăng 6,02 điểm Recall@5 mới là xu hướng (p từ 0,034 thành khoảng 0,15).
-- Chưa thực hiện: thủ thư thẩm định 12 mục quy định, khảo sát sinh viên và thử tải 24 đến 72 giờ.
+- Chưa thực hiện: thủ thư thẩm định 21 mục chờ xác nhận, khảo sát sinh viên và thử tải 24 đến 72 giờ.
 
 ## Dựng lại
 

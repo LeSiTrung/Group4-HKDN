@@ -42,7 +42,7 @@
 {\fontsize{46}{52}\selectfont\bfseries Trợ lý Thư viện UTH\par}
 {\fontsize{26}{34}\selectfont\color{green}Tra cứu tài liệu, hỏi đáp có dẫn nguồn và mượn trả sách\par}
 \vspace{4mm}
-{\fontsize{16}{21}\selectfont\color{uthgray}\textbf{\color{uthblue}https://junndung.tech} \quad · \quad 27.969 đầu sách và tài liệu số \quad · \quad 44 mục tri thức từ thư viện\par}
+{\fontsize{16}{21}\selectfont\color{uthgray}\textbf{\color{uthblue}https://junndung.tech} \quad · \quad 27.969 đầu sách và tài liệu số \quad · \quad 64 mục tri thức từ thư viện\par}
 \vfill
 {\bfseries Nhóm 4 -- Khoa Công nghệ thông tin}\par
 Lê Sĩ Trung \quad · \quad Nguyễn Việt Dũng \quad · \quad Hoàng Lê Ngọc Huy \quad · \quad Hoàng Đặng Văn Kỳ\par
@@ -80,10 +80,10 @@ Lê Sĩ Trung \quad · \quad Nguyễn Việt Dũng \quad · \quad Hoàng Lê Ng�
 \draw[ar] (ob) -- (qd);
 \end{tikzpicture}\end{center}
 \vspace{5mm}
-\noindent\colt{.31}{\detail{Một nguồn dữ liệu chính}{31 bảng nghiệp vụ trên PostgreSQL~16. Tài khoản, phiếu mượn và tri thức ghi trong giao dịch ACID.}}\hfill%
+\noindent\colt{.31}{\detail{Một nguồn dữ liệu chính}{33 bảng nghiệp vụ trên PostgreSQL~16. Tài khoản, phiếu mượn và tri thức ghi trong giao dịch ACID.}}\hfill%
 \colt{.31}{\detail{Đồng bộ không mất sự kiện}{Thay đổi ghi vào hàng đợi trong cùng giao dịch, rồi mới cập nhật chỉ mục ngữ nghĩa Qdrant.}}\hfill%
 \colt{.31}{\detail{Hỏng một phần vẫn chạy}{Qdrant hoặc mô hình AI dừng thì hệ thống tìm theo từ khóa và trả trích đoạn có nguồn.}}
-\source{Báo cáo Chương 3, Hình 3.1--3.3. Lược đồ hiện tại: 0009\_holds\_and\_password\_reset.}
+\source{Báo cáo Chương 3, Hình 3.1--3.3. Lược đồ hiện tại: 0010\_fee\_payments.}
 
 %==============================================================================
 % SLIDE 4: ĐƯỜNG ỐNG HYBRID RAG
@@ -211,9 +211,9 @@ Chỉ tìm theo từ khóa & 86,11\% & 0,8894 & 86,34\% & 0,8487 \\
 {\fontsize{15.5}{20}\selectfont
 \noindent\colt{.23}{\detail{Giữ sách 3 ngày}{Quá hạn chưa nhận thì phiếu tự hủy, bản sách trở lại kho.}}\hfill%
 \colt{.23}{\detail{Mượn 14 ngày}{Gia hạn một lần thêm 7 ngày, tối đa 5 cuốn.}}\hfill%
-\colt{.23}{\detail{Trả trễ có phí}{1.000 đồng mỗi cuốn mỗi ngày, chốt lúc thủ thư nhận lại sách.}}\hfill%
+\colt{.23}{\detail{Trả trễ có phí}{1.000 đồng mỗi cuốn mỗi ngày. Đóng tại quầy hoặc qua VNPAY thử nghiệm.}}\hfill%
 \colt{.23}{\detail{Chưa xong thì tạm dừng}{Còn sách quá hạn hoặc nợ phí thì chưa mượn thêm được.}}}
-\source{Báo cáo Chương 3, Hình 3.4 và Chương 4, Hình 4.6. Mức phí và thời gian giữ sách cần thư viện xác nhận.}
+\source{Báo cáo Chương 3, Hình 3.4 và Chương 4, Hình 4.6. Mức phí và thời gian giữ sách cần thư viện xác nhận. VNPAY chạy ở môi trường thử nghiệm, không thu tiền thật.}
 
 %==============================================================================
 % SLIDE 11: CỔNG QUẢN TRỊ
@@ -235,10 +235,10 @@ Chỉ tìm theo từ khóa & 86,11\% & 0,8894 & 86,34\% & 0,8487 \\
 \noindent\kpi{27.969}{Biểu ghi UTH}{14.912 sách in · 13.057 số}\hfill%
 \kpi{92,36\%}{Recall@5}{72 câu, từ khóa đạt 86,34\%}\hfill%
 \kpi{62 / 62}{Ca tấn công OWASP LLM}{không lộ chỉ thị hệ thống}\hfill%
-\kpi{3.025}{Kiểm thử tự động}{2.601 máy chủ · 424 giao diện}
+\kpi{3.079}{Kiểm thử tự động}{2.646 máy chủ · 433 giao diện}
 \vspace{7mm}
 
-\noindent\colt{.48}{\detail{Còn thiếu}{Thủ thư duyệt 12 mục quy định, xác nhận mức phí và thời gian giữ sách. Chưa có khảo sát sinh viên thật. Chưa nối hệ thống mượn trả đang dùng của trường.}}\hfill%
+\noindent\colt{.48}{\detail{Còn thiếu}{Thủ thư duyệt 21 mục chờ xác nhận, chốt mức phí và thời gian giữ sách. Chưa có khảo sát sinh viên thật. Chưa nối hệ thống mượn trả đang dùng của trường.}}\hfill%
 \colt{.48}{\detail{Ba bước tiếp theo}{1. Hai thủ thư chấm 43 cặp câu hỏi và nguồn.\par 2. Cho 12 đến 20 sinh viên dùng thử, đo bằng thang SUS.\par 3. Cài trên máy chủ của trường và nối API khi được phép.}}
 \vfill
 {\fontsize{20}{25}\selectfont\bfseries\color{navy}Xin cảm ơn Quý Thầy Cô. Kính mời Hội đồng đặt câu hỏi.}
@@ -299,8 +299,8 @@ Kết hợp vs từ khóa nâng cao & 24 & Recall@5 & +0,0625 & -- & 0,235 & 0,7
 \backup{4}{Kiểm thử, sao lưu và quay lui}
 \noindent\colt{.48}{%
 \detail{Đã kiểm thử}{
-• 2.601 ca máy chủ, 2 ca cần gói nhận dạng chữ tiếng Việt được bỏ qua\par
-• 424 ca giao diện, 6/6 luồng trên Chrome và Edge\par
+• 2.646 ca máy chủ, 2 ca cần gói nhận dạng chữ tiếng Việt được bỏ qua\par
+• 433 ca giao diện, 6/6 luồng trên Chrome và Edge\par
 • 92/92 kịch bản hỏi đáp, 62/62 ca tấn công OWASP LLM\par
 • Giao diện từ 320 đến 1.440 px, sáng và tối, không tràn ngang}
 \vspace{3mm}
@@ -308,7 +308,7 @@ Kết hợp vs từ khóa nâng cao & 24 & Recall@5 & +0,0625 & -- & 0,235 & 0,7
 }\hfill%
 \colt{.48}{%
 \detail{Khi nâng cấp}{
-1. Sao lưu cơ sở dữ liệu bằng \texttt{pg\_dump}.\par
+1. Sao lưu cơ sở dữ liệu bằng \texttt{pg\_dump}, ngoài bản tự động 02:00 mỗi ngày.\par
 2. Nâng lược đồ bằng Alembic. Ứng dụng từ chối chạy khi sai phiên bản lược đồ.\par
 3. Thay container ứng dụng, kiểm tra trạng thái và vài luồng chính.}
 \vspace{3mm}
