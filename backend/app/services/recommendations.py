@@ -11,8 +11,9 @@ from .catalog import (
 from .llm_service import extract_book_topic
 from .named_title import holds_topic
 from .rag_service import normalize
+from .topic_request import typed_query
 
-BEGINNER=r'nguoi moi(?: bat dau)?|moi(?: bat dau)? hoc|tu dau|nhap mon|co ban|beginner|introduction|introductory|fundamentals'
+BEGINNER=r'nguoi moi(?: bat dau)?|moi(?: bat dau)? hoc|tu dau|nhap mon|co ban|can ban|dai cuong|nguyen ly|beginner|introduction|introductory|fundamentals'
 ADVANCED=r'nang cao|chuyen sau|advanced'
 TEACHING=r'giao trinh|bai giang|tu hoc|textbook'
 BORROWING_CHOICE=r'(?:thi )?nen muon (?:sach|tai lieu|(?:cuon|quyen)(?: sach)?) (?:nao|gi)(?: day| a)?'
@@ -118,7 +119,9 @@ def recommend_books(state,question):
                     books,semantic_status=alt_books,alt_status
     query=planned or query
     # "Cơ bản" in an unrelated title must not outrank the books on the subject.
-    books=[book for book in books if holds_topic(query,book)] or books
+    # The query has lost its accents, and "kế toán" is not "thống kê toán".
+    asked=(typed_query(question,query) if not planned else '') or query
+    books=[book for book in books if holds_topic(asked,{'title':book['title'],'subjects':book.get('subjects') or (book.get('marc') or {}).get('subjects')})] or [book for book in books if holds_topic(asked,book)] or books
     preferred=[]
     for book in books:
         text=_book_level_text(book)
@@ -141,7 +144,16 @@ def recommend_books(state,question):
         marc_text=' '.join(filter(None,(book.get('subjects',''),marc.get('subjects',''),marc.get('summary',''))))
         marc_hits=min(3,len(words&catalog_tokens(marc_text)))
         has_summary=bool((marc.get('summary') or '').strip())
+        # "Dùng cho ngành Logistics" after the colon names the readers, not the subject.
+        main_title=re.split(r'\s:|:\s',book['title'])[0]
+        named=2 if holds_topic(asked,{'title':main_title}) else 1 if holds_topic(asked,{'title':book['title']}) else 0
+        # "Giáo trình Logistics" is on logistics, "Giáo trình tài chính … dịch vụ logistics" only touches it.
+        opens=re.sub(r'^(?:(?:'+TEACHING+r'|nhap mon|co so|ly thuyet)\s+)+','',normalize(main_title)).startswith(normalize(asked))
+        levelled=bool(level and re.search(r'\b(?:'+(BEGINNER if level=='beginner' else ADVANCED)+r')\b',normalize(book['title'])))
         return (
+            -named,
+            -levelled,
+            -opens,
             -bool(re.search(r'\b(?:'+TEACHING+r')\b',normalize(book['title']))),
             -title_hits,
             -marc_hits,

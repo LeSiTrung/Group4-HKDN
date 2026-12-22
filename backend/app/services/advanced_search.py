@@ -364,7 +364,12 @@ def advanced_answer(state, text, history, summary):
         r"\b(?:tim|goi y|de xuat|can) (?:giup (?:toi|minh|em) )?(?:(\d{1,2}) )?(?:cuon |quyen )?(sach|tai lieu|giao trinh|luan van|khoa luan|ebook)\b(.*)",
         q,
     )
+    from .book_wording import parse_language_study
     from .named_title import without_known_title
+
+    if parse_language_study(text):
+        # "Tìm sách học tiếng Anh": the language is the subject, not a filter.
+        return None
 
     outside = normalize_catalog(without_known_title(state, text)) if '"' in text or "“" in text else q
     if not warehouse and (

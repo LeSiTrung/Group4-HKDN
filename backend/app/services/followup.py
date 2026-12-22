@@ -6,11 +6,18 @@
 import re
 from dataclasses import dataclass, field, replace
 
-from .book_wording import parse_exact_topic, parse_language_request, plain_book_request
+from .asked_subject import asked_subject, english_subject, is_no_subject
+from .book_wording import (
+    parse_exact_topic,
+    parse_language_request,
+    parse_language_study,
+    plain_book_request,
+)
 from .catalog import book_query, is_book_request, normalize_catalog
 from .everyday import restate, tidy
 from .knowledge import today
 from .named_title import parse_count_question
+from .publication_year import read_period
 from .rag_service import normalize
 from .topic_request import parse_topic_request, typed_query
 
@@ -103,7 +110,7 @@ _SERVICE_FOLLOWUPS = (
     (_RENEWALS, re.compile(r'(?:duoc )?(?:toi da )?(?:may|bao nhieu) lan(?: (?:lan|vay))?'), 'Gia hạn được mấy lần?'),
     (_RENEWALS, re.compile(r'(?:them |duoc |them duoc |duoc them )?(?:bao lau|may ngay|bao nhieu ngay)(?: nua)?'), 'Gia hạn thêm được mấy ngày?'),
     (_LOANS, re.compile(r'(?:duoc )?(?:muon )?(?:toi da |duoc )*(?:may|bao nhieu) (?:cuon|quyen|sach)(?: (?:mot|moi) lan| cung luc)?'), 'Mượn được tối đa mấy cuốn?'),
-    (_LOANS, re.compile(r'(?:trong |duoc |giu |muon |giu duoc |muon duoc |toi da )*(?:bao lau|may ngay|bao nhieu ngay|may tuan)'), 'Mượn sách được bao lâu?'),
+    (_LOANS, re.compile(r'(?:trong |duoc |giu |muon |toi da )*(?:bao lau|may ngay|bao nhieu ngay|may tuan)'), 'Mượn sách được bao lâu?'),
     (_LOANS, re.compile(r'(?:duoc )?(?:gia han )?(?:may|bao nhieu) lan'), 'Gia hạn được mấy lần?'),
     (_LOANS, re.compile(r'(?:co )?(?:mat|ton|tinh|thu) (?:phi|tien)(?: gi)? khong|(?:co )?mien phi khong|bao nhieu tien|gia (?:bao nhieu|sao)'), 'Mượn sách có mất phí không?'),
     (_LOANS, re.compile(r'(?:lo |lam )*(?:mat|hong|rach|uot)(?: (?:sach|cuon do))?(?: (?:thi sao|thi lam sao|phai lam gi|co den khong|den bao nhieu))?'), 'Làm mất sách thì đền thế nào?'),
@@ -186,8 +193,20 @@ _MORE = re.compile(
 _ABOUT = re.compile(rf'^(?:(?:the|vay|con|roi|a|thi|{_WHO}|muon|tim|y) )*(?:ve|mon|chu de|nganh|de tai) (?P<topic>.+?)(?: (?:thi sao|nua|thi the nao|nhe|a|di|voi|co khong))*$')
 _ALSO = re.compile(r'^(?:(?:the|vay|con) )+(?P<topic>.+?) (?:thi sao|thi the nao)$')
 _OPEN_SEARCH = re.compile(rf'^(?:(?:{_WHO}|can|muon|tim|cho|xin|giup|kiem|voi|goi y|mua|co|mot|vai|cuon|quyen) )*(?:sach|tai lieu|giao trinh|cuon sach|sach nao)(?: (?:gi|nao|voi|a|di|duoc khong|tham khao|hay))*$')
-_NOT_A_SUBJECT = re.compile(
-    r'\b(?:nao|may|gi|sao|ai|bao nhieu|tac gia|xuat ban|isbn|noi dung|tom tat|gia|nam|co so|cs ?\d|thu (?:hai|ba|tu|nam|sau|bay|\d)|chu nhat|hom nay|ngay|mai|gio|le|tet|phi|phat|muon|tra|gia han|the|wifi|phong|tai khoan|mat khau|cuon|quyen|thu vien|opac|sinh vien|giang vien|nha|lai|so \d)\b')
+
+
+def _plain_subject(text):
+    """"có sách về nguyên lý máy không" is about "nguyên lý máy". "Sách giấy" and "tài liệu tiếng Anh" describe the copy."""
+    if _read_filter(text, Refinement()) or re.search(r'(?i)\b(?:tiếng|tieng) \w+\W*$', text):
+        return ''
+    asked = asked_subject(text)
+    return asked[0] if asked else english_subject(text) if text.isascii() else ''
+
+
+def sets_level(text):
+    """Whether this message asks for easier or harder books."""
+    wanted = _read_filter(text, Refinement())
+    return bool(wanted and wanted.level)
 
 
 def _read_filter(text, wanted):
@@ -228,7 +247,14 @@ def _search_topic(text, found):
     """The subject of an ordinary search message, spelled as typed, with the filters it already held."""
     if _PICKS_ONE.search(normalize(text)) and not re.match(r'^(?:(?:tim|cho|co|can|toi|minh|em|muon) )*(?:cuon |quyen )?sach (?!(?:nao|so|thu|nay|do)\b)', normalize(text)):
         return None
+    period = read_period(text)
+    if period and not period.bare:
+        dated = _search_topic(period.rest, found)
+        return dated and replace(dated, since=period.since, until=period.until)
     text = restate(text) or plain_book_request(text) or text
+    study = parse_language_study(text)
+    if study:
+        return Refinement(study[0], level=study[1])
     request = parse_topic_request(text)
     if request:
         return Refinement(request.topic, 'digital' if request.kind == 'digital' else 'all', request.year, 0 if request.since else request.year,
@@ -239,12 +265,29 @@ def _search_topic(text, found):
     named = (parse_exact_topic(text) or ('',))[0] or parse_count_question(text)
     if named:
         return Refinement(named)
-    if is_book_request(text) and not _NOT_A_SUBJECT.search(re.sub(r'^.*?\b(?:cuon|quyen)\b', '', normalize(text))):
+    subject = _plain_subject(text)
+    if subject:
+        return Refinement(subject)
+    if is_book_request(text) and not is_no_subject(re.sub(r'(?i)^.*?\b(?:cuốn|cuon|quyển|quyen)\b', '', text)):
         topic = typed_query(text, book_query(text)) or re.sub(r'(?i)^.*?\b(?:sách|sach|giáo trình|giao trinh|tài liệu|tai lieu)\b\s*(?:về\b|ve\b)?', '', text).strip(' .?!')
         return Refinement(topic) if normalize_catalog(topic) and len(topic) <= 80 else None
     if found and len(text.split()) <= 8 and not re.search(r'\d|\b(?:cuon|quyen|nao|khong|gi|sao|dau)\b', normalize(text)):
         return Refinement(text.strip(' .?!'))
     return None
+
+
+def read_dated_search(question):
+    """"Sách python sau 2020" as a search with its years, plus those years. (None, None) when the message has none."""
+    if len(question) > 160 or '\n' in question or re.search(r'["“”«»;]|://', question):
+        return None, None
+    if re.search(r'\b(?:khong (?:lay|phai|can|muon)|ngoai tru|loai tru|tru cuon|dinh chinh)\b', normalize(question)):
+        # "Năm 2018, không lấy C++" names one record.
+        return None, None
+    request, period = parse_topic_request(question), read_period(question)
+    if not period or (request and request.year):
+        return None, None
+    wanted = _search_topic(period.rest, False)
+    return wanted and replace(wanted, since=period.since, until=period.until), period
 
 
 def read_refinement(question, history):
@@ -413,7 +456,7 @@ def continued_search(question, history):
         topic = q
     else:
         return None
-    if _NOT_A_SUBJECT.search(topic) or len(topic) < 2:
+    if len(topic) < 2:
         return None
     # The words keep their accents: normalizing never changes the count.
     typed = [word.strip('.,;:!?') for word in question.split() if normalize(word)]
@@ -421,5 +464,6 @@ def continued_search(question, history):
     size = len(topic.split())
     for start in range(len(folded) - size + 1):
         if ' '.join(folded[start:start + size]) == topic:
-            return f'Tìm sách {" ".join(typed[start:start + size])}'
+            subject = ' '.join(typed[start:start + size])
+            return None if is_no_subject(subject) else f'Tìm sách {subject}'
     return None

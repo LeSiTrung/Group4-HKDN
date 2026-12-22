@@ -15,7 +15,7 @@ LIMIT = 5
 
 _SELF = r'(?:toi|minh|em|e|a|ad|oi|ban|thu vien)'
 _LEAD = (
-    rf'(?:(?:{_SELF}|cho|giup|hay|vui long|xin|hoi|muon|can|dang|co the|co|o day|tim kiem|tim|kiem|tra cuu|goi y|'
+    rf'(?:(?:{_SELF}|cho|giup|hay|vui long|xin|hoi|muon|can|dang|co the|co|o day|tim|kiem|tra cuu|goi y|'
     r'gioi thieu|liet ke|de xuat|xem|doc|nhung|cac|vai|may|mot so|mot|[1-9]) )*'
 )
 _UNIT = r'(?:(?:cuon|quyen|bai|de tai|ban) )*'
@@ -233,9 +233,14 @@ def _spelling(word):
 
 def typed_query(question, query):
     """The search words as the reader spelled them. The cleaned query has already lost its accents."""
-    wanted = set(normalize_catalog(query).split())
-    return ' '.join(word for word in re.findall(r'[^\W_]+', unicodedata.normalize('NFC', question))
-                    if normalize_catalog(word) in wanted)
+    asked = normalize_catalog(query).split()
+    words = re.findall(r'[^\W_]+(?:\+\+|#)?', unicodedata.normalize('NFC', question))
+    folded = [normalize_catalog(word) for word in words]
+    # "Tài liệu về tài chính": the words side by side, not every word that also stands in the query.
+    for start in range(len(words) - len(asked), -1, -1):
+        if asked and folded[start:start + len(asked)] == asked:
+            return ' '.join(words[start:start + len(asked)])
+    return ' '.join(word for word, plain in zip(words, folded, strict=True) if plain in asked)
 
 
 def drop_lookalikes(query, books, limit=50):

@@ -119,6 +119,15 @@ _ENTRIES = (
         '**Được. Mỗi cuốn có mã phiếu và hạn trả riêng.** Bạn trả cuốn nào trước cũng được, các cuốn còn lại giữ nguyên hạn.',
         [_LOANS, 'Trả sách ở đâu?'], topics=()),
     _entry(
+        rf'^(?:(?:neu|khi|ma|{_WHO}|can|tim|thay|cuon|quyen|sach|nay|do|muon|dinh|tai lieu|giao trinh) )*(?:dang |da |bi |deu |duoc )*(?:(?:co )?(?:nguoi|ban|sinh vien|ai)(?: (?:khac|ta|do))? (?:dang |da |lay |dang ky )*muon|(?:duoc |bi )?muon (?:het|mat)|het (?:ban|sach|hang|cuon|sach giay|ban giay)|khong con (?:ban|cuon|sach)(?: nao)?)'
+        rf'(?: (?:giay|roi|mat|het|truoc|nua|de muon))*(?: (?:thi )?(?:{_HOW}|(?:co )?(?:dat|giu|dat giu|dat truoc|giu cho|dat cho|cho|doi)(?: (?:truoc|cho|giu|sach|den luot))*(?: (?:co )?(?:duoc|dc))? {_NO}|bao gio (?:co|tra)|khi nao (?:co|tra)))?$'
+        rf'|^(?:(?:{_WHO}|co|the|muon|cho|duoc) )*(?:dat truoc|dat giu|giu cho|giu truoc|dat cho|xep hang|cho)(?: (?:cho|cuon|quyen|truoc))* (?:sach|cuon sach)(?: (?:dang|da|co|nguoi|khac|bi|duoc|muon|het|ban|roi))+(?: (?:co )?(?:duoc|dc))?(?: (?:{_NO}|{_HOW}))?$',
+        '**Hết bản giấy thì website chưa cho đăng ký, và chưa có danh sách chờ.** Bạn có ba cách:\n\n'
+        '1. Mở lại thẻ sách sau vài ngày. Có người trả là nút **Đăng ký mượn** dùng lại được.\n'
+        '2. Tìm ấn bản khác hoặc tài liệu số cùng chủ đề. Nhắn tên môn học, mình tìm giúp.\n'
+        f'3. Hỏi thủ thư ngày sách dự kiến về:\n{CONTACT_LINES}',
+        [_BORROW, 'Xem sách còn bản rỗi và ký hiệu xếp giá ở đâu?'], topics=()),
+    _entry(
         r'\b(?:chup(?: hinh| anh| lai)?|scan|sao chep|copy|chep)\b.*\b(?:luan van|khoa luan|sach|tai lieu|giao trinh|do an|pdf)\b',
         'Mình chưa có quy định đã xác nhận về chụp ảnh hay sao chép tài liệu của thư viện. Tài liệu có bản quyền, nên bạn hỏi thủ thư trước khi chụp hoặc sao chép.\n\n'
         f'Dùng ý trong bài viết, bạn nhớ ghi trích dẫn. {_ASK}',

@@ -9,6 +9,7 @@ from bisect import bisect_left
 from dataclasses import dataclass
 from functools import lru_cache
 
+from .asked_subject import bare_subject
 from .book_wording import STUDY_LANGUAGES, STUDY_LEVELS
 from .catalog import (
     CONTENT_NOISE,
@@ -236,7 +237,8 @@ def _longest_title(words, known, names, question):
             around = [word for _, _, word in words[:start] + words[start + size:]]
             if not _AROUND.issuperset(around) or re.search(r'\bai muon\b', ' '.join(around)):
                 continue
-            if _SECOND_REQUEST.search(title) or _ABOUT_LIBRARY.search(title) and not named and size < count:
+            # Eight words that match a real title are that title, even with "thư viện" among them.
+            if _SECOND_REQUEST.search(title) or _ABOUT_LIBRARY.search(title) and not named and size < min(count, 8):
                 continue
             return start, start + size
     return None
@@ -274,9 +276,18 @@ _COUNT = re.compile(
     rf' ?(?:(?:ve|noi ve|chu de|nganh|mon|thuoc nganh|cua nganh|lien quan den|day|viet ve) )+(?P<topic>.+?)(?: {_KEPT.strip()})?{_ENDING}$')
 
 
+# "Có bao nhiêu sách python": without "về" the topic must be a subject, not "được mượn" or "trong thư viện".
+_COUNT_BARE = re.compile(
+    rf'^{_LEAD}(?:hien )?(?:co|con)(?: (?:tat ca|tong cong|khoang|duoc))* (?:bao nhieu|may) (?:(?:cuon|quyen|dau) )?(?:sach|tai lieu|giao trinh|luan van|nhan de) (?P<topic>.+?)(?: {_KEPT.strip()})?{_ENDING}$')
+
+
 def parse_count_question(question):
     pairs = _typed_words(question)
     match = _COUNT.match(_folded(pairs)) if len(question) <= 160 else None
+    if not match and len(question) <= 160 and (match := _COUNT_BARE.match(_folded(pairs))):
+        first = _folded(pairs)[:match.start('topic')].count(' ')
+        topic = ' '.join(word for word, _ in pairs[first:first + len(match['topic'].split())])
+        return topic if bare_subject(topic) == topic and not re.match(r'(?i)(?:tiếng|tieng)\b', topic) else ''
     if not match or _POINTER.search(match['topic']):
         return ''
     text = _folded(pairs)

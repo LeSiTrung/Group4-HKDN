@@ -7,6 +7,7 @@ their own: who the assistant is, what a library word means, which databases are 
 import re
 import unicodedata
 
+from .asked_subject import names_books, plain_request, wanted_file
 from .common_questions import common_reply
 from .knowledge import today
 from .rag_service import normalize
@@ -38,8 +39,8 @@ _REPEATED = re.compile(r'([aăâeêoôơuưyhnáàảãạắằẳẵặấầ�
 
 
 _CHANGED_MIND = re.compile(r'^\s*(?:thôi|thoi|à thôi|a thoi|bỏ đi|bo di|thôi bỏ đi|thoi bo di|quên đi|quen di|khoan|khoan đã|nhầm|nham|à nhầm|a nham|nhầm rồi|à không|a khong)(?: (?:rồi|roi|nha|nhé))?\s*[,.;]\s*(?P<rest>(?:tìm|tim|cho|sách|sach|giáo trình|giao trinh|luận văn|luan van|mình cần|mình muốn|tôi cần|tôi muốn|em cần|em muốn)\b.+)$', re.IGNORECASE)
-_SHORT_NO = re.compile(r'\s+(?:k|ko|kh|hok|hem|hông|hong|hk)\s*(?=[?.!]*\s*$)', re.IGNORECASE)
-_ASKS_YES_NO = re.compile(r'^(?:(?:thu vien|truong|ben|ban|ad|shop|o day|the|vay|minh|toi|em) )*(?:co|con)\b|\b(?:duoc|dc|con|co) (?:k|ko|kh|hok|hem|hong|hk)$')
+_SHORT_NO = re.compile(r'\s+(?:k|ko|kh|hok|hem|hông|hong|hk)\s*(?=(?:\s(?:ạ|a|ad|nhỉ|vậy|nha|nhé))?[?.!]*\s*$)', re.IGNORECASE)
+_ASKS_YES_NO = re.compile(r'^(?:(?:thu vien|truong|ben|ban|ad|shop|o day|the|vay|minh|toi|em) )*(?:co|con)\b|\b(?:duoc|dc|con|co) (?:k|ko|kh|hok|hem|hong|hk)(?: (?:a|ad|nhi|vay|nha|nhe))?$')
 
 
 # "Thư viện mình có cuốn X không", "ở trường có sách Y không": whose library it is changes nothing.
@@ -102,16 +103,84 @@ def plain_chat(question):
     return unicodedata.normalize('NFD', text.replace('đ', 'd')).encode('ascii', 'ignore').decode() if question.isascii() else text
 
 
+# "Ad ơi cho em hỏi …, em cảm ơn ạ": the courtesy around a request is not part of the subject.
+_ME = r'(?:em|e|mình|minh|mk|tôi|toi|tui|tớ|con|cháu)'
+_GREETING = re.compile(
+    rf'^\s*(?:(?:dạ|da|{_ME})\s+)*(?:(?:(?:xin\s+)?(?:chào|chao)|hello|alo|hey)(?:\s+(?:ad|admin|ạ|a|thư viện|thu vien|uth|bot|bạn|ban|anh|chị|chi|thầy|cô|mọi người|cả nhà))*(?=\s*[,.!:;\n]|\s+(?:cho|{_ME})\b)'
+    r'|(?:hi\s+)?(?:ad|admin|thư viện|thu vien|bot|bạn|ban|anh|chị|anh chị|mọi người)\s+(?:ơi|oi)(?:\s+(?:ạ|a))?|hi(?=\s*[,.!]|\s+(?:ad|bot)\b)(?:\s+(?:ad|bot))?|dạ(?=\s)'
+    rf'|(?:{_ME}\s+)?(?:(?:ok|oke|vâng|dạ|rồi|xin)\s*,?\s+)*(?:cảm ơn|cám ơn|cam on|thanks?|tks)(?:\s+(?:ạ|a|ad|admin|bot|nhiều|nhieu|nha|nhé|bạn|ban|thư viện|anh|chị))*(?:(?=\s*[,.!;\n])|\s+(?:nhưng|nhung)(?:\s+(?:mà|ma))?(?=\s)))\s*[,.!:;]*\s*', re.IGNORECASE)
+_MAY_I_ASK = re.compile(
+    rf'^\s*(?:(?:dạ|da|vui lòng|xin)\s+)*(?:cho\s+{_ME}\s+(?:xin\s+)?(?:hỏi|hoi)|{_ME}\s+(?:(?:muốn|muon|xin|cần|can|định)\s+)?(?:hỏi|hoi)(?!\s+(?:trực tiếp|truc tiep|(?:về|ve|đáp|dap|thư|thu)\b(?!\s+(?:viện|vien)))))'
+    r'(?:\s+(?:thăm|chút|chut|tí|ti|xíu|xiu|là|la|với|voi|cái|này|nha|nhé|nhe|ạ))*\s*[,:]?\s+', re.IGNORECASE)
+_THANKS = re.compile(
+    rf'^(?P<rest>.+?(?:[,.;!?…]+|\b(?:ạ|không|khong|ko|k|nhé|nhe|nha|với|voi|vậy|vay)(?:\s+a)?(?=\s)))\s*(?:(?:dạ|{_ME})\s+)*(?:xin\s+)?(?:(?:chân thành|rất)\s+)?(?:cảm ơn|cám ơn|cảm ơm|cam on|thank you|thanks?|tks|thks)'
+    r'(?:\s+(?:ạ|a|ad|admin|bot|nhiều|nhieu|nha|nhé|nhe|bạn|ban|thư viện|thu vien|anh|chị|chi|trước|truoc|rất|so much|very much|mọi người))*[\s.!~]*$', re.IGNORECASE | re.DOTALL)
+
+
+# "Mình tìm được rồi, cảm ơn bạn" is a goodbye.
+_CLOSING = re.compile(r'^\s*(?:thôi|thoi|không|khong|ko|ok|oke|okie|okay|vâng|được|duoc|à|ừ|uh|tốt|tuyệt|hay)\b|\b(?:rồi|roi|đủ|hiểu|hieu|xong)\W*$', re.IGNORECASE)
+
+
+# "Xin chào, cho mình hỏi chút được không?" is a greeting as a whole.
+_ONLY_ASKS_TO_ASK = re.compile(rf'^\s*(?:cho\s+)?{_ME}\s+(?:(?:muốn|muon|xin|cần|can)\s+)?(?:hỏi|hoi)(?:\s+(?:chút|chut|tí|ti|xíu|xiu|thăm|cái|này|với|voi|được|duoc|không|khong|ko|k|ạ|a|nhé|nha))*\s*[.?!]*$', re.IGNORECASE)
+
+
+def without_courtesy(question):
+    if re.search(r'["“”«»]', question):
+        return question
+    for pattern in (_THANKS, _GREETING, _GREETING, _MAY_I_ASK):
+        match = pattern.match(question)
+        rest = '' if not match else match['rest'] if pattern is _THANKS else question[match.end():]
+        if len(rest.split()) >= 3 and not (pattern is _THANKS and _CLOSING.search(rest)) and not _ONLY_ASKS_TO_ASK.match(rest):
+            question = rest.rstrip(' ,;') if pattern is _THANKS else rest
+    return question
+
+
+# "Sách logistics còn bản để mượn" asks what "sách logistics còn không" asks.
+_STILL_THERE = re.compile(
+    r'^\s*(?:(?:tìm|cho|em|mình|tôi|cần|muốn|có|xem|những|các)\s+)*(?P<what>(?:sách|giáo trình|tài liệu|cuốn|quyển)\s+\S.*?)\s+còn\s+(?:nhiều\s+)?(?:bản|sách|hàng|cuốn)'
+    r'(?:\s+(?:giấy|in|để|cho|mượn|được|về|nhà|đăng ký))*\s*[.!?]*$', re.IGNORECASE)
+_WRITTEN = re.compile(r'\b(?P<noun>sách|sach|giáo trình|giao trinh|tài liệu|tai lieu|cuốn|quyển)\s+(?:nào\s+)?do\s+(?:(?:tác giả|tac gia|thầy|thay|cô)\s+)?(?P<name>[^\W\d_]+(?:\s+[^\W\d_]+){1,5}?)\s+(?:viết|viet|biên soạn|bien soan|sáng tác|chủ biên|chu bien)(?:\s+(?:không|khong|ạ))*\s*[?.!]*$', re.IGNORECASE)
+# Somebody else has the book: the reader asks how to wait for it, not who has it.
+_WAITS_FOR = re.compile(
+    r'^\s*(?:(?:sách|cuốn này|cuốn đó|nếu)\s+)*(?:người khác|bạn khác|có người|ai đó)\s+(?:(?:đang|đã)\s+)?mượn\s+(?:(?:cuốn|quyển|sách|này|đó|em|mình|tôi|cần|rồi|mất|hết)\s+)*(?:thì\s+)?(?:(?:em|mình|tôi|có|phải)\s+)*'
+    r'(?:chờ|đợi|đặt|giữ|xếp hàng|làm sao|sao)(?:\s+(?:trước|chỗ|giữ|hàng|đến lượt|được|đc|không|ko|k|ạ))*\s*[?.!]*$', re.IGNORECASE)
+# "Kinh tế vi mô của Mankiw": without accents "mô của" reads as "mở cửa".
+_SCALE_OF = re.compile(r'\b(?P<word>mô|(?<=vi )mo|(?<=quy )mo)\s+(?:của|cua)\s+(?P<next>\w)')
+_FEE_THIS_YEAR = re.compile(r'(?<=\w)\s+(?:trong\s+)?n[ăa]m\s+(?:nay|này|20\d\d)\b(?=.*(?:bao nhiêu|bao nhieu|thế nào|the nao|sao|mấy|may)|\W*$)', re.IGNORECASE)
+# The rules in force answer "quy định mượn sách năm 2026".
+_RULE_THIS_YEAR = re.compile(
+    r'^(?P<rest>(?=.*\b(?:quy định|quy dinh|nội quy|noi quy|thủ tục|thu tuc|cách|cach|hướng dẫn|huong dan|điều kiện|dieu kien)\b)(?=.*\b(?:mượn|muon|trả|tra|gia hạn|gia han|thẻ|the|thư viện|thu vien)\b)'
+    r'(?!.*\b(?:về luật|luận văn|luan van)\b).{6,80}?)\s+(?:(?:trong|của|cua)\s+)?(?:năm học|nam hoc|năm|nam)\s+(?:20\d\d(?:\s*-\s*20\d\d)?|nay|này)\s*[?.!]*$', re.IGNORECASE)
+
+
 def tidy(question):
     """"Giờ mở cửaaaa" is "giờ mở cửa"."""
     if '://' in question:
         return question
-    question = plain_chat(_REPEATED.sub(r'\1', question))
+    question = without_courtesy(plain_chat(_REPEATED.sub(r'\1', question)))
     # "Thôi, tìm sách X": the first word drops the last request, the rest is the new one.
     changed = _CHANGED_MIND.match(question)
     if changed and len(changed['rest'].split()) >= 2:
         question = changed['rest']
+    rule = _RULE_THIS_YEAR.match(question)
+    question = rule['rest'] if rule else question
+    if re.match(r'(?i)(?:mức |tiền )?(?:phí|phạt|tiền phạt)\b', question):
+        question = _FEE_THIS_YEAR.sub('', question)
+    if _WAITS_FOR.match(question):
+        return 'Sách hết bản thì làm sao?'
+    # "Có bản sách nào của X không" is no question about a damaged book.
+    question = re.sub(r'(?i)\bcó bản (?=(?:sách|giáo trình|tài liệu)\b)', 'có ', question)
+    left, written = _STILL_THERE.match(question), _WRITTEN.search(question)
+    if left:
+        question = f"{left['what']} còn không"
+    elif written and len(question.split()) <= 14:
+        question = f"Tìm {written['noun'].lower()} của tác giả {written['name']}"
     question = _BORROW_FOR.sub(r'\1', _WHOSE.sub('', question, count=1), count=1)
+    file = wanted_file(question)
+    plain = f'Tìm tài liệu số về {file}' if file else plain_request(question)
+    question = plain if plain and not names_books(question) else question
+    question = _SCALE_OF.sub(lambda m: f"{m['word']} {'tác giả ' if m['next'].isupper() else ''}{m['next']}", question)
     return _SHORT_NO.sub(' không', question) if len(question.split()) <= 10 and _ASKS_YES_NO.search(normalize(question)) else question
 
 
@@ -178,6 +247,25 @@ _FULL_TEXT = 'Vì sao thư viện số chỉ hiện thông tin mà không đọc
 _BORROW_WEB = 'Mượn sách trên website thế nào?'
 _EN_BOOK = r'(?:books?|textbooks?|documents?|materials?|ebooks?)'
 _SAME_AS = tuple((re.compile(rf'^(?:{pattern})$'), plain) for pattern, plain in (
+    # Who is asking does not change how to borrow. Former students and visitors follow another rule.
+    (rf'(?:{_WHO} (?:dang )?la )?(?:tan )?(?:sinh vien|sv|giang vien|hoc vien|can bo|nhan vien)(?! (?:cu\b|truong khac|cua truong khac))(?: (?!muon\b|can\b|khong\b|duoc\b|bao\b|may\b)\w+){{0,8}}(?: (?:thi|{_WHO}))* (?:(?:muon|can|dinh) )?(?:muon|dang ky muon) (?:sach|tai lieu)(?: (?:thi|{_HOW}))*', _BORROW_WEB),
+    (rf'{_WHO} (?:muon|dang ky|dang ky muon) (?:duoc|dc) (?:chua|khong|ko|k)|{_WHO} (?:co )?(?:duoc|the) (?:muon|dang ky muon)(?: (?:chua|khong|ko|k))', _BORROW_WEB),
+    (rf'(?:(?:{_WHO}|cho|xin|can|muon|tim|co|goi y|gioi thieu|vai|may|mot|cuon|quyen|nhung|doc) )*(?:sach|tai lieu) (?:nao |gi )?(?:hay|dang doc|nen doc|noi bat|pho bien|ban chay)(?: (?:khong|ko|k|de doc|doc|a|ho|giup|cho|{_WHO}))*', 'Gợi ý sách hay'),
+    (rf'(?:(?:{_WHO}|co|cho|xin|xem|tim|can|thu vien|chu de) )*(?:(?:sach|tai lieu|giao trinh) (?:tham khao|hoc tap)|chu de|de tai)(?: (?:nao|gi|khong|ko|k|a|nao khong))*', 'Gợi ý sách hay'),
+    (rf'(?:{_WHO} )?(?:(?:muon|can|thich|dinh) )?(?:hoc|ngoi hoc|tu hoc|on bai|on thi|ngoi doc|doc sach|lam bai) (?:o|tai|trong) (?:thu vien|truong|phong doc)(?: (?:duoc|co duoc))?(?: (?:khong|ko|k))?', 'Thư viện có máy lạnh, ổ cắm và bàn ghế tự học không?'),
+    (r'(?:doc|ngoi doc|xem)(?: (?:sach|tai lieu|bao))? (?:o dau|cho nao|tai dau)', 'Thư viện UTH ở đâu?'),
+    (rf'(?:{_WHO} )?(?:(?:thu vien|web|website|danh muc|he thong|tren web|truong) )*(?:(?:sach|cuon|tai lieu)(?: (?:sach|ma|{_WHO}|can|muon|tim))* )?(?:khong|ko|k|chua) (?:co|thay|tim thay|tim duoc|tim ra)(?: (?:sach|cuon|tai lieu))?(?: (?:ma|{_WHO}|can|muon|tim|do|nay))*(?: (?:tren|trong|o) (?:web|website|danh muc|thu vien|opac|he thong|day))?(?: (?:thi )?{_HOW})', 'Không tìm thấy sách cần thì làm sao?'),
+    (rf'(?:thu vien|web|website|danh muc) (?:khong|ko|k|chua) co (?:cuon|sach|quyen|tai lieu)(?: sach)?(?: (?:ma|{_WHO}|can|muon|tim|can tim))+', 'Không tìm thấy sách cần thì làm sao?'),
+    (r'(?:cac |nhung )?dich vu (?:cua )?(?:muon(?: tra)?(?: sach)?)(?: cua thu vien)?', _BORROW_WEB),
+    (r'(?:muc )?phi (?:la )?(?:bao nhieu|the nao|may tien)', 'Phí trễ hạn là bao nhiêu?'),
+    (r'(?:(?:cac |nhung )?dich vu(?: cua)? thu vien(?: uth)?|thu vien|thu vien uth|gioi thieu(?: ve)? thu vien(?: uth)?)', 'Bạn làm được gì?'),
+    (rf'(?:{_WHO} )?(?:(?:tim|kiem|tra)(?: (?:hoai|mai|duoc|ra))* )(?:cuon |quyen )?(?:sach|tai lieu|giao trinh|cuon)(?: (?:can|minh can|em can))? (?:ma |nhung |nhung ma )?(?:khong|ko|k|chua|hoai khong|mai khong) (?:thay|ra|co|duoc|tim thay)(?: (?:{_HOW}|thi sao))?', 'Không tìm thấy sách cần thì làm sao?'),
+    (rf'(?:cho )?{_WHO} (?:(?:can|muon|xin|dang ky|dinh) )*muon (?:(?:vai|may|mot|mot so|nhieu|\d+) )?(?:cuon |quyen )?(?:sach|tai lieu)', _BORROW_WEB),
+    (rf'(?:{_WHO} )?(?:(?:muon|can|xin|co the|co) )*(?:dat truoc|dat giu|giu cho|giu truoc|dat cho)(?: (?:truoc|cho|cuon|quyen))* (?:sach|cuon sach|tai lieu)(?: (?:truoc|online|tren web|tren website|qua web|qua mang))*(?: (?:co )?(?:duoc|dc))?(?: (?:khong|ko|k|{_HOW}))?', _BORROW_WEB),
+    (r'(?:(?:thu vien|truong|lic|o day|ben minh|uth)(?: (?:minh|uth))? (?:co )?ban (?:sach|giao trinh|tai lieu)|(?:(?:thu vien|truong|lic|o day|ben minh|uth)(?: (?:minh|uth))? )?(?:co )?(?:sach|giao trinh|tai lieu) ban(?= (?:khong|ko|k)$))(?: (?:gi|nao|cho sinh vien))*(?: (?:khong|ko|k))?', 'Mua giáo trình ở đâu?'),
+    (rf'(?:(?:tim|tra|tra cuu|kiem|xem) )+(?:sach |tai lieu )?(?:bang|theo|qua) (?:ma xep gia|ky hieu xep gia|ma sach|ma so sach|so ddc|ddc|ma ddc|ma vach)(?: (?:{_HOW}|duoc khong|co duoc khong))?', 'Hướng dẫn tra cứu OPAC'),
+    (r'(?:(?:thu vien|kho|danh muc|trong kho|hien|hien tai|web|website) )*(?:co|con) (?:(?:tat ca|tong cong|khoang) )*(?:bao nhieu|may) (?:(?:cuon|quyen|dau|ban) )*(?:sach|tai lieu|cuon)(?: (?:trong|o|tai|tren) (?:kho|thu vien|web|website|danh muc|ke))+(?: (?:vay|a|nhi))*', 'Thư viện có bao nhiêu sách?'),
+    (rf'(?:sach|cuon|cuon sach|tai lieu)(?: (?:cua )?{_WHO}(?: dang)?(?: muon)?)? (?:bi |dang |da )?(?:qua han|tre han|tre)(?: (?:roi|a))*', 'Trả sách trễ thì sao?'),
     # One or two words sent on their own
     (r'(?:the|(?:lam )?the (?:thu vien|ban doc|sinh vien))', 'Làm thẻ thư viện thế nào?'),
     (r'(?:wifi|wi fi|mang|internet|wifi thu vien)', 'Thư viện có wifi không?'),
@@ -203,7 +291,7 @@ _SAME_AS = tuple((re.compile(rf'^(?:{pattern})$'), plain) for pattern, plain in 
     (r'(?:(?:dong|nop|tra|thanh toan)(?: (?:tien|phi|phat))? )?(?:bang |qua )?(?:momo|zalo ?pay|vnpay|chuyen khoan|the ngan hang|quet (?:ma )?qr|qr)(?: (?:co )?(?:duoc|dc))? (?:khong|ko|k)', 'Đóng phí trễ hạn online được không?'),
     (r'(?:di )?(?:xe buyt|xe bus|bus|xe bus so|xe buyt so)(?: (?:so )?(?:nao|may))?(?: (?:toi|den|qua|di|ghe))?(?: (?:thu vien|truong|do|uth))?|(?:tu )?.{0,30}(?:di|toi|den) (?:thu vien|truong) (?:bang )?(?:xe buyt|xe bus)(?: (?:nao|so may))?|(?:chi|ban do|xem) (?:duong|ban do)(?: (?:di|toi|den))?|duong di', 'Thư viện UTH ở đâu?'),
     # Whole sentences that no reviewed entry words this way
-    (rf'(?:{_WHO} )?(?:(?:lo|bi|lam|vua|neu|lo lam) )*(?:mat|roi|rot|that lac) (?:cai )?the(?: (?:thu vien|ban doc|sinh vien))?(?: (?:mat )?roi)?(?: (?:thi )?{_HOW})?(?: (?:gio|bay gio|day))?', 'Mất thẻ thư viện thì làm sao?'),
+    (rf'(?:{_WHO} )?(?:(?:lo|bi|lam|vua|neu) )*(?:mat|roi|rot|that lac) (?:cai )?the(?: (?:thu vien|ban doc|sinh vien))?(?: (?:mat )?roi)?(?: (?:thi )?{_HOW})?(?: (?:gio|bay gio|day))?', 'Mất thẻ thư viện thì làm sao?'),
     (rf'(?:{_WHO} |sinh vien |thu vien )*(?:dang ky|cho muon|cho dang ky)(?: muon)?(?: sach)?(?: (?:duoc|dc))?(?: toi da)? (?:may|bao nhieu|\d+) (?:cuon|quyen)(?: sach)?(?: (?:mot luc|cung luc|mot lan))?(?: (?:dung khong|phai khong|khong|ha|a))*', 'Được mượn tối đa mấy cuốn?'),
     (r'(?:thu vien |truong )?(?:co )?(?:mo|mo cua|hoat dong|phuc vu)(?: cua)? (?:24 24|24 7|24h|24 gio|ca dem|xuyen dem|qua dem|suot dem|ca ngay lan dem)(?: (?:dung khong|phai khong|khong|ha|a|duoc khong))*', 'Thư viện mở cửa 24/7 không?'),
     (r'(?:thu vien |sach |tra |minh |em |toi )*(?:mien phi phat|(?:tra )?(?:tre|qua han|tre han)(?: (?:khong|ko|k|co))?(?: bi)? (?:phat|tinh phi|mat phi|dong phi|mat tien)|khong (?:tinh|thu|phat)(?: (?:phi|tien|phat|tre|han))+) (?:dung khong|phai khong|dung ko|phai ko|ha)', 'Phí trễ hạn là bao nhiêu?'),
@@ -281,6 +369,9 @@ _WHEN = {'mai': 'ngày mai', 'ngay mai': 'ngày mai', 'sang mai': 'sáng mai', '
 _VISIT = re.compile(rf'^(?:(?:the|vay|{_WHO}|thi) )*(?P<when>{"|".join(sorted(_WHEN, key=len, reverse=True))}) (?:{_WHO} )?(?:toi|den|qua|ghe|len|ra)(?: (?:thu vien|quay|do))? (?:lay|nhan|tra|muon)(?: (?:sach|cuon do|no))?(?: (?:co )?(?:duoc|dc|kip))? (?:khong|ko|k|chua)$')
 
 
+_NEW_BOOKS = re.compile(rf'^(?:(?:{_WHO}|co|bao nhieu|cho|xem|can|tim|thu vien|dao nay|gan day|dot nay|thang nay|nhung|cac|cuon|quyen) )*(?:sach|tai lieu) (?:nao |gi )?(?:moi(?: (?:nhat|ve|nhap|nhap ve|cap nhat|bo sung|xuat ban|ra))*)(?: (?:khong|ko|k|nao|gi|chua|a|gan day|thang nay))*$')
+
+
 def restate(question):
     """Return the plain question this one means, or None."""
     if len(question) > 160 or '\n' in question.strip() or '://' in question or question.count('?') > 1 or re.search(r'["“”«»]', question):
@@ -296,6 +387,8 @@ def restate(question):
         book = _EN_ASK_BOOK.match(text) or _EN_TOPIC_BOOKS.match(text)
         if book and not _VIETNAMESE_WORD.search(text) and question.isascii():
             return f'Tìm sách {book["topic"]}'
+    if _NEW_BOOKS.match(core):
+        return f'Sách xuất bản năm {today().year}'
     until = _UNTIL.match(core)
     if until:
         # Reuse the typed words: the folded ones have lost their accents.
@@ -372,6 +465,8 @@ _TERMS = (
      (_LIBRARY_SITE,), [_FULL_TEXT, 'Tìm tài liệu số về logistics']),
     (r'(?:ddc|dewey|chi so (?:ddc|dewey|phan loai)|phan loai (?:thap phan )?dewey)', ('**DDC là bảng phân loại thập phân Dewey**, dùng dãy số để xếp sách cùng chủ đề gần nhau. Ví dụ, 005 là lập trình và 624 là xây dựng công trình.\n\n'
      'Số DDC là phần đầu của ký hiệu xếp giá trên gáy sách.'), (_OPAC_SITE,), ['Xem sách còn bản rỗi và ký hiệu xếp giá ở đâu?']),
+    (r'(?:ky hieu |ma |so )xep gia', ('**Ký hiệu xếp giá là nhãn trên gáy sách, cho biết chỗ của sách trên kệ.** Phần đầu là số phân loại DDC, phần sau thường là chữ viết tắt của tác giả hoặc nhan đề.\n\n'
+     'Bạn ghi lại ký hiệu này từ trang chi tiết trên OPAC rồi tìm kệ có dãy số tương ứng, hoặc đưa cho thủ thư.'), (_OPAC_SITE,), ['Xem sách còn bản rỗi và ký hiệu xếp giá ở đâu?']),
     (r'marc(?: ?21)?', '**MARC là định dạng chuẩn để thư viện ghi thông tin tài liệu**: nhan đề, tác giả, chủ đề, tóm tắt. Website này lấy tóm tắt và chủ đề từ biểu ghi MARC của thư viện.',
      (_OPAC_SITE,), ['Hướng dẫn tra cứu OPAC']),
     (r'(?:bieu ghi|ban ghi)', '**Biểu ghi là phần thông tin mô tả một tài liệu**: nhan đề, tác giả, năm, nhà xuất bản, chủ đề và ký hiệu xếp giá. Biểu ghi không phải nội dung của sách.',

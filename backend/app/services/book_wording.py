@@ -7,9 +7,11 @@ import re
 from .catalog import normalize_catalog
 from .topic_request import _SERVICE, _TAIL, _cut, _folded, _typed_words
 
+# "Bạn em" already reads as "bạn" and "em" in the list below. A second way to read it would double the work at every repetition.
+_I = r'(?:toi|minh|em|e|to|tui|nhom em|nhom minh)'
 _WHO = r'(?:toi|minh|em|e|to|tui|nhom em|nhom minh|ban em|ban minh)'
 _LEAD = (
-    rf'^(?:(?:{_WHO}|cho|giup|hay|vui long|xin|hoi|muon|can|dang|can phai|co the|co|o day|thu vien|tim kiem|tim|kiem|tra cuu|goi y|'
+    rf'^(?:(?:{_I}|cho|giup|hay|vui long|xin|hoi|muon|can|dang|can phai|co the|co|o day|thu vien|tim|kiem|tra cuu|goi y|'
     r'gioi thieu|liet ke|de xuat|xem|doc|nhung|cac|vai|may|mot so|mot|them|chao|ad|oi|a|da|ban) )*'
 )
 _NOUN = r'(?:sach|giao trinh|tai lieu|bai giang|dau sach|truyen|tieu thuyet)'
@@ -21,7 +23,9 @@ _SHORT = {
     'xstk': 'xác suất thống kê', 'dstt': 'đại số tuyến tính', 'sbvl': 'sức bền vật liệu', 'btct': 'bê tông cốt thép',
     'tmdt': 'thương mại điện tử', 'xnk': 'xuất nhập khẩu', 'httt': 'hệ thống thông tin', 'ttnt': 'trí tuệ nhân tạo',
     'oop': 'lập trình hướng đối tượng', 'scm': 'quản lý chuỗi cung ứng', 'ktxd': 'kinh tế xây dựng', 'pldc': 'pháp luật đại cương',
-    'cnxh': 'chủ nghĩa xã hội', 'tthcm': 'tư tưởng Hồ Chí Minh', 'vlxd': 'vật liệu xây dựng', 'tcdn': 'tài chính doanh nghiệp',
+    'cnxh': 'chủ nghĩa xã hội', 'xddd': 'xây dựng dân dụng', 'khmt': 'khoa học máy tính', 'ktpm': 'kỹ thuật phần mềm', 'khdl': 'khoa học dữ liệu',
+    'cnkt': 'công nghệ kỹ thuật', 'attt': 'an toàn thông tin', 'tdh': 'tự động hóa', 'ktck': 'kỹ thuật cơ khí', 'cnpm': 'công nghệ phần mềm', 'hdh': 'hệ điều hành',
+    'tthcm': 'tư tưởng Hồ Chí Minh', 'vlxd': 'vật liệu xây dựng', 'tcdn': 'tài chính doanh nghiệp',
     'logistic': 'logistics', 'logisitc': 'logistics', 'logisitcs': 'logistics', 'logictis': 'logistics', 'logictics': 'logistics', 'logitics': 'logistics',
     'logitic': 'logistics', 'logistis': 'logistics', 'logicstic': 'logistics', 'logicstics': 'logistics', 'logstics': 'logistics', 'logistíc': 'logistics',
     'phyton': 'python', 'pyton': 'python', 'pythn': 'python', 'exel': 'excel', 'excell': 'excel', 'powerpont': 'powerpoint', 'autocard': 'autocad',
@@ -37,12 +41,17 @@ _PAPER = re.compile(
     r'(?:(?:thi|nen|can|co|ma|cho|goi y|giup|tim|muon|phai|xin|voi|vay|hay|{who}|ad|ban|thu vien) )*'
     r'(?:(?:doc|tham khao|xem|tim|kiem|goi y|can|dung|co)(?: (?:nhung|cac|vai|may|mot so|them|{who}))*(?: (?:sach|tai lieu|cuon|quyen|nguon|giao trinh|luan van))*(?: (?:gi|nao|tham khao|lien quan|phu hop|o dau))*|(?:sach|tai lieu|nguon) (?:gi|nao|tham khao))'
     .replace('{who}', _WHO) + _TAIL)
+# "Tài liệu tham khảo cho đồ án cầu bê tông": the subject is the bridge, not the assignment.
+_FOR_PAPER = re.compile(
+    rf'{_LEAD}{_NOUN}(?: (?:nao|gi|tham khao|lien quan|phu hop|can doc))*(?: (?:cho|phuc vu|de (?:lam|viet)|lam|viet))(?: (?:viec|lam|viet|bai|cai|mot|{_WHO}))* '
+    r'(?:khoa luan|luan van|luan an|do an|tieu luan|de tai|bai tap lon|bao cao|nckh|bai luan)(?: (?:tot nghiep|mon hoc|cuoi khoa|cuoi ky|thac si|nghien cuu(?: khoa hoc)?|nhom))*'
+    rf'(?: (?:ve|de tai|chu de|voi de tai|voi chu de|linh vuc|mon|nganh))* (?P<topic>.+?){_TAIL}')
 _STORY = re.compile(rf'{_LEAD}(?:(?:sach|cuon|quyen|bo) )*(?P<kind>truyen(?: tranh| ngan| dai)?|tieu thuyet|manga|comic|novel)(?: (?:cua|ve))? (?P<topic>.+?){_TAIL}')
 _SKILL = re.compile(rf'{_LEAD}{_NOUN}(?: (?:nao|day|hoc|ve|noi ve))* (?P<topic>ky nang .+?){_TAIL}')
 # "Sách cho sinh viên ngành logistics": the subject is logistics, not the students.
 _YEAR = r'(?: nam (?:nhat|hai|ba|tu|cuoi|dau|thu (?:nhat|hai|ba|tu)|[1-5]))?'
 _READER = (
-    rf'(?:(?:cac|nhung|mot|ban|cac ban|nguoi|tan) )*(?:(?:sinh vien|sv|hoc sinh|hoc vien|nguoi){_YEAR} (?:(?:cua|thuoc|khoi|theo|dang) )?(?:nganh|khoa|chuyen nganh|hoc|lam|mon)(?: (?:nganh|khoa|nghe|ve|mon))*'
+    rf'(?:(?:cac|nhung|mot|ban|nguoi|tan) )*(?:(?:sinh vien|sv|hoc sinh|hoc vien|nguoi){_YEAR} (?:(?:cua|thuoc|khoi|theo|dang) )?(?:nganh|khoa|chuyen nganh|hoc|lam|mon)(?: (?:nganh|khoa|nghe|ve|mon))*'
     r'|(?:dan|ky su|cu nhan|sv|nganh|khoa|chuyen nganh)(?: (?:nganh|khoa|nghe|hoc))*)')
 _FOR_READERS = re.compile(
     rf'{_LEAD}{_NOUN}(?: (?:nao|gi|tham khao|hay|tot))*(?: (?:phu hop|thich hop|hop|danh|dung))?(?: (?:cho|voi)) {_READER} (?P<topic>.+?){_YEAR}{_TAIL}')
@@ -74,7 +83,7 @@ def plain_book_request(question):
         spelled = ' '.join(_SHORT.get(folded, word) for word, folded in pairs)
         if normalize_catalog(spelled) != text:
             return plain_book_request(spelled) or spelled
-    for pattern in (_FOR_READERS, _READERS_ASK, _COURSE_FIRST, _COURSE, _PAPER):
+    for pattern in (_FOR_PAPER, _FOR_READERS, _READERS_ASK, _COURSE_FIRST, _COURSE, _PAPER):
         match = pattern.match(text)
         if not match or _USE.search(text):
             continue
@@ -82,7 +91,7 @@ def plain_book_request(question):
         if pattern is _COURSE:
             tail = re.search(_TAIL, topic)
             topic = topic[:tail.start()] if tail else topic
-        if len(topic) < 2 or _SERVICE.search(topic) or re.match(r'(?:nay|do|kia|gi|nao|khac|tranh|cuoi|hay|chu|ngan|dai|moi|giai tri)\b', topic):
+        if len(topic) < 2 or not re.search(r'[a-z]{2}', topic) or _SERVICE.search(topic) or re.match(r'(?:nay|do|kia|gi|nao|khac|tranh|cuoi|hay|chu|ngan|dai|moi|giai tri)\b', topic):
             continue
         words = _spelled(pairs, text, match).split()[:len(topic.split())]
         return f'Tìm sách {" ".join(words)}'
@@ -164,7 +173,7 @@ _STUDY = re.compile(
     r'(?:(?:cho|xin|giup|tim|kiem|goi y|can|muon|co|minh|em|toi|thu vien|nhung|cac|vai|may|mot so|gioi thieu) )*'
     r'(?:(?:cuon|quyen|sach|tai lieu|giao trinh|bo) (?:nao |gi )?)*(?:(?:de|tu|hoc|day|luyen|on|ve|mon) )*'
     r'(?P<name>tieng (?:anh|nhat|han|trung(?: quoc)?|hoa|phap|duc|nga)|anh van|anh ngu|english|nhat ngu|hoa ngu)(?: giao tiep| tong quat)?'
-    r'(?: (?:(?:phu hop |danh )?cho )?(?P<level>nguoi moi(?: (?:bat dau|hoc))*|nguoi mat goc|mat goc|co ban|can ban|so cap|trung cap|nang cao|cao cap))?'
+    r'(?: (?:(?:phu hop |danh )?cho )?(?P<level>nguoi moi(?: (?:bat dau|hoc))*|nguoi mat goc|mat goc|co ban|can ban|so cap|trung cap|nang cao|cao cap|(?:trinh do |cap do )?(?:n[1-5]|[abc][12]|hsk ?[1-6]|topik ?[1-6])))?'
     r'(?: (?:khong|ko|k|a|nhe|voi|nha|di|nao|gi|co|nhieu))*')
 
 
@@ -176,6 +185,9 @@ def parse_language_study(question):
     name, level = match['name'], match['level'] or ''
     language = next(label for label, words in STUDY_LANGUAGES.items() if re.search(rf'\b(?:{words})\b', name))
     if level:
+        exam = level.split()[-1]
+        if exam in ('n5', 'n4', 'a1', 'a2', 'b1', 'n3', 'b2', 'n2', 'n1', 'c1', 'c2'):
+            level = 'so cap' if exam in ('n5', 'n4', 'a1', 'a2') else 'trung cap' if exam in ('b1', 'n3') else 'cao cap'
         level = 'nâng cao' if level in ('nang cao', 'cao cap') else 'trung cấp' if level == 'trung cap' else 'cho người mới bắt đầu'
     return language, level
 

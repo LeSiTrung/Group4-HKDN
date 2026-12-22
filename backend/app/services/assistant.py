@@ -10,6 +10,7 @@ from itertools import zip_longest
 from zoneinfo import ZoneInfo
 
 from . import llm_service
+from .asked_subject import names_books, wanted_file
 from .book_wording import (
     books_for_any_student,
     in_language,
@@ -77,13 +78,16 @@ from .circulation import (
 from .everyday import everyday_reply, restate, tidy, without_introduction
 from .followup import (
     READ_ONLINE,
+    Refinement,
     asks_for_more,
     continued_search,
     cut_to_list,
     from_english,
     picked_number,
+    read_dated_search,
     read_refinement,
     selected_book,
+    sets_level,
     spell_position,
     standalone,
 )
@@ -119,6 +123,7 @@ from .own_account import (
     why_not_borrow,
     why_not_renew,
 )
+from .publication_year import period_label
 from .rag_service import keyword_search, normalize, tokens
 from .reader_help import (
     answer_each_part,
@@ -269,9 +274,18 @@ GOODBYE_PATTERN = re.compile(
     r'^(?:(?:' + _COURTESY_LEAD + r'|da|thoi) )?' + _GOODBYE_CORE + r'(?: ' + _COURTESY_LEAD + r')?$'
 )
 
+# "Mình tìm được rồi, cảm ơn bạn", "thôi không cần đâu, cảm ơn", "cảm ơn bạn đã giúp mình".
+_WHO_THANKED = r'(?:ban|tro ly|chatbot|bot|thu vien|ad|admin|anh|chi|moi nguoi)'
+_CLOSED_WITH_THANKS = re.compile(
+    rf'^(?:(?:thoi|khong|ko|ok|oke|okay|okie|vang|da|duoc|tot|tuyet|hay|a|u|uh)\b(?: \w+){{0,8}}|(?:\w+ ){{0,8}}(?:roi|du|hieu|xong))'
+    rf' (?:(?:em|minh|toi|e) )?(?:xin )?(?:rat )?(?:cam on|thanks?|thank you|tks)(?: {_WHO_THANKED})*(?: (?:rat|nhieu|nhe|nha|a|truoc))*$'
+    rf'|^(?:(?:em|minh|toi|e) )?(?:xin )?(?:rat |chan thanh )?cam on (?:{_WHO_THANKED} )*(?:da|vi|rat nhieu vi)(?: \w+){{1,10}}$')
+_ASKS = re.compile(r'\b(?:gi|nao|sao|bao nhieu|may|bao gio|o dau|the nao|hoi|cho (?:em|minh|toi) xin)\b')
+
 
 def is_courtesy(norm):
-    return norm in COURTESY or bool(COURTESY_PATTERN.fullmatch(norm))
+    return (norm in COURTESY or bool(COURTESY_PATTERN.fullmatch(norm))
+            or bool(_CLOSED_WITH_THANKS.fullmatch(norm) and not _ASKS.search(norm)))
 
 # Imported FAQ text can predate the current presentation of citations.
 FAQ_OPENINGS = (
@@ -1337,7 +1351,7 @@ _OUTSIDE_TASK = re.compile(
 )
 # "Viết hộ em luận văn về logistics" asks for the paper, not for a book about it.
 _WRITE_MY_PAPER = re.compile(
-    r'(?:(?:hay|ban|nho ban|ban co the|co the|vui long|lam on) )*(?:viet|lam|soan|tao|lap)(?: (?:giup|ho|gium|dum|cho|thay|dum|toi|minh|em|e|to|voi))+'
+    r'(?:(?:hay|ban|nho ban|co the|vui long|lam on) )*(?:viet|lam|soan|tao|lap)(?: (?:giup|ho|gium|dum|cho|thay|toi|minh|em|e|to|voi))+'
     r'(?: (?:mot|bai|phan|toan bo|ca|cai|chuong \d+|mo dau|ket luan))* '
     r'(?P<paper>de cuong(?: (?:luan van|khoa luan|do an|tieu luan|bao cao))?|luan van|luan an|khoa luan|do an|tieu luan|bai luan|bao cao|bai tap(?: lon)?)\b(?P<rest>.*)')
 
@@ -2756,6 +2770,9 @@ def show_named_title(state, question, reply, user):
     typed = typed_title(state, question)
     if not typed:
         return reply
+    if reply.get('books') and wanted_file(question) and all(book['kind'] == 'digital' for book in reply['books']):
+        # "Ebook kinh tế vi mô" wants the documents to read online, not the printed book of that name.
+        return reply
     books = typed.books
     numbers = {book['id'] for book in books}
     if numbers & {book['id'] for book in reply.get('books') or []}:
@@ -2783,6 +2800,9 @@ def _titled_reply(state, question, user):
     """Answer "tóm tắt cuốn X" or "có bao nhiêu cuốn về X" when the catalogue holds X."""
     topic = parse_count_question(question)
     if topic:
+        dated = _dated_reply(state, question)
+        if dated:
+            return dated
         held = count_titles(state, topic)
         books = held[:5]
         printed = sum(book['kind'] != 'digital' for book in held)
@@ -2829,6 +2849,29 @@ def _language_reply(state, question, shown=()):
             'context_query': f'Tìm sách học {language}'}
 
 
+_TOPIC_AND_AUTHOR = re.compile(
+    r'^\s*(?i:tìm|tim|có|co|cho|cần|can)?\s*(?i:sách|sach|giáo trình|giao trinh|tài liệu|tai lieu)\s+(?:(?i:về|ve)\s+)?(?P<topic>\S.*?)\s+(?:(?i:của|cua|do)\s+(?:(?i:tác giả|tac gia)\s+)?|(?i:tác giả|tac gia)\s+)'
+    r'(?P<name>[^\W\d_a-zà-ỹ][\w.]*(?:\s+[^\W\d_a-zà-ỹ][\w.]*){0,4})(?:\s+(?i:viết|viet|không|khong|ạ))*\s*[?.!]*$')
+
+
+def _absent_author_reply(state, question, depth):
+    """No record names the author: say so, then show the books on the subject."""
+    match = _TOPIC_AND_AUTHOR.match(unicodedata.normalize('NFC', question)) if depth < 2 else None
+    if not match:
+        return None
+    name, topic = match['name'].strip(' .'), match['topic']
+    words = normalize_catalog(name).split()
+    # A name found in titles, such as "Việt Nam", is a subject.
+    if any(set(words) <= set(normalize_catalog(book[field] or '').split()) for field in ('author', 'title')
+           for book in search_local(state.db, name, field=field, fuzzy=False)[:40]):
+        return None
+    found = answer_question(state, f'Tìm sách về {topic}', _depth=depth + 1)
+    if not found.get('books') or found['answer'].startswith('Mình chưa thấy'):
+        return None
+    found['answer'] = f'Danh mục của website chưa có tài liệu nào của tác giả **{name}**. Dưới đây là tài liệu về **{topic}**.\n\n{found["answer"]}'
+    return found
+
+
 def _filtered_topic_reply(state, question):
     """Books in one language, or books on two subjects named together."""
     study = _language_reply(state, question)
@@ -2861,7 +2904,8 @@ def _filtered_topic_reply(state, question):
     else:
         topics = parse_two_topics(question)
         phrase = normalize_catalog(' và '.join(topics))
-        if not topics or any(phrase in normalize_catalog(book['title']) for book in search_local(state.db, ' '.join(topics), fuzzy=False)[:40]) or exactly_named(state, question):
+        either = re.search(r'\s(?:hoặc|hoac|hay là)\s', question, re.IGNORECASE)
+        if not topics or not either and any(phrase in normalize_catalog(book['title']) for book in search_local(state.db, ' '.join(topics), fuzzy=False)[:40]) or exactly_named(state, question):
             return None
         lists = []
         for topic in topics:
@@ -2933,8 +2977,7 @@ def _refined_reply(state, wanted):
         limits.append('tài liệu số')
     if wanted.since or wanted.until:
         found = [book for book in found if (wanted.since or 1) <= book_year(book) <= (wanted.until or 9999)]
-        limits.append(f'năm {wanted.since}' if wanted.since == wanted.until else
-                      ' '.join(filter(None, (f'từ năm {wanted.since}' if wanted.since else '', f'đến năm {wanted.until}' if wanted.until else ''))))
+        limits.append(period_label(wanted.since, wanted.until))
     if wanted.language:
         found = [book for book in found if in_language(book, wanted.language)]
         limits.append({'anh': 'tiếng Anh', 'viet': 'tiếng Việt'}[wanted.language])
@@ -3067,7 +3110,7 @@ def _followup_reply(state, question, history, user, callback):
     wanted = read_refinement(question, history)
     if wanted:
         refined = _refined_reply(state, wanted)
-        if wanted.level and 'chưa thấy' in refined['answer']:
+        if wanted.level and sets_level(question) and 'chưa thấy' in refined['answer']:
             # Reading advice knows more signs of an easy book than its title.
             advised = ask(question, history)
             return advised if advised.get('books') else refined
@@ -3128,6 +3171,74 @@ def _borrow_suggestions(state, books):
     return suggestions
 
 
+_ONLY_YEARS = re.compile(
+    r'^(?:(?:co|con|cho|toi|minh|em|xem|tim|liet ke|goi y|nhung|cac|thu vien|danh muc|bao nhieu|may|muon|can|moi) )*'
+    r'(?:cuon |quyen )?(?:sach|tai lieu|giao trinh|luan van|nhan de)(?: (?:nao|gi|moi|khong|a|duoc))*$')
+
+
+_WRITTEN_BY = re.compile(
+    r'^\s*(?:(?:tìm|tim|cho|em|mình|minh|tôi|toi|cần|can|có|co|các|cac|những|nhung|xem)\s+)*(?:cuốn\s+|cuon\s+)?(?:sách|sach|tài liệu|tai lieu|giáo trình|giao trinh)\s+'
+    r'(?:của|cua|do|tác giả|tac gia)\s+(?:(?:tác giả|tac gia|thầy|thay|cô|co|gs|pgs|ts|ths)\.?\s+)*(?P<name>[^\W\d_]+(?:\s+[^\W\d_]+){1,5}?)(?:\s+(?:viết|viet|biên soạn|bien soan|không|khong|ạ))*\s*[?.!]*$', re.IGNORECASE)
+
+
+def _dated_count(state, topic, period):
+    """How many titles a period holds, on one topic or in the whole catalogue."""
+    if topic:
+        rows = [(book['kind'], book, 1) for book in count_titles(state, topic)]
+    else:
+        with state.db() as db:
+            rows = [(row['kind'], dict(row), row['total']) for row in db.execute(
+                'SELECT kind, year, COUNT(*) AS total FROM books_discovery WHERE published=TRUE GROUP BY kind, year').fetchall()]
+    rows = [(kind, total) for kind, row, total in rows if (period.since or 1) <= book_year(row) <= (period.until or 9999)]
+    total, digital = sum(amount for _, amount in rows), sum(amount for kind, amount in rows if kind == 'digital')
+    label, about = period_label(period.since, period.until), f' về “{topic}”' if topic else ''
+    if not total:
+        return {**result(f'Mình chưa thấy tài liệu nào{about} xuất bản {label} trong danh mục của website.', 'not_found',
+                         [{'title': 'Mở OPAC thư viện', 'url': _OPAC_HOME_URL, 'checked_at': None}], mode='catalog'), 'books': []}
+    everything, printed, online = (f'{number:,}'.replace(',', '.') for number in (total, total - digital, digital))
+    example = f'Sách {topic or "logistics"} {label}'
+    closing = ('Đây là số nhan đề, không phải số bản sách trên kệ.' if topic else
+               f'Bạn nhắn thêm chủ đề hoặc môn học, ví dụ “{example}”, mình sẽ tìm trong số này.')
+    return {**result(f'**Danh mục có {everything} nhan đề{about} xuất bản {label}**, gồm {printed} sách giấy và {online} tài liệu số.\n\n{closing}',
+                     suggestions=[example], mode='catalog'), 'books': []}
+
+
+def _dated_reply(state, question):
+    """"Sách python sau 2020", "có bao nhiêu sách logistics từ 2020 đến 2023", "sách xuất bản năm 2025"."""
+    wanted, period = read_dated_search(question)
+    if not period:
+        return None
+    counted = parse_count_question(period.rest)
+    if counted or _ONLY_YEARS.match(normalize_catalog(period.rest)):
+        return _dated_count(state, counted, period)
+    held = f' {normalize_catalog(f"{wanted.topic if wanted else period.rest} {period.typed}")} '
+    if any(held in f" {normalize_catalog(book['title'])} " for book in search_local(state.db, held.strip(), fuzzy=False)[:40]):
+        # "Excel 2010" and "giai đoạn từ năm 2015 đến năm 2018" are parts of a title.
+        return None
+    author = _WRITTEN_BY.match(period.rest)
+    if author:
+        if period.since == period.until:
+            # One exact year is a condition the record search already checks.
+            return None
+        books = [book for book in named_books(state, author['name'], author=True) if (period.since or 1) <= book_year(book) <= (period.until or 9999)]
+        name, label = author['name'], period_label(period.since, period.until)
+        if not books:
+            return {**result(f'Mình chưa thấy tài liệu nào của **{name}** xuất bản {label} trong danh mục của website.', 'not_found',
+                             [{'title': 'Mở OPAC thư viện', 'url': _OPAC_HOME_URL, 'checked_at': None}], [f'Sách của tác giả {name}'], 'catalog'), 'books': []}
+        shown = sorted(books, key=book_year, reverse=True)[:_LISTED]
+        return {**result(f'Đây là {len(shown)} tài liệu của **{name}** ({label}). {_listing_answer(shown, len(books)).split(". ", 1)[1]}',
+                         sources=[{'title': b['title'], 'url': b['url'], 'checked_at': b['checked_at']} for b in shown],
+                         suggestions=_borrow_suggestions(state, shown), mode='catalog'), 'books': shown, 'list_book_ids': [b['id'] for b in shown]}
+    if not wanted and 2 <= len(period.rest.split()) <= 10 and find_titles(state, period.rest.strip(' ,.?!'), prefix=False):
+        # "Luật giao thông đường bộ năm 2008": a title without the word "sách".
+        wanted = Refinement(period.rest.strip(' ,.?!'), since=period.since, until=period.until)
+    if not wanted:
+        return None
+    found = _refined_reply(state, wanted)
+    # A bare year that no such book has may be part of a name instead.
+    return None if period.bare and not found['books'] else found
+
+
 def _topic_books_reply(state, question, depth):
     """Search for a named kind of document, the newest titles or exam practice on a topic."""
     request = parse_topic_request(question)
@@ -3168,6 +3279,9 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
     original_question=question
     raw_opac_id=extract_opac_item_id(original_question) if book_id is None else None
     question=search_correction(question)
+    if not book_id and not is_book_request(question) and names_books(question):
+        # "Giáo trình mạng máy tính" is a book, not the computers in the reading room.
+        question = f'Tìm {question}'
     if not book_id and not raw_opac_id and question == unquoted_text(question) and not is_book_request(question):
         question = expand_library_terms(question)
     original_q=normalize(question)
@@ -3445,8 +3559,9 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         if reviewed:
             return _reviewed_reply(reviewed)
         # "Luận văn về logistics" names a topic. A rule that mentions theses must not answer it.
-        topical = (_isbn_reply(original_question) or _titled_reply(state, original_question, user) or _stock_reply(state, original_question, user)
-                   or _topic_books_reply(state, original_question, _depth) or _filtered_topic_reply(state, original_question)
+        topical = (_isbn_reply(original_question) or _titled_reply(state, original_question, user) or _dated_reply(state, original_question)
+                   or _stock_reply(state, original_question, user) or _topic_books_reply(state, original_question, _depth) or _filtered_topic_reply(state, original_question)
+                   or _absent_author_reply(state, original_question, _depth)
                    # "Mạng máy tính" is a title here, not a question about the library's computers.
                    or (_bare_topic_reply(state, original_question) if not history and 3 <= len(original_question.split()) <= 12
                        and not is_book_request(original_question)
@@ -3903,7 +4018,10 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
     if ebook_topic and not guidance:
         if len(ebook_topic[2])>200 or re.search(r'\b(?:khong phai|ngoai tru|loai tru|dung lay|khong can|bo qua|va (?:cach|gio|phi|han|thu tuc|huong dan))\b',ebook_topic[2]):
             return result('Bạn hãy gửi riêng chủ đề tài liệu số cần tìm để mình kiểm tra đúng danh mục.', 'clarify')
-        books,semantic_status=search_books_with_status(state,ebook_topic[2],kind='digital')
+        topic=typed_query(original_question,ebook_topic[2]) or ebook_topic[2]
+        books,semantic_status=search_books_with_status(state,topic,kind='digital')
+        # "Vi mô" and "vĩ mô" share their letters only.
+        books=drop_lookalikes(topic,books)
         if books:
             books=books[:5]
             answer='Mình tìm được các biểu ghi tài liệu số theo chủ đề bạn hỏi. Mở biểu ghi để kiểm tra quyền đọc hoặc tải.'
@@ -4137,7 +4255,7 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
                                  'needs_confirmation',
                                  suggestions=[original_question],mode='catalog'),'books':[],'context_query':question}
             return {**result('Chưa có biểu ghi phù hợp trong danh mục đã rà soát của chatbot. Điều này không chứng minh thư viện không có sách. Bạn có thể nhập tên/tác giả cụ thể hơn.',
-                            'not_found',mode='catalog'),'books':[],'context_query':question}
+                            'not_found',suggestions=['Không tìm thấy sách cần thì làm sao?','Tôi muốn gặp thủ thư'],mode='catalog'),'books':[],'context_query':question}
     hours_answer = answer_library_hours(state,question,q,history,get_published_rows=turn_published_rows)
     if hours_answer is not None:
         if hours_answer['status']=='clarify':

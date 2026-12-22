@@ -517,3 +517,134 @@ def test_real_words_are_not_chat_spelling(text):
     from app.services.everyday import tidy
 
     assert tidy(text) == text
+
+
+@pytest.mark.parametrize('question', [
+    'Em cần tìm sách về logistics',
+    'mình muốn tìm sách về logistics ạ',
+    'cho em xin sách về logistics',
+    'em đang cần tài liệu về logistics để tham khảo',
+    'giúp mình tìm vài cuốn sách về logistics với',
+    'thư viện có sách gì về logistics không ạ',
+    'bên mình có sách nào về logistics không',
+    'Ad ơi cho em hỏi thư viện có sách về logistics không ạ, em cảm ơn',
+    'dạ chào ad, em cần sách về logistics, cảm ơn ad nhiều',
+    'ad oi cho em hoi thu vien co sach ve logistics khong a em cam on',
+])
+def test_every_wording_of_one_request_gets_the_same_list(client, question):
+    plain = titles(ask(client, 'tìm sách về logistics'))
+    assert plain and sorted(titles(ask(client, question))) == sorted(plain)
+
+
+@pytest.mark.parametrize('message', [
+    'mình tìm được rồi, cảm ơn bạn', 'mình hiểu rồi, cảm ơn ad nhé', 'thôi không cần đâu, cảm ơn bạn', 'đủ rồi cảm ơn',
+    'cảm ơn bạn đã giúp mình tìm sách', 'ok để mình thử, cảm ơn nha',
+])
+def test_a_goodbye_with_thanks_gets_a_friendly_answer(client, message):
+    reply = ask(client, message)
+    assert reply['status'] == 'answered' and 'Rất vui được hỗ trợ bạn' in reply['answer'] and not titles(reply)
+
+
+def test_thanks_do_not_swallow_a_question(client):
+    reply = ask(client, 'mình hiểu rồi, thư viện mở cửa mấy giờ, cảm ơn bạn')
+    assert '07:30' in reply['answer']
+
+
+@pytest.mark.parametrize(('question', 'topic'), [
+    ('tài liệu tham khảo cho đồ án cầu bê tông', 'cầu bê tông'),
+    ('tài liệu cho khóa luận về cảng biển', 'cảng biển'),
+    ('sách để làm luận văn về kế toán chi phí', 'kế toán chi phí'),
+    ('tài liệu phục vụ đề tài nghiên cứu khoa học về giao thông thông minh', 'giao thông thông minh'),
+])
+def test_the_assignment_is_not_the_subject(question, topic):
+    from app.services.book_wording import plain_book_request
+
+    assert plain_book_request(question).endswith(topic)
+    assert not any(word in plain_book_request(question) for word in ('đồ án', 'khóa luận', 'luận văn', 'đề tài'))
+
+
+@pytest.mark.parametrize(('typed', 'subject'), [
+    ('sách xddd', 'xây dựng dân dụng'), ('sách khmt', 'khoa học máy tính'), ('sách ktpm', 'kỹ thuật phần mềm'), ('sách khdl', 'khoa học dữ liệu'),
+    ('sách attt', 'an toàn thông tin'), ('sách tdh', 'tự động hóa'), ('sách ktck', 'kỹ thuật cơ khí'), ('sách hdh', 'hệ điều hành'),
+])
+def test_the_names_of_study_programmes_are_spelled_out(typed, subject):
+    from app.services.book_wording import plain_book_request
+
+    assert subject in plain_book_request(typed)
+
+
+@pytest.mark.parametrize('text', [
+    'mượn sách này', 'em muốn mượn cuốn đầu tiên', 'em muốn trả sách', 'cho em mượn sách về nhà được không', 'em cần sách này',
+    'cho em hỏi về sách quá hạn', 'sách Cảm ơn cuộc đời', 'tìm sách "Cảm ơn vì đã đến muộn"', 'mình cần tài liệu để ôn thi', 'em muốn mượn sách mang về',
+    'có sách không', 'mình muốn góp ý về sách cũ',
+])
+def test_requests_about_a_loan_or_a_title_keep_their_words(text):
+    from app.services.everyday import tidy
+
+    assert tidy(text) in (text, text.replace('cho em hỏi ', ''))
+
+
+def test_the_short_no_before_a_particle():
+    from app.services.everyday import tidy
+
+    assert tidy('thư viện có mở thứ bảy k ạ') == 'thư viện có mở thứ bảy không ạ'
+
+
+@pytest.mark.parametrize(('question', 'held', 'left_out'), [
+    ('sách python từ năm 2022', 'Giáo trình lập trình python', 'Python for Logistics Analysts'),
+    ('sách python trước năm 2022', 'Python for Logistics Analysts', 'Giáo trình lập trình python'),
+    ('books on python after 2021', 'Giáo trình lập trình python', 'Python for Logistics Analysts'),
+    ('sách kế toán từ 2010 đến 2013', 'Nguyên lý kế toán', 'Kế toán chi phí'),
+])
+def test_years_in_a_first_question_filter_the_list(client, question, held, left_out):
+    found = titles(ask(client, question))
+    assert held in found and left_out not in found
+
+
+def test_a_year_without_books_is_said_plainly(client):
+    reply = ask(client, 'sách mạng máy tính sau năm 2020')
+    assert reply['status'] == 'not_found' and 'năm 2021' in reply['answer'] and not titles(reply)
+
+
+def test_a_year_inside_a_title_is_not_a_filter(client):
+    assert titles(ask(client, 'Phí đường bộ, trường hợp trạm thu phí Cai Lậy năm 2017')) == ['Phí đường bộ, trường hợp trạm thu phí Cai Lậy năm 2017 : Luận văn']
+
+
+def test_counting_titles_of_a_period(client):
+    assert 'năm 2024' in ask(client, 'có bao nhiêu sách python xuất bản năm 2024')['answer']
+
+
+def test_an_author_the_library_lacks_is_named_and_the_subject_still_answered(client):
+    reply = ask(client, 'sách python của Guido')
+    assert 'chưa có tài liệu nào của tác giả **Guido**' in reply['answer'] and 'Giáo trình lập trình python' in titles(reply)
+    # A known author is searched as before.
+    assert titles(ask(client, 'sách kế toán của Huỳnh Lợi')) == ['Kế toán chi phí']
+
+
+def test_either_subject_is_listed(client):
+    found = titles(ask(client, 'sách về mạng máy tính hoặc nguyên lý máy'))
+    assert {'Mạng máy tính', 'Nguyên lý máy'} <= set(found)
+
+
+@pytest.mark.parametrize('question', ['ebook python', 'pdf sách python', 'em cần file pdf sách python'])
+def test_a_request_for_the_file_lists_digital_documents(client, question):
+    reply = ask(client, question)
+    assert titles(reply) == ['Python for Logistics Analysts'] and all(book['kind'] == 'digital' for book in reply['books'])
+
+
+def test_suggestions_open_with_the_subject(client):
+    assert titles(ask(client, 'gợi ý sách về logistics'))[0] == 'Logistics cảng biển'
+    assert titles(ask(client, 'em mới học kế toán nên đọc gì'))[0] == 'Nguyên lý kế toán'
+
+
+@pytest.mark.parametrize('question', [
+    'sách hết bản thì sao', 'sách có người mượn rồi thì làm sao', 'sách đang có người mượn thì đặt giữ được không', 'người khác đang mượn cuốn này thì chờ được không',
+])
+def test_a_book_that_is_out_has_an_answer(client, question):
+    reply = ask(client, question)
+    assert reply['status'] == 'answered' and 'chưa có danh sách chờ' in reply['answer']
+
+
+def test_who_has_the_book_stays_private(client):
+    reply = ask(client, 'ai đang mượn cuốn Nguyên lý máy')
+    assert 'chưa có danh sách chờ' not in reply['answer'] and 'người khác' in reply['answer']
