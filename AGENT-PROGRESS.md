@@ -1,3 +1,23 @@
+# Mượn trả tại quầy, giữ sách, phí trễ hạn, đặt lại mật khẩu và câu trả lời chatbot · 22/12/2026
+
+Nhánh `feat/loan-fees-chat-ux` từ `ba3610a` (`main`).
+
+- **Mượn trả:** Thủ thư xác nhận giao và nhận lại sách theo mã phiếu. Bạn đọc đăng ký, hủy và gia hạn trên web. `CIRCULATION_SELF_SERVICE=true` bật lại luồng một tài khoản cho buổi demo.
+- **Phí trễ hạn:** `CIRCULATION_LATE_FEE_PER_DAY` (mặc định 1.000đ, `0` là tắt). Phí tạm tính khi sách chưa về, chốt khi nhận lại, thu hoặc miễn tại quầy và ghi nhật ký. Còn sách quá hạn hoặc nợ phí thì tạm dừng mượn và gia hạn. PostgreSQL thêm bản di trú `0008_late_fees`; SQLite tự thêm cột khi khởi động.
+- **Giữ sách:** `CIRCULATION_HOLD_DAYS` (mặc định 3, `0` là tắt). Tác vụ nền mỗi giờ hủy phiếu quá hạn nhận, trả lại số bản và ghi nhật ký. Phiếu có từ trước được tính đủ một thời gian giữ mới.
+- **Mức phí tối đa:** `CIRCULATION_LATE_FEE_MAX` cho một cuốn (mặc định `0` là không giới hạn).
+- **Đặt lại mật khẩu:** Quản trị viên cấp mã 8 số dùng một lần, hiệu lực 30 phút, hủy sau 5 lần sai. Bạn đọc tự nhận mã qua email khi đã cấu hình SMTP. PostgreSQL thêm bản di trú `0009_holds_and_password_reset`.
+- **Chatbot (`reader_help.py`):** Trả lời trực tiếp các câu về mượn, trả, gia hạn, phí, thẻ và mã phiếu theo cấu hình đang chạy. Câu có hai hoặc ba ý được trả lời đủ từng ý. Các câu trả lời mở đầu bằng kết luận, sau đó là các bước.
+- **Kiểm tra nội dung (`content_guard.py`):** Từ chối xuất bản mục có câu ra lệnh cho AI, nêu đúng câu cần sửa. Không báo nhầm trên 34 mục tri thức và 27.969 sách hiện có.
+- **Hiệu năng:** Nạp sẵn chủ đề gợi ý khi khởi động. Lần tìm đầu “Hàng hải” trên bản sao PostgreSQL giảm từ 1.379 ms xuống 138 ms.
+- **Giao diện:** Trang Sách đang mượn, quầy mượn trả, thẻ sách trong chat, tra cứu và Góc học tập hiển thị hạn trả, phí và việc cần làm.
+- **Kiểm chứng:** 2.601 Pytest đạt, 2 ca bỏ qua (cần Tesseract tiếng Việt); 424/424 Vitest (50 bộ); 92/92 RAG (`public-faqs`, trích dẫn 55/55); 49/49 hội thoại; OWASP 62/62 ở `offline`, `mock-llm`, `live-ollama`; 6/6 luồng Chrome và Edge; axe 0 lỗi, 0 tràn ngang trên các trang đã quét ở 320–1.440 px; Ruff sạch.
+- **Kỳ vọng kiểm thử đã đổi theo hành vi mới:** câu chữ về thời hạn mượn và gia hạn, nhãn tình trạng sách, thao tác giao nhận do thủ thư thực hiện, vị trí ô sắp xếp và hộp thoại bỏ thay đổi trong `multi_browser_e2e.mjs`.
+- **Tài liệu bảo vệ:** Slide (12 + 4) và `kich-ban.md` viết lại theo hệ thống hiện tại. Báo cáo Word nêu p sau hiệu chỉnh Holm, nguồn gốc bộ 20 câu hỏi và số đoạn vectơ hiện tại. Bản LaTeX dài được ghi rõ là bản lưu trữ.
+- **Cần thư viện xác nhận:** Thời gian giữ sách và mức phí áp dụng. Các trang LIC đang ghi 500đ và 1.000đ.
+- **Khi triển khai:** Chạy `alembic upgrade head` trước khi mở bản mới. Muốn quay lại bản cũ thì hạ di trú về `0007_pg_perf_tuning`, thao tác này xóa dữ liệu phí, hạn nhận sách và mã đặt lại.
+- **Chưa làm:** Đóng phí trực tuyến. Việc này cần tài khoản nhận tiền chính thức của thư viện.
+
 # Hoàn thiện giao diện, phông chữ tiếng Việt, giám sát máy chủ đơn và báo cáo Word · 22/12/2026
 
 Nhánh `polish/ui-ux-server-perf` từ `472bfc9` (`main`). Đã hoàn tất gói cải thiện toàn diện không thêm tính năng mới:

@@ -72,18 +72,21 @@ def test_postgres_candidates_omits_ts_rank_sort_when_unbounded():
     assert "LIMIT ?" in bounded_sql
 
 
-def test_0007_migration_revision_chain_matches_expected():
-    assert EXPECTED_REVISION == "0007_pg_perf_tuning"
-    mig_path = (
-        Path(__file__).resolve().parents[1]
-        / "backend/app/database/migrations/versions/0007_pg_perf_tuning.py"
-    )
-    spec = importlib.util.spec_from_file_location("mig_0007", mig_path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    assert mod.revision == EXPECTED_REVISION
-    assert mod.down_revision == "0006_perf_indexes"
-    assert callable(mod.upgrade) and callable(mod.downgrade)
+def test_migration_revision_chain_matches_expected():
+    chain = []
+    for name in ("0007_pg_perf_tuning", "0008_late_fees", "0009_holds_and_password_reset"):
+        path = Path(__file__).resolve().parents[1] / f"backend/app/database/migrations/versions/{name}.py"
+        spec = importlib.util.spec_from_file_location(f"mig_{name}", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        assert callable(mod.upgrade) and callable(mod.downgrade)
+        chain.append((mod.down_revision, mod.revision))
+    assert chain == [
+        ("0006_perf_indexes", "0007_pg_perf_tuning"),
+        ("0007_pg_perf_tuning", "0008_late_fees"),
+        ("0008_late_fees", "0009_holds_and_password_reset"),
+    ]
+    assert chain[-1][1] == EXPECTED_REVISION
 
 
 def test_admin_books_single_cte_matches_stock_loans_and_revision(tmp_path, monkeypatch):

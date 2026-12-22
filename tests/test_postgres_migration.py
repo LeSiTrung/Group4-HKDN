@@ -1,5 +1,6 @@
 import os
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from pathlib import Path
 from threading import Event
 from uuid import uuid4
@@ -9,7 +10,7 @@ import pytest
 from alembic import command
 from app.database.connection import Store
 from app.database.shared import initialize
-from app.services.knowledge import seed
+from app.services.knowledge import seed, today
 from fastapi.testclient import TestClient
 from psycopg.conninfo import make_conninfo
 from sqlalchemy.exc import ProgrammingError
@@ -110,6 +111,24 @@ def test_upgrade_existing_schema_and_rollback(target):
                 "0001_library",
             )
             command.upgrade(config, "head")
+
+    def fee_columns(pg):
+        return pg.execute(
+            "SELECT count(*) FROM information_schema.columns WHERE table_schema='uth_library' "
+            "AND table_name='catalog_loans' AND column_name LIKE 'fee%'"
+        ).fetchone()[0]
+
+    # A database that already runs 0007 has loans but no fee columns; rolling back must work too.
+    with migration_transaction(target, create=False, dry_run=False) as (config, pg):
+        command.downgrade(config, "0007_pg_perf_tuning")
+        assert fee_columns(pg) == 0
+        pg.execute("INSERT INTO books(id,title,source_url,checked_at) VALUES (1,'T','https://example.org/1','2026-01-01')")
+        pg.execute("INSERT INTO catalog_loans(user_id,book_id,status) VALUES (1,1,'returned')")
+        command.upgrade(config, "head")
+        assert fee_columns(pg) == 5
+        assert pg.execute("SELECT hold_until FROM catalog_loans").fetchone() == (None,)
+        assert pg.execute("SELECT count(*) FROM password_resets").fetchone() == (0,)
+        assert pg.execute("SELECT fee_status, fee_amount FROM catalog_loans").fetchone() == ("none", 0)
     from app.database.postgres import PostgresStore
 
     store = PostgresStore(target)
@@ -231,10 +250,104 @@ def test_postgres_last_copy_race(direct_pair):
     assert sorted(r.status_code for r in results) == [201, 409]
     winner = next(i for i, r in enumerate(results) if r.status_code == 201)
     loan = results[winner].json()["loan"]["id"]
-    for action in ("checkout", "renew", "return"):
-        assert (a, b)[winner].post(
-            f"/api/circulation/loans/{loan}/{action}"
-        ).status_code == 200
+    reader, desk = (a, b)[winner], (b, a)[winner]
+    # The reader cannot confirm a physical handover; the desk does.
+    assert reader.post(f"/api/circulation/loans/{loan}/checkout").status_code == 403
+    _promote_to_desk(desk)
+    assert desk.post(f"/api/admin/circulation/loans/{loan}/checkout").status_code == 200
+    assert reader.post(f"/api/circulation/loans/{loan}/renew").status_code == 200
+    assert desk.post(f"/api/admin/circulation/loans/{loan}/return").status_code == 200
+
+
+def _promote_to_desk(client):
+    email = client.get("/api/auth/me").json()["user"]["email"]
+    with client.app.state.db() as db:
+        db.execute("UPDATE users SET role='librarian' WHERE email=?", (email,))
+
+
+def test_postgres_late_fee_blocks_borrowing_until_one_desk_settles_it(direct_pair):
+    reader, desk = direct_pair
+    _promote_to_desk(desk)
+    with reader.app.state.db() as db:
+        db.execute("UPDATE catalog_loans SET status='returned' WHERE book_id=10")
+    loan = reader.post("/api/circulation/books/10/reserve").json()["loan"]["id"]
+    assert desk.post(f"/api/admin/circulation/loans/{loan}/checkout").status_code == 200
+    with reader.app.state.db() as db:
+        db.execute(
+            "UPDATE catalog_loans SET due_date=? WHERE id=?",
+            ((today() - timedelta(days=4)).isoformat(), loan),
+        )
+    assert reader.get("/api/circulation/loans").json()["summary"]["accruing_fees"] == 4000
+    returned = desk.post(f"/api/admin/circulation/loans/{loan}/return").json()["loan"]
+    assert returned["fee"]["amount"] == 4000 and returned["can_settle_fee"] is True
+    blocked = reader.post("/api/circulation/books/10/reserve")
+    assert blocked.status_code == 409 and "4.000đ" in blocked.json()["detail"]
+    assert reader.post("/api/chat", json={"message": "Tôi đang nợ bao nhiêu phí?"}).json()["answer"].startswith(
+        "**Bạn đang có 4.000đ phí trễ hạn.**"
+    )
+
+    # Two desks pressing the button together must record a single payment.
+    with ThreadPoolExecutor(2) as workers:
+        results = list(workers.map(
+            lambda _: desk.post(f"/api/admin/circulation/loans/{loan}/fee", json={"outcome": "paid"}), range(2)
+        ))
+    assert sorted(r.status_code for r in results) == [200, 409]
+    listing = desk.get("/api/admin/circulation/loans", params={"status": "all"}).json()
+    assert listing["fees"]["paid"] == {"count": 1, "amount": 4000}
+    assert reader.post("/api/circulation/books/10/reserve").status_code == 201
+
+
+def test_postgres_two_nodes_release_an_expired_hold_once(direct_pair):
+    from app.services.circulation import release_expired_holds
+
+    a, b = direct_pair
+    with a.app.state.db() as db:
+        db.execute("UPDATE catalog_loans SET status='returned' WHERE book_id=10")
+    loan = a.post("/api/circulation/books/10/reserve").json()["loan"]
+    assert loan["pickup_by"] == (today() + timedelta(days=3)).isoformat()
+    # The only copy is held, so the other reader waits until the deadline has passed.
+    assert b.post("/api/circulation/books/10/reserve").status_code == 409
+    with a.app.state.db() as db:
+        db.execute("UPDATE catalog_loans SET hold_until=? WHERE id=?", ((today() - timedelta(days=1)).isoformat(), loan["id"]))
+
+    def sweep(client):
+        with client.app.state.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            return release_expired_holds(db, client.app.state.settings)
+
+    with ThreadPoolExecutor(2) as workers:
+        assert sorted(workers.map(sweep, (a, b))) == [0, 1]
+    with a.app.state.db() as db:
+        assert db.execute("SELECT count(*) FROM audit WHERE action='circulation.hold.expired'").fetchone()[0] == 1
+    assert a.get("/api/circulation/loans", params={"status": "history"}).json()["items"][0]["expired"] is True
+    assert b.post("/api/circulation/books/10/reserve").status_code == 201
+
+
+def test_postgres_reset_code_works_once_across_nodes(direct_pair):
+    reader, admin = direct_pair
+    _promote_to_desk(admin)
+    with admin.app.state.db() as db:
+        db.execute("UPDATE users SET role='admin' WHERE role='librarian'")
+        user_id = db.execute("SELECT id FROM users WHERE email='reader0@example.org'").fetchone()[0]
+    code = admin.post(f"/api/admin/users/{user_id}/reset-code").json()["code"]
+    body = {"email": "reader0@example.org", "code": code, "new_password": "another-password-456"}
+    with ThreadPoolExecutor(2) as workers:
+        results = list(workers.map(lambda client: client.post("/api/auth/password/reset", json=body), direct_pair))
+    assert sorted(r.status_code for r in results) == [200, 400]
+    assert reader.get("/api/auth/me").status_code == 401
+    login = {"email": "reader0@example.org", "password": "another-password-456"}
+    assert reader.post("/api/auth/login", json=login).status_code == 200
+
+
+def test_postgres_reset_email_is_limited(direct_pair, monkeypatch):
+    from app.services import study_mail
+
+    sent = []
+    monkeypatch.setattr(study_mail, "configured", lambda: True)
+    monkeypatch.setattr(study_mail, "send", lambda *args: sent.append(args[0]))
+    for client in (*direct_pair, *direct_pair):
+        assert client.post("/api/auth/password/forgot", json={"email": "reader0@example.org"}).status_code == 202
+    assert sent == ["reader0@example.org"]
 
 
 def test_postgres_mail_claim(direct_pair, monkeypatch):

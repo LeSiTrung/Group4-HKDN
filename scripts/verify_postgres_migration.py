@@ -40,6 +40,8 @@ REQUIRED_INDEXES = (
     "idx_messages_gap_lookup",
     "idx_messages_assistant_created",
     "idx_catalog_loans_active_book",
+    "idx_catalog_loans_unpaid_fee",
+    "idx_catalog_loans_waiting",
 )
 
 

@@ -40,6 +40,7 @@ from ..services.catalog_sync import (
     import_opac_pack,
     reconcile_dspace_catalog,
 )
+from ..services.content_guard import ai_instruction, refusal
 from ..services.document_import import (
     DocumentImportError,
     build_knowledge_template_xlsx,
@@ -60,10 +61,12 @@ from ..services.llm_service import provider_name
 from ..services.ocr_service import ocr_status
 from ..services.rag_service import VectorDocuments
 from .auth import (
+    RESET_CODE_MINUTES,
     AdminUser,
     Registration,
     StaffUser,
     admin_database,
+    issue_reset_code,
     password_hash,
     require_admin,
     require_staff,
@@ -92,6 +95,18 @@ _AUDIT_CATEGORY_SQL = {
 
 def audit(db, actor, action, target):
     db.execute('INSERT INTO audit(actor_id,action,target) VALUES (?,?,?)', (actor, action, str(target)))
+
+
+def _require_publishable(rows):
+    for row in map(decode_row, rows):
+        passage = ai_instruction(row)
+        if passage:
+            raise HTTPException(422, refusal(passage, row['title']))
+
+
+def _staff_row(row):
+    entry = decode_row(row)
+    return {**entry, 'revision': editorial.revision(row), 'ai_instruction': ai_instruction(entry)}
 
 
 def _csv_safe(value):
@@ -305,7 +320,7 @@ def list_knowledge(
         )
         if page is None and not q.strip() and category == 'all' and status == 'all':
             return [
-                {**decode_row(x), 'revision': editorial.revision(x)}
+                _staff_row(x)
                 for x in db.execute(
                     f'SELECT k.*, r.state AS review_state, r.note AS review_note, r.submitter {base_sql} ORDER BY k.id DESC'
                 )
@@ -334,7 +349,7 @@ def list_knowledge(
         where = (' WHERE ' + ' AND '.join(clauses)) if clauses else ''
         if page is None:
             return [
-                {**decode_row(x), 'revision': editorial.revision(x)}
+                _staff_row(x)
                 for x in db.execute(
                     f'SELECT k.*, r.state AS review_state, r.note AS review_note, r.submitter {base_sql}{where} ORDER BY k.id DESC',
                     tuple(params),
@@ -343,7 +358,7 @@ def list_knowledge(
         total = int(db.execute(f'SELECT count(*) {base_sql}{where}', tuple(params)).fetchone()[0])
         clamped_page = min(page, max(1, (total + page_size - 1) // page_size))
         rows = [
-            {**decode_row(x), 'revision': editorial.revision(x)}
+            _staff_row(x)
             for x in db.execute(
                 f'SELECT k.*, r.state AS review_state, r.note AS review_note, r.submitter {base_sql}{where} ORDER BY k.id DESC LIMIT ? OFFSET ?',
                 (*params, page_size, (clamped_page - 1) * page_size),
@@ -526,6 +541,8 @@ def bulk_knowledge_action(body: BulkActionInput, request: Request, user: StaffUs
     with staff_database(request, user, write=True) as db:
         if body.action == 'publish' and user['role'] != 'admin':
             raise HTTPException(403, 'Chỉ quản trị viên được xuất bản.')
+        if body.action == 'publish':
+            _require_publishable(db.execute(f'SELECT * FROM knowledge WHERE id IN ({placeholders})', unique_ids).fetchall())
         for item in db.execute(f'SELECT id FROM knowledge WHERE id IN ({placeholders})', unique_ids).fetchall():
             old = editorial.require_editable(db, user, item['id'])
             if body.action != 'delete':
@@ -1456,6 +1473,7 @@ def download_database_backup(request: Request, user: AdminUser):
             destination.execute('DELETE FROM sessions')
             destination.execute('DELETE FROM channel_tokens')
             destination.execute('UPDATE study_mail SET challenge=NULL, issued=0, attempts=0')
+            destination.execute('DELETE FROM password_resets')
             # Include the event in the exported snapshot. The live database
             # records it once the snapshot file is verified ready to stream.
             audit(destination, user['id'], 'system.backup', stamp)
@@ -1716,6 +1734,7 @@ def user_state(
         role_changed = next_role != target['role']
         if not next_active or role_changed:
             db.execute('DELETE FROM sessions WHERE user_id=?', (user_id,))
+            db.execute('DELETE FROM password_resets WHERE user_id=?', (user_id,))
         if body.active is not None and bool(body.active) != bool(target['active']):
             audit(db, user['id'], 'user.active', f'{user_id}:{"active" if next_active else "locked"}')
         if role_changed:
@@ -1724,6 +1743,27 @@ def user_state(
             db.execute('SELECT id, email, name, role, active, created_at FROM users WHERE id=?', (user_id,)).fetchone()
         )
     return {'ok': True, 'user': updated}
+
+
+@router.post('/users/{user_id}/reset-code', dependencies=[Depends(require_admin)])
+def user_reset_code(
+    user_id: Annotated[int, Path(gt=0, le=9223372036854775807)],
+    request: Request,
+    user: AdminUser,
+):
+    """One-time code for someone who proved at the desk that the account is theirs. Staff never see a password."""
+    with admin_database(request, user, write=True) as db:
+        if user_id == user['id']:
+            raise HTTPException(409, 'Hãy đổi mật khẩu của chính bạn trong mục Tài khoản.')
+        lock = ' FOR NO KEY UPDATE' if getattr(db, 'postgres', False) else ''
+        target = db.execute('SELECT active FROM users WHERE id=?' + lock, (user_id,)).fetchone()
+        if not target:
+            raise HTTPException(404, 'Không tìm thấy người dùng.')
+        if not target['active']:
+            raise HTTPException(409, 'Tài khoản đang bị khóa. Hãy mở khóa trước khi cấp mã.')
+        code = issue_reset_code(db, user_id)
+        audit(db, user['id'], 'user.reset_code', str(user_id))
+    return {'code': code, 'expires_in_minutes': RESET_CODE_MINUTES}
 
 
 Weekday = Annotated[int, Field(strict=True, ge=0, le=6)]
@@ -2043,6 +2083,7 @@ def review_knowledge(row_id: RecordId, body: ReviewAction, request: Request, use
                     raise HTTPException(403, 'Cần quản trị viên khác duyệt mục bạn đã gửi.')
                 if row['valid_until'] and row['valid_until'] < today().isoformat():
                     raise HTTPException(409, 'Nội dung đã hết hiệu lực. Hãy trả lại để cập nhật.')
+                _require_publishable([row])
                 editorial.snapshot(db, user['id'], row)
                 db.execute("UPDATE knowledge SET published=TRUE,updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id=?", (row_id,))
                 db.execute('DELETE FROM knowledge_review WHERE knowledge_id=?', (row_id,))

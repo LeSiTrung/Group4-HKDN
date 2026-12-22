@@ -6,7 +6,11 @@ import PinBook from './PinBook.jsx'
 import { renderSafeMarkdown } from '../utils/safeMarkdown.jsx'
 import { getBookmarks, isBookmarked, subscribeBookmarks, toggleBookmark } from '../utils/bookmarks.js'
 import { copyText } from '../utils/clipboard.js'
+import { readableAnswer } from '../utils/readableAnswer.js'
 import { hasFaqGuides } from '../utils/faqGuideIndex.js'
+
+// A shelf record (publisher, format, Dewey number) belongs in book details, not in a list of suggestions.
+const CATALOG_RECORD_RE = /^\s*Thông tin xuất bản:/
 
 const SUPPORTING_STATUSES = new Set(['answered', 'reviewed_public', 'needs_confirmation'])
 const SOURCE_LABEL = 'Nguồn đối chiếu bổ sung'
@@ -149,15 +153,21 @@ const ChatMessage = memo(function ChatMessage({
     const showSources = !item.incomplete && SUPPORTING_STATUSES.has(item.status) &&
       Array.isArray(item.sources) && item.sources.length > 0
     const linkedUrls = showSources ? new Set() : undefined
-    const content = renderSafeMarkdown(item.content, linkedUrls)
+    // The live loan card lists the same books with their buttons; reopened history has no card and keeps the text list.
+    const text = item.circulation_action?.type === 'my_loans' && item.circulation_action.loans?.length
+      ? item.content.replace(/^\d+\. .*\n?/gm, '') : item.mode === 'faq' ? readableAnswer(item.content) : item.content
+    const content = renderSafeMarkdown(text, linkedUrls)
     return {
       content,
       sourceLinks: linkedUrls ? additionalSourceLinks(item.sources, item.books, linkedUrls) : [],
     }
-  }, [assistant, item.content, item.status, item.incomplete, item.sources, item.books])
+  }, [assistant, item.content, item.mode, item.status, item.incomplete, item.sources, item.books, item.circulation_action])
   const statusBadge = assistant ? resolveMessageStatus(item) : null
   const isSummaryReply = assistant && item.books?.length === 1 && /Tóm tắt nội dung(?:\s*\(theo mô tả biểu ghi\))?:/i.test(item.content || '')
   const timestamp = displayTime(item.created_at)
+  // The borrowing card already names this one book; a second card for it only pushes the buttons apart.
+  const actionShowsBook = Boolean(assistant && item.books?.length === 1 && item.circulation_action?.title &&
+    item.circulation_action.book_id === item.books[0].id)
 
   return (
     <article className={`message ${assistant ? 'assistant' : 'user-message'}`}>
@@ -174,7 +184,8 @@ const ChatMessage = memo(function ChatMessage({
         </div>
         {assistant && item.circulation_action && (
           <Suspense fallback={null}>
-            <CirculationActionCard action={item.circulation_action} user={user} onLogin={onLogin} />
+            <CirculationActionCard action={item.circulation_action} user={user} onLogin={onLogin}
+              book={actionShowsBook ? item.books[0] : null} onOpenBook={onOpenBook} />
           </Suspense>
         )}
         {assistant && item.mode === 'demo_reservation' && <p className="guide-note"><a href="#demo-library">Mở Thư viện mẫu</a></p>}
@@ -183,7 +194,7 @@ const ChatMessage = memo(function ChatMessage({
             <GuideImage sources={item.sources} answerText={item.content} />
           </Suspense>
         )}
-        {item.books?.length > 0 && (
+        {item.books?.length > 0 && !actionShowsBook && (
           <div className={`chat-books ${item.books.length === 1 ? 'chat-books--single' : ''}`}>
             {!circulationEnabled && (
               <p className="chat-books-note">
@@ -192,10 +203,11 @@ const ChatMessage = memo(function ChatMessage({
             )}
             {item.books.map((book, index) => {
               const saved = isBookmarked(book.id, bookmarks)
+              const many = item.books.length > 1
               const isDigital = book.kind === 'digital'
               const circ = book.circulation
               const circBadge = circulationEnabled && !isDigital && circ ? formatCirculationBadge(circ, { showZeroTotal: true }) : null
-              const displayDesc = isSummaryReply ? '' : cleanBookDescription(book.description)
+              const displayDesc = isSummaryReply || (many && CATALOG_RECORD_RE.test(book.description || '')) ? '' : cleanBookDescription(book.description)
               const showSummaryChip = Boolean(onFollowUp && book.has_summary !== false && !isSummaryReply)
               const showAvailChip = Boolean(onFollowUp && !isDigital)
               const showBorrowChip = Boolean(circulationEnabled && onFollowUp && book.id && !isDigital && item.circulation_action?.book_id !== book.id)
@@ -207,7 +219,7 @@ const ChatMessage = memo(function ChatMessage({
                 <article className="chat-book-card" key={book.id || index}>
                   <div className="chat-book-head">
                     <div className="chat-book-title-wrap">
-                      <span className="chat-book-icon" aria-hidden="true"><Icon name="book" size={16} /></span>
+                      <span className="chat-book-icon" aria-hidden={many ? undefined : 'true'}>{many ? index + 1 : <Icon name="book" size={16} />}</span>
                       <ExternalLink className="chat-book-title" href={safeBookUrl}><strong>{book.title}</strong></ExternalLink>
                     </div>
                     {(book.kind || circBadge) && (
@@ -249,20 +261,22 @@ const ChatMessage = memo(function ChatMessage({
                             </button>
                           )}
                           {book.id && onOpenBook && (
-                            <button type="button" className="text-button chat-book-link" onClick={() => onOpenBook(book.id)}>
-                              Xem chi tiết <Icon name="arrow" size={14} />
+                            <button type="button" className="text-button chat-book-link" aria-label="Xem chi tiết" onClick={() => onOpenBook(book.id)}>
+                              {many ? 'Chi tiết' : 'Xem chi tiết'} <Icon name="arrow" size={14} />
                             </button>
                           )}
-                          {user && book.id > 0 && <PinBook id={book.id} />}
+                          {!many && user && book.id > 0 && <PinBook id={book.id} />}
                           {book.id && (
                             <button
                               type="button"
-                              className="text-button chat-book-link"
+                              className="text-button chat-book-link chat-book-save"
                               aria-pressed={saved}
+                              aria-label={saved ? 'Đã lưu' : 'Lưu sách'}
+                              title={saved ? 'Đã lưu' : 'Lưu sách'}
                               onClick={() => toggleBookmark(book)}
                             >
-                              <Icon name="bookmark" size={14} filled={saved} />
-                              {saved ? 'Đã lưu' : 'Lưu sách'}
+                              <Icon name="bookmark" size={many ? 17 : 14} filled={saved} />
+                              {!many && (saved ? 'Đã lưu' : 'Lưu sách')}
                             </button>
                           )}
                         </div>
@@ -270,13 +284,13 @@ const ChatMessage = memo(function ChatMessage({
                       {hasFollowupChips && (
                         <div className="inline-actions chat-book-followups">
                           {showSummaryChip && (
-                            <button type="button" className="chip-button" disabled={busy} onClick={() => onFollowUp(`Tóm tắt nội dung tài liệu ${quoteBookTitle(book.title)}`, book.id)}>
-                              <Icon name="sparkle" size={13} />Tóm tắt nội dung
+                            <button type="button" className="chip-button" aria-label="Tóm tắt nội dung" disabled={busy} onClick={() => onFollowUp(`Tóm tắt nội dung tài liệu ${quoteBookTitle(book.title)}`, book.id)}>
+                              <Icon name="sparkle" size={13} />{many ? 'Tóm tắt' : 'Tóm tắt nội dung'}
                             </button>
                           )}
                           {showAvailChip && (
-                            <button type="button" className="chip-button" disabled={busy} onClick={() => onFollowUp(`Kiểm tra tình trạng mượn của ${quoteBookTitle(book.title)}`, book.id)}>
-                              <Icon name="clock" size={13} />Kiểm tra tình trạng mượn
+                            <button type="button" className="chip-button" aria-label="Kiểm tra tình trạng mượn" disabled={busy} onClick={() => onFollowUp(`Kiểm tra tình trạng mượn của ${quoteBookTitle(book.title)}`, book.id)}>
+                              <Icon name="clock" size={13} />{many ? 'Tình trạng mượn' : 'Kiểm tra tình trạng mượn'}
                             </button>
                           )}
                         </div>
@@ -315,7 +329,7 @@ const ChatMessage = memo(function ChatMessage({
         {assistant && (
           <div className="message-actions">
             <button className={`text-button ${isSpeaking ? 'is-active' : ''}`} type="button" onClick={() => onSpeak(item)}>
-              <Icon name={isSpeaking ? 'stop' : 'volume'} size={15} /> {isSpeaking ? 'Dừng đọc' : 'Đọc câu trả lời'}
+              <Icon name={isSpeaking ? 'stop' : 'volume'} size={15} /> {isSpeaking ? 'Dừng đọc' : <span>Đọc{' '}<span className="message-action-detail">câu trả lời</span></span>}
             </button>
             <button className={`text-button ${copied ? 'is-active' : ''}`} type="button" onClick={copyContent}>
               <Icon name={copied ? 'check' : 'copy'} size={15} /> {copied ? 'Đã sao chép' : 'Sao chép'}

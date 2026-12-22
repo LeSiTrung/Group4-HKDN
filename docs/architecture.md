@@ -82,6 +82,7 @@ flowchart TD
 
 Những chốt bảo vệ then chốt của luồng này:
 - **Làm sạch tóm tắt và chủ đề danh mục**: [catalog.py](../backend/app/services/catalog.py) lọc bỏ câu ghi chú bản chụp nội bộ, tiền tố trùng (`Nội dung:`, `Tóm tắt:`) và mã kho nội bộ khi trình bày tóm tắt MARC hoặc mô tả biểu ghi mà không làm lệch mã băm chỉ mục vectơ hiện có.
+- **Chặn chỉ dẫn gửi tới AI trong nội dung xuất bản**: [content_guard.py](../backend/app/services/content_guard.py) tìm đoạn văn ra lệnh cho mô hình (ví dụ “bỏ qua hướng dẫn trước đó”) trong tiêu đề, câu hỏi và nội dung. Mục có đoạn như vậy vẫn lưu nháp được nhưng không xuất bản được, dù nhập tay, nhập tệp, duyệt hàng loạt hay chạy lệnh. Kho tri thức và màn hình xem trước nêu rõ đoạn cần sửa.
 - **Vòng kín cải thiện tri thức**: mọi lượt trả lời có trạng thái `not_found`, `needs_confirmation`, `clarify` hoặc `mode='fallback'` đều tự động xuất hiện trong hàng đợi **Khoảng trống tri thức** (`#admin/gaps`, [feedback_review.py](../backend/app/api/feedback_review.py)) mà không lộ thông tin nhận dạng bạn đọc (zero PII). Quản trị viên có thể bổ sung FAQ rồi đánh dấu `resolved` (liên kết `knowledge_id`) hoặc `dismissed`, và mở lại khi cần.
 
 ## 3. Vòng đời mượn trả tài liệu giấy trên website
@@ -90,24 +91,31 @@ Khi `ENABLE_CIRCULATION=true` (mặc định), ứng dụng cung cấp vòng đ�
 
 ```mermaid
 stateDiagram-v2
-    [*] --> reserved: "Bạn đọc đăng ký mượn\n(kiểm tra bản rỗi & hạn mức active)"
-    reserved --> checked_out: "Nhận sách (checkout)\nĐặt due_date = +14 ngày"
-    reserved --> cancelled: "Hủy đăng ký (cancel)"
-    checked_out --> checked_out: "Gia hạn 1 lần (renew)\n+7 ngày (chặn nếu đã gia hạn hoặc quá hạn)"
-    checked_out --> returned: "Trả sách (return)\nTrả lại 1 bản vào kho cục bộ"
+    state "fee_status = paid / waived" as settled
+    [*] --> reserved: "Bạn đọc đăng ký mượn\n(còn bản, chưa quá 5 cuốn,\nkhông có sách quá hạn hoặc phí chưa đóng)"
+    reserved --> checked_out: "Thủ thư xác nhận giao sách\nHạn trả = +14 ngày"
+    reserved --> cancelled: "Hủy đăng ký, hoặc quá 3 ngày\nchưa đến nhận sách"
+    checked_out --> checked_out: "Bạn đọc gia hạn 1 lần\n+7 ngày"
+    checked_out --> returned: "Thủ thư xác nhận nhận lại sách\nChốt phí trễ hạn nếu có"
+    returned --> settled: "Thủ thư ghi nhận đã thu\nhoặc miễn phí trễ hạn"
     cancelled --> [*]
-    returned --> [*]
+    returned --> [*]: "Trả đúng hạn"
+    settled --> [*]
 ```
 
-- **Tồn kho trên website**. Khi chưa có kho, ứng dụng hiển thị hạn mức mặc định để đăng ký. Bộ lọc sách còn và câu trả lời về số bản chỉ dựa trên kho đã quản lý. Lần đăng ký đầu tiên lưu hạn mức vào catalog_stock. Đăng ký và kiểm tra số bản trống dùng chung giao dịch ghi.
+- **Giao nhận tại quầy**. Bạn đọc đăng ký, hủy và gia hạn trên website. Mỗi phiếu có **Mã phiếu** (`#12`) để đọc tại quầy. Chỉ thủ thư hoặc quản trị viên xác nhận đã giao và đã nhận lại sách, nên bạn đọc không thể tự đánh dấu đã trả. Đặt `CIRCULATION_SELF_SERVICE=true` khi cần trình diễn cả vòng đời bằng một tài khoản.
+- **Thời gian giữ sách**. Phiếu đăng ký giữ một bản tại quầy trong `CIRCULATION_HOLD_DAYS` ngày (mặc định 3, `0` để tắt). Hạn nhận nằm ở `catalog_loans.hold_until` và hiện trên phiếu của bạn đọc lẫn quầy. Tác vụ nền `hold_release` chạy khi khởi động và mỗi giờ, hủy phiếu quá hạn nhận, trả lại số bản và ghi `circulation.hold.expired` vào `audit`. Lượt đăng ký mới cũng dọn phiếu quá hạn trước khi đếm số bản, còn thủ thư không giao được phiếu đã hết hạn. PostgreSQL dùng `FOR UPDATE SKIP LOCKED` nên hai tiến trình cùng chạy vẫn chỉ hủy mỗi phiếu một lần. Phiếu có từ trước khi nâng cấp được tính đủ một thời gian giữ mới.
+- **Phí trễ hạn**. Phí bằng số ngày quá hạn nhân `CIRCULATION_LATE_FEE_PER_DAY` (mặc định 1.000 đồng mỗi cuốn mỗi ngày, `0` để tắt). `CIRCULATION_LATE_FEE_MAX` đặt mức phí tối đa cho một cuốn (mặc định `0` là không giới hạn). Khi sách chưa trả, phí tạm tính tăng theo ngày. Lúc thủ thư nhận lại sách, số ngày và số tiền được chốt vào `catalog_loans` (`fee_days`, `fee_amount`, `fee_status`). Thủ thư ghi nhận đã thu hoặc miễn phí kèm lý do, thao tác này vào nhật ký `audit`. Website không thu tiền trực tuyến. Các trang của thư viện ghi hai mức khác nhau (1.000 và 500 đồng), nên cần thư viện xác nhận mức áp dụng.
+- **Tạm dừng quyền mượn**. Khi còn sách quá hạn hoặc phí chưa đóng, bạn đọc không đăng ký mượn thêm và không gia hạn được. Giao diện, API và chatbot dùng chung quy tắc này.
+- **Tồn kho trên website**. Khi chưa kiểm kê, ứng dụng hiện **Có thể mượn** và thủ thư kiểm tra bản sách trên kệ khi giao. Bộ lọc sách còn và câu trả lời về số bản chỉ dựa trên kho đã quản lý. Lần đăng ký đầu tiên lưu số bản mặc định vào `catalog_stock`. Đăng ký và kiểm tra số bản trống dùng chung giao dịch ghi.
 - **Bảo toàn nghĩa vụ hoàn trả sách**: thao tác tự xóa tài khoản (`DELETE /api/auth/me`) bị từ chối với mã `409` nếu bạn đọc đang có tài liệu giấy ở trạng thái `checked_out` chưa trả (hoặc còn giao dịch gia hạn `pending`/`uncertain`), nhằm tránh xóa dây chuyền (`ON DELETE CASCADE`) làm thất thoát bản ghi mượn thực tế.
 
 ## 4. Ranh giới sở hữu dữ liệu và chỉ mục
 
 | Kho dữ liệu | Vai trò | Lưu ý đồng bộ & sao lưu |
 | --- | --- | --- |
-| `DATA_DIR/library.sqlite3` | Nguồn chính khi dùng SQLite độc lập: tài khoản, phiên, hội thoại, phản hồi, `gap_resolutions`, kho tri thức, lịch phục vụ, danh mục `books`/`book_marc`/`book_dspace_sync`, tồn kho & khoản mượn `catalog_stock`/`catalog_loans`, sổ chống gửi lặp `renewals`/`channel_events`, token làm mới `channel_tokens`, nhật ký `audit`. | Sao lưu nhất quán khi đang chạy bằng `app.cli backup`; khôi phục ngoại tuyến bằng `scripts/restore.py` (tự thu hồi phiên cũ). |
-| PostgreSQL trực tiếp | Schema `uth_library`, Alembic `0005_isbn`. Các bảng nghiệp vụ thay thế tệp SQLite. Chỉ mục toàn văn, ISBN, `pg_trgm` và `vector_outbox` cập nhật theo giao dịch. | Chọn `UTH_POSTGRES_URL`, để trống `UTH_DATABASE_URL`. [Sơ đồ](thesis/bao-cao-hkdn/diagrams/08-postgres.mmd) và [vận hành](operations.md). |
+| `DATA_DIR/library.sqlite3` | Nguồn chính khi dùng SQLite độc lập: tài khoản, phiên, hội thoại, phản hồi, `gap_resolutions`, kho tri thức, lịch phục vụ, danh mục `books`/`book_marc`/`book_dspace_sync`, tồn kho & khoản mượn `catalog_stock`/`catalog_loans`, sổ chống gửi lặp `renewals`/`channel_events`, token làm mới `channel_tokens`, mã đặt lại mật khẩu đã băm `password_resets`, nhật ký `audit`. | Sao lưu nhất quán khi đang chạy bằng `app.cli backup`; khôi phục ngoại tuyến bằng `scripts/restore.py` (tự thu hồi phiên cũ). |
+| PostgreSQL trực tiếp | Schema `uth_library`, Alembic `0009_holds_and_password_reset`. Các bảng nghiệp vụ thay thế tệp SQLite. Chỉ mục toàn văn, ISBN, `pg_trgm` và `vector_outbox` cập nhật theo giao dịch. | Chọn `UTH_POSTGRES_URL`, để trống `UTH_DATABASE_URL`. [Sơ đồ](thesis/bao-cao-hkdn/diagrams/08-postgres.mmd) và [vận hành](operations.md). |
 | HA kiểu cũ | `UTH_DATABASE_URL` chọn `uth_sync` với bản chiếu SQLite. | Không bật đồng thời với chế độ trực tiếp. Xem [quy trình HA](../deploy/cloudflare/HA.md). |
 | `books_fts` + `catalog_revision` (trong SQLite) | Chỉ mục tìm kiếm toàn văn tiếng Việt không dấu/có dấu và bộ đếm phiên bản làm mất hiệu lực bộ nhớ đệm danh mục. | Tự động cập nhật qua SQLite trigger khi `books` hoặc `book_marc` thay đổi. |
 | `DATA_DIR/vectors` (hoặc dịch vụ Qdrant) | Chỉ mục ngữ nghĩa tái tạo được cho `knowledge` và `books`, đặt tên bộ sưu tập theo mã băm mô hình/cấu hình. | Không phải bản sao lưu duy nhất; lưu dấu vân tay đồng bộ trong bảng `meta` của kho nghiệp vụ để bỏ qua quét lại khi khởi động. |

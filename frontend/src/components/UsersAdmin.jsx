@@ -20,7 +20,7 @@ const RBAC_MATRIX = [
   ['Rà soát phản hồi chatbot & khoảng trống tri thức', true, true, false],
   ['Tổng quan hệ thống, kiểm tra AI & cập nhật chỉ mục vector', true, false, false],
   ['Thu thập dữ liệu tự động (Crawler)', true, false, false],
-  ['Quản lý tài khoản, tạo cán bộ & phân quyền vai trò', true, false, false],
+  ['Quản lý tài khoản, cấp mã đặt lại mật khẩu, tạo cán bộ & phân quyền', true, false, false],
   ['Nhật ký kiểm duyệt toàn hệ thống & sao lưu CSDL', true, false, false],
 ]
 
@@ -47,6 +47,8 @@ export default function UsersAdmin({ rows, currentUser, busy = false, modalError
   const [roleEditing, setRoleEditing] = useState(null)
   const [selectedRole, setSelectedRole] = useState('librarian')
   const [locking, setLocking] = useState(null)
+  const [resetting, setResetting] = useState(null)
+  const [resetCode, setResetCode] = useState(null)
 
   useEffect(() => () => clearTimeout(copyTimer.current), [])
 
@@ -176,6 +178,22 @@ export default function UsersAdmin({ rows, currentUser, busy = false, modalError
       clearModalError?.()
       setRoleEditing(null)
     }
+  }
+
+  function closeReset() {
+    if (busy) return
+    clearModalError?.()
+    setResetting(null)
+    setResetCode(null)
+    setCopiedPwd(false)
+  }
+
+  async function handleResetCode() {
+    const result = await onMutate(`users/${resetting.id}/reset-code`, {
+      message: `Đã cấp mã đặt lại mật khẩu cho ${resetting.name}.`,
+      inModal: true,
+    })
+    if (result?.code) setResetCode(result)
   }
 
   async function handleLockConfirm() {
@@ -337,6 +355,17 @@ export default function UsersAdmin({ rows, currentUser, busy = false, modalError
                         >
                           Đổi vai trò
                         </button>
+                        {row.active && <button
+                          type="button"
+                          className="secondary compact-action"
+                          disabled={busy}
+                          onClick={() => {
+                            clearModalError?.()
+                            setResetting(row)
+                          }}
+                        >
+                          Cấp mã đặt lại
+                        </button>}
                         <button
                           type="button"
                           className={row.active ? 'danger-outline compact-action' : 'secondary compact-action'}
@@ -458,6 +487,29 @@ export default function UsersAdmin({ rows, currentUser, busy = false, modalError
               </button>
             </div>
           </form>
+        </Modal>
+      )}
+
+      {resetting && (
+        <Modal title="Cấp mã đặt lại mật khẩu" onClose={closeReset} focusResetKey={Boolean(resetCode)}>
+          <p><strong>{resetting.name}</strong> ({resetting.email})</p>
+          {resetCode ? <div className="stack">
+            <p className="fee-total" role="status"><span>Mã dùng một lần, hết hạn sau {resetCode.expires_in_minutes} phút</span>
+              <strong>{resetCode.code.slice(0, 4)} {resetCode.code.slice(4)}</strong></p>
+            <p>Đưa mã cho chủ tài khoản. Trên website, họ chọn <strong>Đăng nhập</strong>, rồi <strong>Quên mật khẩu?</strong> và nhập mã. Mã chỉ hiện một lần tại đây.</p>
+          </div> : <Notice>Chỉ cấp mã sau khi đã kiểm tra thẻ hoặc giấy tờ của chủ tài khoản. Mã mới thay mã cũ. Mật khẩu hiện tại vẫn dùng được cho đến khi mã được sử dụng.</Notice>}
+          <ErrorNotice>{modalError}</ErrorNotice>
+          <div className="form-actions">
+            <button type="button" className="secondary" disabled={busy} onClick={closeReset}>{resetCode ? 'Đóng' : 'Hủy'}</button>
+            {resetCode
+              ? <button type="button" className="primary" onClick={async () => {
+                try {
+                  await copyText(resetCode.code)
+                  setCopiedPwd(true)
+                } catch { /* the code stays on screen to be read out */ }
+              }}><Icon name={copiedPwd ? 'check' : 'copy'} size={16} />{copiedPwd ? 'Đã chép' : 'Sao chép mã'}</button>
+              : <button type="button" className="primary" disabled={busy} onClick={handleResetCode}>{busy ? 'Đang tạo…' : 'Tạo mã'}</button>}
+          </div>
         </Modal>
       )}
 

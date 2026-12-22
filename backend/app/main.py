@@ -52,6 +52,7 @@ from app.config import ROOT, Settings
 from app.database.connection import Store
 from app.database.shared import Conflict, Unavailable
 from app.security import RequestGate, validation_error
+from app.services import study_mail
 from app.services.assistant import answer_question
 from app.services.catalog import seed_books, semantic_catalog
 from app.services.catalog_sync import SyncManager
@@ -204,12 +205,14 @@ class ObservabilityMiddleware:
         token = REQUEST_ID_VAR.set(request_id)
         started = time.perf_counter()
         status_code = 500
+        responded = False
         path = scope.get('path', '')
         method = scope.get('method', '')
 
         async def traced_send(message):
-            nonlocal status_code
+            nonlocal status_code, responded
             if message['type'] == 'http.response.start':
+                responded = True
                 status_code = message['status']
                 raw_headers = list(message.get('headers', []))
                 if not any(k.lower() == b'x-request-id' for k, _ in raw_headers):
@@ -219,6 +222,8 @@ class ObservabilityMiddleware:
 
         try:
             await self.app(scope, receive, traced_send)
+            if not responded:
+                status_code = 499  # The browser left before a response started; this is not a server fault.
         finally:
             latency_ms = round((time.perf_counter() - started) * 1000.0, 2)
             unexpected_5xx = status_code >= 500 and not (path in ('/ready', '/health') and status_code == 503)
@@ -291,6 +296,7 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
         monitor = None
         outbox_task = None
         mail_task = None
+        hold_task = None
         task = None
         try:
             if postgres_url or shared_url:
@@ -396,8 +402,6 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
                         except (sqlite3.Error, Conflict, OSError) as exc:
                             logger.warning('scheduled_crawl_failed', extra={'error_type': type(exc).__name__})
 
-            from .services import study_mail
-
             async def mail_scheduler():
                 while True:
                     try:
@@ -407,6 +411,23 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
                     except Exception as exc:
                         logger.exception('study_mail_check_unexpected', extra={'error_type': type(exc).__name__})
                     await asyncio.sleep(900)
+
+            async def hold_release():
+                from .services.circulation import release_expired_holds
+
+                def release():
+                    with store.connect() as db:
+                        db.execute('BEGIN IMMEDIATE')
+                        return release_expired_holds(db, settings)
+
+                while True:
+                    try:
+                        released = await asyncio.to_thread(release)
+                        if released:
+                            logger.info('expired_holds_released count=%s', released)
+                    except Exception as exc:  # noqa: BLE001 - a failed sweep is retried within the hour
+                        logger.warning('hold_release_failed', extra={'error_type': type(exc).__name__})
+                    await asyncio.sleep(3600)
 
             async def heartbeat():
                 while True:
@@ -489,13 +510,17 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
             scheduled = not testing and (not node or node == 'instabox')
             mail_task = asyncio.create_task(mail_scheduler()) if scheduled and study_mail.configured() else None
             task = asyncio.create_task(scheduler()) if scheduled else None
+            hold_task = (
+                asyncio.create_task(hold_release())
+                if scheduled and settings.circulation and settings.circulation_hold_days else None
+            )
             yield
         finally:
             try:
                 # A running SQLite read in a thread cannot be cancelled by asyncio.
                 if catalog_task is not None:
                     await catalog_task
-                for bg_task in (task, warmup_task, mail_task, outbox_task, monitor):
+                for bg_task in (task, warmup_task, mail_task, hold_task, outbox_task, monitor):
                     if bg_task:
                         bg_task.cancel()
                         with suppress(asyncio.CancelledError):
@@ -625,6 +650,7 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
                 'demo_reservations': settings.demo_reservations,
                 'circulation': settings.circulation,
                 'catalog_warmup': getattr(app.state, 'catalog_warmup', 'disabled'),
+                'password_email': study_mail.configured(),
                 'speech_configured': speech_configured(settings.data_dir, settings.tts_model_dir),
                 'vectors': app.state.vectors.status(),
                 'llm_provider': provider_name(),

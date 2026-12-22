@@ -63,6 +63,11 @@ class KnowledgeInput(BaseModel):
             raise ValueError('Cần ghi người xác nhận nghiệp vụ.')
         if self.status == 'verified' and self.category in ('hours','fees','policy') and not (self.valid_from and self.valid_until):
             raise ValueError('Quy định hiện hành cần khoảng ngày hiệu lực.')
+        if self.published:
+            from .content_guard import ai_instruction, refusal
+            passage = ai_instruction(self.model_dump())
+            if passage:
+                raise ValueError(refusal(passage, self.title))
         return self
 
 

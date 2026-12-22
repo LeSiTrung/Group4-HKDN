@@ -40,7 +40,7 @@ def test_explicit_book_count_limits_the_cards_and_followup(client):
 @pytest.mark.parametrize('question,required,source,unwanted',[
     ('Tôi muốn trả sách thì cần làm gì?', 'kiểm tra khoản mượn', 'phuc-vu-muon-tra', 'làm thủ tục mượn'),
     ('Trả cuốn này ở đâu ạ?', 'quầy mượn–trả', 'phuc-vu-muon-tra', 'làm thủ tục mượn'),
-    ('Tôi trả sách trễ thì làm gì?', 'mang theo tài liệu cần trả', 'noi-quy-thu-vien', 'mức phạt là'),
+    ('Tôi trả sách trễ thì làm gì?', 'mang sách và thẻ bạn đọc đến quầy', 'noi-quy-thu-vien', 'mức phạt là'),
     ('Lỡ làm hỏng sách thì phải làm sao?', 'báo thư viện', 'noi-quy-thu-vien', 'mức phạt là'),
     ('Mình làm mất thẻ sinh viên thì có mượn sách được không?', 'giấy tờ thay thế', 'phuc-vu-muon-tra', 'làm mất sách'),
     ('Tôi mượn cuốn này ở đâu?', 'quầy thủ thư', 'phuc-vu-muon-tra', 'không trả lời kiến thức chung'),

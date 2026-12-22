@@ -276,7 +276,9 @@ export default function Study({ user, circulation, login, history, resume }) {
               ['Đã lưu', shelf?.length, 1],
               ['Đang đọc', shelf?.filter((b) => b.collection === groups[1]).length, 1],
               ['Đang mượn', summary?.checked_out, 'loans'],
-              ['Sắp đến hạn', summary?.due_soon?.length, 'loans'],
+              summary?.overdue > 0
+                ? ['Quá hạn', summary.overdue, 'loans']
+                : ['Sắp đến hạn', summary?.due_soon?.length, 'loans'],
             ].map(([name, count, to]) => (
               <button
                 key={name}
@@ -382,7 +384,14 @@ export default function Study({ user, circulation, login, history, resume }) {
                 )}
               </div>
             )}
-            {summary?.overdue > 0 && <p>{summary.overdue} khoản mượn quá hạn</p>}
+            {summary?.borrow_block && (
+              <div className="notice error">
+                <Icon name="info" />
+                <span>
+                  {summary.borrow_block} <a href="#loans">Xem sách cần xử lý</a>
+                </span>
+              </div>
+            )}
             {summary?.due_soon?.map((b) => (
               <p key={b.title + b.due_date}>
                 {b.title} · Hạn trả {displayDate(b.due_date)}

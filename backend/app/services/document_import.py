@@ -29,6 +29,7 @@ from pypdf.generic import ArrayObject
 
 from . import ocr_service
 from .catalog import BookInput
+from .content_guard import ai_instruction
 from .knowledge import KnowledgeInput, today
 
 
@@ -1590,6 +1591,7 @@ def parse_uploaded_files(
                 'errors': errors,
                 'duplicate': duplicate,
                 'already_saved': not errors and key in existing_k,
+                'ai_instruction': ai_instruction(payload),
                 'data': payload,
             })
         else:

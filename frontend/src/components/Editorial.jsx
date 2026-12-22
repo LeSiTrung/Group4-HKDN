@@ -38,6 +38,7 @@ export default function Editorial({ panel, onClose, mutate, busy, error, isAdmin
         <ExternalLink href={row.source_url}>{row.source_title}</ExternalLink>
         <p className="subtle">{row.category} · {row.status} · Đối chiếu {row.checked_at}</p>
         {row.review_note && <p>Lý do trả lại · {row.review_note}</p>}
+        {row.ai_instruction && <p className="destructive-text">Có câu giống chỉ dẫn gửi cho AI: “{row.ai_instruction}”. Hãy trả lại để sửa trước khi xuất bản.</p>}
       </article>}
       {kind === 'review' && row && (row.review_state !== 'pending'
         ? <button className="primary" disabled={busy} onClick={() => review('submit', 'Đã gửi duyệt.')}>Xác nhận gửi duyệt</button>

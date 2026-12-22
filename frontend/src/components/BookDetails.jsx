@@ -4,6 +4,7 @@ import { cleanBookDescription, displayDate, ErrorNotice, ExternalLink, formatCir
 import { CITATION_STYLES, formatCitation } from '../utils/citations.js'
 import { subscribeBookmarks, isBookmarked, toggleBookmark } from '../utils/bookmarks.js'
 import { copyText } from '../utils/clipboard.js'
+import { deskHint, feeIsOwed, feeText, pickupText } from '../utils/loans.js'
 
 export default function BookDetails({
   id,
@@ -149,7 +150,9 @@ export default function BookDetails({
       const payload = await api(endpoint, { method: 'POST' })
       if (!mounted.current || activeIdRef.current !== targetId || circPending.current !== lock) return
       if (payload.circulation) setCirculation(payload.circulation)
-      setCircNotice(messages[action] || 'Đã cập nhật trạng thái mượn trả.')
+      setCircNotice(action === 'reserve' && payload.loan?.id && !payload.loan.can_checkout
+        ? `Đã đăng ký mượn. Mã phiếu của bạn là #${payload.loan.id}.`
+        : messages[action] || 'Đã cập nhật trạng thái mượn trả.')
       onCirculationChanged?.(bookId, payload)
     } catch (err) {
       if (mounted.current && activeIdRef.current === targetId && circPending.current === lock) setCircError(err.message)
@@ -168,6 +171,7 @@ export default function BookDetails({
     ? formatCirculationBadge(activeCirc, { showZeroTotal: true })
     : null
   const userLoan = activeCirc?.user_loan || null
+  const loanHint = userLoan ? deskHint(userLoan) : null
 
   return (
     <Modal title="Chi tiết tài liệu" onClose={onClose} focusResetKey={id}>
@@ -211,7 +215,9 @@ export default function BookDetails({
                       <p className="subtle">
                         {activeCirc
                           ? (activeCirc.stock_default
-                            ? 'Website chưa xác nhận số bản thực tế. Đăng ký áp dụng theo hạn mức mặc định.'
+                            ? (activeCirc.available > 0
+                              ? 'Bạn đăng ký được trên website. Thủ thư kiểm tra bản sách trên kệ khi giao.'
+                              : 'Đã hết lượt mượn trên website. Bạn có thể hỏi thủ thư để kiểm tra trên kệ.')
                             : (activeCirc.available > 0
                               ? `Hiện còn ${activeCirc.available}/${activeCirc.total_copies} bản giấy sẵn sàng phục vụ.`
                               : `Hiện đã hết bản giấy rỗi (0/${activeCirc.total_copies} bản).`))
@@ -220,13 +226,16 @@ export default function BookDetails({
                       {userLoan && (
                         <p className="subtle">
                           {userLoan.status === 'reserved'
-                            ? 'Trạng thái của bạn: Đã đăng ký — sẵn sàng nhận sách.'
+                            ? `Trạng thái của bạn: Đã đăng ký, ${pickupText(userLoan)}.`
                             : userLoan.overdue
                               ? `Trạng thái của bạn: Quá hạn ${userLoan.days_overdue} ngày (hạn trả ${displayDate(userLoan.due_date)}) — vui lòng trả sách.`
                               : `Trạng thái của bạn: Đang mượn · Hạn trả ${displayDate(userLoan.due_date)}${userLoan.renewed ? ' (đã gia hạn)' : ''}.`}
                         </p>
                       )}
+                      {userLoan?.fee && <p className={`loan-fee ${feeIsOwed(userLoan.fee) ? 'owed' : ''}`}>{feeText(userLoan.fee)}</p>}
+                      {loanHint && <p className="loan-hint"><Icon name="arrow" size={13} />{loanHint}</p>}
                     </div>
+                    {loanHint && <div className="loan-slip"><span>Mã phiếu</span><strong>#{userLoan.id}</strong></div>}
                     <div className="inline-actions">
                       {!userLoan ? (
                         <button
@@ -240,21 +249,21 @@ export default function BookDetails({
                         </button>
                       ) : userLoan.status === 'reserved' ? (
                         <>
-                          <button type="button" className="primary" disabled={circBusy} onClick={() => runCirculationAction('checkout', userLoan.id)}>
+                          {userLoan.can_checkout && <button type="button" className="primary" disabled={circBusy} onClick={() => runCirculationAction('checkout', userLoan.id)}>
                             Nhận sách
-                          </button>
+                          </button>}
                           <button type="button" className="secondary" disabled={circBusy} onClick={() => runCirculationAction('cancel', userLoan.id)}>
                             Hủy đăng ký
                           </button>
                         </>
                       ) : (
                         <>
-                          <button type="button" className="secondary" disabled={circBusy || !userLoan.can_renew} onClick={() => runCirculationAction('renew', userLoan.id)}>
+                          {userLoan.can_renew && <button type="button" className="secondary" disabled={circBusy} onClick={() => runCirculationAction('renew', userLoan.id)}>
                             Gia hạn
-                          </button>
-                          <button type="button" className="primary" disabled={circBusy} onClick={() => runCirculationAction('return', userLoan.id)}>
+                          </button>}
+                          {userLoan.can_return && <button type="button" className="primary" disabled={circBusy} onClick={() => runCirculationAction('return', userLoan.id)}>
                             Trả sách
-                          </button>
+                          </button>}
                         </>
                       )}
                     </div>

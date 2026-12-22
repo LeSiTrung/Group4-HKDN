@@ -76,7 +76,7 @@ const THEME_META = {
   dark: { icon: 'moon', label: 'Giao diện tối', next: 'system' },
 }
 
-function AuthDialog({ onClose, onSuccess }) {
+function AuthDialog({ onClose, onSuccess, emailCodes }) {
   const [retried, setRetried] = useState(false)
   return (
     <ErrorBoundary onReset={AuthModal.reset} renderFallback={retry => (
@@ -94,7 +94,7 @@ function AuthDialog({ onClose, onSuccess }) {
       </Modal>
     )}>
       <Suspense fallback={null}>
-        <AuthModal onClose={onClose} onSuccess={onSuccess} />
+        <AuthModal onClose={onClose} onSuccess={onSuccess} emailCodes={emailCodes} />
       </Suspense>
     </ErrorBoundary>
   )
@@ -459,7 +459,10 @@ export default function App() {
       reminderAt.current = Date.now()
       api('/circulation/loans?status=checked_out&page_size=1', { signal: current.signal })
         .then(data => {
-          if (!current.signal.aborted) setReminder({ owner: user.id, count: data?.summary?.due_soon?.length || 0 })
+          if (!current.signal.aborted) {
+            const overdue = data?.summary?.overdue || 0
+            setReminder({ owner: user.id, overdue, count: overdue || data?.summary?.due_soon?.length || 0 })
+          }
         }).catch(() => { reminderAt.current = 0 })
     }
     load(reminder?.owner !== user.id)
@@ -595,7 +598,7 @@ export default function App() {
                 >
                   <Icon name={item.icon} /><span>{item.title}</span>
                   {item.id === 'loans' && reminder?.owner === user?.id && reminder?.count > 0 && (
-                    <span className="nav-badge" title="Đến hạn trong 3 ngày tới">{reminder.count} sắp hạn</span>
+                    <span className={`nav-badge ${reminder.overdue ? 'is-overdue' : ''}`} title={reminder.overdue ? 'Sách đã quá hạn trả' : 'Đến hạn trong 3 ngày tới'}>{reminder.count} {reminder.overdue ? 'quá hạn' : 'sắp hạn'}</span>
                   )}
                 </a>
               ))}
@@ -730,7 +733,7 @@ export default function App() {
                 onClick={event => { event.preventDefault(); navigate(item.id) }}>
                 <span className="mobile-nav-icon">
                   <Icon name={item.icon} size={21} />
-                  {dueCount > 0 && <span className="mobile-nav-badge" aria-label={`${dueCount} sách sắp đến hạn`}>{dueCount > 9 ? '9+' : dueCount}</span>}
+                  {dueCount > 0 && <span className="mobile-nav-badge" aria-label={`${dueCount} sách ${reminder.overdue ? 'quá hạn' : 'sắp đến hạn'}`}>{dueCount > 9 ? '9+' : dueCount}</span>}
                 </span>
                 {item.short}
               </a>
@@ -738,7 +741,7 @@ export default function App() {
           })}
         </nav>}
       </div>
-      {auth && <AuthDialog onClose={() => setAuth(false)} onSuccess={resetSession} />}
+      {auth && <AuthDialog onClose={() => setAuth(false)} onSuccess={resetSession} emailCodes={Boolean(health?.capabilities?.password_email)} />}
       {!isStaff && deleting && (
         <Modal title="Xóa cuộc trò chuyện?" onClose={() => { if (!busy) { setDeleting(null); setDeleteError('') } }}>
           <p><strong>{deleting.title}</strong></p>

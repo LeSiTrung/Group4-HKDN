@@ -13,7 +13,7 @@ export const GUEST_CHAT_STORAGE_KEY = 'uth_guest_chat_v1'
 
 const starters = [
   { icon: 'search', title: 'Cách tra cứu tài liệu', text: 'Làm thế nào để tra cứu sách tại thư viện?' },
-  { icon: 'book', title: 'Mượn & trả sách', text: 'Tôi cần chuẩn bị gì để mượn sách?' },
+  { icon: 'book', title: 'Mượn & trả sách', text: 'Mượn sách trên website thế nào?' },
   { icon: 'clock', title: 'Giờ phục vụ', text: 'Tôi có thể kiểm tra giờ mở cửa ở đâu?' },
   { icon: 'globe', title: 'Thư viện số', text: 'Làm thế nào để truy cập tài liệu điện tử?' },
   { icon: 'code', title: 'Gợi ý sách Python', text: 'Gợi ý sách tự học lập trình Python cho người mới bắt đầu' },
@@ -165,18 +165,23 @@ function stripMarkdownForSpeech(raw) {
     .trim()
 }
 
-const StreamPreview = memo(function StreamPreview({ store, busy, waitStage, scrollRef, nearBottom }) {
+/** Follow new text, but never past the latest question, so a long answer is read from its start. */
+function followLatest(node) {
+  const questions = node.querySelectorAll('.user-message')
+  const question = questions[questions.length - 1]
+  if (!question) { node.scrollTop = node.scrollHeight; return }
+  const box = question.getBoundingClientRect()
+  const visible = Math.min(box.height, node.clientHeight * .4)
+  const questionTop = node.scrollTop + box.bottom - visible - node.getBoundingClientRect().top - 14
+  node.scrollTop = Math.min(node.scrollHeight, Math.max(0, questionTop))
+}
+
+const StreamPreview = memo(function StreamPreview({ store, busy, waitStage }) {
   const [stream, setStream] = useState(() => store.getState())
   useEffect(() => {
     setStream(store.getState())
     return store.subscribe(setStream)
   }, [store])
-
-  useEffect(() => {
-    if (busy && nearBottom.current && scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight
-    }
-  }, [busy, stream.text, scrollRef, nearBottom])
 
   if (!busy) return null
   return (
@@ -245,7 +250,8 @@ export default function ChatWindow({
   const activeId = useRef(conversationId)
   const inputRef = useRef(null)
   const scrollRef = useRef(null)
-  const nearBottom = useRef(true)
+  const nearBottom = useRef(true) // Still following the latest answer; false once the reader scrolls away.
+  const followedTo = useRef(0)
   const recognition = useRef(null)
   const speech = useRef(null)
   const viVoiceRef = useRef(null)
@@ -349,15 +355,24 @@ export default function ChatWindow({
     }
   }, [messages, suggestions, persistGuest, user, conversationId])
 
+  const follow = useCallback(() => {
+    const node = scrollRef.current
+    if (!node || !nearBottom.current) return
+    followLatest(node)
+    followedTo.current = node.scrollTop
+  }, [])
+
+  useEffect(follow, [follow, messages, busy])
+
+  // Streamed text, book cards and pictures all grow the answer after it first appears.
+  const hasMessages = messages.length > 0
   useEffect(() => {
-    if (nearBottom.current) {
-      if (scrollRef.current) {
-        scrollRef.current.scrollTop = scrollRef.current.scrollHeight
-      } else {
-        end.current?.scrollIntoView({ behavior: 'instant', block: 'end' })
-      }
-    }
-  }, [messages, busy])
+    const content = end.current?.parentElement
+    if (!content || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(follow)
+    observer.observe(content)
+    return () => observer.disconnect()
+  }, [follow, hasMessages, historyLoading])
 
   useEffect(() => {
     if (!busy) { setWaitStage(0); return }
@@ -632,7 +647,7 @@ export default function ChatWindow({
     if (!node) return
     const distanceFromBottom = node.scrollHeight - node.scrollTop - node.clientHeight
     const atBottom = distanceFromBottom < 96
-    nearBottom.current = atBottom
+    if (atBottom || Math.abs(node.scrollTop - followedTo.current) > 2) nearBottom.current = atBottom
     setShowScrollBottom(!atBottom)
   }
 
@@ -745,17 +760,14 @@ export default function ChatWindow({
               store={streamStore}
               busy={busy}
               waitStage={waitStage}
-              scrollRef={scrollRef}
-              nearBottom={nearBottom}
             />
             <div ref={end} />
           </div>
         )}
       </div>
       {showScrollBottom && messages.length > 0 && (
-        <button type="button" className="scroll-bottom-btn" onClick={scrollToBottom} aria-label="Cuộn xuống cuối">
-          <Icon name="chevronDown" size={16} />
-          <span>Cuộn xuống cuối</span>
+        <button type="button" className="scroll-bottom-btn" onClick={scrollToBottom} aria-label="Cuộn xuống cuối" title="Cuộn xuống cuối">
+          <Icon name="chevronDown" size={18} />
         </button>
       )}
       </div>

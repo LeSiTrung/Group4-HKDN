@@ -41,7 +41,7 @@ function parseRetrySeconds(value) {
 function buildError(data, status, response) {
   const detail = data?.detail
   const error = new Error(typeof detail === 'string' ? detail
-    : Array.isArray(detail) ? detail.map(item => item.msg).join('. ')
+    : Array.isArray(detail) ? detail.map(item => String(item.msg).replace(/^Value error, /, '')).join(' ')
     : detail?.message || `Yêu cầu chưa thực hiện được (${status}).`)
   error.status = status
   error.code = detail?.code ?? data?.code

@@ -222,7 +222,7 @@
 .is-admin-shell .brand img, :root[data-theme] .is-admin-shell .brand img {
   width: 151px; border-radius: 6px; padding: 6px 9px; background: white; box-shadow: none; border: 0;
 }
-.is-admin-shell .brand-stack { flex-direction: row; align-items: baseline; gap: 10px; }
+.is-admin-shell .brand-stack { gap: 3px; }
 .is-admin-shell .brand-role { font-size: 10px; letter-spacing: .08em; }
 .is-admin-shell .admin-sidebar-nav {
   display: flex; gap: 16px; min-height: 0; scrollbar-width: thin;

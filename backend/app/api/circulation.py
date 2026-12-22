@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from ..services.catalog import public_book
 from ..services.circulation import (
@@ -15,6 +15,7 @@ from ..services.circulation import (
     list_admin_loans,
     list_user_loans,
     reserve_book,
+    settle_fee,
     transition_loan,
     update_book_stock,
 )
@@ -30,7 +31,20 @@ from .auth import (
 )
 
 router = APIRouter(tags=['circulation'])
+FEE_LABELS = {'accruing': 'Đang tính', 'unpaid': 'Chưa đóng', 'paid': 'Đã đóng', 'waived': 'Đã miễn'}
 PositiveId = Annotated[int, Path(gt=0, le=9223372036854775807)]
+
+
+class FeeSettlement(BaseModel):
+    outcome: Literal['paid', 'waived']
+    note: Annotated[str, Field(max_length=300)] = ''
+
+    @model_validator(mode='after')
+    def waiver_needs_reason(self):
+        self.note = self.note.strip()
+        if self.outcome == 'waived' and not self.note:
+            raise ValueError('Hãy ghi lý do miễn phí trễ hạn.')
+        return self
 
 
 class StockUpdate(BaseModel):
@@ -41,7 +55,7 @@ class StockUpdate(BaseModel):
 def my_loans(
     request: Request,
     user: CurrentUser,
-    status: Literal['all', 'active', 'reserved', 'checked_out', 'overdue', 'history', 'returned', 'cancelled'] = 'active',
+    status: Literal['all', 'active', 'reserved', 'checked_out', 'overdue', 'unpaid_fee', 'history', 'returned', 'cancelled'] = 'active',
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=50)] = 20,
 ):
@@ -130,7 +144,7 @@ def admin_loans(
     request: Request,
     user: StaffUser,
     q: Annotated[str, Query(max_length=200)] = '',
-    status: Literal['all', 'active', 'reserved', 'checked_out', 'overdue', 'returned', 'cancelled'] = 'all',
+    status: Literal['all', 'active', 'reserved', 'checked_out', 'overdue', 'unpaid_fee', 'returned', 'cancelled'] = 'all',
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=50)] = 20,
 ):
@@ -150,13 +164,13 @@ def export_loans_csv(
     request: Request,
     user: StaffUser,
     q: Annotated[str, Query(max_length=200)] = '',
-    status: Literal['all', 'active', 'reserved', 'checked_out', 'overdue', 'returned', 'cancelled'] = 'all',
+    status: Literal['all', 'active', 'reserved', 'checked_out', 'overdue', 'unpaid_fee', 'returned', 'cancelled'] = 'all',
 ):
     with staff_database(request, user) as db:
-        loans = export_admin_loans(db, q=q, status_filter=status)
+        loans = export_admin_loans(db, request.app.state.settings, q=q, status_filter=status)
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(['MaPhieu', 'TrangThai', 'QuaHan', 'TenSach', 'BanDoc', 'Email', 'HanTra', 'NgayTra'])
+    writer.writerow(['MaPhieu', 'TrangThai', 'QuaHan', 'TenSach', 'BanDoc', 'Email', 'HanTra', 'NgayTra', 'PhiTreHan', 'TrangThaiPhi'])
     for loan in loans:
         writer.writerow([
             loan['id'],
@@ -167,6 +181,8 @@ def export_loans_csv(
             _csv_safe((loan.get('reader') or {}).get('email') or ''),
             _csv_safe(loan.get('due_date') or ''),
             _csv_safe(loan.get('returned_at') or ''),
+            loan['fee']['amount'] if loan['fee'] else 0,
+            FEE_LABELS[loan['fee']['status']] if loan['fee'] else '',
         ])
     stamp = today().isoformat()
     return Response(
@@ -174,6 +190,15 @@ def export_loans_csv(
         media_type='text/csv; charset=utf-8',
         headers={'Content-Disposition': f'attachment; filename="uth-muon-tra-{stamp}.csv"'},
     )
+
+
+@router.post('/admin/circulation/loans/{loan_id}/fee')
+def admin_settle_fee(loan_id: PositiveId, body: FeeSettlement, request: Request, user: StaffUser):
+    with staff_database(request, user, write=True) as db:
+        loan, circulation, summary = settle_fee(
+            db, user['id'], loan_id, body.outcome, body.note, request.app.state.settings,
+        )
+        return {'loan': loan, 'circulation': circulation, 'summary': summary}
 
 
 @router.post('/admin/circulation/loans/{loan_id}/{action}')

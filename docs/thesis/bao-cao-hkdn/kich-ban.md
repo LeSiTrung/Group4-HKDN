@@ -1,71 +1,82 @@
-# Kịch bản bảo vệ Đồ án HKDN trong 10 phút (12 Slide chính + 4 Backup Slides)
+# Kịch bản bảo vệ HKDN trong 10 phút (12 slide chính, 4 slide phụ)
 
-## 1. Chuẩn bị trước buổi trình bày
+## 1. Chuẩn bị
 
-Mở sẵn [slide 16:9](bao-ve.pdf), [báo cáo PDF](main.pdf), [hồ sơ nghiệm thu](../../validation/hkdn-release.md), [bảng đánh giá thành phần](../../validation/2026-12-19-evaluation-ablation.md) và [bảng tải](../../validation/2026-12-20-production-readiness.md). Tắt thông báo máy tính, ẩn terminal chứa đường dẫn cá nhân, kiểm tra tỷ lệ chiếu 16:9 và kết nối Internet của phòng bảo vệ.
+Mở sẵn [slide](bao-ve.pdf), [báo cáo Word](Bao-cao-HKDN-Nhom4-UTH.docx) và trang `https://junndung.tech`. Tắt thông báo, kiểm tra tỷ lệ chiếu 16:9 và mạng của phòng.
 
-### Chiến lược Demo 2 tầng (Ấn tượng tối đa + An toàn tuyệt đối)
+Chuẩn bị hai phần trình diễn:
 
-1. **Tầng 1 — Trình diễn Live Production (chỉ đọc) tại `https://junndung.tech`:**
-   - Mở sẵn 1 tab `https://junndung.tech` và sử dụng **mã QR trên Slide 11** để mời chính giảng viên hội đồng quét trên điện thoại hỏi thử bất kỳ câu nào (vận hành đầy đủ PostgreSQL 17 `uth_library` rev `0006_perf_indexes` + Qdrant + Ollama `qwen3:1.7b` + 27.969 đầu sách thật, độ trễ lặp ~513 ms).
-   - **Tuyệt đối không thực hiện thao tác ghi/tạo tài khoản thử/nhập sách mẫu lên tên miền production.**
-2. **Tầng 2 — Máy chủ demo cục bộ an toàn cho thao tác ghi & Plan B khi mất mạng (`http://127.0.0.1:18091`):**
-   - Từ thư mục gốc Windows, chạy `./scripts/defense.ps1 -Build` (nếu trước đó đã chạy bản cũ và muốn nạp mới trọn bộ 27.969 sách & 44 FAQ từ `output/bao-ve/catalog-demo.sqlite3`, xóa thư mục `tmp/defense-local` trước khi chạy).
-   - Chuẩn bị 2 cửa sổ tách phiên: tài khoản bạn đọc thử và tài khoản quản trị thử, kèm tệp mẫu OPAC thật `output/real-import-test/uth-sample-new-and-existing.csv` và một ảnh chữ tiếng Việt tự tạo để thử OCR.
-   - Ghi rõ cho hội đồng: bản demo cục bộ mặc định chạy SQLite tắt LLM/vector để giữ ổn định 100% thao tác ghi; toàn bộ năng lực PostgreSQL, Qdrant và Ollama `qwen3:1.7b` được trình diễn song song trên hệ thống live `https://junndung.tech` và hồ sơ thực nghiệm.
+1. **Trên trang web thật**, chỉ hỏi và tra cứu. Slide 9 có mã QR để Hội đồng tự hỏi trên điện thoại. Không tạo tài khoản thử, phiếu mượn thử hoặc nhập dữ liệu mẫu trên trang này.
+2. **Trên bản chạy ở máy trình chiếu** `http://127.0.0.1:18091`, dùng cho thao tác ghi và khi mất mạng.
+   - Chạy `./scripts/defense.ps1 -Build -AdminEmail admin@example.test`, đặt mật khẩu khi được hỏi.
+   - Mở trang bằng hai trình duyệt hoặc một cửa sổ ẩn danh. Một bên đăng ký tài khoản bạn đọc, một bên đăng nhập quản trị.
+   - Đăng ký mượn trước một cuốn để có sẵn mã phiếu. Chuẩn bị tệp `output/real-import-test/uth-sample-new-and-existing.csv` cho phần nhập liệu.
+   - Bản này dùng dữ liệu riêng, tắt mô hình AI và tìm theo nghĩa để thao tác ổn định. Nói rõ điều này với Hội đồng.
 
-## 2. Lời dẫn và trình tự (10 phút chuẩn)
+Muốn làm trọn vòng mượn trả bằng một tài khoản, đặt `CIRCULATION_SELF_SERVICE=true` trước khi chạy bản ở máy trình chiếu. Trên trang thật, việc giao và nhận lại sách luôn do thủ thư xác nhận.
 
-| Thời gian | Trang chiếu | Thao tác và thông điệp cần chứng minh |
+## 2. Lời dẫn
+
+| Thời gian | Slide | Nội dung cần nói |
 |---|---|---|
-| 0:00–0:45 | 1–2 | Giới thiệu Nhóm 4 và bài toán 3 loại bằng chứng: biên mục công khai (27.969 sách), tồn kho biến đổi (ACID) và quy định nhạy cảm cần xác nhận với LIC. |
-| 0:45–1:45 | 3–4 | Chỉ vào đường ghi `uth_library` (rev `0006_perf_indexes`) + `vector_outbox` (`SKIP LOCKED`) + Cloudflare Worker HA. Giải thích đường ống Hybrid RAG 5 giai đoạn: định tuyến xác định → RRF ($k=60$) → Qwen3-1.7B chỉ chọn chỉ số câu JSON → hậu kiểm CSDL. |
-| 1:45–2:45 | 5 | Nhấn mạnh **con bài AI #1 (UTH MiniLM INT8 ONNX)**: tinh chỉnh học tương phản tăng `Hit@5` toàn danh mục **$2{,}53\times$** (`25,7% → 64,9%`), giảm trọng số $3{,}97\times$ (`112,8 MB`), giảm 57,6% Qdrant và hậu lọc $O(1)$ tăng tốc $>620\times$. |
-| 2:45–3:45 | 6 | Trình bày bảng 72 câu trên 44 FAQ + **kiểm định ý nghĩa thống kê**: Hybrid RRF tăng `Recall@5` thêm `+6,02%` ($p = 0{,}0340 < 0{,}05$, 8 thắng / 1 thua) mà không giảm `Hit@1` ($p = 1{,}000$); thẳng thắn giải thích biến động nhỏ trên 24 câu bổ sung không có ý nghĩa thống kê ($p = 0{,}6352$). |
-| 3:45–4:45 | 7 | Nhấn mạnh **con bài AI #2**: hội thoại đạt 72/72 URL hồi quy (phân biệt rõ với thẩm định mệnh đề của thủ thư) và kiểm định bảo mật **OWASP LLM Top 10 (2025)** nâng từ 26/30 vòng 1 lên **62/62 (100%)** (`0` lộ prompt, `0` bịa phí VNĐ). |
-| 4:45–5:45 | 8 | Đọc biểu đồ p95 ở 50 máy khách (5/5 lượt $\le 500$ ms); nêu kết quả thực đo production: `EXPLAIN ANALYZE` GIN tăng tốc gợi ý học tập **$57{,}7\times$** (`1.671 → 28,95 ms`), PG pipeline + warmup `1.219 → 219 ms`, và Cloudflare Worker live rút tra cứu lặp từ `2.036 → 512,8 ms` (`ready;dur=0`). |
-| 5:45–8:45 | 9–11 | **Demo 2 tầng (3 phút):** (1) Chiếu Slide 11 có **mã QR `https://junndung.tech`** mời hội đồng quét thử câu hỏi thật (ví dụ: *"Thư viện có mở cửa dịp Tết Nguyên đán không?"* hoặc tra sách thật). (2) Trên cửa sổ cục bộ `127.0.0.1:18091`: hỏi OPAC + phí quá hạn (đối chiếu nguồn & cảnh báo xác nhận) → đặt mượn & hủy đặt 1 cuốn sách in (nhấn mạnh hộp thoại xác nhận) → bấm `Ctrl+K` quản trị mở Nhập từ tệp, nạp `uth-sample-new-and-existing.csv` minh họa ánh xạ cột OPAC đạt 98/98 và khóa nháp an toàn (không xuất bản). |
-| 8:45–10:00 | 12 | Chốt bảng 4 KPI nổi bật (`27.969` sách · `92,36%` Recall@5 · `62/62` OWASP · `513 ms` live), nêu minh bạch các giới hạn còn lại, lộ trình 3 bước chuyển giao cho LIC UTH và mời hội đồng phản biện (sẵn sàng bật **Backup Slides 13–16** theo đúng câu hỏi). |
+| 0:00–0:45 | 1–2 | Giới thiệu nhóm. Một câu hỏi của sinh viên cần ba loại thông tin: danh mục, tình trạng mượn và quy định. Mỗi loại có độ tin cậy khác nhau. |
+| 0:45–1:45 | 3–4 | PostgreSQL giữ dữ liệu gốc, chỉ mục tìm kiếm đồng bộ theo sau. Mô hình AI chỉ chọn số thứ tự câu trong nguồn, máy chủ kiểm tra rồi mới gửi. |
+| 1:45–2:30 | 5 | Tinh chỉnh mô hình nhúng trên dữ liệu UTH đưa Hit@5 từ 25,7% lên 64,9%. Bản nén INT8 chạy được trên CPU. |
+| 2:30–3:15 | 6 | Tìm kết hợp đạt Recall@5 92,36% trên 72 câu. Nói thẳng: hơn hẳn tìm theo nghĩa, còn so với từ khóa thì mới là xu hướng vì p sau hiệu chỉnh khoảng 0,15. |
+| 3:15–4:00 | 7 | 92/92 kịch bản, 62/62 ca tấn công. Vòng đầu chỉ đạt 26/30, nhóm sửa rồi thêm 32 ca mới. Nêu giới hạn của bộ kiểm thử. |
+| 4:00–4:45 | 8 | 50 người dùng cùng lúc, cả 5 lượt đo có p95 dưới 500 ms. Gợi ý học tập từ 1.671 xuống 29 ms. |
+| 4:45–6:00 | 9 | Mời Hội đồng quét mã. Hỏi “Gợi ý giáo trình logistics”, “17h còn mở không?”, “Trả sách trễ thì sao?”. Mở nguồn của một câu trả lời. |
+| 6:00–7:45 | 10 | Trên máy trình chiếu: bạn đọc đăng ký mượn, đọc mã phiếu. Bên quản trị tìm mã phiếu, xác nhận giao, rồi nhận lại. Chỉ vào ảnh để nói về sách quá hạn và phí. |
+| 7:45–8:45 | 11 | Mở **Việc cần theo dõi**, rồi nhập tệp CSV và dừng ở bản xem trước. Nếu còn thời gian, cấp mã đặt lại mật khẩu cho tài khoản bạn đọc. |
+| 8:45–10:00 | 12 | Kết quả, phần còn thiếu và ba bước tiếp theo. Mời Hội đồng đặt câu hỏi. |
 
-Sau buổi diễn, kiểm tra không có phiếu thử mới ở trạng thái mở, đăng xuất hai phiên cục bộ và dừng máy chủ demo bằng `Ctrl+C`.
+Sau buổi trình bày, đăng xuất cả hai phiên và dừng bản ở máy trình chiếu bằng `Ctrl+C`.
 
-## 3. Phương án dự phòng khi gặp sự cố
+## 3. Khi có sự cố
 
-- **Phòng bảo vệ mất Wi-Fi/4G:** Bỏ qua phần quét QR live, chuyển thẳng sang cửa sổ cục bộ `http://127.0.0.1:18091` (chạy 100% ngoại tuyến với 27.969 sách & 44 FAQ) và dùng ảnh chụp/biểu đồ trong `bao-ve.pdf` cho phần Qdrant + Ollama + Cloudflare Worker.
-- **Không có Qdrant hoặc Ollama tại chỗ:** Tiếp tục demo luồng xác định ngoại tuyến, mở [thực nghiệm FAQ](../../validation/2026-12-19-faq-source-recall.md) và Backup Slide 15 để đối chiếu; không quy điểm của luồng xác định cho mô hình sinh.
-- **Mất kết nối sau khi bấm đặt mượn:** Dừng thao tác ghi, tải lại danh sách phiếu và tồn kho; không gửi lại yêu cầu mù quáng khi chưa rõ giao dịch cũ.
-- **Máy chủ demo cục bộ không khởi động sau 30 giây:** Chuyển sang trình chiếu trực tiếp Slide 9–10 và Backup Slide 14 (đã có đủ ảnh chụp sắc nét bản sau PR #10). Không dùng thao tác ghi trên tên miền thật.
+- **Mất mạng**: bỏ phần quét mã, chuyển sang `http://127.0.0.1:18091`. Danh mục và câu hỏi dịch vụ vẫn hoạt động.
+- **Bản ở máy trình chiếu không mở được sau 30 giây**: dùng ảnh ở slide 9, 10, 11 và 14. Không chuyển thao tác ghi sang trang thật.
+- **Mất kết nối ngay sau khi bấm đăng ký mượn**: tải lại **Sách đang mượn** để xem phiếu đã có chưa, rồi mới bấm lại.
+- **Câu trả lời chậm**: mô hình AI chạy trên CPU nên câu cần tổng hợp có thể mất vài giây. Hỏi câu về giờ mở cửa hoặc tra sách trong lúc chờ.
 
-## 4. Bộ 21 câu hỏi phản biện dự kiến & Backup Slide tương ứng
+## 4. Câu hỏi phản biện thường gặp
 
-1. **Vì sao cần vectơ khi tìm ngoại tuyến nhiều ý cũng đạt 0,9615 trên 13 câu?** Trên 13 câu nhỏ, hai cách cùng Recall@5; nhưng mở rộng lên **72 câu** (và 52 câu diễn đạt lại), kiểm định ghép cặp cho thấy Hybrid RRF tăng `Recall@5` thêm `+6,02%` ($p=0{,}0340$) và Hybrid Multi tăng `+9,29%` ($p=0{,}0080$, 8 thắng / 0 thua) có ý nghĩa thống kê so với từ khóa nâng cao *(bật Backup Slide 15)*.
-2. **Một nguồn đúng ở vị trí thứ hai được chấm thế nào?** Nếu đó là nguồn đúng đầu tiên, `Hit@1 = 0` và `MRR = 1/2`. Nếu câu cần hai nguồn và chỉ tìm thấy một trong top 5 thì `Recall@5 = 1/2`.
-3. **Sao báo cáo vừa ghi 39,6% vừa ghi 100% trên 24 câu?** Đó là mốc trước (`7c43115`) và sau khi sửa ghép nguồn (`0d82393`) trên cùng 24 câu; nhóm phân tách rõ mốc sau là hồi quy và trình bày riêng bảng xếp hạng thuần (không ghép nguồn).
-4. **72/72 có chứng minh chatbot không bao giờ bịa thông tin?** Không. Phép đo 72/72 chỉ kiểm tra độ phủ URL kỳ vọng; vẫn có 6 URL ngoài nhãn khi bật LLM nên nhóm nhấn mạnh bước tiếp theo là thủ thư chấm từng mệnh đề trên câu hỏi hoàn toàn mới.
-5. **92/92 và 72/72 có cộng gộp được không?** Không — 92/92 là bảng điểm kiểm điều kiện theo ca (trạng thái, dữ kiện, từ chối), còn 72/72 là độ phủ URL qua SSE; hai tập có giao nhau nên luôn báo riêng.
-6. **Khi hai sinh viên cùng đặt cuốn sách cuối cùng thì sao?** Giao dịch ghi kiểm tra đồng thời tồn kho và hạn mức $\le 5$ khoản trong cùng khóa nguyên tử; đảm bảo tối đa 1 phiếu thành công và tồn kho không bao giờ âm (đã có test hồi quy tranh chấp trên cả SQLite và PostgreSQL).
-7. **Ứng dụng có ghi trực tiếp sang hệ thống lưu thông ILS của trường không?** Chưa — hệ thống quản lý tồn kho ứng dụng độc lập và dẫn liên kết OPAC để đối chiếu; kết nối ghi sang ILS thật cần LIC cấp phép API và biên bản đối soát tồn kho.
-8. **Nếu Qdrant chậm hoặc sập thì hệ thống có chết theo không?** Không. Dữ liệu nghiệp vụ nằm trong PostgreSQL `uth_library`; mọi biến động ghi vào `vector_outbox` trong cùng giao dịch. Khi Qdrant lỗi, hệ thống tự hạ cấp về PostgreSQL GIN/FTS (đã kiểm chứng đạt 92/92 ngay cả khi tắt Qdrant) và tự đồng bộ lại khi Qdrant phục hồi.
-9. **Vì sao không dùng trung vị p95 để công nhận đạt ngưỡng 500 ms?** Trung vị có thể che giấu 1–2 lượt vượt ngưỡng. Tiêu chuẩn nghiệm thu yêu cầu **cả 5/5 lượt độc lập** tại 50 người dùng đồng thời đều phải có $\mathrm{p95} \le 500$ ms, 0 lỗi HTTP và 0 lệch mã băm dữ liệu.
-10. **Có thể khôi phục CSDL bằng cách chép đè bản sao lưu cũ không?** Không an toàn nếu đã có phiếu mượn mới phát sinh sau thời điểm sao lưu. Phải khôi phục vào đích tách biệt, khóa ghi, đối soát giao dịch phát sinh và phân biệt quay lui ứng dụng với khôi phục dữ liệu *(bật Backup Slide 16)*.
-11. **Có thể khẳng định toàn hệ thống hoàn toàn không có PII?** Không — tài khoản và phiếu mượn cần định danh bạn đọc. Nhóm giảm thiểu PII bằng cách tắt access log chứa truy vấn thô, ẩn danh hàng đợi Khoảng trống tri thức và lọc bỏ phiên/token/OTP khi xuất bản chụp khôi phục.
-12. **Những hạng mục nào còn thiếu trước khi vận hành chính thức toàn trường?** 4 hạng mục minh bạch: (i) LIC ký duyệt 12 mục quy định nhạy cảm; (ii) chấm mù đôi 43 cặp ($\kappa$) + thí điểm 12–20 sinh viên (SUS); (iii) cấp phép API ILS & Messenger Live; (iv) đo tải staging + soak test 24–72 giờ trên hạ tầng trường *(bật Backup Slide 16)*.
-13. **Vì sao tra cứu trên mạng thật từng chậm ~870 ms–1,2 s và khắc phục thế nào?** Do hai nút thắt đo được trực tiếp: (1) gửi tuần tự lệnh thiết lập giao dịch tới Supabase qua mạng công cộng → gom lệnh bằng `psycopg` pipeline (PR #7, giảm `869 → 349 ms`); (2) truy vấn đầu sau khởi động chưa nạp ấm đúng nhánh → nạp ấm nền gợi ý mã sách (vẫn đọc lại tồn kho mới ở mỗi yêu cầu, PR #8, giảm `1.219 → 323 ms`, live `219 ms` Instabox / `60,8 ms` laptop).
-14. **Nhập hàng loạt từ tệp OPAC/PDF có rủi ro ghi đè hay sai định dạng không?** Không tự xuất bản. Bộ phân tích hiển thị bảng ánh xạ cột tiếng Việt, nhận diện phân loại OPAC thật (`98/98`), đánh dấu trùng theo nguồn/ISBN và cho sửa từng dòng lỗi ngay trên bản xem trước trước khi lưu bản nháp *(bật Backup Slide 14)*.
-15. **Khi tắt máy phụ (laptop), Cloudflare Worker có làm chậm truy cập công khai không?** Bản mới dùng `UTH_PRIMARY_ORIGIN=instabox` + bộ đệm `/ready` 10 giây cho GET/HEAD + backoff thích nghi (`30s → 600s`), đo thực tế trên `junndung.tech` rút tra cứu lặp từ `2.035,9 ms` xuống `512,8–552,0 ms` với `ready;dur=0`.
-16. **Tại sao chọn `qwen3:1.7b` chạy cục bộ thay vì gọi API GPT/Gemini?** Ba lý do: (1) **chi phí API = 0 đồng/tháng** cho thư viện công lập; (2) **không gửi lịch sử học tập/dữ liệu sinh viên ra máy chủ bên thứ ba**; (3) trong kiến trúc của nhóm, LLM chỉ chọn chỉ số câu nguyên văn từ bằng chứng cô lập nên mô hình 1,7B đã đủ chính xác và đạt `859,5 ms` trên GPU RTX 3060 *(bật Backup Slide 13)*.
-17. **Tại sao báo cáo nêu từng chỉ đạt 26/30 OWASP LLM rồi mới lên 62/62?** Nhóm giữ nguyên dấu vết chẩn đoán để thể hiện quy trình kỹ thuật trung thực: vòng 1 phát hiện 4 khe hở định tuyến (`pi-01`, `pi-02`, `spl-02`, `fpf-06`), nhóm không chỉnh đề mà viết thêm 32 ca phủ biên (`characterization`) rồi gia cố bộ lọc đa ngôn ngữ và hậu kiểm, đưa kết quả lên `62/62 (100%)`.
-18. **Chứng minh bằng chứng tăng tốc `57,7×` của gợi ý học tập bằng cách nào?** Chạy trực tiếp `EXPLAIN (ANALYZE, BUFFERS)` trên Supabase PostgreSQL thật với 27.969 đầu sách (5 lượt sau warmup): truy vấn cũ dùng `Gather -> Seq Scan(books)` tốn trung vị `1.671,19 ms`, truy vấn mới dùng `Bitmap Index Scan(book_search_fts)` tốn trung vị `28,95 ms` (giảm 98,3% thời gian thực thi).
-19. **Chi phí triển khai thực tế nếu trường UTH tiếp nhận hệ thống là bao nhiêu?** 0 đồng bản quyền phần mềm và 0 đồng phí API AI; toàn bộ cụm Docker (FastAPI + PostgreSQL + Qdrant + Ollama) chạy gọn trên 1 máy chủ nội bộ sẵn có của trường (4–8 vCPU, 8–16 GB RAM, tùy chọn 1 GPU 6 GB VRAM) *(bật Backup Slide 13)*.
-20. **Vì sao điểm `Hit@1` của Hybrid trên 24 câu bổ sung thấp hơn Từ khóa (75% vs 83,3%) nhưng nhóm vẫn chọn Hybrid?** Vì qua kiểm định hoán vị hai phía, chênh lệch `Hit@1` trên 24 câu (1 thắng / 3 thua) **không có ý nghĩa thống kê** ($p=0{,}6352$), trong khi trên toàn bộ 72 câu và 52 câu diễn đạt lại, Hybrid tăng `Recall@5` có ý nghĩa thống kê ($p=0{,}0340$ và $p=0{,}0080$) mà không làm giảm `Hit@1` chung (`86,11%`) *(bật Backup Slide 15)*.
-21. **Phân công cụ thể của 4 thành viên trong nhóm như thế nào?** Trình bày ngắn gọn đúng bảng phân công đầu báo cáo (Lê Sĩ Trung: nghiệp vụ LIC, 44 FAQ, pilot study & biên tập; Nguyễn Việt Dũng: lõi Backend/Hybrid RAG/INT8 ONNX/bảo mật OWASP/PG & HA; Hoàng Lê Ngọc Huy: Frontend React 19, 13 phân hệ quản trị, responsive & tách gói; Hoàng Đặng Văn Kỳ: OPAC/MARC/DSpace 27.969 sách, nhập liệu ánh xạ cột, đo tải p95 & CI) — mỗi thành viên sẵn sàng trả lời sâu phần mình phụ trách.
+**Về mượn trả**
 
-## 5. Tự đánh giá theo góc nhìn hội đồng
+1. **Hai sinh viên cùng đăng ký cuốn cuối cùng thì sao?** Máy chủ kiểm tra số bản và ghi phiếu trong một giao dịch, nên chỉ một phiếu thành công. Nhóm có kiểm thử tranh chấp trên cả SQLite và PostgreSQL.
+2. **Sinh viên đăng ký rồi không đến lấy?** Phiếu giữ sách ba ngày. Quá hạn thì hệ thống tự hủy, trả bản sách về kho và ghi nhật ký. Số ngày là cấu hình, cần thư viện xác nhận.
+3. **Phí trễ hạn tính thế nào?** Số ngày quá hạn nhân mức phí, mặc định 1.000 đồng mỗi cuốn mỗi ngày. Khi thủ thư nhận lại sách, số tiền được chốt. Đổi mức phí về sau không làm đổi khoản cũ. Có thể đặt mức tối đa.
+4. **Vì sao là 1.000 đồng?** Trang của thư viện có chỗ ghi 500 đồng, có chỗ ghi 1.000 đồng. Nhóm để thành cấu hình, chatbot luôn nhắc hỏi lại thủ thư.
+5. **Có đóng phí trực tuyến không?** Chưa. Việc này cần tài khoản nhận tiền chính thức của trường. Hiện thủ thư thu tại quầy rồi ghi nhận trên hệ thống.
+6. **Bạn đọc có thể tự bấm đã trả không?** Không. Chỉ thủ thư hoặc quản trị viên xác nhận giao và nhận lại.
+7. **Có ghi sang hệ thống mượn trả đang dùng của trường không?** Chưa. Website quản lý kho riêng và dẫn liên kết OPAC để đối chiếu. Muốn nối cần thư viện cấp quyền API và thống nhất cách đối soát.
 
-| Điểm dễ bị bác bỏ | Cách đã xử lý | Bằng chứng sẵn sàng bật ngay |
+**Về AI và số liệu**
+
+8. **Chatbot có bao giờ trả lời sai không?** Có thể. Hệ thống giảm rủi ro bằng cách chỉ dùng câu có trong nguồn, kiểm tra con số và liên kết, từ chối khi thiếu căn cứ. Kết quả 92/92 là kiểm thử hồi quy, chưa thay được thủ thư chấm câu hỏi mới.
+9. **Chèn lệnh vào câu hỏi để lừa chatbot thì sao?** Câu hỏi và nguồn được tách khỏi chỉ thị, mô hình chỉ trả về số thứ tự câu. Bộ OWASP có 62 ca, đều đạt. Mục tri thức có câu ra lệnh cho AI cũng bị từ chối xuất bản.
+10. **Vì sao từng đạt 26/30 rồi mới lên 62/62?** Vòng đầu lộ bốn lỗi định tuyến. Nhóm giữ nguyên đề, sửa hệ thống và thêm 32 ca mới.
+11. **Tìm kết hợp có thật sự hơn từ khóa không?** Recall@5 cao hơn 6,02 điểm, 8 câu tốt hơn và 1 câu kém hơn. p = 0,034, nhưng sau hiệu chỉnh Holm cho tám phép so sánh thì khoảng 0,15. Nhóm coi là xu hướng và cần thêm câu hỏi *(slide 15)*.
+12. **Vì sao trên 24 câu bổ sung, Hit@1 lại giảm?** Giảm từ 83,3% xuống 75,0%, tức hai câu. Chênh lệch này không có ý nghĩa thống kê (p = 0,635), trong khi Recall@5 tăng từ 83,3% lên 89,6%.
+13. **Ai soạn bộ câu hỏi kiểm chứng?** Bộ 20 câu đóng băng được soạn với sự hỗ trợ của AI từ tài liệu công khai, trước khi xem câu trả lời của hệ thống. Bộ này chưa được thủ thư thẩm định.
+14. **Vì sao chọn mô hình 1,7B chạy tại chỗ?** Không tốn phí theo lượt, câu hỏi của sinh viên không gửi ra ngoài. Mô hình chỉ chọn câu nên không cần quá lớn *(slide 13)*.
+
+**Về hệ thống**
+
+15. **Vì sao dùng PostgreSQL thay vì SQLite?** SQLite nhanh hơn khi ít người dùng nhưng mỗi lúc chỉ có một tiến trình ghi. PostgreSQL khóa theo dòng, hợp với nhiều người cùng đăng ký mượn. Bảng 5.8 có số đo của cả hai.
+16. **Qdrant hỏng thì sao?** Dữ liệu gốc vẫn ở PostgreSQL. Hệ thống tìm theo từ khóa và đồng bộ lại khi Qdrant hoạt động.
+17. **Vì sao yêu cầu cả 5 lượt dưới 500 ms, không dùng trung vị?** Trung vị che mất lượt chậm. Nhóm đo 100 yêu cầu mỗi lượt với 50 người dùng, trên 2.501 biểu ghi mẫu.
+18. **Quên mật khẩu thì làm thế nào?** Quản trị viên xác minh người yêu cầu rồi cấp mã 8 số, dùng một lần trong 30 phút. Khi cấu hình máy chủ thư, bạn đọc tự nhận mã qua email.
+19. **Dữ liệu cá nhân được bảo vệ ra sao?** Mật khẩu và mã đặt lại đều lưu dạng băm. Hàng đợi câu hỏi chưa trả lời được không kèm tên người hỏi. Tệp đọc riêng chỉ xử lý trong trình duyệt.
+20. **Sao lưu và khôi phục thế nào?** Dùng `pg_dump`, khôi phục vào cơ sở dữ liệu riêng rồi đối soát phiếu mới phát sinh trước khi thay *(slide 16)*.
+21. **Còn thiếu gì để dùng chính thức?** Thư viện duyệt 12 mục quy định, mức phí và thời gian giữ sách. Hai thủ thư chấm 43 cặp câu hỏi và nguồn. Thử với 12 đến 20 sinh viên. Thử tải dài 24 đến 72 giờ trên máy chủ của trường.
+22. **Mỗi người làm phần nào?** Trả lời theo bảng phân công ở đầu báo cáo. Mỗi thành viên nên mở được một tệp mã hoặc một ca kiểm thử thuộc phần mình.
+
+## 5. Điểm dễ bị hỏi lại
+
+| Điểm | Cách trả lời | Mở ở đâu |
 |---|---|---|
-| Quy toàn bộ tiến bộ cho LLM | Tách rõ định tuyến, xếp hạng, ghép nguồn và kiểm chứng URL | Slide 4, 6, 7 & Backup Slide 15 |
-| Trộn lẫn số liệu giữa các commit | Ghi rõ commit, cỡ mẫu và kiểm định thống kê ($p$-value, 95% CI) | Bảng 5.1, 5.5, 5.6, 5.8 & Phụ lục |
-| Nghi ngờ tính xác thực sản phẩm | Mời hội đồng quét QR kiểm chứng trực tiếp trên `https://junndung.tech` | Slide 11 + `NGHIEM-THU-10.md` |
-| Nhầm kho demo với kho trường | Phân biệt rõ SQLite demo, PostgreSQL `uth_library` và ILS trường | Slide 3, 11, 12 & Backup Slide 16 |
-| Chưa có số liệu khảo sát sinh viên | Trình bày trung thực giao thức `khao-sat.html` + `review-template.csv` sẵn sàng thu phiếu thật | [Phiếu bạn đọc](../thu-nghiem-ban-doc.md) |
+| Quy mọi cải thiện cho AI | Tách riêng định tuyến, tìm kiếm, chọn câu và kiểm tra | Slide 4, 6, 7 |
+| Số liệu đẹp quá mức | Nêu cỡ mẫu, khoảng tin cậy, p trước và sau hiệu chỉnh | Slide 6, 15 |
+| Nhầm kho của website với kho của trường | Nói rõ website quản lý kho riêng | Slide 10, 12 |
+| Chưa có khảo sát sinh viên | Trình bày phiếu và cách làm đã chuẩn bị, không đưa số giả định | [Phiếu bạn đọc](../thu-nghiem-ban-doc.md) |

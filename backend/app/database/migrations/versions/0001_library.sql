@@ -31,6 +31,10 @@ CREATE TABLE study_mail (
  attempts BIGINT NOT NULL DEFAULT 0, cursor BIGINT NOT NULL DEFAULT 0,
  sent_day TEXT NOT NULL DEFAULT '', next_check BIGINT NOT NULL DEFAULT 0);
 
+CREATE TABLE password_resets (
+ user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+ code_hash TEXT NOT NULL, issued_at BIGINT NOT NULL, attempts BIGINT NOT NULL DEFAULT 0);
+
 CREATE TABLE followed_topics (
  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
  topic TEXT NOT NULL, last_book BIGINT NOT NULL, followed_on TEXT NOT NULL,
@@ -139,7 +143,13 @@ CREATE TABLE catalog_loans (
  checked_out_at TIMESTAMPTZ,
  due_date TEXT,
  returned_at TIMESTAMPTZ,
- renewed BOOLEAN NOT NULL DEFAULT false);
+ renewed BOOLEAN NOT NULL DEFAULT false,
+ fee_days BIGINT NOT NULL DEFAULT 0 CHECK(fee_days >= 0),
+ fee_amount BIGINT NOT NULL DEFAULT 0 CHECK(fee_amount >= 0),
+ fee_status TEXT NOT NULL DEFAULT 'none' CHECK(fee_status IN ('none','unpaid','paid','waived')),
+ fee_settled_at TIMESTAMPTZ,
+ fee_note TEXT,
+ hold_until TEXT);
 
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 

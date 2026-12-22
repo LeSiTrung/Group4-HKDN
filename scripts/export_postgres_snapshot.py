@@ -1,7 +1,7 @@
 """Export a consistent PostgreSQL uth_library snapshot back to portable SQLite v4.
 
 Use for offline archival or rollback after a PostgreSQL deployment. By default,
-live sessions, channel OAuth tokens, and study_mail OTP challenges are stripped.
+live sessions, channel OAuth tokens, password reset codes, and study_mail OTP challenges are stripped.
 """
 
 import argparse
@@ -86,7 +86,7 @@ def export_snapshot(source_dsn: str, output_path: Path, *, include_sessions: boo
             # Clear triggers' seed counters / avoid double writes; snapshot writes raw rows.
             for name in ordered:
                 columns = schema[name]
-                if not include_sessions and name in ("sessions", "channel_tokens"):
+                if not include_sessions and name in ("sessions", "channel_tokens", "password_resets"):
                     counts[name] = 0
                     continue
                 pg_table = sql.Identifier("uth_library", name)

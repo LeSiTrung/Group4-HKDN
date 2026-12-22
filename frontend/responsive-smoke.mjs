@@ -63,7 +63,8 @@ try {
     await page.locator('.kpi-card').first().waitFor()
     await page.getByText('Tổng tài khoản', { exact: true }).waitFor()
     await capture('admin')
-    if (width < 701) await page.getByLabel('Chuyển mục quản trị').selectOption('users')
+    // Staff get the section picker up to 960 px; readers keep the sidebar from 701 px.
+    if (width <= 960) await page.getByLabel('Chuyển mục quản trị').selectOption('users')
     else await page.locator('.admin-sidebar-nav a[href="#admin/users"]').click()
     await page.locator('.users-kpi-grid').waitFor()
     await capture('users')

@@ -172,7 +172,8 @@ def test_combined_hours_and_addresses_use_the_same_campuses(lic_update, location
     result = lic_update.post('/api/chat', json={'message': f'Thư viện ở đâu và mở cửa lúc mấy giờ tại {location}?'}).json()
     assert result['status'] == 'answered', result
     bullet_lines = [line for line in result['answer'].splitlines() if line.startswith('• Cơ sở ')]
-    assert {line.split()[3] for line in bullet_lines} == campuses, result
+    assert {line.split()[3].rstrip(':') for line in bullet_lines} == campuses, result
+    assert '07:30–18:30' in result['answer'] and '08:30–16:30' in result['answer'], result
 
 
 @pytest.mark.parametrize('location', ['cơ sở 1 và 4', 'cơ sở 1, 4 và 3'])
@@ -255,8 +256,6 @@ def test_hours_answers_a_specific_clock_time(client,question,clock,expected):
 
 
 @pytest.mark.parametrize('question,windows',[
-    ('Giờ phục vụ của thư viện?', ('07:30–18:30','08:30–16:30','Lễ, Tết')),
-    ('Giờ phục vụ cơ sở 1, 2 và 3?', ('07:30–18:30','08:30–16:30')),
     ('Giờ phục vụ cơ sở 1, cơ sở 2 và cơ sở 3 thứ Bảy?', ('08:30–16:30',)),
     ('Giờ mở cửa ngày lễ?', ('nghỉ phục vụ',)),
 ])
@@ -266,6 +265,15 @@ def test_hours_lists_each_campus_with_its_hours(client,question,windows):
     lines=[line for line in reply['answer'].splitlines() if line.startswith('• Cơ sở ')]
     assert [line.split()[3] for line in lines]==['1','2','3'],reply
     assert all(all(window in line for window in windows) for line in lines),reply
+
+
+@pytest.mark.parametrize('question',['Giờ phục vụ của thư viện?','Giờ phục vụ cơ sở 1, 2 và 3?'])
+def test_a_shared_week_is_said_once_for_all_campuses(client,question):
+    reply=client.post('/api/chat',json={'message':question}).json()
+    assert reply['status']=='answered' and 'tại cả ba cơ sở' in reply['answer'],reply
+    assert all(reply['answer'].count(window)==1 for window in ('07:30–18:30','08:30–16:30','Lễ, Tết')),reply
+    lines=[line for line in reply['answer'].splitlines() if line.startswith('• Cơ sở ')]
+    assert [line.split()[3] for line in lines]==['1:','2:','3:'] and all('phường' in line for line in lines),reply
 
 
 def test_today_and_tomorrow_use_the_right_weekday_without_a_campus(client,monkeypatch):

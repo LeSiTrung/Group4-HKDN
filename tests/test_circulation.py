@@ -141,7 +141,8 @@ def test_health_exposes_circulation_and_catalog_attaches_stock(circ_env):
 
 
 def test_full_physical_lifecycle_and_digital_rejection(circ_env, monkeypatch):
-    _app, client, books = circ_env
+    app, client, books = circ_env
+    app.state.settings.circulation_self_service = True
     monkeypatch.setattr('app.services.circulation.today', lambda: date(2026, 12, 5))
 
     # Guest rejected on reader circulation endpoints
@@ -216,6 +217,7 @@ def test_full_physical_lifecycle_and_digital_rejection(circ_env, monkeypatch):
 
 def test_overdue_blocks_renewal_allows_return(circ_env):
     app, client, books = circ_env
+    app.state.settings.circulation_self_service = True
     _register(client, 'overdue@example.test')
     loan_id = client.post(f"/api/circulation/books/{books['print']['id']}/reserve").json()['loan']['id']
     assert client.post(f'/api/circulation/loans/{loan_id}/checkout').status_code == 200
@@ -314,7 +316,8 @@ def test_chatbot_borrow_assist_flows_and_safety(circ_env):
     assert guest_reply['circulation_action']['type'] == 'login_required'
     assert guest_reply['circulation_action']['book_id'] == books['print']['id']
     assert guest_reply['circulation_action']['available'] == 3
-    assert 'hạn mức mặc định' in guest_reply['answer'] and 'hiện còn' not in guest_reply['answer']
+    # The shelf count is unconfirmed, so the reply must not state how many copies are left.
+    assert 'kiểm tra bản sách trên kệ' in guest_reply['answer'] and 'hiện còn' not in guest_reply['answer']
 
     # 2. Digital book -> guides directly to read online
     digital_reply = client.post('/api/chat', json={'message': 'Mượn giúp tôi cuốn "Quản lý chi phí dự án xây dựng"'}).json()
@@ -372,6 +375,7 @@ def test_chatbot_borrow_assist_flows_and_safety(circ_env):
 
 def test_account_deletion_blocked_while_checked_out_and_allowed_after_return(circ_env):
     app, client, books = circ_env
+    app.state.settings.circulation_self_service = True
     book_id = books['print']['id']
 
     # Reader 1 only reserves (has not physically picked up the book) -> deletion allowed and frees stock

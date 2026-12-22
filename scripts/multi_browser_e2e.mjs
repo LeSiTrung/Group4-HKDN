@@ -1336,7 +1336,7 @@ async function runBrowser2ChromeMobileDark(session, screenshotsDir) {
   const selectWidths = await session.eval(
     `() => [...document.querySelectorAll('#catalog-filters select')].filter(s => !s.closest('details')).map(s => ({ label: s.options[s.selectedIndex]?.text || '', width: Math.round(s.getBoundingClientRect().width) }))`
   )
-  assert(selectWidths.length === 3, 'Expected all three primary catalog filters')
+  assert(selectWidths.length === 2, 'Expected both primary catalog filters')
   for (const sw of selectWidths) {
     assert(
       sw.width >= 240,
@@ -1386,16 +1386,13 @@ async function runBrowser2ChromeMobileDark(session, screenshotsDir) {
   )
   session.recordStep('mobile-catalog-pagination')
 
-  // Apply filter: Loại tài liệu = digital + Sắp xếp = year_desc
+  // Apply filter: Loại tài liệu = digital
   await session.eval(`() => {
     const selects = [...document.querySelectorAll('form.catalog-search select')];
     const kindSelect = selects.find(s => [...s.options].some(o => o.value === 'digital'));
-    const sortSelect = selects.find(s => [...s.options].some(o => o.value === 'year_desc'));
     const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
     setter.call(kindSelect, 'digital');
     kindSelect.dispatchEvent(new Event('change', { bubbles: true }));
-    setter.call(sortSelect, 'year_desc');
-    sortSelect.dispatchEvent(new Event('change', { bubbles: true }));
   }`)
   await session.click('form.catalog-search button.primary', 'submit filtered catalog search')
   await session.waitFor(
@@ -1421,9 +1418,10 @@ async function runBrowser2ChromeMobileDark(session, screenshotsDir) {
 
   // Verify "Hỏi trợ lý về tài liệu này" on an OPAC book with has_summary=false returns available metadata
   const noSummaryBook = await session.eval(`async () => {
-    const r = await fetch('/api/catalog?q=' + encodeURIComponent('kỹ thuật') + '&kind=digital&sort=year_desc&source=local&page=1&page_size=20');
+    const r = await fetch('/api/catalog?q=' + encodeURIComponent('kỹ thuật') + '&kind=digital&source=local&page=1&page_size=20');
     const data = await r.json();
-    const match = (data.items || []).find(item => item.has_summary === false);
+    const shown = new Set([...document.querySelectorAll('.catalog-card h3')].map(h => h.textContent.trim()));
+    const match = (data.items || []).find(item => item.has_summary === false && shown.has(item.title));
     return match ? { id: match.id, title: match.title, author: match.author || '', year: match.year || '' } : null;
   }`)
   assert(Boolean(noSummaryBook), 'Expected at least one has_summary=false book in filtered catalog results')
@@ -1907,8 +1905,11 @@ async function runBrowser4EdgeDesktopAdmin(session, screenshotsDir) {
     `() => Boolean(document.querySelector('dialog.modal[open] .notice.error')?.textContent.includes('Biểu ghi đã thay đổi'))`,
     { label: '409 optimistic lock conflict notice in modal' }
   )
+  // Escape must not drop typed changes silently: the dialog asks first.
   await session.pressKey('Escape', { code: 'Escape', keyCode: 27 })
-  await session.waitFor(`() => !document.querySelector('dialog.modal[open]')`, { label: 'stale modal closed via Escape' })
+  await session.waitFor(`() => document.querySelector('dialog.modal[open]')?.textContent.includes('Bạn có thay đổi chưa lưu')`, { label: 'unsaved changes prompt after Escape' })
+  await session.eval(`() => [...document.querySelectorAll('dialog.modal[open] button')].find(b => b.textContent.trim() === 'Đóng và bỏ thay đổi').click()`)
+  await session.waitFor(`() => !document.querySelector('dialog.modal[open]')`, { label: 'stale modal closed after discarding changes' })
 
   // Refresh, edit cleanly with latest revision, then delete!
   await session.clickButtonByText('Làm mới', { rootSelector: '#main-content .section-heading' })
@@ -2127,6 +2128,8 @@ async function runConcurrentWorker(session, opts) {
     book2 && book2.available === 0,
     `[${workerKey}] Demo book #2 oversold or inconsistent after race: ${JSON.stringify(book2)}`
   )
+  // Both workers must read the stock before the winner releases the copy.
+  await barrier('demo-race-read')
   if (wonRace) {
     await session.click(`button[aria-label="Hủy đăng ký ${raceBookTitle}"]`, `${workerKey} cancel won reservation`)
     await session.waitFor(`() => Boolean(document.querySelector('dialog.modal[open]'))`, { label: 'cancel race confirm' })
@@ -2156,21 +2159,25 @@ async function runConcurrentWorker(session, opts) {
         kindSel.dispatchEvent(new Event('change', { bubbles: true }));
       }`)
     } else if (idx === 2) {
-      // Reset to all & sort newest
+      // Reset to all; the newest-first order is picked beside the results below
       await session.eval(`() => {
-        const selects = [...document.querySelectorAll('form.catalog-search select')];
-        const kindSel = selects.find(s => [...s.options].some(o => o.value === 'digital'));
-        const sortSel = selects.find(s => [...s.options].some(o => o.value === 'year_desc'));
-        const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
-        setter.call(kindSel, 'all'); kindSel.dispatchEvent(new Event('change', { bubbles: true }));
-        setter.call(sortSel, 'year_desc'); sortSel.dispatchEvent(new Event('change', { bubbles: true }));
+        const kindSel = [...document.querySelectorAll('form.catalog-search select')].find(s => [...s.options].some(o => o.value === 'digital'));
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(kindSel, 'all');
+        kindSel.dispatchEvent(new Event('change', { bubbles: true }));
       }`)
     }
+    const settled = `() => !document.querySelector('.loading-state') && !document.querySelector('.results-list.is-refreshing') && !document.querySelector('.catalog-quick-sort select')?.disabled && document.querySelectorAll('.catalog-card').length > 0`
     await session.click('form.catalog-search button.primary', `catalog search ${q}`)
-    await session.waitFor(
-      `() => !document.querySelector('.loading-state') && !document.querySelector('.results-list.is-refreshing') && document.querySelectorAll('.catalog-card').length > 0`,
-      { label: `${workerKey} catalog results for ${q}`, timeoutMs: 20000 }
-    )
+    await session.waitFor(settled, { label: `${workerKey} catalog results for ${q}`, timeoutMs: 20000 })
+    if (idx === 2) {
+      await session.eval(`() => {
+        const sortSel = document.querySelector('.catalog-quick-sort select');
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sortSel, 'year_desc');
+        sortSel.dispatchEvent(new Event('change', { bubbles: true }));
+      }`)
+      await session.waitFor(`() => new URLSearchParams(location.hash.split('?')[1] || '').get('sort') === 'year_desc'`, { label: `${workerKey} newest-first order in the address` })
+      await session.waitFor(settled, { label: `${workerKey} newest-first results`, timeoutMs: 20000 })
+    }
     catalogLatencies.push(Math.round(performance.now() - ts))
   }
   await session.checkLayoutIntegrity(`${workerKey} catalog-after-burst`)

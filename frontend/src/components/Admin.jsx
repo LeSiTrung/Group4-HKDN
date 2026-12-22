@@ -778,6 +778,7 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
                       {row.review_state === 'pending' && <span className="badge info">Chờ duyệt</span>}
                       {row.review_state === 'returned' && <p className="destructive-text">Trả lại · {row.review_note}</p>}
                       {row.answer && <p className="subtle clamp-2">{row.answer}</p>}
+                      {row.ai_instruction && <p className="destructive-text">Có câu giống chỉ dẫn gửi cho AI: “{row.ai_instruction}”. Hãy sửa trước khi xuất bản.</p>}
                       <ExternalLink className="text-button" href={row.source_url} fallback={<span className="subtle">{row.source_title || 'Nguồn tham khảo'}</span>}><Icon name="link" size={14} />{row.source_title || 'Nguồn tham khảo'}</ExternalLink>
                       <small className="block subtle">Đối chiếu: {displayDate(row.checked_at)}{row.valid_until ? ` · Hết hiệu lực: ${displayDate(row.valid_until)}` : ''}</small>
                     </div>

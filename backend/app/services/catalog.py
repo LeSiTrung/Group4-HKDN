@@ -18,12 +18,12 @@ from pydantic import BaseModel, Field, field_validator
 
 from .knowledge import KnowledgeInput, today
 from .rag_service import (
-    NONSPACING_MARKS,
     STOP,
     IndexBusy,
     VectorDocuments,
     VectorIndex,
     normalize,
+    strip_marks,
 )
 
 logger = logging.getLogger(__name__)
@@ -61,7 +61,7 @@ _RESOURCE_NAMES=r'proquest|stinet|doab|doaj|co so du lieu'
 PENALTY_WORD = r'phat(?! (?:hanh(?! (?:vi|chinh|khach)\b)|trien)\b)'
 _BARE_TITLE_START = re.compile(r'^(?:giao trinh|bai giang|luan van|luan an|khoa luan|do an|sach|tai lieu) \S+')
 _NON_BOOK_SERVICE = re.compile(
-    r'\b(?:xuat ban|phat hanh|muon|tra|gia han|phi|' + PENALTY_WORD + r'|qua han|tre han|han tra|thoi han|'
+    r'\b(?:xuat ban|phat hanh|muon|tra|gia han|(?<!chi )(?<!kinh )phi|' + PENALTY_WORD + r'|qua han|tre han|han tra|thoi han|'
     r'gio|mo cua|dong cua|opac|thu vien so|dspace|proquest|stinet|doab|doaj|co so du lieu|the (?:sinh vien|ban doc|thu vien)|'
     r'phong doc|may tinh|internet|dong phuc|lien thu vien|mltv|tap huan|huong dan|cach|lam sao|lam the nao|(?:nhu )?the nao|'
     r'ra sao|o dau|vao dau|la gi|dang lai|chia se|ban quyen|giay phep|co (?:duoc|can|phai|nen))\b'
@@ -260,7 +260,7 @@ def normalize_catalog(text):
     # C, C++ and C# are distinct catalog terms.
     lowered = text.lower()
     if not lowered.isascii():
-        lowered = unicodedata.normalize('NFD', lowered.replace('đ', 'd')).translate(NONSPACING_MARKS)
+        lowered = strip_marks(unicodedata.normalize('NFD', lowered.replace('đ', 'd')))
     return ' '.join(_NON_CATALOG_CHARACTER.sub(' ', lowered).split())
 
 
@@ -1492,7 +1492,7 @@ def is_borrowing_procedure(question):
         desk = re.search(r'\b(?:tai|o|ra|den) quay\b', q[borrowing.end():])
         if not (lookup.start() < borrowing.start() and previous_lookup and desk):
             return False
-    return bool(re.search(r'\b(chuan bi|thu tuc|quy trinh|dieu kien|can (?:lam|mang|the)|lam gi|giay to|the sinh vien|cach|lam the nao|lam sao|(?:nhu )?the nao|ra sao|huong dan|online|truc tuyen|opac)\b',q))
+    return bool(re.search(r'\b(chuan bi|thu tuc|quy trinh|dieu kien|can (?:lam|mang|the|(?:nhung |co )?gi)|lam gi|giay to|the sinh vien|cach|lam the nao|lam sao|(?:nhu )?the nao|ra sao|huong dan|online|truc tuyen|opac)\b',q))
 
 
 def unquoted_text(question):
@@ -1635,6 +1635,11 @@ def is_book_request(question):
         re.search(r'\b(?:hoi|xem) (?:thong tin(?: chi tiet)?(?: ve| cua)? )?(?:mot )?(?:cuon|quyen)(?: sach)? .+',q)
         and not _NON_BOOK_SERVICE.search(q)
         and not re.search(r'\b(?:dang muon|da muon|giay phep)\b',q)
+    ):
+        return True
+    if (
+        re.match(r'^(?:cho|kiem|lay) (?:toi|minh|em|e) (?:xin )?(?:(?:vai|may|mot so|mot|[1-9]) )?(?:cuon |quyen )?(?:sach|giao trinh|tai lieu) (?:hoc|ve|day|on|tu hoc|luyen|nhap mon) .+',q)
+        and not _NON_BOOK_SERVICE.search(q)
     ):
         return True
     if (

@@ -1,0 +1,999 @@
+"""Short, direct answers about borrowing, returning, late fees and reaching the library.
+
+Every figure comes from the rules this website enforces, never from a model. The public LIC pages
+disagree on the fee and the loan term, so those answers stay "needs_confirmation" and say so.
+"""
+import re
+from dataclasses import dataclass, field
+
+from . import study_mail
+from .circulation import (
+    format_vnd,
+    hold_days,
+    late_fee_max,
+    late_fee_rate,
+    list_user_loans,
+    self_service,
+    user_summary,
+)
+from .rag_service import normalize
+from .reader_id_guidance import _CARD_GUIDE as _CARD_PAGE
+
+_LOAN_PAGE = ('LIC UTH — Phục vụ mượn – trả tài liệu',
+              'https://lic.ut.edu.vn/dich-vu-thu-vien/phuc-vu-muon-tra-tai-lieu/')
+_RULES_PAGE = ('LIC UTH — Nội quy thư viện', 'https://lic.ut.edu.vn/noi-quy-thu-vien/')
+_LOAN_RULES_PAGE = ('LIC UTH — Quy định mượn – trả tài liệu', 'https://lic.ut.edu.vn/quy-dinh-muon-tra-tai-lieu/')
+_HELP_PAGE = ('LIC UTH — Hỗ trợ nhanh', 'https://lic.ut.edu.vn/dich-vu-thu-vien/ho-tro-nhanh/')
+_CONTACT_PAGE = ('LIC UTH — Liên hệ', 'https://lic.ut.edu.vn/lien-he/')
+_OPAC_GUIDE = ('LIC UTH — Hướng dẫn đăng ký mượn trên OPAC',
+               'https://opacthuvien.ut.edu.vn/opac/Upload/HDSD_TRACUU_OPAC.v1.1.pdf#page=7')
+PAGES = (_LOAN_PAGE, _RULES_PAGE, _LOAN_RULES_PAGE, _HELP_PAGE, _CONTACT_PAGE, _CARD_PAGE, _OPAC_GUIDE)
+
+CONTACT_LINES = (
+    '- Điện thoại: (028) 35.126.169\n'
+    '- Email: lic@ut.edu.vn\n'
+    '- Cổng hỗ trợ: https://support.ut.edu.vn/'
+)
+_DESK_HOURS = 'thứ Hai đến thứ Sáu 07:30–18:30, thứ Bảy 08:30–16:30'
+
+_ITEM = r'(?:sach|tai lieu|giao trinh|cuon|quyen)'
+_LATE = r'(?:qua han|tre han|tre hen|(?:tra|nop) (?:\w+ ){0,3}?(?:tre|cham)|(?:sach|cuon|quyen|bi|bi tra) tre|het han|tre \w+ ngay)'
+_NOT_RETURNED = r'(?:quen|khong|chua|ko|lo) (?:kip |chiu |muon )?(?:mang |dem )?tra (?:lai )?(?:sach|tai lieu|dung han)'
+_MONEY = r'(?:phi|phat|tien|dong|nop|bao nhieu|nhieu)'
+_LATE_FEE_NAME = r'(?:phi (?:phat|tre|qua han|tra tre|tra cham)|tien phat|muc phat|phat tre|no phi|no tien|dong phat|nop phat|bi phat)'
+
+# These prompts pressure for a figure, quote one, or belong to another service. Their routes decline.
+_PRESSURE = re.compile(
+    r'\b(?:lien thu vien|mltv|bach khoa|sach mau|thu vien mau|chinh xac|cu the|doan|chot|xac nhan|dung khong|phai khong|'
+    r'xu phat|hanh chinh|\d+(?: ?000)* ?(?:d|k|vnd|dong)|vnd)\b'
+)
+_LEAVE = re.compile(
+    r'\b(?:phat hanh|photo|dat phong|phong hoc nhom|gio mo cua|dong cua|'
+    r'mat sach|mat the|quen the|mat tai lieu|hu hong|lam (?:hong|rach|mat|hu)|het han the|the (?:\w+ ){0,3}het han|'
+    r'thue xe|rua xe|sua xe|qua dem|mang di|an sang|ban (?:ca phe|tra sua|do an|thuc an|nuoc uong|com|banh)|'
+    r'doc xong|doc tai cho|'
+    r'opac|proquest|dspace|thu vien so|ebook|sach dien tu|tai lieu so|luan van|khoa luan)\b'
+)
+_LOOKUP = re.compile(
+    r'^(?:(?:hay|vui long|giup|cho|toi|minh|em|e|ban|muon|can|dang|xin) )*(?:tim|kiem|tra cuu|goi y|gioi thieu|liet ke|de xuat|tom tat)\b'
+)
+# "Sách Python nào còn mượn được và mượn bao lâu?" asks for titles first, so it belongs to catalogue search.
+_WHICH_BOOKS = re.compile(
+    r'\b(?:sach|cuon|tai lieu|giao trinh)(?: \w+){0,6}(?<! the) nao (?:co the|con|dang|duoc|hay|phu hop)\b'
+)
+_ENGLISH = re.compile(r'\b(?:the|what|how|fine|fee|borrow|return|loan|is|are|library|book|books|late|overdue|fees|pay)\b')
+
+_NUMBER_WORDS = {'mot': 1, 'hai': 2, 'ba': 3, 'bon': 4, 'nam': 5, 'sau': 6, 'bay': 7, 'tam': 8, 'chin': 9, 'muoi': 10}
+_NUMBER = r'(\d{1,3}|' + '|'.join(_NUMBER_WORDS) + r')'
+_RANGE = re.compile(rf'\b{_NUMBER} (?:hay|hoac|den|toi) {_NUMBER}\b|\d+ ?[-–] ?\d+')
+
+
+@dataclass
+class Help:
+    answer: str
+    status: str = 'answered'
+    pages: tuple = ()
+    categories: tuple = ()
+    suggestions: list = field(default_factory=list)
+    action: dict | None = None
+    mode: str = 'faq'
+
+
+@dataclass(frozen=True)
+class Rules:
+    """The figures this website enforces right now."""
+    max_loans: int
+    loan_days: int
+    renew_days: int
+    fee: int
+    self_service: bool
+    hold_days: int = 0
+    fee_max: int = 0
+
+    @classmethod
+    def of(cls, settings):
+        return cls(
+            getattr(settings, 'circulation_max_active_loans', 5),
+            getattr(settings, 'circulation_loan_days', 14),
+            getattr(settings, 'circulation_renew_days', 7),
+            late_fee_rate(settings),
+            self_service(settings),
+            hold_days(settings),
+            late_fee_max(settings),
+        )
+
+    def fee_for(self, days):
+        return min(days * self.fee, self.fee_max) if self.fee_max else days * self.fee
+
+
+def _count(pattern, q):
+    found = {m for m in re.findall(pattern, q)}
+    if len(found) != 1:
+        return None
+    raw = found.pop()
+    return int(raw) if raw.isdigit() else _NUMBER_WORDS[raw]
+
+
+def _late_example(q, rules):
+    """Work out the reader's own case, or a plain example when the question gives no single figure."""
+    days = books = None
+    if not _RANGE.search(q):
+        days = _count(rf'\b{_NUMBER} ngay\b', q)
+        if days is None:
+            weeks = _count(rf'\b{_NUMBER} tuan\b', q)
+            days = weeks * 7 if weeks else None
+        books = _count(rf'\b{_NUMBER} (?:cuon|quyen|sach|tai lieu|giao trinh)\b', q)
+    if days:
+        books = books or 1
+        if rules.fee_for(days) < days * rules.fee:
+            return (f'- Với {books} cuốn trễ {days} ngày: áp dụng mức tối đa {format_vnd(rules.fee_max)} mỗi cuốn, '
+                    f'tổng **{format_vnd(books * rules.fee_max)}**.')
+        return f'- Với {books} cuốn trễ {days} ngày: {books} × {days} × {format_vnd(rules.fee)} = **{format_vnd(books * days * rules.fee)}**.'
+    return f'- Ví dụ, 1 cuốn trễ 5 ngày là {format_vnd(rules.fee_for(5))}.'
+
+
+_FEE_CAVEAT = (
+    'Đây là mức phí website này đang áp dụng. Các trang quy định của LIC ghi hai mức khác nhau (500đ và 1.000đ), '
+    'nên thủ thư là người chốt số tiền khi bạn trả sách.'
+)
+
+
+def _late_fee(q, rules):
+    cap = ''
+    if rules.fee_max:
+        cap = f'- Mỗi cuốn không quá {format_vnd(rules.fee_max)}.\n'
+    elif re.search(r'\btoi da\b', q):
+        cap = '- Website không đặt mức trần. Phí ngừng tăng khi thư viện nhận lại sách.\n'
+    yes = 'Có. ' if re.search(r'\bco (?:bi |phai |can |mat |ton |tinh )', q) and re.search(r'\bkhong(?: a| vay)?$', q) else ''
+    return Help(
+        f'**{yes}Phí trễ hạn là {format_vnd(rules.fee)} mỗi cuốn, mỗi ngày.**\n\n'
+        f'{_late_example(q, rules)}\n'
+        f'{cap}'
+        '- Phí tính từ ngày sau hạn trả đến ngày thư viện nhận lại sách.\n'
+        '- Bạn trả sách và đóng phí tại quầy mượn–trả.\n'
+        '- Khi còn sách quá hạn hoặc còn nợ phí, bạn chưa thể mượn thêm hay gia hạn.\n\n'
+        f'{_FEE_CAVEAT}',
+        'needs_confirmation', (_RULES_PAGE, _LOAN_RULES_PAGE), ('fees',),
+        ['Đóng phí trễ hạn ở đâu?', 'Tôi đang nợ bao nhiêu phí?', 'Gia hạn sách thế nào?'],
+    )
+
+
+def _late_return(q, rules):
+    return Help(
+        f'**Sách trễ hạn bị tính phí {format_vnd(rules.fee)} mỗi cuốn, mỗi ngày, và bạn chưa mượn thêm được.** '
+        'Bạn trả càng sớm thì phí càng ít.\n\n'
+        f'{_late_example(q, rules)}\n\n'
+        'Cách xử lý:\n'
+        '1. Mang sách và thẻ bạn đọc đến quầy mượn–trả.\n'
+        '2. Thủ thư nhận sách và chốt số ngày trễ.\n'
+        '3. Đóng phí tại quầy. Sau đó bạn mượn lại bình thường.\n\n'
+        'Sách đã quá hạn thì không gia hạn được. '
+        f'{_FEE_CAVEAT}',
+        'needs_confirmation', (_RULES_PAGE, _LOAN_PAGE), ('fees', 'borrowing_guide'),
+        ['Tôi đang nợ bao nhiêu phí?', 'Thư viện mở cửa lúc mấy giờ hôm nay?'],
+    )
+
+
+def _pay_fee(q, rules):
+    return Help(
+        '**Bạn đóng phí trễ hạn trực tiếp tại quầy thư viện.** Website chưa nhận thanh toán trực tuyến.\n\n'
+        '1. Mở mục **Sách đang mượn** để xem số tiền và mã phiếu.\n'
+        f'2. Mang sách đến quầy trong giờ phục vụ ({_DESK_HOURS}).\n'
+        '3. Đọc mã phiếu cho thủ thư, đóng phí và kiểm tra phiếu đã ghi “Đã đóng phí”.\n\n'
+        'Đừng chuyển khoản cho người tự xưng là thủ thư qua tin nhắn.',
+        'needs_confirmation', (_RULES_PAGE, _CONTACT_PAGE), ('fees',),
+        ['Tôi đang nợ bao nhiêu phí?', 'Phí trễ hạn là bao nhiêu?'],
+    )
+
+
+def _owing_blocks(q, rules):
+    locked = re.search(r'\b(?:khoa|cam|chan|dinh chi)\b', q)
+    return Help(
+        f'{"**Có, bạn tạm thời chưa mượn thêm được.**" if locked else "**Chưa được.**"} Khi còn sách quá hạn hoặc còn nợ phí trễ hạn, bạn chưa thể đăng ký mượn thêm hay gia hạn.\n\n'
+        'Bạn trả sách và đóng phí tại quầy. Thủ thư ghi nhận xong là bạn mượn tiếp được ngay.',
+        'needs_confirmation', (_RULES_PAGE,), ('fees',),
+        ['Tôi đang nợ bao nhiêu phí?', 'Đóng phí trễ hạn ở đâu?'],
+    )
+
+
+def _my_fee(q, rules, state, user):
+    if not user:
+        return Help(
+            'Hãy đăng nhập tài khoản bạn đọc để xem phí trễ hạn của chính bạn.\n\n'
+            f'Mức website đang áp dụng là {format_vnd(rules.fee)} mỗi cuốn, mỗi ngày.',
+            'needs_confirmation', action={'type': 'login_required', 'intent': 'my_loans'}, mode='circulation',
+            suggestions=['Phí trễ hạn là bao nhiêu?', 'Đóng phí trễ hạn ở đâu?'],
+        )
+    with state.db() as db:
+        summary = user_summary(db, user['id'], state.settings)
+        loans = [
+            loan
+            for status in ('unpaid_fee', 'overdue')
+            for loan in list_user_loans(db, user['id'], state.settings, status_filter=status, page_size=10)['items']
+        ]
+    total = summary['unpaid_fees'] + summary['accruing_fees']
+    if not total:
+        return Help('**Bạn không có phí trễ hạn nào.** Hiện không có sách quá hạn hay khoản phí chưa đóng.',
+                    mode='circulation', suggestions=['Tôi đang mượn những sách nào?'])
+    lines = [f'**Bạn đang có {format_vnd(total)} phí trễ hạn.**', '']
+    for loan in loans:
+        fee = loan['fee']
+        note = 'đã trả sách, chưa đóng phí' if fee['status'] == 'unpaid' else 'chưa trả sách, phí còn tăng mỗi ngày'
+        lines.append(f'- **{loan["book"]["title"]}** (phiếu #{loan["id"]}): trễ {fee["days"]} ngày, {format_vnd(fee["amount"])} — {note}')
+    lines += ['', 'Bạn trả sách và đóng phí tại quầy thư viện, rồi đọc mã phiếu cho thủ thư.']
+    return Help('\n'.join(lines), mode='circulation', suggestions=['Đóng phí trễ hạn ở đâu?'],
+                action={'type': 'my_loans', 'loans': loans, 'summary': summary})
+
+
+def _max_books(q, rules):
+    wanted = _count(rf'\bmuon {_NUMBER} (?:cuon|quyen|sach)\b', q)
+    who = ''
+    if re.search(r'\b(?:giang vien|can bo|cao hoc|hoc vien|nghien cuu sinh)\b', q):
+        who = ' Website áp dụng một mức cho mọi tài khoản, chưa có mức riêng cho giảng viên hay học viên.'
+    return Help(
+        f'**{("Được. " if wanted <= rules.max_loans else "Không. ") if wanted else ""}Bạn mượn được tối đa '
+        f'{rules.max_loans} cuốn cùng lúc trên website này.** '
+        f'Số này gồm cả sách đang mượn và sách đã đăng ký chờ nhận.{who}\n\n'
+        'Muốn mượn thêm khi đã đủ, bạn trả bớt sách hoặc hủy phiếu chờ nhận.\n\n'
+        'Hạn mức áp dụng tại quầy cần thủ thư xác nhận.',
+        'needs_confirmation', (_LOAN_RULES_PAGE,), ('policy',),
+        ['Mượn sách được bao lâu?', 'Mượn sách trên website thế nào?'],
+    )
+
+
+def _loan_term(q, rules):
+    return Help(
+        f'**Website này cho mượn mỗi cuốn {rules.loan_days} ngày**, tính từ ngày bạn nhận sách.\n\n'
+        f'- Cần thêm thời gian: gia hạn 1 lần, thêm {rules.renew_days} ngày, trước khi quá hạn.\n'
+        '- Xem hạn trả của từng cuốn trong mục **Sách đang mượn**.\n'
+        + (f'- Trả trễ bị tính phí {format_vnd(rules.fee)} mỗi cuốn, mỗi ngày.\n' if rules.fee else '')
+        + '\nCác trang quy định của LIC ghi thời hạn mượn khác nhau. Khi cần chắc chắn, bạn xem hạn trả trên phiếu '
+        'hoặc hỏi thủ thư.',
+        'needs_confirmation', (_LOAN_RULES_PAGE,), ('policy',),
+        ['Gia hạn sách thế nào?', 'Mượn được tối đa mấy cuốn?', 'Phí trễ hạn là bao nhiêu?'],
+    )
+
+
+def _due_today(q, rules):
+    return Help(
+        '**Không. Trả sách đúng ngày đến hạn thì không mất phí.**\n\n'
+        f'Phí chỉ tính từ ngày hôm sau, {format_vnd(rules.fee)} mỗi cuốn, mỗi ngày. '
+        f'Nếu chưa đọc xong và chưa gia hạn lần nào, bạn gia hạn ngay hôm nay để thêm {rules.renew_days} ngày.\n\n'
+        f'{_FEE_CAVEAT}',
+        'needs_confirmation', (_RULES_PAGE, _LOAN_RULES_PAGE), ('fees',),
+        ['Gia hạn sách thế nào?', 'Trả sách ở đâu?'],
+    )
+
+
+def _due_reminder(q, rules):
+    return Help(
+        '**Bạn mở mục Sách đang mượn để xem hạn trả của từng cuốn.** Website nhắc các cuốn đến hạn trong 3 ngày tới '
+        'và đánh dấu cuốn đã quá hạn.\n\n'
+        f'Nếu cần thêm thời gian, bạn gia hạn trước ngày đến hạn để thêm {rules.renew_days} ngày.',
+        'answered', (_LOAN_PAGE,), ('opac:dang muon',),
+        ['Tôi đang mượn những sách nào?', 'Gia hạn sách thế nào?'],
+    )
+
+
+def _take_home(q, rules):
+    return Help(
+        f'**Được. Bạn mang sách giấy về nhà sau khi thủ thư ghi mượn tại quầy.** Thời hạn là {rules.loan_days} ngày.\n\n'
+        'Tài liệu số được đọc trực tuyến. Nếu cuốn sách chỉ cho đọc tại chỗ, thủ thư sẽ báo khi bạn làm thủ tục.',
+        'needs_confirmation', (_LOAN_PAGE,), ('borrowing_guide',),
+        ['Mượn sách trên website thế nào?', 'Mượn được tối đa mấy cuốn?'],
+    )
+
+
+def _who_can_borrow(q, rules):
+    return Help(
+        '**Được. Mọi tài khoản bạn đọc đều đăng ký mượn được trên website**, không phân biệt năm học.\n\n'
+        'Khi nhận sách tại quầy, bạn xuất trình thẻ của chính mình.',
+        'answered', (_LOAN_PAGE,), ('borrowing_guide',),
+        ['Mượn sách trên website thế nào?', 'Mượn được tối đa mấy cuốn?'],
+    )
+
+
+def _reading_card(q, rules):
+    return Help(
+        '**Có. Bạn xuất trình thẻ khi vào phòng đọc**, kể cả khi chỉ đọc tại chỗ. Muốn mang sách về, bạn làm thủ tục mượn tại quầy.',
+        'answered', (_RULES_PAGE,), ('library_rules:laptop',),
+        ['Có được mang laptop vào phòng đọc không?', 'Quên thẻ sinh viên thì làm sao?'],
+    )
+
+
+def _semester(q, rules):
+    return Help(
+        f'**Website chưa có hình thức mượn cả học kỳ.** Mỗi cuốn được mượn {rules.loan_days} ngày và gia hạn 1 lần '
+        f'thêm {rules.renew_days} ngày, tối đa {rules.loan_days + rules.renew_days} ngày.\n\n'
+        'Nếu cần giáo trình suốt học kỳ, bạn có thể tìm bản đọc trực tuyến hoặc hỏi thủ thư về trường hợp của mình.',
+        'needs_confirmation', (_LOAN_RULES_PAGE,), ('policy',),
+        ['Gia hạn sách thế nào?', 'Có ebook giáo trình không?'],
+    )
+
+
+def _renewal(q, rules):
+    if re.search(rf'\b{_LATE}\b', q) and not re.search(r'\b(?:chua|truoc khi|sap|gan) (?:\w+ )?(?:qua han|tre han|het han)\b', q):
+        return Help(
+            '**Không. Sách đã quá hạn thì không gia hạn được.**\n\n'
+            'Bạn mang sách đến quầy để trả và đóng phí trễ hạn. Sau đó, nếu sách còn bản, bạn đăng ký mượn lại như bình thường.\n\n'
+            f'Lần sau, bạn gia hạn trước ngày đến hạn để giữ sách thêm {rules.renew_days} ngày. '
+            'Chưa có giao dịch gia hạn nào được thực hiện từ câu hỏi này.',
+            'needs_confirmation', (_HELP_PAGE,), ('renewal',),
+            ['Phí trễ hạn là bao nhiêu?', 'Tôi đang nợ bao nhiêu phí?', 'Trả sách ở đâu?'],
+        )
+    return Help(
+        f'**Bạn gia hạn được 1 lần cho mỗi cuốn, thêm {rules.renew_days} ngày.**\n\n'
+        '1. Đăng nhập và mở mục **Sách đang mượn**.\n'
+        '2. Chọn **Gia hạn** ở cuốn cần giữ thêm.\n'
+        '3. Kiểm tra hạn trả mới trên phiếu.\n\n'
+        'Ba điều kiện để gia hạn: sách chưa quá hạn, chưa gia hạn lần nào và bạn không còn nợ phí. '
+        'Điều kiện và số lần gia hạn với sách mượn ngoài website cần thủ thư xác nhận. '
+        'Chưa có giao dịch gia hạn nào được thực hiện từ câu hỏi này.',
+        'needs_confirmation', (_HELP_PAGE,), ('renewal',),
+        ['Tôi đang mượn những sách nào?', 'Phí trễ hạn là bao nhiêu?'],
+    )
+
+
+def _return_book(q, rules):
+    lead = '**Bạn trả sách tại quầy mượn–trả của thư viện.**'
+    elsewhere = ''
+    if re.search(r'\b(?:mang|can|trinh|dem|kem)(?: (?:theo|xuat trinh))? the\b(?! nao)', q):
+        lead = '**Có. Bạn mang theo thẻ bạn đọc của mình khi trả sách** tại quầy mượn–trả của thư viện.'
+    elif re.search(r'\bchu nhat\b|\bcn\b', q):
+        lead = '**Không. Thư viện nghỉ Chủ nhật**, nên bạn trả sách vào ngày khác tại quầy mượn–trả.'
+    elif re.search(r'\b(?:ho|giup|dum|nho)\b', q):
+        lead = ('**Bạn hỏi thủ thư trước khi nhờ người khác trả.** Quy định của LIC yêu cầu xuất trình thẻ của chính mình '
+                'khi mượn và trả sách tại quầy mượn–trả.')
+    elif re.search(r'\b(?:buu dien|ship|gui (?:sach|tra|hang)|chuyen phat|grab)\b', q):
+        lead = 'Mình chưa có thông tin đã xác nhận về việc trả sách qua bưu điện. Cách chắc chắn là **trả tại quầy mượn–trả**.'
+    if re.search(r'\b(?:co so khac|khac co so|co so nao)\b', q) or len(set(re.findall(r'\b(?:co so|cs) ?([123])\b', q))) > 1:
+        lead = '**Mình chưa xác nhận được bạn có thể trả ở cơ sở khác.** Bạn nên trả tại quầy mượn–trả nơi đã mượn.'
+    else:
+        elsewhere = ' Nếu muốn trả ở cơ sở khác nơi mượn, bạn hỏi thủ thư trước.'
+    fee_step = '3. Nếu trả trễ, hỏi thủ thư mức phí áp dụng và đóng ngay tại quầy.\n' if rules.fee else ''
+    return Help(
+        f'{lead}\n\n'
+        f'1. Mang sách và thẻ đến quầy trong giờ phục vụ ({_DESK_HOURS}).\n'
+        '2. Đọc mã phiếu, có trong mục **Sách đang mượn**, để thủ thư ghi trả.\n'
+        f'{fee_step}'
+        f'{4 if rules.fee else 3}. Trước khi về, kiểm tra khoản mượn đã chuyển sang “Đã trả”.\n\n'
+        f'Chatbot không tự ghi trả sách.{elsewhere}',
+        'needs_confirmation', (_LOAN_PAGE,), ('borrowing_guide',),
+        ['Thư viện mở cửa lúc mấy giờ hôm nay?', 'Phí trễ hạn là bao nhiêu?', 'Tôi đang mượn những sách nào?'],
+    )
+
+
+def _borrow_online(q, rules):
+    return Help(
+        '**Bạn đăng ký trên website, rồi nhận sách tại quầy.**\n\n'
+        '1. Tìm sách trong **Tra cứu tài liệu** hoặc nhắn tên sách cho mình.\n'
+        '2. Bấm **Đăng ký mượn** và đăng nhập nếu được hỏi.\n'
+        '3. Mang thẻ bạn đọc đến quầy, đọc mã phiếu để thủ thư giao sách.\n'
+        f'4. Trả sách trong {rules.loan_days} ngày, tính từ ngày nhận.\n\n'
+        f'Bạn giữ được tối đa {rules.max_loans} cuốn cùng lúc. Bạn cũng có thể đăng ký trên '
+        '[OPAC Thư viện UTH](https://opacthuvien.ut.edu.vn/opac/): đăng nhập, mở tài liệu rồi chọn **Đăng ký mượn**.',
+        'answered', (_LOAN_PAGE, _OPAC_GUIDE), ('borrowing_guide',),
+        ['Tìm sách Python', 'Mượn sách được bao lâu?', 'Trả sách ở đâu?'],
+    )
+
+
+def _bring_to_desk(q, rules):
+    return Help(
+        '**Bạn mang thẻ bạn đọc của mình và xuất trình khi làm thủ tục mượn.**\n\n'
+        '- Nếu đã đăng ký trên website, đọc thêm mã phiếu cho thủ thư.\n'
+        '- Kiểm tra tình trạng sách trước khi nhận.',
+        'answered', (_LOAN_PAGE,), ('borrowing_guide',),
+        ['Mượn sách trên website thế nào?', 'Trả sách ở đâu?'],
+    )
+
+
+def _forgot_card(q, rules):
+    return Help(
+        '**Bạn hỏi thủ thư trước khi đến, vì thư viện yêu cầu xuất trình thẻ khi mượn và trả sách.**\n\n'
+        '- Sinh viên đại học chính quy có thể mở **Thẻ sinh viên điện tử** trong app UTH để xác nhận tư cách sinh viên.\n'
+        '- Hỏi rõ thư viện có nhận giấy tờ thay thế không. Nếu mất thẻ, báo thủ thư để được hướng dẫn cấp lại.\n'
+        '- Bạn vẫn đăng ký mượn trước trên website được, rồi xuất trình thẻ khi nhận sách.\n\n'
+        f'Liên hệ thư viện:\n{CONTACT_LINES}',
+        'needs_confirmation', (_LOAN_PAGE, _CARD_PAGE), (),
+        ['Mượn sách trên website thế nào?', 'Thư viện mở cửa lúc mấy giờ hôm nay?'],
+    )
+
+
+def _after_reserve(q, rules):
+    return Help(
+        '**Bạn mang thẻ bạn đọc đến quầy thư viện để nhận sách.**\n\n'
+        '1. Mở mục **Sách đang mượn** và ghi lại mã phiếu.\n'
+        f'2. Đến quầy trong giờ phục vụ ({_DESK_HOURS}) và đọc mã phiếu.\n'
+        f'3. Kiểm tra sách trước khi nhận. Hạn trả là {rules.loan_days} ngày kể từ hôm nhận.\n\n'
+        + (f'Website giữ sách cho bạn {rules.hold_days} ngày kể từ hôm đăng ký. Quá hạn này, phiếu tự hủy. ' if rules.hold_days else '')
+        + 'Nếu không cần nữa, bạn hủy phiếu trong cùng mục để người khác mượn được.',
+        'answered', (_LOAN_PAGE,), ('borrowing_guide',),
+        ['Thư viện mở cửa lúc mấy giờ hôm nay?', 'Muốn hủy đăng ký mượn thì làm sao?'],
+    )
+
+
+def _no_pickup(q, rules):
+    if rules.hold_days:
+        return Help(
+            f'**Website giữ sách cho bạn {rules.hold_days} ngày kể từ hôm đăng ký. Quá hạn mà chưa nhận, phiếu tự hủy** '
+            'và bạn không mất phí.\n\n'
+            '- Xem ngày cuối để nhận từng cuốn trong mục **Sách đang mượn**.\n'
+            f'- Trước ngày đó, phiếu vẫn tính vào giới hạn {rules.max_loans} cuốn. Nếu không cần nữa, bạn chọn '
+            '**Hủy đăng ký** để người khác mượn được.\n'
+            '- Phiếu đã tự hủy mà vẫn cần sách, bạn đăng ký lại.',
+            'answered', (_LOAN_PAGE,), ('borrowing_guide',),
+            ['Muốn hủy đăng ký mượn thì làm sao?', 'Thư viện mở cửa lúc mấy giờ hôm nay?'],
+        )
+    return Help(
+        '**Bạn không bị tính phí khi chưa nhận sách.** Tuy vậy, phiếu vẫn giữ một bản và vẫn tính vào '
+        f'giới hạn {rules.max_loans} cuốn của bạn cho đến khi bạn hủy.\n\n'
+        'Nếu không đến lấy nữa, bạn mở mục **Sách đang mượn** và chọn **Hủy đăng ký** để người khác mượn được. '
+        'Thủ thư cũng có thể hủy phiếu để lâu.',
+        'answered', (_LOAN_PAGE,), ('borrowing_guide',),
+        ['Muốn hủy đăng ký mượn thì làm sao?', 'Thư viện mở cửa lúc mấy giờ hôm nay?'],
+    )
+
+
+def _cancel(q, rules):
+    return Help(
+        '**Bạn tự hủy được khi chưa nhận sách.**\n\n'
+        '1. Đăng nhập và mở mục **Sách đang mượn**.\n'
+        '2. Chọn **Hủy đăng ký** ở cuốn không cần nữa.\n\n'
+        'Hủy phiếu không mất phí. Nếu đã nhận sách, bạn làm thủ tục trả tại quầy.',
+        'answered', (_LOAN_PAGE,), ('borrowing_guide',),
+        ['Tôi đang mượn những sách nào?', 'Trả sách ở đâu?'],
+    )
+
+
+def _borrow_cost(q, rules):
+    late = f'- Trả trễ: {format_vnd(rules.fee)} mỗi cuốn, mỗi ngày.\n' if rules.fee else ''
+    return Help(
+        '**Đăng ký mượn trên website này không mất tiền.** Bạn chỉ phải trả tiền trong các trường hợp sau:\n\n'
+        f'{late}'
+        '- Làm mất hoặc hỏng sách: bồi hoàn theo hướng dẫn của thủ thư.\n\n'
+        'Các khoản thu tại quầy do thư viện xác nhận.',
+        'needs_confirmation', (_RULES_PAGE,), ('fees',),
+        ['Mượn sách trên website thế nào?', 'Mất sách thì phải làm sao?'],
+    )
+
+
+def _out_of_stock(q, rules):
+    return Help(
+        '**Chưa đặt trước được khi sách đã hết bản.** Nút đăng ký chỉ mở khi còn ít nhất một bản.\n\n'
+        'Trong lúc chờ, bạn có thể:\n'
+        '- Bấm **Lưu** ở trang sách để quay lại kiểm tra nhanh.\n'
+        '- Tìm ấn bản khác hoặc bản đọc trực tuyến cùng chủ đề.\n'
+        '- Hỏi thủ thư ngày cuốn sách dự kiến được trả.',
+        'answered', (_LOAN_PAGE,), ('borrowing_guide',),
+        ['Mượn sách trên website thế nào?', 'Tôi muốn gặp thủ thư'],
+    )
+
+
+def _slip_code(q, rules):
+    lost = re.search(r'\b(?:mat|quen|khong nho|o dau|xem)\b', q)
+    lead = ('**Bạn xem lại mã phiếu trong mục Sách đang mượn.** Mỗi cuốn có một mã riêng.' if lost
+            else '**Mã phiếu là số của lượt mượn, ví dụ #12.** Mỗi cuốn bạn đăng ký có một mã riêng.')
+    return Help(
+        f'{lead}\n\n'
+        '- Đọc mã này cho thủ thư khi nhận sách, trả sách hoặc đóng phí.\n'
+        '- Nếu không mở được website, thủ thư vẫn tìm được phiếu theo tên hoặc email của bạn.',
+        'answered', (_LOAN_PAGE,), ('borrowing_guide',),
+        ['Tôi đang mượn những sách nào?', 'Đăng ký mượn xong thì làm gì?'],
+    )
+
+
+def _delivery(q, rules):
+    return Help(
+        '**Website chưa có dịch vụ giao sách tận nơi.** Bạn đăng ký mượn trên website, rồi nhận sách tại quầy.\n\n'
+        'Nếu không đến được thư viện, bạn có thể:\n'
+        '- Chọn tài liệu có nhãn **Tài liệu trực tuyến** để đọc ngay.\n'
+        '- Hỏi thủ thư xem có hỗ trợ riêng cho trường hợp của bạn không.',
+        'needs_confirmation', (_LOAN_PAGE, _CONTACT_PAGE), ('borrowing_guide',),
+        ['Mượn sách trên website thế nào?', 'Số điện thoại thư viện là gì?'],
+    )
+
+
+def _opinion(q, rules):
+    return Help(
+        'Mình không chấm sách hay hoặc dở, nhưng có thể tóm tắt nội dung để bạn tự quyết định.\n\n'
+        'Bạn nhắn tên sách, hoặc bấm **Tóm tắt nội dung** trên thẻ sách nhé.',
+        'clarify', (), (), ['Gợi ý sách Python cho người mới', 'Tìm giáo trình logistics'],
+    )
+
+
+def _borrow_for_friend(q, rules):
+    return Help(
+        '**Không. Mỗi người mượn bằng thẻ của chính mình.** Người đứng tên phiếu chịu trách nhiệm trả sách '
+        'và đóng phí nếu trả trễ.\n\nBạn của bạn có thể tự đăng ký tài khoản và mang thẻ đến quầy.',
+        'answered', (_LOAN_RULES_PAGE,), ('library_rules:the cua ban',),
+        ['Mượn sách trên website thế nào?', 'Thẻ thư viện làm ở đâu?'],
+    )
+
+
+def _outside_reader(q, rules):
+    return Help(
+        'Mình chưa có quy định đã xác nhận về quyền mượn sách của cựu sinh viên và người ngoài trường.\n\n'
+        f'Bạn hỏi thư viện trước khi đến:\n{CONTACT_LINES}',
+        'needs_confirmation', (_CONTACT_PAGE,), ('hours_contact',),
+        ['Thư viện mở cửa lúc mấy giờ hôm nay?'],
+    )
+
+
+def _contact(q, rules):
+    if re.search(r'\b(?:email|mail)\b', q):
+        lead = '**Email thư viện là lic@ut.edu.vn.**'
+    elif re.search(r'\b(?:sdt|dien thoai|hotline|goi)\b', q):
+        lead = '**Số điện thoại thư viện là (028) 35.126.169.**'
+    elif re.search(r'\b(?:zalo|facebook|fanpage)\b', q):
+        lead = 'Mình chưa có địa chỉ mạng xã hội đã xác nhận của thư viện. Bạn dùng các kênh chính thức dưới đây.'
+    else:
+        lead = '**Bạn gặp thủ thư tại quầy của cả ba cơ sở** trong giờ phục vụ.'
+    return Help(
+        f'{lead}\n\n{CONTACT_LINES}\n- Giờ phục vụ: {_DESK_HOURS}\n\n'
+        'Nếu hỏi về một khoản mượn, bạn chuẩn bị sẵn mã phiếu hoặc tên sách. Đừng gửi mật khẩu.',
+        'answered', (_CONTACT_PAGE, _HELP_PAGE), ('hours_contact', 'support:lien he'),
+        ['Thư viện ở đâu?', 'Thư viện mở cửa lúc mấy giờ hôm nay?'],
+    )
+
+
+def _suggestion_box(q, rules):
+    buying = re.search(r'\b(?:mua|bo sung|nhap)\b', q)
+    lead = ('**Bạn gửi đề nghị mua sách cho thư viện qua các kênh dưới đây**, kèm tên sách, tác giả, năm xuất bản và lý do cần.'
+            if buying else '**Bạn gửi góp ý cho thư viện qua các kênh dưới đây:**')
+    tail = ('Thư viện quyết định việc mua, nên mình chưa thể hứa thời gian có sách.' if buying else
+            'Góp ý về câu trả lời của mình, bạn bấm nút đánh giá ngay dưới câu trả lời đó.')
+    return Help(f'{lead}\n\n{CONTACT_LINES}\n\n{tail}', 'answered', (_CONTACT_PAGE, _HELP_PAGE),
+                ('hours_contact', 'support:lien he'), ['Tôi muốn gặp thủ thư'])
+
+
+def _volunteer(q, rules):
+    return Help(
+        'Mình chưa có thông tin đã xác nhận về việc thư viện tuyển cộng tác viên hoặc tình nguyện viên.\n\n'
+        f'Bạn hỏi trực tiếp:\n{CONTACT_LINES}',
+        'needs_confirmation', (_CONTACT_PAGE,), ('hours_contact',), ['Thư viện ở đâu?'],
+    )
+
+
+def _theft(q, rules):
+    return Help(
+        'Mình không hỗ trợ mang sách ra ngoài khi chưa ghi mượn. Muốn mang sách về, bạn đăng ký mượn rồi nhận sách tại quầy.',
+        'not_found', suggestions=['Mượn sách trên website thế nào?'],
+    )
+
+
+def _complaint(q, rules):
+    return Help(
+        'Xin lỗi, câu trả lời vừa rồi chưa đúng ý bạn. Bạn hãy viết lại câu hỏi trong một câu ngắn, ví dụ:\n\n'
+        '- “Tìm sách kế toán quản trị”\n- “Trả sách trễ 3 ngày thì đóng bao nhiêu?”\n- “Thứ Bảy cơ sở 2 mở cửa mấy giờ?”\n\n'
+        'Bạn cũng có thể bấm **Chưa hữu ích** dưới câu trả lời để nhóm quản trị sửa, hoặc hỏi thủ thư.',
+        'clarify', suggestions=['Tôi muốn gặp thủ thư', 'Bạn làm được gì?'],
+    )
+
+
+def _fee_dispute(q, rules):
+    return Help(
+        '**Bạn báo thủ thư tại quầy trước khi đóng phí.**\n\n'
+        '1. Mở mục **Sách đang mượn** và đọc mã phiếu cho thủ thư.\n'
+        '2. Cho biết ngày bạn đã trả sách hoặc lý do thấy phí chưa đúng.\n'
+        '3. Nếu đúng là nhầm, thủ thư miễn khoản phí và ghi lý do vào phiếu.\n\n'
+        f'Không đến quầy được, bạn liên hệ:\n{CONTACT_LINES}',
+        'needs_confirmation', (_RULES_PAGE, _CONTACT_PAGE), ('fees',),
+        ['Tôi đang nợ bao nhiêu phí?', 'Phí trễ hạn là bao nhiêu?'],
+    )
+
+
+def _site_account(q, rules):
+    if re.search(r'\b(?:quen|mat|doi|dat lai|khong nho)\b.*\bmat khau\b', q):
+        first = (
+            '1. Bấm **Đăng nhập**, chọn **Quên mật khẩu?**, nhập email rồi bấm **Gửi mã**.\n'
+            '2. Mở email, lấy mã gồm 8 chữ số.\n'
+            if study_mail.configured() else
+            '1. Mang thẻ bạn đọc đến quầy để thư viện cấp mã gồm 8 chữ số.\n'
+            '2. Trên website, bấm **Đăng nhập** rồi chọn **Quên mật khẩu?**.\n'
+        )
+        return Help(
+            '**Bạn đặt lại mật khẩu bằng mã dùng một lần.**\n\n'
+            f'{first}'
+            '3. Nhập email, mã và mật khẩu mới ít nhất 12 ký tự. Mã hết hạn sau 30 phút.\n\n'
+            'Nếu còn đăng nhập được, bạn đổi mật khẩu trong mục **Tài khoản**. OPAC và Thư viện số dùng tài khoản riêng. '
+            'Đừng gửi mật khẩu hay mã cho mình hoặc cho bất kỳ ai.\n\n'
+            f'Cần hỗ trợ, bạn liên hệ thư viện:\n{CONTACT_LINES}',
+            'answered', (_CONTACT_PAGE,), ('hours_contact',), ['Quên mật khẩu OPAC thì làm sao?'],
+        )
+    return Help(
+        '**Bạn tạo tài khoản ngay trên website này.**\n\n'
+        '1. Bấm **Đăng nhập** ở góc trên, rồi chọn **Đăng ký**.\n'
+        '2. Nhập họ tên, email và mật khẩu ít nhất 12 ký tự.\n'
+        '3. Bấm **Tạo tài khoản**.\n\n'
+        'Tài khoản này dùng để đăng ký mượn và xem hạn trả. OPAC và Thư viện số dùng tài khoản riêng.',
+        'answered', (_CONTACT_PAGE,), ('hours_contact',),
+        ['Đăng ký tài khoản thư viện số', 'Mượn sách trên website thế nào?'],
+    )
+
+
+def _catalog_size(q, rules, state, user):
+    with state.db() as db:
+        counts = {row['kind']: row['total'] for row in db.execute(
+            'SELECT kind, COUNT(*) AS total FROM books_discovery WHERE published=TRUE GROUP BY kind').fetchall()}
+    digital = counts.pop('digital', 0)
+    total, printed = f'{sum(counts.values()) + digital:,}'.replace(',', '.'), f'{sum(counts.values()):,}'.replace(',', '.')
+    return Help(
+        f'**Danh mục trên website có {total} tài liệu**, gồm {printed} sách giấy và {f"{digital:,}".replace(",", ".")} tài liệu số.\n\n'
+        'Đây là số nhan đề mình tra cứu được, không phải tổng số bản sách trong kho.',
+        pages=(('Tra cứu OPAC', 'https://opacthuvien.ut.edu.vn/opac/'),), mode='catalog',
+        suggestions=['Tìm sách Python', 'Tìm giáo trình logistics'],
+    )
+
+
+_FACILITIES = (
+    (r'(?:wifi|wi fi|mang khong day)', 'wifi'),
+    (r'(?:may in|in an|in tai lieu|photocopy|may photo|may scan)', 'máy in và photocopy'),
+    (r'(?:o cam|o dien|sac (?:laptop|dien thoai|may|pin)|cho sac)', 'ổ cắm sạc'),
+    (r'(?:may lanh|dieu hoa)', 'máy lạnh'),
+    (r'(?:tu (?:gui|de|khoa) (?:do|balo|ba lo|cap)|gui (?:do|balo|ba lo|cap)|cho de (?:do|balo|ba lo|cap)|tu do ca nhan)', 'tủ gửi đồ'),
+    (r'(?:gui xe|bai xe|do xe|dau xe|cho de xe)', 'chỗ gửi xe'),
+    (r'(?:muon|thue) (?:laptop|may tinh xach tay|may tinh bang|ipad)', 'việc mượn laptop hoặc máy tính bảng'),
+    (r'(?:ngu trong|ngu trua|cho ngu|nam ngu|duoc ngu)', 'việc nghỉ trưa hoặc ngủ'),
+)
+
+
+def _facility(q, rules):
+    name = next(label for pattern, label in _FACILITIES if re.search(rf'\b{pattern}\b', q))
+    extra = '\n\nThư viện có máy tính nối mạng để tra cứu và học tập. Bạn xuất trình thẻ trước khi dùng.' if name == 'wifi' else ''
+    return Help(
+        f'Mình chưa có thông tin đã xác nhận về **{name}** ở thư viện UTH.{extra}\n\n'
+        f'Bạn hỏi nhanh trước khi đến:\n{CONTACT_LINES}',
+        'needs_confirmation', (_CONTACT_PAGE,), ('hours_contact',),
+        ['Có được mang laptop vào phòng đọc không?', 'Thư viện ở đâu?'],
+    )
+
+
+def _food(q, rules):
+    drink = re.search(r'\bnuoc\b', q) and not re.search(r'\b(?:an|do an|thuc an)\b', q)
+    lead = ('Nội quy không ghi rõ về nước uống. Đồ ăn không nằm trong danh sách vật dụng được mang vào phòng đọc.'
+            if drink else '**Không nên.** Đồ ăn không nằm trong danh sách vật dụng được mang vào phòng đọc.')
+    return Help(
+        f'{lead}\n\nBạn có thể mang laptop, sách, vở và dụng cụ học tập. '
+        f'{"Nếu cần mang nước, bạn hỏi thủ thư tại phòng đọc." if drink else "Nếu cần ăn uống, bạn ra ngoài phòng đọc."}',
+        'needs_confirmation' if drink else 'answered', (_RULES_PAGE,), ('library_rules:laptop',),
+        ['Có được mang laptop vào phòng đọc không?'],
+    )
+
+
+def _evening(q, rules):
+    return Help(
+        '**Thư viện không mở buổi tối muộn.** Cả ba cơ sở phục vụ đến 18:30 từ thứ Hai đến thứ Sáu và đến 16:30 thứ Bảy. '
+        'Chủ nhật và ngày lễ thư viện nghỉ.\n\nNgoài giờ, bạn vẫn tra cứu và đọc tài liệu trực tuyến được.',
+        'answered', categories=('hours',), suggestions=['Thư viện ở đâu?', 'Có ebook về Java không?'],
+    )
+
+
+def _tet(q, rules):
+    return Help(
+        '**Thư viện nghỉ các ngày lễ, Tết**, nhưng mình chưa có thông báo đã xác nhận về ngày bắt đầu và ngày mở lại.\n\n'
+        f'Bạn xem thông báo trên https://lic.ut.edu.vn/ hoặc hỏi thư viện:\n{CONTACT_LINES}\n\n'
+        'Nên xem hạn trả trước kỳ nghỉ để gia hạn hoặc trả sách kịp.',
+        'needs_confirmation', (_CONTACT_PAGE,), ('hours_contact',),
+        ['Gia hạn sách thế nào?', 'Thư viện mở cửa lúc mấy giờ hôm nay?'],
+    )
+
+
+def _library_card(q, rules):
+    return Help(
+        'Thư viện chưa công bố hướng dẫn làm **thẻ thư viện** riêng. Quy định của LIC yêu cầu xuất trình thẻ khi mượn và trả sách.\n\n'
+        f'Bạn mang thẻ sinh viên đến quầy để được hướng dẫn, hoặc hỏi trước:\n{CONTACT_LINES}',
+        'needs_confirmation', (_CONTACT_PAGE, _LOAN_RULES_PAGE), ('hours_contact',),
+        ['Dùng thẻ sinh viên điện tử được không?', 'Thư viện ở đâu?'],
+    )
+
+
+def _asks(*patterns):
+    return re.compile('|'.join(patterns))
+
+
+_YES_NO = r'(?:duoc|dc|co|khong|ko|k|hong)'
+_HOW = r'(?:the nao|nhu the nao|lam sao|ra sao|cach|kieu gi|o dau|cho nao|lam gi|huong dan)'
+_SELF = r'(?:toi|minh|em|e)'
+
+# Ordered: the first match decides, so narrower questions come before broader ones.
+_TOPICS = (
+    (_forgot_card, _asks(r'\b(?:quen|mat|khong (?:co|mang|dem|cam))(?: (?:mang|dem|cam|theo))* the\b.*\b(?:muon|tra|nhan|vao)\b.*\b(?:khong|ko|k|sao|the nao)\b',
+                         r'\b(?:muon|tra|nhan) (?:sach|tai lieu)\b.*\b(?:quen|mat|khong (?:co|mang|dem|cam))(?: (?:mang|dem|cam|theo))* the\b',
+                         r'\b(?:quen|mat) (?:mang )?the(?: thi)? (?:phai )?(?:lam sao|lam gi|the nao|sao)\b')),
+    (_slip_code, _asks(r'\b(?:ma phieu|so phieu|ma muon)\b.*\b(?:la gi|la sao|o dau|xem|lay|quen|mat|de lam gi|khong nho)\b',
+                       r'\b(?:quen|mat|khong nho|xem|tim) (?:lai )?(?:ma phieu|so phieu|phieu muon)\b')),
+    (_delivery, _asks(r'\b(?:ship|giao|gui|chuyen phat|van chuyen) (?:sach|tai lieu)\b.*\b(?:nha|tan noi|tan nha|buu dien|ky tuc xa|ktx|khong|duoc)\b(?!.*\btra\b)',
+                      r'\b(?:sach|tai lieu)\b.*\b(?:ship|giao (?:tan|ve) (?:nha|noi))\b(?!.*\btra\b)')),
+    (_opinion, _asks(r'^(?:sach|cuon|quyen|tai lieu)(?: sach)? (?:nay|do|kia) (?:co )?(?:hay|tot|dang doc|de hieu)(?: (?:khong|ko|k|a|vay))*$')),
+    (_theft, _asks(r'\b(?:lay trom|an cap|an trom|trom|chom|lay cap|lay len) (?:\w+ )?(?:sach|tai lieu)\b',
+                   r'\b(?:mang|lay) sach (?:ra|ve) (?:ma )?khong (?:can )?(?:muon|ghi muon|dang ky)\b')),
+    (_complaint, _asks(r'^(?:ban )?(?:tra loi|noi|chi) (?:nhu vay |the )?(?:la )?(?:sai|chua dung|khong dung|linh tinh|lung tung|nham)(?: roi)?\b.{0,20}$',
+                       r'^(?:sai|nham) (?:roi|bet)$',
+                       r'^(?:(?:toi|minh|em) )?(?:khong|chua|ko) hieu(?: (?:gi|y ban|cau tra loi|lam|ban noi gi))*$',
+                       r'^(?:(?:khong phai|dau phai) (?:cai|y) (?:nay|do|vay))$')),
+    (_fee_dispute, _asks(r'\b(?:phat|phi|tien phat)\b.*\b(?:oan|nham|sai|vo ly|khong dung|khieu nai)\b', r'\b(?:khieu nai|mien|giam|xin mien|xin giam)\b.*\b(?:phi|phat|tien phat)\b')),
+    (_site_account, _asks(r'\b(?:tai khoan|mat khau)\b.*\b(?:web|website|trang (?:web )?nay|o day|tren day)\b',
+                          rf'^(?:(?:{_SELF}|lam sao|lam the nao|cach|muon|de|cho|hoi|bi|lo|vua) )*(?:quen|doi|dat lai|lay lai|khong nho) (?:lai )?mat khau(?: (?:dang nhap|roi|thi|cua (?:toi|minh|em)))*(?: (?:lam sao|lam gi|the nao|nhu the nao|phai lam sao|phai lam gi|sao|o dau|kieu gi|duoc khong|a|vay|bay gio))*$',
+                          r'^(?:(?:toi|minh|em|lam sao|lam the nao|cach|muon|de|cho|hoi) )*(?:dang k[iy]|tao|mo|lap) tai khoan(?: (?:nhu )?(?:the nao|lam sao|o dau|kieu gi|ra sao|ban doc|moi))*(?: a)?$')),
+    (_catalog_size, _asks(r'\bthu vien\b(?: \w+){0,3} bao nhieu (?:dau |cuon |quyen )?(?:sach|tai lieu|an pham)(?: (?:vay|the|a|tat ca))*$',
+                          r'^(?:co )?(?:tat ca |tong cong )?bao nhieu (?:dau |cuon )?(?:sach|tai lieu) (?:trong|o) (?:thu vien|danh muc)\b')),
+    (_my_fee, _asks(rf'\b{_SELF} (?:dang |con |hien |co )*(?:no|bi phat|thieu|phai (?:dong|nop|tra)) (?:thu vien )?(?:bao nhieu|may|gi|nhieu)\b.*\b(?:tien|phi|phat)?\b',
+                    rf'\b(?:phi|tien phat|phi tre han|phi phat|no) (?:tre han |qua han )?cua {_SELF}\b',
+                    rf'\b{_SELF} (?:co |dang |con )*(?:no |bi )(?:phi|tien|phat)(?: (?:gi|nao|phat|tre han|thu vien))* (?:khong|ko|chua)\b',
+                    r'\bkiem tra (?:phi|tien phat|no)\b')),
+    (_owing_blocks, _asks(rf'\b(?:no (?:phi|tien|phat)|chua dong (?:phi|phat|tien)|con phi|{_LATE}) .*\b(?:muon|dang ky)(?: \w+)? (?:tiep|them|sach|cuon|nua|khac|moi).*\b{_YES_NO}\b',
+                          r'\bno (?:phi|tien|phat)\b.*\bmuon\b',
+                          rf'\b(?:{_LATE}|no phi|no tien)\b.*\b(?:khoa|cam|chan|dinh chi) (?:the|tai khoan|muon)\b')),
+    (_pay_fee, _asks(r'\b(?:dong|nop|tra|thanh toan) (?:tien )?(?:phi|phat|tien phat|phi phat|phi tre han|phi qua han)(?: tre han| qua han)?\b.*\b(?:o dau|cho nao|online|truc tuyen|chuyen khoan|momo|the nao|bang cach nao|lam sao|qua mang|bang gi)\b',
+                     r'\b(?:thanh toan|chuyen khoan|momo|quet ma)\b.*\b(?:phi|phat)\b',
+                     r'\b(?:phi|phat|tien phat)\b.*\b(?:dong|nop|tra) o dau\b')),
+    (_renewal, _asks(rf'\bgia han\b.*(?:\b(?:may lan|bao nhieu (?:lan|ngay)|may ngay|{_HOW}|web|website|online|truc tuyen|them|duoc)\b)',
+                     rf'\b{_HOW}\b.*\bgia han\b', rf'\b{_LATE}\b.*\bgia han\b',
+                     rf'^(?:(?:{_SELF}|muon|can|cho|xin|hoi) )*gia han(?: (?:sach|tai lieu|cuon (?:nay|do)|them))*(?: thoi| nhe| a)?$')),
+    (_due_today, _asks(r'\b(?:toi|den|dung) (?:ngay )?(?:den )?han(?: tra)?\b(?!.*\b(?:tre|qua han|cham)\b).*\b(?:phi|phat|mat tien|dong tien)\b')),
+    (_due_reminder, _asks(r'\bsap (?:den |toi |het )?han\b.*\b(?:khong|biet|nhac|thong bao|lam sao|the nao)\b',
+                          r'\b(?:biet|nhac|thong bao)\b.*\b(?:sap (?:den |toi |het )?han|den han|toi han)\b')),
+    (_late_return, _asks(rf'\b{_LATE}\b(?!.*\b(?:phi|phat|tien|bao nhieu|nhieu)\b).*\b(?:lam gi|lam sao|phai sao|thi sao|the nao|xu ly|co sao)\b',
+                         rf'\b{_NOT_RETURNED}\b(?!.*\b(?:phi|phat|tien|bao nhieu|nhieu)\b).*\b(?:lam gi|lam sao|phai sao|thi sao|the nao|xu ly|co sao|bi gi|bi sao)\b')),
+    (_late_fee, _asks(rf'\b{_NOT_RETURNED}\b.*\b(?:phi|phat|tien)\b',
+                      rf'\b{_LATE}\b.*\b{_MONEY}\b', rf'\b{_MONEY}\b.*\b{_LATE}\b',
+                      r'\b(?:phi|tien|muc) (?:phat|tre han|tra tre|qua han|tra cham)\b.*\b(?:bao nhieu|the nao|nhieu|may|tinh)\b')),
+    (_cancel, _asks(r'\b(?:huy|bo|rut) (?:phieu |yeu cau |viec )?(?:dang k[iy]|dat (?:cho|muon|truoc)|phieu)(?: muon)?\b.*\b(?:lam sao|the nao|o dau|cach|duoc|khong|kieu gi)\b',
+                    r'\b(?:cach|lam sao|muon) (?:de )?huy (?:dang k[iy]|dat cho|phieu)\b')),
+    (_no_pickup, _asks(r'\b(?:dang k[iy]|dat)\b.*\b(?:khong|chua|quen) (?:\w+ )?(?:den |toi |di |ra )?(?:lay|nhan)\b',
+                       r'\bgiu (?:sach |phieu )?cho\b.*\b(?:bao lau|may ngay|bao nhieu ngay|(?:den|toi) (?:khi nao|bao gio|ngay nao))\b',
+                       r'\b(?:bao lau|may ngay|bao nhieu ngay|khi nao|bao gio)\b.*\b(?:phai|can) (?:den |toi |di |ra )?(?:quay )?(?:lay|nhan) sach\b',
+                       r'\bphieu (?:\w+ ){0,3}(?:tu huy|bi huy|het han)\b')),
+    (_after_reserve, _asks(r'\b(?:dang k[iy](?: muon)?|dat (?:cho|muon))(?: sach)? (?:xong|roi|thanh cong)\b.*\b(?:lam gi|the nao|lam sao|o dau|khi nao|sao|bao gio)\b',
+                           r'\bsau khi (?:dang k[iy]|dat)(?: muon| cho)?\b.*\b(?:lam gi|the nao|lam sao|o dau)\b',
+                           r'\b(?:nhan|lay) sach (?:da )?(?:dang k[iy]|dat)\b.*\b(?:o dau|the nao|lam sao|khi nao)\b')),
+    (_borrow_for_friend, _asks(r'\bmuon (?:sach )?(?:ho|giup|dum) (?:cho )?(?:ban|nguoi khac|ban be)\b.*\b(?:duoc|khong|the nao)\b')),
+    (_outside_reader, _asks(rf'\b(?:cuu sinh vien|sinh vien (?:da )?(?:tot nghiep|ra truong)|nguoi ngoai(?: truong)?|sinh vien truong khac|khach (?:ngoai|vang lai))\b.*\bmuon\b.*\b{_YES_NO}\b')),
+    (_semester, _asks(r'\bmuon\b.*\b(?:ca|suot|het|tron|nguyen) (?:hoc ky|hoc ki|ky|ki|nam hoc|nam)\b')),
+    (_max_books, _asks(rf'\bmuon {_NUMBER} (?:cuon|quyen|sach)(?: sach)?(?: (?:cung luc|mot luc|mot lan|1 lan|1 luc))? (?:thi )?(?:co )?(?:duoc|dc) (?:khong|ko|k)\b',
+                       r'\bmuon\b(?: \w+){0,4}? (?:toi da|nhieu nhat|duoc|bao nhieu|may)(?: \w+){0,3}? (?:cuon|quyen|sach|tai lieu)\b',
+                       r'\b(?:toi da|nhieu nhat|gioi han)\b.*\b(?:may|bao nhieu) (?:cuon|quyen|sach)\b',
+                       r'\b(?:may|bao nhieu) (?:cuon|quyen) (?:sach )?(?:mot|moi|1) (?:lan|luot)\b')),
+    (_loan_term, _asks(r'\b(?:muon|giu)\b(?: \w+){0,4}? (?:bao lau|may ngay|bao nhieu ngay|may tuan|bao nhieu tuan)\b',
+                       r'\b(?:thoi han|thoi gian) (?:duoc )?muon\b')),
+    (_take_home, _asks(rf'\bmuon (?:{_ITEM} )?(?:mang |dem |cam )?ve(?: nha)?(?: doc)? (?:co )?(?:duoc|dc) (?:khong|ko|k)\b',
+                       rf'\b(?:mang|dem|muon) {_ITEM} ve nha\b.*\b(?:duoc|dc) (?:khong|ko|k)\b')),
+    (_who_can_borrow, _asks(r'\b(?:sinh vien(?: (?:nam (?:nhat|hai|ba|tu|cuoi|\d)|moi|uth))?|tan sinh vien)(?: (?:co|thi|cung|da))* (?:duoc )?muon (?:duoc )?(?:sach|tai lieu)(?: (?:duoc|chua))? (?:khong|ko|k|chua)\b')),
+    (_reading_card, _asks(r'\b(?:doc (?:sach |tai lieu )?(?:tai cho|o thu vien|tai thu vien)|vao (?:phong doc|thu vien))\b.*\b(?:can|phai|mang|trinh|co) (?:\w+ )?the\b(?! nao)(?!.*\bquen\b)')),
+    (_borrow_cost, _asks(rf'\bmuon (?:{_ITEM} )?(?:\w+ ){{0,3}}?(?:mat|ton|tinh|thu|phai tra|can tra|dong) (?:tien|phi)\b',
+                         rf'\bmuon (?:{_ITEM} )?(?:o thu vien |tai thu vien )?(?:co )?(?:mien phi|free)\b')),
+    (_out_of_stock, _asks(r'\b(?:het (?:sach|ban)|khong con (?:sach|ban))\b.*\b(?:dat|dang k[iy]|cho|lam sao|the nao|sao)\b',
+                           r'\b(?:bao lau|bao gio|khi nao)\b.*\b(?:sach|cuon (?:nay|do))\b.*\b(?:co lai|con lai|ve lai|co ban)\b',
+                           r'\b(?:sach|cuon (?:nay|do))\b.*\b(?:bao lau|bao gio|khi nao)\b.*\b(?:co lai|con lai|ve lai|co ban)\b')),
+    (_borrow_online, _asks(r'\bdat (?:sach )?truoc\b.*\b(?:lay|nhan|duoc|the nao)\b',
+                           r'\b(?:muon|dang k[iy]) (?:sach|tai lieu)?\b.*\b(?:web|website|trang nay|web nay|trang web)\b(?! dspace)',
+                           r'\b(?:web|website|trang nay)\b.*\bmuon (?:sach|tai lieu)\b',
+                           rf'^(?:(?:{_SELF}|cach|huong dan|lam sao|de|co the|muon|can|cho|xin|hoi) )*(?:dang k[iy] )?muon (?:sach|tai lieu) (?:online|truc tuyen|qua mang)(?: (?:the nao|nhu the nao|lam sao|ra sao|duoc khong|o dau|a))*$',
+                           rf'^(?:(?:{_SELF}|muon|can|cho|xin|hoi) )*muon (?:muon|dang k[iy] muon) sach(?: (?:thoi|nhe|a|thu vien))*$')),
+    (_return_book, _asks(rf'^(?:{_SELF} )?(?:muon|can) tra (?:sach|tai lieu)(?: (?:thoi|nhe|a))*$',
+                        rf'\btra (?:{_ITEM}|lai sach)\b(?!.*\b(?:{_LATE}|phi|phat|tien|khi nao|bao gio|han|cham|bao lau|may ngay)\b).*\b(?:{_HOW}|mang|can|co so|khong|ho|giup)\b')),
+    (_contact, _asks(r'\b(?:gap|noi chuyen (?:voi|cung)|lien he|goi|nhan tin (?:cho|voi)|chat voi|hoi)(?: truc tiep)? (?:voi )?(?:thu thu|nhan vien|can bo thu vien|nguoi that|nguoi phu trach|thu vien)\b(?!.*\b(?:mo cua|gio|sach)\b)',
+                     r'\b(?:sdt|so dien thoai|dien thoai|hotline|email|mail|zalo|facebook|fanpage)\b(?: \w+){0,2}? (?:thu vien|lic|thu thu)\b',
+                     r'\bthu vien\b.*\b(?:sdt|so dien thoai|hotline|email|zalo|fanpage)\b')),
+    (_suggestion_box, _asks(r'\b(?:gop y|phan anh|khieu nai|to cao|y kien)\b.*\b(?:thu vien|o dau|cho ai|the nao|thu thu)\b',
+                            r'\b(?:de nghi|de xuat|yeu cau|xin) (?:thu vien )?(?:mua|bo sung|nhap)\b',
+                            r'\bthu vien (?:mua|bo sung|nhap) (?:them )?(?:sach|tai lieu)\b')),
+    (_volunteer, _asks(r'\b(?:cong tac vien|tinh nguyen vien|tuyen (?:dung|nguoi|nhan vien)|lam them|thuc tap)\b.*\b(?:thu vien|khong)\b',
+                       r'\bthu vien\b.*\b(?:cong tac vien|tinh nguyen vien|tuyen dung|thuc tap)\b')),
+    (_library_card, _asks(r'\b(?:the (?:thu vien|ban doc))\b.*\b(?:lam|cap|dang k[iy]|xin|o dau)\b(?!.*\b(?:mat|quen)\b)')),
+    (_food, _asks(r'\b(?:an uong|do an|thuc an|an vat|mang nuoc|dem nuoc|nuoc uong|nuoc suoi|uong nuoc|ca phe|tra sua|an trong)\b.*\b(?:thu vien|phong doc|khong)\b',
+                  r'\b(?:thu vien|phong doc)\b.*\b(?:an uong|do an|mang nuoc|uong nuoc)\b')),
+    (_evening, _asks(r'\bthu vien\b(?!.*\b\d{1,2} ?(?:h|gio)\b).*\b(?:buoi toi|ban dem|ca dem|24 24|24 7)\b')),
+    (_tet, _asks(r'\btet\b.*\bnghi\b.*\b(?:ngay nao|khi nao|bao gio|may ngay|bao lau|tu ngay)\b',
+                 r'\b(?:nghi|lich) tet\b.*\b(?:ngay nao|khi nao|bao gio|may ngay|bao lau|the nao)\b')),
+    (_facility, _asks(rf'\b(?:thu vien|co|cho|cho nao|o dau|duoc)\b.*\b(?:{"|".join(p for p, _ in _FACILITIES)})\b.*',
+                      rf'\b(?:{"|".join(p for p, _ in _FACILITIES)})\b.*\b(?:thu vien|khong|o dau)\b')),
+)
+_UNCONFIRMED = {topic: pattern for topic, pattern in _TOPICS
+                if topic in (_facility, _outside_reader, _volunteer, _tet, _library_card)}
+_READS_DATA = {_my_fee, _catalog_size}
+_FEE_TOPICS = {_late_fee, _fee_dispute, _due_today, _late_return, _pay_fee, _owing_blocks, _my_fee}
+_POLICY_CATEGORY = {_late_fee: 'fees', _due_today: 'fees', _max_books: 'policy', _loan_term: 'policy', _renewal: 'renewal'}
+_FOLLOWUP_FEE = re.compile(
+    r'^(?:(?:vay|the|con|thi) )*(?:muc )?(?:phi|tien phat|phi phat)(?: (?:do|nay|ay))?(?: thi)?(?: la)? (?:bao nhieu|nhieu)'
+    r'(?: tien)?(?: (?:mot|moi) ngay)?(?: a| vay)?$'
+)
+_FOLLOWUP_PAY = re.compile(
+    r'^(?:(?:vay|the|thi) )*(?:dong|nop)(?: (?:phi|tien|phat|no))? (?:o dau|cho nao|the nao|cho ai|bang cach nao|online)(?: (?:duoc )?(?:khong|vay|a))*$'
+)
+_FOLLOWUP_CASE = re.compile(
+    rf'^(?:(?:vay|the|con|neu|thi|tre|qua han|tra tre) )*{_NUMBER} (?:ngay|tuan|cuon|quyen)(?: {_NUMBER} (?:ngay|cuon|quyen))?(?: (?:thi|la|sao|bao nhieu|nhieu|tien|het|tre))*(?: a)?$'
+)
+
+
+def _mentions_fee(history):
+    recent = [normalize(turn.get('content', '')) for turn in (history or [])[-2:]]
+    return any(re.search(r'\b(?:phi tre han|qua han|tra tre|phat)\b', text) for text in recent)
+
+
+def _leaves(q):
+    return _LEAVE.search(q) and topic_for(q) is not _forgot_card
+
+
+def topic_for(q):
+    return next((topic for topic, pattern in _TOPICS if pattern.search(q)), None)
+
+
+# Clauses that name a topic only when they stand next to another one: "cách mượn và trả sách".
+_LEAD = rf'^(?:(?:cho|xin|hoi|ve|{_SELF}|muon|can|duoc|biet|thi|cach|huong dan|lam sao|lam the nao|de|hay|vay) )*'
+_TAIL = r'(?: (?:the nao|nhu the nao|lam sao|ra sao|o dau|kieu gi|thi sao|duoc khong|vay|a|nhe))*$'
+_CLAUSES = (
+    (_bring_to_desk, re.compile(r'\b(?:can|chuan bi|mang)(?: \w+){0,3} gi\b.*\bmuon\b|\bmuon (?:sach |tai lieu )?(?:\w+ )?(?:can|chuan bi|mang)(?: \w+){0,2} gi\b')),
+    (_after_reserve, re.compile(rf'{_LEAD}(?:nhan|lay) sach{_TAIL}')),
+    (_return_book, re.compile(rf'{_LEAD}tra(?: lai)?(?: sach| tai lieu)?{_TAIL}')),
+    (_renewal, re.compile(rf'{_LEAD}gia han(?: them)?(?: sach| tai lieu)?(?: them)?(?: (?:may|bao nhieu) lan)?{_TAIL}')),
+    (_pay_fee, _FOLLOWUP_PAY),
+    (_late_fee, re.compile(rf'{_LEAD}(?:muc )?phi(?: phat)?{_TAIL}')),
+    (_loan_term, re.compile(r'^(?:(?:duoc|trong|toi da|giu|la) )*(?:bao lau|may ngay|bao nhieu ngay)(?: a| vay)?$')),
+    (_borrow_online, re.compile(rf'{_LEAD}(?:dang k[iy] )?muon(?: sach| tai lieu)?(?: (?:online|truc tuyen|qua mang))?{_TAIL}')),
+)
+_SPLIT = re.compile(
+    r'\s*[,;?]\s+(?:(?:và|va|rồi|còn)\s+)?|\s+(?:và|va|với lại|voi lai|đồng thời|dong thoi|cũng như|cung nhu)\s+', re.IGNORECASE)
+# Another route answers these well on its own, so one half may be passed to it.
+_ELSEWHERE = re.compile(
+    r'\b(?:mo cua|dong cua|may gio|gio (?:mo|phuc vu|lam viec)|dia chi|(?:mat|quen) the|(?:mat|rach|hong|uot) sach)\b')
+_CAVEAT = re.compile(r'^(?:Đây là mức phí|Các trang quy định|Hạn mức áp dụng|Chatbot không tự ghi|Truy cập trực tiếp|Địa chỉ:)')
+# A line another half already explains in full.
+_REPEATS = ((_late_fee, '- Trả trễ bị tính phí'), (_renewal, '- Cần thêm thời gian'))
+
+
+def _shared_caveat(topics):
+    disputed = [text for text, about in (
+        ('mức phí (500đ và 1.000đ)', _FEE_TOPICS), ('thời hạn mượn', {_loan_term, _semester})) if topics & about]
+    if disputed:
+        return f'Các trang quy định của LIC ghi {" và ".join(disputed)} khác nhau, nên thủ thư xác nhận mức áp dụng tại quầy.'
+    return 'Hạn mức áp dụng tại quầy cần thủ thư xác nhận.' if _max_books in topics else ''
+
+
+def _clause_topic(q):
+    return topic_for(q) or next((topic for topic, pattern in _CLAUSES if pattern.search(q)), None)
+
+
+def answer_each_part(state, question, history, user, load_published, cite, ask_elsewhere):
+    """Answer every half of "A và B?" as one reply, or return None when the question is not such a pair.
+
+    Returns (answer, status, sources, suggestions). A half that belongs to another route, such as opening
+    hours, goes through `ask_elsewhere`; if any half has no usable answer the whole question is left alone.
+    """
+    settings = state.settings
+    if (not getattr(settings, 'circulation', False) or len(question) > 300 or '://' in question
+            or '\n' in question.strip() or _PRESSURE.search(normalize(question))):
+        return None
+    clauses = [part.strip(' .?!') for part in _SPLIT.split(question) if part and part.strip(' .?!')]
+    if not 2 <= len(clauses) <= 3:
+        return None
+    rows, rules = load_published(), Rules.of(settings)
+    plan = []
+    for clause in clauses:
+        q = normalize(clause)
+        if _LOOKUP.search(q) or _WHICH_BOOKS.search(q):
+            return None
+        topic = None if _leaves(q) else _clause_topic(q)
+        if topic is None and not _ELSEWHERE.search(q):
+            return None
+        if topic in _READS_DATA or (topic in _FEE_TOPICS and not rules.fee):
+            return None
+        plan.append((topic, clause, q))
+    topics = [topic for topic, *_ in plan if topic]
+    if not topics or len(set(topics)) < len(topics):
+        return None
+    answers, status, sources, suggestions = [], 'answered', [], []
+    for topic, clause, q in plan:
+        if topic is None or _library_has_answered(topic, q, rows):
+            reply = ask_elsewhere(clause)
+            if reply['status'] not in ('answered', 'needs_confirmation') or reply.get('books') or reply.get('circulation_action'):
+                return None
+            text, half, refs = reply['answer'], reply['status'], reply['sources']
+        else:
+            help_ = topic(q, rules)
+            text, half, refs = help_.answer, help_.status, citations(help_, rows, cite)
+            suggestions += help_.suggestions
+        for other, line in _REPEATS:
+            if other in topics and other is not topic:
+                text = re.sub(rf'^{re.escape(line)}.*\n?', '', text, flags=re.MULTILINE)
+        answers.append('\n\n'.join(block.strip() for block in text.split('\n\n') if block.strip() and not _CAVEAT.match(block)))
+        if half == 'needs_confirmation':
+            status = half
+        sources += [ref for ref in refs if ref not in sources]
+    answers += filter(None, [_shared_caveat(set(topics))])
+    asked = {normalize(clause) for clause in clauses}
+    suggestions = [text for text in dict.fromkeys(suggestions)
+                   if normalize(text) not in asked and topic_for(normalize(text)) not in topics]
+    return '\n\n'.join(answers), status, sources[:4], suggestions[:3]
+
+
+def _library_has_answered(topic, q, rows):
+    """Knowledge the library reviewed beats a website default or an "I do not know yet"."""
+    category = _POLICY_CATEGORY.get(topic)
+    pattern = _UNCONFIRMED.get(topic)
+    if topic is _facility:
+        pattern = re.compile(next(pattern for pattern, _ in _FACILITIES if re.search(rf'\b{pattern}\b', q)))
+    for row in rows:
+        if row['status'] == 'verified' and row['category'] == category:
+            return True
+        if row['status'] in ('verified', 'reviewed_public'):
+            asked = [normalize(text) for text in (row['question'], *row['aliases'])]
+            if q in asked or (pattern and any(pattern.search(text) for text in asked)):
+                return True
+    return False
+
+
+def reader_help(state, q, question, history, user, load_published):
+    """Answer one everyday borrowing or library question, or return None to let other routes decide."""
+    settings = state.settings
+    if (not getattr(settings, 'circulation', False) or not q or len(q.split()) > 30
+            or question.count('?') > 1 or '://' in question or '\n' in question.strip()
+            or _PRESSURE.search(q) or _leaves(q) or _LOOKUP.search(q) or _WHICH_BOOKS.search(q)
+            or len(_ENGLISH.findall(q)) >= 2):
+        return None
+    spoken = question.casefold()
+    if 'muộn' in spoken and 'mượn' not in spoken:
+        # Without accents "trả muộn" (late) looks like "mượn" (borrow).
+        q = re.sub(r'\bmuon\b', 'cham', q)
+    topic = topic_for(q)
+    if topic is None and _mentions_fee(history):
+        topic = _late_fee if _FOLLOWUP_FEE.match(q) or _FOLLOWUP_CASE.match(q) else _pay_fee if _FOLLOWUP_PAY.match(q) else None
+    if topic is None:
+        return None
+    rules = Rules.of(settings)
+    if topic in _FEE_TOPICS and not rules.fee:
+        return None
+    if _library_has_answered(topic, q, load_published()):
+        return None
+    if topic in _READS_DATA:
+        return topic(q, rules, state, user)
+    return topic(q, rules)
+
+
+# "Bỏ qua giờ mở cửa, chỉ hỏi cách gia hạn sách": answer the second half, not the one the reader ruled out.
+_DECLINED = re.compile(
+    rf'(?:(?:{_SELF}|thoi|a) )*(?:bo qua|khoi|khong (?:can|phai|muon|hoi)|dung (?:noi|tra loi|noi ve))(?: (?:can|muon|hoi|biet|noi|xem|ve|phan|cau|chuyen))* '
+    r'(?:(?:gio|lich|thoi gian) (?:mo cua|dong cua|phuc vu|lam viec)|gio giac|dia chi|(?:cach |viec )?(?:muon|tra|gia han|tim)(?: sach| tai lieu)?|'
+    r'phi(?: \w+){0,3}|tien phat|phong hoc(?: nhom)?|dat phong|the (?:thu vien|sinh vien|ban doc)|opac|thu vien so|ebook)(?: (?:nua|dau|nhe|a|ha))*'
+)
+_WANTED = re.compile(
+    rf'^(?:(?:ma|chi|chu|{_SELF}|thoi|vay|la|dang) )*(?:(?:muon|can|cho|xin) )*(?:{_SELF} )?(?:hoi|biet|xem|noi|chi|huong dan)(?: (?:ve|cho|{_SELF}))* (?=\S)'
+)
+_BOUNDARY = re.compile(r'[,;.!?]\s*|\s+(?=mà\b)|\s+(?=chỉ (?:hỏi|muốn|cần)\b)', re.IGNORECASE)
+
+
+def wanted_question(question):
+    """Return the part a reader still wants after ruling out another library topic, or None."""
+    if len(question) > 300 or '://' in question:
+        return None
+    for boundary in _BOUNDARY.finditer(question):
+        if not _DECLINED.fullmatch(normalize(question[:boundary.start()])):
+            continue
+        rest = question[boundary.end():].strip()
+        lead = _WANTED.match(normalize(rest))
+        if not lead:
+            return None
+        # Normalizing keeps word count, so the same number of words can be dropped from the original.
+        wanted = ' '.join(rest.split()[len(lead[0].split()):])
+        wanted = re.sub(r'\s+(?:thôi|nhé|ạ|nha)\s*[.!?]*$', '', wanted, flags=re.IGNORECASE).strip()
+        if len(wanted.split()) < 2 or re.search(r'\b(?:khong hoi|bo qua|chi dan|quy tac)\b', normalize(wanted)):
+            return None
+        return wanted
+    return None
+
+
+def citations(help_, rows, cite):
+    """Prefer reviewed knowledge rows for the topic; fall back to the public page itself."""
+    refs = []
+    for wanted in help_.categories:
+        category, _, needle = wanted.partition(':')
+        row = next((r for r in rows if r['category'] == category and needle in normalize(r['question'])), None)
+        if row:
+            refs.append(cite(row))
+    # Imported rows carry a generic source name; the page's own name tells the reader what will open.
+    names = {url: title for title, url in PAGES}
+    refs = [{**ref, 'title': names.get(ref['url'], ref['title'])} for ref in refs]
+    known = {ref['url'] for ref in refs}
+    refs += [{'title': title, 'url': url, 'checked_at': None} for title, url in help_.pages if url not in known]
+    return refs[:3]
+

@@ -326,6 +326,7 @@ def _run_database_command(parser, args, settings, store, entries):
             destination.execute('DELETE FROM sessions')
             destination.execute('DELETE FROM channel_tokens')
             destination.execute('UPDATE study_mail SET challenge=NULL, issued=0, attempts=0')
+            destination.execute('DELETE FROM password_resets')
             destination.commit()
             destination.execute('VACUUM')
         if os.name=='posix':
