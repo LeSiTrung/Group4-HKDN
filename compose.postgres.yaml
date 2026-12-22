@@ -3,7 +3,7 @@
 #   docker compose --env-file backend/.env --profile qdrant -f compose.yaml -f compose.postgres.yaml up -d --build
 # Usage (self-hosted local PostgreSQL 16 + Qdrant on one server):
 #   docker compose --env-file backend/.env --profile qdrant --profile local-postgres -f compose.yaml -f compose.postgres.yaml up -d --build
-# Ensure `scripts/migrate_to_postgres.py` has upgraded `uth_library` to `head` (0008_late_fees) first.
+# Ensure `scripts/migrate_to_postgres.py` has upgraded `uth_library` to `head` (0009_holds_and_password_reset) first.
 # Operational notes:
 # - Direct PostgreSQL sessions auto-enable prepared statements and session-level defaults (jit=off, search_path).
 # - Set COMPACT_BOOK_CHUNKS=false during cutover if reusing an existing non-compact Qdrant book collection (136k chunks).

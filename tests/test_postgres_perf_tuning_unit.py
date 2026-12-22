@@ -74,14 +74,18 @@ def test_postgres_candidates_omits_ts_rank_sort_when_unbounded():
 
 def test_migration_revision_chain_matches_expected():
     chain = []
-    for name in ("0007_pg_perf_tuning", "0008_late_fees"):
+    for name in ("0007_pg_perf_tuning", "0008_late_fees", "0009_holds_and_password_reset"):
         path = Path(__file__).resolve().parents[1] / f"backend/app/database/migrations/versions/{name}.py"
         spec = importlib.util.spec_from_file_location(f"mig_{name}", path)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         assert callable(mod.upgrade) and callable(mod.downgrade)
         chain.append((mod.down_revision, mod.revision))
-    assert chain == [("0006_perf_indexes", "0007_pg_perf_tuning"), ("0007_pg_perf_tuning", "0008_late_fees")]
+    assert chain == [
+        ("0006_perf_indexes", "0007_pg_perf_tuning"),
+        ("0007_pg_perf_tuning", "0008_late_fees"),
+        ("0008_late_fees", "0009_holds_and_password_reset"),
+    ]
     assert chain[-1][1] == EXPECTED_REVISION
 
 

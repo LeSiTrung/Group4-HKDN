@@ -85,7 +85,11 @@ def test_loan_rules_are_answered_with_a_figure_and_a_caveat(ask, question, expec
 @pytest.mark.parametrize(('question', 'expected'), [
     ('Mượn sách trên web này như thế nào?', 'nhận sách tại quầy'),
     ('Đăng ký mượn xong thì làm gì tiếp?', 'đọc mã phiếu'),
-    ('Đăng ký mượn rồi mà không đến lấy thì sao?', 'không bị tính phí khi chưa nhận sách'),
+    ('Đăng ký mượn rồi mà không đến lấy thì sao?', 'phiếu tự hủy'),
+    ('Thư viện giữ sách cho mình mấy ngày?', '**Website giữ sách cho bạn 3 ngày'),
+    ('Đăng ký mượn thì bao lâu phải đến lấy sách?', '3 ngày kể từ hôm đăng ký'),
+    ('Tôi quên mật khẩu thì làm sao?', 'Mang thẻ bạn đọc đến quầy'),
+    ('Quên mật khẩu trên website này', 'Quên mật khẩu?'),
     ('Muốn hủy đăng ký mượn thì làm sao?', 'Hủy đăng ký'),
     ('mượn hộ bạn được không', 'thẻ của chính mình'),
     ('sinh viên năm nhất có được mượn sách không', '**Được.'),
@@ -100,6 +104,20 @@ def test_everyday_steps_are_answered_without_searching_the_catalogue(ask, questi
     reply = ask(question)
     assert expected in reply['answer'], reply['answer']
     assert reply['status'] == 'answered' and reply['books'] == [] and reply['suggestions']
+
+
+def test_answers_follow_the_configured_hold_ceiling_and_mail(app, ask, monkeypatch):
+    monkeypatch.setattr(app.state.settings, 'circulation_hold_days', 0)
+    assert 'Thủ thư cũng có thể hủy phiếu' in ask('Đăng ký mượn rồi mà không đến lấy thì sao?')['answer']
+    assert 'tự hủy' not in ask('Đăng ký mượn xong thì làm gì tiếp?')['answer']
+
+    monkeypatch.setattr(app.state.settings, 'circulation_late_fee_max', 20000)
+    capped = ask('Sách quá hạn 30 ngày 2 cuốn thì đóng bao nhiêu tiền?')['answer']
+    assert 'tối đa 20.000đ mỗi cuốn, tổng **40.000đ**' in capped and '- Mỗi cuốn không quá 20.000đ.' in capped
+    assert '**5.000đ**' in ask('Sách quá hạn 5 ngày thì đóng bao nhiêu tiền?')['answer']
+
+    monkeypatch.setattr('app.services.study_mail.configured', lambda: True)
+    assert 'bấm **Gửi mã**' in ask('quên mật khẩu')['answer']
 
 
 @pytest.mark.parametrize('question', [

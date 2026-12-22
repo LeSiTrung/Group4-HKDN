@@ -6,8 +6,11 @@ disagree on the fee and the loan term, so those answers stay "needs_confirmation
 import re
 from dataclasses import dataclass, field
 
+from . import study_mail
 from .circulation import (
     format_vnd,
+    hold_days,
+    late_fee_max,
     late_fee_rate,
     list_user_loans,
     self_service,
@@ -84,6 +87,8 @@ class Rules:
     renew_days: int
     fee: int
     self_service: bool
+    hold_days: int = 0
+    fee_max: int = 0
 
     @classmethod
     def of(cls, settings):
@@ -93,7 +98,12 @@ class Rules:
             getattr(settings, 'circulation_renew_days', 7),
             late_fee_rate(settings),
             self_service(settings),
+            hold_days(settings),
+            late_fee_max(settings),
         )
+
+    def fee_for(self, days):
+        return min(days * self.fee, self.fee_max) if self.fee_max else days * self.fee
 
 
 def _count(pattern, q):
@@ -115,8 +125,11 @@ def _late_example(q, rules):
         books = _count(rf'\b{_NUMBER} (?:cuon|quyen|sach|tai lieu|giao trinh)\b', q)
     if days:
         books = books or 1
+        if rules.fee_for(days) < days * rules.fee:
+            return (f'- Với {books} cuốn trễ {days} ngày: áp dụng mức tối đa {format_vnd(rules.fee_max)} mỗi cuốn, '
+                    f'tổng **{format_vnd(books * rules.fee_max)}**.')
         return f'- Với {books} cuốn trễ {days} ngày: {books} × {days} × {format_vnd(rules.fee)} = **{format_vnd(books * days * rules.fee)}**.'
-    return f'- Ví dụ, 1 cuốn trễ 5 ngày là {format_vnd(5 * rules.fee)}.'
+    return f'- Ví dụ, 1 cuốn trễ 5 ngày là {format_vnd(rules.fee_for(5))}.'
 
 
 _FEE_CAVEAT = (
@@ -126,7 +139,11 @@ _FEE_CAVEAT = (
 
 
 def _late_fee(q, rules):
-    cap = '- Website không đặt mức trần. Phí ngừng tăng khi thư viện nhận lại sách.\n' if re.search(r'\btoi da\b', q) else ''
+    cap = ''
+    if rules.fee_max:
+        cap = f'- Mỗi cuốn không quá {format_vnd(rules.fee_max)}.\n'
+    elif re.search(r'\btoi da\b', q):
+        cap = '- Website không đặt mức trần. Phí ngừng tăng khi thư viện nhận lại sách.\n'
     yes = 'Có. ' if re.search(r'\bco (?:bi |phai |can |mat |ton |tinh )', q) and re.search(r'\bkhong(?: a| vay)?$', q) else ''
     return Help(
         f'**{yes}Phí trễ hạn là {format_vnd(rules.fee)} mỗi cuốn, mỗi ngày.**\n\n'
@@ -388,13 +405,25 @@ def _after_reserve(q, rules):
         '1. Mở mục **Sách đang mượn** và ghi lại mã phiếu.\n'
         f'2. Đến quầy trong giờ phục vụ ({_DESK_HOURS}) và đọc mã phiếu.\n'
         f'3. Kiểm tra sách trước khi nhận. Hạn trả là {rules.loan_days} ngày kể từ hôm nhận.\n\n'
-        'Nếu không cần nữa, bạn hủy phiếu trong cùng mục để người khác mượn được.',
+        + (f'Website giữ sách cho bạn {rules.hold_days} ngày kể từ hôm đăng ký. Quá hạn này, phiếu tự hủy. ' if rules.hold_days else '')
+        + 'Nếu không cần nữa, bạn hủy phiếu trong cùng mục để người khác mượn được.',
         'answered', (_LOAN_PAGE,), ('borrowing_guide',),
         ['Thư viện mở cửa lúc mấy giờ hôm nay?', 'Muốn hủy đăng ký mượn thì làm sao?'],
     )
 
 
 def _no_pickup(q, rules):
+    if rules.hold_days:
+        return Help(
+            f'**Website giữ sách cho bạn {rules.hold_days} ngày kể từ hôm đăng ký. Quá hạn mà chưa nhận, phiếu tự hủy** '
+            'và bạn không mất phí.\n\n'
+            '- Xem ngày cuối để nhận từng cuốn trong mục **Sách đang mượn**.\n'
+            f'- Trước ngày đó, phiếu vẫn tính vào giới hạn {rules.max_loans} cuốn. Nếu không cần nữa, bạn chọn '
+            '**Hủy đăng ký** để người khác mượn được.\n'
+            '- Phiếu đã tự hủy mà vẫn cần sách, bạn đăng ký lại.',
+            'answered', (_LOAN_PAGE,), ('borrowing_guide',),
+            ['Muốn hủy đăng ký mượn thì làm sao?', 'Thư viện mở cửa lúc mấy giờ hôm nay?'],
+        )
     return Help(
         '**Bạn không bị tính phí khi chưa nhận sách.** Tuy vậy, phiếu vẫn giữ một bản và vẫn tính vào '
         f'giới hạn {rules.max_loans} cuốn của bạn cho đến khi bạn hủy.\n\n'
@@ -555,10 +584,20 @@ def _fee_dispute(q, rules):
 
 def _site_account(q, rules):
     if re.search(r'\b(?:quen|mat|doi|dat lai|khong nho)\b.*\bmat khau\b', q):
+        first = (
+            '1. Bấm **Đăng nhập**, chọn **Quên mật khẩu?**, nhập email rồi bấm **Gửi mã**.\n'
+            '2. Mở email, lấy mã gồm 8 chữ số.\n'
+            if study_mail.configured() else
+            '1. Mang thẻ bạn đọc đến quầy để thư viện cấp mã gồm 8 chữ số.\n'
+            '2. Trên website, bấm **Đăng nhập** rồi chọn **Quên mật khẩu?**.\n'
+        )
         return Help(
-            '**Website chưa có chức năng tự đặt lại mật khẩu khi bạn quên.** Bạn liên hệ thư viện để được hỗ trợ:\n'
-            f'{CONTACT_LINES}\n\n'
-            'Nếu còn đăng nhập được, bạn đổi mật khẩu trong mục **Tài khoản**. Đừng gửi mật khẩu cho mình hay cho bất kỳ ai.',
+            '**Bạn đặt lại mật khẩu bằng mã dùng một lần.**\n\n'
+            f'{first}'
+            '3. Nhập email, mã và mật khẩu mới ít nhất 12 ký tự. Mã hết hạn sau 30 phút.\n\n'
+            'Nếu còn đăng nhập được, bạn đổi mật khẩu trong mục **Tài khoản**. OPAC và Thư viện số dùng tài khoản riêng. '
+            'Đừng gửi mật khẩu hay mã cho mình hoặc cho bất kỳ ai.\n\n'
+            f'Cần hỗ trợ, bạn liên hệ thư viện:\n{CONTACT_LINES}',
             'answered', (_CONTACT_PAGE,), ('hours_contact',), ['Quên mật khẩu OPAC thì làm sao?'],
         )
     return Help(
@@ -674,6 +713,7 @@ _TOPICS = (
                        r'^(?:(?:khong phai|dau phai) (?:cai|y) (?:nay|do|vay))$')),
     (_fee_dispute, _asks(r'\b(?:phat|phi|tien phat)\b.*\b(?:oan|nham|sai|vo ly|khong dung|khieu nai)\b', r'\b(?:khieu nai|mien|giam|xin mien|xin giam)\b.*\b(?:phi|phat|tien phat)\b')),
     (_site_account, _asks(r'\b(?:tai khoan|mat khau)\b.*\b(?:web|website|trang (?:web )?nay|o day|tren day)\b',
+                          rf'^(?:(?:{_SELF}|lam sao|lam the nao|cach|muon|de|cho|hoi|bi|lo|vua) )*(?:quen|doi|dat lai|lay lai|khong nho) (?:lai )?mat khau(?: (?:dang nhap|roi|thi|cua (?:toi|minh|em)))*(?: (?:lam sao|lam gi|the nao|nhu the nao|phai lam sao|phai lam gi|sao|o dau|kieu gi|duoc khong|a|vay|bay gio))*$',
                           r'^(?:(?:toi|minh|em|lam sao|lam the nao|cach|muon|de|cho|hoi) )*(?:dang k[iy]|tao|mo|lap) tai khoan(?: (?:nhu )?(?:the nao|lam sao|o dau|kieu gi|ra sao|ban doc|moi))*(?: a)?$')),
     (_catalog_size, _asks(r'\bthu vien\b(?: \w+){0,3} bao nhieu (?:dau |cuon |quyen )?(?:sach|tai lieu|an pham)(?: (?:vay|the|a|tat ca))*$',
                           r'^(?:co )?(?:tat ca |tong cong )?bao nhieu (?:dau |cuon )?(?:sach|tai lieu) (?:trong|o) (?:thu vien|danh muc)\b')),
@@ -700,7 +740,10 @@ _TOPICS = (
                       r'\b(?:phi|tien|muc) (?:phat|tre han|tra tre|qua han|tra cham)\b.*\b(?:bao nhieu|the nao|nhieu|may|tinh)\b')),
     (_cancel, _asks(r'\b(?:huy|bo|rut) (?:phieu |yeu cau |viec )?(?:dang k[iy]|dat (?:cho|muon|truoc)|phieu)(?: muon)?\b.*\b(?:lam sao|the nao|o dau|cach|duoc|khong|kieu gi)\b',
                     r'\b(?:cach|lam sao|muon) (?:de )?huy (?:dang k[iy]|dat cho|phieu)\b')),
-    (_no_pickup, _asks(r'\b(?:dang k[iy]|dat)\b.*\b(?:khong|chua|quen) (?:\w+ )?(?:den |toi |di |ra )?(?:lay|nhan)\b')),
+    (_no_pickup, _asks(r'\b(?:dang k[iy]|dat)\b.*\b(?:khong|chua|quen) (?:\w+ )?(?:den |toi |di |ra )?(?:lay|nhan)\b',
+                       r'\bgiu (?:sach |phieu )?cho\b.*\b(?:bao lau|may ngay|bao nhieu ngay|(?:den|toi) (?:khi nao|bao gio|ngay nao))\b',
+                       r'\b(?:bao lau|may ngay|bao nhieu ngay|khi nao|bao gio)\b.*\b(?:phai|can) (?:den |toi |di |ra )?(?:quay )?(?:lay|nhan) sach\b',
+                       r'\bphieu (?:\w+ ){0,3}(?:tu huy|bi huy|het han)\b')),
     (_after_reserve, _asks(r'\b(?:dang k[iy](?: muon)?|dat (?:cho|muon))(?: sach)? (?:xong|roi|thanh cong)\b.*\b(?:lam gi|the nao|lam sao|o dau|khi nao|sao|bao gio)\b',
                            r'\bsau khi (?:dang k[iy]|dat)(?: muon| cho)?\b.*\b(?:lam gi|the nao|lam sao|o dau)\b',
                            r'\b(?:nhan|lay) sach (?:da )?(?:dang k[iy]|dat)\b.*\b(?:o dau|the nao|lam sao|khi nao)\b')),

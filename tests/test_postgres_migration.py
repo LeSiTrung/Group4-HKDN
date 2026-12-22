@@ -126,6 +126,8 @@ def test_upgrade_existing_schema_and_rollback(target):
         pg.execute("INSERT INTO catalog_loans(user_id,book_id,status) VALUES (1,1,'returned')")
         command.upgrade(config, "head")
         assert fee_columns(pg) == 5
+        assert pg.execute("SELECT hold_until FROM catalog_loans").fetchone() == (None,)
+        assert pg.execute("SELECT count(*) FROM password_resets").fetchone() == (0,)
         assert pg.execute("SELECT fee_status, fee_amount FROM catalog_loans").fetchone() == ("none", 0)
     from app.database.postgres import PostgresStore
 
@@ -293,6 +295,59 @@ def test_postgres_late_fee_blocks_borrowing_until_one_desk_settles_it(direct_pai
     listing = desk.get("/api/admin/circulation/loans", params={"status": "all"}).json()
     assert listing["fees"]["paid"] == {"count": 1, "amount": 4000}
     assert reader.post("/api/circulation/books/10/reserve").status_code == 201
+
+
+def test_postgres_two_nodes_release_an_expired_hold_once(direct_pair):
+    from app.services.circulation import release_expired_holds
+
+    a, b = direct_pair
+    with a.app.state.db() as db:
+        db.execute("UPDATE catalog_loans SET status='returned' WHERE book_id=10")
+    loan = a.post("/api/circulation/books/10/reserve").json()["loan"]
+    assert loan["pickup_by"] == (today() + timedelta(days=3)).isoformat()
+    # The only copy is held, so the other reader waits until the deadline has passed.
+    assert b.post("/api/circulation/books/10/reserve").status_code == 409
+    with a.app.state.db() as db:
+        db.execute("UPDATE catalog_loans SET hold_until=? WHERE id=?", ((today() - timedelta(days=1)).isoformat(), loan["id"]))
+
+    def sweep(client):
+        with client.app.state.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            return release_expired_holds(db, client.app.state.settings)
+
+    with ThreadPoolExecutor(2) as workers:
+        assert sorted(workers.map(sweep, (a, b))) == [0, 1]
+    with a.app.state.db() as db:
+        assert db.execute("SELECT count(*) FROM audit WHERE action='circulation.hold.expired'").fetchone()[0] == 1
+    assert a.get("/api/circulation/loans", params={"status": "history"}).json()["items"][0]["expired"] is True
+    assert b.post("/api/circulation/books/10/reserve").status_code == 201
+
+
+def test_postgres_reset_code_works_once_across_nodes(direct_pair):
+    reader, admin = direct_pair
+    _promote_to_desk(admin)
+    with admin.app.state.db() as db:
+        db.execute("UPDATE users SET role='admin' WHERE role='librarian'")
+        user_id = db.execute("SELECT id FROM users WHERE email='reader0@example.org'").fetchone()[0]
+    code = admin.post(f"/api/admin/users/{user_id}/reset-code").json()["code"]
+    body = {"email": "reader0@example.org", "code": code, "new_password": "another-password-456"}
+    with ThreadPoolExecutor(2) as workers:
+        results = list(workers.map(lambda client: client.post("/api/auth/password/reset", json=body), direct_pair))
+    assert sorted(r.status_code for r in results) == [200, 400]
+    assert reader.get("/api/auth/me").status_code == 401
+    login = {"email": "reader0@example.org", "password": "another-password-456"}
+    assert reader.post("/api/auth/login", json=login).status_code == 200
+
+
+def test_postgres_reset_email_is_limited(direct_pair, monkeypatch):
+    from app.services import study_mail
+
+    sent = []
+    monkeypatch.setattr(study_mail, "configured", lambda: True)
+    monkeypatch.setattr(study_mail, "send", lambda *args: sent.append(args[0]))
+    for client in (*direct_pair, *direct_pair):
+        assert client.post("/api/auth/password/forgot", json={"email": "reader0@example.org"}).status_code == 202
+    assert sent == ["reader0@example.org"]
 
 
 def test_postgres_mail_claim(direct_pair, monkeypatch):

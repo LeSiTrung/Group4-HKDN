@@ -1,24 +1,35 @@
 import hashlib
+import logging
 import re
 import secrets
+import smtplib
 import sqlite3
 import time
 from contextlib import contextmanager
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Request,
+    Response,
+)
 from psycopg.errors import UniqueViolation
 from pwdlib import PasswordHash
 from pydantic import BaseModel, Field, field_validator
 
+from ..services import study_mail
+
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix='/auth', tags=['accounts'])
 password_hash = PasswordHash.recommended()
 DUMMY_HASH = password_hash.hash('not-an-account-password')
 
 
-class Login(BaseModel):
+class AccountEmail(BaseModel):
     email: str = Field(min_length=3, max_length=254)
-    password: str = Field(min_length=1, max_length=128)
 
     @field_validator('email')
     @classmethod
@@ -27,6 +38,10 @@ class Login(BaseModel):
         if not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', v):
             raise ValueError('Email không hợp lệ.')
         return v
+
+
+class Login(AccountEmail):
+    password: str = Field(min_length=1, max_length=128)
 
 
 class Registration(Login):
@@ -276,9 +291,103 @@ def change_password(body: PasswordChange, request: Request, response: Response, 
     hashed = password_hash.hash(body.new_password)
     with request.app.state.db() as db:
         ensure_current_account(db, user)
-        db.execute('UPDATE users SET password_hash=? WHERE id=?', (hashed, user['id']))
-        db.execute('DELETE FROM sessions WHERE user_id=?', (user['id'],))
+        set_password(db, user['id'], hashed)
     start_session(request, response, user['id'], hashed)
+    return {'ok': True}
+
+
+def set_password(db, user_id, hashed):
+    """Store a new password, sign every device out and drop any unused reset code."""
+    db.execute('UPDATE users SET password_hash=? WHERE id=?', (hashed, user_id))
+    db.execute('DELETE FROM sessions WHERE user_id=?', (user_id,))
+    db.execute('DELETE FROM password_resets WHERE user_id=?', (user_id,))
+
+
+RESET_CODE_MINUTES = 30
+RESET_CODE_ATTEMPTS = 5
+RESET_EMAILS_PER_DAY = 5
+
+
+def issue_reset_code(db, user_id):
+    """Replace any earlier code of this account. Only the hash is stored; the code is shown once."""
+    code = f'{secrets.randbelow(10 ** 8):08d}'
+    db.execute(
+        'INSERT INTO password_resets(user_id,code_hash,issued_at,attempts) VALUES (?,?,?,0) '
+        'ON CONFLICT(user_id) DO UPDATE SET code_hash=excluded.code_hash, issued_at=excluded.issued_at, attempts=0',
+        (user_id, password_hash.hash(code), int(time.time())),
+    )
+    return code
+
+
+def _email_reset_code(connect, email):
+    """Runs after the response, so neither timing nor content reveals whether the account exists."""
+    with connect() as db:
+        db.execute('BEGIN IMMEDIATE')
+        lock = ' FOR NO KEY UPDATE' if getattr(db, 'postgres', False) else ''
+        # Staff accounts can change library data, so another administrator resets those in person.
+        user = db.execute("SELECT id FROM users WHERE email=? AND active=TRUE AND role='reader'" + lock, (email,)).fetchone()
+        if not user:
+            return
+        pending = db.execute('SELECT issued_at FROM password_resets WHERE user_id=?', (user['id'],)).fetchone()
+        sent = db.execute(
+            "SELECT count(*) FROM audit WHERE action='password.code.email' AND target=? "
+            "AND created_at>strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 day')", (str(user['id']),),
+        ).fetchone()[0]
+        if sent >= RESET_EMAILS_PER_DAY or (pending and time.time() - pending['issued_at'] < 120):
+            return
+        code = issue_reset_code(db, user['id'])
+        db.execute("INSERT INTO audit(actor_id,action,target) VALUES (NULL,'password.code.email',?)", (str(user['id']),))
+    try:
+        study_mail.send(
+            email, 'Mã đặt lại mật khẩu Thư viện UTH',
+            f'Mã của bạn: {code[:4]} {code[4:]}\nMã dùng một lần, hết hạn sau {RESET_CODE_MINUTES} phút.\n\n'
+            'Nếu bạn không yêu cầu, hãy bỏ qua thư này. Mật khẩu hiện tại vẫn dùng được. Đừng gửi mã cho người khác.',
+        )
+    except (OSError, ValueError, smtplib.SMTPException) as exc:
+        logger.warning('password_code_email_failed', extra={'error_type': type(exc).__name__})
+
+
+@router.post('/password/forgot', status_code=202)
+def forgot_password(body: AccountEmail, request: Request, background: BackgroundTasks):
+    if not study_mail.configured():
+        raise HTTPException(409, 'Website chưa gửi được mã qua email. Hãy liên hệ thư viện để nhận mã.')
+    background.add_task(_email_reset_code, request.app.state.db, body.email)
+    return {'ok': True}
+
+
+class PasswordReset(AccountEmail):
+    code: str = Field(max_length=20)
+    new_password: str = Field(min_length=12, max_length=128)
+
+    @field_validator('code')
+    @classmethod
+    def code_digits(cls, v):
+        digits = re.sub(r'[\s-]', '', v)
+        if not re.fullmatch(r'[0-9]{8}', digits):
+            raise ValueError('Mã gồm 8 chữ số.')
+        return digits
+
+
+@router.post('/password/reset')
+def reset_password(body: PasswordReset, request: Request):
+    hashed = password_hash.hash(body.new_password)
+    with request.app.state.db() as db:
+        db.execute('BEGIN IMMEDIATE')
+        row = db.execute(
+            'SELECT r.user_id, r.code_hash, r.issued_at, r.attempts FROM password_resets r '
+            'JOIN users u ON u.id=r.user_id WHERE u.email=? AND u.active=TRUE'
+            + (' FOR UPDATE OF r' if getattr(db, 'postgres', False) else ''), (body.email,),
+        ).fetchone()
+        usable = bool(row) and row['attempts'] < RESET_CODE_ATTEMPTS and time.time() - row['issued_at'] < RESET_CODE_MINUTES * 60
+        valid = password_hash.verify(body.code, row['code_hash'] if usable else DUMMY_HASH) and usable
+        if valid:
+            set_password(db, row['user_id'], hashed)
+            db.execute("INSERT INTO audit(actor_id,action,target) VALUES (?,'password.reset',?)", (row['user_id'], str(row['user_id'])))
+        elif usable:
+            db.execute('UPDATE password_resets SET attempts=attempts+1 WHERE user_id=?', (row['user_id'],))
+    # Raised after the transaction so a wrong guess is always counted.
+    if not valid:
+        raise HTTPException(400, 'Mã không đúng hoặc đã hết hạn. Kiểm tra lại email và mã, hoặc xin mã mới.')
     return {'ok': True}
 
 

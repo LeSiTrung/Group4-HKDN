@@ -61,10 +61,12 @@ from ..services.llm_service import provider_name
 from ..services.ocr_service import ocr_status
 from ..services.rag_service import VectorDocuments
 from .auth import (
+    RESET_CODE_MINUTES,
     AdminUser,
     Registration,
     StaffUser,
     admin_database,
+    issue_reset_code,
     password_hash,
     require_admin,
     require_staff,
@@ -1471,6 +1473,7 @@ def download_database_backup(request: Request, user: AdminUser):
             destination.execute('DELETE FROM sessions')
             destination.execute('DELETE FROM channel_tokens')
             destination.execute('UPDATE study_mail SET challenge=NULL, issued=0, attempts=0')
+            destination.execute('DELETE FROM password_resets')
             # Include the event in the exported snapshot. The live database
             # records it once the snapshot file is verified ready to stream.
             audit(destination, user['id'], 'system.backup', stamp)
@@ -1731,6 +1734,7 @@ def user_state(
         role_changed = next_role != target['role']
         if not next_active or role_changed:
             db.execute('DELETE FROM sessions WHERE user_id=?', (user_id,))
+            db.execute('DELETE FROM password_resets WHERE user_id=?', (user_id,))
         if body.active is not None and bool(body.active) != bool(target['active']):
             audit(db, user['id'], 'user.active', f'{user_id}:{"active" if next_active else "locked"}')
         if role_changed:
@@ -1739,6 +1743,27 @@ def user_state(
             db.execute('SELECT id, email, name, role, active, created_at FROM users WHERE id=?', (user_id,)).fetchone()
         )
     return {'ok': True, 'user': updated}
+
+
+@router.post('/users/{user_id}/reset-code', dependencies=[Depends(require_admin)])
+def user_reset_code(
+    user_id: Annotated[int, Path(gt=0, le=9223372036854775807)],
+    request: Request,
+    user: AdminUser,
+):
+    """One-time code for someone who proved at the desk that the account is theirs. Staff never see a password."""
+    with admin_database(request, user, write=True) as db:
+        if user_id == user['id']:
+            raise HTTPException(409, 'Hãy đổi mật khẩu của chính bạn trong mục Tài khoản.')
+        lock = ' FOR NO KEY UPDATE' if getattr(db, 'postgres', False) else ''
+        target = db.execute('SELECT active FROM users WHERE id=?' + lock, (user_id,)).fetchone()
+        if not target:
+            raise HTTPException(404, 'Không tìm thấy người dùng.')
+        if not target['active']:
+            raise HTTPException(409, 'Tài khoản đang bị khóa. Hãy mở khóa trước khi cấp mã.')
+        code = issue_reset_code(db, user_id)
+        audit(db, user['id'], 'user.reset_code', str(user_id))
+    return {'code': code, 'expires_in_minutes': RESET_CODE_MINUTES}
 
 
 Weekday = Annotated[int, Field(strict=True, ge=0, le=6)]
