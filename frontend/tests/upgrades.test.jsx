@@ -115,13 +115,24 @@ describe('Academic citation generator (APA 7, IEEE, BibTeX)', () => {
     expect(apa.text).toContain(sampleBook.url)
 
     const ieee = formatCitation(sampleBook, 'ieee')
-    expect(ieee.text).toContain('Nguyễn Văn An, Trần Thị Bình "Giáo trình lập trình Python,"')
+    expect(ieee.text).toContain('Nguyễn Văn An, Trần Thị Bình, "Giáo trình lập trình Python,"')
     expect(ieee.text).toContain('2024.')
 
     const bib = formatCitation(sampleBook, 'bibtex')
     expect(bib.text).toContain('@book{an2024_42,')
     expect(bib.text).toContain('author = {Nguyễn Văn An and Trần Thị Bình}')
     expect(bib.text).toContain('year = {2024}')
+  })
+
+  it.each([
+    ['TS. Nguyễn Văn Hinh (Chủ biên); ThS. Đặng Thị Bích Hoài, ThS. Nguyễn Thị Hồng Thu', 'Nguyễn Văn Hinh, Đặng Thị Bích Hoài & Nguyễn Thị Hồng Thu'],
+    ['Lê Tùng; GVHD. ThS. Nguyễn Hữu Vĩnh San', 'Lê Tùng'],
+    ['Al Ries; Hoài Thanh, Mai Nga (dịch)', 'Al Ries'],
+    ['Hà Vũ Hiển (dịch)', 'Hà Vũ Hiển'],
+    ['Jurafsky, Martin', 'Jurafsky, Martin'],
+    ['PGS. TS. Điện trưởng Nguyễn Hữu Khương', 'Nguyễn Hữu Khương'],
+  ])('cites the writers of "%s"', (author, cited) => {
+    expect(formatCitation({ ...sampleBook, title: 'Sách A : Tập 1', author }, 'apa').text).toContain(`${cited}. (2024). Sách A: Tập 1. Thư viện`)
   })
 
   it('reports missing author and year honestly without inventing metadata', () => {

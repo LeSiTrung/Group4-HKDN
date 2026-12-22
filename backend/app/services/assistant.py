@@ -21,6 +21,7 @@ from .catalog import (
     book_position,
     book_query,
     book_reference,
+    citation_authors,
     clean_subjects,
     clean_summary_text,
     contextual_question,
@@ -1292,8 +1293,7 @@ def _same_author_reply(state, question, history, book_id=None):
                              'Hãy ghi số thứ tự trong danh sách.' if shown else 'Hãy tìm một cuốn trước, hoặc ghi tên tác giả.'),
                          'clarify', suggestions=[f'Sách cùng tác giả cuốn số {n}' for n in range(1, min(len(shown), 3) + 1)]),
                 **({'books': shown, 'list_book_ids': [book['id'] for book in shown]} if shown else {})}
-    author = re.sub(r'\([^)]*\)', '', (origin['author'] or '').split(';')[0]).strip()
-    author = re.sub(r'^(?:(?:GS|PGS|TS|ThS|KS|CN|BS|ĐT|Điện trưởng|Thạc sĩ|Tiến sĩ)\b\.?\s*)+', '', author, flags=re.IGNORECASE)
+    author = next(iter(citation_authors(origin['author'])), '')
     context = {'context_query': f'Tìm sách của tác giả {author}'}
     if not author:
         return {**result(f'Biểu ghi **{origin["title"]}** chưa ghi tên tác giả.', 'needs_confirmation', mode='catalog'), 'books': [origin]}

@@ -180,7 +180,7 @@ def clean_subjects(book, *, limit=5):
         if not label:
             continue
         norm = normalize_catalog(label)
-        if not norm or norm in seen or norm in _GENERIC_SUBJECT_TAGS or norm in ('book', 'article', 'sach iec'):
+        if not norm or norm in seen or norm in _GENERIC_SUBJECT_TAGS or norm in ('book', 'article', 'thesis', 'other', 'sach iec'):
             continue
         if re.match(r'^(?:tv|ta)\s+', norm):
             continue
@@ -1667,15 +1667,43 @@ _BOOK_ATTRIBUTES=(
 )
 
 
+_DEGREES = re.compile(
+    r'^(?:(?:GS|PGS|TSKH|TS|PTS|Th\.?\s?S|KS|KTS|CN|GVCC|GVC|GV|NCS|NGƯT|NGND|VS|MTr|TTr|ĐT|Điện trưởng|Thuyền trưởng|Máy trưởng|MBA|PhD|Dr|Prof|Capt|Đ/C)(?=[\s.])\.?\s*)+', re.IGNORECASE)
+_HELPER = re.compile(
+    r'\((?:d|bd|hđ|h\.\s?đính|(?![^)]*(?:soạn|chủ biên))[^)]*(?:dịch|hiệu đính|vẽ tranh|giới thiệu|thẩm định)[^)]*)\)', re.IGNORECASE)
+
+
+_SUPERVISOR = re.compile(r'GV(?:HD|PB)', re.IGNORECASE)
+
+
+def citation_authors(raw):
+    """The writers of a record, without degrees, roles, translators or thesis supervisors."""
+    groups = [part.strip() for part in re.split(r'[;|]', unicodedata.normalize('NFC', raw or ''))]
+    groups = [group for group in groups if group and not _SUPERVISOR.match(group)]
+
+    def names(chosen):
+        found = []
+        for group in chosen:
+            plain = re.sub(r'\s*\([^)]*\)', '', group).strip()
+            parts = [part.strip() for part in plain.split(',') if re.search(r'\w', part)]
+            found += parts if all(re.search(r'\s', part) for part in parts) else [plain]
+        found = [_DEGREES.sub('', part) for part in found if not _SUPERVISOR.match(part)]
+        found = [' '.join(re.sub(r'[\s,:]+$', '', part).split()).replace(' ,', ',') for part in found]
+        return [name for name in found if name]
+
+    return names([group for group in groups if not _HELPER.search(group)]) or names(groups)
+
+
 def book_citations(book):
     """The same APA and IEEE text as frontend/src/utils/citations.js."""
-    authors = [part.strip() for part in re.split(r'[;|]', book.get('author') or '') if part.strip()]
+    authors = citation_authors(book.get('author'))
     year = re.search(r'(?<!\d)(?:1[89]\d{2}|20\d{2})(?!\d)', str(book.get('year') or ''))
-    title, url, library = book['title'].strip(), book.get('url') or '', 'Thư viện Trường Đại học Giao thông Vận tải TP.HCM (UTH)'
+    title = re.sub(r' ([:;,.])(?= |$)', r'\1', ' '.join(unicodedata.normalize('NFC', book['title']).split()))
+    url, library = book.get('url') or '', 'Thư viện Trường Đại học Giao thông Vận tải TP.HCM (UTH)'
     date = f'({year[0]})' if year else '(n.d.)'
     names = f"{', '.join(authors[:-1])} & {authors[-1]}" if len(authors) > 1 else ''.join(authors)
     apa = f'{names}. {date}. {title}. {library}. {url}' if names else f'{title}. {date}. {library}. {url}'
-    ieee = [', '.join(authors), f'"{title},"', f'{library} {year[0]}.' if year else f'{library}.', f'[Trực tuyến]. Địa chỉ: {url}' if url else '']
+    ieee = [f"{', '.join(authors)}," if authors else '', f'"{title},"', f'{library} {year[0]}.' if year else f'{library}.', f'[Trực tuyến]. Địa chỉ: {url}' if url else '']
     return apa.strip(), ' '.join(part for part in ieee if part)
 
 

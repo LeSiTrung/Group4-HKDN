@@ -2,7 +2,7 @@
 
 import pytest
 from app.main import create_app
-from app.services.catalog import BookInput, save_book
+from app.services.catalog import BookInput, book_citations, citation_authors, save_book
 from app.services.knowledge import today
 from fastapi.testclient import TestClient
 
@@ -91,3 +91,24 @@ def test_writing_guidance_and_reading_plans_are_not_ghostwriting(ask):
     assert 'khoa ban hành' in ask('Cách trình bày luận văn tốt nghiệp')['answer']
     for question in ('Lập giúp mình lộ trình đọc cho đồ án kế toán', 'Tìm sách về cách viết luận văn', 'Làm sao để mượn luận văn?'):
         assert 'không viết hộ' not in ask(question)['answer'], question
+
+
+@pytest.mark.parametrize(('author', 'cited'), [
+    ('TS. Nguyễn Văn Hinh (Chủ biên); ThS. Đặng Thị Bích Hoài, ThS. Nguyễn Thị Hồng Thu',
+     ['Nguyễn Văn Hinh', 'Đặng Thị Bích Hoài', 'Nguyễn Thị Hồng Thu']),
+    ('Lê Tùng; GVHD. ThS. Nguyễn Hữu Vĩnh San', ['Lê Tùng']),
+    ('Al Ries; Hoài Thanh, Mai Nga (dịch)', ['Al Ries']),
+    ('Hà Vũ Hiển (dịch)', ['Hà Vũ Hiển']),
+    ('Jurafsky, Martin', ['Jurafsky, Martin']),
+    ('PGS. TS. Điện trưởng Nguyễn Hữu Khương', ['Nguyễn Hữu Khương']),
+    ('', []), (None, []),
+])
+def test_a_citation_names_the_writers_only(author, cited):
+    """The same cases as "cites the writers of" in frontend/tests/upgrades.test.jsx."""
+    assert citation_authors(author) == cited
+
+
+def test_the_citation_text_has_clean_punctuation():
+    apa, ieee = book_citations({'title': 'Sách A : Tập 1', 'author': 'TS. Lê A (Chủ biên); Trần Thị B', 'year': '2024', 'url': 'https://example.test'})
+    assert apa.startswith('Lê A & Trần Thị B. (2024). Sách A: Tập 1. Thư viện')
+    assert ieee.startswith('Lê A, Trần Thị B, "Sách A: Tập 1," Thư viện')

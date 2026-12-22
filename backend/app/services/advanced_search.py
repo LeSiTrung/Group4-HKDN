@@ -8,6 +8,7 @@ from functools import lru_cache
 
 from .catalog import (
     _normalized_metadata,
+    clean_subjects,
     clean_summary_text,
     extract_opac_item_id,
     normalize_catalog,
@@ -236,7 +237,7 @@ def _describe(book):
         copies = f"{circ['available']} bản theo kho địa phương"
     marc = book.get("marc") or {}
     summary = (
-        clean_summary_text(marc.get("summary") or "") or book.get("subjects") or ""
+        clean_summary_text(marc.get("summary") or "") or "; ".join(clean_subjects(book))
     )
     fields = [
         ("Tác giả", book.get("author")),
@@ -246,6 +247,8 @@ def _describe(book):
         ("Kệ", info["shelf"]),
         ("Tình trạng", copies),
     ]
+    if book.get("kind") == "digital":  # a digital document has no shelf to confirm
+        fields = [field for field in fields if field[0] != "Kệ"]
     return "\n".join(f"• {key} — {value or 'chưa xác nhận'}" for key, value in fields)
 
 
