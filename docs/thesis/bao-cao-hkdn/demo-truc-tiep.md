@@ -91,9 +91,9 @@ Dùng tài khoản quản trị của bạn, vào **Quản lý mượn trả**. 
 
 | Bước | Thao tác | Màn hình hiện | Lời nói |
 |---|---|---|---|
-| C1 ★ | Gõ mã phiếu ở bước B2, ví dụ `#123`, bấm **Tìm kiếm**, rồi **Xác nhận nhận sách**. | Phiếu chuyển sang "Đang mượn" và có hạn trả. | "Sinh viên chỉ cần đọc mã phiếu." |
+| C1 ★ | Gõ mã phiếu ở bước B2, ví dụ `#123`, bấm **Tìm kiếm**, rồi **Xác nhận nhận sách**. Bấm xác nhận lần nữa trong hộp thoại. | Phiếu chuyển sang "Đang mượn" và có hạn trả. | "Sinh viên chỉ cần đọc mã phiếu." |
 | C2 ★ | Chuyển sang cửa sổ Minh An, tải lại **Sách đang mượn**. | Cuốn vừa nhận có hạn trả. | "Hai bên cùng nhìn một dữ liệu." |
-| C3 ★ | Xóa ô tìm, gõ `binh`. Ở cuốn quá hạn, bấm **Xác nhận trả sách**. | Hộp **Thu phí trễ hạn** với số tiền đã chốt. | "Mức phí khóa lại lúc trả. Sau này đổi quy định cũng không làm đổi khoản cũ." |
+| C3 ★ | Xóa ô tìm, gõ `binh`. Ở cuốn quá hạn, bấm **Xác nhận trả sách**, rồi xác nhận lần nữa trong hộp thoại. | Hộp **Thu phí trễ hạn** với số tiền đã chốt. | "Mức phí khóa lại lúc trả. Sau này đổi quy định cũng không làm đổi khoản cũ." |
 | C4 ★ | Bấm **Xác nhận đã thu**. | Phiếu ghi đã thu phí. | |
 | C5 | Trong cùng danh sách, chỉ vào phiếu đã được miễn phí 4.000đ, rồi nút **Miễn phí** ở phiếu còn nợ 12.000đ. Không bấm, để dành cho phần D. | Lý do miễn: "Bạn đọc nằm viện, có giấy xác nhận". | "Miễn phí phải ghi lý do và lưu vào nhật ký." |
 | C6 | Chỉ vào **Chỉnh số bản** và bấm **Xuất CSV toàn bộ**. | Tệp CSV mở được bằng Excel. | |
@@ -149,7 +149,7 @@ Bước này gây ấn tượng nhất với Hội đồng. Hãy tập ít nhấ
 
 3. Bấm **Lưu**, rồi **Xuất bản**.
 4. Quay lại cửa sổ khách, hỏi `Ai làm ra chatbot này?`. Trợ lý trả lời đúng tên nhóm và dẫn nguồn.
-5. Bấm **Gỡ xuất bản** rồi **Thu hồi** nếu không muốn giữ lại.
+5. Nếu không muốn giữ lại, bấm **Gỡ xuất bản**, rồi bấm biểu tượng thùng rác ở cùng thẻ và bấm **Xác nhận thu hồi**. Sau mỗi lần tập, hãy làm bước này: lệnh đặt lại dữ liệu không xóa mục tri thức, và nếu còn thì trợ lý trả lời được ngay từ bước 1.
 
 ## 8. Khi có sự cố
 

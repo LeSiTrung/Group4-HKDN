@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../services/chatApi.js'
-import { ErrorNotice, ExternalLink, Modal } from './UI.jsx'
+import { displayDate, ErrorNotice, ExternalLink, Modal, Status } from './UI.jsx'
+import { knowledgeCategoryLabel } from '../utils/text.js'
 
 export default function Editorial({ panel, onClose, mutate, busy, error, isAdmin, userId, inspect }) {
   const { kind, row } = panel || {}
@@ -36,7 +37,7 @@ export default function Editorial({ panel, onClose, mutate, busy, error, isAdmin
         <strong>{row.question}</strong>
         <p className="editorial-answer">{row.answer}</p>
         <ExternalLink href={row.source_url}>{row.source_title}</ExternalLink>
-        <p className="subtle">{row.category} · {row.status} · Đối chiếu {row.checked_at}</p>
+        <p className="subtle">{knowledgeCategoryLabel(row.category)} · <Status value={row.status} /> · Đối chiếu {displayDate(row.checked_at)}</p>
         {row.review_note && <p>Lý do trả lại · {row.review_note}</p>}
         {row.ai_instruction && <p className="destructive-text">Có câu giống chỉ dẫn gửi cho AI: “{row.ai_instruction}”. Hãy trả lại để sửa trước khi xuất bản.</p>}
       </article>}

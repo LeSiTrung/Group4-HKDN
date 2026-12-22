@@ -4,7 +4,7 @@ import { api, downloadApiFile } from '../services/chatApi.js'
 import { countFaqGuidesForKnowledge } from '../utils/faqGuideIndex.js'
 import { localTodayIso } from '../utils/download.js'
 import { displayDate, Empty, ErrorBoundary, ErrorNotice, ExternalLink, Field, Icon, Modal, Notice, Status } from './UI.jsx'
-import { foldSearch, safeTruncate } from '../utils/text.js'
+import { foldSearch, KNOWLEDGE_CATEGORY_CODES, knowledgeCategoryLabel, safeTruncate } from '../utils/text.js'
 import {
   AdminOverview,
   AuditAdmin,
@@ -496,7 +496,7 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
 
   const knowledgeCategories = useMemo(() => {
     if (!Array.isArray(rows) || tab !== 'knowledge') return []
-    return [...new Set(rows.map(row => row.category).filter(Boolean))].sort((a, b) => a.localeCompare(b))
+    return [...new Set(rows.map(row => row.category).filter(Boolean))].sort((a, b) => knowledgeCategoryLabel(a).localeCompare(knowledgeCategoryLabel(b), 'vi'))
   }, [rows, tab])
 
   useEffect(() => {
@@ -513,7 +513,7 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
         || row.review_state === filter || (filter === 'draft' ? !row.published : filter === 'expiring' ? Boolean(knowledgeExpiryInfo(row)) : row.status === filter)
       )
       && (categoryFilter === 'all' || row.category === categoryFilter)
-      && (!term || foldSearch([row.title, row.question, row.category, row.answer, row.source_title].join(' ')).includes(term))
+      && (!term || foldSearch([row.title, row.question, row.category, knowledgeCategoryLabel(row.category), row.answer, row.source_title].join(' ')).includes(term))
     ))
     if (knowledgeOrder === 'title') matches.sort((a, b) => a.title.localeCompare(b.title, 'vi'))
     if (knowledgeOrder === 'expiry') matches.sort((a, b) => (a.valid_until || '9999').localeCompare(b.valid_until || '9999'))
@@ -692,7 +692,7 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
               <label className="input-with-icon"><Icon name="search" /><input aria-label="Tìm trong kho tri thức" value={search} onChange={event => setSearch(event.target.value)} placeholder="Tìm tiêu đề, câu hỏi, nội dung, danh mục…" /></label>
               <select aria-label="Lọc danh mục tri thức" value={categoryFilter} onChange={event => setCategoryFilter(event.target.value)}>
                 <option value="all">Tất cả danh mục</option>
-                {knowledgeCategories.map(cat => <option key={cat} value={cat}>{cat}</option>)}
+                {knowledgeCategories.map(cat => <option key={cat} value={cat}>{knowledgeCategoryLabel(cat)}</option>)}
               </select>
               <select aria-label="Lọc trạng thái tri thức" value={filter} onChange={event => setFilter(event.target.value)}>
                 <option value="all">Tất cả trạng thái</option>
@@ -763,7 +763,7 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
                             onChange={() => setSelectedKnowledgeIds(current => (current.includes(row.id) ? current.filter(id => id !== row.id) : [...current, row.id]))}
                           />
                         )}
-                        <span className="eyebrow">{row.category || 'THÔNG TIN CHUNG'}</span>
+                        <span className="eyebrow">{knowledgeCategoryLabel(row.category)}</span>
                         <Status value={row.status} />
                         <span className={`badge ${row.published ? 'success' : 'warning'}`}>{row.published ? 'Đã xuất bản' : 'Bản nháp'}</span>
                         {row.status === 'reviewed_public' && countFaqGuidesForKnowledge(row) > 0 && (
@@ -1012,7 +1012,8 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
           <form className="stack" key={editing.id ?? 'new'} onInput={() => setKnowledgeDirty(true)} onChange={() => setKnowledgeDirty(true)} onSubmit={saveKnowledge}>
             <div className="form-grid">
               <Field label="Tiêu đề"><input name="title" defaultValue={editing.title || ''} required maxLength={200} /></Field>
-              <Field label="Danh mục"><input name="category" defaultValue={editing.category || 'general'} required maxLength={50} /></Field>
+              <Field label="Danh mục" hint="Chọn mã có sẵn trong danh sách, ví dụ general là Thông tin chung."><input name="category" list="knowledge-categories" defaultValue={editing.category || 'general'} required maxLength={50} /></Field>
+              <datalist id="knowledge-categories">{KNOWLEDGE_CATEGORY_CODES.map(code => <option key={code} value={code}>{knowledgeCategoryLabel(code)}</option>)}</datalist>
             </div>
             <Field label="Câu hỏi chính"><input name="question" defaultValue={editing.question || ''} required maxLength={500} /></Field>
             <Field label="Câu hỏi tương đương" hint="Ngăn cách bằng dấu phẩy, chấm phẩy hoặc xuống dòng."><textarea name="aliases" rows={2} defaultValue={listValue(editing.aliases)} maxLength={4000} /></Field>
