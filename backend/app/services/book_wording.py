@@ -22,7 +22,7 @@ _SHORT = {
     'tmdt': 'thương mại điện tử', 'xnk': 'xuất nhập khẩu', 'httt': 'hệ thống thông tin', 'ttnt': 'trí tuệ nhân tạo',
     'oop': 'lập trình hướng đối tượng', 'scm': 'quản lý chuỗi cung ứng', 'ktxd': 'kinh tế xây dựng', 'pldc': 'pháp luật đại cương',
     'cnxh': 'chủ nghĩa xã hội', 'tthcm': 'tư tưởng Hồ Chí Minh', 'vlxd': 'vật liệu xây dựng', 'tcdn': 'tài chính doanh nghiệp',
-    'logisitc': 'logistics', 'logisitcs': 'logistics', 'logictis': 'logistics', 'logictics': 'logistics', 'logitics': 'logistics',
+    'logistic': 'logistics', 'logisitc': 'logistics', 'logisitcs': 'logistics', 'logictis': 'logistics', 'logictics': 'logistics', 'logitics': 'logistics',
     'logitic': 'logistics', 'logistis': 'logistics', 'logicstic': 'logistics', 'logicstics': 'logistics', 'logstics': 'logistics', 'logistíc': 'logistics',
     'phyton': 'python', 'pyton': 'python', 'pythn': 'python', 'exel': 'excel', 'excell': 'excel', 'powerpont': 'powerpoint', 'autocard': 'autocad',
     'atuocad': 'autocad', 'javascrip': 'javascript', 'mareting': 'marketing', 'maketing': 'marketing', 'marketting': 'marketing',
@@ -39,6 +39,19 @@ _PAPER = re.compile(
     .replace('{who}', _WHO) + _TAIL)
 _STORY = re.compile(rf'{_LEAD}(?:(?:sach|cuon|quyen|bo) )*(?P<kind>truyen(?: tranh| ngan| dai)?|tieu thuyet|manga|comic|novel)(?: (?:cua|ve))? (?P<topic>.+?){_TAIL}')
 _SKILL = re.compile(rf'{_LEAD}{_NOUN}(?: (?:nao|day|hoc|ve|noi ve))* (?P<topic>ky nang .+?){_TAIL}')
+# "Sách cho sinh viên ngành logistics": the subject is logistics, not the students.
+_YEAR = r'(?: nam (?:nhat|hai|ba|tu|cuoi|dau|thu (?:nhat|hai|ba|tu)|[1-5]))?'
+_READER = (
+    rf'(?:(?:cac|nhung|mot|ban|cac ban|nguoi|tan) )*(?:(?:sinh vien|sv|hoc sinh|hoc vien|nguoi){_YEAR} (?:(?:cua|thuoc|khoi|theo|dang) )?(?:nganh|khoa|chuyen nganh|hoc|lam|mon)(?: (?:nganh|khoa|nghe|ve|mon))*'
+    r'|(?:dan|ky su|cu nhan|sv|nganh|khoa|chuyen nganh)(?: (?:nganh|khoa|nghe|hoc))*)')
+_FOR_READERS = re.compile(
+    rf'{_LEAD}{_NOUN}(?: (?:nao|gi|tham khao|hay|tot))*(?: (?:phu hop|thich hop|hop|danh|dung))?(?: (?:cho|voi)) {_READER} (?P<topic>.+?){_YEAR}{_TAIL}')
+_READERS_ASK = re.compile(
+    rf'^(?:(?:{_WHO}|chao|ad|da|a|la|dang la|hien la|hien dang la) )*{_READER} (?P<topic>.+?){_YEAR} (?:(?:thi|nen|can|muon|phai|co the|xin|cho|{_WHO}|hoi) )+'
+    rf'(?:(?:tim|doc|xem|muon|hoc|goi y|tham khao|kiem|dung|chon|co)(?: (?:nhung|cac|vai|may|mot so|them))* )+{_NOUN}(?: (?:gi|nao|tham khao|phu hop|hay|tot))*{_TAIL}')
+_ANY_STUDENT = re.compile(
+    rf'^(?:(?:{_WHO}|chao|ad|da|a|la|dang la|cho|tim|goi y|can|muon|co|{_NOUN}|(?:phu hop )?voi|phu hop|danh|gi|nao|hay|tot|tham khao) )*(?:tan )?(?:sinh vien|sv){_YEAR}'
+    rf'(?: (?:thi|nen|can|muon|phai|doc|tim|xem|hoc|tham khao|nhung|cac|gi|nao|hay|tot|truoc|{_NOUN}))*{_TAIL}')
 _USE = re.compile(r'\b(?:nop|dinh dang|trinh bay|trich dan|dao van|deadline|gia han|bao nhieu trang)\b')
 
 
@@ -61,7 +74,7 @@ def plain_book_request(question):
         spelled = ' '.join(_SHORT.get(folded, word) for word, folded in pairs)
         if normalize_catalog(spelled) != text:
             return plain_book_request(spelled) or spelled
-    for pattern in (_COURSE_FIRST, _COURSE, _PAPER):
+    for pattern in (_FOR_READERS, _READERS_ASK, _COURSE_FIRST, _COURSE, _PAPER):
         match = pattern.match(text)
         if not match or _USE.search(text):
             continue
@@ -74,6 +87,12 @@ def plain_book_request(question):
         words = _spelled(pairs, text, match).split()[:len(topic.split())]
         return f'Tìm sách {" ".join(words)}'
     return None
+
+
+def books_for_any_student(question):
+    """True for "sinh viên năm nhất nên đọc sách gì", which names no subject to search for."""
+    text = _folded(_typed_words(question)) if _readable(question, 120) else ''
+    return bool(re.search(rf'\b{_NOUN}\b', text) and _ANY_STUDENT.match(text))
 
 
 def parse_exact_topic(question):
@@ -130,8 +149,40 @@ def in_language(book, language):
     return other not in subjects and book['title'].isascii() == (language == 'anh')
 
 
+# --- "Sách học tiếng Anh", "sách tiếng Nhật cho người mới bắt đầu" ---
+STUDY_LANGUAGES = {
+    'tiếng Anh': r'english|tieng anh|anh van|anh ngu|ielts|toeic|toefl|grammar|headway|vocabulary',
+    'tiếng Nhật': r'tieng nhat|nhat ngu|japanese|nihongo', 'tiếng Hàn': r'tieng han|han ngu|korean',
+    'tiếng Trung': r'tieng (?:trung|hoa)|hoa ngu|trung van|chinese|han ngu', 'tiếng Pháp': r'tieng phap|phap van|french|francais',
+    'tiếng Đức': r'tieng duc|german|deutsch', 'tiếng Nga': r'tieng nga|nga van|russian',
+}
+STUDY_LEVELS = {
+    'cho người mới bắt đầu': r'starter|elementary|beginners?|basic|a1|a2|co ban|can ban|so cap|introduct\w+|so khai|key',
+    'trung cấp': r'intermediate|b1|trung cap', 'nâng cao': r'advanced|upper|b2|c1|c2|nang cao|cao cap|proficiency',
+}
+_STUDY = re.compile(
+    r'(?:(?:cho|xin|giup|tim|kiem|goi y|can|muon|co|minh|em|toi|thu vien|nhung|cac|vai|may|mot so|gioi thieu) )*'
+    r'(?:(?:cuon|quyen|sach|tai lieu|giao trinh|bo) (?:nao |gi )?)*(?:(?:de|tu|hoc|day|luyen|on|ve|mon) )*'
+    r'(?P<name>tieng (?:anh|nhat|han|trung(?: quoc)?|hoa|phap|duc|nga)|anh van|anh ngu|english|nhat ngu|hoa ngu)(?: giao tiep| tong quat)?'
+    r'(?: (?:(?:phu hop |danh )?cho )?(?P<level>nguoi moi(?: (?:bat dau|hoc))*|nguoi mat goc|mat goc|co ban|can ban|so cap|trung cap|nang cao|cao cap))?'
+    r'(?: (?:khong|ko|k|a|nhe|voi|nha|di|nao|gi|co|nhieu))*')
+
+
+def parse_language_study(question):
+    """Return (language, level) when the reader wants to learn a language, not to read a subject in it."""
+    match = _STUDY.fullmatch(normalize_catalog(question)) if len(question) <= 120 else None
+    if not match:
+        return None
+    name, level = match['name'], match['level'] or ''
+    language = next(label for label, words in STUDY_LANGUAGES.items() if re.search(rf'\b(?:{words})\b', name))
+    if level:
+        level = 'nâng cao' if level in ('nang cao', 'cao cap') else 'trung cấp' if level == 'trung cap' else 'cho người mới bắt đầu'
+    return language, level
+
+
 # --- "Sách Excel và PowerPoint" ---
-_PAIR = re.compile(r'\s*,\s*|\s+(?:và|va|hoặc|hoac|với|voi|&|\+|/)\s+', re.IGNORECASE)
+# "Xác suất va chạm" is one subject.
+_PAIR = re.compile(r'\s*,\s*|\s+(?:và|va(?!\s+(?:chạm|cham|đập|dap|quệt|quet)\b)|hoặc|hoac|với|voi|&|\+|/)\s+', re.IGNORECASE)
 
 
 def parse_two_topics(question):

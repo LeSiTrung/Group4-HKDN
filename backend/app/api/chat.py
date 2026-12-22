@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field, PrivateAttr, field_validator
 
 from ..database.shared import Conflict, Unavailable
 from ..services import dialog_memory, llm_service
-from ..services.assistant import stage_callback
+from ..services.assistant import show_named_title, stage_callback
 from ..services.circulation import attach_circulation_from_factory
 from ..services.followup import keep_shown_list
 from .auth import OptionalUser, ensure_current_account, expired_session, read_database
@@ -292,6 +292,8 @@ def _run_answer(request: Request, payload: ChatRequest, history, user=None):
         request.app.state, payload.message, history, payload._summary, profile)
     if result is None:
         result = keep_shown_list(answer_fn(question, history, **kwargs), question, history)
+    if not payload.book_id and not is_injected:
+        result = show_named_title(request.app.state, payload.message, result, user)
     summary_question = result.pop("_summary_question", question)
     if not is_injected:
         dialog_memory.update(payload._summary, summary_question, result)

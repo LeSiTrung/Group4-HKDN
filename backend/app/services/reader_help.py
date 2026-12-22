@@ -1017,7 +1017,9 @@ _TOPICS = (
                            rf'^(?:(?:{_SELF}|muon|can|cho|xin|hoi) )*muon (?:muon|dang k[iy] muon) sach(?: (?:thoi|nhe|a|thu vien))*$')),
     (_return_book, _asks(rf'^(?:{_SELF} )?(?:muon|can) tra (?:sach|tai lieu)(?: (?:thoi|nhe|a))*$',
                         rf'\btra (?:{_ITEM}|lai sach)\b(?!.*\b(?:{_LATE}|muon lai|phi|phat|tien|khi nao|bao gio|han|cham|bao lau|may ngay)\b).*\b(?:{_HOW}|mang|can|co so|khong|ho|giup)\b')),
-    (_contact, _asks(r'\b(?:gap|noi chuyen (?:voi|cung)|lien he|goi|nhan tin (?:cho|voi)|chat voi|hoi)(?: truc tiep)? (?:voi )?(?:thu thu|nhan vien|can bo thu vien|nguoi that|nguoi phu trach|thu vien)\b(?!.*\b(?:mo cua|gio|sach)\b)',
+    (_contact, _asks(r'\b(?:gap|noi chuyen (?:voi|cung)|lien he|goi|nhan tin (?:cho|voi)|chat voi|hoi)(?: truc tiep)? (?:voi )?(?:thu thu|nhan vien|can bo thu vien|nguoi that|nguoi phu trach|(?<!hoi )thu vien)\b(?!.*\b(?:mo cua|gio|sach)\b)',
+                     # "Cho mình hỏi thư viện có cuốn…" asks the library something else.
+                     r'\bhoi (?:truc tiep )?(?:voi )?thu vien(?: (?:truc tiep|bang|qua|o dau|kieu gi|the nao|nhu the nao|lam sao|sao|ngay|duoc)\b|$)',
                      r'\b(?:sdt|so dien thoai|dien thoai|hotline|email|mail|zalo|facebook|fanpage)\b(?: \w+){0,2}? (?:thu vien|lic|thu thu)\b',
                      r'\bthu vien\b.*\b(?:sdt|so dien thoai|hotline|email|zalo|fanpage)\b')),
     (_suggestion_box, _asks(r'\b(?:gop y|phan anh|khieu nai|to cao|y kien)\b.*\b(?:thu vien|o dau|cho ai|the nao|thu thu)\b',

@@ -453,6 +453,7 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
             app.state.catalog_warmup = 'disabled'
             if not testing and os.getenv('CATALOG_WARMUP', 'true').lower() == 'true':
                 from app.services.catalog import search_local
+                from app.services.named_title import warm_titles
 
                 async def warm_catalog():
                     try:
@@ -460,6 +461,7 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
                             await asyncio.to_thread(warm_catalog_page, app.state)
                         else:
                             await asyncio.to_thread(search_local, store.connect, 'logistics')
+                        await asyncio.to_thread(warm_titles, app.state)
                         app.state.catalog_warmup = 'ready'
                     except Exception as exc:  # noqa: BLE001 - isolate background catalog warmup failures
                         app.state.catalog_warmup = 'failed'

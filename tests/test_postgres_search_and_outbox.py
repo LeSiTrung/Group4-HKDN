@@ -1131,3 +1131,37 @@ def test_0007_pg_perf_tuning_indexes_fillfactor_statement_triggers_and_direct_se
         assert clamped.json()['page'] >= 1
         assert len(clamped.json()['items']) >= 1
 
+
+def test_postgres_values_it_cannot_store_are_a_clear_error(pg_dsn, sample_sqlite, tmp_path):
+    """PostgreSQL refuses NUL characters that SQLite keeps. The reader must see what is wrong, not a server error."""
+    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
+    app = create_app(tmp_path / 'nul', testing=True, postgres_url=pg_dsn)
+    with TestClient(app, headers={'X-Requested-With': 'LibraryAssistant'}, raise_server_exceptions=False) as client:
+        account = {'name': 'Bạn\x00đọc', 'email': 'nul@example.test', 'password': 'Test-account-3819'}
+        refused = client.post('/api/auth/register', json=account)
+        assert refused.status_code == 422 and 'không hợp lệ' in str(refused.json()['detail'])
+        assert client.post('/api/auth/register', json=account | {'name': 'Bạn đọc'}).status_code == 201
+        with app.state.db() as db:
+            db.execute("UPDATE users SET role='admin' WHERE email='nul@example.test'")
+        for path in ('/api/admin/knowledge?q=%00', '/api/books?q=%00', '/api/admin/audit?q=%00', '/api/admin/users?q=%00'):
+            assert client.get(path).status_code < 500, path
+        assert client.post('/api/chat', json={'message': 'Tìm sách \x00 Python'}).status_code < 500
+
+
+def test_postgres_look_alike_letters_are_repaired_once(pg_dsn, sample_sqlite):
+    from scripts.repair_catalog_letters import corrections, repair
+
+    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
+    store = PostgresStore(pg_dsn)
+    try:
+        with store.connect() as db:
+            db.execute("UPDATE books SET title='\u00d0ề án Visual C ++', author='Nguуễn Сương' WHERE id=1")
+        with store.connect() as db:
+            assert corrections(db) == [(1, {'title': 'Đề án Visual C++', 'author': 'Nguyễn Cương'})]
+            repair(db)
+        with store.connect() as db:
+            assert corrections(db) == []
+            assert db.execute("SELECT COUNT(*) FROM audit WHERE action='book.letters.repair' AND target='1'").fetchone()[0] == 1
+        assert [book['id'] for book in search_local(store.connect, 'Đề án Visual C++', field='title', fuzzy=False)] == [1]
+    finally:
+        store.close()

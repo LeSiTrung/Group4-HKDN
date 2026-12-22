@@ -57,7 +57,7 @@ SERVICE_CATEGORIES = frozenset({'desk_rules', 'facilities', 'web_resources', 'ab
 
 
 def normalize(text):
-    text = unicodedata.normalize('NFD', text.lower().replace('đ', 'd'))
+    text = unicodedata.normalize('NFD', text.lower().replace('đ', 'd').replace('ð', 'd'))
     if not text.isascii():
         text = strip_marks(text)
     return ' '.join(NON_SEARCH_CHARACTER.sub(' ', text).split())

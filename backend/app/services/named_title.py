@@ -5,11 +5,17 @@ where the title ends: a question is only read this way when the words between ar
 """
 import re
 import unicodedata
+from bisect import bisect_left
+from dataclasses import dataclass
+from functools import lru_cache
 
+from .book_wording import STUDY_LANGUAGES, STUDY_LEVELS
 from .catalog import (
     CONTENT_NOISE,
     _bilingual_expansion_pairs,
+    _get_catalog_revision,
     normalize_catalog,
+    public_books_by_ids,
     search_books_with_status,
     search_local,
 )
@@ -47,7 +53,7 @@ _ASKED = tuple((attribute, re.compile(rf'^{_LEAD}{pattern}{_ENDING}$')) for attr
     ('availability', r'(?:con|co) (?:may|bao nhieu) (?:cuon|ban|quyen)(?: sach)? (?P<title>.+?)'),
 ))
 _POINTER = re.compile(r'^(?:nay|do|kia|ay|so \d+|thu \w+|dau(?: tien)?|cuoi(?: cung)?|tren|duoi|khac|nao|gi|ai|toi|minh|em)\b|\b(?:nay|kia|so \d+|vua roi|o tren)$')
-_VOLUME = re.compile(r'\s[:;=/.]\s')
+_VOLUME = re.compile(r'\s*[:;]\s|\s[=/.]\s|\s\(')
 
 
 def _names(book):
@@ -70,6 +76,170 @@ def find_titles(state, topic, *, prefix=True):
         rank = _closeness(topic)
         exact = [book for book in exact if rank(book) == 0 or book['title'].isascii()]
     return exact
+
+
+@lru_cache(maxsize=2)
+def _known_titles(db_factory, revision):
+    """Record numbers by folded title, so an ordinary question costs one lookup. A catalogue edit changes the revision."""
+    known = {}
+    with db_factory() as db:
+        for row in db.execute('SELECT id,title FROM books WHERE published=TRUE ORDER BY id'):
+            for name in _names(row):
+                known.setdefault(name, []).append(row['id'])
+    known.pop('', None)
+    return known, sorted(known)
+
+
+def _titles(state):
+    return _known_titles(state.db, _get_catalog_revision(state.db))
+
+
+def warm_titles(state):
+    """Read every title once at startup, so the first reader's question does not wait for it."""
+    _titles(state)
+
+
+def _starting_with(names, title):
+    """Folded titles that go on after these words: "Nghị định số 71" for "Nghị định số 71/2012/NĐ-CP"."""
+    first = bisect_left(names, title + ' ')
+    return [name for name in names[first:first + 40] if name.startswith(title + ' ')]
+
+
+def is_known_title(state, title):
+    return normalize_catalog(title) in _titles(state)[0]
+
+
+def without_known_title(state, question):
+    """The question with a real quoted title cut out, so words inside the title are not read as search conditions."""
+    quoted = re.search(r'["“«]([^"“”«»]{3,})["”»]', question)
+    return question.replace(quoted[0], ' ') if quoted and is_known_title(state, quoted[1]) else question
+
+
+def exactly_named(state, question):
+    """Records for "Tìm sách Phi lý trí": the words after the noun are a title, or four or more of its first words."""
+    asked = _ASKS_FOR.match(question)
+    title = asked['title'].strip().strip('"“”«»') if asked else ''
+    words = len(title.split())
+    if words < 2 or len(title) > 300 or (words < 4 and not is_known_title(state, title)):
+        return []
+    return find_titles(state, re.sub('["“”«»]', ' ', title), prefix=words >= 4)
+
+
+_ASKS_FOR = re.compile(
+    r'^\s*(?:(?:tìm|tim|kiếm|kiem|cho|giúp|giup|mình|minh|tôi|toi|em|cần|can|muốn|muon|đọc|doc|xem|có|co|cuốn|cuon|quyển|quyen|theo nhan đề|theo nhan de|nhan đề|nhan de|tên|ten)\s+)*'
+    r'(?:(?:sách|sach|tài liệu|tai lieu|luận văn|luan van|khóa luận|khoá luận|khoa luan|đồ án|do an|giáo trình|giao trinh|cuốn|cuon|quyển|quyen)\s+)?(?P<title>.+?)\s*[.?!]*\s*$',
+    re.IGNORECASE | re.DOTALL)
+
+
+_WORD = re.compile(r'(?:[^\W_]|[+#])+')
+_CJK = re.compile(r'[\u3040-\u30ff\u4e00-\u9fff]{4,}')
+# Words that may stand around a title. Anything else ("tiếng Anh", "từ 2015", "cho người mới", "ai đang mượn")
+# adds a condition or another request, which the usual rules read.
+_AROUND = frozenset((  # noqa: SIM905
+    'cho xin hay vui long minh em toi ban e ad oi a ah nhe nha di giup ho voi duoc dc the vay cam on thanks gap roi chua nhi luon nua '
+    'hoi biet thu vien truong o trong tai day co con khong ko k la gi nao may bao nhieu tim kiem can muon doc xem lay mua '
+    'cuon quyen sach giao trinh tai lieu luan van an khoa do ebook book bo ten nhan de nay do trang so nam xuat ban in tac gia ai viet nguoi '
+    'bien soan cua nha nxb isbn ke dau vi tri nam ma xep ky hieu trich dan theo kieu chuan apa ieee mla tom tat noi dung gioi thieu san online truc tuyen '
+    'pdf giong tuong tu ngon ngu tieng hien gio thong tin chi tiet the nao ra sao').split())
+_ABOUT_LIBRARY = re.compile(r'\b(?:thu vien|opac|tai khoan|mat khau)\b')
+_SECOND_REQUEST = re.compile(r'\bcho (?:toi|minh|em) biet\b|\b(?:cuon|quyen) (?:dau tien|thu (?:nhat|hai|ba|\d)|so \d)\b')
+_ASKS_ABOUT = re.compile(
+    r'\b(?:tac gia|ai (?:viet|la|bien soan)|nguoi viet|nha xuat ban|nxb|nam (?:nao|may|xuat ban)|xuat ban|isbn|ke|o dau|vi tri|nam o|ma xep|ky hieu|'
+    r'trich dan|apa|ieee|mla|tom tat|noi dung|noi ve|gioi thieu|bao nhieu|may (?:cuon|ban|trang)|so trang|muon|san|online|truc tuyen|tai (?:ve|duoc|xuong)|'
+    r'giong|tuong tu|ngon ngu|tieng gi|danh cho|phu hop|gia han|tra|giu|dat|pdf)\b|\bcon\b.*\b(?:khong|k|ko|chua)\b')
+
+
+@dataclass(frozen=True)
+class TypedTitle:
+    """A real title found inside a question: its records, and the question with "này" in place of the title."""
+
+    title: str
+    books: list
+    rest: str
+    quoted: str
+
+    @property
+    def asks(self):
+        return bool(_ASKS_ABOUT.search(normalize_catalog(self.rest)))
+
+
+def typed_title(state, question):
+    """Find the longest real title typed in a question, so the words inside it are not read as part of the request.
+
+    Long titles hold "và", "của", "phi", "từ năm 2015 đến 2018" or "thu phí". Short quoted titles are left out: other
+    rules already read them, together with the conditions around them.
+    """
+    if len(question) > 700 or '://' in question or (len(question) < 10 and not _CJK.search(question)):
+        return None
+    question = unicodedata.normalize('NFC', question)
+    known, names = _titles(state)
+    foreign = _CJK.search(question)
+    if foreign:
+        with state.db() as db:
+            rows = db.execute('SELECT id FROM books WHERE published=TRUE AND title LIKE ? ORDER BY id LIMIT 5', (f'%{foreign[0]}%',)).fetchall()
+        books = _records(state, [row['id'] for row in rows])
+        return TypedTitle(foreign[0], books, question.replace(foreign[0], ' này'), question) if books else None
+    quoted = re.search(r'["“«](.{3,})["”»]', question, re.DOTALL)
+    whole = quoted and normalize_catalog(quoted[1])
+    if quoted and (whole in known or len(whole.split()) >= 6 and _starting_with(names, whole)):
+        if len(quoted[1]) <= 180 and quoted[0] != question.strip() and not re.search('[_"“”«»]', quoted[1]):
+            return None
+        start, end = quoted.span()
+        title = quoted[1].strip()
+    else:
+        words = [(match.start(), match.end(), normalize_catalog(match[0])) for match in _WORD.finditer(question)]
+        span = _longest_title(words, known, names, question)
+        if not span:
+            return None
+        start, end = words[span[0]][0], words[span[1] - 1][1]
+        title = question[start:end]
+    plain = normalize_catalog(title)
+    numbers = known.get(plain) or [number for name in _starting_with(names, plain) for number in known[name]]
+    found = _records(state, numbers)
+    # "Kinh tế vi mô" is not "kinh tế vĩ mô", but a missing accent somewhere in a long title is only a slip.
+    books = [book for book in found if _spelled_alike(title, book['title'])] or (found if len(title.split()) >= 8 else [])
+    if not books:
+        return None
+    # The record with just this title goes before its volumes: "Nguyên lý máy", then "Nguyên lý máy . Tập 1".
+    books.sort(key=lambda book: normalize_catalog(book['title']) != plain)
+    before = question[:start].rstrip(' "“«')
+    this = 'này' if re.search(r'(?:cuốn|cuon|quyển|quyen|sách|sach)$', before, re.IGNORECASE) else 'cuốn này'
+    after = question[end:].lstrip('"”»')
+    return TypedTitle(title, books, f'{before} {this}{after}'.strip(), f'{before} "{title}"{after}'.strip())
+
+
+def _records(state, numbers):
+    found = public_books_by_ids(state.db, numbers[:40])
+    return [found[number] for number in numbers[:40] if number in found]
+
+
+def _spelled_alike(typed, title):
+    """"Kinh tế vi mô" is not "Kinh tế vĩ mô". Words typed without accents match either."""
+    pairs = zip(_WORD.findall(typed), _WORD.findall(unicodedata.normalize('NFC', title)), strict=False)
+    return typed.isascii() or title.isascii() or all(_spelling(a.lower()) == _spelling(b.lower()) for a, b in pairs)
+
+
+def _longest_title(words, known, names, question):
+    count = len(words)
+    for size in range(min(count, 90), 0, -1):
+        for start in range(count - size + 1):
+            title = ' '.join(word for _, _, word in words[start:start + size])
+            before = words[start - 1][2] if start else ''
+            named = before in ('cuon', 'quyen')
+            # Part of a title counts after a noun, or when a long one is all that was typed.
+            part = size >= 3 if named else size >= 4 if before == 'sach' else size >= 6 and size == count
+            if title not in known and not (part and _starting_with(names, title)):
+                continue
+            # A few words are a topic as well as a title: "sách về quản trị chuỗi cung ứng".
+            if size < (3 if before == 'sach' else 4) and not named and '_' not in question[words[start][0]:words[start + size - 1][1]]:
+                continue
+            around = [word for _, _, word in words[:start] + words[start + size:]]
+            if not _AROUND.issuperset(around) or re.search(r'\bai muon\b', ' '.join(around)):
+                continue
+            if _SECOND_REQUEST.search(title) or _ABOUT_LIBRARY.search(title) and not named and size < count:
+                continue
+            return start, start + size
+    return None
 
 
 def parse_title_question(question):
@@ -171,17 +341,18 @@ def named_books(state, topic, author=False):
     return list({book['id']: book for book in found}.values())
 
 
-def holds_topic(topic, book):
+def holds_topic(topic, book, share=0.75):
     """Whether the record really names the topic, spelled as typed: "khủng long" is not "khung … long"."""
     def spelled(text):
         return [(normalize_catalog(word).replace(' ', ''), _spelling(word))
                 for word in re.findall(r'[^\W_]+', unicodedata.normalize('NFC', text).lower())]
 
+    # "Cơ" folds to "co", the filler word "có". Drop the fillers on both sides, or no title could match in a row.
     wanted = [pair for pair in spelled(topic) if pair[0] and pair[0] not in CONTENT_NOISE]
     if not wanted:
         return True
     title = ' '.join((book['title'], book.get('subjects') or '', (book.get('marc') or {}).get('subjects') or '', book.get('author') or ''))
-    held = spelled(f"{title} {book.get('description') or ''}")
+    held = [pair for pair in spelled(f"{title} {book.get('description') or ''}") if pair[0] not in CONTENT_NOISE]
     plain_topic, plain_record = topic.isascii(), title.isascii()
 
     def same(want, found):
@@ -192,13 +363,58 @@ def holds_topic(topic, book):
         return True
     named = spelled(title)
     hits = sum(any(same(want, found) for found in named) for want in wanted)
-    return hits >= 0.75 * size if size > 2 else False
+    return hits >= share * size if size > 2 else False
 
 
 def names_topic(topic, books):
     """Whether any book shown is about the topic. Same subject in the other language counts."""
+    # A long request rarely stands in a title word for word: half of it is enough.
+    share = 0.75 if len(topic.split()) <= 5 else 0.5
     wordings = [topic, *(text for text, _ in _bilingual_expansion_pairs(normalize_catalog(topic))[0])]
-    return any(holds_topic(text, book) for text in wordings for book in books)
+    return any(holds_topic(text, book, share) for text in wordings for book in books)
+
+
+_SPECIALISED = re.compile(r'\b(?:chuyen nganh|business|marine|maritime|nautical|sea\w*|ship\w*|engineer\w*|thuong mai|kien truc|xay dung|thiet ke|thi cong|law|hoi thao|teaching|day hoc|'
+    r'syntax|cu phap hoc|hinh thai hoc|ngu nghia hoc|phonetics|phonology|morphology|semantics)\b')
+_COURSE_BOOK = re.compile(r'\b(?:student\w*|course\w*|textbook|giao trinh|giao tiep|headway|empower|in use|cho moi nguoi|can ban|tu hoc)\b')
+
+
+def language_books(state, language, level='', shown=()):
+    """Books for learning a language: general courses first, one per series, discs and trade vocabulary last."""
+    words, wanted = re.compile(rf'\b(?:{STUDY_LANGUAGES[language]})\b'), level and re.compile(rf'\b(?:{STUDY_LEVELS[level]})\b')
+    with state.db() as db:
+        rows = db.execute("SELECT id,title,year,kind,subjects FROM books WHERE published=TRUE AND (subjects LIKE '%goại ngữ%' OR title LIKE '%iếng %' OR title LIKE '%Ngôn ngữ%')").fetchall()
+    ranked = []
+    for row in rows:
+        title, subjects = normalize_catalog(row['title']), normalize_catalog(row['subjects'] or '')
+        # "Hán ngữ" is Chinese; without its accent it reads like "Hàn ngữ".
+        if language == 'tiếng Hàn' and re.search(r'\bhán ngữ\b', row['title'], re.IGNORECASE):
+            continue
+        if row['id'] in shown or not words.search(title) or 'tap chi' in subjects or 'luan van' in subjects or 'khoa luan' in subjects:
+            continue
+        fits = bool(wanted and wanted.search(title))
+        special = bool(_SPECIALISED.search(title))
+        if wanted and not fits or special and language != 'tiếng Anh':
+            continue
+        ranked.append(('dia cd' in subjects or 'cd rom' in title, special, 'ngoai ngu' not in subjects, not _COURSE_BOOK.search(title), -int(row['year'] or 0), row['id'], title))
+    ranked.sort()
+    first, later, series = [], [], set()
+    for *_, number, title in ranked:
+        name = ' '.join(title.split()[:3])
+        (later if name in series else first).append(number)
+        series.add(name)
+    return _records(state, (first + later)[:40])
+
+
+def exact_titles_first(state, topic, books, question=''):
+    """A record called "Cơ sở dữ liệu" comes before books about databases when those are the words asked for."""
+    if len(topic.split()) < 2 or not is_known_title(state, topic):
+        return books
+    named = find_titles(state, topic, prefix=False)
+    if re.search(r'\b(?:sach|giao trinh|cuon|quyen)\b', normalize_catalog(question)):
+        named = [book for book in named if not is_periodical(book)]
+    shown = {book['id'] for book in named}
+    return [*named, *(book for book in books if book['id'] not in shown)]
 
 
 _READERS = re.compile(r'\b(?:danh|dung|su dung|viet|bien soan) cho\b.*|\bcho (?:sinh vien|hoc vien|he|nganh|khoi)\b.*')

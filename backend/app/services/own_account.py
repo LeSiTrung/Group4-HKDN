@@ -21,7 +21,8 @@ _SLIPS = re.compile(
     rf'|(?:{_WHO} )?(?:da )?dang k[iy] (?:muon )?(?:nhung |cac )?(?:sach|cuon) (?:nao|gi)(?: roi)?'
     rf'|(?:cai )?(?:phieu|sach|cuon)(?: {_WHO})?(?: (?:da dang k[iy]|dang k[iy]|dat))?(?: cua {_WHO})? (?:giu (?:den|toi) (?:khi nao|bao gio|ngay nao)|(?:khi nao|bao gio|ngay nao|may ngay)(?: (?:nua|thi|la))* (?:het han(?: giu)?|bi huy|tu huy))'
     rf'|(?:huy|bo)(?: (?:giup|cho|ho))?(?: {_WHO})? (?:dang k[iy]|phieu|dat cho|yeu cau)(?: muon)?(?: (?:giup|cho|cua|ho))?(?: {_WHO})?)$')
-_WHY = re.compile(rf'^(?:tai sao|vi sao|sao|li do|ly do)(?: ma)?(?: {_WHO})?(?: (?:lai|dang|bi))* ?(?:khong|ko|k|chua)(?: (?:the|cho|duoc|{_WHO}))* (?:muon|dang k[iy](?: muon)?|gia han)(?: (?:them|tiep|sach|cuon (?:nay|do|khac)|no))*(?: (?:duoc|dc))?(?: (?:nua|vay))*$')
+_WHY = re.compile(rf'^(?:tai sao|vi sao|sao|li do|ly do)(?: ma)?(?: {_WHO})?(?: (?:lai|dang|bi))* ?(?:khong|ko|k|chua)(?: (?:the|cho|duoc|{_WHO}))* (?:muon|dang k[iy](?: muon)?|gia han)(?: (?:them|tiep|sach|cuon (?:nay|do|khac)|no|duoc|dc|gi|nao|nua|vay|the|tren web))*$')
+_WHY_RENEW = re.compile(r'^(?=.*\bgia han\b)' + _WHY.pattern.lstrip('^'))
 _FINED = re.compile(
     rf'^(?:tai sao|vi sao|sao|li do|ly do)(?: ma)? (?:{_WHO} )?(?:lai |bi |phai )*(?:phat|tinh phi|dong phi|dong phat|no phi|no tien|co phi|tru tien|dong tien|nop phat)$'
     rf'|^(?:{_WHO} )?(?:bi )?(?:phat|no)(?: phi| tien)? (?:vi|do) (?:sao|dau|gi|cuon nao|sach nao)$')
@@ -56,7 +57,7 @@ def own_question(question):
         return None
     return next((name for name, pattern in (
         ('slips', _SLIPS), ('fees', _FINED), ('history', _HISTORY), ('quota', _QUOTA), ('more', _MORE),
-        ('why', _WHY), ('still', _STILL), ('shelf', _SHELF), ('account', _ACCOUNT), ('rename', _RENAME),
+        ('why_renew', _WHY_RENEW), ('why', _WHY), ('still', _STILL), ('shelf', _SHELF), ('account', _ACCOUNT), ('rename', _RENAME),
     ) if pattern.match(core) or pattern.match(q)), None)
 
 
@@ -86,6 +87,14 @@ def why_not_borrow(limit):
             'Bạn đăng nhập rồi hỏi lại câu này, mình kiểm tra đúng tài khoản của bạn.')
 
 
+def why_not_renew(summary=None):
+    blocked = summary and summary['borrow_block']
+    lead = f'**Hiện bạn chưa gia hạn được**, vì {_why_blocked(summary)}.' if blocked else '**Website chỉ gia hạn khi đủ ba điều kiện:**'
+    return (f'{lead}\n\n'
+            '- Sách chưa quá hạn trả.\n- Cuốn đó chưa gia hạn lần nào.\n- Bạn không còn sách quá hạn và không nợ phí.\n\n'
+            + ('Bạn trả sách quá hạn và đóng phí trước nhé.' if blocked else 'Bạn mở **Sách đang mượn** để xem hạn trả và số lần đã gia hạn của từng cuốn. Vẫn vướng thì bạn mang mã phiếu ra quầy.'))
+
+
 def own_reply(state, name, user):
     """Return (answer, status, suggestions) from the reader's own rows."""
     if name == 'rename':
@@ -94,6 +103,8 @@ def own_reply(state, name, user):
                 'answered', ['Đổi mật khẩu tài khoản web thế nào?', 'Liên hệ thư viện để được hỗ trợ ở đâu?'])
     with state.db() as db:
         summary = user_summary(db, user['id'], state.settings)
+        if name == 'why_renew':
+            return why_not_renew(summary), 'answered', ['Tôi đang mượn những sách nào?', 'Đóng phí trễ hạn ở đâu?']
         if name == 'history':
             data = list_user_loans(db, user['id'], state.settings, status_filter='history', page_size=5)
         if name == 'shelf':

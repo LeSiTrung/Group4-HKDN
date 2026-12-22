@@ -9,6 +9,7 @@ from .catalog import (
     search_books_with_status,
 )
 from .llm_service import extract_book_topic
+from .named_title import holds_topic
 from .rag_service import normalize
 
 BEGINNER=r'nguoi moi(?: bat dau)?|moi(?: bat dau)? hoc|tu dau|nhap mon|co ban|beginner|introduction|introductory|fundamentals'
@@ -71,6 +72,7 @@ def recommendation_topic(question):
     q=book_query(q)
     q=re.sub(r'^hoc\b',' ',q)
     q=re.sub(r'\b(?:tot hon|de lam do an|cho de hieu|nen doc|nen hoc|bat dau|mot so|tim hieu|ky nang|kien thuc|cai thien)\b',' ',q)
+    q=re.sub(r'^(?:cuon |quyen )?(?:nao |gi )?(?:phu hop|thich hop)\b(?: (?:voi|cho))?',' ',q)
     q=re.sub(r'\b(?:hay|cac|vai|de|nganh|can|gi|nen|hon|tot|dang|them|duoc|khong|bat|dau|the|nhe|em)\b',' ',q)
     q=re.sub(r'\b(?:it|cntt)\b','công nghệ thông tin',q)
     for tag, folded in preserved.items():
@@ -115,6 +117,8 @@ def recommend_books(state,question):
                     planned=extracted
                     books,semantic_status=alt_books,alt_status
     query=planned or query
+    # "Cơ bản" in an unrelated title must not outrank the books on the subject.
+    books=[book for book in books if holds_topic(query,book)] or books
     preferred=[]
     for book in books:
         text=_book_level_text(book)

@@ -113,6 +113,26 @@ _GENERIC_SUBJECT_TAGS = {
 }
 
 
+# Source records mix in letters that only look Vietnamese: Icelandic Ð for Đ, Cyrillic а, е, о.
+_LOOKALIKE_LETTERS = str.maketrans('ÐðƢƣ', 'ĐđƯư')
+_CYRILLIC_LETTERS = str.maketrans('АВЕІКМНОРСТУХЅЈаеіорсухһѕј', 'ABEIKMHOPCTYXSJaeiopcyxhsj')
+
+
+def clean_letters(text):
+    """Replace look-alike letters and the loose "C ++", so a record is found by the words a reader types."""
+    if not text:
+        return text
+    text = re.sub(r'\bC (?=\+\+|#)', 'C', text)
+    if text.isascii():
+        return text
+    text = text.translate(_LOOKALIKE_LETTERS)
+    cyrillic = [letter for letter in text if '\u0400' <= letter <= '\u04ff']
+    # A real Russian title holds letters with no Latin twin and stays as it is.
+    if cyrillic and re.search('[A-Za-z]', text) and all(ord(letter) in _CYRILLIC_LETTERS for letter in cyrillic):
+        text = text.translate(_CYRILLIC_LETTERS)
+    return text
+
+
 class BookInput(BaseModel):
     title:str=Field(min_length=1,max_length=500)
     author:str=Field(default='',max_length=300)
@@ -123,6 +143,11 @@ class BookInput(BaseModel):
     source_url:str=Field(max_length=1000)
     checked_at:date
     published:bool=False
+
+    @field_validator('title','author','subjects')
+    @classmethod
+    def letters_value(cls,value):
+        return clean_letters(value)
 
     @field_validator('title')
     @classmethod
@@ -255,14 +280,17 @@ def _similar_words(word,token):
 
 
 _NON_CATALOG_CHARACTER = re.compile(r'[^a-z0-9+# ]')
+_LOOSE_SIGN = re.compile(r'\bc (\+ ?\+|#)(?! ?[+#])')
 
 
 def normalize_catalog(text):
     # C, C++ and C# are distinct catalog terms.
     lowered = text.lower()
     if not lowered.isascii():
-        lowered = strip_marks(unicodedata.normalize('NFD', lowered.replace('đ', 'd')))
-    return ' '.join(_NON_CATALOG_CHARACTER.sub(' ', lowered).split())
+        lowered = strip_marks(unicodedata.normalize('NFD', lowered.replace('đ', 'd').replace('ð', 'd')))
+    plain = ' '.join(_NON_CATALOG_CHARACTER.sub(' ', lowered).split())
+    # Some records write "Visual C ++".
+    return _LOOSE_SIGN.sub(r'c\1', plain) if ' +' in plain or ' #' in plain else plain
 
 
 @lru_cache(maxsize=65536)
@@ -1961,8 +1989,14 @@ def search_correction(question):
     return corrected if prefix and is_book_request(corrected) else question
 
 
+# "Cho em xin cuốn X với ạ" asks for X. Typed accents keep "vitamin A" and "điện ạ" apart.
+_POLITE_END=re.compile(r'(?:\s+(?:với|nhé|nha|giúp|hộ|đi|ạ|nhá|nghen))+(?:\s+(?:ad|mình|em|bạn|thư viện))?\s*[.!?]*\s*$',re.IGNORECASE)
+
+
 def book_query(question):
     question=search_correction(question)
+    polite=_POLITE_END.search(question,max(0,len(question)-80))
+    question=question[:polite.start()] or question if polite else question
     structured=structured_book_query(question)
     if structured:
         return structured[1]
@@ -1979,10 +2013,13 @@ def book_query(question):
     q=re.sub(r'^(?:hay|vui long|lam on|giup (?:toi|minh|em|e)|cho (?:toi|minh|em|e) (?:xin )?hoi)\s+','',q)
     q=re.sub(r'^cho (?:toi|minh|em|e) (?:xem|xin)(?: (?:vai|mot so|may|nhung|cac|0*[1-9][0-9]*))* '+_DOCUMENT_TYPES+r'\b','',q).strip()
     q=re.sub(r'\b(?:muon|can|nen) muon\b','muon',q)
+    q=re.sub(r'^(?:(?:thu vien|truong|uth|ben|kho|website|web|ban|minh|ad|oi|nay|hien|dang) )+(?=(?:co|con) (?:ebook|'+_DOCUMENT_TYPES+r')\b)','',q)
     interrogative=bool(re.match(r'^co (?:ebook|'+_DOCUMENT_TYPES+r')\b',q))
     wrapper=r'(?:(?:toi|minh|em|e|ban) )?(?:'+_FIND_DOCUMENT+r'|(?:(?:co|(?:nen|muon|can)(?: doc)?) )?(?:ebook|'+_DOCUMENT_TYPES+r')(?: (?:nao|gi))?)'
     q=re.sub(r'^'+wrapper+r'\b','',q,count=1).strip()
-    q=re.sub(r'^(?:ve|tuong tu|theo chu de|theo ten)\b','',q)
+    # "Vệ sinh lao động" folds to the same letters as "về sinh lao động".
+    about='ve|' if question.isascii() or re.search(r'\b(?:về|ve)\b',unicodedata.normalize('NFC',question),re.IGNORECASE) else ''
+    q=re.sub(r'^(?:'+about+r'(?:noi|viet|ban) ve|lien quan (?:den|toi)|tuong tu|theo chu de|theo ten)\b','',q)
     q=re.sub(r'\bco '+_DOCUMENT_TYPES+r' (?:nao|gi)\b',' ',q)
     q=re.sub(r'\b(?:nen|can) doc '+_DOCUMENT_TYPES+r'(?: (?:gi|nao))?$','',q)
     q=re.split(r'\b(?:con muon|muon duoc|con ban|con sach|co san|bao nhieu ban|tinh trang)\b',q,maxsplit=1)[0]

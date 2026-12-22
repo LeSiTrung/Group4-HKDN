@@ -364,11 +364,14 @@ def advanced_answer(state, text, history, summary):
         r"\b(?:tim|goi y|de xuat|can) (?:giup (?:toi|minh|em) )?(?:(\d{1,2}) )?(?:cuon |quyen )?(sach|tai lieu|giao trinh|luan van|khoa luan|ebook)\b(.*)",
         q,
     )
+    from .named_title import without_known_title
+
+    outside = normalize_catalog(without_known_title(state, text)) if '"' in text or "“" in text else q
     if not warehouse and (
         not match
         or not re.search(
             r"\b(?:tieng (?:viet|anh)|tu (?:nam )?\d{4}|den nam \d{4}|con co the muon|chi lay sach con|uu tien sach moi|nha xuat ban|tai co so [123]|chuyen nganh|cua tac gia)\b",
-            match[3],
+            match[3] if outside == q else outside,
         )
     ):
         return None
