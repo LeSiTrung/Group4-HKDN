@@ -7,6 +7,7 @@ from threading import Lock
 
 from fastapi import HTTPException
 
+from . import vnpay
 from .knowledge import today
 
 _SLIP_CODE = re.compile(r'#?\s?([0-9]{1,9})')
@@ -576,11 +577,17 @@ def attach_circulation_from_factory(
         return attach_circulation(db, books, settings, user_id)
 
 
+def can_pay_online(unpaid: int) -> bool:
+    """Whether the frozen fees of a reader can go through the payment gateway in one order."""
+    return vnpay.configured() and unpaid >= vnpay.MIN_AMOUNT
+
+
 def _block_message(overdue: int, unpaid: int) -> str | None:
     if overdue:
         return f'Bạn có {overdue} sách quá hạn chưa trả. Hãy trả sách trước khi mượn thêm hoặc gia hạn.'
     if unpaid:
-        return f'Bạn còn {format_vnd(unpaid)} phí trễ hạn chưa đóng. Hãy đóng phí tại quầy thư viện trước khi mượn thêm hoặc gia hạn.'
+        where = 'qua VNPAY hoặc tại quầy thư viện' if can_pay_online(unpaid) else 'tại quầy thư viện'
+        return f'Bạn còn {format_vnd(unpaid)} phí trễ hạn chưa đóng. Hãy đóng phí {where} trước khi mượn thêm hoặc gia hạn.'
     return None
 
 
@@ -642,6 +649,8 @@ def user_summary(db, user_id: int, settings) -> dict:
         'unpaid_fees': unpaid,
         'accruing_fees': accruing,
         'borrow_block': _block_message(overdue, unpaid),
+        'pay_online': can_pay_online(unpaid),
+        'pay_online_min': vnpay.MIN_AMOUNT if vnpay.configured() else 0,
         'self_service': self_service(settings),
     }
 
@@ -1065,6 +1074,9 @@ def list_admin_loans(
         "SELECT fee_status, COUNT(*) AS loans, SUM(fee_amount) AS amount FROM catalog_loans WHERE fee_status<>'none' GROUP BY fee_status"
     ).fetchall():
         fees[row['fee_status']] = {'count': row['loans'], 'amount': int(row['amount'])}
+    online = db.execute(
+        "SELECT count(*) AS total, count(CASE WHEN status='review' THEN 1 END) AS review FROM fee_payments"
+    ).fetchone()
     book_ids = list({row['book_id'] for row in rows})
     stocks = _stock_map(db, book_ids, _default_copies(settings))
     active_map = _active_counts(db, book_ids)
@@ -1085,7 +1097,12 @@ def list_admin_loans(
         'page': page,
         'page_size': page_size,
         'summary': counts,
-        'fees': {**fees, 'late_fee_per_day': late_fee_rate(settings)},
+        'fees': {
+            **fees,
+            'late_fee_per_day': late_fee_rate(settings),
+            # Shown once the gateway is set up, and kept visible while old attempts exist.
+            'online': {'total': online['total'], 'review': online['review']} if vnpay.configured() or online['total'] else None,
+        },
         'hold_days': hold_days(settings),
     }
 

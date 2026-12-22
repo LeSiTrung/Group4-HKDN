@@ -287,6 +287,19 @@ CREATE TABLE IF NOT EXISTS catalog_loans (
  fee_settled_at TEXT,
  fee_note TEXT,
  hold_until TEXT);
+CREATE TABLE IF NOT EXISTS fee_payments (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ txn_ref TEXT NOT NULL UNIQUE,
+ amount INTEGER NOT NULL CHECK(amount > 0),
+ status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','paid','failed','review')),
+ created_at INTEGER NOT NULL, settled_at INTEGER,
+ response_code TEXT, transaction_no TEXT, bank_code TEXT);
+CREATE TABLE IF NOT EXISTS fee_payment_loans (
+ payment_id INTEGER NOT NULL REFERENCES fee_payments(id) ON DELETE CASCADE,
+ loan_id INTEGER NOT NULL REFERENCES catalog_loans(id) ON DELETE CASCADE,
+ amount INTEGER NOT NULL,
+ PRIMARY KEY(payment_id,loan_id));
 CREATE VIEW IF NOT EXISTS books_discovery AS
  SELECT b.*, m.subjects AS marc_subjects, m.summary AS marc_summary,
         m.audience AS marc_audience, m.checked_at AS marc_checked_at
@@ -309,6 +322,8 @@ CREATE INDEX IF NOT EXISTS idx_schedules_lookup ON schedules(weekday,valid_from,
 CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status);
 CREATE INDEX IF NOT EXISTS idx_catalog_loans_user_status ON catalog_loans(user_id,status,id DESC);
 CREATE INDEX IF NOT EXISTS idx_catalog_loans_book_status ON catalog_loans(book_id,status);
+CREATE INDEX IF NOT EXISTS idx_fee_payments_user ON fee_payments(user_id,created_at);
+CREATE INDEX IF NOT EXISTS idx_fee_payment_loans_loan ON fee_payment_loans(loan_id);
 CREATE INDEX IF NOT EXISTS idx_audit_created_at ON audit(created_at DESC,id DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_actor_id ON audit(actor_id,id DESC);
 CREATE INDEX IF NOT EXISTS idx_messages_gap_lookup ON messages(role,status,mode,id);

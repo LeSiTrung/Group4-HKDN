@@ -22,7 +22,7 @@ from .shared import (
     validate,
 )
 
-EXPECTED_REVISION = "0009_holds_and_password_reset"
+EXPECTED_REVISION = "0010_fee_payments"
 
 _CLOCK_EXPRESSIONS = {
     "strftime('%Y-%m-%dT%H:%M:%SZ','now')": "statement_timestamp()",

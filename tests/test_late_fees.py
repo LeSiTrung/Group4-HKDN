@@ -158,6 +158,7 @@ def test_desk_settles_a_fee_once_and_leaves_an_audit_trail(desk):
     assert listing['fees'] == {
         'unpaid': {'count': 0, 'amount': 0}, 'paid': {'count': 1, 'amount': 2000},
         'waived': {'count': 1, 'amount': 2000}, 'late_fee_per_day': 1000,
+        'online': None,
     }
     with app.state.db() as db:
         entries = [tuple(row) for row in db.execute(

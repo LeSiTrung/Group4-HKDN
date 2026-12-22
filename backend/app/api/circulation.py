@@ -170,7 +170,7 @@ def export_loans_csv(
         loans = export_admin_loans(db, request.app.state.settings, q=q, status_filter=status)
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(['MaPhieu', 'TrangThai', 'QuaHan', 'TenSach', 'BanDoc', 'Email', 'HanTra', 'NgayTra', 'PhiTreHan', 'TrangThaiPhi'])
+    writer.writerow(['MaPhieu', 'TrangThai', 'QuaHan', 'TenSach', 'BanDoc', 'Email', 'HanTra', 'NgayTra', 'PhiTreHan', 'TrangThaiPhi', 'GhiChuPhi'])
     for loan in loans:
         writer.writerow([
             loan['id'],
@@ -183,6 +183,7 @@ def export_loans_csv(
             _csv_safe(loan.get('returned_at') or ''),
             loan['fee']['amount'] if loan['fee'] else 0,
             FEE_LABELS[loan['fee']['status']] if loan['fee'] else '',
+            _csv_safe(loan.get('fee_note') or ''),
         ])
     stamp = today().isoformat()
     return Response(
