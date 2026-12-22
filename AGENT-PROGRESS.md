@@ -10,6 +10,7 @@ Nhánh `feat/defense-kit` từ `bdbcd6e` (`main`). Không đổi lược đồ.
 - **Trang HTML gửi `no-transform`:** Cloudflare không còn chèn script bị chính sách nội dung chặn, nên hết lỗi trong console.
 - **Bộ trình diễn:** `scripts/defense.ps1 -Demo` và `-Reset`, `scripts/demo_data.py` (năm tài khoản ở máy trình chiếu, ba tài khoản bạn đọc trên trang thật, xóa bằng một lệnh), `scripts/record_demo.mjs` quay video. Các tài khoản trong `ACCOUNTS` là dữ liệu mẫu, không tính vào số liệu sử dụng.
 - **Kiểm chứng:** 2.723 Pytest đạt trong 152 tệp, 2 ca bỏ qua (cần Tesseract tiếng Việt), gồm nhóm chạy trên PostgreSQL 16 riêng cho kiểm thử; 437/437 Vitest (51 bộ); 92/92 RAG (`public-faqs`, trích dẫn 55/55, p50 37,3 ms, p95 63,1 ms); 49/49 hội thoại; OWASP 62/62 ở `offline`, `mock-llm`, `live-ollama`; 6/6 luồng Chrome và Edge; Ruff sạch.
+- **Diễn tập trên bản sao cơ sở dữ liệu thật:** mượn, trả, phí, xác nhận VNPAY giả lập đều đạt. Tạo dữ liệu mẫu hai lần liên tiếp rồi gỡ, số tài khoản, phiếu mượn, hội thoại, kho và danh mục của người khác giữ nguyên. Ảnh container trước đó vẫn chạy được trên cùng lược đồ. Lần đầu lộ lỗi không gửi lại cookie `Secure`, đã sửa và thêm test.
 - **Kỳ vọng kiểm thử đã đổi:** không có. Chỉ thêm ca mới.
 
 # Đóng phí VNPAY sandbox, FAQ từ LIC và sao lưu tự động · 22/12/2026
