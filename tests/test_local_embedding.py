@@ -106,6 +106,16 @@ def test_local_export_identity_is_content_bound_and_does_not_expose_paths(export
         first.close()
 
 
+def test_model_name_follows_the_recorded_base_model(export):
+    path,_,report=export
+    before=embedding_model.verified_export(path)['name']
+    assert before.startswith('local/uth-minilm-')
+    path.write_text(json.dumps({**report,'base_model':'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2'}),encoding='utf-8')
+    assert embedding_model.verified_export(path)['name']==before
+    path.write_text(json.dumps({**report,'base_model':'intfloat/multilingual-e5-small'}),encoding='utf-8')
+    assert embedding_model.verified_export(path)['name']==before.replace('uth-minilm','uth-e5small')
+
+
 @pytest.mark.parametrize('change',['weights','tokenizer','unverified','bad_parity','bad_settings','missing','extra_tokens'])
 def test_invalid_export_is_rejected_before_index_is_opened(export,tmp_path,monkeypatch,change):
     path,directory,report=export

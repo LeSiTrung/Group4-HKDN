@@ -86,10 +86,10 @@ function formatModelLabel(modelName) {
   const raw = String(modelName).trim()
   if (raw.startsWith('local/')) {
     const slug = raw.slice('local/'.length)
-    const match = slug.match(/^uth-minilm-(.+)$/i)
+    const match = slug.match(/^uth-(minilm|e5small)-(.+)$/i)
     if (match) {
-      const suffix = match[1]
-      return `UTH MiniLM (${suffix.length > 12 ? suffix.slice(0, 8) : suffix})`
+      const suffix = match[2]
+      return `UTH ${match[1].toLowerCase() === 'e5small' ? 'E5-small' : 'MiniLM'} (${suffix.length > 12 ? suffix.slice(0, 8) : suffix})`
     }
     return slug.length > 36 ? `${slug.slice(0, 33)}…` : slug
   }

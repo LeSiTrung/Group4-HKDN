@@ -41,7 +41,7 @@ describe('AdminOverview PostgreSQL & Outbox telemetry', () => {
       configured: true,
       storage: 'server',
       ready: true,
-      model: 'local/uth-minilm-2026-11-26',
+      model: 'local/uth-e5small-2026-12-22',
       quantization: 'int8',
       compact_book_chunks: true,
       aliases: { books: 'books_v2', knowledge: 'knowledge_v2' },
@@ -108,6 +108,7 @@ describe('AdminOverview PostgreSQL & Outbox telemetry', () => {
     expect(screen.getByText('2 / 4 (tối đa 12) · 1 chờ')).toBeTruthy()
     expect(screen.getByText('8.4 / 21.7 ms')).toBeTruthy()
     expect(screen.getByText('95.0%')).toBeTruthy()
+    expect(screen.getByText('UTH E5-small (2026-12-22)')).toBeTruthy()
     expect(screen.getByText('Alias: books_v2 / knowledge_v2')).toBeTruthy()
     expect(screen.queryByText(/Laptop/)).toBeNull()
     expect(screen.getByText('Máy chủ', { selector: '.health-tile-head strong' })).toBeTruthy()
