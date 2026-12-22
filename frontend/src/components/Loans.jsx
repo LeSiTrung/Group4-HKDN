@@ -2,6 +2,8 @@ import { Suspense, useEffect, useRef, useState } from 'react'
 import { api, pickSafeUrl } from '../services/chatApi.js'
 import { displayDate, Empty, ErrorNotice, ExternalLink, Field, formatCirculationBadge, Icon, Modal, Notice, Status } from './UI.jsx'
 import { addDays, daysUntil, deskHint, feeIsOwed, feeText, formatVnd, loanBadge } from '../utils/loans.js'
+import { clearReturnedPayment, openGateway, returnedPayment } from '../utils/payment.js'
+import PaymentResult from './PaymentResult.jsx'
 import { BookDetails } from '@views'
 
 function createIdempotencyKey() {
@@ -79,6 +81,8 @@ function IntegratedCirculation({ user, onLogin }) {
   const [selected, setSelected] = useState(null)
   const [detailId, setDetailId] = useState(null)
   const [refreshTick, setRefreshTick] = useState(0)
+  const [paying, setPaying] = useState(false)
+  const [paymentRef, setPaymentRef] = useState(returnedPayment)
 
   const [quickQuery, setQuickQuery] = useState('')
   const [quickResults, setQuickResults] = useState(null)
@@ -141,6 +145,32 @@ function IntegratedCirculation({ user, onLogin }) {
       })
     return () => { ignore = true; controller.abort() }
   }, [user, filter, page, refreshTick])
+
+  // Coming back with the browser's Back button restores this page as it was left, still "opening VNPAY".
+  useEffect(() => {
+    const onShow = event => {
+      if (!event.persisted) return
+      setPaying(false)
+      setRefreshTick(v => v + 1)
+    }
+    window.addEventListener('pageshow', onShow)
+    return () => window.removeEventListener('pageshow', onShow)
+  }, [])
+
+  async function payOnline() {
+    if (paying) return
+    setPaying(true); setActionError(''); setNotice('')
+    try {
+      const payment = await api('/circulation/fees/pay', { method: 'POST' })
+      if (mounted.current) openGateway(payment.url)
+    } catch (err) {
+      if (mounted.current) {
+        setPaying(false)
+        setActionError(err.message)
+        setRefreshTick(v => v + 1)
+      }
+    }
+  }
 
   async function searchCatalogToBorrow(event) {
     event.preventDefault()
@@ -225,13 +255,26 @@ function IntegratedCirculation({ user, onLogin }) {
         </div>
       ) : (
         <>
+          {paymentRef && <PaymentResult
+            key={paymentRef}
+            reference={paymentRef}
+            canBorrow={!summary?.borrow_block}
+            onLoaded={clearReturnedPayment}
+            onSettled={() => setRefreshTick(v => v + 1)}
+            onClose={() => { clearReturnedPayment(); setPaymentRef('') }}
+          />}
           {summary?.borrow_block && <div className="panel fee-alert" role="status">
             <span className="fee-alert-icon" aria-hidden="true"><Icon name="info" size={20} /></span>
             <div>
               <strong>{owed > 0 ? `Phí trễ hạn: ${formatVnd(owed)}` : 'Bạn chưa thể mượn thêm sách'}</strong>
               <p>{summary.borrow_block}</p>
               {summary.accruing_fees > 0 && <small>Phí tăng {formatVnd(summary.late_fee_per_day)} mỗi cuốn, mỗi ngày cho đến khi bạn trả sách{summary.late_fee_max ? `, tối đa ${formatVnd(summary.late_fee_max)} mỗi cuốn` : ''}.</small>}
+              {summary.pay_online && <small>Cổng VNPAY đang ở chế độ thử nghiệm, không trừ tiền thật.</small>}
+              {!summary.pay_online && summary.unpaid_fees > 0 && summary.pay_online_min > 0 && <small>VNPAY nhận từ {formatVnd(summary.pay_online_min)}. Khoản này bạn đóng tại quầy.</small>}
             </div>
+            {summary.pay_online && <button type="button" className="primary compact-action" disabled={paying} onClick={payOnline}>
+              {paying ? 'Đang mở VNPAY…' : `Đóng ${formatVnd(summary.unpaid_fees)} qua VNPAY`}
+            </button>}
             {filter !== (summary.overdue > 0 ? 'overdue' : 'unpaid_fee') && <button type="button" className="secondary compact-action"
               onClick={() => { setFilter(summary.overdue > 0 ? 'overdue' : 'unpaid_fee'); setPage(1) }}>
               Xem sách cần xử lý

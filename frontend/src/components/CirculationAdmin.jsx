@@ -3,6 +3,7 @@ import { api, downloadApiFile } from '../services/chatApi.js'
 import { downloadBlob, localTodayIso } from '../utils/download.js'
 import { safeFormula } from '../utils/formula.js'
 import { feeIsOwed, feeText, formatVnd, loanBadge } from '../utils/loans.js'
+import FeePayments from './FeePayments.jsx'
 import { displayDate, Empty, ErrorNotice, Field, Icon, Modal, Notice } from './UI.jsx'
 import './adminOperations.css'
 
@@ -159,7 +160,7 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
     if (!total || exportingCsv) return
     if (items.length >= total && items.length > 0) {
       const escape = value => `"${safeFormula(value).replace(/"/g, '""')}"`
-      const header = ['MaPhieu', 'TrangThai', 'QuaHan', 'TenSach', 'BanDoc', 'Email', 'HanTra', 'NgayTra', 'PhiTreHan', 'TrangThaiPhi'].join(',')
+      const header = ['MaPhieu', 'TrangThai', 'QuaHan', 'TenSach', 'BanDoc', 'Email', 'HanTra', 'NgayTra', 'PhiTreHan', 'TrangThaiPhi', 'GhiChuPhi'].join(',')
       const lines = items.map(loan => [
         loan.id,
         loan.status,
@@ -171,6 +172,7 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
         loan.returned_at || '',
         loan.fee?.amount || '',
         loan.fee ? FEE_STATUS[loan.fee.status] : '',
+        loan.fee_note || '',
       ].map(escape).join(','))
       downloadBlob(
         new Blob([`\uFEFF${header}\n${lines.join('\n')}\n`], { type: 'text/csv;charset=utf-8' }),
@@ -325,7 +327,7 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
                   {loan.returned_at ? ` · Hoàn tất ${displayDate(loan.returned_at)}` : ''}
                 </p>
                 {loan.fee && <p className={`loan-fee ${feeIsOwed(loan.fee) ? 'owed' : ''}`}>
-                  {feeText(loan.fee)}{loan.fee.status === 'waived' && loan.fee_note ? `. Lý do: ${loan.fee_note}` : ''}
+                  {feeText(loan.fee)}{loan.fee_note ? `. ${loan.fee.status === 'waived' ? 'Lý do: ' : ''}${loan.fee_note}` : ''}
                 </p>}
               </div>
               <div className="inline-actions">
@@ -386,6 +388,8 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
           <button type="button" className="secondary" disabled={busy || currentPage >= pages} onClick={() => setPage(currentPage + 1)}>Trang sau</button>
         </nav>
       )}
+
+      {data?.fees?.online && <FeePayments online={data.fees.online} refreshVersion={refreshVersion + refreshTick} />}
 
       {pendingAction && (
         <Modal title={ACTION_META[pendingAction.action].title} onClose={() => { if (!busy) setPendingAction(null) }}>
