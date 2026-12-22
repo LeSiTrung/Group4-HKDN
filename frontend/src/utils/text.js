@@ -61,3 +61,6 @@ export function safeTruncate(value, maxUnits, { wordBoundary = false } = {}) {
 export function foldSearch(value) {
   return value.trim().toLocaleLowerCase('vi').normalize('NFD').replace(/\p{M}/gu, '').replaceAll('đ', 'd')
 }
+
+// Import errors start with the field key so code can tell them apart. Staff only need the sentence.
+export const importErrorText = message => String(message ?? '').replace(/^[a-z_]+(?:\/[a-z_]+)?: /, '')

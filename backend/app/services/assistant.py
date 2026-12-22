@@ -14,6 +14,7 @@ from .catalog import (
     author_query,
     book_attribute,
     book_attributes,
+    book_citations,
     book_followup,
     book_format_filter,
     book_opac_id,
@@ -1235,6 +1236,81 @@ _OUTSIDE_TASK = re.compile(
     r'|giai (?:giup (?:toi|minh|em|e) )?(?:toan|bai tap|phuong trinh)'
     r'|dich (?:giup (?:toi|minh|em|e) )?(?:sang tieng|doan van|cau nay))\b'
 )
+# "Viết hộ em luận văn về logistics" asks for the paper, not for a book about it.
+_WRITE_MY_PAPER = re.compile(
+    r'(?:(?:hay|ban|nho ban|ban co the|co the|vui long|lam on) )*(?:viet|lam|soan|tao|lap)(?: (?:giup|ho|gium|dum|cho|thay|dum|toi|minh|em|e|to|voi))+'
+    r'(?: (?:mot|bai|phan|toan bo|ca|cai|chuong \d+|mo dau|ket luan))* '
+    r'(?P<paper>de cuong(?: (?:luan van|khoa luan|do an|tieu luan|bao cao))?|luan van|luan an|khoa luan|do an|tieu luan|bai luan|bao cao|bai tap(?: lon)?)\b(?P<rest>.*)')
+
+
+_HOW_TO_WRITE = re.compile(r'(?:(?:huong dan|cho (?:toi|minh|em) hoi|chi (?:toi|minh|em)) )*(?:cach|lam sao(?: de)?|lam the nao(?: de)?) (?:viet|lam|trinh bay|lap) '
+                           r'(?:mot |bai )?(?:de cuong(?: luan van| khoa luan| do an)?|luan van|luan an|khoa luan|do an|tieu luan)(?: tot nghiep)?(?: (?:nhu the nao|the nao|ra sao))?')
+
+
+def _write_my_paper(question):
+    asked_how = _HOW_TO_WRITE.fullmatch(normalize(question))
+    if not asked_how and not _WRITE_MY_PAPER.fullmatch(normalize(question)):
+        return None
+    topic = re.search(r'\b(?:về|ve|đề tài|de tai)\s+(?!đề tài\b|de tai\b)([^?!.;,]{2,60})', question, re.IGNORECASE)
+    topic = ' '.join(topic[1].split()) if topic else ''
+    suggestions = ([f'Tìm luận văn về {topic}', f'Tìm sách về {topic}'] if topic
+                   else ['Tìm luận văn về logistics', 'Tìm tài liệu cho đồ án học máy']) + ['Cách trích dẫn tài liệu tham khảo']
+    return result(
+        ('Quy định trình bày do khoa ban hành, bạn hỏi giảng viên hướng dẫn nhé. ' if asked_how
+         else 'Mình không viết hộ luận văn, đồ án hay bài tập. ')
+        + 'Mình giúp bạn phần tài liệu:\n\n'
+        '- Tìm luận văn, đồ án cùng đề tài để tham khảo cách trình bày.\n'
+        '- Gợi ý sách và giáo trình nền tảng.\n'
+        '- Tạo trích dẫn APA 7 hoặc IEEE cho tài liệu bạn chọn.\n\n'
+        + ('Bấm một gợi ý bên dưới để bắt đầu.' if topic else 'Bạn cho mình biết đề tài nhé.'),
+        'clarify', suggestions=suggestions)
+
+
+_BOOK_NOUN = r'(?:cuon|quyen|sach|tai lieu|giao trinh)(?: sach)?'
+_SAME_AUTHOR = re.compile(
+    r'(?:(?:thu vien|co|con|tim|goi y|cho (?:em|toi|minh)|xem|nhung|cac) )*(?:' + _BOOK_NOUN + r' )?(?:(?:nao|gi|khac) )*'
+    r'(?:cung|cua|do)(?: cung)? tac gia(?: (?:nay|do|ay))?(?: (?:voi |cua )?' + _BOOK_NOUN + r' (?:nay|do|ay|(?:so |thu )?(?:nhat|hai|ba|tu|nam|[1-5])))?'
+    r'(?: (?:viet|khong|nua|nhe|a|khac))*'
+    r'|tac gia (?:nay|do|ay)(?: (?:con|co|da|viet|nhung|cac))+ ' + _BOOK_NOUN + r'(?: (?:nao|gi|khac|nua|khong|a))*')
+
+
+def _same_author_reply(state, question, history, book_id=None):
+    """Other works by the author of the book the reader is looking at."""
+    if not _SAME_AUTHOR.fullmatch(normalize(question)):
+        return None
+    slots = _extract_conversation_slots(history)
+    number, ids = book_position(question), slots['active_book_ids']
+    choices = (slots['active_list_book_ids'] or ids) if number else ids
+    key = book_id or (choices[number - 1] if number and 1 <= number <= len(choices) else
+                      choices[0] if not number and len(choices) == 1 else None)
+    origin = public_book(state.db, key) if key else None
+    if not origin:
+        # Show the list again so the number the reader gives next still points at it.
+        found = public_books_by_ids(state.db, choices)
+        shown = [found[key] for key in choices if key in found]
+        return {**result('Bạn muốn xem sách cùng tác giả với cuốn nào? ' + (
+                             'Hãy ghi số thứ tự trong danh sách.' if shown else 'Hãy tìm một cuốn trước, hoặc ghi tên tác giả.'),
+                         'clarify', suggestions=[f'Sách cùng tác giả cuốn số {n}' for n in range(1, min(len(shown), 3) + 1)]),
+                **({'books': shown, 'list_book_ids': [book['id'] for book in shown]} if shown else {})}
+    author = re.sub(r'\([^)]*\)', '', (origin['author'] or '').split(';')[0]).strip()
+    author = re.sub(r'^(?:(?:GS|PGS|TS|ThS|KS|CN|BS|ĐT|Điện trưởng|Thạc sĩ|Tiến sĩ)\b\.?\s*)+', '', author, flags=re.IGNORECASE)
+    context = {'context_query': f'Tìm sách của tác giả {author}'}
+    if not author:
+        return {**result(f'Biểu ghi **{origin["title"]}** chưa ghi tên tác giả.', 'needs_confirmation', mode='catalog'), 'books': [origin]}
+    name = f' {normalize_catalog(author)} '
+    others = [book for book in search_books(state, author, field='author')
+              if name in f" {normalize_catalog(book['author'])} "
+              and normalize_catalog(book['title']) != normalize_catalog(origin['title'])]
+    if not others:
+        return {**result(f'Danh mục của website chỉ có **{origin["title"]}** của tác giả {author}.', mode='catalog',
+                         suggestions=['Sách tương tự cuốn này']), 'books': [origin], **context}
+    total, others = len(others), others[:5]
+    more = ' Đây là 5 tài liệu đầu, bạn xem đủ ở **Tra cứu tài liệu** với tên tác giả này.' if total > 5 else ''
+    return {**result(f'Ngoài **{origin["title"]}**, danh mục còn {total} tài liệu có tên {author}.{more}',
+                     sources=[{'title': b['title'], 'url': b['url'], 'checked_at': b['checked_at']} for b in others], mode='catalog'),
+            'books': others, 'list_book_ids': [book['id'] for book in others], **context}
+
+
 _NON_LIBRARY_SERVICE = re.compile(
     r'\b(?:(?:cho )?thue xe(?: may| dap| o to)?|gui xe(?: may| o to)?(?: qua dem)?|'
     r'ban (?:ca phe|tra sua|do an|thuc an|nuoc uong|com|banh)|'
@@ -1294,7 +1370,7 @@ def _format_opac_link(book):
 def book_metadata(book,attributes):
     labels={'isbn':'ISBN','shelf':'vị trí kệ / ký hiệu xếp giá','publisher':'nhà xuất bản',
             'author':'tác giả','year':'năm xuất bản','summary':'tóm tắt nội dung',
-            'audience':'đối tượng đọc','format':'dạng tài liệu','link':'liên kết biểu ghi',
+            'audience':'đối tượng đọc','format':'dạng tài liệu','link':'liên kết biểu ghi','citation':'trích dẫn',
             'availability':'tình trạng còn sách'}
     requested=list(dict.fromkeys(attributes))
     lines=[]
@@ -1317,6 +1393,10 @@ def book_metadata(book,attributes):
             facts.append('là tài liệu số')
         elif field=='format' and 'dang tai lieu sach truyen thong' in normalize(book['description']):
             facts.append('là sách giấy')
+        elif field=='citation':
+            apa,ieee=book_citations(book)
+            lines.append(f'**APA 7**\n{apa}\n\n**IEEE**\n{ieee}\n\n'
+                         'Bạn đối chiếu lại tên tác giả và năm với tài liệu trước khi nộp bài. Mục **Xem chi tiết** có thêm RIS và BibTeX.')
         elif field=='link' and (record_link:=_format_opac_link(book)):
             lines.append(f'Liên kết biểu ghi: {record_link}')
         elif field=='summary' and (marc_summary:=clean_summary_text(book.get('marc',{}).get('summary'))):
@@ -1788,6 +1868,44 @@ def _resolve_target_books(state, question: str, raw_target: str, history, book_i
 def _fee_suffix(loan):
     fee = loan.get('fee')
     return f' · phí tạm tính {format_vnd(fee["amount"])}' if fee and fee['status'] == 'accruing' else ''
+
+
+# "Gia hạn sách giúp mình" names no book, so the reader picks one from their own slips.
+_ANY_LOAN = re.compile(r'(?:(?:cac |nhung )?(?:sach|tai lieu|cuon|khoan))?(?: (?:toi |minh |em )?dang borrowtoken)?')
+
+
+def _renewal_request(state, question, user):
+    """Offer the reader their own renewable slips. A how-to question returns None and gets the guide."""
+    text = _circulation_intent_text(question)
+    match = _MANAGE_LOAN_PREFIX.match(text) if getattr(state.settings, 'circulation', False) else None
+    if not match or match['verb'] != 'gia han' or not _ANY_LOAN.fullmatch(_COURTESY_TAIL.sub('', match['rest'].strip()).strip()):
+        return None
+    if not user:
+        if not re.search(r'\b(?:giup|ho)\b', text):
+            return None
+        return {
+            **result('Hãy đăng nhập để mình tìm các cuốn bạn gia hạn được. Mỗi cuốn gia hạn 1 lần, khi sách chưa quá hạn.',
+                     'needs_confirmation', mode='circulation'),
+            'circulation_action': {'type': 'login_required', 'intent': 'renew'},
+        }
+    with state.db() as db:
+        data = list_user_loans(db, user['id'], state.settings, status_filter='active', page_size=50)
+    ready = [loan for loan in data['items'] if loan['can_renew']]
+    blocked = [loan for loan in data['items'] if not loan['can_renew'] and loan['status'] != 'reserved']
+    days = state.settings.circulation_renew_days
+    if ready:
+        lines = [f'**Bạn gia hạn được {len(ready)} cuốn.** Nhấn **Gia hạn** bên dưới để giữ sách thêm {days} ngày.']
+    elif blocked:
+        lines = ['**Hiện chưa có cuốn nào gia hạn được.**']
+    else:
+        lines = ['**Bạn chưa mượn cuốn nào nên chưa có gì để gia hạn.**']
+    if blocked:
+        lines += ['', *(f'- {_loan_next_step(loan, "renew", "gia hạn")}' for loan in blocked)]
+    lines += ['', 'Mỗi cuốn gia hạn 1 lần, khi sách chưa quá hạn và bạn không còn nợ phí.']
+    return {
+        **result('\n'.join(lines), 'answered', suggestions=['Tôi đang mượn những sách nào?'], mode='circulation'),
+        'circulation_action': {'type': 'my_loans', 'loans': ready or blocked, 'summary': data['summary']},
+    }
 
 
 def _loan_next_step(loan, action, label):
@@ -2773,6 +2891,14 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
                 'mức phí áp dụng cho khoản mượn của mình.',
                 'needs_confirmation', fees, suggestions=['Tôi đang nợ bao nhiêu phí?', 'Đóng phí trễ hạn ở đâu?'],
             )
+    if not raw_opac_id:
+        same_author = _same_author_reply(state, original_question, history, book_id)
+        if same_author:
+            return same_author
+    if book_id is None and not raw_opac_id:
+        paper = _write_my_paper(original_question)
+        if paper:
+            return paper
     may_be_reviewed = (
         book_id is None and not raw_opac_id and original_question == unquoted_text(original_question)
         and not _OUTSIDE_TASK.search(intent_q)
@@ -2796,6 +2922,9 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         if both:
             answer, status, sources, suggestions = both
             return result(answer, status, sources, suggestions=suggestions)
+        renewal = _renewal_request(state, question, user)
+        if renewal:
+            return renewal
         help_ = reader_help(state, intent_q, original_question, history, user, turn_published_rows)
         if help_:
             reply = result(help_.answer, help_.status, citations(help_, turn_published_rows(), source),
@@ -3406,9 +3535,14 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
                                 lines.append(f"• {book['title']}: Chỉ đọc tại thư viện, không cho mượn về.")
                                 continue
                             lines.append(f"• {book['title']}: Hệ thống thư viện hiện còn {circ['available']}/{circ['total_copies']} bản (đang theo dõi mượn trả tại cơ sở dữ liệu web).")
-                        unknown = [b['title'] for b in books if b['kind'] != 'digital' and b.get('id') not in managed_ids]
+                        on_site = [b['title'] for b in books if b.get('id') not in managed_ids and reads_on_site(b)]
+                        lines += [f'• {title}: Chỉ đọc tại thư viện, không cho mượn về.' for title in on_site]
+                        unknown = [b['title'] for b in books
+                                   if b['kind'] != 'digital' and b.get('id') not in managed_ids and not reads_on_site(b)]
                         for title in unknown:
-                            lines.append(f'• {title}: Website chưa có số bản được xác nhận nên không thể kết luận còn hay hết sách.')
+                            lines.append(f'• {title}: Website chưa có số bản được kiểm kê nên mình không chắc sách còn trên kệ.')
+                        if unknown and getattr(state.settings,'circulation',False):
+                            lines.append('\nBạn vẫn đăng ký mượn được trên website. Thủ thư kiểm tra bản sách trên kệ khi giao.')
                         answer='\n'.join(lines)
                         status='needs_confirmation' if unknown else 'answered'
                     if re.search(r'\b(huong dan|qua trinh|quy trinh|cach)\b',original_q) and re.search(r'\bdang k[iy] muon\b',original_q):

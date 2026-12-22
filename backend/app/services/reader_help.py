@@ -911,7 +911,7 @@ _PAYMENT_TROUBLE = _asks(
 _TOPICS = (
     (_other_office, _asks(rf'^(?!.*\b(?:sach|tai lieu|giao trinh|luan van|tim)\b).*\b(?:{"|".join(p for p, _ in _OFFICES)})\b(?!.*\b(?:sach|tai lieu|thu vien|luan van|giao trinh)\b)')),
     (_loan_rules, _asks(r'\b(?:quy dinh|noi quy|dieu kien|chinh sach|luat)(?: (?:moi nhat|hien hanh|hien tai|chung|cua thu vien|thu vien|uth|ve|khi|viec))* muon(?: (?:va )?tra)?(?: (?:sach|tai lieu))?(?: (?:sach|tai lieu|moi nhat|hien hanh|cua thu vien|o thu vien|thu vien|uth|la gi|the nao|nhu the nao|ra sao|gi|co nhung gi|a))*$')),
-    (_citation, _asks(r'^(?!.*\b(?:sach|tim|giao trinh) (?:ve )?).*\b(?:trich dan|trich nguon|danh muc tham khao|apa|mla|ieee|bibtex)\b.*\b(?:the nao|lam sao|cach|kieu|chuan|o dau|giup|huong dan|theo|apa|mla|ieee)\b',
+    (_citation, _asks(r'^(?!.*\b(?:(?:sach|tim|giao trinh) (?:ve )?|(?:cuon|quyen|tai lieu) (?:nay|do|so|thu|dau))).*\b(?:trich dan|trich nguon|danh muc tham khao|apa|mla|ieee|bibtex)\b.*\b(?:the nao|lam sao|cach|kieu|chuan|o dau|giup|huong dan|theo|apa|mla|ieee)\b',
                       r'\b(?:cach|lam sao|huong dan|tao) (?:de )?(?:ghi |viet |lam |tao )?(?:trich dan|tai lieu tham khao|danh muc tham khao)\b')),
     (_dress, _asks(r'\b(?:mac|dien|di)\b.*\b(?:quan (?:short|dui|jean|ngan)|vay(?: ngan)?|dep (?:le|lao)|ao (?:ba lo|thun|khoac)|do ngu|dong phuc)\b.*\b(?:thu vien|phong doc|duoc|khong)\b',
                    r'\b(?:trang phuc|quy dinh an mac|an mac)\b.*\b(?:thu vien|phong doc|the nao|khong)\b')),

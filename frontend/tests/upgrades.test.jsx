@@ -299,6 +299,23 @@ describe('Audited bug fixes, Dark Theme, and Admin Dashboard', () => {
     expect(abort).toHaveBeenCalledTimes(1)
   })
 
+  it('does not call the loan service offline before the first health reply', async () => {
+    let answer
+    fetch.mockImplementation(url => {
+      if (url === '/health') return new Promise(resolve => { answer = resolve })
+      return Promise.resolve(jsonResponse({ detail: 'Guest' }, 401))
+    })
+    window.location.hash = '#loans'
+    render(<App />)
+    expect(await screen.findByText('Đang tải sách đang mượn…')).toBeTruthy()
+    expect(screen.getByText('Đang kết nối')).toBeTruthy()
+    expect(screen.queryByText(/chưa được kết nối/)).toBeNull()
+    await act(async () => answer(jsonResponse({ capabilities: { circulation: true } })))
+    expect(await screen.findByText('Đã kết nối')).toBeTruthy()
+    expect(screen.queryByText(/chưa được kết nối/)).toBeNull()
+    window.location.hash = ''
+  })
+
   it('toggles Light/Dark theme, updates document.title, and recovers health on online event', async () => {
     let healthCalls = 0
     fetch.mockImplementation(async url => {

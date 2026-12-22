@@ -256,6 +256,50 @@ def test_a_signed_in_reader_sees_their_own_fee_and_next_step(app, ask, monkeypat
     assert 'quá hạn chưa trả' in blocked['answer'] and blocked['circulation_action']['type'] == 'my_loans'
 
 
+def test_asking_to_renew_without_naming_a_book_lists_what_can_be_renewed(app, ask, monkeypatch):
+    monkeypatch.setattr('app.services.circulation.today', lambda: date(2026, 12, 1))
+    guest = ask('Gia hạn sách giúp mình')
+    assert guest['status'] == 'needs_confirmation' and guest['circulation_action']['type'] == 'login_required'
+    account = {'email': 'renew@example.test', 'name': 'Bạn đọc', 'password': PASSWORD}
+    assert ask.client.post('/api/auth/register', json=account).status_code == 201
+    assert 'chưa có gì để gia hạn' in ask('Gia hạn sách giúp mình')['answer']
+
+    def lend(title, renewed):
+        with app.state.db() as db:
+            db.execute(
+                "INSERT INTO catalog_loans(user_id,book_id,status,checked_out_at,due_date,renewed) SELECT u.id,b.id,'checked_out',"
+                "'2026-11-24T02:00:00Z','2026-12-08',? FROM users u, books b WHERE u.email='renew@example.test' AND b.title=?", (renewed, title))
+
+    lend('Quản lý chi phí xây dựng', 1)
+    none = ask('Tôi muốn gia hạn sách')
+    assert 'chưa có cuốn nào gia hạn được' in none['answer'] and 'đã gia hạn một lần' in none['answer']
+    lend('Kế toán chi phí', 0)
+    for question in ('Gia hạn sách giúp mình', 'Tôi muốn gia hạn sách đang mượn', 'Gia hạn giúp tôi'):
+        reply = ask(question)
+        assert '**Bạn gia hạn được 1 cuốn.**' in reply['answer'], (question, reply['answer'])
+        assert [loan['book']['title'] for loan in reply['circulation_action']['loans']] == ['Kế toán chi phí']
+    # A named book and a how-to question keep their own answers.
+    assert ask('Gia hạn giúp tôi cuốn "Kế toán chi phí"')['circulation_action']['type'] == 'manage_loan'
+    assert 'gia hạn được 1 lần' in ask('Gia hạn sách thế nào?')['answer']
+
+
+def test_a_citation_follow_up_returns_the_citation(ask):
+    ask('Tìm sách kế toán')
+    ask('Cuốn số 1 còn không?')
+    for question in ('Trích dẫn cuốn số 1', 'Trích dẫn cuốn này theo IEEE', 'Trích dẫn "Kế toán chi phí"'):
+        reply = ask(question)
+        assert '**APA 7**' in reply['answer'] and '**IEEE**' in reply['answer'], (question, reply['answer'])
+        assert reply['status'] == 'answered' and len(reply['books']) == 1
+    assert 'Tác giả. (2021). Kế toán chi phí. Thư viện Trường' in reply['answer']
+    assert 'Website tạo sẵn trích dẫn' in ask('Cách trích dẫn tài liệu theo APA?')['answer']
+
+
+def test_an_uncounted_book_can_still_be_reserved(ask):
+    ask('Tìm sách lập trình web')
+    answer = ask('Cuốn số 1 còn không?')['answer']
+    assert 'chưa có số bản' in answer and 'vẫn đăng ký mượn được' in answer
+
+
 @pytest.mark.parametrize(('question', 'expected'), [
     ('Quên trả sách thì sao?', '1.000đ mỗi cuốn, mỗi ngày'),
     ('Trả sách muộn thì sao?', '1.000đ mỗi cuốn, mỗi ngày'),

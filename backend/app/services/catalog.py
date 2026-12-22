@@ -1662,8 +1662,21 @@ _BOOK_ATTRIBUTES=(
         ('format',r'(?:co phai|la|co) (?:(?:sach (?:in|giay)|ban in) hay (?:tai lieu so|ban so|ebook)|(?:tai lieu so|ban so|ebook) hay (?:sach (?:in|giay)|ban in)|sach (?:in|giay)|ban in|tai lieu so|ban so|ebook)(?: khong)?'),
         ('summary',r'noi ve gi|tom tat(?: ngan gon)?(?: noi dung)?|noi dung (?:la )?gi'),
         ('audience',r'danh cho ai|doi tuong doc'),
+        ('citation',r'(?:tao |ghi |lay )?(?:trich dan|trich nguon)(?: (?:theo )?(?:kieu |chuan )?(?:apa|ieee))?'),
         ('link',r'link(?: sau| opac| bieu ghi| tai lieu| sach| goc)?|duong dan(?: goc| sau| bieu ghi| tai lieu| sach)?|url'),
 )
+
+
+def book_citations(book):
+    """The same APA and IEEE text as frontend/src/utils/citations.js."""
+    authors = [part.strip() for part in re.split(r'[;|]', book.get('author') or '') if part.strip()]
+    year = re.search(r'(?<!\d)(?:1[89]\d{2}|20\d{2})(?!\d)', str(book.get('year') or ''))
+    title, url, library = book['title'].strip(), book.get('url') or '', 'Thư viện Trường Đại học Giao thông Vận tải TP.HCM (UTH)'
+    date = f'({year[0]})' if year else '(n.d.)'
+    names = f"{', '.join(authors[:-1])} & {authors[-1]}" if len(authors) > 1 else ''.join(authors)
+    apa = f'{names}. {date}. {title}. {library}. {url}' if names else f'{title}. {date}. {library}. {url}'
+    ieee = [', '.join(authors), f'"{title},"', f'{library} {year[0]}.' if year else f'{library}.', f'[Trực tuyến]. Địa chỉ: {url}' if url else '']
+    return apa.strip(), ' '.join(part for part in ieee if part)
 
 
 def book_attributes(question):
@@ -1760,11 +1773,40 @@ def book_followup(question):
     return bool(book_format_filter(question) or learning_level_followup(question) or edition_followup or book_position(question) is not None or book_reference(question) or re.search(r'^(co (?:cuon|quyen|sach)|cuon nao|sach nay|sach do|cuon nay|cuon do|tai lieu (?:nay|do)|noi ve gi|tom tat|noi dung|doi tuong doc|con khong|con ban|con sach|con muon|co san|danh cho|cho nguoi moi|nguoi moi|nang cao|tuong tu|tac gia|ai viet|nam xuat ban|xuat ban|isbn|o ke|co bao nhieu ban)',q) or re.fullmatch(_TOPIC_REFINEMENT,q)) and not any(x in q for x in ('huong dan','cach tim','nhu the nao'))
 
 
+# "Có sách của Trần Đăng Hưng không?", "Trần Đăng Hưng viết sách gì?"
+_WRITTEN=r'(?:nhung |cac |may |cuon |quyen )*'+_DOCUMENT_TYPES
+_AUTHOR_ASKED=re.compile(
+    r'(?:(?:o |trong )?thu vien (?:minh |uth )?)?(?:co|con)(?: ban)? '+_WRITTEN+r'(?: (?:nao|gi))?(?: khac)? cua (?P<owner>.+?)(?: (?:con )?(?:khong|ko|k|chua))?(?: (?:a|vay|ban|ad))?'
+    r'|(?P<writer>.+?) (?:da |co )?viet '+_WRITTEN+r' (?:nao|gi)(?: (?:vay|the|a))?'
+    r'|(?P<named>tac gia .+?) (?:co|viet|da viet) '+_WRITTEN+r'(?: (?:nao|gi))?(?: (?:khong|vay|a))?')
+_NOT_AN_AUTHOR=re.compile(
+    r'(?:(?:chuyen )?nganh|khoa|mon|hoc phan|linh vuc|thu vien|truong (?:minh|ta|nay|uth)|uth|nam \d+|co so \d|bo mon|lop|chuong trinh|'
+    r'sinh vien|giang vien|giao vien|thay co|nguoi|chu de|de tai)\b'
+    r'|(?:ai|toi|minh|em|ban|ho|no)$|.*\b(?:nay|kia|nao|tren|khac|vua roi)$')
+
+
+def _asked_author(q):
+    match=_AUTHOR_ASKED.fullmatch(q)
+    if not match:
+        return None
+    name=match['owner'] or match['writer'] or match['named']
+    called=name.startswith('tac gia ')
+    name=name.removeprefix('tac gia ')
+    # Without the word "tác giả", only something as long as a full name is one.
+    if _NOT_AN_AUTHOR.match(name) or not called and not 2<=len(name.split())<=5:
+        return None
+    return name
+
+
 def author_query(question):
     q=normalize_catalog(re.sub(r'\s+(?:nhé|nhe)[.!?]?\s*$','',question,flags=re.IGNORECASE))
+    if asked:=_asked_author(q):
+        return asked
     match=re.fullmatch(_SEARCH_LEAD+_BOOK_PREFIX+r' do (?:tac gia )?(.+) viet',q)
     if not match:
-        match=re.fullmatch(_SEARCH_LEAD+_BOOK_PREFIX+r' (?:cua(?: tac gia)?|theo (?:ten )?(?:tac gia|nguoi viet)|tac gia) (.+)',q)
+        match=re.fullmatch(_SEARCH_LEAD+_BOOK_PREFIX+r' (?:cua(?: tac gia)?|theo (?:ten )?(?:tac gia|nguoi viet)|tac gia) (.+?)(?: con (?:khong|ko|k))?',q)
+        if match and _NOT_AN_AUTHOR.match(match[1]):
+            return None
     return match[1] if match else None
 
 
@@ -2402,6 +2444,8 @@ def parse_book_criteria(question):
     authors = []
     # Preserve Vietnamese diacritics before accent-folding so "Trần Việt Dũng" != "viết" and "sau đó" != "do".
     author_scan = re.sub(r'(?<!https)(?<!http):+', ' ; ', outside_raw)
+    # "Sách của ngành logistics" names a field of study, not a writer.
+    author_scan = re.sub(r'\b(?:của|cua)\s+(?=(?:chuyên\s+|chuyen\s+)?(?:ngành|nganh|môn|mon|khoa|lĩnh\s+vực|linh\s+vuc)\b)', ' ', author_scan, flags=re.IGNORECASE)
     author_scan = re.sub(r'\b(?:nằm\s+ở|ở\s+đâu|kiểu\s+gì|in\s+năm|trường\s+(?:uth|đại\s+học|học|mình|nằm)|thư\s+viện|thu\s+vien)\b', ' ; ', author_scan, flags=re.IGNORECASE)
     author_scan = _RAW_AUTHOR_DO_RE.sub(' AUTHORCUE ', author_scan)
     author_scan = _RAW_AUTHOR_BOUNDARY_RE.sub(' ; ', author_scan)

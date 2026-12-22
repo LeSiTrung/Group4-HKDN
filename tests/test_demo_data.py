@@ -126,6 +126,16 @@ def test_the_public_site_keeps_only_readers_and_everything_else(folder):
                     before = demo_data._others(db)
                 for _ in range(2):
                     demo_data.seed_demo(connect, lambda: TestClient(app, headers=demo_data.HEADERS), app.state.settings, SECRET, public=True)
+                    # The live presentation borrows one more book, which writes the default copy count down.
+                    reader, rows = TestClient(app, headers=demo_data.HEADERS), 'SELECT count(*) FROM catalog_stock'
+                    with connect() as db:
+                        book = db.execute("SELECT id FROM books WHERE title='Sách tham khảo số 11'").fetchone()[0]
+                        stock = db.execute(rows).fetchone()[0]
+                    reader.post('/api/auth/login', json={'email': 'minhan@junndung.tech', 'password': SECRET})
+                    assert reader.post(f'/api/circulation/books/{book}/reserve').status_code == 201
+                    with connect() as db:
+                        assert db.execute(rows).fetchone()[0] == stock + 1
+                        assert demo_data._others(db) == before
                 with connect() as db:
                     assert demo_data._others(db) == before
                     roles = {row[0]: row[1] for row in db.execute("SELECT email,role FROM users WHERE email LIKE '%@junndung.tech'")}
@@ -135,6 +145,7 @@ def test_the_public_site_keeps_only_readers_and_everything_else(folder):
                     assert db.execute("SELECT count(*) FROM staff_tasks").fetchone()[0] == 1
                     demo_data.clear(db)
                 with connect() as db:
+                    assert db.execute('SELECT count(*) FROM catalog_stock').fetchone()[0] == before['stock']
                     assert demo_data._others(db) == before
                     assert db.execute("SELECT count(*) FROM users WHERE email LIKE '%@junndung.tech'").fetchone()[0] == 0
         finally:

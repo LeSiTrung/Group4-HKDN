@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api, downloadApiFile, safeUrl } from '../services/chatApi.js'
 import { localTodayIso } from '../utils/download.js'
 import BookColumns from './BookColumns.jsx'
-import { foldSearch, safeTruncate } from '../utils/text.js'
+import { foldSearch, importErrorText, safeTruncate } from '../utils/text.js'
 import { Empty, ErrorNotice, Field, Icon, Modal, Notice } from './UI.jsx'
 import './importReview.css'
 
@@ -1091,7 +1091,7 @@ export default function ImportModal({
 
                   {item.errors?.length > 0 && (
                     <ul className="import-error-list" role="alert">
-                      {item.errors.map((msg, idx) => <li key={idx}>{msg}</li>)}
+                      {item.errors.map((msg, idx) => <li key={idx}>{importErrorText(msg)}</li>)}
                     </ul>
                   )}
 

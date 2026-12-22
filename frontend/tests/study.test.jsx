@@ -3,7 +3,7 @@ import React from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { unzipSync, strFromU8 } from 'fflate'
-import { excerpts, readStudyFile } from '../src/utils/studyText.js'
+import { excerpts, pageText, readStudyFile } from '../src/utils/studyText.js'
 import { invalidRows, safeFormula, workbook } from '../src/utils/report.js'
 import { formatCitation } from '../src/utils/citations.js'
 import { api } from '../src/services/chatApi.js'
@@ -24,6 +24,13 @@ it('ranks excerpts by unaccented terms and keeps original locations', () => {
   expect(excerpts(pages, 'robot')).toEqual([])
 })
 
+it('keeps Vietnamese words whole when a PDF stores them in pieces', () => {
+  const pieces = ['Mượn', ' ', 'liên thư vi', 'ệ', 'n là d', 'ị', 'ch v', 'ụ', ' ', ' ', 'chung'].map(str => ({ str, hasEOL: false }))
+  const text = pageText([...pieces, { str: '', hasEOL: true }, { str: 'giữa các trường.', hasEOL: true }])
+  expect(text.trim()).toBe('Mượn liên thư viện là dịch vụ chung giữa các trường.')
+  expect(excerpts([{ text, location: 'Trang 1' }], 'dịch vụ thư viện')).toHaveLength(1)
+})
+
 it('rejects oversized files before loading them', async () => {
   await expect(readStudyFile({ size: 11 * 1024 * 1024 })).rejects.toThrow('10 MiB')
 })
@@ -31,11 +38,12 @@ it('rejects oversized files before loading them', async () => {
 it('exports only invalid rows and keeps spreadsheet formulas literal', () => {
   const data = invalidRows([
     { valid: true },
-    { valid: false, errors: ['missing'], data: { title: '=1+1', alt: ' =SUM(A1)', tab: '\t+CMD' } },
+    { valid: false, errors: ['title: Nhan đề không được để trống.'], data: { title: '=1+1', alt: ' =SUM(A1)', tab: '\t+CMD' } },
   ])
   expect(data).toHaveLength(2)
   const xml = strFromU8(unzipSync(workbook(data))['xl/worksheets/sheet1.xml'])
   expect(xml).toContain("'=1+1")
+  expect(xml).toContain('>Nhan đề không được để trống.<')
   expect(xml).toContain("' =SUM(A1)")
   expect(xml).toContain("'\t+CMD")
   expect(xml).not.toContain('<f>')

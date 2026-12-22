@@ -1370,11 +1370,38 @@ def _read_pdf_records(
     return records, warnings, ocr_meta
 
 
+_FIELD_NAMES = {
+    'title': 'Nhan đề', 'author': 'Tác giả', 'year': 'Năm xuất bản', 'kind': 'Loại tài liệu', 'subjects': 'Chủ đề',
+    'description': 'Mô tả', 'source_url': 'URL nguồn', 'checked_at': 'Ngày đối chiếu', 'question': 'Câu hỏi',
+    'answer': 'Nội dung trả lời', 'category': 'Danh mục', 'source_title': 'Tên nguồn', 'status': 'Trạng thái kiểm duyệt',
+    'aliases': 'Câu hỏi tương đương', 'keywords': 'Từ khóa', 'verified_by': 'Người xác minh',
+    'valid_from': 'Hiệu lực từ', 'valid_until': 'Hiệu lực đến', 'published': 'Xuất bản',
+}
+
+
+def _vietnamese_error(err, field) -> str:
+    """Library staff read these next to the row, so the built-in English text of Pydantic is replaced."""
+    name, kind = _FIELD_NAMES.get(field, 'Mục này'), str(err.get('type', ''))
+    if kind == 'value_error':
+        return str(err.get('msg', 'Dữ liệu không hợp lệ')).removeprefix('Value error, ').strip()
+    if kind in ('missing', 'string_too_short') or err.get('input') in (None, ''):
+        return f'{name} không được để trống.'
+    if kind in ('string_too_long', 'too_long'):
+        return f'{name} dài quá {err.get("ctx", {}).get("max_length", "mức cho phép")}{" mục" if kind == "too_long" else " ký tự"}.'
+    if field == 'year':
+        return 'Năm xuất bản phải gồm 4 chữ số hoặc để trống.'
+    if kind == 'literal_error':
+        return f'{name} không nằm trong các lựa chọn cho phép.'
+    if kind.startswith('date'):
+        return f'{name} không đúng dạng ngày.'
+    return f'{name} không hợp lệ.'
+
+
 def _format_validation_errors(exc: ValidationError) -> list[str]:
     messages: list[str] = []
     for err in exc.errors():
         loc = '.'.join(str(part) for part in err.get('loc', ()) if part != '__root__')
-        msg = str(err.get('msg', 'Dữ liệu không hợp lệ')).removeprefix('Value error, ').strip()
+        msg = _vietnamese_error(err, loc.split('.')[0])
         messages.append(f'{loc}: {msg}' if loc else msg)
     return messages
 

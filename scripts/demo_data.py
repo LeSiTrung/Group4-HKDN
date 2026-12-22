@@ -94,8 +94,20 @@ def write_accounts(path, secret, url, created):
     path.write_text(f"Tài khoản mẫu tại {url}\n\n{rows}\n\nMật khẩu: {secret}\n{slips}\n", encoding="utf-8")
 
 
+def _uncounted(db):
+    """Copy counts that exist only because a sample reader borrowed the book. Staff counts leave an audit row."""
+    emails = [email for email, _, _ in ACCOUNTS.values()]
+    owned = f"SELECT id FROM users WHERE email IN ({','.join('?' * len(emails))})"
+    return [row[0] for row in db.execute(
+        f"SELECT s.book_id FROM catalog_stock s WHERE s.book_id IN (SELECT book_id FROM catalog_loans WHERE user_id IN ({owned})) "
+        f"AND NOT EXISTS (SELECT 1 FROM catalog_loans l WHERE l.book_id=s.book_id AND l.user_id NOT IN ({owned})) "
+        "AND NOT EXISTS (SELECT 1 FROM audit a WHERE a.action='circulation.stock.update' AND a.target LIKE 'book:' || s.book_id || ':copies:%')",
+        (*emails, *emails))]
+
+
 def clear(db):
     """Remove only the sample accounts. Their loans, conversations and shelves go with them."""
+    leftover = _uncounted(db)
     for email, name, _ in ACCOUNTS.values():
         row = db.execute("SELECT id,name FROM users WHERE email=?", (email,)).fetchone()
         if row is None:
@@ -107,6 +119,8 @@ def clear(db):
                 db.execute("DELETE FROM staff_tasks WHERE title=? AND owner=?", (title, row[0]))
         db.execute("DELETE FROM audit WHERE actor_id=?", (row[0],))
         db.execute("DELETE FROM users WHERE id=?", (row[0],))
+    for book in leftover:
+        db.execute("DELETE FROM catalog_stock WHERE book_id=?", (book,))
 
 
 def seed_local(folder, secret):
@@ -137,7 +151,6 @@ def seed_demo(connect, open_client, settings, secret, *, public=False):
     desk_secret = secrets.token_urlsafe(24) if public else secret
     hashed, desk_hashed = password_hash.hash(secret), password_hash.hash(desk_secret)
     with connect() as db:
-        counted = [row[0] for row in db.execute("SELECT book_id FROM catalog_stock")]
         clear(db)
         for key, (email, name, role) in ({**kept, "librarian": ACCOUNTS["librarian"]}).items():
             db.execute("INSERT INTO users(email,name,password_hash,role) VALUES (?,?,?,?)",
@@ -240,14 +253,10 @@ def seed_demo(connect, open_client, settings, secret, *, public=False):
     finally:
         if public:
             with connect() as db:
-                db.execute("DELETE FROM users WHERE email=?", (ACCOUNTS["librarian"][0],))
                 # A first loan writes down the default copy count. Nobody counted these shelves, so take it back.
-                emails = [email for email, _, _ in kept.values()]
-                for row in db.execute(
-                        "SELECT DISTINCT l.book_id FROM catalog_loans l JOIN users u ON u.id=l.user_id "
-                        f"WHERE u.email IN ({','.join('?' * len(emails))})", emails).fetchall():
-                    if row[0] not in counted:
-                        db.execute("DELETE FROM catalog_stock WHERE book_id=?", (row[0],))
+                for book in _uncounted(db):
+                    db.execute("DELETE FROM catalog_stock WHERE book_id=?", (book,))
+                db.execute("DELETE FROM users WHERE email=?", (ACCOUNTS["librarian"][0],))
     return {"pickup": pickup, "overdue": late[2], "unpaid": late[1], "messages": messages}
 
 
@@ -307,7 +316,7 @@ def _others(db):
         "users": db.execute(f"SELECT count(*) FROM users WHERE id NOT IN ({owned})", emails).fetchone()[0],
         "loans": db.execute(f"SELECT count(*) FROM catalog_loans WHERE user_id NOT IN ({owned})", emails).fetchone()[0],
         "conversations": db.execute(f"SELECT count(*) FROM conversations WHERE user_id NOT IN ({owned})", emails).fetchone()[0],
-        "stock": db.execute("SELECT count(*) FROM catalog_stock").fetchone()[0],
+        "stock": db.execute("SELECT count(*) FROM catalog_stock").fetchone()[0] - len(_uncounted(db)),
         "books": db.execute("SELECT count(*) FROM books").fetchone()[0],
     }
 

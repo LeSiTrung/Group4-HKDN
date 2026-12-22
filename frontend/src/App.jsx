@@ -106,10 +106,10 @@ export default function App() {
   const [user, setUser] = useState(null)
   const [sessionLoading, setSessionLoading] = useState(true)
   const [health, setHealth] = useState(null)
-  const [connected, setConnected] = useState(false)
+  const [connected, setConnected] = useState(null) // null until the first health reply
   const resting = Boolean(useServerRetryUntil())
   const connectionLabel = resting ? 'Dịch vụ tạm nghỉ'
-    : connected ? 'Đã kết nối dịch vụ thư viện' : 'Chưa kết nối được dịch vụ thư viện'
+    : connected ? 'Đã kết nối dịch vụ thư viện' : connected === null ? 'Đang kết nối dịch vụ thư viện' : 'Chưa kết nối được dịch vụ thư viện'
   const [auth, setAuth] = useState(false)
   const [drawer, setDrawer] = useState(false)
   const [error, setError] = useState('')
@@ -675,7 +675,7 @@ export default function App() {
               <Icon name={themeInfo.icon} size={18} />
             </button>
             <div className={`connection ${connected && !resting ? 'online' : ''}`} role="status" aria-label={connectionLabel} title={connectionLabel}>
-              <span aria-hidden="true" />{resting ? connectionLabel : connected ? 'Đã kết nối' : 'Chưa kết nối'}
+              <span aria-hidden="true" />{resting ? connectionLabel : connected ? 'Đã kết nối' : connected === null ? 'Đang kết nối' : 'Chưa kết nối'}
             </div>
           </div>
         </header>
@@ -707,7 +707,8 @@ export default function App() {
             <Suspense fallback={<div className="loading-state" role="status">Đang tải trang…</div>}>
               {!isStaff && view === 'study' && !sessionLoading && <Study key={user?.id || 'guest'} user={user} history={history} resume={openChat} circulation={circulationEnabled} login={openAuthModal} />}
               {!isStaff && view === 'catalog' && <Catalog key={user?.id || 'guest'} persistHash user={user} circulationEnabled={circulationEnabled} onLogin={openAuthModal} onAskAssistant={handleAskAssistantFromBook} />}
-              {!isStaff && view === 'loans' && !sessionLoading && <Loans key={user?.id || 'guest'} user={user} circulationEnabled={circulationEnabled} configured={Boolean(health?.capabilities?.library_loans_configured)} renewalConfigured={Boolean(health?.capabilities?.library_configured)} demoEnabled={demoEnabled} onLogin={openAuthModal} />}
+              {!isStaff && view === 'loans' && !sessionLoading && connected === null && <div className="loading-state" role="status">Đang tải sách đang mượn…</div>}
+              {!isStaff && view === 'loans' && !sessionLoading && connected !== null && <Loans key={user?.id || 'guest'} user={user} circulationEnabled={circulationEnabled} configured={Boolean(health?.capabilities?.library_loans_configured)} renewalConfigured={Boolean(health?.capabilities?.library_configured)} demoEnabled={demoEnabled} onLogin={openAuthModal} />}
               {!isStaff && view === demoLink.id && <DemoLibrary key={user?.id || 'guest'} enabled={health ? Boolean(demoEnabled) : undefined} user={user} sessionLoading={sessionLoading} onLogin={openAuthModal} />}
               {view === 'account' && user && <Account key={user.id} user={user} health={health} onLogout={() => logout().catch(() => {})} onDeleted={() => { resetSession(); navigate('chat') }} />}
               {view === 'admin' && isStaff && <Admin mobilePicker={mobileAdminPicker} key={user.id} user={user} activeTab={effectiveAdminTab} onTabChange={navigateAdmin} onStatusSummary={setAdminBadges} onBadgesDirty={refreshAdminBadges} circulationEnabled={circulationEnabled} />}

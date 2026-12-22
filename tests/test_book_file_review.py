@@ -56,6 +56,12 @@ def test_malformed_year_kind_and_date_are_not_silently_defaulted():
     first, second = parse('data.csv', raw)['items']
     assert not first['valid']
     assert {e.split(':')[0] for e in first['errors']} == {'year', 'kind', 'checked_at'}
+    # Staff read these, so none of Pydantic's English text may remain.
+    assert set(first['errors']) == {
+        'year: Năm xuất bản phải gồm 4 chữ số hoặc để trống.', 'kind: Chọn sách in hoặc tài liệu số.',
+        'checked_at: Ngày đối chiếu “31/02/2025” không hợp lệ hoặc ở tương lai.'}
+    blank = parse('data.csv', 'Nhan đề,Tác giả,URL\n,Trần Minh,https://example.org/c'.encode())['items'][0]
+    assert blank['errors'] == ['title: Nhan đề không được để trống.']
     assert first['data']['year'] == '202O'
     assert second['valid'] and second['data']['kind'] == 'digital'
     assert second['data']['year'] == '2024' and second['data']['checked_at'] == '2025-12-01'

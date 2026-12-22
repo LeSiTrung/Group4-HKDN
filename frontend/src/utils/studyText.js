@@ -32,6 +32,9 @@ export function excerpts(pages, query, limit = 5) {
     .slice(0, limit)
 }
 
+// A PDF stores a Vietnamese word in several pieces, and the real spaces are pieces of their own.
+export const pageText = (items) => items.map((t) => t.str + (t.hasEOL ? ' ' : '')).join('').replace(/ {2,}/g, ' ')
+
 export async function readStudyFile(file, progress, signal) {
   const checkAborted = () => {
     if (signal?.aborted) {
@@ -66,7 +69,7 @@ export async function readStudyFile(file, progress, signal) {
         const page = await doc.getPage(i)
         try {
           checkAborted()
-          let text = (await page.getTextContent()).items.map((t) => t.str).join(' ')
+          let text = pageText((await page.getTextContent()).items)
           let label = 'Trang ' + i
           if (text.trim().length < 16 && progress) {
             checkAborted()

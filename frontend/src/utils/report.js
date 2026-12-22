@@ -1,6 +1,7 @@
 import { zipSync, strToU8 as encode } from 'fflate'
 import { downloadBlob } from './download.js'
 import { safeFormula } from './formula.js'
+import { importErrorText } from './text.js'
 
 export { safeFormula }
 
@@ -82,7 +83,7 @@ export function invalidRows(items) {
     [...keys, 'Lỗi cần sửa', 'Vị trí gốc'],
     ...bad.map((item) => [
       ...keys.map((k) => item.data[k]),
-      item.errors.join('; '),
+      item.errors.map(importErrorText).join('; '),
       item.source_file + ' · ' + item.origin,
     ]),
   ]
