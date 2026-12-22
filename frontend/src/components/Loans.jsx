@@ -487,7 +487,7 @@ function IntegratedCirculation({ user, onLogin }) {
                             {activeLoan ? (
                               <span className="badge info">{activeLoan.status === 'reserved' ? 'Bạn đã đăng ký' : 'Bạn đang mượn'}</span>
                             ) : circBadge && (
-                              <span className={`badge ${circ.available > 0 ? 'success' : 'warning'}`} title={circBadge.title}>
+                              <span className={`badge ${circBadge.tone}`} title={circBadge.title}>
                                 {circBadge.label}
                               </span>
                             )}
@@ -509,6 +509,8 @@ function IntegratedCirculation({ user, onLogin }) {
                             )
                           ) : activeLoan ? (
                             <span className="subtle">{activeLoan.status === 'reserved' ? 'Chờ nhận sách' : 'Đang trong danh sách mượn'}</span>
+                          ) : circ?.read_on_site ? (
+                            <span className="subtle">Không cho mượn về nhà</span>
                           ) : (
                             <button
                               type="button"

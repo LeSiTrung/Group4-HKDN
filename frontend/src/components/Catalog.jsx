@@ -719,7 +719,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
                         {item.kind && <span className="badge">{isDigital ? 'Tài liệu số' : 'Sách in'}</span>}
                         {circBadge && (
                           <span
-                            className={`badge ${activeLoan ? 'info' : circ.available > 0 ? 'success' : 'warning'}`}
+                            className={`badge ${activeLoan ? 'info' : circBadge.tone}`}
                             title={activeLoan ? undefined : circBadge.title}
                           >
                             {activeLoan
@@ -744,7 +744,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
                           <a className="secondary compact-action" href="#loans">
                             Quản lý khoản mượn <Icon name="arrow" size={14} />
                           </a>
-                        ) : (
+                        ) : !circ?.read_on_site && (
                           <button
                             type="button"
                             className="primary compact-action"

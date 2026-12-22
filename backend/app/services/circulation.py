@@ -19,6 +19,16 @@ def _cfg(settings, name: str, default: int) -> int:
     return int(value) if isinstance(value, int) and value > 0 else default
 
 
+# LIC lets readers use these in the library but not take them home. OPAC names the form in the description.
+_ON_SITE_FORM = re.compile(r'Dạng tài liệu:\s*(?:Luận án, luận văn|Luận văn|Luận án|Khóa luận|Báo tạp chí|CD-ROM)', re.IGNORECASE)
+READ_ON_SITE = 'Tài liệu này chỉ đọc tại thư viện. Bạn đến quầy, ghi mượn đọc tại chỗ rồi trả lại sau khi đọc.'
+
+
+def reads_on_site(book) -> bool:
+    """Theses, journals and CD-ROMs stay in the reading room."""
+    return book.get('kind', 'books') != 'digital' and bool(_ON_SITE_FORM.search(book.get('description') or ''))
+
+
 def locally_managed_book_ids(db, book_ids: list[int]) -> set[int]:
     """Return book IDs whose stock is owned by this website's database (borrowed or admin-configured)."""
     ids = [book_id for book_id in dict.fromkeys(book_ids) if isinstance(book_id, int)]
@@ -267,8 +277,10 @@ def build_book_circulation(
     user_loan = _user_active_loans_map(db, [book_id], user_id, current_day, settings).get(book_id)
     managed = is_book_locally_managed(db, book_id)
     total_copies, available = local_total, max(0, local_total - active)
+    on_site = reads_on_site(book)
     return {
-        'borrowable': True,
+        'borrowable': not on_site,
+        'read_on_site': on_site,
         'kind': 'books',
         'read_online_url': None,
         'total_copies': total_copies,
@@ -309,8 +321,10 @@ def _apply_circulation(books, settings, stocks, counts, own, managed_ids):
             active = counts.get(book_id, 0)
             managed = book_id in managed_ids
             total_copies, available = local_total, max(0, local_total - active)
+            on_site = reads_on_site(item)
             item['circulation'] = {
-                'borrowable': True,
+                'borrowable': not on_site,
+                'read_on_site': on_site,
                 'kind': 'books',
                 'read_online_url': None,
                 'total_copies': total_copies,
@@ -382,7 +396,8 @@ def attach_circulation(
 def public_available_stock(db_factory, books, settings):
     """Read only managed print availability in this request (no patron data)."""
     ids = list(dict.fromkeys(book['id'] for book in books
-                            if book.get('kind') == 'books' and isinstance(book.get('id'), int)))
+                            if book.get('kind') == 'books' and isinstance(book.get('id'), int)
+                            and not reads_on_site(book)))
     if not ids:
         return {}
     default = _default_copies(settings)
@@ -708,7 +723,7 @@ def list_user_loans(
 def _fetch_book(db, book_id: int) -> dict | None:
     lock = ' FOR UPDATE' if getattr(db, 'postgres', False) else ''
     row = db.execute(
-        'SELECT id, title, author, year, kind, source_url, checked_at, published FROM books WHERE id=?' + lock,
+        'SELECT id, title, author, year, kind, description, source_url, checked_at, published FROM books WHERE id=?' + lock,
         (book_id,),
     ).fetchone()
     return dict(row) if row else None
@@ -761,6 +776,8 @@ def reserve_book(
                 'read_online_url': book['source_url'],
             },
         )
+    if reads_on_site(book):
+        raise HTTPException(422, {'code': 'read_on_site', 'message': READ_ON_SITE})
     release_expired_holds(db, settings)
     existing = db.execute(
         "SELECT l.*, b.title, b.author, b.year, b.kind, b.source_url, b.checked_at "

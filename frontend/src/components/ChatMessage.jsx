@@ -209,8 +209,8 @@ const ChatMessage = memo(function ChatMessage({
               const circBadge = circulationEnabled && !isDigital && circ ? formatCirculationBadge(circ, { showZeroTotal: true }) : null
               const displayDesc = isSummaryReply || (many && CATALOG_RECORD_RE.test(book.description || '')) ? '' : cleanBookDescription(book.description)
               const showSummaryChip = Boolean(onFollowUp && book.has_summary !== false && !isSummaryReply)
-              const showAvailChip = Boolean(onFollowUp && !isDigital)
-              const showBorrowChip = Boolean(circulationEnabled && onFollowUp && book.id && !isDigital && item.circulation_action?.book_id !== book.id)
+              const showAvailChip = Boolean(onFollowUp && !isDigital && !circ?.read_on_site)
+              const showBorrowChip = Boolean(circulationEnabled && onFollowUp && book.id && !isDigital && !circ?.read_on_site && item.circulation_action?.book_id !== book.id)
               const safeBookUrl = pickSafeUrl(book.url, book.source_url)
               const showReadOnline = Boolean(circulationEnabled && isDigital && safeBookUrl && item.circulation_action?.book_id !== book.id)
               const hasPrimaryActions = Boolean(book.id || showBorrowChip || showReadOnline)
@@ -226,7 +226,7 @@ const ChatMessage = memo(function ChatMessage({
                       <div className="chat-book-badges">
                         {book.kind && <span className="badge">{isDigital ? 'Tài liệu trực tuyến' : 'Sách in'}</span>}
                         {circBadge && (
-                          <span className={`badge ${circ.available > 0 ? 'success' : 'warning'}`} title={circBadge.title}>
+                          <span className={`badge ${circBadge.tone}`} title={circBadge.title}>
                             {circBadge.label}
                           </span>
                         )}

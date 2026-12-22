@@ -269,14 +269,18 @@ export function displayTime(value) {
 }
 export function formatCirculationBadge(circ, { showZeroTotal = false } = {}) {
   if (!circ) return null
+  if (circ.read_on_site) {
+    return { label: 'Đọc tại thư viện', title: 'Tài liệu này không cho mượn về nhà.', tone: 'info' }
+  }
   const available = Number(circ.available ?? 0)
+  const tone = available > 0 ? 'success' : 'warning'
   const total = Number(circ.total_copies ?? 0)
   if (circ.stock_default) {
     // The shelf count is not confirmed here, so say whether borrowing is open instead of a number.
-    return { label: available > 0 ? 'Có thể mượn' : 'Hết lượt mượn', title: 'Thủ thư kiểm tra bản sách trên kệ khi giao.' }
+    return { label: available > 0 ? 'Có thể mượn' : 'Hết lượt mượn', title: 'Thủ thư kiểm tra bản sách trên kệ khi giao.', tone }
   }
   const label = available > 0
     ? `Còn ${available}/${total} bản`
     : (showZeroTotal ? `Hết bản (0/${total})` : 'Hết bản')
-  return { label, title: 'Tồn kho trên website' }
+  return { label, title: 'Tồn kho trên website', tone }
 }
