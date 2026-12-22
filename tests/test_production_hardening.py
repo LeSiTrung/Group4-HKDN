@@ -69,6 +69,9 @@ def test_security_headers_and_caching_policies(tmp_path):
         icon_res = client.get('/uth-icon.png')
         assert icon_res.headers['cache-control'] == 'public, max-age=3600'
 
+        # Cloudflare must not add its own script to a page: the content policy would block it.
+        assert client.get('/').headers['cache-control'] == 'no-store, no-transform'
+
         api_res = client.get('/api/ping')
         assert api_res.headers['cache-control'] == 'no-store'
         _assert_security_headers(api_res, expect_hsts=True)

@@ -50,7 +50,8 @@ def _cache_control_for(path: str) -> bytes:
         return b'public, max-age=31536000, immutable'
     if not path.startswith('/api/') and (path == '/uth-icon.png' or path.endswith(_STATIC_ICON_EXTS)):
         return b'public, max-age=3600'
-    return b'no-store'
+    # Without no-transform, Cloudflare adds its own script to the page and the content policy blocks it.
+    return b'no-store' if path.startswith('/api/') else b'no-store, no-transform'
 
 
 def _body_limit_for(path: str) -> tuple[int, str]:
