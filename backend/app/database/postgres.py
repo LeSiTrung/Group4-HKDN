@@ -22,7 +22,7 @@ from .shared import (
     validate,
 )
 
-EXPECTED_REVISION = "0007_pg_perf_tuning"
+EXPECTED_REVISION = "0008_late_fees"
 
 _CLOCK_EXPRESSIONS = {
     "strftime('%Y-%m-%dT%H:%M:%SZ','now')": "statement_timestamp()",

@@ -40,6 +40,7 @@ from ..services.catalog_sync import (
     import_opac_pack,
     reconcile_dspace_catalog,
 )
+from ..services.content_guard import ai_instruction, refusal
 from ..services.document_import import (
     DocumentImportError,
     build_knowledge_template_xlsx,
@@ -92,6 +93,18 @@ _AUDIT_CATEGORY_SQL = {
 
 def audit(db, actor, action, target):
     db.execute('INSERT INTO audit(actor_id,action,target) VALUES (?,?,?)', (actor, action, str(target)))
+
+
+def _require_publishable(rows):
+    for row in map(decode_row, rows):
+        passage = ai_instruction(row)
+        if passage:
+            raise HTTPException(422, refusal(passage, row['title']))
+
+
+def _staff_row(row):
+    entry = decode_row(row)
+    return {**entry, 'revision': editorial.revision(row), 'ai_instruction': ai_instruction(entry)}
 
 
 def _csv_safe(value):
@@ -305,7 +318,7 @@ def list_knowledge(
         )
         if page is None and not q.strip() and category == 'all' and status == 'all':
             return [
-                {**decode_row(x), 'revision': editorial.revision(x)}
+                _staff_row(x)
                 for x in db.execute(
                     f'SELECT k.*, r.state AS review_state, r.note AS review_note, r.submitter {base_sql} ORDER BY k.id DESC'
                 )
@@ -334,7 +347,7 @@ def list_knowledge(
         where = (' WHERE ' + ' AND '.join(clauses)) if clauses else ''
         if page is None:
             return [
-                {**decode_row(x), 'revision': editorial.revision(x)}
+                _staff_row(x)
                 for x in db.execute(
                     f'SELECT k.*, r.state AS review_state, r.note AS review_note, r.submitter {base_sql}{where} ORDER BY k.id DESC',
                     tuple(params),
@@ -343,7 +356,7 @@ def list_knowledge(
         total = int(db.execute(f'SELECT count(*) {base_sql}{where}', tuple(params)).fetchone()[0])
         clamped_page = min(page, max(1, (total + page_size - 1) // page_size))
         rows = [
-            {**decode_row(x), 'revision': editorial.revision(x)}
+            _staff_row(x)
             for x in db.execute(
                 f'SELECT k.*, r.state AS review_state, r.note AS review_note, r.submitter {base_sql}{where} ORDER BY k.id DESC LIMIT ? OFFSET ?',
                 (*params, page_size, (clamped_page - 1) * page_size),
@@ -526,6 +539,8 @@ def bulk_knowledge_action(body: BulkActionInput, request: Request, user: StaffUs
     with staff_database(request, user, write=True) as db:
         if body.action == 'publish' and user['role'] != 'admin':
             raise HTTPException(403, 'Chỉ quản trị viên được xuất bản.')
+        if body.action == 'publish':
+            _require_publishable(db.execute(f'SELECT * FROM knowledge WHERE id IN ({placeholders})', unique_ids).fetchall())
         for item in db.execute(f'SELECT id FROM knowledge WHERE id IN ({placeholders})', unique_ids).fetchall():
             old = editorial.require_editable(db, user, item['id'])
             if body.action != 'delete':
@@ -2043,6 +2058,7 @@ def review_knowledge(row_id: RecordId, body: ReviewAction, request: Request, use
                     raise HTTPException(403, 'Cần quản trị viên khác duyệt mục bạn đã gửi.')
                 if row['valid_until'] and row['valid_until'] < today().isoformat():
                     raise HTTPException(409, 'Nội dung đã hết hiệu lực. Hãy trả lại để cập nhật.')
+                _require_publishable([row])
                 editorial.snapshot(db, user['id'], row)
                 db.execute("UPDATE knowledge SET published=TRUE,updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id=?", (row_id,))
                 db.execute('DELETE FROM knowledge_review WHERE knowledge_id=?', (row_id,))

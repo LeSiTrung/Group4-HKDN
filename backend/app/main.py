@@ -204,12 +204,14 @@ class ObservabilityMiddleware:
         token = REQUEST_ID_VAR.set(request_id)
         started = time.perf_counter()
         status_code = 500
+        responded = False
         path = scope.get('path', '')
         method = scope.get('method', '')
 
         async def traced_send(message):
-            nonlocal status_code
+            nonlocal status_code, responded
             if message['type'] == 'http.response.start':
+                responded = True
                 status_code = message['status']
                 raw_headers = list(message.get('headers', []))
                 if not any(k.lower() == b'x-request-id' for k, _ in raw_headers):
@@ -219,6 +221,8 @@ class ObservabilityMiddleware:
 
         try:
             await self.app(scope, receive, traced_send)
+            if not responded:
+                status_code = 499  # The browser left before a response started; this is not a server fault.
         finally:
             latency_ms = round((time.perf_counter() - started) * 1000.0, 2)
             unexpected_5xx = status_code >= 500 and not (path in ('/ready', '/health') and status_code == 503)

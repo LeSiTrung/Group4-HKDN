@@ -54,8 +54,10 @@ from .catalog import (
 from .circulation import (
     attach_circulation,
     build_book_circulation,
+    format_vnd,
     list_user_loans,
     locally_managed_book_ids,
+    user_summary,
 )
 from .knowledge import published_rows, today
 from .llm_service import (
@@ -67,6 +69,7 @@ from .llm_service import (
 )
 from .overdue_comparison import compare_published_overdue_fees
 from .rag_service import keyword_search, normalize, tokens
+from .reader_help import answer_each_part, citations, reader_help, wanted_question
 from .reader_id_guidance import mentioned_reader_credentials, reader_card_guidance
 from .recommendations import is_recommendation_request, recommend_books
 from .retrieval import expand_library_terms, retrieve_knowledge
@@ -119,6 +122,11 @@ DEFAULT_CAMPUS_ADDRESSES = {
 }
 WEEKDAY_LABELS = ('Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ nhật')
 WEEKDAY_HOURS = ('07:30–18:30',) * 5 + ('08:30–16:30', 'nghỉ phục vụ')
+WEEKLY_LINES = (
+    f'• Thứ Hai đến thứ Sáu: {WEEKDAY_HOURS[0]}.\n• Thứ Bảy: {WEEKDAY_HOURS[5]}.\n'
+    f'• Chủ nhật và ngày Lễ, Tết: {WEEKDAY_HOURS[6]}.'
+)
+WEEKLY_LINE = f'Thứ Hai đến thứ Sáu {WEEKDAY_HOURS[0]} · Thứ Bảy {WEEKDAY_HOURS[5]} · Chủ nhật và ngày Lễ, Tết nghỉ phục vụ.'
 LIBRARY_CAMPUSES = ('1','2','3')
 DAY_OFFSETS = {
     'hom nay': 0, 'bay gio': 0, 'luc nay': 0,
@@ -148,7 +156,8 @@ _HOURS_CAMPUS_EXPR = (
 _HOURS_PLACE = r'\b(?:thu vien|'+_HOURS_CAMPUS_EXPR+r')\b'
 _FOLLOWUP_LEAD = r'(?:(?:vay|the) con|con|vay|the)'
 HOURS_FOLLOWUP = re.compile(r'(?:'+_FOLLOWUP_LEAD+r' )?'+_HOURS_DAY_EXPR+r'(?: '+HOURS_CLOCK+r')?(?: thi sao| khong)?(?: a)?')
-HOURS_TIME_FOLLOWUP = re.compile(r'(?:'+_FOLLOWUP_LEAD+r' )?'+HOURS_CLOCK+r'(?: thi sao| khong)?(?: a)?')
+HOURS_TIME_FOLLOWUP = re.compile(
+    r'(?:'+_FOLLOWUP_LEAD+r' )?'+HOURS_CLOCK+r'(?:(?: (?:thi|con|co|van|da))* (?:mo|dong)(?: cua)?)?(?: thi sao| khong| chua)?(?: a)?')
 DISPLAYED_SCHEDULE = re.compile(
     r'^(?:lich phuc vu )?(?P<weekday>'+HOURS_DAY+r')'
     r'(?: (?P<date>\d{2} \d{2} \d{4}))?(?: (?:luc )?(?P<hour>\d{2})h(?P<minute>\d{2}))?'
@@ -309,6 +318,9 @@ def asks_library_hours(q):
 def campus_hours(default, overrides=None, campuses=LIBRARY_CAMPUSES, addresses=None):
     overrides = overrides or {}
     addresses = addresses or {}
+    if default == WEEKLY_LINE and len(campuses) > 1:
+        # Every campus keeps the same week, so say it once instead of once per address.
+        return f'{WEEKLY_LINES}\n\nĐịa chỉ:\n' + '\n'.join(f'• Cơ sở {c}: {addresses[c]}.' for c in campuses if c in addresses)
     lines = []
     for campus in campuses:
         addr = addresses.get(campus)
@@ -811,11 +823,8 @@ def answer_library_hours(state, question, q, history, *, get_published_rows=None
         return result(contact['answer'],sources=[source(contact)])
 
     addresses, dir_source = _campus_directory(load_published)
-    weekly_line = f'Thứ Hai đến thứ Sáu {WEEKDAY_HOURS[0]} · Thứ Bảy {WEEKDAY_HOURS[5]} · Chủ nhật và ngày Lễ, Tết nghỉ phục vụ.'
-    general = (
-        f'Giờ phục vụ thư viện UTH{location} (theo hướng dẫn LIC 2024/11):\n'
-        + campus_hours(weekly_line, campuses=campuses, addresses=addresses)
-    )
+    general = (f'Giờ phục vụ thư viện UTH{location} (theo hướng dẫn LIC 2024/11):\n'
+               + campus_hours(WEEKLY_LINE, campuses=campuses, addresses=addresses))
     if re.search(r'\b(?:hai (?:nguon|moc)|ban huong dan khac)\b',q) and '20:30' in unquoted_text(question):
         older=next((row for row in load_published() if row['category']=='hours_reference'
                     and '/uploads/2022/10/' in row['source_url'] and '07:30–20:30' in row['answer']),None)
@@ -874,7 +883,7 @@ def answer_library_hours(state, question, q, history, *, get_published_rows=None
                 midday_notice = (
                     f'Chưa xác nhận được{location} có mở cửa lúc {clock} hay không vì hướng dẫn LIC 2024/11 chưa ghi rõ giờ nghỉ trưa. '
                     f'Bạn nên xác nhận với thư viện trước khi đến lúc {clock}.\n'
-                    + campus_hours(weekly_line, campuses=campuses, addresses=addresses)
+                    + campus_hours(WEEKLY_LINE, campuses=campuses, addresses=addresses)
                 )
                 return result(midday_notice,'needs_confirmation',with_dir)
             service_days=[label for label,window in zip(WEEKDAY_LABELS,WEEKDAY_HOURS)
@@ -882,12 +891,13 @@ def answer_library_hours(state, question, q, history, *, get_published_rows=None
             if not service_days:
                 return result(
                     f'Không, lúc {clock} nằm ngoài giờ phục vụ{location} vào tất cả các ngày trong tuần.\n'
-                    + campus_hours(weekly_line, campuses=campuses, addresses=addresses),
+                    + campus_hours(WEEKLY_LINE, campuses=campuses, addresses=addresses),
                     sources=with_dir,
                 )
+            when = f'{service_days[0]} đến {service_days[-1]}' if len(service_days) > 2 else ' và '.join(service_days)
             return result(
-                f'Có, lúc {clock} nằm trong khung giờ phục vụ{location} vào {", ".join(service_days)}.\n'
-                + campus_hours(weekly_line, campuses=campuses, addresses=addresses),
+                f'Có, lúc {clock} nằm trong khung giờ phục vụ{location} vào {when}.\n'
+                + campus_hours(WEEKLY_LINE, campuses=campuses, addresses=addresses),
                 sources=with_dir,
             )
         return result(general,sources=with_dir)
@@ -1067,7 +1077,6 @@ def answer_campus_info(state, intent_q, history, *, get_published_rows=None):
         campuses = LIBRARY_CAMPUSES
 
     addresses, dir_source = _campus_directory(load_published)
-    weekly_line = f'Thứ Hai đến thứ Sáu {WEEKDAY_HOURS[0]} · Thứ Bảy {WEEKDAY_HOURS[5]} · Chủ nhật và ngày Lễ, Tết nghỉ phục vụ.'
     branch = campuses[0] if len(campuses) == 1 else None
     location = (f' tại cơ sở {branch}' if branch else ' tại cả ba cơ sở' if len(campuses) == 3
                 else f' tại cơ sở {campuses[0]} và {campuses[1]}')
@@ -1075,13 +1084,13 @@ def answer_campus_info(state, intent_q, history, *, get_published_rows=None):
         answer = (
             f'Địa chỉ và giờ phục vụ Thư viện UTH{location}:\n'
             f'• Cơ sở {branch}: {addresses[branch]}.\n'
-            f'• Giờ phục vụ (theo hướng dẫn LIC 2024/11): {weekly_line}'
+            f'• Giờ phục vụ (theo hướng dẫn LIC 2024/11): {WEEKLY_LINE}'
         )
     else:
-        lines = [f'• Cơ sở {c}: {addresses[c]} — {weekly_line}' for c in campuses]
         answer = (
-            f'Địa chỉ và giờ phục vụ Thư viện UTH{location} (theo hướng dẫn LIC 2024/11):\n'
-            + '\n'.join(lines)
+            f'Địa chỉ và giờ phục vụ Thư viện UTH{location}:\n'
+            + '\n'.join(f'• Cơ sở {c}: {addresses[c]}.' for c in campuses)
+            + f'\n\nGiờ phục vụ chung (theo hướng dẫn LIC 2024/11):\n{WEEKLY_LINES}'
         )
     return result(answer, 'answered', [dir_source, HOURS_SOURCE])
 
@@ -1750,6 +1759,33 @@ def _resolve_target_books(state, question: str, raw_target: str, history, book_i
     return exact if len(exact) == 1 else matches
 
 
+def _fee_suffix(loan):
+    fee = loan.get('fee')
+    return f' · phí tạm tính {format_vnd(fee["amount"])}' if fee and fee['status'] == 'accruing' else ''
+
+
+def _loan_next_step(loan, action, label):
+    """Tell the reader what they can do now, and send physical handovers to the desk."""
+    title, code = loan['book']['title'], loan['id']
+    if action == 'return' and not loan['can_return']:
+        if loan['status'] == 'reserved':
+            return f'Bạn chưa nhận “{title}” nên chưa cần trả. Nếu không cần nữa, hãy hủy đăng ký bên dưới.'
+        fee = loan.get('fee')
+        due = (f'Sách đã quá hạn {loan["days_overdue"]} ngày, phí tạm tính {format_vnd(fee["amount"])}. ' if fee else '')
+        return f'{due}Để trả “{title}”, bạn mang sách và thẻ đến quầy rồi đọc mã phiếu **#{code}**. Thủ thư ghi trả sau khi nhận sách.'
+    if action == 'checkout' and not loan['can_checkout']:
+        if loan['status'] != 'reserved':
+            return f'Bạn đã nhận “{title}”. Hạn trả là {_format_iso_vn(loan["due_date"])}.'
+        return f'Để nhận “{title}”, bạn mang thẻ đến quầy và đọc mã phiếu **#{code}**. Hạn trả tính từ ngày thủ thư giao sách.'
+    if action == 'renew' and not loan['can_renew']:
+        reason = ('chưa nhận sách' if loan['status'] == 'reserved' else 'sách đã quá hạn' if loan['overdue']
+                  else 'đã gia hạn một lần' if loan['renewed'] else 'bạn còn sách quá hạn hoặc phí trễ hạn chưa đóng')
+        return f'“{title}” chưa gia hạn được vì {reason}.'
+    if action == 'cancel' and not loan['can_cancel']:
+        return f'Bạn đã nhận “{title}” nên không hủy đăng ký được nữa. Hãy trả sách tại quầy với mã phiếu **#{code}**.'
+    return f'Mình đã tìm thấy khoản mượn cho “{title}”. Nhấn nút bên dưới để xác nhận {label}.'
+
+
 def _try_circulation_assist(state, question: str, intent_q: str, unquoted: str, history, book_id: int | None, user) -> dict | None:
     if not getattr(state.settings, 'circulation', False):
         return None
@@ -1784,19 +1820,25 @@ def _try_circulation_assist(state, question: str, intent_q: str, unquoted: str, 
                 ),
                 'circulation_action': {'type': 'my_loans', 'loans': [], 'summary': data['summary']},
             }
-        lines = [f'Bạn hiện có {len(loans)} tài liệu giấy đang đăng ký/mượn:']
+        lines = [f'**Bạn có {len(loans)} cuốn đang đăng ký hoặc đang mượn.**', '']
         for idx, loan in enumerate(loans, 1):
             book_title = loan['book']['title']
             if loan['status'] == 'reserved':
-                status_text = 'Đã đăng ký (chờ nhận sách)'
+                status_text = f'Đã đăng ký (chờ nhận sách) · phiếu #{loan["id"]}'
             elif loan['overdue']:
-                status_text = f'Quá hạn {loan["days_overdue"]} ngày (hạn trả {_format_iso_vn(loan["due_date"])})'
+                status_text = f'Quá hạn {loan["days_overdue"]} ngày (hạn trả {_format_iso_vn(loan["due_date"])}){_fee_suffix(loan)}'
             else:
                 suffix = ' · đã gia hạn' if loan['renewed'] else ''
                 status_text = f'Đang mượn · hạn trả {_format_iso_vn(loan["due_date"])}{suffix}'
             lines.append(f'{idx}. **{book_title}** — {status_text}')
+        follow_ups = []
+        if any(loan['overdue'] for loan in loans):
+            lines += ['', 'Bạn hãy mang sách quá hạn đến quầy để trả và đóng phí. Phí tăng thêm mỗi ngày chưa trả.']
+            follow_ups = ['Tôi đang nợ bao nhiêu phí?', 'Trả sách ở đâu?']
+        elif any(loan['status'] == 'reserved' for loan in loans):
+            follow_ups = ['Đăng ký mượn xong thì làm gì?']
         return {
-            **result('\n'.join(lines), 'answered', mode='circulation'),
+            **result('\n'.join(lines), 'answered', suggestions=follow_ups, mode='circulation'),
             'circulation_action': {'type': 'my_loans', 'loans': loans, 'summary': data['summary']},
         }
 
@@ -1859,7 +1901,7 @@ def _try_circulation_assist(state, question: str, intent_q: str, unquoted: str, 
                 book_title = loan['book']['title']
                 return {
                     **result(
-                        f'Mình đã tìm thấy khoản mượn cho “{book_title}”. Nhấn nút bên dưới để xác nhận {action_labels[action]}.',
+                        _loan_next_step(loan, action, action_labels[action]),
                         'answered',
                         mode='circulation',
                     ),
@@ -1934,12 +1976,21 @@ def _try_circulation_assist(state, question: str, intent_q: str, unquoted: str, 
                 state.settings,
                 user['id'] if user else None,
             )
+            blocked, blocking_loans = None, []
+            if user and not circ['user_loan'] and book['kind'] != 'digital':
+                summary = user_summary(db, user['id'], state.settings)
+                if summary['borrow_block']:
+                    blocked = summary
+                    blocking_loans = [
+                        loan for status in ('overdue', 'unpaid_fee')
+                        for loan in list_user_loans(db, user['id'], state.settings, status_filter=status, page_size=5)['items']
+                    ]
         enriched = {**book, 'circulation': circ}
         cite = [{'title': book['title'], 'url': book['url'], 'checked_at': book['checked_at']}]
         if book['kind'] == 'digital':
             return {
                 **result(
-                    f'“{book["title"]}” là tài liệu trực tuyến. Bạn có thể mở đọc trực tiếp online mà không cần đăng ký mượn bản giấy.',
+                    f'“{book["title"]}” là tài liệu trực tuyến. Bạn mở đọc được ngay, không cần đăng ký mượn bản giấy.',
                     'answered',
                     cite,
                     mode='circulation',
@@ -1967,23 +2018,40 @@ def _try_circulation_assist(state, question: str, intent_q: str, unquoted: str, 
         elif circ['user_loan']:
             loan = circ['user_loan']
             if loan['status'] == 'reserved':
-                answer = f'Bạn đã đăng ký mượn “{book["title"]}”. Bạn có thể nhấn “Nhận sách” hoặc “Hủy đăng ký” ngay bên dưới.'
+                answer = f'Bạn đã đăng ký mượn “{book["title"]}” (phiếu #{loan["id"]}). ' + (
+                    'Bạn có thể nhấn “Nhận sách” hoặc “Hủy đăng ký” ngay bên dưới.' if loan['can_checkout'] else
+                    'Bạn mang thẻ đến quầy và đọc mã phiếu để nhận sách, hoặc hủy đăng ký ngay bên dưới.')
             elif loan['overdue']:
-                answer = f'Bạn đang mượn “{book["title"]}” (quá hạn {loan["days_overdue"]} ngày, hạn trả {_format_iso_vn(loan["due_date"])}). Khoản mượn quá hạn không thể gia hạn; hãy chọn “Trả sách”.'
+                answer = (f'Bạn đang mượn “{book["title"]}” (quá hạn {loan["days_overdue"]} ngày, '
+                          f'hạn trả {_format_iso_vn(loan["due_date"])}{_fee_suffix(loan)}). Khoản mượn quá hạn không thể gia hạn; ') + (
+                    'hãy chọn “Trả sách”.' if loan['can_return'] else
+                    f'hãy mang sách đến quầy, đọc mã phiếu #{loan["id"]} để trả và đóng phí.')
             else:
-                answer = f'Bạn đang mượn “{book["title"]}” (hạn trả {_format_iso_vn(loan["due_date"])}). Bạn có thể gia hạn hoặc trả sách ngay bên dưới.'
+                answer = f'Bạn đang mượn “{book["title"]}” (hạn trả {_format_iso_vn(loan["due_date"])}). ' + (
+                    'Bạn có thể gia hạn hoặc trả sách ngay bên dưới.' if loan['can_return'] else
+                    f'Bạn trả sách tại quầy với mã phiếu #{loan["id"]}'
+                    + (', hoặc gia hạn ngay bên dưới.' if loan['can_renew'] else '.'))
             action_type = 'manage_loan'
+        elif blocked:
+            return {
+                **result(blocked['borrow_block'], 'needs_confirmation', cite,
+                         ['Tôi đang nợ bao nhiêu phí?', 'Đóng phí trễ hạn ở đâu?'], 'circulation'),
+                'books': [enriched],
+                'list_book_ids': [book['id']],
+                'context_query': 'Tìm theo nhan đề ' + book['title'],
+                'circulation_action': {'type': 'my_loans', 'loans': blocking_loans, 'summary': blocked},
+            }
         elif circ['available'] <= 0:
             answer = f'Tài liệu giấy “{book["title"]}” hiện đã hết bản rỗi (0/{circ["total_copies"]} bản). Bạn có thể lưu lại để theo dõi khi có bản trống.'
             action_type = 'unavailable'
         else:
             answer = f'Tài liệu giấy “{book["title"]}” hiện còn {circ["available"]}/{circ["total_copies"]} bản. Nhấn “Xác nhận đăng ký mượn” bên dưới để hoàn tất đăng ký cho tài khoản của bạn.'
             action_type = 'reserve'
-        if circ.get('stock_default'):
+        if circ.get('stock_default') and not circ['user_loan']:
             step = ('Hãy đăng nhập để tiếp tục.' if not user else
                     'Nhấn “Xác nhận đăng ký mượn” để gửi yêu cầu trên website.')
-            answer = (f'“{book["title"]}” có hạn mức mặc định {circ["total_copies"]} bản trên website. '
-                      f'Số bản thực tế chưa được xác nhận. {step}')
+            answer = (f'Bạn đăng ký mượn “{book["title"]}” được trên website. {step} '
+                      'Thủ thư kiểm tra bản sách trên kệ khi giao.')
         return {
             **result(answer, 'answered', cite, mode='circulation'),
             'books': [enriched],
@@ -2266,6 +2334,82 @@ def _guide_reply(selected, missing=()):
     return result('\n\n'.join(sections), status, sources=[source(row) for row in selected])
 
 
+_LIST_NEWEST = re.compile(
+    r'(?:(?:vay|the|con|trong (?:do|so do|danh sach(?: nay)?)|thi) )*(?:(?:sach|cuon|quyen|tai lieu|ban)(?: nao)? )?'
+    r'(?:(?:la|xuat ban|co nam) )*(?P<order>moi|cu|gan day) nhat(?: (?:la )?(?:cuon|quyen|sach)(?: nao)?| vay| the| a)*'
+)
+_LIST_AVAILABLE = re.compile(
+    r'(?:(?:vay|the|con|trong (?:do|so do|danh sach(?: nay)?)|may|nhung|cac|thi) )*(?:(?:sach|cuon|quyen|tai lieu)(?: (?:nao|nay|do|tren))* )?'
+    r'(?:con (?:sach|ban|khong|muon duoc|cuon nao)|muon duoc)(?: (?:nao|khong|vay|a|de muon|muon duoc))*'
+)
+
+
+def _list_overview(state, q, shown, attributes, user):
+    """Answer a question about the whole list on screen instead of asking which book was meant."""
+    newest = _LIST_NEWEST.fullmatch(q)
+    available = (getattr(state.settings, 'circulation', False) and set(attributes) == {'availability'}
+                 and _LIST_AVAILABLE.fullmatch(q))
+    if not newest and not available:
+        return None
+    by_id = public_books_by_ids(state.db, shown)
+    books = [by_id[row_id] for row_id in shown if row_id in by_id]
+    if len(books) < 2:
+        return None
+    common = {'books': books, 'list_book_ids': [book['id'] for book in books]}
+    cite = [{'title': b['title'], 'url': b['url'], 'checked_at': b['checked_at']} for b in books]
+    if newest:
+        years = [(int(match[0]), number, book) for number, book in enumerate(books, 1)
+                 if (match := re.search(r'\b(?:19|20)\d{2}\b', book['year'] or ''))]
+        if not years:
+            return {**result('Các biểu ghi này chưa ghi năm xuất bản, nên mình chưa so sánh được.', 'needs_confirmation', cite,
+                             mode='catalog'), **common}
+        oldest = newest['order'] == 'cu'
+        year = (min if oldest else max)(item[0] for item in years)
+        chosen = [(number, book) for value, number, book in years if value == year]
+        lines = [f'**{"Cũ" if oldest else "Mới"} nhất trong danh sách là {"các cuốn" if len(chosen) > 1 else "cuốn"} xuất bản năm {year}:**', '']
+        lines += [f'- Cuốn số {number}: {book["title"]}' for number, book in chosen]
+        if len(years) < len(books):
+            lines += ['', f'{len(books) - len(years)} cuốn chưa ghi năm xuất bản nên không được so sánh.']
+        number = chosen[0][0]
+        return {**result('\n'.join(lines), 'answered', cite, [f'Tóm tắt cuốn số {number}', f'Mượn cuốn số {number}'], 'catalog'), **common}
+    with state.db() as db:
+        books = attach_circulation(db, books, state.settings, user['id'] if user else None)
+        managed = locally_managed_book_ids(db, [b['id'] for b in books if b['kind'] != 'digital'])
+    lines, first, unconfirmed = [], None, False
+    for number, book in enumerate(books, 1):
+        if book['kind'] == 'digital':
+            lines.append(f'{number}. **{book["title"]}**: tài liệu trực tuyến, không cần mượn bản giấy.')
+            continue
+        stock = book['circulation']
+        if stock['available'] and first is None:
+            first = number
+        if book['id'] in managed:
+            lines.append(f'{number}. **{book["title"]}**: còn {stock["available"]}/{stock["total_copies"]} bản.')
+        else:
+            unconfirmed = True
+            lines.append(f'{number}. **{book["title"]}**: '
+                         + ('đăng ký được trên website.' if stock['available'] else 'đã đủ lượt đăng ký, tạm thời chưa mượn được.'))
+    if unconfirmed:
+        lines += ['', 'Với sách chưa ghi số bản, bạn hỏi thủ thư hoặc xem tại kệ để biết chắc còn sách.']
+    return {**result('\n'.join(lines), 'needs_confirmation' if unconfirmed else 'answered', cite,
+                     [f'Mượn cuốn số {first}'] if first else [], 'catalog'), **common}
+
+
+def _listing_answer(books, total):
+    """Say what the list holds, so the reader can choose without opening every record."""
+    print_count = sum(book['kind'] != 'digital' for book in books)
+    digital_count = len(books) - print_count
+    lead = f'Đây là {len(books)} tài liệu phù hợp nhất' if total > len(books) else f'Mình tìm được {len(books)} tài liệu phù hợp'
+    if print_count and digital_count:
+        lead += f', gồm {print_count} sách giấy và {digital_count} tài liệu số'
+    years = [int(match[0]) for book in books if (match := re.search(r'\b(?:19|20)\d{2}\b', book['year'] or ''))]
+    if len(years) > 1 and min(years) != max(years):
+        lead += f', xuất bản từ {min(years)} đến {max(years)}'
+    hint = ('Bấm vào thẻ sách để xem chi tiết hoặc đăng ký mượn.' if print_count else
+            'Bấm vào thẻ tài liệu để xem chi tiết và điều kiện đọc trực tuyến.')
+    return f'{lead}. {hint}'
+
+
 def answer_question(state, question, history=None, *, on_stage=None, book_id=None, user=None, _depth=0):
     callback = on_stage if on_stage is not None else _STAGE_CALLBACK.get()
     def emit_stage(stage, label):
@@ -2437,6 +2581,9 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         lunar = _answer_lunar_holiday(original_question, intent_q)
         if lunar is not None:
             return lunar
+        wanted = wanted_question(original_question) if _depth < 2 and original_question == unquoted_text(original_question) else None
+        if wanted:
+            return answer_question(state, wanted, history, on_stage=callback, user=user, _depth=_depth + 1)
         card_guide = reader_card_guidance(
             original_question, history, is_courtesy=is_courtesy, selection_for=_reader_selection,
         )
@@ -2496,9 +2643,23 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
             fees = [source(row) for row in turn_published_rows() if row['category'] == 'fees']
             return result(
                 'Chỉ biết số ngày quá hạn thì chưa thể tính chính xác tiền phạt. '
-                'Bạn hãy liên hệ thủ thư để xác nhận mức phí áp dụng cho khoản mượn của mình.',
-                'needs_confirmation', fees,
+                'Bạn mở mục **Sách đang mượn** để xem số tiền của từng cuốn, rồi liên hệ thủ thư để xác nhận '
+                'mức phí áp dụng cho khoản mượn của mình.',
+                'needs_confirmation', fees, suggestions=['Tôi đang nợ bao nhiêu phí?', 'Đóng phí trễ hạn ở đâu?'],
             )
+    if book_id is None and not raw_opac_id and question == unquoted:
+        both = _depth < 2 and answer_each_part(
+            state, original_question, history, user, turn_published_rows, source,
+            lambda part: answer_question(state, part, [], on_stage=callback, user=user, _depth=_depth + 1),
+        )
+        if both:
+            answer, status, sources, suggestions = both
+            return result(answer, status, sources, suggestions=suggestions)
+        help_ = reader_help(state, intent_q, original_question, history, user, turn_published_rows)
+        if help_:
+            reply = result(help_.answer, help_.status, citations(help_, turn_published_rows(), source),
+                           suggestions=help_.suggestions, mode=help_.mode)
+            return {**reply, 'circulation_action': help_.action} if help_.action else reply
     criteria = parse_book_criteria(original_question) if book_id is None else {'has_concrete': False}
     group_room_info = (book_id is None and _is_group_room_info_query(intent_q, history))
     if (not book_id and not raw_opac_id and question == unquoted
@@ -2616,7 +2777,7 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         raw_quoted_titles = re.findall(r'"([^"]+)"|“([^”]+)”|\'([^\']+)\'|‘([^’]+)’|«([^»]+)»', original_question)
         mixed_policy = bool(
             re.search(
-                r'\b(mo cua|dong cua|gio phuc vu|lich phuc vu|gia han|phi|' + PENALTY_WORD
+                r'\b(mo cua|dong cua|gio phuc vu|lich phuc vu|gia han|(?<!chi )(?<!kinh )phi|' + PENALTY_WORD
                 + r'|qua han|han tra|thoi han|thoi gian muon|muon bao lau|bao nhieu ngay)\b',
                 intent_q,
             )
@@ -2812,6 +2973,11 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
             attributes.append('year')
         if re.search(r'\b(?:sach giay hay tai lieu so|tai lieu so hay sach giay)\b',intent_q) and 'format' not in attributes:
             attributes.append('format')
+    shown = list_book_ids or ids
+    if book_id is None and not direct and len(shown) > 1:
+        overview = _list_overview(state, intent_q, shown, attributes if len(ids) > 1 else (), user)
+        if overview:
+            return overview
     if position is None and relative and reference_context:
         if len(ids)==1:
             position=1
@@ -2957,7 +3123,7 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
             suggestions=SUGGESTIONS,
         )
     if selected_book or is_book_request(question):
-        if not selected_book and (re.search(r'\b(khong phai|ngoai tru|loai tru|dung lay|khong can|bo qua|mo cua|dong cua|gio phuc vu|lich phuc vu|gia han|phi|'+PENALTY_WORD+r'|qua han|han tra|thoi han|thoi gian muon|muon bao lau|bao nhieu ngay)\b',intent_q) or (natural and re.search(r'\bva (?:sach|tai lieu)\b',intent_q))):
+        if not selected_book and (re.search(r'\b(khong phai|ngoai tru|loai tru|dung lay|khong can|bo qua|mo cua|dong cua|gio phuc vu|lich phuc vu|gia han|(?<!chi )(?<!kinh )phi|'+PENALTY_WORD+r'|qua han|han tra|thoi han|thoi gian muon|muon bao lau|bao nhieu ngay)\b',intent_q) or (natural and re.search(r'\bva (?:sach|tai lieu)\b',intent_q))):
             return result('Câu hỏi có điều kiện loại trừ hoặc nhiều yêu cầu khác nhau. Bạn vui lòng hỏi riêng tên/chủ đề sách cần tìm, sau đó hỏi về dịch vụ để mình đối chiếu đúng từng nguồn.', 'clarify',suggestions=SUGGESTIONS)
         query=selected_book['title'] if selected_book else book_query(question)
         if not selected_book and len(query)>200:
@@ -3053,9 +3219,10 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
                 if match:
                     books = [match]
             quantity = re.search(r'\b(?:tim|goi y|liet ke|gioi thieu) (?:giup )?(?:(?:em|toi|minh) )?([1-5]) (?:cuon|quyen|sach|tai lieu)\b', original_q)
+            total=len(books)
             books=books[:int(quantity[1]) if quantity else 5]
             if books:
-                answer=f'Mình tìm được {len(books)} tài liệu phù hợp. Bạn có thể xem thông tin và mở nguồn thư viện bên dưới; tình trạng còn sách và quyền truy cập có thể thay đổi.'
+                answer=_listing_answer(books,total)
                 status='answered'
                 answer_sources=[]
                 if recommendation:
@@ -3110,6 +3277,11 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
                             and re.search(r'\b(?:chi |dua |dua hoan toan )?(?:theo|tren) (?:phan )?mo ta\b', original_q)):
                         status = 'answered'
                 suggestions=[]
+                if not recommendation and not attributes and not selected_book and len(books)>1:
+                    suggestions=['Cuốn nào mới nhất?','Tóm tắt cuốn số 1']
+                    borrowable=next((number for number,book in enumerate(books,1) if book['kind']!='digital'),None)
+                    if borrowable and getattr(state.settings,'circulation',False):
+                        suggestions.append(f'Mượn cuốn số {borrowable}')
                 if recommendation and not attribute and not (borrowing and natural):
                     if not recommendation['level']:
                         suggestions.append('Em mới học')
@@ -3197,7 +3369,7 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         ]
         if contact_rows:
             return result('\n\n'.join(row['answer'] for row in contact_rows), 'answered', [source(row) for row in contact_rows])
-    if re.search(r'\b(?:nop )?luu chieu\b', intent_q):
+    if re.search(r'\bluu chieu\b|\bnop (?:luan van|luan an|khoa luan|do an)\b', intent_q):
         contact = next((r for r in index_rows if r['category'] == 'support' and 'lien he' in normalize(r['question'])), None)
         return result(
             'Mình chưa có hướng dẫn chi tiết đã xác nhận về thủ tục nộp lưu chiểu luận văn/khóa luận. '
@@ -3295,7 +3467,7 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
     ranked = keyword_search(retrieval_question, rows)
     lexical_ranked=ranked
     asks_fee = bool(re.search(
-        r'\b(phi|'+PENALTY_WORD+r'|qua han|tre han|nop (?:chinh xac )?bao nhieu tien|'
+        r'\b((?<!chi )(?<!kinh )phi|'+PENALTY_WORD+r'|qua han|tre han|nop (?:chinh xac )?bao nhieu tien|'
         r'overdue (?:fine|fee|penalty|charge)s?|late (?:fine|fee|penalty|charge)s?|'
         r'library (?:fine|fee)s?|(?:fine|fee|penalty) in vnd|(?:fine|fee) per day)\b',
         q,

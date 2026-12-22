@@ -139,7 +139,12 @@ CREATE TABLE catalog_loans (
  checked_out_at TIMESTAMPTZ,
  due_date TEXT,
  returned_at TIMESTAMPTZ,
- renewed BOOLEAN NOT NULL DEFAULT false);
+ renewed BOOLEAN NOT NULL DEFAULT false,
+ fee_days BIGINT NOT NULL DEFAULT 0 CHECK(fee_days >= 0),
+ fee_amount BIGINT NOT NULL DEFAULT 0 CHECK(fee_amount >= 0),
+ fee_status TEXT NOT NULL DEFAULT 'none' CHECK(fee_status IN ('none','unpaid','paid','waived')),
+ fee_settled_at TIMESTAMPTZ,
+ fee_note TEXT);
 
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 

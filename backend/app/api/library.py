@@ -64,17 +64,20 @@ def _remember_page_hint(store, key, ids):
             hints.popitem(last=False)
 
 
+# The topic buttons in Catalog.jsx, so a reader's first click does not wait for a cold ranking.
+CATALOG_TOPICS = ('logistics', 'Python', 'Logistics', 'Kỹ thuật ô tô', 'Hàng hải', 'Cơ sở dữ liệu', 'Trí tuệ nhân tạo')
+
 
 def warm_catalog_page(state):
-    """Prime default ranking and public IDs without recording user activity."""
-    query = 'logistics'
-    # No retrieval metrics or vector client during startup. This one-word
-    # query uses the same lexical and synonym paths as the public endpoint.
+    """Prime ranking and public IDs for common topics without recording user activity."""
+    # No retrieval metrics or vector client during startup; these queries use
+    # the same lexical and synonym paths as the public endpoint.
     context = SimpleNamespace(db=state.db, settings=state.settings)
-    rows, _ = search_books_with_status(context, query)
-    if state.settings.circulation:
-        key = hash((query, 'all', 1, 20))
-        _remember_page_hint(state.store, key, print_catalog_ids(rows[:20]))
+    for query in CATALOG_TOPICS:
+        rows, _ = search_books_with_status(context, query)
+        if state.settings.circulation:
+            key = hash((query, 'all', 1, 20))
+            _remember_page_hint(state.store, key, print_catalog_ids(rows[:20]))
 
 
 _CATALOG_RESPONSE = TypeAdapter(dict[str, Any])

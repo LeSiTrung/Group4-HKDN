@@ -277,7 +277,12 @@ CREATE TABLE IF NOT EXISTS catalog_loans (
  checked_out_at TEXT,
  due_date TEXT,
  returned_at TEXT,
- renewed INTEGER NOT NULL DEFAULT 0 CHECK(renewed IN (0,1)));
+ renewed INTEGER NOT NULL DEFAULT 0 CHECK(renewed IN (0,1)),
+ fee_days INTEGER NOT NULL DEFAULT 0,
+ fee_amount INTEGER NOT NULL DEFAULT 0,
+ fee_status TEXT NOT NULL DEFAULT 'none' CHECK(fee_status IN ('none','unpaid','paid','waived')),
+ fee_settled_at TEXT,
+ fee_note TEXT);
 CREATE VIEW IF NOT EXISTS books_discovery AS
  SELECT b.*, m.subjects AS marc_subjects, m.summary AS marc_summary,
         m.audience AS marc_audience, m.checked_at AS marc_checked_at
@@ -433,6 +438,15 @@ def migrate_history_ids(db):
         raise RuntimeError('History migration found broken references; changes were rolled back.')
 
 
+_LOAN_FEE_COLUMNS = {
+    'fee_days': 'INTEGER NOT NULL DEFAULT 0',
+    'fee_amount': 'INTEGER NOT NULL DEFAULT 0',
+    'fee_status': "TEXT NOT NULL DEFAULT 'none' CHECK(fee_status IN ('none','unpaid','paid','waived'))",
+    'fee_settled_at': 'TEXT',
+    'fee_note': 'TEXT',
+}
+
+
 class Store:
     def __init__(self, path):
         self.path = path
@@ -462,6 +476,10 @@ class Store:
                 db.execute('ALTER TABLE demo_reservations ADD COLUMN due_date TEXT')
             if 'renewed' not in demo_columns:
                 db.execute('ALTER TABLE demo_reservations ADD COLUMN renewed INTEGER NOT NULL DEFAULT 0')
+            loan_columns={x[1] for x in db.execute('PRAGMA table_info(catalog_loans)')}
+            for name, definition in _LOAN_FEE_COLUMNS.items():
+                if name not in loan_columns:
+                    db.execute(f'ALTER TABLE catalog_loans ADD COLUMN {name} {definition}')
             if current_version < 3:
                 migrate_history_ids(db)
             has_books = db.execute('SELECT 1 FROM books LIMIT 1').fetchone() is not None

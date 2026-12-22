@@ -52,3 +52,14 @@ def test_catalog_warmup_runs_without_blocking_startup(monkeypatch, tmp_path):
         finally:
             finish.set()
     assert app.state.catalog_warmup == 'ready'
+
+
+def test_catalog_warmup_covers_every_suggested_topic():
+    import re
+    from pathlib import Path
+
+    from app.api.library import CATALOG_TOPICS
+
+    source = (Path(__file__).parents[1] / 'frontend/src/components/Catalog.jsx').read_text(encoding='utf-8')
+    topics = re.search(r'const popularTopics = \[(.*?)\n\]', source, re.DOTALL)[1]
+    assert set(re.findall(r"label: '([^']+)'", topics)) <= set(CATALOG_TOPICS)

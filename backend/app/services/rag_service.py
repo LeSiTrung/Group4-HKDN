@@ -37,15 +37,25 @@ NONSPACING_MARKS = dict.fromkeys(
     code for code in range(0x110000) if unicodedata.category(chr(code)) in ('Mn', 'Cf')
 )
 NON_SEARCH_CHARACTER = re.compile(r'[^a-z0-9 ]')
+_UNCOMMON_CHARACTER = re.compile('[^\x00-\x7f\u0300-\u036f]')
 _LIST_BLOCK = re.compile(r'(?m)^\s*(?:[-•]|\d+[.)])\s+')
 _SENTENCE_SPLIT = re.compile(r'(?<=[.!?])\s+|\n+')
 _NEWLINE_SPLIT = re.compile(r'\n+')
 
 
+def strip_marks(text):
+    """Drop accents from NFD text; any other character outside ASCII becomes a space.
+
+    Vietnamese accents all sit in U+0300–036F, so encoding drops them far faster than a per-character table.
+    """
+    text = _UNCOMMON_CHARACTER.sub(lambda match: '' if ord(match[0]) in NONSPACING_MARKS else ' ', text)
+    return text.encode('ascii', 'ignore').decode('ascii')
+
+
 def normalize(text):
     text = unicodedata.normalize('NFD', text.lower().replace('đ', 'd'))
     if not text.isascii():
-        text = text.translate(NONSPACING_MARKS)
+        text = strip_marks(text)
     return ' '.join(NON_SEARCH_CHARACTER.sub(' ', text).split())
 
 

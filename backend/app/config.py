@@ -51,6 +51,10 @@ class Settings:
     rag_fastembed_threads: int = 0
     llm_cache_ttl: int = 120
     tts_model_dir: Path | None = None
+    # Library rules, article 7 (signed 01/11/2022): 1,000 VND per copy and day overdue. 0 disables fees.
+    circulation_late_fee_per_day: int = 1000
+    # False: only library staff confirm that a book was handed over or returned.
+    circulation_self_service: bool = False
 
     @property
     def resolved_llm_num_thread(self) -> int:
@@ -91,4 +95,6 @@ class Settings:
             clamped_int('RAG_FASTEMBED_THREADS', 0, 0, 32),
             clamped_int('LLM_CACHE_TTL', 120, 0, 86400),
             tts_model_dir,
+            clamped_int('CIRCULATION_LATE_FEE_PER_DAY', 1000, 0, 1000000),
+            os.getenv('CIRCULATION_SELF_SERVICE', 'false').lower() == 'true',
         )

@@ -1,5 +1,6 @@
 """Integrated physical-book circulation service backed by the curated catalog."""
 
+import re
 from concurrent.futures import Future, wait
 from datetime import date, timedelta
 from threading import Lock
@@ -8,6 +9,7 @@ from fastapi import HTTPException
 
 from .knowledge import today
 
+_SLIP_CODE = re.compile(r'#?\s?([0-9]{1,9})')
 ALL_STATUSES = ('reserved', 'checked_out', 'returned', 'cancelled')
 
 
@@ -59,6 +61,21 @@ def _renew_days(settings) -> int:
     return _cfg(settings, 'circulation_renew_days', 7)
 
 
+def late_fee_rate(settings) -> int:
+    """VND charged per copy and calendar day after the due date. Zero disables late fees."""
+    value = getattr(settings, 'circulation_late_fee_per_day', 0)
+    return value if isinstance(value, int) and value > 0 else 0
+
+
+def self_service(settings) -> bool:
+    """Whether readers may confirm a physical handover themselves instead of the library desk."""
+    return bool(getattr(settings, 'circulation_self_service', False))
+
+
+def format_vnd(amount: int) -> str:
+    return f'{amount:,}'.replace(',', '.') + 'đ'
+
+
 def _overdue_info(status: str, due_date_str: str | None, current_day: date) -> tuple[bool, int]:
     if status != 'checked_out' or not due_date_str:
         return False, 0
@@ -71,7 +88,27 @@ def _overdue_info(status: str, due_date_str: str | None, current_day: date) -> t
     return False, 0
 
 
-def format_loan(row, current_day: date | None = None) -> dict:
+def _loan_fee(data: dict, days_overdue: int, settings) -> dict | None:
+    """Late fee of one loan: still growing while the book is out, frozen once it is returned."""
+    if days_overdue:
+        rate = late_fee_rate(settings)
+        if not rate:
+            return None
+        return {'status': 'accruing', 'days': days_overdue, 'rate': rate, 'amount': days_overdue * rate, 'settled_at': None}
+    status = data.get('fee_status') or 'none'
+    if status == 'none':
+        return None
+    days, amount = int(data['fee_days']), int(data['fee_amount'])
+    return {
+        'status': status,
+        'days': days,
+        'rate': amount // days if days else 0,
+        'amount': amount,
+        'settled_at': data.get('fee_settled_at'),
+    }
+
+
+def format_loan(row, current_day: date | None = None, settings=None, *, staff: bool = False) -> dict:
     day = current_day or today()
     data = dict(row)
     status = data['status']
@@ -84,6 +121,7 @@ def format_loan(row, current_day: date | None = None) -> dict:
             has_valid_due = True
         except ValueError:
             has_valid_due = False
+    handover = staff or self_service(settings)
     payload = {
         'id': data['id'],
         'book_id': data['book_id'],
@@ -96,11 +134,15 @@ def format_loan(row, current_day: date | None = None) -> dict:
         'renewed': bool(data.get('renewed')),
         'overdue': overdue,
         'days_overdue': days_overdue,
-        'can_checkout': status == 'reserved',
+        'fee': _loan_fee(data, days_overdue, settings),
+        'can_checkout': status == 'reserved' and handover,
         'can_cancel': status == 'reserved',
         'can_renew': status == 'checked_out' and has_valid_due and not data.get('renewed') and not overdue,
-        'can_return': status == 'checked_out',
+        'can_return': status == 'checked_out' and handover,
     }
+    if staff:
+        payload['can_settle_fee'] = data.get('fee_status') == 'unpaid'
+        payload['fee_note'] = data.get('fee_note')
     if 'title' in data:
         payload['book'] = {
             'id': data['book_id'],
@@ -150,7 +192,15 @@ def _active_counts(db, book_ids: list[int]) -> dict[int, int]:
     }
 
 
-def _user_active_loans_map(db, book_ids: list[int], user_id: int | None, current_day: date) -> dict[int, dict]:
+def _pause_renewals(db, user_id, loans, current_day):
+    """Overdue books and unpaid fees stop renewals too, so no screen offers one that would be refused."""
+    renewable = [loan for loan in loans if loan['can_renew']]
+    if renewable and borrowing_block(db, user_id, current_day):
+        for loan in renewable:
+            loan['can_renew'] = False
+
+
+def _user_active_loans_map(db, book_ids: list[int], user_id: int | None, current_day: date, settings=None) -> dict[int, dict]:
     if not book_ids or not user_id:
         return {}
     placeholders = ','.join('?' for _ in book_ids)
@@ -162,7 +212,8 @@ def _user_active_loans_map(db, book_ids: list[int], user_id: int | None, current
     result = {}
     for row in rows:
         if row['book_id'] not in result:
-            result[row['book_id']] = format_loan(row, current_day)
+            result[row['book_id']] = format_loan(row, current_day, settings)
+    _pause_renewals(db, user_id, result.values(), current_day)
     return result
 
 
@@ -192,7 +243,7 @@ def build_book_circulation(
     current_day = today()
     local_total = _stock_map(db, [book_id], _default_copies(settings))[book_id]
     active = _active_counts(db, [book_id]).get(book_id, 0)
-    user_loan = _user_active_loans_map(db, [book_id], user_id, current_day).get(book_id)
+    user_loan = _user_active_loans_map(db, [book_id], user_id, current_day, settings).get(book_id)
     managed = is_book_locally_managed(db, book_id)
     total_copies, available = local_total, max(0, local_total - active)
     return {
@@ -302,7 +353,8 @@ def attach_circulation(
         if own_cur is not None:
             for row in own_cur.fetchall():
                 if row['book_id'] not in own:
-                    own[row['book_id']] = format_loan(row, current_day)
+                    own[row['book_id']] = format_loan(row, current_day, settings)
+            _pause_renewals(db, user_id, own.values(), current_day)
     return _apply_circulation(books, settings, stocks, counts, own, managed_ids)
 
 
@@ -495,29 +547,58 @@ def attach_circulation_from_factory(
         if own_cur is not None:
             for row in own_cur.fetchall():
                 if row['book_id'] not in own:
-                    own[row['book_id']] = format_loan(row, current_day)
+                    own[row['book_id']] = format_loan(row, current_day, settings)
+            if own:
+                with db_factory() as db:
+                    _pause_renewals(db, user_id, own.values(), current_day)
         return _attach_pg_inventory(books, settings, print_ids, rows, own)
     with db_factory() as db:
         return attach_circulation(db, books, settings, user_id)
 
 
+def _block_message(overdue: int, unpaid: int) -> str | None:
+    if overdue:
+        return f'Bạn có {overdue} sách quá hạn chưa trả. Hãy trả sách trước khi mượn thêm hoặc gia hạn.'
+    if unpaid:
+        return f'Bạn còn {format_vnd(unpaid)} phí trễ hạn chưa đóng. Hãy đóng phí tại quầy thư viện trước khi mượn thêm hoặc gia hạn.'
+    return None
+
+
+def borrowing_block(db, user_id: int, current_day: date) -> str | None:
+    """Overdue books and unpaid late fees stop new loans and renewals until they are cleared."""
+    overdue = unpaid = 0
+    for row in db.execute(
+        'SELECT status, due_date, fee_status, fee_amount FROM catalog_loans '
+        "WHERE user_id=? AND (status='checked_out' OR fee_status='unpaid')",
+        (user_id,),
+    ).fetchall():
+        overdue += _overdue_info(row['status'], row['due_date'], current_day)[0]
+        unpaid += row['fee_amount'] if row['fee_status'] == 'unpaid' else 0
+    return _block_message(overdue, unpaid)
+
+
 def user_summary(db, user_id: int, settings) -> dict:
     current_day = today()
+    rate = late_fee_rate(settings)
     rows = db.execute(
-        'SELECT l.status, l.due_date, b.title FROM catalog_loans l JOIN books b ON b.id=l.book_id WHERE l.user_id=? ORDER BY l.due_date',
+        'SELECT l.status, l.due_date, l.fee_status, l.fee_amount, b.title FROM catalog_loans l JOIN books b ON b.id=l.book_id WHERE l.user_id=? ORDER BY l.due_date',
         (user_id,),
     ).fetchall()
     upcoming = []
     reserved = checked_out = overdue = returned = cancelled = 0
+    unpaid = accruing = 0
     for row in rows:
         st = row['status']
+        if row['fee_status'] == 'unpaid':
+            unpaid += row['fee_amount']
         if st == 'reserved':
             reserved += 1
         elif st == 'checked_out':
             checked_out += 1
-            is_overdue, _ = _overdue_info(st, row['due_date'], current_day)
+            is_overdue, days = _overdue_info(st, row['due_date'], current_day)
             if is_overdue:
                 overdue += 1
+                accruing += days * rate
             elif row['due_date'] and current_day.isoformat() <= row['due_date'] <= (current_day + timedelta(days=3)).isoformat():
                 upcoming.append({'title': row['title'], 'due_date': row['due_date'], 'today': row['due_date'] == current_day.isoformat()})
         elif st == 'returned':
@@ -535,6 +616,11 @@ def user_summary(db, user_id: int, settings) -> dict:
         'max_active_loans': _max_active_loans(settings),
         'loan_days': _loan_days(settings),
         'renew_days': _renew_days(settings),
+        'late_fee_per_day': rate,
+        'unpaid_fees': unpaid,
+        'accruing_fees': accruing,
+        'borrow_block': _block_message(overdue, unpaid),
+        'self_service': self_service(settings),
     }
 
 
@@ -557,6 +643,8 @@ def list_user_loans(
     elif status_filter == 'overdue':
         clauses.append("l.status='checked_out' AND l.due_date IS NOT NULL AND l.due_date != '' AND l.due_date < ?")
         params.append(current_day.isoformat())
+    elif status_filter == 'unpaid_fee':
+        clauses.append("l.fee_status='unpaid'")
     elif status_filter in ALL_STATUSES:
         clauses.append('l.status=?')
         params.append(status_filter)
@@ -570,11 +658,15 @@ def list_user_loans(
     rows = db.execute(
         'SELECT l.*, b.title, b.author, b.year, b.kind, b.source_url, b.checked_at '
         f'FROM catalog_loans l JOIN books b ON b.id=l.book_id{where} '
-        'ORDER BY l.id DESC LIMIT ? OFFSET ?',
+        # The book due soonest comes first, then books waiting at the desk, then history.
+        "ORDER BY CASE l.status WHEN 'checked_out' THEN 0 WHEN 'reserved' THEN 1 ELSE 2 END, "
+        "CASE WHEN l.status='checked_out' THEN l.due_date END, l.id DESC LIMIT ? OFFSET ?",
         (*params, page_size, (page - 1) * page_size),
     ).fetchall()
+    items = [format_loan(row, current_day, settings) for row in rows]
+    _pause_renewals(db, user_id, items, current_day)
     return {
-        'items': [format_loan(row, current_day) for row in rows],
+        'items': items,
         'total': total,
         'page': page,
         'page_size': page_size,
@@ -624,6 +716,9 @@ def reserve_book(
             if existing['status'] == 'checked_out'
             else 'Bạn đã đăng ký mượn tài liệu này rồi.',
         )
+    blocked = borrowing_block(db, user_id, today())
+    if blocked:
+        raise HTTPException(409, blocked)
     max_loans = _max_active_loans(settings)
     user_active = db.execute(
         "SELECT COUNT(*) FROM catalog_loans WHERE user_id=? AND status IN ('reserved','checked_out')",
@@ -661,7 +756,7 @@ def reserve_book(
         (loan_id,),
     ).fetchone()
     return (
-        format_loan(row),
+        format_loan(row, settings=settings),
         build_book_circulation(db, book, settings, user_id),
         user_summary(db, user_id, settings),
     )
@@ -691,9 +786,18 @@ def transition_loan(
 
     status = row['status']
     current_day = today()
+    if action in ('checkout', 'return') and not as_admin and not self_service(settings):
+        raise HTTPException(
+            403,
+            'Thủ thư xác nhận giao và nhận sách tại quầy. '
+            f'Hãy mang {"sách" if action == "return" else "thẻ bạn đọc"} đến quầy và đọc mã phiếu #{loan_id}.',
+        )
     if action == 'checkout':
         if status != 'reserved':
             raise HTTPException(409, 'Chỉ có thể nhận sách cho tài liệu đang ở trạng thái đã đăng ký.')
+        blocked = borrowing_block(db, row['user_id'], current_day)
+        if blocked:
+            raise HTTPException(409, blocked)
         due = (current_day + timedelta(days=_loan_days(settings))).isoformat()
         db.execute(
             "UPDATE catalog_loans SET status='checked_out', checked_out_at=strftime('%Y-%m-%dT%H:%M:%SZ','now'), due_date=? WHERE id=?",
@@ -720,6 +824,9 @@ def transition_loan(
         is_overdue, _ = _overdue_info(status, row['due_date'], current_day)
         if row['renewed'] or is_overdue:
             raise HTTPException(409, 'Khoản mượn đã gia hạn trước đó hoặc đã quá hạn nên không thể gia hạn thêm.')
+        blocked = borrowing_block(db, row['user_id'], current_day)
+        if blocked:
+            raise HTTPException(409, blocked)
         new_due = (current_due + timedelta(days=_renew_days(settings))).isoformat()
         db.execute(
             'UPDATE catalog_loans SET due_date=?, renewed=TRUE WHERE id=?',
@@ -728,9 +835,13 @@ def transition_loan(
     elif action == 'return':
         if status != 'checked_out':
             raise HTTPException(409, 'Chỉ có thể trả sách đang ở trạng thái đang mượn.')
+        days = _overdue_info(status, row['due_date'], current_day)[1]
+        fee = days * late_fee_rate(settings)
+        # Freeze the fee on the day the book comes back, so a later rate change cannot alter it.
         db.execute(
-            "UPDATE catalog_loans SET status='returned', returned_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id=?",
-            (loan_id,),
+            "UPDATE catalog_loans SET status='returned', returned_at=strftime('%Y-%m-%dT%H:%M:%SZ','now'), "
+            'fee_days=?, fee_amount=?, fee_status=? WHERE id=?',
+            (days if fee else 0, fee, 'unpaid' if fee else 'none', loan_id),
         )
     else:
         raise HTTPException(422, 'Thao tác lưu thông không hợp lệ.')
@@ -740,6 +851,10 @@ def transition_loan(
         'INSERT INTO audit(actor_id, action, target) VALUES (?, ?, ?)',
         (actor_id, audit_action, f'loan:{loan_id}:book:{row["book_id"]}'),
     )
+    return _loan_result(db, loan_id, settings, current_day, staff=as_admin)
+
+
+def _loan_result(db, loan_id: int, settings, current_day: date, *, staff: bool) -> tuple[dict, dict, dict]:
     updated = db.execute(
         'SELECT l.*, b.title, b.author, b.year, b.kind, b.source_url, b.checked_at, '
         'u.name AS reader_name, u.email AS reader_email '
@@ -755,11 +870,40 @@ def transition_loan(
         'url': updated['source_url'],
         'source_url': updated['source_url'],
     }
+    loan = format_loan(updated, current_day, settings, staff=staff)
+    if not staff:
+        _pause_renewals(db, updated['user_id'], [loan], current_day)
     return (
-        format_loan(updated, current_day),
+        loan,
         build_book_circulation(db, book, settings, updated['user_id']),
         user_summary(db, updated['user_id'], settings),
     )
+
+
+def settle_fee(db, actor_id: int, loan_id: int, outcome: str, note: str, settings) -> tuple[dict, dict, dict]:
+    """Record that the desk collected or waived the late fee of a returned loan."""
+    row = db.execute(
+        'SELECT fee_status, fee_amount FROM catalog_loans WHERE id=?'
+        + (' FOR UPDATE' if getattr(db, 'postgres', False) else ''),
+        (loan_id,),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(404, 'Không tìm thấy khoản mượn hoặc đăng ký này.')
+    if row['fee_status'] != 'unpaid':
+        raise HTTPException(
+            409,
+            'Khoản phí này đã được xử lý trước đó.' if row['fee_status'] in ('paid', 'waived')
+            else 'Khoản mượn này không có phí trễ hạn cần thu. Phí được chốt khi thủ thư nhận lại sách.',
+        )
+    db.execute(
+        "UPDATE catalog_loans SET fee_status=?, fee_settled_at=strftime('%Y-%m-%dT%H:%M:%SZ','now'), fee_note=? WHERE id=?",
+        (outcome, note or None, loan_id),
+    )
+    db.execute(
+        'INSERT INTO audit(actor_id, action, target) VALUES (?, ?, ?)',
+        (actor_id, f'circulation.fee.{outcome}', f'loan:{loan_id}:amount:{row["fee_amount"]}'),
+    )
+    return _loan_result(db, loan_id, settings, today(), staff=True)
 
 
 def _admin_loans_filter_sql(db, *, q: str = '', status_filter: str = 'all', current_day=None):
@@ -771,18 +915,29 @@ def _admin_loans_filter_sql(db, *, q: str = '', status_filter: str = 'all', curr
     elif status_filter == 'overdue':
         clauses.append("l.status='checked_out' AND l.due_date IS NOT NULL AND l.due_date != '' AND l.due_date < ?")
         params.append(current_day.isoformat())
+    elif status_filter == 'unpaid_fee':
+        clauses.append("l.fee_status='unpaid'")
     elif status_filter in ALL_STATUSES:
         clauses.append('l.status=?')
         params.append(status_filter)
 
     needle = q.strip()
-    if needle:
+    # The desk types the slip code the reader reads out; a bare number may also be part of a title.
+    slip = _SLIP_CODE.fullmatch(needle)
+    if slip and needle.startswith('#'):
+        clauses.append('l.id=?')
+        params.append(int(slip[1]))
+    elif needle:
         if getattr(db, 'postgres', False):
-            clauses.append("strpos(lower(b.title || ' ' || b.author || ' ' || u.name || ' ' || u.email), ?) > 0")
+            match = "strpos(lower(b.title || ' ' || b.author || ' ' || u.name || ' ' || u.email), ?) > 0"
         else:
             db.create_function('casefold', 1, str.casefold, deterministic=True)
-            clauses.append("instr(casefold(b.title || ' ' || b.author || ' ' || u.name || ' ' || u.email), ?) > 0")
+            match = "instr(casefold(b.title || ' ' || b.author || ' ' || u.name || ' ' || u.email), ?) > 0"
         params.append(needle.casefold())
+        if slip:
+            match = f'({match} OR l.id=?)'
+            params.append(int(slip[1]))
+        clauses.append(match)
 
     where = (' WHERE ' + ' AND '.join(clauses)) if clauses else ''
     return where, params
@@ -790,6 +945,7 @@ def _admin_loans_filter_sql(db, *, q: str = '', status_filter: str = 'all', curr
 
 def export_admin_loans(
     db,
+    settings,
     *,
     q: str = '',
     status_filter: str = 'all',
@@ -806,7 +962,7 @@ def export_admin_loans(
         'ORDER BY l.id DESC LIMIT ?',
         (*params, limit),
     ).fetchall()
-    return [format_loan(row, current_day) for row in rows]
+    return [format_loan(row, current_day, settings, staff=True) for row in rows]
 
 
 def list_admin_loans(
@@ -850,12 +1006,17 @@ def list_admin_loans(
         if st == 'checked_out' and _overdue_info(st, row['due_date'], current_day)[0]:
             counts['overdue'] += row['amount']
     counts['active'] = counts['reserved'] + counts['checked_out']
+    fees = {status: {'count': 0, 'amount': 0} for status in ('unpaid', 'paid', 'waived')}
+    for row in db.execute(
+        "SELECT fee_status, COUNT(*) AS loans, SUM(fee_amount) AS amount FROM catalog_loans WHERE fee_status<>'none' GROUP BY fee_status"
+    ).fetchall():
+        fees[row['fee_status']] = {'count': row['loans'], 'amount': int(row['amount'])}
     book_ids = list({row['book_id'] for row in rows})
     stocks = _stock_map(db, book_ids, _default_copies(settings))
     active_map = _active_counts(db, book_ids)
     items = []
     for row in rows:
-        item = format_loan(row, current_day)
+        item = format_loan(row, current_day, settings, staff=True)
         total_copies = stocks.get(row['book_id'], _default_copies(settings))
         active_copies = active_map.get(row['book_id'], 0)
         item['stock'] = {
@@ -870,6 +1031,7 @@ def list_admin_loans(
         'page': page,
         'page_size': page_size,
         'summary': counts,
+        'fees': {**fees, 'late_fee_per_day': late_fee_rate(settings)},
     }
 
 
