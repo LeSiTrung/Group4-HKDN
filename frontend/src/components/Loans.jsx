@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { api, pickSafeUrl } from '../services/chatApi.js'
 import { displayDate, Empty, ErrorNotice, ExternalLink, Field, formatCirculationBadge, Icon, Modal, Notice, Status } from './UI.jsx'
+import { addDays, daysUntil, deskHint, feeIsOwed, feeText, formatVnd, loanBadge } from '../utils/loans.js'
 import { BookDetails } from '@views'
 
 function createIdempotencyKey() {
@@ -25,6 +26,7 @@ const LOAN_FILTERS = [
   { id: 'overdue', label: 'Quá hạn' },
   { id: 'history', label: 'Lịch sử mượn trả' },
 ]
+const UNPAID_FILTER = { id: 'unpaid_fee', label: 'Chưa đóng phí' }
 
 const CIRC_ACTIONS = {
   reserve: { label: 'Đăng ký mượn', confirm: 'Xác nhận đăng ký mượn', title: 'Xác nhận đăng ký mượn sách', notice: 'Đã đăng ký mượn tài liệu giấy thành công.' },
@@ -32,6 +34,36 @@ const CIRC_ACTIONS = {
   renew: { label: 'Gia hạn', confirm: 'Xác nhận gia hạn', title: 'Xác nhận gia hạn sách', notice: 'Đã gia hạn khoản mượn thành công.' },
   return: { label: 'Trả sách', confirm: 'Xác nhận trả sách', title: 'Xác nhận trả sách', notice: 'Đã trả sách thành công.' },
   cancel: { label: 'Hủy đăng ký', confirm: 'Xác nhận hủy đăng ký', title: 'Xác nhận hủy đăng ký mượn', notice: 'Đã hủy đăng ký mượn.' },
+}
+
+function dueText(loan) {
+  const left = daysUntil(loan.due_date)
+  if (loan.overdue || left === null || left < 0) return displayDate(loan.due_date)
+  return `${displayDate(loan.due_date)} · ${left === 0 ? 'hôm nay là hạn trả' : `còn ${left} ngày`}`
+}
+
+/** What a confirmation changes, in the reader's terms. */
+function consequence({ action, loan }, summary) {
+  if (action === 'reserve') {
+    return `Bạn đến quầy nhận sách sau khi đăng ký.${summary?.loan_days ? ` Hạn trả là ${summary.loan_days} ngày kể từ hôm nhận.` : ''}`
+  }
+  if (action === 'renew' && loan?.due_date && summary?.renew_days) {
+    return `Hạn trả mới: ${displayDate(addDays(loan.due_date, summary.renew_days))}. Mỗi cuốn chỉ gia hạn một lần.`
+  }
+  if (action === 'cancel') return 'Phiếu đăng ký sẽ được hủy để bạn đọc khác mượn cuốn này.'
+  return 'Thao tác sẽ được cập nhật trực tiếp vào tài khoản thư viện của bạn.'
+}
+
+function LoanSteps({ summary }) {
+  const steps = [
+    ['Đăng ký trên web', summary?.max_active_loans ? `Tìm sách và bấm Đăng ký mượn. Tối đa ${summary.max_active_loans} cuốn cùng lúc.` : 'Tìm sách và bấm Đăng ký mượn.'],
+    ['Nhận sách tại quầy', `Mang thẻ, đọc mã phiếu cho thủ thư.${summary?.loan_days ? ` Mượn ${summary.loan_days} ngày.` : ''}`],
+    ['Gia hạn khi cần', summary?.renew_days ? `Bấm Gia hạn trước ngày đến hạn để thêm ${summary.renew_days} ngày, 1 lần mỗi cuốn.` : 'Bấm Gia hạn trước ngày đến hạn.'],
+    ['Trả sách tại quầy', summary?.late_fee_per_day ? `Trả trễ đóng ${formatVnd(summary.late_fee_per_day)} mỗi cuốn, mỗi ngày.` : 'Kiểm tra phiếu đã ghi Đã trả trước khi về.'],
+  ]
+  return <ol className="loan-steps">{steps.map(([title, text], index) => (
+    <li key={title}><span className="loan-step-number" aria-hidden="true">{index + 1}</span><div><strong>{title}</strong><p>{text}</p></div></li>
+  ))}</ol>
 }
 
 function IntegratedCirculation({ user, onLogin }) {
@@ -59,20 +91,23 @@ function IntegratedCirculation({ user, onLogin }) {
   const quickAbort = useRef(null)
   const filterTabRefs = useRef([])
 
+  const summary = data?.summary || null
+  const filters = summary?.unpaid_fees > 0 || filter === UNPAID_FILTER.id ? [...LOAN_FILTERS, UNPAID_FILTER] : LOAN_FILTERS
+
   function handleFilterTabKeyDown(event) {
-    const index = LOAN_FILTERS.findIndex(item => item.id === filter)
+    const index = filters.findIndex(item => item.id === filter)
     const next = event.key === 'ArrowRight'
-      ? (index + 1) % LOAN_FILTERS.length
+      ? (index + 1) % filters.length
       : event.key === 'ArrowLeft'
-        ? (index + LOAN_FILTERS.length - 1) % LOAN_FILTERS.length
+        ? (index + filters.length - 1) % filters.length
         : event.key === 'Home'
           ? 0
           : event.key === 'End'
-            ? LOAN_FILTERS.length - 1
+            ? filters.length - 1
             : null
     if (next === null) return
     event.preventDefault()
-    setFilter(LOAN_FILTERS[next].id)
+    setFilter(filters[next].id)
     setPage(1)
     filterTabRefs.current[next]?.focus()
   }
@@ -134,14 +169,15 @@ function IntegratedCirculation({ user, onLogin }) {
     setBusy(true); setActionError(''); setModalError(''); setNotice('')
     const { action, loan, book } = selected
     try {
-      if (action === 'reserve') {
-        await api(`/circulation/books/${book.id}/reserve`, { method: 'POST' })
-      } else {
-        await api(`/circulation/loans/${loan.id}/${action}`, { method: 'POST' })
-      }
+      const payload = action === 'reserve'
+        ? await api(`/circulation/books/${book.id}/reserve`, { method: 'POST' })
+        : await api(`/circulation/loans/${loan.id}/${action}`, { method: 'POST' })
       if (!mounted.current) return
       setSelected(null)
-      setNotice(CIRC_ACTIONS[action].notice)
+      const created = action === 'reserve' ? payload?.loan : null
+      setNotice(created?.id && !created.can_checkout
+        ? `Đã đăng ký mượn. Mã phiếu của bạn là #${created.id}. Mang thẻ đến quầy và đọc mã này để nhận sách.`
+        : CIRC_ACTIONS[action].notice)
       setRefreshTick(v => v + 1)
       if (quickResults && lastQuickQuery.current) {
         quickAbort.current?.abort()
@@ -165,18 +201,18 @@ function IntegratedCirculation({ user, onLogin }) {
     }
   }
 
-  const summary = data?.summary || null
   const items = data?.items || []
   const total = data?.total || 0
   const pages = Math.max(1, Math.ceil(total / (data?.page_size || 20)))
   const error = actionError || loadError
+  const owed = (summary?.unpaid_fees || 0) + (summary?.accruing_fees || 0)
 
   return (
     <div className="content-page">
       <div className="page-heading">
         <span className="eyebrow">DỊCH VỤ BẠN ĐỌC</span>
         <h1>Sách đang mượn</h1>
-        <p>Đăng ký, nhận, gia hạn và trả tài liệu giấy trực tuyến.</p>
+        <p>Đăng ký và gia hạn trên web. Nhận và trả sách tại quầy thư viện.</p>
       </div>
 
       {!user ? (
@@ -185,16 +221,32 @@ function IntegratedCirculation({ user, onLogin }) {
             Đăng nhập tài khoản bạn đọc để đăng ký mượn tài liệu giấy, theo dõi hạn trả và gia hạn trực tuyến.
           </Empty>
           <button className="primary center-button" onClick={onLogin}>Đăng nhập</button>
+          <LoanSteps />
         </div>
       ) : (
         <>
-          {summary?.due_soon?.length > 0 && <div className="panel due-reminder" role="status">
-            <strong>Có {summary.due_soon.length} sách đến hạn trong 3 ngày tới</strong>
-            <ul>{summary.due_soon.map((book, i) => <li key={i}>{book.title} · {book.today ? 'Trả hôm nay' : displayDate(book.due_date)}</li>)}</ul>
-            <small>Trả đúng hạn hoặc chọn gia hạn nếu đủ điều kiện.</small>
+          {summary?.borrow_block && <div className="panel fee-alert" role="status">
+            <span className="fee-alert-icon" aria-hidden="true"><Icon name="info" size={20} /></span>
+            <div>
+              <strong>{owed > 0 ? `Phí trễ hạn: ${formatVnd(owed)}` : 'Bạn chưa thể mượn thêm sách'}</strong>
+              <p>{summary.borrow_block}</p>
+              {summary.accruing_fees > 0 && <small>Phí tăng {formatVnd(summary.late_fee_per_day)} mỗi cuốn, mỗi ngày cho đến khi bạn trả sách.</small>}
+            </div>
+            {filter !== (summary.overdue > 0 ? 'overdue' : 'unpaid_fee') && <button type="button" className="secondary compact-action"
+              onClick={() => { setFilter(summary.overdue > 0 ? 'overdue' : 'unpaid_fee'); setPage(1) }}>
+              Xem sách cần xử lý
+            </button>}
+          </div>}
+          {summary?.due_soon?.length > 0 && <div className="panel fee-alert due-alert" role="status">
+            <span className="fee-alert-icon" aria-hidden="true"><Icon name="clock" size={20} /></span>
+            <div>
+              <strong>Có {summary.due_soon.length} sách đến hạn trong 3 ngày tới</strong>
+              <ul>{summary.due_soon.map((book, i) => <li key={i}>{book.title} · {book.today ? 'Trả hôm nay' : `Hạn ${displayDate(book.due_date)}`}</li>)}</ul>
+              <small>{summary.borrow_block ? 'Trả đúng hạn để không phát sinh thêm phí.' : 'Trả đúng hạn, hoặc bấm Gia hạn nếu sách còn lượt.'}</small>
+            </div>
           </div>}
           {summary && (
-            <div className="kpi-grid circulation-kpi-grid">
+            <div className="kpi-grid circulation-kpi-grid reader-kpi-grid">
               <article className="panel kpi-card">
                 <span className="kpi-label">Đã đăng ký</span>
                 <strong className="kpi-value">{summary.reserved ?? '—'}</strong>
@@ -208,10 +260,10 @@ function IntegratedCirculation({ user, onLogin }) {
               <article className="panel kpi-card">
                 <span className="kpi-label">Quá hạn</span>
                 <strong className={`kpi-value ${(summary.overdue ?? 0) > 0 ? 'destructive-text' : ''}`}>{summary.overdue ?? '—'}</strong>
-                <small className="subtle">{summary.overdue == null ? 'Chưa có dữ liệu' : summary.overdue > 0 ? 'Cần trả sớm' : 'Đúng hạn'}</small>
+                <small className="subtle">{summary.overdue == null ? 'Chưa có dữ liệu' : summary.accruing_fees > 0 ? `Phí đến hôm nay ${formatVnd(summary.accruing_fees)}` : summary.overdue > 0 ? 'Cần trả sớm' : 'Đúng hạn'}</small>
               </article>
               <article className="panel kpi-card">
-                <span className="kpi-label">Hạn mức tài khoản</span>
+                <span className="kpi-label">Hạn mức</span>
                 <strong className="kpi-value">
                   {summary.active ?? '—'}{summary.max_active_loans != null ? ` / ${summary.max_active_loans}` : ''}
                 </strong>
@@ -219,6 +271,128 @@ function IntegratedCirculation({ user, onLogin }) {
               </article>
             </div>
           )}
+
+          <div className="inline-actions loan-tabs" role="tablist" aria-label="Lọc danh sách khoản mượn" onKeyDown={handleFilterTabKeyDown}>
+            {filters.map((tabItem, idx) => (
+              <button
+                key={tabItem.id}
+                id={`loans-tab-${tabItem.id}`}
+                ref={el => { filterTabRefs.current[idx] = el }}
+                type="button"
+                role="tab"
+                tabIndex={filter === tabItem.id ? 0 : -1}
+                aria-selected={filter === tabItem.id}
+                aria-controls="loans-tabpanel"
+                className={filter === tabItem.id ? 'primary' : 'secondary'}
+                onClick={() => { setFilter(tabItem.id); setPage(1) }}
+              >
+                {tabItem.label}
+              </button>
+            ))}
+          </div>
+
+          <ErrorNotice>{error}</ErrorNotice>
+          {notice && <div className="notice success-notice" role="status"><Icon name="check" /><span>{notice}</span></div>}
+          <div id="loans-tabpanel" role="tabpanel" aria-labelledby={`loans-tab-${filter}`}>
+          {!data && !error && <div className="loading-state" role="status">Đang tải danh sách sách của bạn…</div>}
+          {data && tabLoading && <p className="subtle inline-loading" role="status">Đang cập nhật danh sách…</p>}
+
+          {data && (
+            <div className={`results-list ${tabLoading ? 'is-refreshing' : ''}`}>
+              {items.length === 0 ? (
+                <div className="panel empty-panel">
+                  <Empty icon="book" title="Chưa có tài liệu trong mục này">
+                    {filter === 'history'
+                      ? 'Các sách bạn đã trả hoặc hủy đăng ký sẽ xuất hiện tại đây.'
+                      : 'Tra cứu tài liệu giấy hoặc nhờ trợ lý đăng ký mượn nhanh.'}
+                  </Empty>
+                  {filter !== 'history' && (
+                    <div className="inline-actions center-actions empty-actions">
+                      <a className="primary compact-action" href="#catalog"><Icon name="search" size={16} />Tra cứu danh mục</a>
+                      <a className="secondary compact-action" href="#chat"><Icon name="chat" size={16} />Hỏi trợ lý</a>
+                    </div>
+                  )}
+                </div>
+              ) : items.map(loan => {
+                const overdue = Boolean(loan.overdue)
+                const badge = loanBadge(loan)
+                const hint = deskHint(loan)
+                return (
+                  <article className={`panel loan-card ${overdue ? 'is-overdue' : ''}`} key={loan.id}>
+                    <div className="book-spine" aria-hidden="true"><Icon name="book" size={24} /></div>
+                    <div className="loan-card-body">
+                      <div className="inline-actions">
+                        <span className={`badge ${badge.tone}`}>{badge.label}</span>
+                        {loan.renewed && <span className="badge">Đã gia hạn</span>}
+                      </div>
+                      <h3>{loan.book?.title || `Tài liệu #${loan.book_id}`}</h3>
+                      <p className="subtle">
+                        {loan.book?.author || 'Chưa có tác giả'}
+                        {loan.book?.year ? ` · ${loan.book.year}` : ''}
+                      </p>
+                      {loan.status === 'reserved' && (
+                        <p className="subtle">Đăng ký ngày {displayDate(loan.reserved_at)}</p>
+                      )}
+                      {loan.status === 'checked_out' && (
+                        <>
+                          <p className="loan-due"><strong>Hạn trả:</strong> {dueText(loan)}</p>
+                          {!overdue && loan.renewed && <p className="subtle">Đã sử dụng lượt gia hạn cho khoản mượn này.</p>}
+                        </>
+                      )}
+                      {loan.status === 'returned' && (
+                        <p className="subtle">Đã trả ngày {displayDate(loan.returned_at)}{loan.due_date ? ` · Hạn trước đó ${displayDate(loan.due_date)}` : ''}</p>
+                      )}
+                      {loan.status === 'cancelled' && (
+                        <p className="subtle">Đã hủy đăng ký ngày {displayDate(loan.returned_at || loan.reserved_at)}</p>
+                      )}
+                      {loan.fee && <p className={`loan-fee ${feeIsOwed(loan.fee) ? 'owed' : ''}`}>{feeText(loan.fee)}</p>}
+                      {hint && <p className="loan-hint"><Icon name="arrow" size={13} />{hint}</p>}
+                    </div>
+                    {(hint || loan.fee?.status === 'unpaid') && <div className="loan-slip">
+                      <span>Mã phiếu</span><strong>#{loan.id}</strong>
+                    </div>}
+                    <div className="inline-actions loan-card-actions">
+                      {loan.can_checkout && (
+                        <button type="button" className="primary" disabled={busy} onClick={() => setSelected({ action: 'checkout', loan, book: loan.book })}>
+                          Nhận sách
+                        </button>
+                      )}
+                      {loan.can_cancel && (
+                        <button type="button" className="secondary" disabled={busy} onClick={() => setSelected({ action: 'cancel', loan, book: loan.book })}>
+                          Hủy đăng ký
+                        </button>
+                      )}
+                      {loan.status === 'checked_out' && (
+                        <>
+                          {loan.can_renew && <button type="button" className="secondary" disabled={busy} onClick={() => setSelected({ action: 'renew', loan, book: loan.book })}>
+                            Gia hạn
+                          </button>}
+                          {loan.can_return && <button type="button" className="primary" disabled={busy} onClick={() => setSelected({ action: 'return', loan, book: loan.book })}>
+                            Trả sách
+                          </button>}
+                        </>
+                      )}
+                      {(loan.status === 'returned' || loan.status === 'cancelled') && loan.book && (
+                        <button type="button" className="secondary" disabled={busy || Boolean(summary?.borrow_block)} title={summary?.borrow_block || undefined}
+                          onClick={() => setSelected({ action: 'reserve', book: loan.book })}>
+                          Mượn lại
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          )}
+
+          {pages > 1 && (
+            <nav className="pagination" aria-label="Phân trang sách đang mượn">
+              <button type="button" className="secondary" disabled={busy || page <= 1} onClick={() => setPage(p => Math.max(1, p - 1))}>Trang trước</button>
+              <span aria-live="polite">Trang {page} / {pages}</span>
+              <button type="button" className="secondary" disabled={busy || page >= pages} onClick={() => setPage(p => Math.min(pages, p + 1))}>Trang sau</button>
+            </nav>
+          )}
+          </div>
 
           <section className="panel stack" aria-label="Tìm sách để đăng ký mượn">
             <div className="section-heading compact-heading">
@@ -293,7 +467,8 @@ function IntegratedCirculation({ user, onLogin }) {
                             <button
                               type="button"
                               className="primary"
-                              disabled={busy || (circ && circ.available <= 0)}
+                              disabled={busy || (circ && circ.available <= 0) || Boolean(summary?.borrow_block)}
+                              title={summary?.borrow_block || undefined}
                               onClick={() => { setModalError(''); setSelected({ action: 'reserve', book }) }}
                             >
                               Đăng ký mượn
@@ -308,144 +483,18 @@ function IntegratedCirculation({ user, onLogin }) {
             )}
           </section>
 
-          <div className="inline-actions" role="tablist" aria-label="Lọc danh sách khoản mượn" onKeyDown={handleFilterTabKeyDown}>
-            {LOAN_FILTERS.map((tabItem, idx) => (
-              <button
-                key={tabItem.id}
-                id={`loans-tab-${tabItem.id}`}
-                ref={el => { filterTabRefs.current[idx] = el }}
-                type="button"
-                role="tab"
-                tabIndex={filter === tabItem.id ? 0 : -1}
-                aria-selected={filter === tabItem.id}
-                aria-controls="loans-tabpanel"
-                className={filter === tabItem.id ? 'primary' : 'secondary'}
-                onClick={() => { setFilter(tabItem.id); setPage(1) }}
-              >
-                {tabItem.label}
-              </button>
-            ))}
-          </div>
-
-          <ErrorNotice>{error}</ErrorNotice>
-          {notice && <div className="notice success-notice" role="status"><Icon name="check" /><span>{notice}</span></div>}
-          <div id="loans-tabpanel" role="tabpanel" aria-labelledby={`loans-tab-${filter}`}>
-          {!data && !error && <div className="loading-state" role="status">Đang tải danh sách sách của bạn…</div>}
-          {data && tabLoading && <p className="subtle inline-loading" role="status">Đang cập nhật danh sách…</p>}
-
-          {data && (
-            <div className={`results-list ${tabLoading ? 'is-refreshing' : ''}`}>
-              {items.length === 0 ? (
-                <div className="panel empty-panel">
-                  <Empty icon="book" title="Chưa có tài liệu trong mục này">
-                    {filter === 'history'
-                      ? 'Các sách bạn đã trả hoặc hủy đăng ký sẽ xuất hiện tại đây.'
-                      : 'Tra cứu tài liệu giấy hoặc nhờ trợ lý đăng ký mượn nhanh.'}
-                  </Empty>
-                  {filter !== 'history' && (
-                    <div className="inline-actions center-actions empty-actions">
-                      <a className="primary compact-action" href="#catalog"><Icon name="search" size={16} />Tra cứu danh mục</a>
-                      <a className="secondary compact-action" href="#chat"><Icon name="chat" size={16} />Hỏi trợ lý</a>
-                    </div>
-                  )}
-                </div>
-              ) : items.map(loan => {
-                const overdue = Boolean(loan.overdue)
-                const badgeTone = overdue
-                  ? 'warning'
-                  : loan.status === 'checked_out' || loan.status === 'returned'
-                    ? 'success'
-                    : loan.status === 'reserved'
-                      ? 'warning'
-                      : ''
-                const badgeText = overdue
-                  ? `Quá hạn ${loan.days_overdue} ngày`
-                  : loan.status === 'reserved'
-                    ? 'Đã đăng ký'
-                    : loan.status === 'checked_out'
-                      ? 'Đang mượn'
-                      : loan.status === 'returned'
-                        ? 'Đã trả'
-                        : 'Đã hủy'
-                return (
-                  <article className="panel loan-card" key={loan.id}>
-                    <div className="book-spine" aria-hidden="true"><Icon name="book" size={24} /></div>
-                    <div className="loan-card-body">
-                      <div className="inline-actions">
-                        <span className={`badge ${badgeTone}`}>{badgeText}</span>
-                        {loan.renewed && <span className="badge">Đã gia hạn</span>}
-                      </div>
-                      <h3>{loan.book?.title || `Tài liệu #${loan.book_id}`}</h3>
-                      <p className="subtle">
-                        {loan.book?.author || 'Chưa có tác giả'}
-                        {loan.book?.year ? ` · ${loan.book.year}` : ''}
-                      </p>
-                      {loan.status === 'reserved' && (
-                        <p className="subtle">Đăng ký ngày {displayDate(loan.reserved_at)} · Sẵn sàng nhận sách.</p>
-                      )}
-                      {loan.status === 'checked_out' && (
-                        <>
-                          <p><strong>{overdue ? 'Quá hạn trả' : 'Hạn trả'}:</strong> {displayDate(loan.due_date)}</p>
-                          {overdue
-                            ? <p className="subtle">Khoản mượn đã quá hạn — không thể gia hạn, vui lòng trả sách.</p>
-                            : loan.renewed && <p className="subtle">Đã sử dụng lượt gia hạn cho khoản mượn này.</p>}
-                        </>
-                      )}
-                      {loan.status === 'returned' && (
-                        <p className="subtle">Đã trả ngày {displayDate(loan.returned_at)}{loan.due_date ? ` · Hạn trước đó ${displayDate(loan.due_date)}` : ''}</p>
-                      )}
-                      {loan.status === 'cancelled' && (
-                        <p className="subtle">Đã hủy đăng ký ngày {displayDate(loan.returned_at || loan.reserved_at)}</p>
-                      )}
-                    </div>
-                    <div className="inline-actions loan-card-actions">
-                      {loan.can_checkout && (
-                        <button type="button" className="primary" disabled={busy} onClick={() => setSelected({ action: 'checkout', loan, book: loan.book })}>
-                          Nhận sách
-                        </button>
-                      )}
-                      {loan.can_cancel && (
-                        <button type="button" className="secondary" disabled={busy} onClick={() => setSelected({ action: 'cancel', loan, book: loan.book })}>
-                          Hủy đăng ký
-                        </button>
-                      )}
-                      {loan.status === 'checked_out' && (
-                        <>
-                          <button type="button" className="secondary" disabled={busy || !loan.can_renew} onClick={() => setSelected({ action: 'renew', loan, book: loan.book })}>
-                            Gia hạn
-                          </button>
-                          <button type="button" className="primary" disabled={busy} onClick={() => setSelected({ action: 'return', loan, book: loan.book })}>
-                            Trả sách
-                          </button>
-                        </>
-                      )}
-                      {(loan.status === 'returned' || loan.status === 'cancelled') && loan.book && (
-                        <button type="button" className="secondary" disabled={busy} onClick={() => setSelected({ action: 'reserve', book: loan.book })}>
-                          Mượn lại
-                        </button>
-                      )}
-                    </div>
-                  </article>
-                )
-              })}
-            </div>
-          )}
-
-          {pages > 1 && (
-            <nav className="pagination" aria-label="Phân trang sách đang mượn">
-              <button type="button" className="secondary" disabled={busy || page <= 1} onClick={() => setPage(p => Math.max(1, p - 1))}>Trang trước</button>
-              <span aria-live="polite">Trang {page} / {pages}</span>
-              <button type="button" className="secondary" disabled={busy || page >= pages} onClick={() => setPage(p => Math.min(pages, p + 1))}>Trang sau</button>
-            </nav>
-          )}
-          </div>
+          {summary && <details className="panel loan-guide" open={summary.active === 0 || undefined}>
+            <summary><Icon name="info" size={17} />Cách mượn và trả sách</summary>
+            <LoanSteps summary={summary} />
+          </details>}
         </>
       )}
 
       {selected && (
         <Modal title={CIRC_ACTIONS[selected.action].title} onClose={() => { if (!busy) { setModalError(''); setSelected(null) } }}>
           <p><strong>{selected.book?.title || selected.loan?.book?.title}</strong></p>
-          <p>Thao tác sẽ được cập nhật trực tiếp vào tài khoản thư viện của bạn.</p>
+          <p>{consequence(selected, summary)}</p>
+          {selected.action === 'return' && feeIsOwed(selected.loan?.fee) && <Notice>{feeText(selected.loan.fee)}. Bạn đóng phí tại quầy sau khi trả sách.</Notice>}
           <ErrorNotice>{modalError}</ErrorNotice>
           <div className="form-actions">
             <button type="button" className="secondary" disabled={busy} onClick={() => { setModalError(''); setSelected(null) }}>Quay lại</button>

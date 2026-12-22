@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, downloadApiFile } from '../services/chatApi.js'
 import { downloadBlob, localTodayIso } from '../utils/download.js'
 import { safeFormula } from '../utils/formula.js'
+import { feeIsOwed, feeText, formatVnd, loanBadge } from '../utils/loans.js'
 import { displayDate, Empty, ErrorNotice, Field, Icon, Modal, Notice } from './UI.jsx'
 import './adminOperations.css'
 
@@ -11,15 +12,19 @@ const STATUS_FILTERS = [
   { id: 'reserved', label: 'Đã đăng ký' },
   { id: 'checked_out', label: 'Đang mượn' },
   { id: 'overdue', label: 'Quá hạn' },
+  { id: 'unpaid_fee', label: 'Chưa đóng phí' },
   { id: 'returned', label: 'Đã trả' },
   { id: 'cancelled', label: 'Đã hủy' },
 ]
+const FEE_STATUS = { accruing: 'Đang tính', unpaid: 'Chưa đóng', paid: 'Đã đóng', waived: 'Đã miễn' }
 
 const ACTION_META = {
   checkout: { label: 'Xác nhận nhận sách', title: 'Xác nhận bạn đọc đã nhận sách', notice: 'Đã ghi nhận bạn đọc nhận sách.' },
   renew: { label: 'Gia hạn', title: 'Gia hạn khoản mượn', notice: 'Đã gia hạn khoản mượn.' },
   return: { label: 'Xác nhận trả sách', title: 'Xác nhận bạn đọc đã trả sách', notice: 'Đã ghi nhận trả sách.' },
   cancel: { label: 'Hủy đăng ký', title: 'Hủy phiếu đăng ký mượn', notice: 'Đã hủy phiếu đăng ký mượn.' },
+  paid: { label: 'Xác nhận đã thu', title: 'Thu phí trễ hạn', notice: 'Đã ghi nhận thu phí trễ hạn.' },
+  waived: { label: 'Miễn phí trễ hạn', title: 'Miễn phí trễ hạn', notice: 'Đã miễn phí trễ hạn.' },
 }
 
 export default function CirculationAdmin({ refreshVersion = 0 }) {
@@ -32,6 +37,8 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [pendingAction, setPendingAction] = useState(null)
+  const [waiveReason, setWaiveReason] = useState('')
+  const [actionError, setActionError] = useState('')
   const [stockEdit, setStockEdit] = useState(null)
   const [stockValue, setStockValue] = useState('3')
   const [stockError, setStockError] = useState('')
@@ -74,19 +81,35 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
     return () => controller.abort()
   }, [load, refreshTick, refreshVersion])
 
-  async function runAction() {
+  function openAction(loan, action) {
+    setWaiveReason(''); setActionError('')
+    setPendingAction({ loan, action })
+  }
+
+  async function runAction(event) {
+    event?.preventDefault()
     if (pending.current || !pendingAction) return
-    pending.current = true
-    setBusy(true); setError(''); setNotice('')
     const { loan, action } = pendingAction
+    const settling = action === 'paid' || action === 'waived'
+    if (action === 'waived' && !waiveReason.trim()) {
+      setActionError('Hãy ghi lý do miễn phí để đối chiếu sau này.')
+      return
+    }
+    pending.current = true
+    setBusy(true); setError(''); setNotice(''); setActionError('')
     try {
-      await api(`/admin/circulation/loans/${loan.id}/${action}`, { method: 'POST' })
+      const payload = settling
+        ? await api(`/admin/circulation/loans/${loan.id}/fee`, { method: 'POST', body: { outcome: action, note: waiveReason.trim() } })
+        : await api(`/admin/circulation/loans/${loan.id}/${action}`, { method: 'POST' })
       if (!mounted.current) return
       setPendingAction(null)
       setNotice(ACTION_META[action].notice)
+      // A late return leaves a fee to collect while the reader is still at the desk.
+      if (action === 'return' && payload?.loan?.can_settle_fee) openAction({ ...loan, ...payload.loan }, 'paid')
       setRefreshTick(v => v + 1)
     } catch (err) {
-      if (mounted.current) {
+      if (mounted.current && settling) setActionError(err.message)
+      else if (mounted.current) {
         setPendingAction(null)
         setError(err.message)
       }
@@ -124,6 +147,7 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
   }
 
   const summary = data?.summary || { reserved: '—', checked_out: '—', overdue: '—', returned: '—' }
+  const unpaid = data?.fees?.unpaid
   const currentPage = data?.page ?? page
   const items = data?.items || []
   const total = data?.total || 0
@@ -135,7 +159,7 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
     if (!total || exportingCsv) return
     if (items.length >= total && items.length > 0) {
       const escape = value => `"${safeFormula(value).replace(/"/g, '""')}"`
-      const header = ['MaPhieu', 'TrangThai', 'QuaHan', 'TenSach', 'BanDoc', 'Email', 'HanTra', 'NgayTra'].join(',')
+      const header = ['MaPhieu', 'TrangThai', 'QuaHan', 'TenSach', 'BanDoc', 'Email', 'HanTra', 'NgayTra', 'PhiTreHan', 'TrangThaiPhi'].join(',')
       const lines = items.map(loan => [
         loan.id,
         loan.status,
@@ -145,6 +169,8 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
         loan.reader?.email || '',
         loan.due_date || '',
         loan.returned_at || '',
+        loan.fee?.amount || '',
+        loan.fee ? FEE_STATUS[loan.fee.status] : '',
       ].map(escape).join(','))
       downloadBlob(
         new Blob([`\uFEFF${header}\n${lines.join('\n')}\n`], { type: 'text/csv;charset=utf-8' }),
@@ -200,13 +226,13 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
         </button>
         <button
           type="button"
-          aria-pressed={statusFilter === 'returned'}
-          className={`panel kpi-card kpi-interactive ${statusFilter === 'returned' ? 'is-selected-kpi' : ''}`}
-          onClick={() => { setStatusFilter(statusFilter === 'returned' ? 'all' : 'returned'); setPage(1) }}
+          aria-pressed={statusFilter === 'unpaid_fee'}
+          className={`panel kpi-card kpi-interactive ${unpaid?.count > 0 ? 'kpi-warn' : ''} ${statusFilter === 'unpaid_fee' ? 'is-selected-kpi' : ''}`}
+          onClick={() => { setStatusFilter(statusFilter === 'unpaid_fee' ? 'all' : 'unpaid_fee'); setPage(1) }}
         >
-          <span className="kpi-label">Đã trả</span>
-          <strong className="kpi-value">{summary.returned}</strong>
-          <small className="subtle">Hoàn tất lưu thông</small>
+          <span className="kpi-label">Phí chưa thu</span>
+          <strong className="kpi-value">{unpaid ? formatVnd(unpaid.amount) : '—'}</strong>
+          <small className="subtle">{unpaid ? `${unpaid.count} phiếu · đã thu ${formatVnd(data.fees.paid?.amount)}` : 'Phí trễ hạn'}</small>
         </button>
       </div>
 
@@ -220,8 +246,8 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
       >
         <input
           type="search"
-          aria-label="Tìm theo tên sách hoặc bạn đọc"
-          placeholder="Tìm theo tên sách, tác giả, tên hoặc email bạn đọc…"
+          aria-label="Tìm theo mã phiếu, tên sách hoặc bạn đọc"
+          placeholder="Mã phiếu (#12), tên sách, tên hoặc email bạn đọc…"
           maxLength={200}
           value={queryInput}
           onChange={event => setQueryInput(event.target.value)}
@@ -276,27 +302,12 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
 
       <div className={`results-list ${busy ? 'is-refreshing' : ''}`} aria-busy={busy}>
         {items.map(loan => {
-          const tone = loan.overdue
-            ? 'warning'
-            : loan.status === 'checked_out' || loan.status === 'returned'
-              ? 'success'
-              : loan.status === 'reserved'
-                ? 'warning'
-                : ''
-          const statusLabel = loan.overdue
-            ? `Quá hạn ${loan.days_overdue} ngày`
-            : loan.status === 'reserved'
-              ? 'Đã đăng ký'
-              : loan.status === 'checked_out'
-                ? 'Đang mượn'
-                : loan.status === 'returned'
-                  ? 'Đã trả'
-                  : 'Đã hủy'
+          const badge = loanBadge(loan)
           return (
             <article className="panel circulation-admin-card" key={loan.id}>
               <div className="circulation-card-main">
                 <div className="inline-actions">
-                  <span className={`badge ${tone}`}>{statusLabel}</span>
+                  <span className={`badge ${badge.tone}`}>{badge.label}</span>
                   {loan.renewed && <span className="badge">Đã gia hạn</span>}
                   {loan.stock && (
                     <span className="badge">Kho: còn {loan.stock.available}/{loan.stock.total_copies} bản</span>
@@ -312,25 +323,36 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
                   {loan.due_date ? ` · Hạn trả ${displayDate(loan.due_date)}` : ''}
                   {loan.returned_at ? ` · Hoàn tất ${displayDate(loan.returned_at)}` : ''}
                 </p>
+                {loan.fee && <p className={`loan-fee ${feeIsOwed(loan.fee) ? 'owed' : ''}`}>
+                  {feeText(loan.fee)}{loan.fee.status === 'waived' && loan.fee_note ? `. Lý do: ${loan.fee_note}` : ''}
+                </p>}
               </div>
               <div className="inline-actions">
+                {loan.can_settle_fee && <>
+                  <button type="button" className="primary" disabled={busy} onClick={() => openAction(loan, 'paid')}>
+                    Thu {formatVnd(loan.fee?.amount)}
+                  </button>
+                  <button type="button" className="secondary" disabled={busy} onClick={() => openAction(loan, 'waived')}>
+                    Miễn phí
+                  </button>
+                </>}
                 {loan.can_checkout && (
-                  <button type="button" className="primary" disabled={busy} onClick={() => setPendingAction({ loan, action: 'checkout' })}>
+                  <button type="button" className="primary" disabled={busy} onClick={() => openAction(loan, 'checkout')}>
                     Xác nhận nhận sách
                   </button>
                 )}
                 {loan.can_renew && (
-                  <button type="button" className="secondary" disabled={busy} onClick={() => setPendingAction({ loan, action: 'renew' })}>
+                  <button type="button" className="secondary" disabled={busy} onClick={() => openAction(loan, 'renew')}>
                     Gia hạn
                   </button>
                 )}
                 {loan.can_return && (
-                  <button type="button" className="primary" disabled={busy} onClick={() => setPendingAction({ loan, action: 'return' })}>
+                  <button type="button" className="primary" disabled={busy} onClick={() => openAction(loan, 'return')}>
                     Xác nhận trả sách
                   </button>
                 )}
                 {loan.can_cancel && (
-                  <button type="button" className="secondary" disabled={busy} onClick={() => setPendingAction({ loan, action: 'cancel' })}>
+                  <button type="button" className="secondary" disabled={busy} onClick={() => openAction(loan, 'cancel')}>
                     Hủy đăng ký
                   </button>
                 )}
@@ -369,12 +391,27 @@ export default function CirculationAdmin({ refreshVersion = 0 }) {
           <p><strong>{pendingAction.loan.book?.title}</strong></p>
           <p className="subtle">Mã phiếu #{pendingAction.loan.id}{pendingAction.loan.due_date && ` · Hạn trả ${displayDate(pendingAction.loan.due_date)}`}</p>
           <p>Bạn đọc: {pendingAction.loan.reader?.name} ({pendingAction.loan.reader?.email})</p>
-          <div className="form-actions">
-            <button type="button" className="secondary" disabled={busy} onClick={() => setPendingAction(null)}>Quay lại</button>
-            <button type="button" className="primary" disabled={busy} onClick={runAction}>
-              {busy ? 'Đang xử lý…' : ACTION_META[pendingAction.action].label}
-            </button>
-          </div>
+          <form className="stack" onSubmit={runAction}>
+            {pendingAction.action === 'return' && feeIsOwed(pendingAction.loan.fee) && <Notice>
+              Sách trễ {pendingAction.loan.fee.days} ngày. Phí trễ hạn là {formatVnd(pendingAction.loan.fee.amount)}, thu sau khi xác nhận trả sách.
+            </Notice>}
+            {pendingAction.action === 'checkout' && <p className="subtle">Kiểm tra thẻ bạn đọc và tình trạng sách trước khi giao.</p>}
+            {pendingAction.action === 'paid' && <p className="fee-total">
+              <span>Cần thu (trễ {pendingAction.loan.fee?.days} ngày)</span><strong>{formatVnd(pendingAction.loan.fee?.amount)}</strong>
+            </p>}
+            {pendingAction.action === 'waived' && <Field label={`Lý do miễn ${formatVnd(pendingAction.loan.fee?.amount)}`} hint="Lý do được lưu cùng phiếu và nhật ký quản trị.">
+              <input value={waiveReason} maxLength={300} onChange={event => setWaiveReason(event.target.value)} placeholder="Ví dụ: thư viện nghỉ đột xuất" required />
+            </Field>}
+            <ErrorNotice>{actionError}</ErrorNotice>
+            <div className="form-actions">
+              <button type="button" className="secondary" disabled={busy} onClick={() => setPendingAction(null)}>
+                {pendingAction.action === 'paid' ? 'Để sau' : 'Quay lại'}
+              </button>
+              <button type="submit" className="primary" disabled={busy}>
+                {busy ? 'Đang xử lý…' : ACTION_META[pendingAction.action].label}
+              </button>
+            </div>
+          </form>
         </Modal>
       )}
 

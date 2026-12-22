@@ -255,22 +255,29 @@ describe('Audited bug fixes, Dark Theme, and Admin Dashboard', () => {
     })).mockResolvedValueOnce(jsonResponse({
       source: 'local',
       total: 1,
+      items: [{ id: 1, title: 'Giáo trình Python', year: '2024', url: 'https://lic.ut.edu.vn/1' }],
+    })).mockResolvedValueOnce(jsonResponse({
+      source: 'local',
+      total: 1,
       page: 1,
       items: [{ id: 2, title: 'Giáo trình Python cũ hơn', year: '2019', url: 'https://lic.ut.edu.vn/2' }],
     }))
     render(<Catalog />)
     fireEvent.change(screen.getByLabelText('Từ khóa tìm kiếm'), { target: { value: 'Python' } })
-    fireEvent.change(screen.getByLabelText('Sắp xếp'), { target: { value: 'year_desc' } })
     fireEvent.change(screen.getByLabelText('Từ năm'), { target: { value: '2020' } })
     fireEvent.click(screen.getByRole('button', { name: 'Tra cứu', exact: true }))
     await screen.findByText('Giáo trình Python')
     expect(screen.queryByText(/Danh mục chưa có kết quả khớp từ khóa/)).toBeNull()
-    expect(fetch.mock.calls[0][0]).toContain('sort=year_desc')
     expect(fetch.mock.calls[0][0]).toContain('year_from=2020')
+    fireEvent.change(screen.getByLabelText('Sắp xếp nhanh kết quả'), { target: { value: 'year_desc' } })
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+    expect(fetch.mock.calls[1][0]).toContain('sort=year_desc')
+    expect(fetch.mock.calls[1][0]).toContain('year_from=2020')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Xóa bộ lọc' }).disabled).toBe(false))
     fireEvent.click(screen.getByRole('button', { name: 'Xóa bộ lọc' }))
     await screen.findByText('Giáo trình Python cũ hơn')
     expect(screen.getByLabelText('Từ khóa tìm kiếm').value).toBe('Python')
-    const resetParams = new URL(fetch.mock.calls[1][0], location.href).searchParams
+    const resetParams = new URL(fetch.mock.calls[2][0], location.href).searchParams
     expect(Object.fromEntries(resetParams)).toMatchObject({ q: 'Python', page: '1' })
     expect(resetParams.has('sort')).toBe(false)
     expect(resetParams.has('year_from')).toBe(false)

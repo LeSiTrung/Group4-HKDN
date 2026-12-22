@@ -233,18 +233,20 @@ describe('Audit fixes round 5 regressions', () => {
     expect(initialParams.has('material')).toBe(false)
     expect(window.location.hash).not.toContain('rerank=')
 
-    // Enable rerank on relevance, then switch sort away and confirm rerank clears
-    fireEvent.change(screen.getByLabelText('Sắp xếp'), { target: { value: 'relevance' } })
+    // Enable rerank on relevance, then switch sort away and confirm rerank clears.
+    // The sort control sits next to the results and applies at once.
+    fireEvent.change(screen.getByLabelText('Sắp xếp nhanh kết quả'), { target: { value: 'relevance' } })
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.getByLabelText('Sắp xếp nhanh kết quả').disabled).toBe(false))
     const rerank = screen.getByLabelText(/Xếp hạng lại 40 kết quả đầu/)
     fireEvent.click(rerank)
     expect(rerank.checked).toBe(true)
     expect(screen.getByText('Bộ lọc nâng cao (1)')).toBeTruthy()
 
-    fireEvent.change(screen.getByLabelText('Sắp xếp'), { target: { value: 'title_asc' } })
+    fireEvent.change(screen.getByLabelText('Sắp xếp nhanh kết quả'), { target: { value: 'title_asc' } })
     expect(screen.getByText('Bộ lọc nâng cao (0)')).toBeTruthy()
-    fireEvent.submit(screen.getByLabelText('Từ khóa tìm kiếm').form)
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
-    const nextParams = new URL(fetch.mock.calls[1][0], location.href).searchParams
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3))
+    const nextParams = new URL(fetch.mock.calls[2][0], location.href).searchParams
     expect(nextParams.get('sort')).toBe('title_asc')
     expect(nextParams.has('rerank')).toBe(false)
     expect(window.location.hash).not.toContain('rerank=')
@@ -252,8 +254,8 @@ describe('Audit fixes round 5 regressions', () => {
     // Fractional page in hashchange is floored
     window.location.hash = '#catalog?q=python&page=2.9&campus=2'
     fireEvent(window, new HashChangeEvent('hashchange'))
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3))
-    const hashParams = new URL(fetch.mock.calls[2][0], location.href).searchParams
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(4))
+    const hashParams = new URL(fetch.mock.calls[3][0], location.href).searchParams
     expect(hashParams.get('page')).toBe('2')
     expect(hashParams.get('campus')).toBe('2')
   })
@@ -340,7 +342,7 @@ describe('Audit fixes round 5 regressions', () => {
 
     const { rerender } = render(<CirculationAdmin refreshVersion={0} />)
     await screen.findByText('Cấu trúc dữ liệu')
-    expect(screen.getByLabelText('Tìm theo tên sách hoặc bạn đọc').maxLength).toBe(200)
+    expect(screen.getByLabelText('Tìm theo mã phiếu, tên sách hoặc bạn đọc').maxLength).toBe(200)
 
     fireEvent.click(screen.getByRole('button', { name: 'Chỉnh số bản' }))
     const dialog = screen.getByRole('dialog', { name: 'Cập nhật số bản tài liệu giấy' })
@@ -424,7 +426,7 @@ describe('Audit fixes round 5 regressions', () => {
     const input = await screen.findByLabelText('Tìm sách trong danh mục để mượn')
     fireEvent.change(input, { target: { value: 'Python' } })
     fireEvent.click(screen.getByRole('button', { name: 'Tìm sách' }))
-    expect(await screen.findByText('Hạn mức mặc định: 3 bản')).toBeTruthy()
+    expect(await screen.findByText('Có thể mượn')).toBeTruthy()
 
     // Edit query without submitting, then confirm reserve -> refreshes with "Python", not "Java"
     fireEvent.change(input, { target: { value: 'Java' } })

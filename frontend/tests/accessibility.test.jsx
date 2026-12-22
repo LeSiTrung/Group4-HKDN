@@ -136,7 +136,7 @@ describe('Accessibility regressions (Phase 2A)', () => {
     expect(tabs[0].getAttribute('aria-selected')).toBe('true')
 
     // Due-soon reminder should not be an unlabeled <aside>.
-    expect(container.querySelector('aside.due-reminder')).toBeNull()
+    expect(container.querySelector('aside')).toBeNull()
     expect(screen.getByText(/Có 1 sách đến hạn/)).toBeTruthy()
   })
 

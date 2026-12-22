@@ -272,7 +272,8 @@ export function formatCirculationBadge(circ, { showZeroTotal = false } = {}) {
   const available = Number(circ.available ?? 0)
   const total = Number(circ.total_copies ?? 0)
   if (circ.stock_default) {
-    return { label: 'Hạn mức mặc định: '+total+' bản', title: 'Website chưa xác nhận số bản thực tế.' }
+    // The shelf count is not confirmed here, so say whether borrowing is open instead of a number.
+    return { label: available > 0 ? 'Có thể mượn' : 'Hết lượt mượn', title: 'Thủ thư kiểm tra bản sách trên kệ khi giao.' }
   }
   const label = available > 0
     ? `Còn ${available}/${total} bản`

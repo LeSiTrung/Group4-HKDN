@@ -67,7 +67,7 @@ describe('Integrated physical book circulation UI', () => {
     await screen.findByText('Giáo trình lập trình Python')
     expect(container.textContent).not.toMatch(/mô phỏng|giả lập|thư viện mẫu/i)
     expect(screen.getByText('Quá hạn 15 ngày')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Gia hạn' }).disabled).toBe(true)
+    expect(screen.queryByRole('button', { name: 'Gia hạn' })).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Nhận sách' }))
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận nhận sách' }))

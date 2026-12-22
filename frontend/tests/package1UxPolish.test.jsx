@@ -169,7 +169,7 @@ describe('Package 1 UX & reliability fixes', () => {
           type: 'manage_loan',
           book_id: 50,
           title: 'Sách Mạng',
-          loan: { id: 12, status: 'checked_out', due_date: '2026-12-30', can_renew: true, can_cancel: false },
+          loan: { id: 12, status: 'checked_out', due_date: '2026-12-30', can_renew: true, can_cancel: false, can_return: true },
         }}
       />,
     )

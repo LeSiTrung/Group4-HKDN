@@ -307,11 +307,10 @@ describe('SSE stream reliability, auth expiry, and chat UX flows', () => {
 
 describe('Catalog filters, OPAC params, hash navigation, and BookDetails keyboard tabs', () => {
   it('keeps filters local and validates inverted year ranges', async () => {
-    fetch.mockResolvedValueOnce(jsonResponse({ source: 'local', total: 1, items: [{ title: 'Kết quả OPAC', url: 'https://opacthuvien.ut.edu.vn/opac/' }] }))
+    fetch.mockImplementation(async () => jsonResponse({ source: 'local', total: 1, items: [{ title: 'Kết quả OPAC', url: 'https://opacthuvien.ut.edu.vn/opac/' }] }))
     render(<Catalog persistHash />)
 
     fireEvent.change(screen.getByLabelText('Từ khóa tìm kiếm'), { target: { value: 'Python' } })
-    fireEvent.change(screen.getByLabelText('Sắp xếp'), { target: { value: 'year_desc' } })
     fireEvent.change(screen.getByLabelText('Từ năm'), { target: { value: '2025' } })
     fireEvent.change(screen.getByLabelText('Đến năm'), { target: { value: '2020' } })
     fireEvent.click(screen.getByRole('button', { name: 'Tra cứu', exact: true }))
@@ -322,12 +321,15 @@ describe('Catalog filters, OPAC params, hash navigation, and BookDetails keyboar
     fireEvent.click(screen.getByRole('button', { name: 'Tra cứu', exact: true }))
     await screen.findByText('Kết quả OPAC')
 
-    const calledUrl = fetch.mock.calls[0][0]
+    fireEvent.change(screen.getByLabelText('Sắp xếp nhanh kết quả'), { target: { value: 'year_desc' } })
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+
+    const calledUrl = fetch.mock.calls[1][0]
     expect(calledUrl).toContain('source=local')
     expect(calledUrl).toContain('sort=year_desc')
     expect(calledUrl).toContain('year_from=2025')
     expect(calledUrl).toContain('year_to=2026')
-    expect(location.hash).toContain('sort=year_desc')
+    await waitFor(() => expect(location.hash).toContain('sort=year_desc'))
   })
 
   it('syncs catalog results on browser hashchange and supports arrow keys on BookDetails citation tabs', async () => {

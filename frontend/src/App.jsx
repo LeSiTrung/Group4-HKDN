@@ -459,7 +459,10 @@ export default function App() {
       reminderAt.current = Date.now()
       api('/circulation/loans?status=checked_out&page_size=1', { signal: current.signal })
         .then(data => {
-          if (!current.signal.aborted) setReminder({ owner: user.id, count: data?.summary?.due_soon?.length || 0 })
+          if (!current.signal.aborted) {
+            const overdue = data?.summary?.overdue || 0
+            setReminder({ owner: user.id, overdue, count: overdue || data?.summary?.due_soon?.length || 0 })
+          }
         }).catch(() => { reminderAt.current = 0 })
     }
     load(reminder?.owner !== user.id)
@@ -595,7 +598,7 @@ export default function App() {
                 >
                   <Icon name={item.icon} /><span>{item.title}</span>
                   {item.id === 'loans' && reminder?.owner === user?.id && reminder?.count > 0 && (
-                    <span className="nav-badge" title="Đến hạn trong 3 ngày tới">{reminder.count} sắp hạn</span>
+                    <span className={`nav-badge ${reminder.overdue ? 'is-overdue' : ''}`} title={reminder.overdue ? 'Sách đã quá hạn trả' : 'Đến hạn trong 3 ngày tới'}>{reminder.count} {reminder.overdue ? 'quá hạn' : 'sắp hạn'}</span>
                   )}
                 </a>
               ))}
@@ -730,7 +733,7 @@ export default function App() {
                 onClick={event => { event.preventDefault(); navigate(item.id) }}>
                 <span className="mobile-nav-icon">
                   <Icon name={item.icon} size={21} />
-                  {dueCount > 0 && <span className="mobile-nav-badge" aria-label={`${dueCount} sách sắp đến hạn`}>{dueCount > 9 ? '9+' : dueCount}</span>}
+                  {dueCount > 0 && <span className="mobile-nav-badge" aria-label={`${dueCount} sách ${reminder.overdue ? 'quá hạn' : 'sắp đến hạn'}`}>{dueCount > 9 ? '9+' : dueCount}</span>}
                 </span>
                 {item.short}
               </a>

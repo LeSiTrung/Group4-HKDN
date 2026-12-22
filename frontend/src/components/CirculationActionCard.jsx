@@ -1,8 +1,36 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, safeUrl } from '../services/chatApi.js'
+import { api, pickSafeUrl, safeUrl } from '../services/chatApi.js'
+import { deskHint, feeIsOwed, feeText, loanBadge } from '../utils/loans.js'
 import { displayDate, ErrorNotice, ExternalLink, formatCirculationBadge, Icon } from './UI.jsx'
 
-export default function CirculationActionCard({ action, user, onLogin }) {
+/** The code a reader gives at the desk, with any late fee and what to do next. */
+function LoanFacts({ loan }) {
+  const hint = deskHint(loan)
+  if (!hint && !loan.fee) return null
+  return (
+    <div className="chat-loan-facts">
+      {(hint || loan.fee?.status === 'unpaid') && <span className="loan-slip"><span>Mã phiếu</span><strong>#{loan.id}</strong></span>}
+      <div>
+        {loan.fee && <p className={`loan-fee ${feeIsOwed(loan.fee) ? 'owed' : ''}`}>{feeText(loan.fee)}</p>}
+        {hint && <p>{hint}</p>}
+      </div>
+    </div>
+  )
+}
+
+/** Title, author and year, linked to the catalogue record when the message carries one. */
+function BookTitle({ title, book }) {
+  if (!title) return null
+  const url = book && pickSafeUrl(book.url, book.source_url)
+  return (
+    <span className="chat-circulation-title">
+      {url ? <ExternalLink className="chat-book-title" href={url}><strong>{title}</strong></ExternalLink> : <strong>{title}</strong>}
+      {book && <small>{book.author || 'Chưa có tác giả'}{book.year ? ` · ${book.year}` : ''}</small>}
+    </span>
+  )
+}
+
+export default function CirculationActionCard({ action, user, onLogin, book = null, onOpenBook }) {
   const [state, setState] = useState(action)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -46,7 +74,9 @@ export default function CirculationActionCard({ action, user, onLogin }) {
         stock_source: payload.circulation?.stock_source ?? current.stock_source,
         stock_default: payload.circulation?.stock_default ?? current.stock_default,
       }))
-      setNotice('Đã đăng ký mượn tài liệu thành công.')
+      setNotice(payload.loan?.id && !payload.loan.can_checkout
+        ? `Đã đăng ký mượn. Mã phiếu của bạn là #${payload.loan.id}.`
+        : 'Đã đăng ký mượn tài liệu thành công.')
     } catch (err) {
       if (mounted.current) setError(err.message)
     } finally {
@@ -95,13 +125,17 @@ export default function CirculationActionCard({ action, user, onLogin }) {
     }
   }
 
+  const detailLink = book?.id && onOpenBook
+    ? <button type="button" className="text-button chat-book-link" onClick={() => onOpenBook(book.id)}>Xem chi tiết <Icon name="arrow" size={14} /></button>
+    : null
+
   if (effectiveType === 'read_online') {
     const readOnlineUrl = safeUrl(state.read_online_url)
     return (
       <div className="chat-circulation-card">
         <div className="chat-circulation-head">
+          <BookTitle title={state.title} book={book} />
           <span className="badge">Tài liệu trực tuyến</span>
-          <strong>{state.title}</strong>
         </div>
         <div className="inline-actions">
           {readOnlineUrl ? (
@@ -111,6 +145,7 @@ export default function CirculationActionCard({ action, user, onLogin }) {
           ) : (
             <span className="subtle">Liên kết đọc trực tuyến chưa khả dụng.</span>
           )}
+          {detailLink}
         </div>
       </div>
     )
@@ -123,7 +158,7 @@ export default function CirculationActionCard({ action, user, onLogin }) {
     return (
       <div className="chat-circulation-card">
         <div className="chat-circulation-head">
-          {state.title && <strong>{state.title}</strong>}
+          <BookTitle title={state.title} book={book} />
           {badge && (
             <span className={`badge ${state.available > 0 ? 'success' : 'warning'}`} title={badge.title}>{badge.label}</span>
           )}
@@ -133,6 +168,7 @@ export default function CirculationActionCard({ action, user, onLogin }) {
             <Icon name="user" size={15} /> Đăng nhập để tiếp tục
           </button>
           <a className="secondary compact-action" href="#loans">Mở Sách đang mượn</a>
+          {detailLink}
         </div>
       </div>
     )
@@ -143,9 +179,10 @@ export default function CirculationActionCard({ action, user, onLogin }) {
     return (
       <div className="chat-circulation-card">
         <div className="chat-circulation-head">
-          <strong>{state.title}</strong>
+          <BookTitle title={state.title} book={book} />
           <span className="badge warning" title={badge.title}>{badge.label}</span>
         </div>
+        {detailLink && <div className="inline-actions">{detailLink}</div>}
       </div>
     )
   }
@@ -157,7 +194,7 @@ export default function CirculationActionCard({ action, user, onLogin }) {
     return (
       <div className="chat-circulation-card">
         <div className="chat-circulation-head">
-          <strong>{state.title}</strong>
+          <BookTitle title={state.title} book={book} />
           {badge && (
             <span className={`badge ${state.available > 0 ? 'success' : 'warning'}`} title={badge.title}>{badge.label}</span>
           )}
@@ -172,6 +209,7 @@ export default function CirculationActionCard({ action, user, onLogin }) {
             <Icon name="book" size={15} /> {busy ? 'Đang đăng ký…' : 'Xác nhận đăng ký mượn'}
           </button>
           <a className="secondary compact-action" href="#loans">Mở Sách đang mượn</a>
+          {detailLink}
         </div>
         <ErrorNotice>{error}</ErrorNotice>
         {notice && <div className="notice success-notice" role="status"><Icon name="check" /><span>{notice}</span></div>}
@@ -181,13 +219,6 @@ export default function CirculationActionCard({ action, user, onLogin }) {
 
   if (effectiveType === 'manage_loan' && state.loan) {
     const loan = state.loan
-    const tone = loan.overdue
-      ? 'warning'
-      : loan.status === 'checked_out' || loan.status === 'returned'
-        ? 'success'
-        : loan.status === 'reserved'
-          ? 'warning'
-          : ''
     const label = loan.overdue
       ? `Quá hạn ${loan.days_overdue} ngày`
       : loan.status === 'reserved'
@@ -200,10 +231,11 @@ export default function CirculationActionCard({ action, user, onLogin }) {
     return (
       <div className="chat-circulation-card">
         <div className="chat-circulation-head">
-          <strong>{state.title || loan.book?.title}</strong>
-          <span className={`badge ${tone}`}>{label}</span>
+          <BookTitle title={state.title || loan.book?.title} book={book} />
+          <span className={`badge ${loanBadge(loan).tone}`}>{label}</span>
           {loan.renewed && <span className="badge">Đã gia hạn</span>}
         </div>
+        <LoanFacts loan={loan} />
         <div className="inline-actions">
           {loan.can_checkout && (
             <button type="button" className="primary compact-action" disabled={busy} onClick={() => executeLoanAction(loan.id, 'checkout')}>
@@ -217,12 +249,12 @@ export default function CirculationActionCard({ action, user, onLogin }) {
           )}
           {loan.status === 'checked_out' && (
             <>
-              <button type="button" className="secondary compact-action" disabled={busy || !loan.can_renew} onClick={() => executeLoanAction(loan.id, 'renew')}>
+              {loan.can_renew && <button type="button" className="secondary compact-action" disabled={busy} onClick={() => executeLoanAction(loan.id, 'renew')}>
                 Gia hạn
-              </button>
-              <button type="button" className="primary compact-action" disabled={busy} onClick={() => setConfirming({ loanId: loan.id, verb: 'return', inList: false, title: state.title || loan.book?.title })}>
+              </button>}
+              {loan.can_return && <button type="button" className="primary compact-action" disabled={busy} onClick={() => setConfirming({ loanId: loan.id, verb: 'return', inList: false, title: state.title || loan.book?.title })}>
                 Trả sách
-              </button>
+              </button>}
             </>
           )}
           {(loan.status === 'returned' || loan.status === 'cancelled') && state.book_id && (
@@ -231,6 +263,7 @@ export default function CirculationActionCard({ action, user, onLogin }) {
             </button>
           )}
           <a className="text-button" href="#loans">Mở Sách đang mượn <Icon name="arrow" size={14} /></a>
+          {detailLink}
         </div>
         {confirming && !confirming.inList && confirming.loanId === loan.id && (
           <div className="notice warning-notice inline-confirm-bar" role="alert">
@@ -260,10 +293,13 @@ export default function CirculationActionCard({ action, user, onLogin }) {
               <small className="subtle block">
                 {loan.status === 'reserved'
                   ? 'Đã đăng ký · Chờ nhận sách'
+                  : loan.status === 'returned'
+                    ? `Đã trả ngày ${displayDate(loan.returned_at)}`
                   : loan.overdue
                     ? `Quá hạn ${loan.days_overdue} ngày · Hạn trả ${displayDate(loan.due_date)}`
                     : `Đang mượn · Hạn trả ${displayDate(loan.due_date)}${loan.renewed ? ' (đã gia hạn)' : ''}`}
               </small>
+              <LoanFacts loan={loan} />
             </div>
             <div className="inline-actions">
               {loan.can_checkout && (
@@ -278,12 +314,12 @@ export default function CirculationActionCard({ action, user, onLogin }) {
               )}
               {loan.status === 'checked_out' && (
                 <>
-                  <button type="button" className="secondary compact-action" disabled={busy || !loan.can_renew} onClick={() => executeLoanAction(loan.id, 'renew', true)}>
+                  {loan.can_renew && <button type="button" className="secondary compact-action" disabled={busy} onClick={() => executeLoanAction(loan.id, 'renew', true)}>
                     Gia hạn
-                  </button>
-                  <button type="button" className="primary compact-action" disabled={busy} onClick={() => setConfirming({ loanId: loan.id, verb: 'return', inList: true, title: loan.book?.title || `Tài liệu #${loan.book_id}` })}>
+                  </button>}
+                  {loan.can_return && <button type="button" className="primary compact-action" disabled={busy} onClick={() => setConfirming({ loanId: loan.id, verb: 'return', inList: true, title: loan.book?.title || `Tài liệu #${loan.book_id}` })}>
                     Trả sách
-                  </button>
+                  </button>}
                 </>
               )}
             </div>

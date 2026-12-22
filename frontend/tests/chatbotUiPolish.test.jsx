@@ -44,6 +44,50 @@ it('renders the guest sidebar login/register CTA on a single non-wrapping line',
   expect(stylesheet).toMatch(/\.sidebar-account strong\s*\{[^}]*white-space:\s*nowrap/)
 })
 
+it('numbers a list of books and keeps short labels with full accessible names', () => {
+  const books = [1, 2].map(id => ({ id, title: `Sách số ${id}`, author: 'Tác giả', year: '2024', kind: 'books', has_summary: true,
+    description: 'Thông tin xuất bản: Hà Nội, 2024.', circulation: { available: 3, total_copies: 3, stock_default: true } }))
+  const { container } = render(<ChatMessage item={{ role: 'assistant', mode: 'catalog', status: 'answered', content: 'Có 2 cuốn.', books }}
+    circulationEnabled onFollowUp={vi.fn()} onOpenBook={vi.fn()} onSpeak={vi.fn()} />)
+  expect([...container.querySelectorAll('.chat-book-icon')].map(node => node.textContent)).toEqual(['1', '2'])
+  expect(screen.queryByText(/Thông tin xuất bản/)).toBeNull()
+  expect(screen.getAllByText('Có thể mượn')).toHaveLength(2)
+  for (const [name, visible] of [['Xem chi tiết', 'Chi tiết'], ['Tóm tắt nội dung', 'Tóm tắt'], ['Kiểm tra tình trạng mượn', 'Tình trạng mượn'], ['Lưu sách', '']]) {
+    expect(screen.getAllByRole('button', { name }).map(button => button.textContent.trim())).toEqual([visible, visible])
+  }
+})
+
+it('keeps the latest question in view while the answer grows, until the reader scrolls away', async () => {
+  let grow
+  vi.stubGlobal('ResizeObserver', class { constructor(callback) { grow = callback } observe() {} disconnect() {} })
+  sessionStorage.setItem('uth_guest_chat', '')
+  let height = 600
+  vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(() => height)
+  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(500)
+  let top = 0
+  vi.spyOn(Element.prototype, 'scrollTop', 'get').mockImplementation(() => top)
+  vi.spyOn(Element.prototype, 'scrollTop', 'set').mockImplementation(value => { top = Math.min(value, height - 500) })
+  // The question starts 900 px down the conversation and is 40 px tall.
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function () {
+    return this.classList.contains('user-message') ? { top: 900 - top, bottom: 940 - top, height: 40 } : { top: 0, bottom: 500, height: 500 }
+  })
+  fetch.mockImplementation(async url => ({ ok: true, status: 200, body: null, headers: new Headers(), json: async () => (
+    url.endsWith('/auth/me') ? { user: { id: 1, name: 'Bạn đọc', role: 'reader' } }
+      : url.includes('/conversations/7') ? { messages: [{ id: 1, role: 'user', content: 'Hỏi' }, { id: 2, role: 'assistant', content: 'Đáp', status: 'answered' }] }
+        : url.includes('/conversations') ? [{ id: 7, title: 'Hỏi', updated_at: '2026-12-01T00:00:00Z' }] : { capabilities: { circulation: true } }
+  ) }))
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: /^Hỏi/ }))
+  await screen.findByText('Đáp')
+  height = 1200; grow()
+  expect(top).toBe(700)
+  height = 3000; grow()
+  expect(top).toBe(886) // The question sits 14 px below the edge; the rest of the answer waits below.
+  top = 1500; fireEvent.scroll(document.querySelector('.chat-scroll'))
+  height = 3400; grow()
+  expect(top).toBe(1500)
+})
+
 it('uses single-card layout and separates primary book actions from follow-up chips', () => {
   const onFollowUp = vi.fn()
   const book = {

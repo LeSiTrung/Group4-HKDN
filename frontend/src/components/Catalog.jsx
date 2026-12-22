@@ -184,7 +184,9 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
         ...current,
         items: (current.items || []).map(entry => (entry.id === book.id ? { ...entry, circulation: payload.circulation } : entry)),
       } : current)
-      setBorrowNotice(`Đã đăng ký mượn “${book.title}” thành công.`)
+      setBorrowNotice(payload.loan?.id && !payload.loan.can_checkout
+        ? `Đã đăng ký mượn “${book.title}”. Mã phiếu của bạn là #${payload.loan.id}.`
+        : `Đã đăng ký mượn “${book.title}” thành công.`)
     } catch (err) {
       if (mounted.current) {
         setBorrowTarget(null)
@@ -576,15 +578,6 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
               <option value="digital">Tài liệu số</option>
             </select>
           </Field>
-          <Field label="Sắp xếp">
-            <select value={sort} onChange={event => {
-              const nextSort = event.target.value
-              setSort(nextSort)
-              if (nextSort !== 'relevance') setFilters(current => (current.rerank ? { ...current, rerank: '' } : current))
-            }}>
-              {Object.entries(sortLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-          </Field>
           <details className="catalog-advanced">
             <summary>Bộ lọc nâng cao ({Object.keys(activeAdvanced).length + (yearFrom.trim() ? 1 : 0) + (yearTo.trim() ? 1 : 0)})</summary>
             <div className="form-grid">
@@ -829,7 +822,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
         <Modal title="Xác nhận đăng ký mượn sách" onClose={() => { if (!borrowBusy) setBorrowTarget(null) }}>
           <p><strong>{borrowTarget.title}</strong></p>
           <p>{borrowTarget.author || 'Chưa có tác giả'}{borrowTarget.year ? ` · ${borrowTarget.year}` : ''}</p>
-          <p className="subtle">Sau khi đăng ký, bạn có thể nhấn “Nhận sách”, “Gia hạn” và “Trả sách” trong mục Sách đang mượn.</p>
+          <p className="subtle">Sau khi đăng ký, bạn nhận một mã phiếu. Mang thẻ đến quầy và đọc mã này để nhận sách. Hạn trả tính từ ngày nhận.</p>
           <div className="form-actions">
             <button type="button" className="secondary" disabled={borrowBusy} onClick={() => setBorrowTarget(null)}>Quay lại</button>
             <button type="button" className="primary" disabled={borrowBusy} onClick={confirmBorrow}>

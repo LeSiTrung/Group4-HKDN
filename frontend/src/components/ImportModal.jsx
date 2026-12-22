@@ -480,6 +480,8 @@ export default function ImportModal({
         const nextValid = nextErrors.length === 0
         return {
           ...item,
+          // The server scans again on save, so an edited row does not keep the old warning.
+          ai_instruction: field === 'published' ? item.ai_instruction : null,
           data: nextData,
           errors: nextErrors,
           valid: nextValid,
@@ -1044,6 +1046,7 @@ export default function ImportModal({
                         {item.data.published ? 'Sẽ xuất bản' : 'Bản nháp'}
                       </span>
                       {item.duplicate && <span className="badge warning">Trùng nguồn</span>}
+                      {item.ai_instruction && <span className="badge danger" title={item.ai_instruction}>Có chỉ dẫn gửi cho AI</span>}
                       {!isKnowledge && item.earlier && <small className="import-conflict">
                         Cùng URL với mục #{item.earlier}. Chỉ chọn một bản hoặc sửa URL.
                       </small>}
