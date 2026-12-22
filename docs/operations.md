@@ -205,7 +205,9 @@ Sandbox dùng để trình diễn luồng thanh toán, không trừ tiền thậ
 1. Đăng ký tài khoản kiểm thử tại [trang dành cho nhà phát triển](https://pay.vnpaytest.vn/dev-registration). VNPAY gửi `vnp_TmnCode` và `vnp_HashSecret` qua email.
 2. Khai báo IPN URL là `https://<tên miền>/api/payments/vnpay/ipn` trong trang quản trị kiểm thử. Địa chỉ này phải là HTTPS công khai. Không cần khai báo địa chỉ quay về.
 3. Đặt `VNPAY_TMN_CODE` và `VNPAY_HASH_SECRET` trong tệp môi trường chỉ chủ dịch vụ đọc được, rồi tạo lại dịch vụ ứng dụng.
-4. Tạo một khoản phí từ 5.000 đồng, bấm **Đóng … qua VNPAY**, thanh toán bằng [thẻ thử nghiệm](https://sandbox.vnpayment.vn/apis/vnpay-demo/) và kiểm tra phiếu chuyển sang **Đã đóng phí**.
+4. Tạo một khoản phí từ 10.000 đồng, bấm **Đóng … qua VNPAY**, chọn **Thẻ nội địa**, ngân hàng NCB, thanh toán bằng [thẻ thử nghiệm](https://sandbox.vnpayment.vn/apis/vnpay-demo/) và kiểm tra phiếu chuyển sang **Đã đóng phí**.
+
+Ngân hàng thử nghiệm NCB từ chối số tiền dưới 10.000 đồng (đo ngày 22/12/2026), nên website hướng dẫn đóng khoản nhỏ hơn tại quầy. Mã QR của sandbox không thanh toán được bằng ứng dụng ngân hàng thật; khi trình diễn hãy dùng thẻ thử nghiệm.
 
 Nếu website báo **VNPAY chưa gửi xác nhận**, IPN chưa tới máy chủ: kiểm tra IPN URL, chứng chỉ HTTPS và tường lửa. Ứng dụng không gọi ra VNPAY nên máy chủ không cần mở kết nối đi. Muốn tắt, xóa hai biến và tạo lại dịch vụ. Lịch sử giao dịch vẫn còn trong trang quản trị.
 

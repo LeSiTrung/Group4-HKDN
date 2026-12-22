@@ -47,7 +47,7 @@ Sau buổi trình bày, đăng xuất cả hai phiên và dừng bản ở máy 
 2. **Sinh viên đăng ký rồi không đến lấy?** Phiếu giữ sách ba ngày. Quá hạn thì hệ thống tự hủy, trả bản sách về kho và ghi nhật ký. Số ngày là cấu hình, cần thư viện xác nhận.
 3. **Phí trễ hạn tính thế nào?** Số ngày quá hạn nhân mức phí, mặc định 1.000 đồng mỗi cuốn mỗi ngày. Khi thủ thư nhận lại sách, số tiền được chốt. Đổi mức phí về sau không làm đổi khoản cũ. Có thể đặt mức tối đa.
 4. **Vì sao là 1.000 đồng?** Trang của thư viện có chỗ ghi 500 đồng, có chỗ ghi 1.000 đồng. Nhóm để thành cấu hình, chatbot luôn nhắc hỏi lại thủ thư.
-5. **Có đóng phí trực tuyến không?** Có luồng qua VNPAY ở môi trường thử nghiệm, không trừ tiền thật. Máy chủ chỉ ghi nhận khi VNPAY gửi xác nhận có chữ ký hợp lệ, nên sửa địa chỉ trên trình duyệt không xóa được phí. Muốn thu thật, trường cần hợp đồng với VNPAY và tài khoản nhận tiền.
+5. **Có đóng phí trực tuyến không?** Có luồng qua VNPAY ở môi trường thử nghiệm, không trừ tiền thật. Máy chủ chỉ ghi nhận khi VNPAY gửi xác nhận có chữ ký hợp lệ, nên sửa địa chỉ trên trình duyệt không xóa được phí. Nhóm đã chạy giao dịch 12.000 đồng và một lượt hủy trên cổng thử nghiệm. Khi trình diễn, chọn **Thẻ nội địa**, ngân hàng NCB và dùng thẻ mẫu của VNPAY, vì mã QR thử nghiệm không quét được bằng ứng dụng ngân hàng thật. Khoản dưới 10.000 đồng đóng tại quầy. Muốn thu thật, trường cần hợp đồng với VNPAY và tài khoản nhận tiền.
 6. **Bạn đọc có thể tự bấm đã trả không?** Không. Chỉ thủ thư hoặc quản trị viên xác nhận giao và nhận lại.
 7. **Có ghi sang hệ thống mượn trả đang dùng của trường không?** Chưa. Website quản lý kho riêng và dẫn liên kết OPAC để đối chiếu. Muốn nối cần thư viện cấp quyền API và thống nhất cách đối soát.
 
