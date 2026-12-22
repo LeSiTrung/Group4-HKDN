@@ -332,13 +332,14 @@ class PostgresStore:
             query = "SELECT name, extract(epoch FROM now() - seen) FROM runtime_nodes ORDER BY name"
             rows = db.execute(query).fetchall() if db is not None else self.query_all(query)
             by_name = {name: int(age) for name, age in rows}
+            node_names = [self.node] + [name for name in sorted(by_name) if name != self.node]
             nodes = [
                 {
                     "name": name,
                     "online": name in by_name and by_name[name] < 35,
                     "age": by_name.get(name),
                 }
-                for name in ("laptop", "instabox")
+                for name in node_names
             ]
         return {
             "engine": "postgresql",

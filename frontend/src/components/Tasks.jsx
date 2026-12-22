@@ -55,34 +55,36 @@ export default function Tasks({ data, user, busy, mutate }) {
   return (
     <div className="study">
       <section className="panel">
-        <h2>Cần xử lý</h2>
-        <p>
-          Tạo tối đa 25 việc cho chính bạn từ các mục hết hạn, sắp hết hạn trong 14 ngày hoặc cần xác nhận. Bỏ
-          qua việc tự động còn mở.
-        </p>
-        <button
-          className="secondary"
-          disabled={busy}
-          onClick={() =>
-            mutate('tasks/renew-review', {
-              body: {},
-              message: ({ created }) =>
-                created
-                  ? `Đã giao cho bạn ${created} việc xác minh FAQ.`
-                  : 'Không có FAQ mới cần giao. Các việc đang mở được giữ nguyên.',
-            })
-          }
-        >
-          Nhận việc xác minh FAQ
-        </button>
-        <p>
-          {pending} mục chờ duyệt · {expiry.summary.expiring_total} sắp hết hạn ·{' '}
-          {expiry.summary.expired_total} hết hạn
-        </p>
-        <div className="inline-actions">
-          <a href="#admin/knowledge">Kiểm duyệt</a>
-          <a href="#admin/gaps">Câu hỏi còn thiếu</a>
-          <a href="#admin/feedback">Phản hồi</a>
+        <div className="inline-actions space-between">
+          <div>
+            <h2>Cần xử lý</h2>
+            <p className="subtle">Tự tạo tối đa 25 việc xác minh từ FAQ hết hạn, sắp hết hạn (14 ngày) hoặc cần xác nhận.</p>
+          </div>
+          <button
+            className="secondary"
+            disabled={busy}
+            onClick={() =>
+              mutate('tasks/renew-review', {
+                body: {},
+                message: ({ created }) =>
+                  created
+                    ? `Đã giao cho bạn ${created} việc xác minh FAQ.`
+                    : 'Không có FAQ mới cần giao. Các việc đang mở được giữ nguyên.',
+              })
+            }
+          >
+            Nhận việc xác minh FAQ
+          </button>
+        </div>
+        <div className="tasks-summary-bar">
+          <span className="badge">{pending} mục chờ duyệt</span>
+          <span className={`badge ${expiry.summary.expiring_total > 0 ? 'warning' : ''}`}>{expiry.summary.expiring_total} sắp hết hạn</span>
+          <span className={`badge ${expiry.summary.expired_total > 0 ? 'warning' : ''}`}>{expiry.summary.expired_total} hết hạn</span>
+        </div>
+        <div className="inline-actions tasks-quick-links">
+          <a className="chip-button" href="#admin/knowledge">Kiểm duyệt</a>
+          <a className="chip-button" href="#admin/gaps">Câu hỏi còn thiếu</a>
+          <a className="chip-button" href="#admin/feedback">Phản hồi</a>
         </div>
         {[...expiry.knowledge_expired, ...expiry.knowledge_expiring].map((r) => (
           <button
@@ -137,7 +139,7 @@ export default function Tasks({ data, user, busy, mutate }) {
               onChange={(e) => setTitle(e.target.value)}
             />
           </label>
-          <div className="inline-actions">
+          <div className="tasks-assign-row">
             <label>
               Người phụ trách
               <select name="owner" defaultValue={user?.id}>

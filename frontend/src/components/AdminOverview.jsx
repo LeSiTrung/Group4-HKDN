@@ -423,9 +423,8 @@ function useRuntime(snapshot) {
 }
 
 function formatNodeLabel(name) {
-  if (name === 'laptop') return 'Laptop'
-  if (name === 'instabox') return 'Instabox'
-  return String(name || 'Node')
+  if (name === 'instabox') return 'Máy chủ'
+  return String(name || 'Máy chủ')
 }
 
 function TechnicalSnapshot({ data }) {
@@ -511,7 +510,7 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
       label: 'Bản nháp chờ duyệt',
       value: rows.drafts,
       warn: rows.drafts > 0,
-      sub: rows.drafts > 0 ? 'Cần kiểm duyệt trước khi công bố' : 'Không còn bản nháp tồn đọng',
+      sub: rows.drafts > 0 ? 'Cần duyệt trước khi công bố' : 'Không có bản nháp tồn',
       target: 'knowledge',
     },
     counts?.users !== undefined && {
@@ -578,19 +577,32 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
       detail: database.pool
         ? `Pool ${database.pool.in_use}/${database.pool.size} (tối đa ${database.pool.max})${database.pool.waiting > 0 ? ` · ${database.pool.waiting} đang chờ` : ''}${database.latency?.sample_window > 0 ? ` · p95 ${database.latency.p95_ms} ms` : ''}`
         : (database.search_engine || 'PostgreSQL FTS + GIN + pg_trgm'),
+    }] : isSqlite ? [{
+      label: 'Cơ sở dữ liệu SQLite',
+      tone: 'success',
+      status: 'Hoạt động',
+      detail: runtime?.fts5_available ? 'WAL · FTS5 sẵn sàng' : 'SQLite cục bộ',
     }] : []),
-    ...((database?.nodes || []).map(node => ({
+    ...((database?.nodes || []).filter(node => node.name !== 'laptop').map(node => ({
       label: formatNodeLabel(node.name) + (node.name === database.node ? ' · Đang phục vụ' : ''),
       tone: node.online ? 'success' : 'warning',
       status: node.online ? 'Đã kết nối' : 'Chưa có tín hiệu',
       detail: node.age == null ? 'Chưa ghi nhận kết nối' : `Lần cuối cách đây ${node.age} giây · PostgreSQL trực tiếp`,
     }))),
-    ...(rows?.ha?.nodes || []).map(node => ({
+    ...(rows?.ha?.nodes || []).filter(node => node.name !== 'laptop').map(node => ({
       label: formatNodeLabel(node.name) + (node.name === rows.ha.node ? ' · Đang phục vụ' : ''),
       tone: node.online && node.revision === rows.ha.revision ? 'success' : 'warning',
       status: node.online ? 'Đã kết nối' : 'Chưa có tín hiệu',
       detail: node.age == null ? 'Chưa ghi nhận kết nối' : `Lần cuối cách đây ${node.age} giây · Phiên bản dữ liệu ${node.revision}/${rows.ha.revision}`,
     })),
+    vectors !== undefined && {
+      label: 'Tìm kiếm ngữ nghĩa (Qdrant)',
+      tone: vectors?.configured ? (vectors.ready ? 'success' : 'warning') : '',
+      status: vectors?.configured ? (vectors.ready ? 'Hoạt động' : 'Đang đồng bộ') : 'Đang tắt',
+      detail: vectors?.configured
+        ? `${totalPoints > 0 ? `${totalPoints.toLocaleString('vi-VN')} đoạn vectơ` : 'Đang khởi tạo'}${quantization?.label ? ` · ${quantization.label}` : ''}`
+        : 'Đang dùng tìm kiếm từ khóa trực tiếp',
+    },
     {
       label: 'Mô hình AI (LLM)',
       tone: llm?.degraded ? 'warning' : llm?.configured ? 'success' : '',
@@ -1209,7 +1221,7 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
       )}
       <section id="overview-services" tabIndex={-1} className="panel stack">
         <h3>Tình trạng dịch vụ & tích hợp</h3>
-        <div className="health-grid health-grid-3">
+        <div className={`health-grid ${healthItems.length % 3 === 0 ? 'health-grid-3' : 'health-grid-2'}`}>
           {healthItems.map(item => (
             <div className="health-tile" key={item.label}>
               <div className="health-tile-head">

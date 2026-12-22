@@ -685,6 +685,7 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
     dist = ROOT.parent / 'frontend' / 'dist'
     if dist.is_dir():
         mimetypes.add_type('image/webp', '.webp')
+        mimetypes.add_type('font/woff2', '.woff2')
         app.mount('/', StaticFiles(directory=dist, html=True), name='frontend')
 
     return app

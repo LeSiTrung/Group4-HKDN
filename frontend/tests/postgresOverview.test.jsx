@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import AdminOverview from '../src/components/AdminOverview.jsx'
 import AuditAdmin from '../src/components/AuditAdmin.jsx'
+import { api, resetApiSession } from '../src/services/chatApi.js'
 
 const jsonResponse = (value, ok = true, status = ok ? 200 : 500) => ({ ok, status, json: async () => value })
 
@@ -108,8 +109,9 @@ describe('AdminOverview PostgreSQL & Outbox telemetry', () => {
     expect(screen.getByText('8.4 / 21.7 ms')).toBeTruthy()
     expect(screen.getByText('95.0%')).toBeTruthy()
     expect(screen.getByText('Alias: books_v2 / knowledge_v2')).toBeTruthy()
-    expect(screen.getByText('Laptop · Đang phục vụ')).toBeTruthy()
-    expect(screen.getByText('Instabox')).toBeTruthy()
+    expect(screen.queryByText(/Laptop/)).toBeNull()
+    expect(screen.getByText('Máy chủ', { selector: '.health-tile-head strong' })).toBeTruthy()
+    expect(screen.getByText('Tìm kiếm ngữ nghĩa (Qdrant)')).toBeTruthy()
     expect(screen.getByText('4 / 10 · 1 dự phòng')).toBeTruthy()
     expect(screen.getByText('Độ trễ sự kiện chờ lâu nhất: 12 giây')).toBeTruthy()
     expect(screen.getByText('Sao lưu cơ sở dữ liệu (PostgreSQL)')).toBeTruthy()
@@ -192,5 +194,50 @@ describe('AdminOverview PostgreSQL & Outbox telemetry', () => {
     expect(screen.getByText('Xử lý hàng đợi Outbox')).toBeTruthy()
     expect(screen.getByText('Thử lại sự kiện Outbox lỗi')).toBeTruthy()
     expect(screen.getByText('Đối soát PostgreSQL với Qdrant')).toBeTruthy()
+  })
+
+  it('shows single-server label "Máy chủ · Đang phục vụ" with balanced 3-column grid and hides Laptop', () => {
+    const singleServerRows = {
+      ...pgRows,
+      database: {
+        ...pgRows.database,
+        node: 'instabox',
+        nodes: [{ name: 'instabox', online: true, age: 5 }],
+      },
+      speech: { configured: true },
+      ocr: { configured: true, vietnamese_ready: true, engine: 'tesseract' },
+      circulation: { enabled: true, checked_out: 1, reserved: 0, overdue: 0 },
+      library: { configured: false },
+      channels: { messenger: true, zalo: false, events: { total: 2, sent: 2, failed: 0, uncertain: 0 } },
+    }
+    const { container } = render(<AdminOverview rows={singleServerRows} busy={false} onReindex={vi.fn()} />)
+    expect(screen.queryByText(/Laptop/)).toBeNull()
+    expect(screen.queryByText(/Instabox/)).toBeNull()
+    expect(screen.getByText('Máy chủ · Đang phục vụ', { selector: '.health-tile-head strong' })).toBeTruthy()
+    expect(screen.getByText('Tìm kiếm ngữ nghĩa (Qdrant)', { selector: '.health-tile-head strong' })).toBeTruthy()
+    expect(container.querySelector('#overview-services .health-grid-3')).toBeTruthy()
+    expect(container.querySelectorAll('#overview-services .health-tile')).toHaveLength(9)
+  })
+
+  it('caches repeated GET /catalog/:id reads briefly and invalidates immediately on mutation or session reset', async () => {
+    const fetchMock = vi.fn(async (url, opts) => {
+      if (opts?.method === 'POST') return jsonResponse({ ok: true })
+      return jsonResponse({ id: 42, title: `Sách mẫu #${fetchMock.mock.calls.length}` })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const first = await api('/catalog/42')
+    const second = await api('/catalog/42')
+    expect(second).toEqual(first)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    await api('/circulation/books/42/reserve', { method: 'POST' })
+    const third = await api('/catalog/42')
+    expect(third.title).not.toBe(first.title)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+
+    resetApiSession()
+    await api('/catalog/42')
+    expect(fetchMock).toHaveBeenCalledTimes(4)
   })
 })

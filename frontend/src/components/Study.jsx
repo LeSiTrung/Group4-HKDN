@@ -293,13 +293,13 @@ export default function Study({ user, circulation, login, history, resume }) {
               </button>
             ))}
           </div>
+          <div className="study-overview-grid">
           {user && updates?.fields?.length > 0 && (
             <section className="panel">
               <h2>Gợi ý theo ngành</h2>
-              <p>
-                Ưu tiên chủ đề đang theo dõi và bỏ qua sách đã lưu. Ngành chỉ được chọn cho lần tra cứu này.
-              </p>
+              <p>Ưu tiên chủ đề đang theo dõi và loại trừ sách đã lưu.</p>
               <form
+                className="study-inline-form"
                 onSubmit={(e) => {
                   e.preventDefault()
                   setSuggested(null)
@@ -326,7 +326,7 @@ export default function Study({ user, circulation, login, history, resume }) {
                     ))}
                   </select>
                 </label>
-                <button className="secondary" disabled={!field || busy}>
+                <button className="primary" disabled={!field || busy}>
                   Gợi ý tài liệu
                 </button>
               </form>
@@ -378,7 +378,7 @@ export default function Study({ user, circulation, login, history, resume }) {
                     )}
                   </>
                 ) : (
-                  <p>Thư viện chưa bật gửi email. Bạn vẫn có thể theo dõi cập nhật tại đây.</p>
+                  <p>Theo dõi sách mới và lịch phục vụ trực tiếp tại đây.</p>
                 )}
               </div>
             )}
@@ -413,19 +413,21 @@ export default function Study({ user, circulation, login, history, resume }) {
                   follow(topic, true)
                 }}
               >
-                <label>
-                  Theo dõi chủ đề mới (tối đa 10)
-                  <input
-                    required
-                    minLength={2}
-                    maxLength={80}
-                    value={topic}
-                    onChange={(e) => setTopic(e.target.value)}
-                  />
-                </label>
-                <button disabled={busy} className="secondary">
-                  Theo dõi
-                </button>
+                <div className="study-inline-form">
+                  <label>
+                    Theo dõi chủ đề mới (tối đa 10)
+                    <input
+                      required
+                      minLength={2}
+                      maxLength={80}
+                      value={topic}
+                      onChange={(e) => setTopic(e.target.value)}
+                    />
+                  </label>
+                  <button disabled={busy} className="secondary">
+                    Theo dõi
+                  </button>
+                </div>
                 {(updates.topics || []).map((t) => (
                   <div className="inline-actions" key={t}>
                     <a href={'#catalog?q=' + encodeURIComponent(t) + '&sort=year_desc'}>{t}</a>
@@ -452,10 +454,13 @@ export default function Study({ user, circulation, login, history, resume }) {
               </>
             )}
           </section>
-          <section className="panel">
-            <h2>Bắt đầu học</h2>
-            <p>Hỏi trợ lý “Lộ trình học Python 8 tuần” hoặc “Tìm tài liệu cho đồ án học máy”.</p>
-            <a href="#chat">Mở trợ lý</a>
+          </div>
+          <section className="panel study-quick-cta">
+            <div>
+              <h2>Bắt đầu học</h2>
+              <p>Hỏi trợ lý “Lộ trình học Python 8 tuần” hoặc “Tìm tài liệu cho đồ án học máy”.</p>
+            </div>
+            <a className="primary compact-action" href="#chat">Mở trợ lý</a>
           </section>
         </>
       )}

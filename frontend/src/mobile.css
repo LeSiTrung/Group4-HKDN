@@ -73,7 +73,9 @@
   .study .study-stats strong { font-size: 1.35em; }
   .study .panel { margin-bottom: 0; }
   .catalog-search { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px; padding: 14px; }
-  .catalog-search .catalog-filter-toggle { display: inline-flex; padding-inline: 6px; align-self: start; }
+  .catalog-hero-row { display: contents; }
+  .catalog-hero-row > .field { grid-column: 1 / -1; }
+  .catalog-search .catalog-filter-toggle { display: inline-flex; padding-inline: 6px; align-self: start; grid-area: 2 / 1; }
   #catalog-filters { display: none; }
   #catalog-filters.is-expanded {
     display: grid; grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
@@ -87,7 +89,7 @@
   .catalog-search .catalog-submit-group .secondary { grid-column: 1 / -1; }
   .catalog-advanced { min-width: 0; }
   .catalog-search:has(.is-expanded) .catalog-submit-group { display: flex; grid-area: auto / 1 / auto / -1; }
-  .catalog-search:has(.is-expanded) .catalog-filter-toggle { grid-column: 1 / -1; }
+  .catalog-search:has(.is-expanded) .catalog-filter-toggle { grid-column: 1 / -1; grid-area: auto / 1 / auto / -1; }
   .chat-bottom { padding: 5px 12px 8px; }
   .chat-scroll { padding-inline: 12px; overscroll-behavior: contain; }
   .composer { display: flex; align-items: flex-end; padding: 5px 5px 5px 13px; gap: 4px; border-radius: 19px; }

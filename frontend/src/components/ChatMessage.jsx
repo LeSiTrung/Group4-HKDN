@@ -6,11 +6,7 @@ import PinBook from './PinBook.jsx'
 import { renderSafeMarkdown } from '../utils/safeMarkdown.jsx'
 import { getBookmarks, isBookmarked, subscribeBookmarks, toggleBookmark } from '../utils/bookmarks.js'
 import { copyText } from '../utils/clipboard.js'
-
-const GUIDE_PDF_PREFIX = 'https://opacthuvien.ut.edu.vn/opac/Upload/HDSD_TRACUU_OPAC.v1.1.pdf#page='
-const GUIDE_IMAGE_URLS = new Set([`${GUIDE_PDF_PREFIX}3`, `${GUIDE_PDF_PREFIX}4`, `${GUIDE_PDF_PREFIX}6`])
-
-
+import { hasFaqGuides } from '../utils/faqGuideIndex.js'
 
 const SUPPORTING_STATUSES = new Set(['answered', 'reviewed_public', 'needs_confirmation'])
 const SOURCE_LABEL = 'Nguồn đối chiếu bổ sung'
@@ -182,11 +178,11 @@ const ChatMessage = memo(function ChatMessage({
           </Suspense>
         )}
         {assistant && item.mode === 'demo_reservation' && <p className="guide-note"><a href="#demo-library">Mở Thư viện mẫu</a></p>}
-        {assistant && item.mode === 'faq' && item.status === 'answered' && [...new Set((item.sources || []).map(source => source?.url).filter(url => GUIDE_IMAGE_URLS.has(url)))].map(url => (
-          <Suspense key={url} fallback={null}>
-            <GuideImage sourceUrl={url} />
+        {assistant && !item.incomplete && item.mode === 'faq' && (item.status === 'answered' || item.status === 'reviewed_public') && hasFaqGuides(item.sources, item.content) && (
+          <Suspense fallback={null}>
+            <GuideImage sources={item.sources} answerText={item.content} />
           </Suspense>
-        ))}
+        )}
         {item.books?.length > 0 && (
           <div className={`chat-books ${item.books.length === 1 ? 'chat-books--single' : ''}`}>
             {!circulationEnabled && (

@@ -255,12 +255,31 @@
 .admin-finder [role=option]:hover { background: var(--surface-alt); }
 .admin-finder [aria-selected=true] { color: var(--primary); background: var(--soft); font-weight: 600; }
 .is-admin-shell .admin-page { max-width: 1550px; padding: 24px var(--desk-gutter) 64px; }
-.admin-page .admin-page-heading { margin-bottom: 14px; }
+.admin-page .admin-page-heading { margin-bottom: 12px; }
 .admin-page .admin-page-heading h1 { margin: 0; font: 700 clamp(22px,2vw,30px)/1.32 'Be Vietnam Pro',sans-serif; letter-spacing: -.035em; }
-.admin-page .admin-page-heading p { margin: 6px 0 0; font-size: 13px; max-width: 82ch; }
+.admin-page .admin-page-heading p { margin: 5px 0 0; font-size: 13.5px; max-width: 78ch; color: var(--muted); }
+.is-admin-shell .admin-page > section > .section-heading:first-child { margin: 0 0 14px; justify-content: flex-end; gap: 10px; }
+.is-admin-shell .admin-page > section > .section-heading:first-child > h2 {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0;
+}
 .admin-page > section > .section-heading:first-child { margin: 12px 0; gap: 10px; }
 .admin-page > section > .section-heading:first-child > .inline-actions { flex-wrap: wrap; gap: 8px; }
 .admin-page > section > .section-heading:first-child button { flex: 0 1 auto; white-space: normal; word-break: normal; overflow-wrap: normal; }
+.admin-page .results-list > .empty,
+.admin-page .knowledge-list > .empty {
+  width: 100%; max-width: none; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 38px 24px;
+}
+.renewal-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tasks-summary-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tasks-quick-links { gap: 8px; }
+.tasks-quick-links .chip-button { text-decoration: none; min-height: 36px; }
+.tasks-assign-row { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(170px, 220px) auto; gap: 12px; align-items: end; }
+.tasks-assign-row > button { min-height: 44px; padding-inline: 20px; }
+@media (max-width: 720px) {
+  .tasks-assign-row { grid-template-columns: 1fr; }
+  .tasks-assign-row > button { width: 100%; }
+  .renewal-kpi-grid { grid-template-columns: 1fr; }
+}
 .admin-page .panel { box-shadow: 0 1px 2px #042e3610; }
 .admin-page .editorial-tools { margin-bottom: 14px; }
 .admin-page .notice { line-height: 1.6; }

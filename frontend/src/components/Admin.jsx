@@ -1,6 +1,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import '../admin.css'
 import { api, downloadApiFile } from '../services/chatApi.js'
+import { countFaqGuidesForKnowledge } from '../utils/faqGuideIndex.js'
 import { localTodayIso } from '../utils/download.js'
 import { displayDate, Empty, ErrorBoundary, ErrorNotice, ExternalLink, Field, Icon, Modal, Notice, Status } from './UI.jsx'
 import { foldSearch, safeTruncate } from '../utils/text.js'
@@ -765,6 +766,9 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
                         <span className="eyebrow">{row.category || 'THÔNG TIN CHUNG'}</span>
                         <Status value={row.status} />
                         <span className={`badge ${row.published ? 'success' : 'warning'}`}>{row.published ? 'Đã xuất bản' : 'Bản nháp'}</span>
+                        {row.status === 'reviewed_public' && countFaqGuidesForKnowledge(row) > 0 && (
+                          <span className="badge info">Có {countFaqGuidesForKnowledge(row)} hình minh họa</span>
+                        )}
                         {knowledgeExpiryInfo(row) && (
                           <span className="badge warning">{knowledgeExpiryInfo(row).label}</span>
                         )}

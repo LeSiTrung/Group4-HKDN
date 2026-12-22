@@ -428,26 +428,44 @@ export default function App() {
     else if (id === 'account') void Account.preload()
   }
 
+  useEffect(() => {
+    if (isStaff || typeof window.requestIdleCallback !== 'function') return
+    const handle = window.requestIdleCallback(() => {
+      void Catalog.preload()
+      void Study.preload()
+      void Loans.preload()
+    }, { timeout: 2500 })
+    return () => window.cancelIdleCallback?.(handle)
+  }, [isStaff])
+
   const demoEnabled = health?.capabilities?.demo_reservations
   const circulationEnabled = Boolean(health?.capabilities?.circulation)
   const [reminder, setReminder] = useState(null)
+  const reminderAt = useRef(0)
   const readingLoans = view === 'loans'
   useEffect(() => {
-    setReminder(null)
-    if (!user || isStaff || !circulationEnabled || readingLoans) return
+    if (!user || isStaff || !circulationEnabled) {
+      setReminder(null)
+      reminderAt.current = 0
+      return
+    }
+    if (readingLoans) return
     let controller = null
-    const load = () => {
+    const load = (force = false) => {
+      if (!force && Date.now() - reminderAt.current < 30000) return
       controller?.abort()
       const current = new AbortController()
       controller = current
+      reminderAt.current = Date.now()
       api('/circulation/loans?status=checked_out&page_size=1', { signal: current.signal })
         .then(data => {
           if (!current.signal.aborted) setReminder({ owner: user.id, count: data?.summary?.due_soon?.length || 0 })
-        }).catch(() => {})
+        }).catch(() => { reminderAt.current = 0 })
     }
-    load()
-    window.addEventListener('focus', load)
-    return () => { controller?.abort(); window.removeEventListener('focus', load) }
+    load(reminder?.owner !== user.id)
+    const onFocus = () => load(false)
+    window.addEventListener('focus', onFocus)
+    return () => { controller?.abort(); window.removeEventListener('focus', onFocus) }
   }, [user, isStaff, circulationEnabled, readingLoans])
   const links = demoEnabled ? [...navigation, demoLink] : navigation
   const visibleAdminGroups = useMemo(() => (
