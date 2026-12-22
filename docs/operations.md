@@ -42,10 +42,12 @@ Lệnh dựng chỉ mục chủ động tải mô hình nhúng lần đầu. `DA
 | Nhóm | Biến và ý nghĩa |
 | --- | --- |
 | Dữ liệu | `DATA_DIR`: SQLite, chỉ mục vectơ và bộ nhớ đệm mô hình. Mặc định `backend/runtime` khi không cấu hình; `TTS_MODEL_DIR`: thư mục mô hình Piper dự phòng (mặc định `/opt/piper-voices` trong Docker, bỏ trống để tắt mô hình đóng gói) |
-| PostgreSQL 16 (tùy chọn) | `UTH_POSTGRES_URL` (schema `uth_library` ở phiên bản `0009_holds_and_password_reset`, để trống `UTH_DATABASE_URL`), `UTH_POSTGRES_POOL_MIN`/`UTH_POSTGRES_POOL_MAX` (`2`/`10`), `UTH_POSTGRES_PREPARE=false` (chỉ bật `true` ngoài transaction pooler), `UTH_NODE` (`laptop` \| `instabox` trong chế độ 2 máy); `UTH_DATABASE_URL` chỉ dùng cho chế độ HA `uth_sync` cũ |
+| PostgreSQL 16 (tùy chọn) | `UTH_POSTGRES_URL` (schema `uth_library` ở phiên bản `0010_fee_payments`, để trống `UTH_DATABASE_URL`), `UTH_POSTGRES_POOL_MIN`/`UTH_POSTGRES_POOL_MAX` (`2`/`10`), `UTH_POSTGRES_PREPARE=false` (chỉ bật `true` ngoài transaction pooler), `UTH_NODE` (`laptop` \| `instabox` trong chế độ 2 máy); `UTH_DATABASE_URL` chỉ dùng cho chế độ HA `uth_sync` cũ |
 | Tìm kiếm lai & Outbox | `ENABLE_HYBRID_SEARCH=true` (đặt `false` để quay lui tức thời về tìm kiếm từ khóa), `ENABLE_OUTBOX_WORKER=true`, `QDRANT_USE_ALIASES=true`, `RAG_VECTOR_TOP_K=6`, `RRF_K=60`, `RRF_WEIGHT_LEXICAL`/`SEMANTIC`/`SYNONYM`/`FUZZY` |
 | Trình duyệt | `COOKIE_SECURE=true` trên HTTPS; `ALLOWED_ORIGINS=https://hostname-thuc-te`, không ký tự đại diện, không đường dẫn |
 | Mượn trả | `ENABLE_CIRCULATION=true` (mặc định bật mượn sách giấy trên toàn danh mục), `CIRCULATION_DEFAULT_COPIES=3`, `CIRCULATION_MAX_ACTIVE_LOANS=5`, `CIRCULATION_LOAN_DAYS=14`, `CIRCULATION_RENEW_DAYS=7`, `CIRCULATION_LATE_FEE_PER_DAY=1000` (đồng mỗi cuốn mỗi ngày quá hạn, `0` để tắt), `CIRCULATION_LATE_FEE_MAX=0` (mức phí tối đa cho một cuốn, `0` là không giới hạn), `CIRCULATION_HOLD_DAYS=3` (số ngày giữ sách cho phiếu đăng ký, từ 0 đến 30, `0` để tắt tự hủy), `CIRCULATION_SELF_SERVICE=false` (`true` cho bạn đọc tự xác nhận nhận/trả, chỉ dùng khi trình diễn); `ENABLE_DEMO_RESERVATIONS=false` (chỉ bật nếu cần màn hình thư viện mẫu cũ) |
+| Đóng phí trực tuyến | `VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET` của tài khoản sandbox; để trống thì chỉ thu tại quầy. Xem [Đóng phí qua VNPAY](#đóng-phí-qua-vnpay-sandbox) |
+| Gửi thư | `SMTP_HOST`, `SMTP_PORT=465`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`; để trống thì không gửi thư. Xem [Gửi thư miễn phí](#gửi-thư-miễn-phí) |
 | Truy xuất | `ENABLE_VECTORS`, `EMBEDDING_MODEL`, `EMBEDDING_EXPORT` (tùy chọn `onnx-parity.json` FP32 hoặc `onnx-int8-parity.json` INT8, hỗ trợ đường dẫn tương đối từ gốc dự án), `COMPACT_BOOK_CHUNKS` (`true` dùng `books_chunks_v2_*` gọn hơn), `RAG_FASTEMBED_THREADS`; `QDRANT_URL`/`QDRANT_API_KEY` trống dùng cục bộ |
 | LLM cục bộ | `LLM_PROVIDER=ollama`, `OLLAMA_URL`, `LLM_MODEL=qwen3:1.7b`, `LLM_NUM_GPU=0` (`-1` tự chọn lớp GPU), `LLM_TIMEOUT=60`, `LLM_KEEP_ALIVE` (`15m` trong `.env.example`, mặc định mã `30m`), `LLM_NUM_CTX` (`4096` trong `.env.example`, mặc định mã `3072`), `LLM_NUM_THREAD`, `LLM_CACHE_TTL` (`300` trong `.env.example`, `0` để tắt bộ đệm), `LLM_WARMUP=false`, `LLM_WARMUP_TIMEOUT=180` |
 | LLM được phép | `LLM_PROVIDER=openai`, `LLM_BASE_URL` HTTPS gồm `/v1`, `LLM_API_KEY`, `LLM_MODEL` đúng nhà cung cấp; chỉ bật sau khi được phép sử dụng và tính phí |
@@ -87,7 +89,7 @@ Khi danh mục vượt 100.000 đoạn vectơ, có thể bật dịch vụ Qdran
 
 ### Chế độ PostgreSQL 16 trực tiếp (`compose.postgres.yaml`)
 
-SQLite vẫn là mặc định cho máy đơn và phát triển cục bộ. Khi triển khai trực tiếp với PostgreSQL 16 (`uth_library`, đã nâng lên `0009_holds_and_password_reset`) cùng Qdrant độc lập, dùng tệp ghi đè `compose.postgres.yaml`:
+SQLite vẫn là mặc định cho máy đơn và phát triển cục bộ. Khi triển khai trực tiếp với PostgreSQL 16 (`uth_library`, đã nâng lên `0010_fee_payments`) cùng Qdrant độc lập, dùng tệp ghi đè `compose.postgres.yaml`:
 
 ```bash
 docker compose --env-file backend/.env --profile qdrant -f compose.yaml -f compose.postgres.yaml up -d --build
@@ -193,7 +195,28 @@ Nếu chưa có nguồn phù hợp, tạo bản nháp và viết câu trả lờ
 - **Tổng quan & Hệ thống (`#admin/status`, `GET /api/admin/status`)**: theo dõi số lượng bản ghi danh mục/tri thức, tỷ lệ trả lời đạt vs dự phòng, xu hướng 7 ngày (`daily_trend`), độ trễ runtime (`avg`, `p50`, `p95`, `max` trên cửa sổ 512 yêu cầu gần nhất), trạng thái FTS5/Qdrant/Ollama/Piper TTS và cảnh báo cần chú ý (khoảng trống đang mở, tác vụ thu thập lỗi, gia hạn chờ đối soát).
 - **Khoảng trống tri thức (`#admin/gaps`, `GET /api/admin/gaps`)**: liệt kê các lượt chatbot trả `not_found`, `needs_confirmation`, `clarify` hoặc `mode=fallback` cùng nhóm 5 câu hỏi chưa giải đáp lặp lại nhiều nhất. Quản trị viên có thể lọc theo loại và trạng thái (`open`/`resolved`/`all`), tạo mục FAQ mới rồi đóng khoảng trống bằng `POST /api/admin/gaps/{message_id}/resolve` (`resolved` kèm `knowledge_id` tùy chọn hoặc `dismissed`, ghi vào bảng `gap_resolutions` và nhật ký `audit`), hoặc mở lại bằng `DELETE /api/admin/gaps/{message_id}/resolve`.
 - **Quản lý mượn trả (`#admin/circulation`)**: tìm theo mã phiếu, bạn đọc hoặc nhan đề, lọc khoản mượn sách giấy theo trạng thái (`reserved`, `checked_out`, `overdue`, `returned`, `cancelled`) và phí chưa đóng, xác nhận giao sách/nhận lại sách/gia hạn/hủy và điều chỉnh số bản kho (`PUT /api/admin/circulation/books/{book_id}/stock`). Website quản lý kho độc lập. Hãy chỉnh số bản theo kiểm kê trước khi nhận đăng ký thực tế. Khi nhận lại sách quá hạn, hệ thống chốt phí theo `CIRCULATION_LATE_FEE_PER_DAY`. Hộp **Thu phí trễ hạn** tự mở để ghi nhận khoản vừa thu (**Xác nhận đã thu**). Bấm **Để sau** nếu bạn đọc chưa đóng, rồi thu bằng nút **Thu …đ** trên phiếu, hoặc chọn **Miễn phí** kèm lý do. Đổi mức phí không làm thay đổi khoản đã chốt. Phiếu đăng ký quá `CIRCULATION_HOLD_DAYS` ngày chưa nhận được hủy tự động, số bản và lượt mượn trở lại như cũ. Nhật ký ghi thao tác này không kèm người thực hiện. Tài khoản bạn đọc đang giữ sách giấy chưa trả (`checked_out`) bị chặn tự xóa (`409`) cho tới khi hoàn tất trả sách.
+- **Giao dịch VNPAY (`GET /api/admin/circulation/payments`)**: bảng **Giao dịch VNPAY thử nghiệm** nằm dưới danh sách phiếu trong **Quản lý mượn trả**, tự mở khi có giao dịch cần đối soát. Đối chiếu mã giao dịch bạn đọc đưa với số VNPAY, số tiền và các phiếu kèm theo.
 - **Đặt lại mật khẩu**: bạn đọc quên mật khẩu tới quầy hoặc liên hệ quản trị viên. Sau khi xác minh danh tính, quản trị viên mở **Tài khoản người dùng** và bấm **Cấp mã đặt lại**. Mã 8 số chỉ hiện một lần, có hiệu lực 30 phút và bị hủy sau 5 lần nhập sai. Bạn đọc nhập mã ở **Đăng nhập → Quên mật khẩu**. Khi đổi xong, mọi phiên cũ đều hết hiệu lực. Hệ thống chỉ lưu mã đã băm và ghi `user.reset_code`, `password.reset` vào `audit`. Khi đã cấu hình SMTP (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`), tài khoản bạn đọc tự nhận mã qua email, cách nhau ít nhất 2 phút và tối đa 5 lần mỗi ngày. Tài khoản thủ thư và quản trị viên luôn cần mã từ quản trị viên khác.
+
+## Đóng phí qua VNPAY (sandbox)
+
+Sandbox dùng để trình diễn luồng thanh toán, không trừ tiền thật. Ai có thẻ thử nghiệm công khai của VNPAY đều hoàn tất được giao dịch, vì vậy khoản đóng qua sandbox không phải doanh thu. Trước khi thu tiền thật, trường cần hợp đồng với VNPAY và địa chỉ cổng chính thức trong mã nguồn.
+
+1. Đăng ký tài khoản kiểm thử tại [trang dành cho nhà phát triển](https://pay.vnpaytest.vn/dev-registration). VNPAY gửi `vnp_TmnCode` và `vnp_HashSecret` qua email.
+2. Khai báo IPN URL là `https://<tên miền>/api/payments/vnpay/ipn` trong trang quản trị kiểm thử. Địa chỉ này phải là HTTPS công khai. Không cần khai báo địa chỉ quay về.
+3. Đặt `VNPAY_TMN_CODE` và `VNPAY_HASH_SECRET` trong tệp môi trường chỉ chủ dịch vụ đọc được, rồi tạo lại dịch vụ ứng dụng.
+4. Tạo một khoản phí từ 5.000 đồng, bấm **Đóng … qua VNPAY**, thanh toán bằng [thẻ thử nghiệm](https://sandbox.vnpayment.vn/apis/vnpay-demo/) và kiểm tra phiếu chuyển sang **Đã đóng phí**.
+
+Nếu website báo **VNPAY chưa gửi xác nhận**, IPN chưa tới máy chủ: kiểm tra IPN URL, chứng chỉ HTTPS và tường lửa. Ứng dụng không gọi ra VNPAY nên máy chủ không cần mở kết nối đi. Muốn tắt, xóa hai biến và tạo lại dịch vụ. Lịch sử giao dịch vẫn còn trong trang quản trị.
+
+## Gửi thư miễn phí
+
+Ứng dụng gửi mã đặt lại mật khẩu và bản tin sách mới qua SMTP với TLS trực tiếp. Gói miễn phí của [Resend](https://resend.com/pricing) cho 3.000 thư mỗi tháng, tối đa 100 thư mỗi ngày.
+
+1. Tạo tài khoản, thêm tên miền của website rồi khai báo các bản ghi DNS mà Resend yêu cầu.
+2. Tạo khóa API chỉ có quyền gửi.
+3. Đặt `SMTP_HOST=smtp.resend.com`, `SMTP_PORT=465`, `SMTP_USER=resend`, `SMTP_PASSWORD` là khóa API và `SMTP_FROM=Thư viện UTH <no-reply@<tên miền>>`. Nhiều máy chủ thuê chặn cổng 465, khi đó dùng `SMTP_PORT=2465`.
+4. Tạo lại dịch vụ, mở **Quên mật khẩu?** và gửi mã tới một tài khoản bạn đọc của nhóm.
 
 ## Kho tri thức và thu thập nguồn
 
@@ -275,6 +298,20 @@ docker compose --env-file backend/.env cp app:/var/lib/library/backups/2026-10-2
 ```
 
 Giữ bản thứ hai ngoài máy/volume nguồn với quyền giới hạn; lưu riêng `.env` bằng kho bí mật được phép và thẻ phiên bản ảnh Docker. Cơ sở dữ liệu chứa sổ giao dịch gia hạn/webhook, kiến thức và người dùng; phải sao lưu tất cả cùng nhau. Vectơ là dữ liệu tái tạo, không phải bản sao duy nhất. Bộ nhớ đệm mô hình có thể giữ riêng để tránh tải lại nhưng không thay thế sao lưu cơ sở dữ liệu.
+
+### Sao lưu PostgreSQL tự động hằng ngày
+
+`deploy/backup/` có tập lệnh và hai đơn vị systemd. Mỗi lần chạy, tập lệnh kiểm tra dung lượng trống, xuất lược đồ `uth_library`, đọc lại toàn bộ bảng từ tệp vừa tạo rồi mới xóa bản cũ. Lỗi ở bất kỳ bước nào làm dịch vụ báo thất bại và giữ nguyên các bản trước.
+
+```bash
+sudo install -m 700 -o <tài khoản> deploy/backup/uth-backup.sh /srv/uth-library/uth-backup.sh
+sudo install -m 644 deploy/backup/uth-backup.service deploy/backup/uth-backup.timer /etc/systemd/system/
+# Sửa User, UTH_BACKUP_DIR và ExecStart trong uth-backup.service cho đúng máy chủ.
+sudo systemctl daemon-reload && sudo systemctl enable --now uth-backup.timer
+sudo systemctl start uth-backup.service && systemctl status uth-backup.service uth-backup.timer
+```
+
+Lịch mặc định là 02:00 giờ Việt Nam, giữ 14 bản gần nhất. Nếu máy chủ tắt vào giờ đó, bản sao lưu chạy ngay khi máy bật lại. Xem kết quả bằng `journalctl -u uth-backup.service`. Các bản này nằm cùng ổ đĩa với dữ liệu, vì vậy cần chép định kỳ một bản sang nơi khác.
 
 ## Khôi phục và quay lui
 

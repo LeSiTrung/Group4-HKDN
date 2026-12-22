@@ -1,3 +1,17 @@
+# Đóng phí VNPAY sandbox, FAQ từ LIC và sao lưu tự động · 22/12/2026
+
+Nhánh `feat/vnpay-email-lic-faq` từ `93f53df` (`main`).
+
+- **Đóng phí VNPAY (sandbox):** Bạn đọc đóng phí trễ hạn đã chốt từ trang Sách đang mượn, chọn QR hoặc thẻ ở trang VNPAY. Chỉ IPN có chữ ký hợp lệ mới ghi nhận khoản thu; trang quay về chỉ hiển thị kết quả. Khoản thu bị trùng với quầy được đưa vào danh sách cần đối soát. Địa chỉ cổng cố định là sandbox, chưa có cấu hình thu tiền thật. PostgreSQL thêm bản di trú `0010_fee_payments`; SQLite tự thêm bảng khi khởi động. Thiếu `VNPAY_TMN_CODE` hoặc `VNPAY_HASH_SECRET` thì tính năng tắt và chatbot hướng dẫn đóng tại quầy.
+- **FAQ từ LIC:** Thêm 20 mục trong `data/faq/public-library-2026-12-22.json` (11 `reviewed_public`, 9 `needs_confirmation`), lấy bằng bộ thu thập của dự án, tóm tắt ngắn và có liên kết nguồn. Tổng cộng 64 mục, 340 đoạn vectơ. Nội dung các trang LIC đã dùng trước đó không đổi so với 01/11/2026.
+- **Chọn mục dịch vụ:** Các mục về nội quy tại chỗ, cơ sở vật chất, nguồn trực tuyến và giới thiệu chỉ được chọn khi câu hỏi trùng câu mẫu hoặc chứa cụm từ khóa. Dấu tiếng Việt được so khi bạn đọc có gõ dấu, nên “xuất bản giáo trình” không nhầm với “bán giáo trình”. Câu hỏi chung cho nhiều cơ sở trả về đủ từng cơ sở.
+- **Email:** Mã nguồn dùng được với Resend gói miễn phí (3.000 thư mỗi tháng, 100 thư mỗi ngày) qua cổng 2465. Cần xác minh tên miền gửi trước khi bật.
+- **Sao lưu:** `deploy/backup` có script, service và timer của systemd: 02:00 hằng ngày, kiểm tra tệp dump, giữ 14 bản. Bản sao nằm cùng máy với cơ sở dữ liệu.
+- **Nghiên cứu ablation:** `scripts/evaluate_ablation.py` cố định bộ 44 mục đã công bố (`c0ec2811…`). Chạy thử trên 64 mục: `hybrid_rrf_rerank` Hit@1 86,1%, Recall@5 92,4% trên 72 câu, bằng kết quả với 44 mục.
+- **Kiểm chứng:** 2.646 Pytest đạt, 2 ca bỏ qua (cần Tesseract tiếng Việt), gồm nhóm chạy trên PostgreSQL 16 riêng cho kiểm thử; 433/433 Vitest (51 bộ); 92/92 RAG (`public-faqs`, trích dẫn 55/55, p50 34,97 ms, p95 56,3 ms); 49/49 hội thoại; OWASP 62/62 ở `offline`, `mock-llm`, `live-ollama`; 6/6 luồng Chrome và Edge; Ruff sạch. Toàn bộ câu mẫu và cách nói khác của gói FAQ mới (92 câu) trả đúng mục, đúng nguồn.
+- **Cần thư viện xác nhận:** 21 mục FAQ đang chờ, mức phí và thời gian giữ sách.
+- **Khi triển khai:** Chạy `alembic upgrade head` rồi nhập gói FAQ bằng `python -m app.cli import-knowledge`. Quay lại bản cũ thì hạ di trú về `0009_holds_and_password_reset`, thao tác này xóa lịch sử giao dịch VNPAY.
+
 # Mượn trả tại quầy, giữ sách, phí trễ hạn, đặt lại mật khẩu và câu trả lời chatbot · 22/12/2026
 
 Nhánh `feat/loan-fees-chat-ux` từ `ba3610a` (`main`).
