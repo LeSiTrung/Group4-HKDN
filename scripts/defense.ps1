@@ -1,5 +1,5 @@
 ﻿[CmdletBinding()]
-param([switch]$Tunnel, [string]$Catalog, [switch]$Build, [string]$AdminEmail)
+param([switch]$Demo, [switch]$Reset, [switch]$Tunnel, [string]$Catalog, [switch]$Build, [string]$AdminEmail)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $previousOcr = $env:TESSERACT_CMD
@@ -23,6 +23,8 @@ try {
     }
     if ($AdminEmail) { $options += @('--admin-email', $AdminEmail) }
     if ($Tunnel) { $options += '--tunnel' }
+    if ($Demo) { $options += '--demo' }
+    if ($Reset) { $options += '--reset' }
     if ($Catalog) { $options += @('--catalog', (Resolve-Path -LiteralPath $Catalog).Path) }
     & $python scripts/defense.py @options
     if ($LASTEXITCODE -ne 0) { throw 'Demo server stopped unexpectedly.' }

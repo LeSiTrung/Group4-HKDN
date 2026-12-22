@@ -682,7 +682,6 @@ export default function App() {
         <main id="main-content" tabIndex={-1} className={`main-content ${!isStaff && view === 'chat' ? 'chat-page' : ''}`}>
           <Shortcuts staff={isStaff}/>
           <div className="global-error">
-            {health?.capabilities?.defense_demo && <div className="demo-banner" role="status">Bản trình diễn trên laptop · Dữ liệu riêng. Chỉ dùng tài khoản thử.</div>}
             <ErrorNotice>{error}</ErrorNotice>
             {error && <button className="text-button" onClick={() => setError('')}>Đóng thông báo</button>}
           </div>

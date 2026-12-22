@@ -1,4 +1,7 @@
-"""Serve a dedicated UTH demonstration on loopback with no production accounts."""
+"""Serve a dedicated UTH demonstration on loopback with no production accounts.
+
+--demo puts the labelled sample accounts, loans and conversations back to their first state before the server starts.
+"""
 
 import argparse
 import json
@@ -43,6 +46,18 @@ def prepare(folder, catalog):
             db.execute("INSERT INTO meta VALUES('demo_books','1')")
 
 
+def show_accounts(folder):
+    sys.path.insert(0, str(ROOT))
+    from scripts import demo_data
+
+    card = ROOT / "output/bao-ve/tai-khoan-demo.txt"
+    secret = demo_data.password(card)
+    created = demo_data.seed_local(folder, secret)
+    demo_data.write_accounts(card, secret, "http://127.0.0.1:18091", created)
+    print(f"\nDa dat lai du lieu mau. Phieu cho nhan: #{created['pickup']}, phieu qua han: #{created['overdue']}.")
+    print(f"Tai khoan va mat khau: {card}\n", flush=True)
+
+
 def main():
     import uvicorn
 
@@ -53,7 +68,11 @@ def main():
         "--admin-email",
         help="Create a demo administrator, prompting locally for a password",
     )
+    parser.add_argument("--demo", action="store_true", help="Reset the sample accounts, then start the server")
+    parser.add_argument("--reset", action="store_true", help="Reset the sample accounts and exit")
     args = parser.parse_args()
+    if args.tunnel and (args.demo or args.reset):
+        parser.error("Sample accounts share one password, so they stay on this computer: drop --tunnel")
     if not (ROOT / "frontend/dist/index.html").is_file():
         parser.error("Run npm run build in frontend first")
     folder = ROOT / "tmp" / ("defense-public" if args.tunnel else "defense-local")
@@ -80,6 +99,10 @@ def main():
         sys.argv = ["app.cli", "create-admin", "--email", args.admin_email]
         cli()
         return
+    if args.demo or args.reset:
+        show_accounts(folder)
+        if args.reset:
+            return
     uvicorn.run(
         "app.main:app",
         host="127.0.0.1",
