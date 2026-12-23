@@ -434,8 +434,20 @@ _ENTRIES = (
         'Bạn đăng ký mượn trên website, rồi mang thẻ và mã phiếu đến quầy. Muốn xin miễn phí trễ hạn, bạn trình bày lý do với thủ thư.',
         [_BORROW, _LOANS, _STAFF], topics=()),
     _entry(
+        r'^(?:(?:thu vien|truong|o day|ben minh|minh|uth) )*(?:co|cung cap|ho tro|gom)(?: (?:nhung|cac|duoc))* (?:dich vu|tien ich)(?: (?:gi|nao|la gi|cho sinh vien|a|vay|the|ad))+$',
+        '**Ở thư viện UTH bạn có thể:**\n\n'
+        '- **Mượn sách về nhà**: đăng ký trên website, nhận tại quầy.\n- **Đọc tại chỗ** sách, báo, tạp chí, luận văn.\n- **Tự học và dùng máy tính** nối mạng ở phòng đọc.\n'
+        '- **Đọc tài liệu số** trên Thư viện số và các cơ sở dữ liệu điện tử.\n- **Mượn liên thư viện** với Đại học Bách khoa.\n\n'
+        'Bạn nhắn tên dịch vụ, mình chỉ cách làm.',
+        [_BORROW, 'Thư viện có những cơ sở dữ liệu điện tử nào?', 'Thư viện mở cửa mấy giờ?', _STAFF], topics=()),
+    _entry(
+        r'\b(?:dang ky|tao|lap) (?:tai khoan|acc|account)\b.*\b(?:khong|chua|ko|k) (?:nhan|thay|co|duoc|gui)(?: \w+){0,2} (?:mail|email|gmail|ma)\b',
+        '**Website này không gửi thư xác nhận khi đăng ký.** Tạo tài khoản xong là bạn đăng nhập được ngay bằng email và mật khẩu vừa nhập.\n\n'
+        '**Thư viện số thì có gửi thư.** Bạn xem cả mục thư rác, và kiểm tra lại đã nhập đúng email trường đuôi @ut.edu.vn chưa. Vẫn không có thư, bạn hỏi thư viện:\n' + CONTACT_LINES,
+        ['Đăng ký tài khoản thế nào?', 'Đăng ký tài khoản thư viện số UTH thế nào?'], topics=()),
+    _entry(
         r'\b(?:giay|don|phieu|xac nhan|chung nhan|thu tuc)\b.*\b(?:khong|het|chua) (?:con )?(?:no|muon) (?:sach|thu vien|tai lieu|phi)\b|\b(?:thanh toan|quyet toan) (?:thu vien|sach)\b.*\b(?:ra truong|tot nghiep)\b'
-        r'|\b(?:ra truong|tot nghiep)\b.*\b(?:tra (?:het )?sach|thu tuc)\b.*\bthu vien\b'
+        r'|\b(?:ra truong|tot nghiep)\b.*\b(?:tra (?:het )?sach|thu tuc|can lam gi|phai lam gi|lam nhung gi)\b.*\bthu vien\b'
         r'|\b(?:giay (?:xac nhan|chung nhan|to|cua thu vien)|chung nhan)\b.*\btra (?:het |du |xong |lai )?(?:sach|tai lieu)\b|\b(?:xin|can|lam|cap|lay) giay (?:xac nhan|chung nhan) (?:cua |o |tai )?thu vien\b'
         r'|(?<!an )(?<!luan )(?<!van )(?<!cao )\b(?:ra truong|tot nghiep)\b.*\b(?:xac nhan (?:cua |o |voi |tu )?thu vien|thu vien xac nhan|(?:tra|no|con|giu|muon) (?:het |du |xong )?sach(?! (?:ve|gi|nao)\b))\b',
         '**Trước hết bạn trả hết sách và đóng phí còn nợ.** Mở mục **Sách đang mượn** để kiểm tra: không còn phiếu nào và phí bằng 0 là xong phần của website.\n\n'

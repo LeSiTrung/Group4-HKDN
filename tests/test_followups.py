@@ -148,6 +148,29 @@ def test_filters_add_up(guest):
     assert titles(guest.say('có cuốn nào mới hơn không')) == ['Giáo trình lập trình python', 'Python nâng cao']
 
 
+def test_years_can_be_left_out(guest):
+    guest.say('sách python')
+    assert not {'Python for Everybody', 'Python Cookbook', 'Python nhập môn'} & set(titles(guest.say('loại bỏ sách trước 2020')))
+    assert set(titles(guest.say('không lấy cuốn nào sau 2021'))) >= {'Python nhập môn', 'Python nâng cao'}
+
+
+def test_loose_wording_still_filters_the_list(guest):
+    listed = titles(guest.say('sách python'))
+    assert titles(guest.say('cái thứ 2 của ai')) == [listed[1]]
+    guest.say('sách python')
+    assert titles(guest.say('mới hơn 2021')) and all(int(book['year']) > 2021 for book in guest.say('mới hơn 2021')['books'])
+    guest.say('sách kinh tế vi mô')
+    assert titles(guest.say('cuốn nào phù hợp năm nhất')) == ['Kinh tế vi mô']
+
+
+def test_a_remark_about_the_list_does_not_end_the_search(guest):
+    guest.say('sách python')
+    guest.say('mắc quá')
+    digital = guest.say('có bản điện tử không')
+    assert 'python' in digital['answer'] and all(book['kind'] == 'digital' for book in digital['books'])
+    assert titles(guest.say('khó quá có cuốn nào dễ hơn không'))[0] in ('Python nhập môn', 'Python for Everybody', 'Python Crash Course')
+
+
 def test_an_empty_filter_does_not_trap_the_next_one(guest):
     guest.say('sách python')
     assert titles(guest.say('trước năm 2000')) == []
@@ -193,6 +216,8 @@ def test_service_followups_keep_their_subject(guest):
         ('phí trễ hạn bao nhiêu', (('2 cuốn trễ 10 ngày', '20.000đ'), ('đóng ở đâu', 'quầy'), ('không đóng thì sao', 'chưa thể đăng ký mượn thêm'))),
         ('mượn sách thế nào', (('được mấy cuốn', 'tối đa 5 cuốn'), ('bao lâu', '14 ngày'), ('nếu làm mất thì sao', 'báo thư viện'))),
         ('gia hạn sách thế nào', (('được mấy lần', '1 lần'), ('thêm được bao nhiêu ngày', '7 ngày'))),
+        ('phí phạt tính sao vậy', (('nếu không trả luôn thì sao', 'Bạn trả càng sớm thì phí càng ít'),)),
+        ('thư viện mở cửa mấy giờ', (('còn chủ nhật', 'nghỉ phục vụ'), ('thế lễ thì sao', 'Lễ, Tết'))),
     ):
         guest.history = []
         guest.say(opening)

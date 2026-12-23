@@ -4,7 +4,9 @@ from datetime import date
 
 import pytest
 from app.main import create_app
+from app.services.book_wording import parse_exact_topic, plain_book_request
 from app.services.catalog import BookInput, save_book
+from app.services.everyday import tidy
 from app.services.knowledge import today
 from fastapi.testclient import TestClient
 
@@ -213,6 +215,30 @@ def test_bare_topics_courses_and_short_forms_search_the_catalogue(client, questi
         question == 'sách kế toán' and 'Tạp chí' not in titles(reply)[0]), (question, titles(reply), reply['answer'])
 
 
+def test_a_longer_subject_with_its_readers_is_searched(client):
+    reply = ask(client, 'excel nâng cao cho kỹ sư xây dựng')
+    assert titles(reply)[0] == 'Ứng dụng Excel trong xây dựng', reply['answer']
+    assert not titles(ask(client, 'nấu phở bò cho cả nhà mình'))
+    # A real title is no list of subjects.
+    assert titles(ask(client, 'Đường vào thơ; Truyện Kiều và chủ nghĩa hiện thực')) == ['Đường vào thơ; Truyện Kiều và chủ nghĩa hiện thực']
+
+
+def test_asking_whether_a_title_is_held(client):
+    assert titles(ask(client, 'Phi lý trí có không ad')) == ['Phi lý trí']
+    missing = ask(client, 'Nhà giả kim có không')
+    assert missing['status'] == 'not_found' and '**Nhà giả kim**' in missing['answer']
+
+
+def test_a_toll_that_does_not_stop_is_no_complaint(client):
+    assert 'miễn khoản phí' not in ask(client, 'sách về ETC thu phí không dừng')['answer']
+    assert tidy('marketing số cơ') == 'marketing số' and tidy('sách hóa hữu cơ').endswith('hữu cơ')
+
+
+def test_short_forms_are_spelled_out_beside_each_other():
+    assert plain_book_request('gtrinh ktlt C') == 'giáo trình kỹ thuật lập trình C'
+    assert parse_exact_topic('truyện tranh có không ad') is None
+
+
 def test_journals_follow_the_books(client):
     found = titles(ask(client, 'sách kế toán'))
     journals = [number for number, title in enumerate(found) if title.startswith('Tạp chí')]
@@ -389,8 +415,6 @@ def test_who_is_asking_is_kept_when_the_rule_depends_on_it():
 
 
 def test_tidy_keeps_real_words():
-    from app.services.everyday import tidy
-
     assert tidy('giờ mở cửaaaa') == 'giờ mở cửa'
     assert tidy('kiểu IEEE') == 'kiểu IEEE'
     assert tidy('https://example.org/aaaa') == 'https://example.org/aaaa'
@@ -402,6 +426,7 @@ def test_tidy_keeps_real_words():
     ('sách tiếng anh nâng cao', 'Cambridge English : Advanced 1', 'Cambridge English Empower : Starter Student book'),
     ('sách tiếng hàn', 'Tiếng Hàn dùng trong chào hỏi', 'Giáo trình Hán ngữ Boya . Tập 1'),
     ('sách tiếng trung', 'Giáo trình Hán ngữ Boya', 'Tiếng Hàn dùng trong chào hỏi'),
+    ('em muốn học tiếng Trung thì nên mượn cuốn nào', 'Giáo trình Hán ngữ Boya', 'Tiếng Hàn dùng trong chào hỏi'),
 ])
 def test_language_courses_come_before_books_about_the_language(client, question, first, absent):
     found = titles(ask(client, question))
@@ -483,8 +508,6 @@ def test_a_short_form_inside_a_title_is_not_spelled_out(client):
 
 @pytest.mark.parametrize('text', ['sách lập trình R', 'phép biến đổi Z', 'sách e-learning', 'Trần Văn E', 'nổ mìn', 'quản trị rủi ro', 'giáo trình V'])
 def test_real_words_are_not_chat_spelling(text):
-    from app.services.everyday import tidy
-
     assert tidy(text) == text
 
 
@@ -526,8 +549,6 @@ def test_thanks_do_not_swallow_a_question(client):
     ('tài liệu phục vụ đề tài nghiên cứu khoa học về giao thông thông minh', 'giao thông thông minh'),
 ])
 def test_the_assignment_is_not_the_subject(question, topic):
-    from app.services.book_wording import plain_book_request
-
     assert plain_book_request(question).endswith(topic)
     assert not any(word in plain_book_request(question) for word in ('đồ án', 'khóa luận', 'luận văn', 'đề tài'))
 
@@ -537,8 +558,6 @@ def test_the_assignment_is_not_the_subject(question, topic):
     ('sách attt', 'an toàn thông tin'), ('sách tdh', 'tự động hóa'), ('sách ktck', 'kỹ thuật cơ khí'), ('sách hdh', 'hệ điều hành'),
 ])
 def test_the_names_of_study_programmes_are_spelled_out(typed, subject):
-    from app.services.book_wording import plain_book_request
-
     assert subject in plain_book_request(typed)
 
 
@@ -548,14 +567,10 @@ def test_the_names_of_study_programmes_are_spelled_out(typed, subject):
     'có sách không', 'mình muốn góp ý về sách cũ',
 ])
 def test_requests_about_a_loan_or_a_title_keep_their_words(text):
-    from app.services.everyday import tidy
-
     assert tidy(text) in (text, text.replace('cho em hỏi ', ''))
 
 
 def test_the_short_no_before_a_particle():
-    from app.services.everyday import tidy
-
     assert tidy('thư viện có mở thứ bảy k ạ') == 'thư viện có mở thứ bảy không ạ'
 
 

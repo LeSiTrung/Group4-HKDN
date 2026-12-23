@@ -91,6 +91,7 @@ from .followup import (
     asks_for_more,
     compares,
     continued_search,
+    counts_copies_of_this,
     cut_to_list,
     from_english,
     not_recorded,
@@ -220,6 +221,7 @@ from .replies import (
 )
 from .retrieval import expand_library_terms, retrieve_knowledge
 from .topic_request import (
+    NOTHING_NAMED,
     book_year,
     describe,
     drop_lookalikes,
@@ -431,7 +433,7 @@ def _followup_reply(state, question, history, user, callback):
         if wanted.level and sets_level(question) and 'chưa thấy' in refined['answer']:
             # Reading advice knows more signs of an easy book than its title.
             advised = ask(question, history)
-            return advised if advised.get('books') else refined
+            return advised if advised.get('books') and names_topic(wanted.topic, advised['books']) else refined
         return refined
     if opens_search(question):
         return result('Bạn muốn tìm sách về **chủ đề nào**? Bạn nhắn tên sách, tác giả hoặc môn học, mình tìm ngay.', 'clarify',
@@ -490,10 +492,10 @@ def _which_one_reply(state, question, history):
 def _this_book_reply(state, question, history):
     """Pages, price and volumes of "cuốn này" stand in no record. Say so with the book at hand, or ask which book is meant."""
     asked, alone = not_recorded(question), only_this_book(question)
-    if not asked and not alone:
-        return None
     last = next((turn for turn in reversed(history or []) if turn['role'] == 'assistant' and turn.get('book_ids')), {})
     ids = last.get('book_ids') or []
+    if not asked and not alone and (ids or not counts_copies_of_this(question)):
+        return None
     book = public_book(state.db, ids[0]) if len(ids) == 1 else None
     if not book:
         books = [held for row_id in ids[:LISTED] if (held := public_book(state.db, row_id))]
@@ -524,15 +526,34 @@ def _outside_with_books(state, question):
     return reply
 
 
-def _as_book_search(state, question, user, depth):
+_IS_IT_HELD = re.compile(r'\s+có\s+(?:không|ko|k|hông)(?:\s+(?:ạ|ad|vậy|nhỉ|bạn))*\W*$', re.IGNORECASE)
+_LEVEL_WORDS = re.compile(r'\b(?:nâng cao|cơ bản|căn bản|nhập môn)\b', re.IGNORECASE)
+
+
+def _as_book_search(state, question, user, depth, longest=5):
     """A few words that name nothing about the library, such as "thiên văn học": the books found by searching for them, or None."""
-    words = question.strip(' .?!').split()
-    if depth or not 2 <= len(words) <= 5 or question.isascii() or library_subject(question) or outside_definition(question) or not bare_subject(question):
+    held = _IS_IT_HELD.sub('', question) if longest > 5 else question
+    words = held.strip(' .?!').split()
+    if depth or not 2 <= len(words) <= longest or question.isascii() or library_subject(question) or outside_definition(question) or not bare_subject(question):
         return None
-    reply = answer_question(state, f'Tìm sách về {" ".join(words)}', user=user, _depth=depth + 1)
-    # The nearest books to "bầu cử mỹ ai thắng" answer nothing.
-    about = max((topic_share(' '.join(words), book) for book in reply.get('books') or ()), default=0)
-    return reply if reply['status'] == 'answered' and about >= 0.5 else None
+    if longest > 5 and typed_title(state, question):
+        return None  # A real title shows its own record.
+    # "Autocad nâng cao cho kỹ sư cầu đường": what stands before "cho" is the subject, the rest says who it is for.
+    subjects = [words] + ([words[:words.index('cho')]] if 'cho' in words[1:] else [])
+    for subject in (' '.join(part) for part in subjects if len(part) <= 8):
+        reply = answer_question(state, f'Tìm sách về {subject}', user=user, _depth=depth + 1)
+        # "Chưa xác nhận mức độ" still lists books on the subject.
+        topic = _LEVEL_WORDS.sub('', subject).strip() or subject
+        listed = reply['status'] == 'answered' or reply['status'] == 'clarify' and topic != subject
+        # The nearest books to "bầu cử mỹ ai thắng" answer nothing.
+        about = max((topic_share(topic, book) for book in reply.get('books') or ()), default=0)
+        if held != question and reply['status'] == 'not_found' and reply.get('mode') == 'catalog':
+            return reply  # "Nhà giả kim có không": the answer is no.
+        if longest > 5 and (about < 0.6 or reply['answer'].startswith(NOTHING_NAMED)):
+            continue  # So many words name a subject only when a record is really about it.
+        if listed and about >= 0.5:
+            return reply
+    return None
 
 
 def _topic_books_reply(state, question, depth):
@@ -1763,7 +1784,9 @@ def _knowledge_reply(
         if listing:
             return listing
     if not ranked and not procedure and not english_policy_subject and not library_question(question,history):
-        return library_redirect(question)
+        # Nothing else reads the message, so a longer one may be a subject as well: "excel nâng cao cho kế toán".
+        listing = None if book_id is not None or raw_opac_id or guidance or question != unquoted else _as_book_search(state, original_question, user, depth, longest=12)
+        return listing or library_redirect(question)
     if not ranked and not procedure and not english_policy_subject and (
         not library_subject(question) or HOURS_CAMPUS_DAY_FOLLOWUP.fullmatch(normalized_clock_query(question))
     ):

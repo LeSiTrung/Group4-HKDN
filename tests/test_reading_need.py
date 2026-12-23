@@ -59,6 +59,8 @@ RECORDS = (
     ('Cái bong bóng lợn : Tuyển tập truyện ngắn', 'books', 'Tiếng Việt; Văn học;', printed('Hội Nhà văn')),
     ('Kinh tế Việt Nam và thế giới', 'books', 'Tiếng Việt;', printed('Thống kê')),
     ('Sổ tay đồ án nội thất', 'books', 'Tiếng Việt;', printed('Xây dựng')),
+    # A title that is also the name of a publisher.
+    ('Giao thông vận tải', 'books', 'Tiếng Việt;', printed('Thống kê')),
 )
 
 
@@ -102,6 +104,8 @@ def titles(client, question):
     ('sách tiếng anh cho người mất gốc', 'Tìm sách tiếng anh cho người mới bắt đầu'),
     ('em mất gốc toán thì nên đọc sách gì', 'Tìm sách toán cho người mới bắt đầu'),
     ('hướng dẫn viết luận văn', 'Tìm sách về phương pháp nghiên cứu khoa học'),
+    ('máy tàu thủy sách nào hay', 'Tìm sách về máy tàu thủy'),
+    ('may tau thuy sach nao hay', 'Tim sach ve may tau thuy'),
 ])
 def test_a_need_becomes_a_plain_request(question, plain):
     assert plain_need(question) == plain

@@ -26,12 +26,12 @@ _SHORT = {
     'cnxh': 'chủ nghĩa xã hội', 'xddd': 'xây dựng dân dụng', 'khmt': 'khoa học máy tính', 'ktpm': 'kỹ thuật phần mềm', 'khdl': 'khoa học dữ liệu',
     'cnkt': 'công nghệ kỹ thuật', 'attt': 'an toàn thông tin', 'tdh': 'tự động hóa', 'ktck': 'kỹ thuật cơ khí', 'cnpm': 'công nghệ phần mềm', 'hdh': 'hệ điều hành',
     'tthcm': 'tư tưởng Hồ Chí Minh', 'vlxd': 'vật liệu xây dựng', 'tcdn': 'tài chính doanh nghiệp',
-    'gtrinh': 'giáo trình', 'gtr': 'giáo trình', 'logistic': 'logistics', 'logisitc': 'logistics', 'logisitcs': 'logistics', 'logictis': 'logistics', 'logictics': 'logistics', 'logitics': 'logistics',
+    'ktlt': 'kỹ thuật lập trình', 'gtrinh': 'giáo trình', 'gtr': 'giáo trình', 'logistic': 'logistics', 'logisitc': 'logistics', 'logisitcs': 'logistics', 'logictis': 'logistics', 'logictics': 'logistics', 'logitics': 'logistics',
     'logitic': 'logistics', 'logistis': 'logistics', 'logicstic': 'logistics', 'logicstics': 'logistics', 'logstics': 'logistics', 'logistíc': 'logistics',
     'phyton': 'python', 'pyton': 'python', 'pythn': 'python', 'exel': 'excel', 'excell': 'excel', 'powerpont': 'powerpoint', 'autocard': 'autocad',
     'atuocad': 'autocad', 'javascrip': 'javascript', 'mareting': 'marketing', 'maketing': 'marketing', 'marketting': 'marketing',
 }
-_BOOK_CUE = re.compile(r'\b(?:sach|giao trinh|tai lieu|bai giang|mon|nganh|cuon|quyen|luan van|luan an|khoa luan|do an|bai bao|ebook|chu de)\b')
+_BOOK_CUE = re.compile(r'\b(?:sach|giao trinh|gtrinh|gtr|tai lieu|bai giang|mon|nganh|cuon|quyen|luan van|luan an|khoa luan|do an|bai bao|ebook|chu de)\b')
 _COURSE = re.compile(rf'{_LEAD}{_NOUN}(?: (?:hoc|day|cho|cua|ve))* mon(?: hoc)? (?P<topic>.+)$')
 _COURSE_FIRST = re.compile(
     rf'{_LEAD}(?:hoc |thi |on )?(?:mon|hoc phan)(?: hoc)? (?P<topic>.+?) (?:thi |nen |can |phai )*(?:hoc|doc|dung|xem|can|tim|tham khao|co)(?: (?:nhung|cac|them|tu|theo))* {_NOUN}(?: (?:gi|nao|tham khao))+{_TAIL}')
@@ -112,7 +112,7 @@ def parse_exact_topic(question):
     text = _folded(pairs)
     for pattern, kind in ((_STORY, 'truyện'), (_SKILL, 'sách')):
         match = pattern.match(text)
-        if match and not _SERVICE.search(match['topic']) and not re.match(r'(?:nay|do|kia|gi|nao|khac|cuoi|hay|chu|moi|giai tri|duoc|o|ngan|dai|viet nam|nuoc ngoai|trong nuoc|the gioi|hien dai|(?:nga|my|anh|phap|duc|nhat(?: ban)?|trung(?: quoc)?|han(?: quoc)?|chau au|chau a|phuong tay)$)\b', match['topic']):
+        if match and not _SERVICE.search(match['topic']) and not re.match(r'(?:nay|do|kia|gi|nao|khac|cuoi|hay|chu|moi|giai tri|duoc|co (?:khong|ko|k)|o|ngan|dai|viet nam|nuoc ngoai|trong nuoc|the gioi|hien dai|(?:nga|my|anh|phap|duc|nhat(?: ban)?|trung(?: quoc)?|han(?: quoc)?|chau au|chau a|phuong tay)$)\b', match['topic']):
             return _spelled(pairs, text, match), kind
     return None
 
@@ -184,6 +184,8 @@ _STUDY = re.compile(
     r'(?:(?:cuon|quyen|sach|tai lieu|giao trinh|bo) (?:nao |gi )?)*(?:(?:de|tu|hoc|day|luyen|on|ve|mon) )*(?:(?<=luyen )' + _PRACTISED.format('first') + r' |(?<=hoc )' + _PRACTISED.format('second') + r' )?'
     r'(?P<name>tieng (?:anh|nhat|han|trung(?: quoc)?|hoa|phap|duc|nga)|anh van|anh ngu|english|nhat ngu|hoa ngu)(?: tong quat| ' + _PRACTISED.format('third') + r')?'
     r'(?: (?:(?:phu hop |danh )?cho )?(?P<level>nguoi moi(?: (?:bat dau|hoc))*|nguoi mat goc|mat goc|co ban|can ban|so cap|trung cap|nang cao|cao cap|(?:trinh do |cap do )?(?:n[1-5]|[abc][12]|hsk ?[1-6]|topik ?[1-6])))?'
+    # "Muốn học tiếng Trung thì nên mượn cuốn nào"
+    r'(?: (?:thi )?(?:nen|can|phai)(?: (?:muon|doc|hoc|xem|mua|tim|dung|bat dau|tu))* (?:cuon|quyen|sach|tai lieu|giao trinh)(?: sach)?(?: (?:nao|gi))?(?: (?:truoc|dau tien|hay|tot|phu hop|hop))*)?'
     r'(?: (?:khong|ko|k|a|nhe|voi|nha|di|nao|gi|co|nhieu))*')
 
 

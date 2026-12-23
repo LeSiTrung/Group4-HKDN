@@ -986,7 +986,7 @@ _TOPICS = (
                        r'^(?:day |do )?(?:khong|ko|k|dau) phai (?:la )?(?:y|cai|dieu|cau)(?: (?:minh|em|toi))?(?: (?:muon|can|dinh))?(?: (?:hoi|noi|tim|can|nay|do))*$',
                        r'^(?:(?:toi|minh|em) )?(?:khong|chua|ko) hieu(?: (?:gi|y ban|cau tra loi|lam|ban noi gi))*$',
                        r'^(?:(?:khong phai|dau phai) (?:cai|y) (?:nay|do|vay))$')),
-    (_fee_dispute, _asks(r'\b(?:phat|phi|tien phat)\b.*\b(?:oan|nham|sai|vo ly|khong dung|khieu nai)\b', r'\b(?:khieu nai|mien(?! phi\b(?! (?:tre|phat|qua)))|giam|xin mien|xin giam)\b.*\b(?:phi|phat|tien phat)\b')),
+    (_fee_dispute, _asks(r'\b(?:phat|(?<!thu )phi|(?<=thu )phi(?! khong dung\b)|tien phat)\b.*\b(?:oan|nham|sai|vo ly|khong dung|khieu nai)\b', r'\b(?:khieu nai|mien(?! phi\b(?! (?:tre|phat|qua)))|giam|xin mien|xin giam)\b.*\b(?:phi|phat|tien phat)\b')),
     (_site_account, _asks(r'\b(?:tai khoan|mat khau)\b.*\b(?:web|website|trang (?:web )?nay|o day|tren day)\b',
                           r'\btai khoan(?: (?:cua )?(?:toi|minh|em))? (?:dang |bi )+(?:khoa|chan|vo hieu(?: hoa)?)\b', r'^(?:(?:toi|minh|em|sao|vi sao|tai sao) )*bi (?:khoa|chan) tai khoan\b',
                           r'\b(?:xoa|huy) (?:luon )?tai khoan\b(?!.*\b(?:opac|dspace|thu vien so)\b)',

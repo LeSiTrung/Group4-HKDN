@@ -67,6 +67,24 @@ def state(tmp_path_factory):
     ('em chưa có tài khoản thì hỏi được không', 'Mượn sách có cần tài khoản không?'),
     ('giáo viên có được mượn lâu hơn không', 'Mượn sách được bao lâu?'),
     ('một người giữ được bao nhiêu sách', 'Mượn tối đa mấy cuốn?'),
+    ('sinh viên năm cuối còn mượn sách được không', 'Sinh viên có được mượn sách không?'),
+    ('thầy cô có được mượn nhiều sách hơn sinh viên không', 'Mượn tối đa mấy cuốn?'),
+    ('cách trích dẫn tài liệu tham khảo theo chuẩn APA', 'Trích dẫn tài liệu thế nào?'),
+    ('in 20 trang ở thư viện hết nhiêu tiền', 'Thư viện có máy in, photocopy không?'),
+    ('em quên mk tài khoản thư viện', 'Quên mật khẩu thì làm sao?'),
+    ('giữa trưa tới đọc sách được không', 'Thư viện có nghỉ trưa không?'),
+    ('làm sao biết sách mình đặt đã sẵn sàng', 'Đăng ký mượn xong thì nhận sách ở đâu?'),
+    ('bao giờ thì đến lấy sách được sau khi đăng ký', 'Đăng ký mượn xong thì nhận sách ở đâu?'),
+    ('em đăng ký mượn mà chưa thấy duyệt', 'Đăng ký mượn xong thì nhận sách ở đâu?'),
+    ('mượn cho lớp được không', 'Mượn sách cho cả nhóm được không?'),
+    ('sách giáo trình có bán không', 'Mua giáo trình của trường ở đâu?'),
+    ('thư viện có bán sách của nxb giao thông vận tải không', 'Mua giáo trình của trường ở đâu?'),
+    ('em làm mất 1 trang sách', 'Làm hỏng sách thì đền thế nào?'),
+    ('phạt 1 ngày bao nhiêu', 'Phí trễ hạn là bao nhiêu?'),
+    ('cơ sở 1 với cơ sở 3 khác giờ không', 'Thư viện mở cửa mấy giờ?'),
+    ('cuốn sách màu xanh em mượn lần trước tên gì', 'Xem lịch sử mượn sách ở đâu?'),
+    ('mượn sách cho giảng viên thỉnh giảng', 'Sinh viên có được mượn sách không?'),
+    ('thư viện Tô Ký mấy giờ đóng', 'thư viện Tô Ký mấy giờ đóng cửa?'),
 ])
 def test_a_request_keeps_its_answer_however_it_ends(question, plain):
     assert restate(question) == plain
@@ -105,6 +123,13 @@ def test_unaccented_muon_is_late_only_beside_a_fine():
     ('phiếu của em sao mất tiêu', 'Lịch sử mượn trả'),
     ('chủ nhật em lên cơ sở 2 được ko', 'nghỉ phục vụ'),
     ('em đăng ký nhầm 2 cuốn giống nhau', 'Hủy đăng ký'),
+    ('thư viện quận 12 mấy giờ đóng', 'Thứ Bảy 08:30–16:30'),
+    ('sách mã 005.133 là gì', 'nhóm lập trình và phần mềm'),
+    ('kệ 658 ở đâu', 'nhóm quản trị'),
+    ('sách này còn mấy bản', 'cuốn nào'),
+    ('thư viện mình có những dịch vụ gì', 'Mượn liên thư viện'),
+    ('muốn đăng ký tài khoản mà không nhận được mail', 'không gửi thư xác nhận khi đăng ký'),
+    ('em sắp ra trường cần làm gì với thư viện', 'trả hết sách và đóng phí còn nợ'),
 ])
 def test_requests_are_answered_at_once(state, question, expected):
     answer = answer_question(state, question, [])

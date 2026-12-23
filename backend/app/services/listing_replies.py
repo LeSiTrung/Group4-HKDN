@@ -280,7 +280,7 @@ def filtered_topic_reply(state, question):
         books = []
         for row in zip_longest(*lists):
             books += [book for book in row if book and book['id'] not in [b['id'] for b in books]]
-        found, books, topic = books, books[:6], topics[0]
+        found, books, topic = books, books[:LISTED], topics[0]
         missing = [name for name, rows in zip(topics, lists, strict=True) if not rows]
         lead = f'Mình tìm riêng từng chủ đề: {", ".join(f"**{name}**" for name in topics)}. ' + listing_answer(books, len(found))
         if missing:
