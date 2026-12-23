@@ -580,7 +580,9 @@ def _candidate_rows(db_factory, terms, kind, limit=None, *, tsquery=None, weight
         query += f" ORDER BY ({rank_expr}) DESC, bs.book_id LIMIT ?"
         final_params.extend(score_params)
         final_params.append(int(limit))
-    return read_all(db_factory, query, final_params)
+        return read_all(db_factory, query, final_params)
+    # A parallel scan returns rows in any order, and records of equal rank keep the order they came in.
+    return sorted(read_all(db_factory, query, final_params), key=lambda row: row['id'])
 
 
 def _fts_fetch(db_factory, match_expr, kind='all', *, limit=None, extra_isbns=()):
@@ -2628,7 +2630,7 @@ def search_books_by_criteria(db_factory, criteria):
     if not pool and year and authors:
         with db_factory() as db:
             rows = db.execute(
-                'SELECT * FROM books_discovery WHERE published=TRUE AND year=?',
+                'SELECT * FROM books_discovery WHERE published=TRUE AND year=? ORDER BY id',
                 (str(year),),
             ).fetchall()
         for row in rows:

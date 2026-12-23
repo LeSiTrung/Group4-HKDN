@@ -405,7 +405,7 @@ def language_books(state, language, level='', shown=(), skill=''):
     words, wanted = re.compile(rf'\b(?:{STUDY_LANGUAGES[language]})\b'), level and re.compile(rf'\b(?:{STUDY_LEVELS[level]})\b')
     practised = skill and re.compile(rf'\b(?:{skill})\b')
     with state.db() as db:
-        rows = db.execute("SELECT id,title,year,kind,subjects FROM books WHERE published=TRUE AND (subjects LIKE '%goại ngữ%' OR title LIKE '%iếng %' OR title LIKE '%Ngôn ngữ%')").fetchall()
+        rows = db.execute("SELECT id,title,year,kind,subjects FROM books WHERE published=TRUE AND (subjects LIKE '%goại ngữ%' OR title LIKE '%iếng %' OR title LIKE '%Ngôn ngữ%') ORDER BY id").fetchall()
     ranked = []
     for row in rows:
         title, subjects = normalize_catalog(row['title']), normalize_catalog(row['subjects'] or '')

@@ -435,7 +435,7 @@ def _read_houses(db_factory, steps):
     """Every publisher: folded name -> (name as printed, record ids)."""
     houses = {}
     with db_factory() as db:
-        rows = db.execute('SELECT id, description FROM books_discovery WHERE published=TRUE').fetchall()
+        rows = db.execute('SELECT id, description FROM books_discovery WHERE published=TRUE ORDER BY id').fetchall()
     for row in steps(rows):
         match = re.search(r'Thông tin xuất bản:([^\n]*)', row['description'] or '')
         _place, colon, rest = (match[1] if match else '').partition(':')
