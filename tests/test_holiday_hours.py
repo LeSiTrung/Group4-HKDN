@@ -16,7 +16,7 @@ NOTICE = 'https://example.test/synthetic-holiday-notice/'
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv('LLM_PROVIDER', 'none')
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
-    monkeypatch.setattr('app.services.assistant.today', lambda: date(2026, 12, 31))
+    monkeypatch.setattr('app.services.opening_hours.today', lambda: date(2026, 12, 31))
     with TestClient(create_app(tmp_path, testing=True), headers={'X-Requested-With': 'LibraryAssistant'}) as session:
         yield session
 
@@ -121,14 +121,14 @@ def test_holiday_date_and_weekday_must_agree_before_using_notices(client, path, 
 
 def test_implicit_now_checks_the_holiday_before_ordinary_lunch_hours(client, monkeypatch):
     question = {'message': 'Thư viện cơ sở 3 còn mở cửa lúc 12:30 không?'}
-    monkeypatch.setattr('app.services.assistant.today', lambda: date(2027, 1, 1))
+    monkeypatch.setattr('app.services.opening_hours.today', lambda: date(2027, 1, 1))
     holiday = client.post('/api/chat', json=question).json()
     assert holiday['status'] == 'needs_confirmation', holiday
     assert all(token in holiday['answer'] for token in ('01/01/2027', 'Tết Dương lịch', '12:30')), holiday
     assert HOLIDAY_POLICY in {ref['url'] for ref in holiday['sources']}
     assert 'chưa ghi rõ giờ nghỉ trưa' not in holiday['answer']
 
-    monkeypatch.setattr('app.services.assistant.today', lambda: date(2027, 1, 8))
+    monkeypatch.setattr('app.services.opening_hours.today', lambda: date(2027, 1, 8))
     regular = client.post('/api/chat', json=question).json()
     assert 'chưa ghi rõ giờ nghỉ trưa' in regular['answer'], regular
     assert HOLIDAY_POLICY not in {ref['url'] for ref in regular['sources']}

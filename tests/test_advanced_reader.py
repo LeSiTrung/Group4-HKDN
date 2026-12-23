@@ -5,10 +5,10 @@ import openpyxl
 import pytest
 from app.main import create_app
 from app.services.advanced_search import advanced_answer, rerank
-from app.services.assistant import _grounded_answer
 from app.services.catalog import BookInput, save_book
 from app.services.document_import import _locate_pdf_answers, parse_uploaded_files
 from app.services.knowledge import today
+from app.services.replies import grounded_answer
 from fastapi.testclient import TestClient
 
 
@@ -208,16 +208,16 @@ def test_excel_source_span():
 def test_pdf_span_and_numeric_grounding():
     text = "Phòng đọc thử nghiệm mở từ 08:00 đến 16:00 vào thứ Hai."
     opac = "Nhập nhan đề vào ô tra cứu OPAC."
-    assert not _grounded_answer(
+    assert not grounded_answer(
         text + "\n\n" + opac,
         [{"answer": text}, {"answer": opac}],
         "Tra cứu OPAC thế nào?",
     )
-    assert not _grounded_answer(
+    assert not grounded_answer(
         text, [{"answer": text}], "Thư viện có bán vé xem phim không?"
     )
-    assert _grounded_answer(text, [{"answer": text}], "Thứ Hai phòng đọc mở khi nào?")
-    assert _grounded_answer(
+    assert grounded_answer(text, [{"answer": text}], "Thứ Hai phòng đọc mở khi nào?")
+    assert grounded_answer(
         text, [{"answer": text, "aliases": ["Lịch phục vụ"]}], "Lịch phục vụ?"
     )
     records = [{"answer": "Mượn tối đa\n\n15 ngày."}, {"answer": "Xem OPAC."}]
@@ -226,11 +226,11 @@ def test_pdf_span_and_numeric_grounding():
         [(False, "Mượn tối đa", 2), (False, "15 ngày.", 3), (False, "Xem OPAC.", 4)],
     )
     assert [rec["_origin"] for rec in records] == ["Trang 2–3", "Trang 4"]
-    assert _grounded_answer("Mượn tối đa 15 ngày.\n\nXem OPAC.", records)
-    assert not _grounded_answer("5 ngày.", records)
-    assert not _grounded_answer("Mượn tối đa 20 ngày.", records)
-    assert not _grounded_answer("Mượn tối đa 15 ngày.\n\nMiễn phí.", records)
-    assert not _grounded_answer("được mượn.", [{"answer": "Không được mượn."}])
+    assert grounded_answer("Mượn tối đa 15 ngày.\n\nXem OPAC.", records)
+    assert not grounded_answer("5 ngày.", records)
+    assert not grounded_answer("Mượn tối đa 20 ngày.", records)
+    assert not grounded_answer("Mượn tối đa 15 ngày.\n\nMiễn phí.", records)
+    assert not grounded_answer("được mượn.", [{"answer": "Không được mượn."}])
 
 
 def test_warehouse_description_and_comparison_order(reader):

@@ -3,7 +3,7 @@ from datetime import date
 
 import pytest
 from app.main import create_app
-from app.services import assistant
+from app.services import opening_hours
 from app.services.catalog import BookInput, save_book
 from app.services.knowledge import KnowledgeInput, insert_knowledge, today
 from fastapi.testclient import TestClient
@@ -138,7 +138,7 @@ def test_ui_action_prompts_and_titles_with_internal_quotes(qa_client, monkeypatc
 
 
 def test_hours_clock_abbreviations_campus_and_followup(qa_client, monkeypatch):
-    monkeypatch.setattr(assistant, 'today', lambda: date(2026, 11, 30))
+    monkeypatch.setattr(opening_hours, 'today', lambda: date(2026, 11, 30))
 
     r_clock = qa_client.post('/api/chat', json={'message': '15h30 thư viện còn mở cửa không?'}).json()
     assert r_clock['status'] == 'answered' and '15:30' in r_clock['answer']

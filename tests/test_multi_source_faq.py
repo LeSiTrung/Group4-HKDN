@@ -4,9 +4,10 @@ from pathlib import Path
 
 import pytest
 from app.main import create_app
-from app.services.assistant import FAQ_OPENINGS, _combined_faq, _direct_guide
+from app.services.faq_replies import combined_faq, find_direct_guide
 from app.services.knowledge import KnowledgeInput, insert_knowledge, published_rows
 from app.services.rag_service import keyword_search
+from app.services.replies import FAQ_OPENINGS
 from fastapi.testclient import TestClient
 
 
@@ -279,7 +280,7 @@ def test_mixed_unverified_fee_never_quotes_a_number(library):
     assert 'Dùng thông tin tài khoản' in reply['answer'] and 'chưa xác nhận' in reply['answer']
     assert len(reply['sources']) == 2
     changed = [{**r, 'answer': '50000 đồng'} if r['category'] == 'fees' else r for r in rows]
-    assert '50000' not in _combined_faq(query, lambda: changed)['answer']
+    assert '50000' not in combined_faq(query, lambda: changed)['answer']
 
 
 @pytest.mark.parametrize('question', [
@@ -292,19 +293,19 @@ def test_mixed_unverified_fee_never_quotes_a_number(library):
 ])
 def test_no_unrelated_or_repeated_sections(library, question):
     _, rows = library
-    assert _combined_faq(question, lambda: rows) is None
+    assert combined_faq(question, lambda: rows) is None
 
 
 def test_unique_reviewed_guide_avoids_model_without_dropping_conditions(library, monkeypatch):
     client, rows = library
     query = 'Thư viện tổ chức lớp hướng dẫn khai thác cơ sở dữ liệu thế nào?'
     ranked = keyword_search(query, rows)
-    assert _direct_guide(query, ranked)
+    assert find_direct_guide(query, ranked)
     row, score = ranked[0]
-    assert not _direct_guide(query + ' ở đâu vào tháng 9?', ranked)
-    assert not _direct_guide(query, ranked * 2)
-    assert not _direct_guide(query, [({**row, 'status': 'needs_confirmation'}, score)])
-    assert not _direct_guide(query, [({**row, 'category': 'fees'}, score)])
+    assert not find_direct_guide(query + ' ở đâu vào tháng 9?', ranked)
+    assert not find_direct_guide(query, ranked * 2)
+    assert not find_direct_guide(query, [({**row, 'status': 'needs_confirmation'}, score)])
+    assert not find_direct_guide(query, [({**row, 'category': 'fees'}, score)])
     monkeypatch.setattr(client.app.state.settings, 'testing', False)
     monkeypatch.setenv('ENABLE_VECTORS', 'true')
     monkeypatch.setattr('app.services.assistant.retrieve_knowledge', lambda *a, **kw: pytest.fail('extra retrieval'))
@@ -319,7 +320,7 @@ def test_no_combination_for_conflicting_faq(library):
     _, rows = library
     other = next(row for row in rows if row['question'].startswith('Quên mật khẩu'))
     conflict = {**other, 'id': 10000, 'answer': 'Hướng dẫn khác'}
-    assert _combined_faq('Hướng dẫn tra cứu OPAC? Quên mật khẩu OPAC thì làm sao?', lambda: [*rows, conflict]) is None
+    assert combined_faq('Hướng dẫn tra cứu OPAC? Quên mật khẩu OPAC thì làm sao?', lambda: [*rows, conflict]) is None
 
 
 @pytest.mark.parametrize(('question', 'status', 'evidence'), [

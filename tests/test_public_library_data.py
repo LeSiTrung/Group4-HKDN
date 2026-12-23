@@ -282,7 +282,7 @@ def test_a_shared_week_is_said_once_for_all_campuses(client,question):
 
 def test_today_and_tomorrow_use_the_right_weekday_without_a_campus(client,monkeypatch):
     from datetime import date
-    monkeypatch.setattr('app.services.assistant.today',lambda:date(2026,11,14))
+    monkeypatch.setattr('app.services.opening_hours.today',lambda:date(2026,11,14))
     saturday=client.post('/api/chat',json={'message':'Thư viện mở cửa lúc mấy giờ hôm nay?'}).json()
     sunday=client.post('/api/chat',json={'message':'Thư viện mở cửa ngày mai không?'}).json()
     assert saturday['status']=='answered' and '08:30–16:30' in saturday['answer'],saturday

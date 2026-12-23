@@ -38,7 +38,7 @@ def app(tmp_path_factory):
     patch.setenv('LLM_PROVIDER', 'none')
     patch.setenv('ENABLE_VECTORS', 'false')
     patch.setenv('ENABLE_CIRCULATION', 'true')
-    for module in ('assistant', 'everyday', 'followup', 'circulation'):
+    for module in ('opening_hours', 'everyday', 'followup', 'circulation'):
         patch.setattr(f'app.services.{module}.today', lambda: NOW)
     application = create_app(tmp_path_factory.mktemp('followups'), testing=True)
     with TestClient(application, headers=HEADERS) as opened:

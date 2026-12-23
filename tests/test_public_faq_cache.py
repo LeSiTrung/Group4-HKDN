@@ -1,5 +1,5 @@
 ﻿import pytest
-from app.services.assistant import _public_reply, _reader_faq
+from app.services.faq_replies import public_reply, reader_faq
 
 
 def test_reader_faq_cache_rechecks_publication_edits_and_isolates_results():
@@ -10,11 +10,11 @@ def test_reader_faq_cache_rechecks_publication_edits_and_isolates_results():
     }]
 
     def ask():
-        return _reader_faq('the thu vien', lambda: rows)
+        return reader_faq('the thu vien', lambda: rows)
 
-    _public_reply.cache_clear()
+    public_reply.cache_clear()
     ask()['sources'].clear()
-    assert ask()['sources'] and _public_reply.cache_info().hits == 1
+    assert ask()['sources'] and public_reply.cache_info().hits == 1
     rows[0]['answer'] = 'New'
     assert ask()['answer'] == 'New'
     rows[0]['status'] = 'needs_confirmation'

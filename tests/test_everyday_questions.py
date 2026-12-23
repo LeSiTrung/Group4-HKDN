@@ -75,7 +75,7 @@ def opened_library(folder):
     patch.setenv('LLM_PROVIDER', 'none')
     patch.setenv('ENABLE_VECTORS', 'false')
     patch.setenv('ENABLE_CIRCULATION', 'true')
-    for module in ('assistant', 'everyday'):
+    for module in ('opening_hours', 'everyday'):
         patch.setattr(f'app.services.{module}.today', lambda: date(2026, 12, 22))
     app = create_app(folder, testing=True)
     with TestClient(app, headers=HEADERS) as opened:

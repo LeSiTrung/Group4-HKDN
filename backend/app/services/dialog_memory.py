@@ -15,16 +15,8 @@ from pydantic import (
 
 from .advanced_search import advanced_answer
 from .asked_subject import books_in_language
-from .assistant import (
-    HOURS_DAY,
-    MAX_MODEL_MESSAGE_CHARS,
-    _campus_query,
-    asks_library_hours,
-    book_metadata,
-    is_courtesy,
-    requested_campuses,
-    result,
-)
+from .assistant import MAX_MODEL_MESSAGE_CHARS
+from .book_replies import book_metadata
 from .catalog import (
     book_attributes,
     book_position,
@@ -33,7 +25,14 @@ from .catalog import (
     search_local,
 )
 from .knowledge import today
+from .opening_hours import (
+    HOURS_DAY,
+    asks_library_hours,
+    campus_query,
+    requested_campuses,
+)
 from .rag_service import normalize
+from .replies import is_courtesy, result
 
 MAX_ID = 9223372036854775807
 MAX_LABEL_CHARS = 120
@@ -491,7 +490,7 @@ def resolve(state, text, history, summary, profile):
     _hours_cue = asks_library_hours(q) or bool(_HOURS_CUE_RE.search(q))
     if (
         _hours_cue
-        and requested_campuses(_campus_query(text)) == set()
+        and requested_campuses(campus_query(text)) == set()
         and _THERE_CUE_RE.search(q)
     ):
         for turn in reversed(recent_history[-MAX_HISTORY_HOURS_LOOKBACK:]):
@@ -501,7 +500,7 @@ def resolve(state, text, history, summary, profile):
             previous = normalize(turn_content)
             if is_courtesy(previous):
                 continue
-            branches = requested_campuses(_campus_query(turn_content))
+            branches = requested_campuses(campus_query(turn_content))
             if branches and len(branches) == 1:
                 return None, f"Thư viện cơ sở {next(iter(branches))} {text}"
             break
@@ -666,7 +665,7 @@ def update(summary, question, reply):
     elif asks_library_hours(q) or (
         summary.active == "hours" and _HOURS_CONTEXT_RE.search(q)
     ):
-        branches = requested_campuses(_campus_query(q_text))
+        branches = requested_campuses(campus_query(q_text))
         if branches and len(branches) == 1:
             summary.campus = next(iter(branches))
         elif branches or summary.active != "hours":
