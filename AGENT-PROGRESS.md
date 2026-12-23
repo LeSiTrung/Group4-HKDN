@@ -21,9 +21,47 @@ Nhánh `feat/defense-kit` từ `bdbcd6e` (`main`). Không đổi lược đồ.
   - Đọc tệp riêng không còn tách rời chữ tiếng Việt trong PDF. Thẻ ôn tập ưu tiên che số tiền, mốc thời gian.
   - Lỗi nhập tệp hiện bằng tiếng Việt. Nhật ký có nhãn cho việc giao và hoàn tất công việc.
   - Gỡ dữ liệu mẫu trả lại đúng số dòng tồn kho ban đầu.
-- **Kiểm chứng:** 2.752 Pytest đạt trong 153 tệp, 2 ca bỏ qua (cần Tesseract tiếng Việt), gồm nhóm chạy trên PostgreSQL 16 riêng cho kiểm thử; 447/447 Vitest (52 bộ); 92/92 RAG (`public-faqs`, trích dẫn 55/55, p50 38,0 ms, p95 62,9 ms); 49/49 hội thoại; OWASP 62/62 ở `offline`, `mock-llm`, `live-ollama`; 6/6 luồng Chrome và Edge; Ruff sạch.
+- **Mô hình nhúng mới (`uth-e5small-2026-12-22-faq`, ADR-0005):** đổi mô hình gốc sang `multilingual-e5-small`, trộn cách hỏi FAQ vào 30% mỗi lô. Trên 5.698 truy vấn và 28.003 biểu ghi, Hit@5 của bản INT8 tăng từ 62,64% lên 87,45%, nDCG@5 từ 0,547 lên 0,794. Tệp vẫn 112,83 MB, nhúng một câu khoảng 8 ms. Truy vấn sách sinh theo quy tắc từ biểu ghi, chưa phải câu của bạn đọc. Phần câu hỏi thủ tục (72 câu) chỉ kết luận không kém bản cũ.
+- **Sửa phép đo cũ:** lần đo trước xếp hạng bằng tích vô hướng trong khi FastEmbed trả vectơ chưa chuẩn hóa của mô hình gốc, nên chấm thấp mô hình gốc. Số “gấp 2,53 lần” không còn đúng. Đo lại bằng cosine: so với mô hình gốc, Hit@5 toàn danh mục tăng 2,16 lần (40,45% lên 87,45%).
+- **Đọc câu hỏi tìm sách (`asked_subject.py`, `book_wording.py`, `reading_need.py`, `named_title.py`, `followup.py`):**
+  - Mọi cách nói của “sách về X” được đưa về một dạng, gồm viết tắt, sai chính tả, câu tiếng Anh, “mất gốc X”, “đề ôn thi X”, “muốn cải thiện kỹ năng X”.
+  - Lọc theo năm, nhà xuất bản và loại cần bỏ (“không lấy luận văn”, “ngoài tiếng Anh”). Danh mục không có số trang, giá hay quốc gia của tác phẩm thì chatbot nói rõ.
+  - Sách có nhan đề đúng chủ đề đứng trước, luận văn đứng sau, bản thứ ba trở đi của cùng nhan đề không chiếm chỗ. Từ chỉ giống khi bỏ dấu bị loại (“cắm hoa” và “cảm biến”).
+  - Không có sách nào nêu đúng chủ đề thì câu trả lời nói trước điều đó rồi mới đưa sách gần nhất.
+  - “Nguyên lý máy” là tên môn, không phải yêu cầu sách nhập môn. Danh sách mượn mở đầu bằng sách đúng chủ đề thay vì xếp theo bảng chữ cái.
+  - Trang tra cứu đưa nhan đề đúng dấu lên trước nhan đề chỉ trùng chữ.
+- **Đoán ý và hỏi lại (chi tiết ở `docs/rag-pipeline.md`):**
+  - `spelling.py` sửa lỗi gõ bằng từ và cặp từ có trong danh mục, chỉ đổi khi từ đứng cạnh chứng minh. Trên 14.944 lỗi gõ sinh ngẫu nhiên: 64% khôi phục đúng, 33% giữ nguyên, 2% sửa sai.
+  - `service_questions.py` (1.312 cách nói, 192 câu hỏi mẫu) và `core_requests.py` (việc thường ngày ghép với mọi cách hỏi).
+  - `nearest_question.py` tìm câu hỏi gần nhất. Rõ thì trả lời kèm “Mình hiểu bạn muốn hỏi: …”, chưa rõ thì đưa lựa chọn. Bỏ từng cách nói ra rồi hỏi lại: đúng ngay câu đầu 53,3%, trong ba câu đầu 77,1%.
+  - `topic_menu.py` hỏi lại khi tin nhắn chỉ nêu chủ đề (“em muốn hỏi về thẻ với phí”). `shelf_number.py` giải thích nhóm Dewey của ký hiệu xếp giá.
+  - `meant.py` giữ ý qua các lượt (“ý mình là…”, “không phải, …”) và không trả lời câu hỏi dịch vụ bằng sách chỉ trùng vài từ.
+  - Số cuốn trong yêu cầu là số thẻ cần hiện. Bản đang chạy trước đó đem số 2 trong “giúp em 2 cuốn sách về logistics” đi tìm trong nhan đề.
+  - Viết tắt kiểu tin nhắn (“đc k”, “sv nn mượn đc k ạ”) và câu không dấu được khôi phục trước khi đọc. Trên 1.240 cách nói bỏ hết dấu, 93,8% số từ được khôi phục đúng.
+  - Tám bộ câu hỏi thư viện viết mới, mỗi bộ hơn 100 câu, có 28%, 28%, 23%, 14%, 25%, 21%, 27% và 21% câu trả lời chưa tốt ở lần hỏi đầu. Cả tám bộ đã dùng để sửa nên không còn là bộ kiểm tra độc lập.
+- **Công cụ cho người quản trị (chi tiết ở `docs/admin-workspace.md`):**
+  - Trang đầu của thủ thư là **Công việc hôm nay**: việc đang chờ có số đếm, lối tắt viết câu trả lời, đăng nội dung, mượn trả, giờ mở cửa. Trang tổng quan của quản trị viên có cùng lối tắt.
+  - Biểu mẫu viết câu trả lời chỉ còn phần cần thiết, chọn lại nguồn đã dùng, báo câu hỏi trùng, **Hỏi thử** xem chatbot sẽ trả lời gì trước khi lưu. Lưu và gửi duyệt hoặc xuất bản trong một bước.
+  - Mục đã xuất bản được sửa bằng bản đề xuất, người duyệt xem hai bản cạnh nhau. Người gửi tự rút lại được. Gửi và duyệt nhiều mục cùng lúc.
+  - Dán nội dung hoặc tải tệp Excel, CSV, Word, PDF, đặt một nguồn chung cho cả lô.
+  - Xuất bản một câu trả lời thì các câu bạn đọc từng hỏi giống vậy trong **Khoảng trống tri thức** tự đóng.
+  - Nút xem trước, sửa, xóa, gửi duyệt đều theo quyền. Thủ thư không xuất bản, người gửi không tự duyệt bài của mình.
+- **Câu trả lời do thủ thư viết được ưu tiên (`written_answer.py`):** trước đây câu dựng sẵn che mất mục mới. Trên 72 cách hỏi của 16 mục thử, mục đã duyệt nguồn công khai được dùng 68/72 (trước là 40/72, bốn câu còn lại đều hỏi giờ dịp Tết), mục đã xác minh 72/72. Hỏi bằng câu khác hẳn câu mẫu thì tới được mục mới trong 78/98 lần. Mục đúng nguyên văn câu hỏi thắng cả sách chỉ trùng chữ. Phí, thời hạn mượn và giờ mở cửa chưa xác nhận vẫn nêu là chưa xác nhận.
+- **Hỏi lại cả 201 câu mẫu và cách nói khác của 64 mục FAQ:** câu nào cũng có câu trả lời. Đã sửa ba nhóm trước đó không ra kết quả: ProQuest và mạng của trường, mượn sách Bách khoa, “lịch thư viện”.
+- **Lỗi 500 đã sửa:** “in một trang bao nhiêu tiền” làm bản đang chạy trả lỗi 500 (`reader_help.py`).
+- **Biểu thức chính quy:** viết lại các biểu thức có thể chạy rất lâu với tin nhắn dài lặp lại. Ký tự NUL trả 422 thay vì lỗi 500 trên PostgreSQL.
+- **Chỉ mục vectơ:** bí danh `books_v2`, `knowledge_v2` nay đi theo cả bộ sưu tập đã dựng sẵn trước khi đổi mô hình.
+- **Chữ viết sai trong danh mục:** 73 biểu ghi có ký tự tổ hợp hỏng được sửa. Danh sách trước khi sửa được giữ lại.
+- **Kiểm chứng:** 3.745 Pytest đạt trong 166 tệp, 3 ca bỏ qua (hai ca cần Tesseract tiếng Việt, một ca cần bộ lệnh `pg_dump` cài trên máy), tất cả chạy trên PostgreSQL 16; 454/454 Vitest (52 bộ); 92/92 RAG (trích dẫn 56/56, từ chối 35/35); mọi thao tác quản trị thử với từng vai trò; 18.593 yêu cầu sai định dạng không gây lỗi 500; 2.256 tin nhắn dài lặp lại, chậm nhất 0,37 giây; 6/6 luồng Chrome và Edge; Ruff sạch. Ngoài ra hỏi lại 4.900 câu tự nhiên với tìm kiếm theo nghĩa bật.
 - **Diễn tập trên bản sao cơ sở dữ liệu thật:** mượn, trả, phí, xác nhận VNPAY giả lập đều đạt. Tạo dữ liệu mẫu hai lần liên tiếp rồi gỡ, số tài khoản, phiếu mượn, hội thoại, kho và danh mục của người khác giữ nguyên. Ảnh container trước đó vẫn chạy được trên cùng lược đồ. Lần đầu lộ lỗi không gửi lại cookie `Secure`, đã sửa và thêm test.
-- **Kỳ vọng kiểm thử đã đổi:** một ca trong `frontend/tests/upgrades.test.jsx`. Mẫu IEEE nay có dấu phẩy sau tên tác giả, đúng quy cách IEEE. Kỳ vọng cũ thiếu dấu này.
+- **PostgreSQL là cơ sở dữ liệu duy nhất (ADR-0006, 23/12/2026):**
+  - Bỏ lớp SQLite và FTS5, kho đồng bộ hai máy `uth_sync`, bảy công cụ chuyển đổi, hai tệp Compose riêng và nút sao lưu tệp SQLite trong trang quản trị.
+  - `python -m app.cli init-db` tạo hoặc nâng schema. `compose.yaml` có sẵn dịch vụ `postgres` và chạy bước này trước ứng dụng. Đã dựng thử từ máy trống tới khi `/ready` báo sẵn sàng, sao lưu, khôi phục vào cơ sở dữ liệu mới, dừng rồi mở lại PostgreSQL.
+  - Mỗi ca kiểm thử có cơ sở dữ liệu riêng nhân bản từ một mẫu. Số ca giảm từ 4.100 xuống 3.745 vì nhiều ca trước đây chạy hai lần trên hai hệ, cộng với các ca chỉ dành cho SQLite đã bỏ.
+  - Bản trình diễn dùng container `uth-demo-db`. Nạp 27.969 biểu ghi mất khoảng 50 giây ở lần đầu, các lần sau dùng lại.
+  - Lỗi chỉ có ở PostgreSQL tìm thấy khi chuyển kiểm thử: tra một từ gõ sai (`olimpic`) không ra sách; ô tìm kiếm của cán bộ phân biệt chữ hoa và chữ thường; hai lượt nhập cùng lúc lưu trùng một trang; cấu hình Compose dùng máy chủ `postgres` nội bộ bị từ chối vì không có TLS. Tất cả đã sửa.
+  - Lỗi giao diện tìm thấy khi chạy sáu trình duyệt dưới tải: chữ vừa gõ ở mười ô nhập có thể bị mất khi trang bận. Trước khi sửa lỗi 5/16 lượt, sau khi sửa 0/24 lượt.
+- **Kỳ vọng kiểm thử đã đổi:** một ca trong `frontend/tests/upgrades.test.jsx`, vì mẫu IEEE nay có dấu phẩy sau tên tác giả, đúng quy cách IEEE. Ba ca trước đây chờ câu hỏi lại nay chờ câu trả lời: “Cơ sở 1 14/02…” (`test_audit_backend_services.py`), Python kèm giờ đóng cửa (`test_qa_hardening_regressions.py`) và `mixed-book-hours` (`tests/evaluation/questions.json`). Khi làm lại biểu mẫu và trang đầu cho người quản trị, các ca giao diện `adminAnalytics`, `platform`, `adminDocumentImport` (nút “Lưu bản nháp”), `adminRbacAndAudit`, `package1UxPolish`, `adminOcrAndSync` (thủ thư vào trang Công việc hôm nay) đổi theo.
 
 # Đóng phí VNPAY sandbox, FAQ từ LIC và sao lưu tự động · 22/12/2026
 

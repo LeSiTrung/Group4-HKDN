@@ -14,7 +14,7 @@ Hệ thống ưu tiên câu trả lời có căn cứ từ dữ liệu đã rà 
 
 - **Hỏi nhiều ý trong cùng một tin nhắn**. Ví dụ “Quên mật khẩu OPAC thì làm sao? Tìm tài liệu số và tải ebook thế nào?” Trợ lý tra riêng từng ý, trình bày theo thứ tự câu hỏi và đặt liên kết nguồn dưới từng phần. Để dễ nhận diện, hãy dùng dấu hỏi giữa các ý. Tính năng ghép tối đa ba hướng dẫn khi các mục khớp rõ ràng. Nếu một ý khớp chính xác với quy định hoặc mức phí đang chờ xác nhận, trợ lý nhắc hỏi thủ thư và không trích số liệu chưa duyệt.
 - **Hỏi đáp dịch vụ thư viện có dẫn nguồn**: trả lời theo kho tri thức đã duyệt và lịch phục vụ 3 cơ sở (ưu tiên ngoại lệ theo ngày), giữ ngữ cảnh hội thoại nhiều lượt và không bịa chính sách hay giao dịch.
-- **Tra cứu danh mục đa nguồn (OPAC, MARC, DSpace)**: tìm theo từ khóa và so khớp gần đúng (PostgreSQL FTS và pg_trgm ở chế độ trực tiếp; SQLite FTS5 ở chế độ local/demo), hoặc tìm ngữ nghĩa (FastEmbed + Qdrant), hiển thị tóm tắt đã làm sạch và trích dẫn URL biểu ghi nguồn.
+- **Tra cứu danh mục đa nguồn (OPAC, MARC, DSpace)**: tìm theo từ khóa và so khớp gần đúng (PostgreSQL FTS và `pg_trgm`), hoặc tìm ngữ nghĩa (FastEmbed + Qdrant), hiển thị tóm tắt đã làm sạch và trích dẫn URL biểu ghi nguồn.
 - **Mượn trả tài liệu giấy tích hợp**: bạn đọc đăng nhập có thể đăng ký, gia hạn hoặc hủy phiếu mượn sách giấy trên giao diện `#loans`, thẻ tài liệu hoặc nhờ chatbot hỗ trợ; thủ thư giao và nhận lại sách theo mã phiếu, ghi nhận phí trễ hạn. Phiếu chưa nhận sau 3 ngày tự hủy để trả lại bản sách. Website tính số bản còn từ kho và phiếu mượn của chính ứng dụng. Hạn mức mặc định được ghi nhãn riêng. Tài liệu số luôn hiển thị nút **Đọc trực tuyến**.
 - **Giọng đọc tiếng Việt ngoại tuyến**: ưu tiên giọng hệ thống của trình duyệt và dự phòng bằng Piper TTS (`vi_VN-vais1000-medium`) đóng gói sẵn trong Docker.
 - **Quản trị và giám sát không lộ PII**: bảng tổng quan p50/p95 độ trễ, xu hướng 7 ngày, hàng đợi **Khoảng trống tri thức** (`#admin/gaps`) có vòng đời xử lý (`resolved`/`dismissed`), duyệt kho tri thức, danh mục, lịch phục vụ, phản hồi và quản lý mượn trả (`#admin/circulation`).
@@ -23,7 +23,7 @@ Hệ thống ưu tiên câu trả lời có căn cứ từ dữ liệu đã rà 
 
 - **Góc học tập** tại `#study` có tủ sách theo tài khoản, ghi chú, chủ đề theo dõi và xuất nhiều trích dẫn. Dùng Ctrl + K hoặc Cmd + K để tra cứu nhanh. Thử hỏi “Lộ trình học Python 8 tuần” hoặc “Tìm tài liệu cho đồ án học máy”.
 - **Đọc tệp riêng** xử lý một hoặc hai tệp PDF có lớp chữ, DOCX, PPTX, TXT hoặc MD trong bộ nhớ trình duyệt. Bấm Xóa tài liệu hoặc rời Góc học tập để bỏ tệp. Tìm đoạn và tạo thẻ ôn tập dựa vào văn bản trích xuất, có thể bỏ sót bảng và hình.
-- **Công việc & đối chiếu** giúp thủ thư giao việc, ghi kết luận và xem các câu hỏi đang công bố có cùng nội dung sau chuẩn hóa nhưng khác câu trả lời. Đây là gợi ý để người phụ trách xem xét. Công việc đã đóng không tự thay đổi tri thức.
+- **Công việc hôm nay** là trang đầu của thủ thư: số câu hỏi chưa trả lời được, bản nháp, mục bị trả lại, phiếu chờ giao, sách quá hạn và các nút làm nhanh. Trang cũng giúp giao việc, ghi kết luận và xem các câu hỏi đang công bố có cùng nội dung sau chuẩn hóa nhưng khác câu trả lời. Đây là gợi ý để người phụ trách xem xét. Công việc đã đóng không tự thay đổi tri thức.
 - **Nhập từ tệp** hỗ trợ ánh xạ cột theo dạng `Nhan đề riêng=title`, sửa nhiều dòng, xuất các dòng lỗi thành XLSX để chỉnh rồi nhập lại. Với Ollama, thủ thư có thể đề xuất câu hỏi từ tối đa 4.000 ký tự đầu của câu trả lời. Mục được chuyển về nháp, giữ nguyên nội dung nguồn.
 
 ## Bắt đầu nhanh
@@ -75,15 +75,15 @@ Kịch bản `scripts/evaluate_ocr.py` dùng phông DejaVu Sans hoặc Arial. T�
 
 1. Mở **Kho tri thức** hoặc **Danh mục tài liệu**, chọn **Nhập từ tệp**. Mỗi lô tối đa 10 tệp, tổng cộng 10 MiB và 200 mục. Khi phân tích trực tiếp, giữ hộp thoại mở. Với **Phân tích nền**, chờ máy chủ nhận lô rồi có thể đóng trình duyệt. Đăng nhập lại bằng cùng tài khoản, vào đúng mục nhập và chọn **Mở kết quả**. Máy chủ chỉ ghi dữ liệu vào kho khi bạn xác nhận lưu.
 
-   Hàng đợi xử lý đồng thời hai lô, giữ tối đa 5 lô mỗi tài khoản và 24 lô tổng cộng. Khi dùng SQLite local, máy chủ lưu lô tạm trong `import-previews/` của thư mục dữ liệu. Khi dùng PostgreSQL trực tiếp, máy chủ dùng hàng đợi chia sẻ trong bảng `uth_library.previews`. Bản xem trước có thể chứa nội dung tài liệu; giới hạn quyền đối với thư mục, bảng và bản sao lưu liên quan.
+   Hàng đợi xử lý đồng thời hai lô, giữ tối đa 5 lô mỗi tài khoản và 24 lô tổng cộng. Hàng đợi nằm trong bảng `uth_library.previews`. Bản xem trước có thể chứa nội dung tài liệu; giới hạn quyền đối với bảng và bản sao lưu liên quan.
 
    Nếu backend khởi động lại trong vòng một giờ từ lúc nhận lô, hệ thống đọc lại lô bị gián đoạn từ đầu. Sau khi đọc xong, bản xem trước và PDF đối chiếu có hạn một giờ, kể cả khi khởi động lại. Lúc máy chủ dừng, các bản hết hạn được dọn ở lần khởi động tiếp theo. Hủy tác vụ sẽ xóa bản lưu và dừng xử lý ở lần kiểm tra tiếp theo giữa các tệp hoặc trang OCR. Giao diện tự kết nối lại khi máy chủ hoạt động trở lại.
 2. Chọn **Đối chiếu PDF** để xem bản gốc bên cạnh nội dung trích xuất. Nếu trình duyệt không hỗ trợ xem PDF nhúng, dùng liên kết mở tệp gốc. Tesseract dùng dữ liệu `osd` để phát hiện ảnh xoay, tự cân độ tương phản và chỉnh nghiêng nhẹ. Trang quá ít chữ có thể không xác định được hướng.
-3. Thủ thư lưu tri thức dưới dạng bản nháp và **Gửi duyệt**. Quản trị viên lọc **Chờ duyệt**, kiểm tra nguồn và chọn **Duyệt và xuất bản** hoặc **Trả lại để sửa** kèm lý do. Mục đang chờ duyệt bị khóa chỉnh sửa. Người gửi không tự duyệt được mục đã gửi. Quản trị viên vẫn có thể xuất bản trực tiếp bản nháp chưa gửi.
+3. Biểu mẫu tri thức báo câu trùng, cho chọn nguồn đã dùng và **Hỏi thử** chatbot trước khi lưu. Thủ thư bấm **Lưu và gửi duyệt**, hoặc **Đề xuất sửa** với mục đã xuất bản. Quản trị viên lọc **Chờ duyệt**, kiểm tra nguồn và chọn **Duyệt và xuất bản** hoặc **Trả lại để sửa** kèm lý do. Mục đang chờ duyệt bị khóa chỉnh sửa. Người gửi không tự duyệt được mục đã gửi. Quản trị viên vẫn có thể xuất bản trực tiếp bản nháp chưa gửi.
 4. **Phiên bản** hiển thị nội dung trước các lần sửa. Khôi phục thay thế nội dung hiện tại bằng bản nháp, tạm ngừng xuất bản cho đến khi duyệt lại. Nếu người khác đã sửa mục đang mở, giao diện giữ nội dung bạn đang soạn để đối chiếu. Sao chép phần cần giữ rồi mở lại bản mới nhất trước khi lưu. **Tìm câu hỏi trùng** đối chiếu toàn bộ kho tri thức, hiển thị 50 cặp tương đồng nhất đạt ngưỡng. Khi mô hình chưa nạp, hệ thống so khớp từ và ký tự. Cán bộ tự quyết định cách xử lý.
 5. **Lịch sử nhập liệu** cho phép quản trị viên hoàn tác lô nhập từ giao diện. Thủ thư chỉ thấy lô của mình. Hệ thống kiểm tra cả lô trong một giao dịch và từ chối hoàn tác nếu dữ liệu đã thay đổi hoặc có liên kết như tồn kho, mượn trả, kiểm duyệt. Lịch sử và phiên bản chỉ ghi nhận thao tác từ khi cập nhật ứng dụng.
 
-SQLite local tạo hoặc nâng lược đồ khi khởi động. PostgreSQL trực tiếp yêu cầu schema `uth_library` ở revision Alembic `0010_fee_payments`; ứng dụng kiểm tra revision khi khởi động, không tự chạy migration. [Sao lưu và khôi phục](docs/operations.md) trước khi cập nhật. Để dùng OCR trên máy chủ Linux cần có `tesseract-ocr-osd`, `tesseract-ocr-vie`, `tesseract-ocr-eng` và các gói Python trong `backend/requirements.txt`. Với Docker, dựng lại ảnh ứng dụng để nhận các gói mới.
+Cơ sở dữ liệu cần schema `uth_library` ở revision Alembic `0010_fee_payments`. Chạy `python -m app.cli init-db` để tạo hoặc nâng schema; ứng dụng chỉ kiểm tra revision khi khởi động, không tự chạy migration. [Sao lưu và khôi phục](docs/operations.md) trước khi cập nhật. Để dùng OCR trên máy chủ Linux cần có `tesseract-ocr-osd`, `tesseract-ocr-vie`, `tesseract-ocr-eng` và các gói Python trong `backend/requirements.txt`. Với Docker, dựng lại ảnh ứng dụng để nhận các gói mới.
 
 Bạn đọc đăng nhập sẽ thấy số sách sắp đến hạn trong ba ngày tới trên thanh điều hướng và danh sách cụ thể tại **Sách đang mượn** khi dùng phân hệ mượn trả nội bộ. Thông báo chỉ xuất hiện trong ứng dụng. Trang **Tổng quan** so sánh tỷ lệ tự giải quyết của hai khoảng bảy ngày theo UTC, bao gồm ngày hiện tại.
 
@@ -93,15 +93,14 @@ Bạn đọc đăng nhập sẽ thấy số sách sắp đến hạn trong ba ng
 flowchart LR
     U[Trình duyệt / React SPA] -->|HTTP/JSON + Cookie phiên| API[FastAPI — 1 tiến trình Uvicorn]
     C[Messenger / Zalo OA] -->|Webhook đã ký HMAC/SHA256| API
-    API -->|Production trực tiếp| PG[(PostgreSQL · uth_library)]
-    API -->|Local/demo mặc định| SQLITE[(SQLite WAL + FTS5)]
+    API --> PG[(PostgreSQL 16 · uth_library)]
     API --> V[(Qdrant + FastEmbed ONNX)]
     API --> LLM[Ollama — qwen3:1.7b]
     API --> TTS[Piper TTS — tiếng Việt]
     API -.->|Đọc công khai có giới hạn| LIC[LIC / DSpace UTH]
 ```
 
-Xem phân tích luồng dữ liệu, ranh giới bảo mật và các quyết định kiến trúc tại [Kiến trúc hệ thống](docs/architecture.md) và [Các quyết định kiến trúc (ADR)](docs/decisions/README.md). Xem [migration PostgreSQL](backend/app/database/migrations/) hoặc [lược đồ SQLite](backend/app/database/connection.py).
+Xem phân tích luồng dữ liệu, ranh giới bảo mật và các quyết định kiến trúc tại [Kiến trúc hệ thống](docs/architecture.md) và [Các quyết định kiến trúc (ADR)](docs/decisions/README.md). Xem [migration PostgreSQL](backend/app/database/migrations/) để biết lược đồ dữ liệu.
 
 ## Bản đồ tài liệu
 

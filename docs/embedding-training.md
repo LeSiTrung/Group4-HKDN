@@ -1,6 +1,6 @@
 # Huấn luyện mô hình nhúng cho danh mục UTH
 
-Thử nghiệm huấn luyện tinh chỉnh mô hình truy xuất cục bộ từ `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` với 384 chiều.
+Hướng dẫn huấn luyện tinh chỉnh mô hình truy xuất cục bộ 384 chiều. Bản đang dùng xuất phát từ `intfloat/multilingual-e5-small`; các bản trước ngày 22/12/2026 xuất phát từ `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`. Lý do đổi nằm ở [ADR-0005](decisions/0005-e5-small-embedding-base.md).
 
 ## Môi trường
 
@@ -55,6 +55,34 @@ Tập cố định có 5.568 tài liệu từ 5.569 bản chụp. Một biểu g
 Bộ dữ liệu và kết quả nằm tại `training/runtime/dataset-2026-10-31/`, `training/runtime/uth-minilm-2026-10-31/metrics.json` và `final/`. Kết quả là `WIN` trên bộ truy vấn tổng hợp. Báo cáo lưu mã băm dữ liệu và phiên bản gói. `base_revision` có giá trị rỗng sau khi nạp lại điểm lưu, nên chưa thể tái hiện với đúng phiên bản gốc trên Hub chỉ từ báo cáo này.
 
 Mười hai kiểm thử dữ liệu bao phủ việc gom nhóm và chia tập theo quy tắc cố định, tài liệu trùng, tách tác giả, dữ liệu lỗi hoặc bị rút, tính toàn vẹn của nguồn, cờ công bố, bảo vệ đầu ra đã ghi và dữ liệu đánh giá bị hỏng. Lần thử riêng với 209 biểu ghi đã chạy một bước CUDA thực, nạp lại điểm lưu và đo trước, sau trên hai tập. Mức cấp phát cao nhất là 1,93 GB và lần thử mất 9,06 giây sau khi nạp mô hình. Điểm giữ nguyên qua một bước làm nóng.
+
+### Lần chạy ngày 22/12/2026
+
+Dữ liệu là bộ đã chốt ngày 26/11/2026 với 28.003 biểu ghi, 33.138 cặp huấn luyện, 1.767 cặp phát triển và 5.698 cặp kiểm tra. Mọi lần chạy dùng cùng hạt giống 31, tối đa 128 đơn vị tách từ và RTX 3060 6 GB. Các bản 2.000 bước dùng cỡ lô 32, tốc độ học 3e-5 và mất khoảng 11 đến 12 phút.
+
+```powershell
+cd training
+.venv/Scripts/python.exe train_embedding.py --dataset runtime/uth-minilm-2026-11-26/dataset --output runtime/uth-e5small-2026-12-22-faq --base-model intfloat/multilingual-e5-small --steps 2000 --batch-size 32 --lr 3e-5 --eval-batch-size 128 --faq "../data/faq/*.json" --faq-share .3 --held-out ../tests/evaluation/*.json
+```
+
+| Mô hình (FP32, đo trên GPU) | Hit@1 | Hit@5 | nDCG@5 |
+|---|---:|---:|---:|
+| MiniLM, chưa huấn luyện | 0,276 | 0,404 | 0,346 |
+| MiniLM, 500 bước (bản cũ) | 0,472 | 0,644 | 0,564 |
+| MiniLM, 2.000 bước | 0,577 | 0,774 | 0,680 |
+| E5-small, chưa huấn luyện | 0,456 | 0,599 | 0,532 |
+| E5-small, 2.000 bước, chỉ dữ liệu sách | 0,713 | 0,878 | 0,801 |
+| **E5-small, 2.000 bước, trộn FAQ (bản dùng)** | **0,703** | **0,878** | **0,796** |
+
+`--faq` đưa các cách hỏi trong kho FAQ vào mỗi lô theo tỷ lệ `--faq-share`. Mỗi FAQ xuất hiện tối đa một lần trong một lô, nên không tự thành mẫu sai của chính nó. Một phần câu được bỏ dấu, bỏ dấu hỏi hoặc thêm lời chào để giống cách bạn đọc gõ. `--held-out` loại mọi câu có trong các bộ chấm, không phân biệt dấu và chữ hoa. Sau khi loại còn 64 FAQ với 1.036 cặp.
+
+Phần trộn này là cần thiết. Bản chỉ học dữ liệu sách làm Hit@1 trên 72 câu hỏi thủ tục giảm từ 86,1% xuống 77,8%, còn bản trộn FAQ đạt 90,3%.
+
+Để chấm một bản đã xuất trên CPU bằng đúng trình nạp của ứng dụng, dùng `training/evaluate_export.py`:
+
+```powershell
+backend/.venv/Scripts/python.exe training/evaluate_export.py --dataset training/runtime/dataset-2026-10-31 training/runtime/uth-minilm-2026-11-26/dataset --export training/runtime/uth-e5small-2026-12-22-faq/onnx-int8-parity.json --output tmp/embedding.json
+```
 
 Ứng dụng dùng ONNX và FastEmbed. Trước khi thay mô hình đang phục vụ, cần xác minh bản xuất, kiểm tra vectơ tương đương, tạo chỉ mục riêng theo phiên bản, đối chiếu hồi quy và đánh giá trên truy vấn giữ riêng có cán bộ thư viện duyệt. Dùng mô hình gốc nếu bản thử bị giảm điểm hoặc chưa xác minh được bản xuất.
 

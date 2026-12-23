@@ -1,6 +1,6 @@
 # Trung tâm tài liệu Trợ lý Thư viện UTH
 
-Tài liệu dự án được phân loại theo bốn nhóm của khung **Diátaxis** để người đọc tìm đúng nội dung theo mục tiêu mà không cần đọc lặp lại đặc tả OpenAPI (`/docs` và `/openapi.json` chỉ bật trong chế độ kiểm thử) hoặc lược đồ SQL ([PostgreSQL](../backend/app/database/migrations/) và [SQLite](../backend/app/database/connection.py)).
+Tài liệu dự án được phân loại theo bốn nhóm của khung **Diátaxis** để người đọc tìm đúng nội dung theo mục tiêu mà không cần đọc lặp lại đặc tả OpenAPI (`/docs` và `/openapi.json` chỉ bật trong chế độ kiểm thử) hoặc [lược đồ PostgreSQL](../backend/app/database/migrations/).
 
 **Bàn giao HKDN:** [Báo cáo, slide và kịch bản](thesis/bao-cao-hkdn/README.md) · [Ma trận nghiệm thu](validation/hkdn-release.md) · [Diễn tập vận hành và khôi phục](validation/hkdn-operations.md).
 
@@ -24,9 +24,9 @@ Quy trình cụ thể cho vận hành, thu thập, nhập dữ liệu và huấn
 - [Vận hành, triển khai và sao lưu](operations.md) — cài trên Linux, Docker Compose + HTTPS, bảng biến môi trường, giọng đọc Piper TTS, giám sát quản trị, lịch DSpace, sao lưu và khôi phục.
 - [Thu thập nguồn công khai LIC](lic-collection.md) — thu thập HTML và tệp đính kèm PDF/DOCX từ LIC để đưa vào hàng đợi duyệt.
 - [Thu thập biên mục OPAC](opac-collection.md) — thu thập danh sách và trường MARC công khai, cơ chế tiếp tục và đối soát `manifest.json`.
-- [Nhập siêu dữ liệu OPAC và MARC](opac-import.md) — kiểm tra checksum, nhập và làm giàu biểu ghi MARC vào SQLite.
+- [Nhập siêu dữ liệu OPAC và MARC](opac-import.md) — kiểm tra checksum, nhập và làm giàu biểu ghi MARC vào danh mục.
 - [Nhập siêu dữ liệu DSpace công khai](dspace-import.md) — thu thập, chuẩn hóa, đối soát gia tăng theo `<lastmod>` và lập lịch tự động trên Windows/Linux.
-- [Huấn luyện mô hình nhúng](embedding-training.md) — chuẩn bị tập giám sát yếu và tinh chỉnh MiniLM đa ngôn ngữ.
+- [Huấn luyện mô hình nhúng](embedding-training.md) — chuẩn bị tập giám sát yếu và tinh chỉnh mô hình nhúng đa ngôn ngữ (E5-small, trước đó là MiniLM).
 - [Xuất mô hình nhúng ONNX](embedding-export.md) — xuất mô hình sang ONNX và kiểm chứng tương đương số học với PyTorch/FastEmbed.
 - [Kiểm chứng mô hình nhúng thử nghiệm](candidate-runtime.md) — cấu hình `EMBEDDING_EXPORT` (FP32 / INT8), dựng chỉ mục `books_chunks_v2_*` và tái hiện phép đo truy xuất.
 
@@ -48,5 +48,5 @@ Hợp đồng tích hợp, nguồn dữ liệu, ma trận kiểm thử và báo 
 
 ## Nguyên tắc bảo trì tài liệu
 
-- **Nguồn sự thật duy nhất**: không sao chép danh sách endpoint (xem `/docs` hoặc `/openapi.json`) hay danh sách cột SQL (xem [connection.py](../backend/app/database/connection.py)) vào tài liệu văn bản.
+- **Nguồn sự thật duy nhất**: không sao chép danh sách endpoint (xem `/docs` hoặc `/openapi.json`) hay danh sách cột SQL (xem [migration](../backend/app/database/migrations/versions/)) vào tài liệu văn bản.
 - **Tài liệu cập nhật cùng mã nguồn**: khi đổi biến môi trường, lệnh CLI, luồng mượn trả hoặc hợp đồng API, cập nhật tài liệu tương ứng trong cùng đợt thay đổi và giữ rõ giới hạn nghiệm thu.

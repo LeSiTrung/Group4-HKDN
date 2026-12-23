@@ -1,10 +1,10 @@
 # Kiến trúc hệ thống Trợ lý Thư viện UTH
 
-Tài liệu này mô tả cấu trúc tổng thể, luồng xử lý chính, ranh giới dữ liệu và mô hình bảo mật của **Trợ lý Thư viện UTH** ở mức hệ thống. Để xem chi tiết từng quyết định thiết kế và phương án đã loại, đọc thêm [Các quyết định kiến trúc (ADR)](decisions/README.md). Xem [ma trận API](test-cases.md), [migration PostgreSQL](../backend/app/database/migrations/) và [lược đồ SQLite](../backend/app/database/connection.py). Swagger (`/docs`) và `/openapi.json` chỉ bật khi tạo app ở chế độ kiểm thử.
+Tài liệu này mô tả cấu trúc tổng thể, luồng xử lý chính, ranh giới dữ liệu và mô hình bảo mật của **Trợ lý Thư viện UTH** ở mức hệ thống. Để xem chi tiết từng quyết định thiết kế và phương án đã loại, đọc thêm [Các quyết định kiến trúc (ADR)](decisions/README.md). Xem [ma trận API](test-cases.md) và [các bước nâng schema](../backend/app/database/migrations/). Swagger (`/docs`) và `/openapi.json` chỉ bật khi tạo app ở chế độ kiểm thử.
 
 ## 1. Tổng quan thành phần
 
-Ứng dụng chạy theo mô hình **một tiến trình FastAPI/Uvicorn** phục vụ đồng thời API (`/api/*`, `/health`, `/ready`) và bản dựng tĩnh React/Vite (`frontend/dist`), dùng SQLite WAL + FTS5 mặc định cho local/demo, hoặc PostgreSQL trực tiếp cho dữ liệu nghiệp vụ của triển khai production theo [runbook HA](../deploy/cloudflare/HA.md). CI dùng PostgreSQL 16 làm môi trường thử. Qdrant + FastEmbed là chỉ mục tìm kiếm ngữ nghĩa, không thay thế kho dữ liệu nghiệp vụ ([main.py](../backend/app/main.py), [ADR-0001](decisions/0001-single-process-sqlite-wal-local-qdrant.md)).
+Ứng dụng chạy theo mô hình **một tiến trình FastAPI/Uvicorn** phục vụ đồng thời API (`/api/*`, `/health`, `/ready`) và bản dựng tĩnh React/Vite (`frontend/dist`), và lưu mọi dữ liệu nghiệp vụ trong **PostgreSQL 16** ([ADR-0006](decisions/0006-postgresql-only.md)). Bản chạy thật, máy lập trình, bản trình diễn và CI dùng chung một loại cơ sở dữ liệu. Qdrant + FastEmbed là chỉ mục tìm kiếm ngữ nghĩa dựng lại được, không thay thế kho dữ liệu nghiệp vụ ([main.py](../backend/app/main.py)).
 
 ```mermaid
 flowchart TB
@@ -24,8 +24,8 @@ flowchart TB
         TTS["Piper TTS\n(vi_VN-vais1000-medium, bộ đệm WAV LRU)"]
     end
 
-    subgraph Storage["Lưu trữ cục bộ / nội bộ"]
-        SQLITE[("SQLite WAL + FTS5\nlibrary.sqlite3 (SCHEMA_VERSION=4)")]
+    subgraph Storage["Lưu trữ nội bộ"]
+        PG[("PostgreSQL 16 · uth_library\npg_trgm · tsvector")]
         QDRANT[("Qdrant\n(cục bộ hoặc --profile qdrant)")]
         OLLAMA["Ollama\n(qwen3:1.7b mặc định)"]
     end
@@ -41,8 +41,7 @@ flowchart TB
     MW --> API
     API --> SVC
     API --> TTS
-    SVC -->|Local/demo mặc định| SQLITE
-    SVC -->|UTH_POSTGRES_URL| PG[("PostgreSQL trực tiếp · uth_library<br/>pg_trgm · tsvector")]
+    SVC --> PG
     PG -->|Cùng giao dịch| OUTBOX["vector_outbox"]
     OUTBOX -->|Worker| QDRANT
     SVC --> QDRANT
@@ -59,7 +58,7 @@ flowchart TB
 | Cổng vào, middleware & kiểm tra sức khỏe | [main.py](../backend/app/main.py) · [config.py](../backend/app/config.py) · [security.py](../backend/app/security.py) | Nạp cấu hình, gắn `X-Request-Id`, thu thập chỉ số độ trễ p50/p95 trong tiến trình, giới hạn kích thước/tần suất/CSRF/CSP, phục vụ `/health`, `/ready` và `frontend/dist`. |
 | API nghiệp vụ & quản trị | `backend/app/api/` | Tách router theo miền: `chat`, `catalog`, `circulation`, `auth`, `history`, `speech`, `admin`, `feedback_review`, `library`, `channels`, `demo_reservations`. |
 | Dịch vụ cốt lõi | `backend/app/services/` | Định tuyến hỏi đáp ([assistant.py](../backend/app/services/assistant.py)), truy xuất lai ([retrieval.py](../backend/app/services/retrieval.py)), chỉ mục vectơ ([rag_service.py](../backend/app/services/rag_service.py)), sinh câu trả lời có kiểm chứng ([llm_service.py](../backend/app/services/llm_service.py)), mượn trả ([circulation.py](../backend/app/services/circulation.py)), tích hợp an toàn ([integrations.py](../backend/app/services/integrations.py)). |
-| Dữ liệu & CLI vận hành | [connection.py](../backend/app/database/connection.py) · [cli.py](../backend/app/cli.py) · `scripts/` | Lược đồ SQLite + FTS5 + trigger `catalog_revision`, CLI `create-admin`/`index`/`ai-check`/`ai-warmup`/`model-status`/`import-knowledge`/`backup`, và bộ tập lệnh thu thập, đối soát, đánh giá, khôi phục. |
+| Dữ liệu & CLI vận hành | [postgres.py](../backend/app/database/postgres.py) · [setup.py](../backend/app/database/setup.py) · [cli.py](../backend/app/cli.py) · `scripts/` | Kết nối dùng chung (pool), schema và các bước nâng cấp Alembic, CLI `init-db`/`create-admin`/`index`/`ai-check`/`ai-warmup`/`model-status`/`import-knowledge`, và bộ tập lệnh thu thập, đối soát, đánh giá, diễn tập khôi phục. |
 
 ## 2. Luồng định tuyến câu hỏi và RAG có căn cứ
 
@@ -69,7 +68,7 @@ Mọi tin nhắn gửi tới `/api/chat` (hoặc `/api/chat/stream` và webhook 
 flowchart TD
     Q["Câu hỏi bạn đọc + ngữ cảnh tối đa 6 lượt"] --> R{"Phân loại ý định xác định"}
     R -->|"Lịch mở cửa / địa chỉ 3 cơ sở"| H["Đối chiếu bảng schedules theo ngày/cơ sở\n+ lịch chuẩn LIC 2024/11"]
-    R -->|"Tra cứu sách / tóm tắt / MARC / ISBN"| C["PostgreSQL hoặc SQLite FTS5 + chuẩn hóa tiếng Việt\n(+ Qdrant ngữ nghĩa nếu >= 2 từ có nghĩa)"]
+    R -->|"Tra cứu sách / tóm tắt / MARC / ISBN"| C["PostgreSQL FTS + pg_trgm + chuẩn hóa tiếng Việt\n(+ Qdrant ngữ nghĩa nếu >= 2 từ có nghĩa)"]
     R -->|"Mượn sách / xem sách đang mượn"| L["Kiểm tra circulation: sách giấy -> đề nghị/thao tác;\nsách số -> nút Đọc trực tuyến"]
     R -->|"Câu hỏi nghiệp vụ / quy định"| K["Truy xuất lai kho tri thức:\nTừ khóa + Qdrant (gộp RRF k=60)"]
 
@@ -117,16 +116,14 @@ stateDiagram-v2
 
 | Kho dữ liệu | Vai trò | Lưu ý đồng bộ & sao lưu |
 | --- | --- | --- |
-| `DATA_DIR/library.sqlite3` | Nguồn chính khi dùng SQLite độc lập: tài khoản, phiên, hội thoại, phản hồi, `gap_resolutions`, kho tri thức, lịch phục vụ, danh mục `books`/`book_marc`/`book_dspace_sync`, tồn kho & khoản mượn `catalog_stock`/`catalog_loans`, sổ chống gửi lặp `renewals`/`channel_events`, token làm mới `channel_tokens`, mã đặt lại mật khẩu đã băm `password_resets`, giao dịch đóng phí `fee_payments`/`fee_payment_loans`, nhật ký `audit`. | Sao lưu nhất quán khi đang chạy bằng `app.cli backup`; khôi phục ngoại tuyến bằng `scripts/restore.py` (tự thu hồi phiên cũ). |
-| PostgreSQL trực tiếp | Schema `uth_library`, Alembic `0010_fee_payments`. Các bảng nghiệp vụ thay thế tệp SQLite. Chỉ mục toàn văn, ISBN, `pg_trgm` và `vector_outbox` cập nhật theo giao dịch. | Chọn `UTH_POSTGRES_URL`, để trống `UTH_DATABASE_URL`. [Sơ đồ](thesis/bao-cao-hkdn/diagrams/08-postgres.mmd) và [vận hành](operations.md). |
-| HA kiểu cũ | `UTH_DATABASE_URL` chọn `uth_sync` với bản chiếu SQLite. | Không bật đồng thời với chế độ trực tiếp. Xem [quy trình HA](../deploy/cloudflare/HA.md). |
-| `books_fts` + `catalog_revision` (trong SQLite) | Chỉ mục tìm kiếm toàn văn tiếng Việt không dấu/có dấu và bộ đếm phiên bản làm mất hiệu lực bộ nhớ đệm danh mục. | Tự động cập nhật qua SQLite trigger khi `books` hoặc `book_marc` thay đổi. |
-| `DATA_DIR/vectors` (hoặc dịch vụ Qdrant) | Chỉ mục ngữ nghĩa tái tạo được cho `knowledge` và `books`, đặt tên bộ sưu tập theo mã băm mô hình/cấu hình. | Không phải bản sao lưu duy nhất; lưu dấu vân tay đồng bộ trong bảng `meta` của kho nghiệp vụ để bỏ qua quét lại khi khởi động. |
+| PostgreSQL 16, schema `uth_library` (Alembic `0010_fee_payments`) | Nguồn chính của mọi dữ liệu: tài khoản, phiên, hội thoại, phản hồi, `gap_resolutions`, kho tri thức, lịch phục vụ, danh mục `books`/`book_marc`/`book_dspace_sync`, tồn kho & khoản mượn `catalog_stock`/`catalog_loans`, sổ chống gửi lặp `renewals`/`channel_events`, token làm mới `channel_tokens`, mã đặt lại mật khẩu đã băm `password_resets`, giao dịch đóng phí `fee_payments`/`fee_payment_loans`, bản xem trước nhập liệu `previews`, nhật ký `audit`. | Chọn bằng `UTH_POSTGRES_URL`. Sao lưu bằng `pg_dump` hằng ngày, khôi phục bằng `pg_restore`. [Sơ đồ](thesis/bao-cao-hkdn/diagrams/08-postgres.mmd) và [vận hành](operations.md#sao-lưu). |
+| `book_search`, `knowledge_search`, `catalog_revision` (trong PostgreSQL) | Chỉ mục toàn văn tiếng Việt không dấu/có dấu, ISBN, `pg_trgm` và bộ đếm phiên bản làm mất hiệu lực bộ nhớ đệm danh mục. | Trigger cập nhật trong cùng giao dịch khi `books`, `book_marc` hoặc `knowledge` thay đổi. |
+| `DATA_DIR/vectors` (hoặc dịch vụ Qdrant) | Chỉ mục ngữ nghĩa tái tạo được cho `knowledge` và `books`, đặt tên bộ sưu tập theo mã băm mô hình/cấu hình. | Không phải bản sao lưu duy nhất; lưu dấu vân tay đồng bộ trong bảng `vector_sync_state` để bỏ qua quét lại khi khởi động. |
 | `DATA_DIR/tts` & `/opt/piper-voices` | Mô hình giọng đọc Piper tiếng Việt `vi_VN-vais1000-medium` (kiểm tra SHA-256). | Ưu tiên `DATA_DIR/tts` trước `TTS_MODEL_DIR`; có bộ đệm WAV LRU 16 mục / 8 MiB trong RAM. |
 
 ## 5. Mô hình bảo mật và cô lập
 
-- **Xác thực và phiên**: mật khẩu băm bằng `pwdlib` (Argon2/PBKDF2), tối thiểu 12 ký tự; phiên lưu dạng mã băm trong bảng `sessions`, cookie `HttpOnly` + `SameSite` + `Secure` (bắt buộc trên HTTPS), tự vô hiệu hóa phiên cũ khi khôi phục bằng scripts/restore.py hoặc khóa tài khoản. Với pg_restore cần thu hồi phiên trước khi mở lưu lượng.
+- **Xác thực và phiên**: mật khẩu băm bằng `pwdlib` (Argon2/PBKDF2), tối thiểu 12 ký tự; phiên lưu dạng mã băm trong bảng `sessions`, cookie `HttpOnly` + `SameSite` + `Secure` (bắt buộc trên HTTPS), tự vô hiệu hóa khi khóa tài khoản. Sau khi khôi phục bằng `pg_restore`, thu hồi phiên trước khi mở lưu lượng.
 - **Phân quyền quản trị**: mọi route dưới `/api/admin/*` yêu cầu vai trò `admin` (được kiểm tra tự động qua toàn bộ OpenAPI tại [test_documented_contracts.py](../tests/test_documented_contracts.py)).
 - **Chống CSRF, vượt kích thước và quá tải** ([security.py](../backend/app/security.py)):
   - Mọi thao tác ghi từ trình duyệt kiểm tra header `X-Requested-With: LibraryAssistant` và `Origin` nằm trong `ALLOWED_ORIGINS` (không ký tự đại diện).

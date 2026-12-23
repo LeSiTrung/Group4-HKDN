@@ -15,14 +15,14 @@ $collection = 'backend/runtime/opac-public-20261101'
 
 Lệnh đầu xác minh checksum, số dòng, ID, URL, ngày và giới hạn trường. Lệnh thứ hai báo số ảnh chụp MARC hợp lệ có nội dung để nhập, thiếu, lỗi hoặc không có trường phù hợp. Đối chiếu hai báo cáo trước khi ghi. Từ khóa trên danh sách dài quá 1.000 ký tự được giữ đến hết từ khóa hoàn chỉnh trong giới hạn. Tệp nguồn giữ đủ dữ liệu.
 
-Dừng API trước khi nhập để chỉ mục sách được đồng bộ lúc khởi động lại. Sao lưu SQLite theo [hướng dẫn vận hành](operations.md#sao-lưu). Nếu dùng `DATA_DIR` riêng, chọn đường dẫn tuyệt đối phù hợp cho cả lệnh sao lưu, importer và tệp SQLite dưới đây.
+Dừng API trước khi nhập để chỉ mục sách được đồng bộ lúc khởi động lại. Sao lưu cơ sở dữ liệu theo [hướng dẫn vận hành](operations.md#sao-lưu). Cả hai lệnh dưới đây ghi vào cơ sở dữ liệu trong `UTH_POSTGRES_URL`.
 
 ## Nhập và xác minh
 
 ```powershell
 & $python scripts/import_opac.py "$collection/catalog-listings.jsonl" --apply --publish
 if ($LASTEXITCODE -ne 0) { throw 'Kiểm tra báo cáo nhập OPAC trước khi tiếp tục.' }
-& $python -m scripts.enrich_opac_marc $collection --apply backend/runtime/library.sqlite3
+& $python -m scripts.enrich_opac_marc $collection --apply
 ```
 
 Importer chỉ thêm URL mới và giữ thông tin biên tập đã có. Bước MARC chỉ ghi chủ đề, tóm tắt và đối tượng đọc từ các trường được hỗ trợ cho biểu ghi công khai có cùng URL nguồn. Chạy lại cùng ảnh chụp không cập nhật đè dữ liệu MARC. Giữ ngày đối chiếu của nguồn.

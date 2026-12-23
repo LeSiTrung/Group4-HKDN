@@ -11,7 +11,7 @@
 
 Đường dẫn tương đối, chẳng hạn `training/runtime/uth-minilm-2026-11-26/onnx-int8-parity.json`, được tìm từ thư mục làm việc trước, rồi từ thư mục gốc của dự án. Vì vậy có thể chạy lệnh tại `backend/` hoặc thư mục gốc. Cả hai chế độ đều kiểm tra 384 chiều, tổng hợp trung bình, chuẩn hóa, giới hạn 128 đơn vị tách từ và SHA-256 của từng tệp. Thiếu tệp, tệp đổi nội dung hoặc có tệp ngoài danh sách, kể cả `special_tokens_map.json` chưa kiểm chứng, đều khiến trình nạp từ chối dùng vectơ lưu sẵn. Trình nạp chạy ngoại tuyến. Tệp xác minh do người vận hành quản lý và ghi kết quả kỹ thuật cục bộ.
 
-Tên mô hình và định danh bộ sưu tập phụ thuộc vào mã băm của **mô hình, bộ tách từ và cấu hình**. Hai vùng `books` và `knowledge` đều có bộ sưu tập riêng cho mô hình thử nghiệm. Bộ sưu tập của mô hình gốc được giữ đến khi người vận hành dọn. `COMPACT_BOOK_CHUNKS=true` gộp nhan đề, chủ đề và tóm tắt vào đoạn `books_chunks_v2_*`, bỏ vectơ riêng chỉ chứa tác giả. Dấu vân tay tập dữ liệu được lưu trong `meta` của SQLite để tránh quét toàn bộ Qdrant khi khởi động lại. Nếu tệp mô hình thay đổi, cần xác minh bản xuất mới và khởi động lại. Mỗi lô xử lý tối đa 64 đoạn văn bản hoặc điểm vectơ. Khi có lỗi, các điểm cũ được giữ và các lô đã xong có thể tái sử dụng. Chỉ xóa đoạn cũ sau khi toàn bộ cập nhật thành công.
+Tên mô hình và định danh bộ sưu tập phụ thuộc vào mã băm của **mô hình, bộ tách từ và cấu hình**. Hai vùng `books` và `knowledge` đều có bộ sưu tập riêng cho mô hình thử nghiệm. Bộ sưu tập của mô hình gốc được giữ đến khi người vận hành dọn. `COMPACT_BOOK_CHUNKS=true` gộp nhan đề, chủ đề và tóm tắt vào đoạn `books_chunks_v2_*`, bỏ vectơ riêng chỉ chứa tác giả. Dấu vân tay tập dữ liệu được lưu trong bảng `meta` của PostgreSQL để tránh quét toàn bộ Qdrant khi khởi động lại. Nếu tệp mô hình thay đổi, cần xác minh bản xuất mới và khởi động lại. Mỗi lô xử lý tối đa 64 đoạn văn bản hoặc điểm vectơ. Khi có lỗi, các điểm cũ được giữ và các lô đã xong có thể tái sử dụng. Chỉ xóa đoạn cũ sau khi toàn bộ cập nhật thành công.
 
 ## Dựng lại chỉ mục và xem trạng thái
 
@@ -21,53 +21,54 @@ Dừng API trước khi dựng lại bộ sưu tập Qdrant cục bộ. Chạy t
 # Dựng lại bộ sưu tập tri thức và sách, rồi dọn bộ sưu tập cũ.
 ./.venv/Scripts/python.exe -m app.cli index --namespace all --prune-legacy
 
-# Xem trạng thái chỉ đọc khi API đang chạy. Lệnh không khóa Qdrant cục bộ hoặc ghi SQLite.
+# Xem trạng thái chỉ đọc khi API đang chạy. Lệnh không khóa Qdrant cục bộ và không ghi cơ sở dữ liệu.
 ./.venv/Scripts/python.exe -m app.cli model-status
 ```
 
-`model-status` in JSON với thông tin mô hình nhúng đang dùng (`model`, `local_export`, `quantization`, `model_file`, `compact_book_chunks`), số điểm trong mỗi bộ sưu tập Qdrant, phiên bản `user_version` của SQLite, số dòng `books`, `book_marc`, `books_fts` và `knowledge` cùng trạng thái `llm_service.check_model()`.
+`model-status` in JSON với thông tin mô hình nhúng đang dùng (`model`, `local_export`, `quantization`, `model_file`, `compact_book_chunks`), số điểm trong mỗi bộ sưu tập Qdrant, phiên bản schema trong PostgreSQL, số dòng `books`, `book_marc` và `knowledge`, trạng thái đồng bộ vectơ cùng trạng thái `llm_service.check_model()`.
 
 ## Kết quả xuất INT8 ngày 26/11/2026
 
 `training/runtime/uth-minilm-2026-11-26/onnx-int8-parity.json` ghi bản ONNX lượng tử hóa động QUInt8 của mô hình tinh chỉnh trên toàn bộ danh mục. `model_quantized.onnx` có 112,83 MB so với 448,45 MB của FP32, giảm 74,84%. Trên 50 truy vấn thư viện tiếng Việt và tiếng Anh, ONNX Runtime và FastEmbed cho `mean_cosine = 0.991553`, `min_cosine = 0.967905` và `top5_overlap = 0.936`. Trên 459 truy vấn toàn danh mục, Hit@5 lần lượt là 0.6492 với INT8, 0.6645 với FP32 và 0.2571 với mô hình gốc. Thời gian trung bình mỗi truy vấn CPU là 6,00 ms với INT8 và 8,31 ms với FP32. [Báo cáo nâng cấp ngày 26/11/2026](validation/2026-11-26-production-upgrade-summary.json)
 
+> **Đính chính:** Ngày 23/12/2026 nhóm phát hiện phép đo này so mô hình gốc bằng tích vô hướng, trong khi gói FastEmbed của mô hình gốc trả vectơ chưa chuẩn hóa. Vì vậy số `0.2571` thấp hơn thực tế. Đo lại bằng cosine trên tập kiểm tra đầy đủ (5.698 câu), mô hình gốc đạt `0.4045` và bản MiniLM INT8 đạt `0.6264`. Các bản tinh chỉnh luôn trả vectơ đã chuẩn hóa nên không bị ảnh hưởng. Xem [ADR-0005](decisions/0005-e5-small-embedding-base.md).
+
+## Bản E5-small ngày 22/12/2026
+
+Bản đang dùng là `training/runtime/uth-e5small-2026-12-22-faq/onnx-int8-parity.json`. Nó có cùng kích thước 112,83 MB và cùng 384 chiều, đạt Hit@5 `0.8745` trên 5.698 truy vấn toàn danh mục. Tên bộ sưu tập là `books_chunks_v2_32712cc9e3df` và `knowledge_chunks_v1_32712cc9e3df`. Bộ sưu tập cũ kết thúc bằng `161d77381b5e` và được giữ lại để quay lui.
+
+Chỉ mục của mô hình mới có thể dựng trước khi chuyển phiên bản. Chạy `python -m app.cli index --namespace all` trong một container riêng dùng ảnh mới, đặt `EMBEDDING_EXPORT` tới bản mới, `QDRANT_USE_ALIASES=false`, `ENABLE_OUTBOX_WORKER=false` và một `DATA_DIR` tạm. Bản đang phục vụ vẫn dùng bộ sưu tập của nó trong suốt thời gian đó. [Kết quả đo](validation/2026-12-22-embedding-e5.json)
+
 ## Tái hiện trên Windows
 
-Tạo thư mục thử mới. Lệnh tạo bản chụp mở cơ sở dữ liệu nguồn ở chế độ chỉ đọc. Nó sao chép sách và nội dung tri thức đã công bố, lịch phục vụ công khai, và MARC còn khớp nguồn của sách đã công bố. Lệnh giữ ID gốc và dấu mốc dữ liệu khởi tạo, chỉ sao chép dữ liệu công khai và từ chối thư mục đích đã tồn tại. Dùng bản chụp công khai cho môi trường trình diễn.
+Thử mô hình trên một cơ sở dữ liệu riêng để không ảnh hưởng dữ liệu đang dùng. Tạo cơ sở dữ liệu trống `uth_trial` rồi khôi phục một bản sao lưu vào đó theo [hướng dẫn vận hành](operations.md#khôi-phục-và-quay-lui), gồm cả bước xóa phiên và mã tạm. Bản sao có dữ liệu riêng tư, nên chỉ dùng trên máy được phép và xóa sau khi đo.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-backend/.venv/Scripts/python.exe scripts/prepare_candidate.py --source backend/runtime/library.sqlite3 --output backend/runtime/trial-01
-if ($LASTEXITCODE -ne 0) { throw 'Tạo bản chụp công khai thất bại.' }
-$trialData = (Resolve-Path backend/runtime/trial-01).Path
-$trialExport = (Resolve-Path training/runtime/uth-minilm-2026-10-31/onnx-parity.json).Path
-$oldData = $env:DATA_DIR
-$oldExport = $env:EMBEDDING_EXPORT
-$oldOrigins = $env:ALLOWED_ORIGINS
-$oldCrawl = $env:CRAWL_INTERVAL_HOURS
+$python = (Resolve-Path backend/.venv/Scripts/python.exe).Path
+$export = (Resolve-Path training/runtime/uth-e5small-2026-12-22-faq/onnx-int8-parity.json).Path
+$trial = @{
+    UTH_POSTGRES_URL = 'postgresql://postgres:<mật khẩu máy phát triển>@127.0.0.1:5432/uth_trial'
+    DATA_DIR = Join-Path (Get-Location) 'backend/runtime/trial-01'
+    EMBEDDING_EXPORT = $export
+    ALLOWED_ORIGINS = 'http://localhost:8001,http://127.0.0.1:8001'
+    CRAWL_INTERVAL_HOURS = '0'
+}
+$old = @{}
+foreach ($name in $trial.Keys) { $old[$name] = [Environment]::GetEnvironmentVariable($name); Set-Item "Env:$name" $trial[$name] }
+Push-Location backend
 try {
-    $env:DATA_DIR = $trialData
-    $env:EMBEDDING_EXPORT = $trialExport
-    $env:ALLOWED_ORIGINS = 'http://localhost:8001,http://127.0.0.1:8001'
-    $env:CRAWL_INTERVAL_HOURS = '0'
-    Push-Location backend
-    try {
-        ./.venv/Scripts/python.exe -m app.cli index --namespace books
-        if ($LASTEXITCODE -ne 0) { throw 'Dựng chỉ mục sách thất bại.' }
-        ./.venv/Scripts/python.exe -m app.cli index
-        if ($LASTEXITCODE -ne 0) { throw 'Dựng chỉ mục tri thức thất bại.' }
-    } finally { Pop-Location }
-    backend/.venv/Scripts/python.exe scripts/evaluate_vector_index.py --data-dir $trialData --dataset training/runtime/dataset-2026-10-31 --output tmp/trial-vector.json
+    # Nâng schema nếu bản sao lưu cũ hơn mã nguồn.
+    & $python -m app.cli init-db
+    if ($LASTEXITCODE -ne 0) { throw 'Nâng schema thất bại.' }
+    & $python -m app.cli index --namespace all
+    if ($LASTEXITCODE -ne 0) { throw 'Dựng chỉ mục thất bại.' }
+    & $python ../scripts/evaluate_vector_index.py --data-dir $env:DATA_DIR --dataset ../training/runtime/dataset-2026-10-31 --output ../tmp/trial-vector.json
     if ($LASTEXITCODE -ne 0) { throw 'Đánh giá chỉ mục vectơ thất bại.' }
-    Push-Location backend
-    try {
-        ./.venv/Scripts/python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8001 --workers 1 --no-proxy-headers --no-access-log
-    } finally { Pop-Location }
+    & $python -m uvicorn app.main:app --host 127.0.0.1 --port 8001 --workers 1 --no-proxy-headers --no-access-log
 } finally {
-    $env:DATA_DIR = $oldData
-    $env:EMBEDDING_EXPORT = $oldExport
-    $env:ALLOWED_ORIGINS = $oldOrigins
-    $env:CRAWL_INTERVAL_HOURS = $oldCrawl
+    Pop-Location
+    foreach ($name in $old.Keys) { Set-Item "Env:$name" $old[$name] }
 }
 ```
 

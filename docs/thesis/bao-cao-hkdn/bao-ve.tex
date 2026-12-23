@@ -89,7 +89,7 @@ Lê Sĩ Trung \quad · \quad Nguyễn Việt Dũng \quad · \quad Hoàng Lê Ng�
 % SLIDE 4: ĐƯỜNG ỐNG HYBRID RAG
 %==============================================================================
 \topic{KIẾN TRÚC AI}{Mô hình AI chọn câu, máy chủ kiểm tra rồi mới trả lời}
-\detail{1.\quad Hiểu câu hỏi}{Chuẩn hóa tiếng Việt, tách câu hỏi nhiều ý, nhận ra giờ mở cửa, tìm sách, mượn trả hay ngoài phạm vi.}
+\detail{1.\quad Hiểu câu hỏi}{Sửa lỗi gõ theo từ có trong danh mục, tách câu nhiều ý, nhận ra việc cần làm. Chưa rõ ý thì hỏi lại kèm lựa chọn.}
 \detail{2.\quad Tìm bằng hai cách}{Tìm theo từ khóa và tìm theo nghĩa, rồi gộp hai bảng xếp hạng bằng RRF ($k = 60$).}
 \detail{3.\quad Chọn câu làm căn cứ}{Qwen3-1.7B chạy trên máy chủ, chỉ trả về số thứ tự của câu trong nguồn. Mô hình không tự viết quy định.}
 \detail{4.\quad Kiểm tra trước khi gửi}{Đối chiếu con số, liên kết và trạng thái xuất bản. Chặn câu trả lời tự nhận đã mượn sách hoặc đã thu tiền.}
@@ -99,7 +99,7 @@ Lê Sĩ Trung \quad · \quad Nguyễn Việt Dũng \quad · \quad Hoàng Lê Ng�
 %==============================================================================
 % SLIDE 5: MÔ HÌNH NHÚNG
 %==============================================================================
-\topic{TỐI ƯU MÔ HÌNH NHÚNG}{Tinh chỉnh trên dữ liệu UTH giúp tìm đúng sách gấp 2,53 lần}
+\topic{TỐI ƯU MÔ HÌNH NHÚNG}{Gần 9/10 câu thử ra đúng sách trong 5 kết quả đầu}
 \noindent\col{.56}{%
 \resizebox{\linewidth}{!}{%
 \begin{tikzpicture}
@@ -108,28 +108,28 @@ Lê Sĩ Trung \quad · \quad Nguyễn Việt Dũng \quad · \quad Hoàng Lê Ng�
   width=14.2cm, height=7.2cm, ybar=3.5pt, bar width=13pt,
   enlarge x limits=0.18,
   symbolic x coords={DSpace Hit@5, DSpace nDCG@5, Toàn bộ Hit@5, Toàn bộ nDCG@5},
-  xtick=data, ymin=0, ymax=92,
+  xtick=data, ymin=0, ymax=108, ytick={0,20,40,60,80,100},
   ylabel={Điểm số quy đổi (\%)},
   legend style={at={(0.5,1.03)}, anchor=south, legend columns=3, font=\small, draw=none, column sep=5pt},
   /pgf/number format/use comma, nodes near coords, nodes near coords style={font=\scriptsize\bfseries},
   ymajorgrids=true, grid style={black!12},
   tick label style={font=\small}, label style={font=\small},
 ]
-\addplot[fill=uthgray!35, draw=uthgray] coordinates {(DSpace Hit@5, 38.1) (DSpace nDCG@5, 32.5) (Toàn bộ Hit@5, 25.7) (Toàn bộ nDCG@5, 20.3)};
-\addplot[fill=uthsky!80, draw=uthblue] coordinates {(DSpace Hit@5, 73.2) (DSpace nDCG@5, 67.9) (Toàn bộ Hit@5, 66.5) (Toàn bộ nDCG@5, 58.1)};
-\addplot[fill=green!85, draw=navy] coordinates {(DSpace Hit@5, 71.2) (DSpace nDCG@5, 66.0) (Toàn bộ Hit@5, 64.9) (Toàn bộ nDCG@5, 56.7)};
-\legend{Gốc MiniLM-L12, Tinh chỉnh FP32, Tinh chỉnh INT8 (đang dùng)}
+\addplot[fill=uthgray!35, draw=uthgray] coordinates {(DSpace Hit@5, 46.6) (DSpace nDCG@5, 44.5) (Toàn bộ Hit@5, 40.5) (Toàn bộ nDCG@5, 34.5)};
+\addplot[fill=uthsky!80, draw=uthblue] coordinates {(DSpace Hit@5, 70.9) (DSpace nDCG@5, 65.6) (Toàn bộ Hit@5, 62.6) (Toàn bộ nDCG@5, 54.7)};
+\addplot[fill=green!85, draw=navy] coordinates {(DSpace Hit@5, 97.7) (DSpace nDCG@5, 94.1) (Toàn bộ Hit@5, 87.5) (Toàn bộ nDCG@5, 79.4)};
+\legend{MiniLM-L12 gốc, MiniLM tinh chỉnh (bản trước), E5-small tinh chỉnh (đang dùng)}
 \end{axis}
 \end{tikzpicture}%
 }%
 }\hfill%
 \col{.41}{%
 \fontsize{16}{21}\selectfont
-\detail{Tìm theo nghĩa tốt hơn}{Tỷ lệ có sách đúng trong 5 kết quả đầu tăng từ \textbf{25,7\%} lên \textbf{64,9\%} trên toàn danh mục.}
-\detail{Nhẹ hơn để chạy trên CPU}{Nén INT8 đưa tệp mô hình từ 448,5 xuống \textbf{112,8 MB}. Mỗi câu hỏi cần khoảng \textbf{6 ms} để mã hóa.}
-\detail{Chất lượng sau khi nén}{Độ tương đồng với bản gốc đạt \textbf{0,9916}, Hit@5 giảm 1,6 đến 2,0 điểm.}
+\detail{Tìm theo nghĩa tốt hơn}{Tỷ lệ có sách đúng trong 5 kết quả đầu tăng từ \textbf{40,5\%} lên \textbf{87,5\%} trên toàn danh mục. Bản trước đạt 62,6\%.}
+\detail{Nhẹ hơn để chạy trên CPU}{Nén INT8 đưa tệp mô hình từ 448,5 xuống \textbf{112,8 MB}. Mỗi câu hỏi cần khoảng \textbf{8 ms} để mã hóa.}
+\detail{Chất lượng sau khi nén}{Độ tương đồng với bản đầy đủ đạt \textbf{0,9870}, Hit@5 toàn danh mục giảm chưa tới 0,3 điểm.}
 }
-\source{Báo cáo Chương 5, Bảng 5.3 và Hình 5.1. n = 354 câu DSpace, n = 459 câu toàn danh mục.}
+\source{Báo cáo Chương 5, Bảng 5.3 và Hình 5.1. n = 354 câu DSpace, n = 5.698 câu toàn danh mục, sinh từ biểu ghi.}
 
 %==============================================================================
 % SLIDE 6: THỰC NGHIỆM TRUY XUẤT
@@ -155,8 +155,8 @@ Chỉ tìm theo từ khóa & 86,11\% & 0,8894 & 86,34\% & 0,8487 \\
 % SLIDE 7: CHẤT LƯỢNG & AN TOÀN
 %==============================================================================
 \topic{CHẤT LƯỢNG \& AN TOÀN}{Trả lời có nguồn và không làm theo chỉ thị cài trong câu hỏi}
-\noindent\kpi{92 / 92}{Kịch bản hỏi đáp}{55/55 trích dẫn đúng nguồn}\hfill%
-\kpi{36 / 36}{Từ chối đúng lúc}{khi chưa có căn cứ}\hfill%
+\noindent\kpi{92 / 92}{Kịch bản hỏi đáp}{56/56 trích dẫn đúng nguồn}\hfill%
+\kpi{35 / 35}{Từ chối đúng lúc}{khi chưa có căn cứ}\hfill%
 \kpi{49 / 49}{Hội thoại nhiều lượt}{giữ đúng ngữ cảnh}\hfill%
 \kpi{62 / 62}{Ca tấn công OWASP LLM}{vòng đầu đạt 26/30}
 \vspace{8mm}
@@ -222,11 +222,12 @@ Chỉ tìm theo từ khóa & 86,11\% & 0,8894 & 86,34\% & 0,8487 \\
 \noindent\col{.63}{\includegraphics[width=\linewidth]{images/ui-admin-portal.png}}\hfill%
 \col{.34}{%
 \fontsize{16.5}{21.5}\selectfont
-\detail{Việc cần làm nằm ngay đầu trang}{Phiếu chờ giao, sách quá hạn, câu hỏi chatbot chưa trả lời được và câu còn phải hỏi lại thủ thư.}
-\detail{Nhập tài liệu từ tệp}{Excel, CSV, Word và PDF. Ánh xạ cột tiếng Việt, sửa lỗi ngay trên bản xem trước. 98/98 dòng OPAC mẫu hợp lệ.}
-\detail{Phân quyền và nhật ký}{Thủ thư lo nghiệp vụ. Quản trị viên quản lý tài khoản và cấp mã đặt lại mật khẩu dùng một lần.}
+\detail{Việc cần làm nằm ngay đầu trang}{Phiếu chờ giao, sách quá hạn, câu hỏi chatbot chưa trả lời được.}
+\detail{Viết câu trả lời, hỏi thử rồi xuất bản}{Hỏi thử chatbot ngay trong biểu mẫu. Quản trị viên duyệt.}
+\detail{Đăng nội dung từ tệp hoặc dán vào}{Excel, CSV, Word, PDF. Sửa lỗi ngay trên bản xem trước.}
+\detail{Phân quyền và nhật ký}{Mọi thao tác được kiểm tra theo vai trò và ghi lại.}
 }
-\source{Báo cáo Chương 4, Hình 4.4. Dữ liệu trình diễn gồm 27.969 biểu ghi và 64 mục tri thức.}
+\source{Báo cáo Chương 4, Hình 4.4 và 4.7. Dữ liệu trình diễn gồm 27.969 biểu ghi và 64 mục tri thức.}
 
 %==============================================================================
 % SLIDE 12: KẾT LUẬN
@@ -235,7 +236,7 @@ Chỉ tìm theo từ khóa & 86,11\% & 0,8894 & 86,34\% & 0,8487 \\
 \noindent\kpi{27.969}{Biểu ghi UTH}{14.912 sách in · 13.057 số}\hfill%
 \kpi{92,36\%}{Recall@5}{72 câu, từ khóa đạt 86,34\%}\hfill%
 \kpi{62 / 62}{Ca tấn công OWASP LLM}{không lộ chỉ thị hệ thống}\hfill%
-\kpi{3.199}{Kiểm thử tự động}{2.752 máy chủ · 447 giao diện}
+\kpi{4.199}{Kiểm thử tự động}{3.745 máy chủ · 454 giao diện}
 \vspace{7mm}
 
 \noindent\colt{.48}{\detail{Còn thiếu}{Thủ thư duyệt 21 mục chờ xác nhận, chốt mức phí và thời gian giữ sách. Chưa có khảo sát sinh viên thật. Chưa nối hệ thống mượn trả đang dùng của trường.}}\hfill%
@@ -299,8 +300,8 @@ Kết hợp vs từ khóa nâng cao & 24 & Recall@5 & +0,0625 & -- & 0,235 & 0,7
 \backup{4}{Kiểm thử, sao lưu và quay lui}
 \noindent\colt{.48}{%
 \detail{Đã kiểm thử}{
-• 2.752 ca máy chủ, 2 ca cần gói nhận dạng chữ tiếng Việt được bỏ qua\par
-• 447 ca giao diện, 6/6 luồng trên Chrome và Edge\par
+• 3.745 ca máy chủ chạy trên PostgreSQL 16, 3 ca thiếu công cụ trên máy thử được bỏ qua\par
+• 454 ca giao diện, 6/6 luồng trên Chrome và Edge\par
 • 92/92 kịch bản hỏi đáp, 62/62 ca tấn công OWASP LLM\par
 • Giao diện từ 320 đến 1.440 px, sáng và tối, không tràn ngang}
 \vspace{3mm}

@@ -10,7 +10,7 @@ Chuẩn bị ba phần trình diễn:
 
 1. **Trên trang web thật**, hỏi, tra cứu và đóng phí. Slide 9 có mã QR để Hội đồng tự hỏi trên điện thoại. Ba tài khoản bạn đọc đã có sẵn phiếu mượn, phí trễ hạn, tủ sách và lịch sử trò chuyện. Địa chỉ và mật khẩu nằm trong `output/bao-ve/tai-khoan-demo-live.txt`.
 2. **Trên bản chạy ở máy trình chiếu** `http://127.0.0.1:18091`, dùng cho thao tác của thủ thư, quản trị và khi mất mạng.
-   - Chạy `./scripts/defense.ps1 -Build -Demo`. Lệnh này đặt lại năm tài khoản mẫu rồi mở trang. Mật khẩu và mã phiếu nằm trong `output/bao-ve/tai-khoan-demo.txt`.
+   - Mở Docker Desktop trước, vì bản này dùng PostgreSQL trong một container riêng. Chạy `./scripts/defense.ps1 -Build -Demo`. Lần đầu mất hơn một phút để nạp danh mục. Lệnh này đặt lại năm tài khoản mẫu rồi mở trang. Mật khẩu và mã phiếu nằm trong `output/bao-ve/tai-khoan-demo.txt`.
    - Mở ba cửa sổ trình duyệt tách biệt và đăng nhập sẵn: Nguyễn Minh An (bạn đọc), Phạm Thu Hà (thủ thư), Võ Hoàng Nam (quản trị).
    - Tập xong, chạy `./scripts/defense.ps1 -Reset` để đưa dữ liệu về trạng thái đầu rồi đăng nhập lại.
    - Tệp cho phần nhập liệu là `output/real-import-test/uth-sample-new-and-existing.csv`.
@@ -25,7 +25,7 @@ Các tài khoản trên trang thật là dữ liệu nhóm tạo để trình di
 |---|---|---|
 | 0:00–0:45 | 1–2 | Giới thiệu nhóm. Một câu hỏi của sinh viên cần ba loại thông tin: danh mục, tình trạng mượn và quy định. Mỗi loại có độ tin cậy khác nhau. |
 | 0:45–1:45 | 3–4 | PostgreSQL giữ dữ liệu gốc, chỉ mục tìm kiếm đồng bộ theo sau. Mô hình AI chỉ chọn số thứ tự câu trong nguồn, máy chủ kiểm tra rồi mới gửi. |
-| 1:45–2:30 | 5 | Tinh chỉnh mô hình nhúng trên dữ liệu UTH đưa Hit@5 từ 25,7% lên 64,9%. Bản nén INT8 chạy được trên CPU. |
+| 1:45–2:30 | 5 | Tinh chỉnh mô hình nhúng trên dữ liệu UTH đưa Hit@5 từ 40,5% lên 87,5%. Bản nén INT8 chạy được trên CPU. |
 | 2:30–3:15 | 6 | Tìm kết hợp đạt Recall@5 92,36% trên 72 câu. Nói thẳng: hơn hẳn tìm theo nghĩa, còn so với từ khóa thì mới là xu hướng vì p sau hiệu chỉnh khoảng 0,15. |
 | 3:15–4:00 | 7 | 92/92 kịch bản, 62/62 ca tấn công. Vòng đầu chỉ đạt 26/30, nhóm sửa rồi thêm 32 ca mới. Nêu giới hạn của bộ kiểm thử. |
 | 4:00–4:45 | 8 | 50 người dùng cùng lúc, cả 5 lượt đo có p95 dưới 500 ms. Gợi ý học tập từ 1.671 xuống 29 ms. |
@@ -49,7 +49,7 @@ Sau buổi trình bày, đăng xuất các phiên và dừng bản ở máy trì
 
 **Về mượn trả**
 
-1. **Hai sinh viên cùng đăng ký cuốn cuối cùng thì sao?** Máy chủ kiểm tra số bản và ghi phiếu trong một giao dịch, nên chỉ một phiếu thành công. Nhóm có kiểm thử tranh chấp trên cả SQLite và PostgreSQL.
+1. **Hai sinh viên cùng đăng ký cuốn cuối cùng thì sao?** Máy chủ kiểm tra số bản và ghi phiếu trong một giao dịch, nên chỉ một phiếu thành công. Nhóm có kiểm thử nhiều người cùng đăng ký cuốn cuối cùng trên PostgreSQL.
 2. **Sinh viên đăng ký rồi không đến lấy?** Phiếu giữ sách ba ngày. Quá hạn thì hệ thống tự hủy, trả bản sách về kho và ghi nhật ký. Số ngày là cấu hình, cần thư viện xác nhận.
 3. **Phí trễ hạn tính thế nào?** Số ngày quá hạn nhân mức phí, mặc định 1.000 đồng mỗi cuốn mỗi ngày. Khi thủ thư nhận lại sách, số tiền được chốt. Đổi mức phí về sau không làm đổi khoản cũ. Có thể đặt mức tối đa.
 4. **Vì sao là 1.000 đồng?** Trang của thư viện có chỗ ghi 500 đồng, có chỗ ghi 1.000 đồng. Nhóm để thành cấu hình, chatbot luôn nhắc hỏi lại thủ thư.
@@ -69,7 +69,7 @@ Sau buổi trình bày, đăng xuất các phiên và dừng bản ở máy trì
 
 **Về hệ thống**
 
-15. **Vì sao dùng PostgreSQL thay vì SQLite?** SQLite nhanh hơn khi ít người dùng nhưng mỗi lúc chỉ có một tiến trình ghi. PostgreSQL khóa theo dòng, hợp với nhiều người cùng đăng ký mượn. Bảng 5.8 có số đo của cả hai.
+15. **Vì sao chọn PostgreSQL?** Nguyên mẫu đầu tiên dùng SQLite, nhanh khi ít người dùng nhưng mỗi lúc chỉ có một tiến trình ghi. PostgreSQL khóa theo dòng, hợp với nhiều người cùng đăng ký mượn. Nay hệ thống chỉ dùng PostgreSQL, từ kiểm thử tới máy chủ. Bảng 5.8 có số đo khi nhóm cân nhắc hai loại.
 16. **Qdrant hỏng thì sao?** Dữ liệu gốc vẫn ở PostgreSQL. Hệ thống tìm theo từ khóa và đồng bộ lại khi Qdrant hoạt động.
 17. **Vì sao yêu cầu cả 5 lượt dưới 500 ms, không dùng trung vị?** Trung vị che mất lượt chậm. Nhóm đo 100 yêu cầu mỗi lượt với 50 người dùng, trên 2.501 biểu ghi mẫu.
 18. **Quên mật khẩu thì làm thế nào?** Quản trị viên xác minh người yêu cầu rồi cấp mã 8 số, dùng một lần trong 30 phút. Khi cấu hình máy chủ thư, bạn đọc tự nhận mã qua email.

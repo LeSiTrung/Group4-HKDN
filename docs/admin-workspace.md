@@ -6,14 +6,46 @@ Mở `#admin` sau khi đăng nhập. Dùng Ctrl+K hoặc ⌘K, gõ từ khóa c�
 
 - Chọn phân hệ ở đầu trang. Nút mũi tên vòng tròn bên cạnh tải lại dữ liệu của phân hệ hiện tại.
 - Trong **Danh mục tài liệu**, chạm **Nhập tài liệu** để mở lịch sử, nhập tệp hoặc JSON. Tìm theo nhan đề bằng phím tìm kiếm trên bàn phím hoặc nút kính lúp. Bộ lọc có hai hàng theo trạng thái và loại tài liệu.
+- Trang **Công việc hôm nay** có bốn nút làm nhanh ở đầu trang. Chạm **Viết câu trả lời mới** hoặc **Đăng nội dung từ tệp** để mở thẳng biểu mẫu.
 - Trong **Kho tri thức**, chạm **Công cụ** để mở nhập, xuất, đối chiếu câu trùng và danh sách chờ duyệt. Khi chuyển trang bằng các nút cuối danh sách, màn hình trở về đầu kết quả. Kiểm tra tổng số mục đang chọn trước khi thao tác hàng loạt.
 - Ở **Tài khoản người dùng**, xem vai trò, trạng thái và ngày tạo trên cùng thẻ. Các thao tác đổi vai trò và khóa nằm bên dưới thông tin của đúng tài khoản. Ở **Nhật ký kiểm duyệt**, mỗi sự kiện hiển thị thành một thẻ.
 
 ## Đầu ca
 
 1. Quản trị viên xem **Tổng quan & Hệ thống**. Từ **Việc cần theo dõi**, mở từng hàng để xử lý. Dải bảy ngày có bảng số liệu đọc được bằng bàn phím. Khi xuất hiện cảnh báo về mẫu cũ, kiểm tra kết nối và làm mới trước khi báo cáo.
-2. Thủ thư mở **Công việc & đối chiếu**, rà soát nội dung chờ duyệt và nguồn cần xác nhận. Kiểm tra **Lịch phục vụ** trước khi thay đổi giờ mở cửa.
-3. Trong **Quản lý mượn trả**, đối chiếu bạn đọc, tài liệu, hạn trả và số bản. Tổng toàn kho vẫn giữ nguyên khi lọc danh sách. Khi bạn đọc đến quầy, nhập mã phiếu (ví dụ `#12`) để tìm, kiểm tra bản sách rồi xác nhận giao hoặc nhận lại. Sách trả trễ sẽ hiện số ngày và số tiền: thu tại quầy rồi ghi nhận, hoặc miễn phí kèm lý do. Khi bạn đọc đóng phí qua VNPAY, phiếu tự chuyển sang **Đã đóng phí**. Bảng **Giao dịch VNPAY thử nghiệm** tự mở nếu có giao dịch cần đối soát. Phiếu đăng ký quá hạn nhận sách sẽ tự hủy và trả lại số bản. Xử lý **Yêu cầu gia hạn** theo từng phiếu. Nếu thư viện tắt nghiệp vụ mượn trả, liên hệ quản trị viên để xác nhận cấu hình.
+2. Thủ thư đăng nhập là vào ngay **Công việc hôm nay**. Mỗi thẻ là một việc đang chờ kèm số lượng: câu hỏi chatbot chưa trả lời được, mục bị trả lại, bản nháp chưa gửi, mục sắp hết hiệu lực, phiếu chờ giao sách, sách quá hạn. Bấm thẻ để mở đúng danh sách cần xử lý. Thẻ hết việc tự ẩn. Bên dưới là việc được phân công và phần **Rà soát FAQ**.
+3. Trong **Quản lý mượn trả**, phiếu chờ giao đứng đầu, sau đó đến sách đang mượn theo hạn trả gần nhất, cuối cùng là phiếu đã xong. Đối chiếu bạn đọc, tài liệu, hạn trả và số bản. Tổng toàn kho vẫn giữ nguyên khi lọc danh sách. Khi bạn đọc đến quầy, nhập mã phiếu (ví dụ `#12`) để tìm, kiểm tra bản sách rồi xác nhận giao hoặc nhận lại. Sách trả trễ sẽ hiện số ngày và số tiền: thu tại quầy rồi ghi nhận, hoặc miễn phí kèm lý do. Khi bạn đọc đóng phí qua VNPAY, phiếu tự chuyển sang **Đã đóng phí**. Bảng **Giao dịch VNPAY thử nghiệm** tự mở nếu có giao dịch cần đối soát. Phiếu đăng ký quá hạn nhận sách sẽ tự hủy và trả lại số bản. Xử lý **Yêu cầu gia hạn** theo từng phiếu. Nếu thư viện tắt nghiệp vụ mượn trả, liên hệ quản trị viên để xác nhận cấu hình.
+
+## Viết câu trả lời cho chatbot
+
+1. Bấm **Viết câu trả lời mới** ở **Công việc hôm nay**, hoặc **Thêm tri thức** trong **Kho tri thức**. Nếu bắt đầu từ **Khoảng trống tri thức** hay **Phản hồi chatbot**, câu hỏi của bạn đọc được điền sẵn.
+2. Viết **Câu hỏi chính** như bạn đọc sẽ hỏi. Nếu kho đã có mục giống, biểu mẫu báo ngay và cho mở mục đó để sửa, tránh hai câu trả lời khác nhau cho một câu hỏi.
+3. Ghi các cách hỏi khác vào **Câu hỏi tương đương**, mỗi dòng một cách. Biểu mẫu gợi ý những câu bạn đọc từng hỏi mà chatbot chưa trả lời được, bấm để thêm.
+4. Viết **Nội dung trả lời**. Câu đầu trả lời thẳng vào câu hỏi.
+5. Chọn **Nguồn**. Các nguồn đã dùng có sẵn trong danh sách chọn, không phải gõ lại tên và địa chỉ.
+6. Chọn **Danh mục** và **Trạng thái kiểm duyệt**. Tiêu đề, từ khóa, ngày đối chiếu và thời gian hiệu lực nằm trong **Thêm chi tiết**. Tiêu đề bỏ trống thì lấy theo câu hỏi, ngày đối chiếu mặc định là hôm nay.
+7. Bấm **Hỏi thử** để xem chatbot trả lời thế nào khi mục này được xuất bản. Thao tác này không lưu gì. Nếu chatbot chưa dùng mục mới, biểu mẫu nói lý do và cách sửa.
+8. Thủ thư bấm **Lưu và gửi duyệt**. Quản trị viên bấm **Lưu và xuất bản**. Muốn làm tiếp sau thì bấm **Lưu bản nháp**.
+
+Ba trạng thái kiểm duyệt cho kết quả khác nhau:
+
+| Trạng thái | Chatbot dùng thế nào |
+| --- | --- |
+| Cần xác nhận | Trả lời kèm nhãn cần xác nhận. Mục này chỉ được dùng khi chatbot chưa có câu trả lời khác. |
+| Đã duyệt nguồn công khai | Trả lời bình thường. Mục này thay câu "Mình chưa có thông tin" hoặc "không tìm thấy". |
+| Đã xác minh | Được ưu tiên trước câu trả lời có sẵn khi bạn đọc hỏi đúng câu hoặc một cách hỏi đã ghi. |
+
+Giờ mở cửa, mức phí và quy định chỉ được trả lời dứt khoát khi ở trạng thái **Đã xác minh**, có người xác minh và thời gian hiệu lực.
+
+Khi một mục được xuất bản, các câu hỏi đang mở trong **Khoảng trống tri thức** trùng với câu hỏi chính hoặc một cách hỏi đã ghi sẽ tự đóng. Câu gần giống vẫn để lại cho thủ thư xem.
+
+## Sửa, gửi duyệt và duyệt
+
+- Thủ thư sửa mục đã xuất bản bằng nút **Đề xuất sửa**. Bạn đọc vẫn thấy nội dung cũ cho tới khi đề xuất được duyệt.
+- Trong **Chờ duyệt**, quản trị viên xem hai cột **Bạn đọc đang thấy** và **Đề xuất sửa thành**, chỉ gồm những phần thay đổi. Người gửi không tự duyệt được mục của mình.
+- Người gửi bấm **Rút lại để sửa** khi phát hiện còn thiếu.
+- Khi mục bị trả lại, lý do hiện ngay đầu biểu mẫu.
+- Chọn nhiều mục rồi bấm **Gửi duyệt** hoặc **Duyệt và xuất bản** để xử lý một lượt. Mục nào không đủ điều kiện được liệt kê kèm lý do.
 
 ## Bổ sung và kiểm duyệt
 
@@ -21,6 +53,15 @@ Mở `#admin` sau khi đăng nhập. Dùng Ctrl+K hoặc ⌘K, gõ từ khóa c�
 - **Kho tri thức** cho tìm trong câu hỏi, nội dung và nguồn. Sắp theo tiêu đề hoặc hạn hiệu lực. Chọn tất cả chỉ áp dụng trang hiện tại. Các trang khác vẫn giữ lựa chọn. Đổi điều kiện tìm hoặc thứ tự sẽ bỏ chọn. Kiểm tra số mục trước khi xác nhận. Khi gặp phiên bản mới trên máy chủ, giữ lại phần đang soạn và mở lại mục để đối chiếu.
 - **Nhập từ tệp** cho xem trước và lọc lỗi. Đối chiếu từng dòng OCR với bản gốc. Sửa nội dung mâu thuẫn, bỏ chọn dòng không dùng và chỉ đồng ý ghi đè sau khi kiểm tra nguồn. Xem lịch sử nhập trước khi thử lại nếu kết nối gián đoạn.
 - Mở **Phản hồi chatbot** và **Khoảng trống tri thức** để xác định câu hỏi thiếu căn cứ. Loại bỏ dữ liệu cá nhân trước khi soạn bản nháp. Xác nhận nguồn, ngày kiểm tra và hiệu lực trước khi xuất bản. Nếu hệ thống báo mục có câu ra lệnh cho AI, mở mục đó, viết lại đoạn được nêu rồi xuất bản.
+
+## Đăng nội dung từ tệp hoặc từ đoạn văn bản
+
+1. Bấm **Đăng nội dung từ tệp**. Kéo tệp vào khung, hoặc mở **Hoặc dán nội dung có sẵn** để dán thông báo, bài viết.
+2. Chọn **Nguồn của nội dung** một lần cho cả lô. Nguồn đã dùng có sẵn trong danh sách.
+3. Bấm **Phân tích & Xem trước**. Nếu có mục chưa ghi nguồn, bấm **Điền cho … mục** để dùng nguồn chung.
+4. Nhập xong, danh sách có dải thông báo số mục vừa nhập đang là bản nháp. Bấm **Xem các mục này** để soát lại, rồi gửi duyệt hoặc xuất bản cả lô.
+
+Các thiết lập ít dùng như nhận dạng chữ trong PDF quét và ghép cột nằm trong **Tùy chọn thêm**. Tệp lớn thì chọn **Phân tích nền** rồi đóng cửa sổ, lát sau mở lại để lấy kết quả.
 
 ## Nhập tài liệu và kho tri thức từ Excel hoặc CSV
 

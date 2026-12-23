@@ -14,9 +14,9 @@ Chatbot trả lời câu hỏi nghiệp vụ thư viện (giờ mở cửa 3 cơ
 
 ## Quyết định
 
-- **Định tuyến ưu tiên dữ liệu có cấu trúc trước LLM**: câu hỏi lịch phục vụ 3 cơ sở, tra cứu/tóm tắt danh mục, FAQ khớp mạnh và thao tác mượn trả được xử lý xác định từ SQLite/MARC; chỉ gọi LLM khi cần tổng hợp từ trích đoạn đã duyệt (`reviewed_public` / `verified`).
+- **Định tuyến ưu tiên dữ liệu có cấu trúc trước LLM**: câu hỏi lịch phục vụ 3 cơ sở, tra cứu/tóm tắt danh mục, FAQ khớp mạnh và thao tác mượn trả được xử lý xác định từ cơ sở dữ liệu và MARC; chỉ gọi LLM khi cần tổng hợp từ trích đoạn đã duyệt (`reviewed_public` / `verified`).
 - **Dùng Ollama cục bộ với `qwen3:1.7b` mặc định** (`LLM_PROVIDER=ollama`, không lộ tool calling cho LLM, giới hạn đồng thời `BoundedSemaphore(2)`, lời nhắc tối đa `6.144` byte UTF-8, `LLM_NUM_CTX` cấu hình được từ `1024–16384`).
-- **Kiểm chứng đầu ra nghiêm ngặt theo bằng chứng**: chỉ chấp nhận JSON hợp lệ, đối chiếu toàn bộ số liệu và URL xuất hiện trọn vẹn trong bằng chứng đã chọn và bản ghi nguồn gốc, chặn phát ngôn bịa giao dịch thành công (`_TRANSACTION_CLAIM`), và đọc lại SQLite sau khi LLM trả lời để phát hiện nguồn bị sửa/thu hồi giữa chừng.
+- **Kiểm chứng đầu ra nghiêm ngặt theo bằng chứng**: chỉ chấp nhận JSON hợp lệ, đối chiếu toàn bộ số liệu và URL xuất hiện trọn vẹn trong bằng chứng đã chọn và bản ghi nguồn gốc, chặn phát ngôn bịa giao dịch thành công (`_TRANSACTION_CLAIM`), và đọc lại cơ sở dữ liệu sau khi LLM trả lời để phát hiện nguồn bị sửa/thu hồi giữa chừng.
 - **Dự phòng an toàn**: mọi lỗi mô hình, hết thời gian chờ, đầu ra không qua kiểm tra hoặc mục `needs_confirmation` đều chuyển về trả lời trực tiếp từ nguồn có trích dẫn hoặc báo rõ `needs_confirmation` / `not_found`.
 
 ## Các phương án đã cân nhắc
