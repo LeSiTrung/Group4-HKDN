@@ -1454,7 +1454,6 @@ def run_e2e_stream_mode(
         "UTH_NODE": "",
         "QDRANT_URL": "",
         "CRAWL_INTERVAL_HOURS": "0",
-        "ENABLE_CIRCULATION_OPAC_SYNC": "false",
         "CATALOG_WARMUP": "false",
         "LLM_WARMUP": "false",
         "RAG_FASTEMBED_THREADS": "2",

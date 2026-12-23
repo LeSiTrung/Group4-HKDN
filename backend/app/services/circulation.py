@@ -250,35 +250,19 @@ def _user_active_loans_map(db, book_ids: list[int], user_id: int | None, current
     return result
 
 
-def build_book_circulation(
-    db,
-    book: dict,
-    settings,
-    user_id: int | None = None,
-) -> dict:
-    book_id = book['id']
-    kind = book.get('kind', 'books')
-    url = book.get('url') or book.get('source_url') or ''
-    if kind == 'digital':
+def _circulation_state(book: dict, settings, total: int | None, active: int, user_loan: dict | None, managed: bool) -> dict:
+    """What the web app shows about borrowing one title. `total` is None while the title has no stock record."""
+    if book.get('kind', 'books') == 'digital':
         return {
             'borrowable': False,
             'kind': 'digital',
-            'read_online_url': url,
+            'read_online_url': book.get('url') or book.get('source_url') or '',
             'total_copies': 0,
             'active_loans': 0,
             'available': 0,
             'user_loan': None,
-            'stock_source': 'local',
-            'opac_available': None,
-            'opac_total': None,
-            'opac_checked_at': None,
         }
-    current_day = today()
-    local_total = _stock_map(db, [book_id], _default_copies(settings))[book_id]
-    active = _active_counts(db, [book_id]).get(book_id, 0)
-    user_loan = _user_active_loans_map(db, [book_id], user_id, current_day, settings).get(book_id)
-    managed = is_book_locally_managed(db, book_id)
-    total_copies, available = local_total, max(0, local_total - active)
+    total_copies = _default_copies(settings) if total is None else total
     on_site = reads_on_site(book)
     return {
         'borrowable': not on_site,
@@ -287,58 +271,39 @@ def build_book_circulation(
         'read_online_url': None,
         'total_copies': total_copies,
         'active_loans': active,
-        'available': available,
+        'available': max(0, total_copies - active),
         'user_loan': user_loan,
-        'stock_source': 'local',
         'stock_default': not managed,
-        'opac_available': None,
-        'opac_total': None,
-        'opac_checked_at': None,
     }
+
+
+def build_book_circulation(
+    db,
+    book: dict,
+    settings,
+    user_id: int | None = None,
+) -> dict:
+    if book.get('kind', 'books') == 'digital':
+        return _circulation_state(book, settings, None, 0, None, False)
+    book_id = book['id']
+    return _circulation_state(
+        book,
+        settings,
+        _stock_map(db, [book_id], _default_copies(settings))[book_id],
+        _active_counts(db, [book_id]).get(book_id, 0),
+        _user_active_loans_map(db, [book_id], user_id, today(), settings).get(book_id),
+        is_book_locally_managed(db, book_id),
+    )
 
 
 def _apply_circulation(books, settings, stocks, counts, own, managed_ids):
     enriched = []
     for book in books:
         item = dict(book)
-        item.pop('availability_snapshot', None)
         book_id = item.get('id')
-        url = item.get('url') or item.get('source_url') or ''
-        if item.get('kind', 'books') == 'digital':
-            item['circulation'] = {
-                'borrowable': False,
-                'kind': 'digital',
-                'read_online_url': url,
-                'total_copies': 0,
-                'active_loans': 0,
-                'available': 0,
-                'user_loan': None,
-                'stock_source': 'local',
-                'opac_available': None,
-                'opac_total': None,
-                'opac_checked_at': None,
-            }
-        elif isinstance(book_id, int):
-            local_total = stocks.get(book_id, _default_copies(settings))
-            active = counts.get(book_id, 0)
-            managed = book_id in managed_ids
-            total_copies, available = local_total, max(0, local_total - active)
-            on_site = reads_on_site(item)
-            item['circulation'] = {
-                'borrowable': not on_site,
-                'read_on_site': on_site,
-                'kind': 'books',
-                'read_online_url': None,
-                'total_copies': total_copies,
-                'active_loans': active,
-                'available': available,
-                'user_loan': own.get(book_id),
-                'stock_source': 'local',
-                'stock_default': not managed,
-                'opac_available': None,
-                'opac_total': None,
-                'opac_checked_at': None,
-            }
+        if item.get('kind', 'books') == 'digital' or isinstance(book_id, int):
+            item['circulation'] = _circulation_state(
+                item, settings, stocks.get(book_id), counts.get(book_id, 0), own.get(book_id), book_id in managed_ids)
         enriched.append(item)
     return enriched
 

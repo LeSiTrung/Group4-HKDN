@@ -142,12 +142,6 @@
   border-color: var(--info-border, var(--line));
   background: var(--soft);
 }
-.sync-cache-row {
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 12px; flex-wrap: wrap;
-  padding: 10px 12px; border-radius: 10px;
-  border: 1px solid var(--line); background: var(--surface-alt);
-}
 .sync-report-box {
   display: grid; gap: 10px;
   padding: 12px 14px; border-radius: 11px;
@@ -272,9 +266,7 @@
 }
 .renewal-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .tasks-summary-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.tasks-quick-links { gap: 8px; }
 .admin-page .inline-actions > .admin-pills { margin-bottom: 0; }
-.tasks-quick-links .chip-button { text-decoration: none; min-height: 36px; }
 .tasks-assign-row { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(170px, 220px) auto; gap: 12px; align-items: end; }
 .tasks-assign-row > button { min-height: 48px; padding-inline: 20px; }
 .tasks-assign-row :is(select, input) { height: 48px; }

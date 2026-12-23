@@ -1,4 +1,4 @@
-export function normalizeNfc(value) {
+function normalizeNfc(value) {
   return typeof value === 'string' ? value.normalize('NFC') : ''
 }
 

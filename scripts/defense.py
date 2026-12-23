@@ -100,7 +100,6 @@ def main():
         DATA_DIR=str(ROOT / "tmp" / name),
         LLM_PROVIDER="none",
         ENABLE_VECTORS="false",
-        ENABLE_CIRCULATION_OPAC_SYNC="false",
         CRAWL_INTERVAL_HOURS="0",
         COOKIE_SECURE=str(args.tunnel).lower(),
         ALLOWED_ORIGINS="https://junndung.tech,https://uth.junndung.tech"

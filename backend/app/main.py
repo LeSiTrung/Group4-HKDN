@@ -40,7 +40,6 @@ from app.api.channels import (
 from app.api.channels import router as channels_router
 from app.api.chat import router as chat_router
 from app.api.circulation import router as circulation_router
-from app.api.demo_reservations import router as demo_reservations_router
 from app.api.feedback_review import router as feedback_review_router
 from app.api.history import router as history_router
 from app.api.knowledge_desk import router as knowledge_desk_router
@@ -314,10 +313,9 @@ def create_app(data_dir=None, testing=False, *, node=None, postgres_url=None):
                 threading.Thread(target=prepare_when_ready, args=(app.state,), name='phrasebook', daemon=True).start()
             if not testing:
                 logger.info(
-                    'app_startup provider=%s vectors=%s demo=%s',
+                    'app_startup provider=%s vectors=%s',
                     provider_name(),
                     os.getenv('ENABLE_VECTORS', 'true').lower() == 'true',
-                    settings.demo_reservations,
                 )
 
             warmup_enabled = (
@@ -591,8 +589,6 @@ def create_app(data_dir=None, testing=False, *, node=None, postgres_url=None):
     app.include_router(library_router, prefix='/api')
     app.include_router(channels_router, prefix='/api')
     app.include_router(catalog_router, prefix='/api')
-    if settings.demo_reservations:
-        app.include_router(demo_reservations_router, prefix='/api')
     if settings.circulation:
         app.include_router(circulation_router, prefix='/api')
         app.include_router(payments_router, prefix='/api')
@@ -625,7 +621,6 @@ def create_app(data_dir=None, testing=False, *, node=None, postgres_url=None):
                 'history': True,
                 'admin': True,
                 'crawler': True,
-                'demo_reservations': settings.demo_reservations,
                 'circulation': settings.circulation,
                 'catalog_warmup': getattr(app.state, 'catalog_warmup', 'disabled'),
                 'password_email': study_mail.configured(),

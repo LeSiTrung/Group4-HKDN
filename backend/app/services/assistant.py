@@ -2439,7 +2439,6 @@ def _try_circulation_assist(state, question: str, intent_q: str, unquoted: str, 
                 'kind': 'books',
                 'available': circ['available'],
                 'total_copies': circ['total_copies'],
-                'stock_source': circ.get('stock_source', 'local'),
                 'stock_default': circ.get('stock_default', False),
                 'loan': circ['user_loan'],
             },
@@ -3936,11 +3935,6 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
             detail = _reader_faq(intent_q, turn_published_rows, history) or _service_detail(intent_q, turn_published_rows)
             if detail:
                 return detail
-    if (getattr(state.settings,'demo_reservations',False)
-            and re.search(r'\b(?:sach mau|thu vien mau)\b',intent_q)
-            and re.search(r'\b(?:nhan sach|gia han|tra sach|han tra)\b',intent_q)):
-        return result('Mở Thư viện mẫu và đăng nhập để xem khoản mượn. Sau khi đăng ký, chọn “Nhận sách” để có hạn trả 7 ngày. '
-                      'Bạn có thể gia hạn một lần thêm 7 ngày nếu chưa quá hạn, hoặc chọn “Trả sách” để trả bản mẫu.',mode='demo_reservation')
     if (re.search(r'\b(lien thu vien|mltv)\b', intent_q)
             or ('lien ket thu vien' in intent_q and re.search(r'\b(?:muon|tra sach|bach khoa)\b', intent_q))):
         return _answer_interlibrary(intent_q, turn_published_rows())
@@ -3956,8 +3950,6 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         r'(?: (?:duoc )?khong)?(?: a)?', intent_q)
     if chat_borrow or (reservation_request and not reservation_guidance):
         opening='Bạn chưa thể mượn sách thật ngay trong chatbot. ' if chat_borrow else ''
-        if getattr(state.settings, 'demo_reservations', False):
-            return result(opening+'Bạn có thể đăng ký mượn tại Thư viện mẫu. Hãy đăng nhập, chọn sách mẫu và xác nhận yêu cầu. Yêu cầu được lưu trong kho giả lập.', mode='demo_reservation')
         return result(opening+'Bạn có thể đăng ký mượn trên OPAC. Mở biểu ghi, đăng nhập bằng tài khoản thư viện và chọn “Đăng ký mượn” nếu có. Sau đó, kiểm tra yêu cầu trong Trang cá nhân.',
                       sources=[{'title':'Mở OPAC thư viện','url':'https://opacthuvien.ut.edu.vn/opac/','checked_at':None},
                                {'title':'Hướng dẫn đăng ký mượn trên OPAC','url':'https://opacthuvien.ut.edu.vn/opac/Upload/HDSD_TRACUU_OPAC.v1.1.pdf#page=7','checked_at':None}])

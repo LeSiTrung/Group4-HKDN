@@ -215,7 +215,7 @@ def test_topic_and_borrowing_steps_keep_the_exact_programming_language(client,mo
         for number,tag in enumerate(['C',language]):
             save_book(db,BookInput(title=f'Giáo trình lập trình {tag}',published=True,checked_at=today(),
                 source_url=f'https://lic.ut.edu.vn/test-language-{number}'))
-    monkeypatch.setattr('app.services.opac_availability.get_availability',lambda _:pytest.fail('Borrowing instructions do not require an availability lookup'))
+    monkeypatch.setattr('app.services.integrations._client',lambda:pytest.fail('Borrowing instructions do not require an availability lookup'))
     question=f'Thư viện có tài liệu nào về lập trình {language} và mình mượn sách thế nào?'
     reply=client.post('/api/chat',json={'message':question}).json()
     assert [book['title'] for book in reply['books']]==[f'Giáo trình lập trình {language}'],reply
@@ -227,16 +227,10 @@ def test_availability_lookup_keeps_the_exact_programming_language(client,monkeyp
         for number,tag in enumerate(['C','C#'],1):
             save_book(db,BookInput(title=f'Giáo trình lập trình {tag}',kind='books',published=True,checked_at=today(),
                 source_url=f'https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId={number}'))
-    checked=[]
-
-    def availability(url):
-        checked.append(url)
-        return {'status':'unknown'}
-
-    monkeypatch.setattr('app.services.opac_availability.get_availability',availability)
+    monkeypatch.setattr('app.services.integrations._client',lambda:pytest.fail('Stock comes from this website'))
     reply=client.post('/api/chat',json={'message':'Thư viện có sách lập trình C# nào đang rỗi không?'}).json()
     assert [book['title'] for book in reply['books']]==['Giáo trình lập trình C#'],reply
-    assert not checked and reply['status']=='needs_confirmation'
+    assert reply['status']=='needs_confirmation'
 
 
 @pytest.mark.parametrize('language',['C','C++','C#'])

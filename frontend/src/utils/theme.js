@@ -27,7 +27,7 @@ export function applyTheme(preference) {
   return resolved
 }
 
-export function setStoredTheme(preference) {
+function setStoredTheme(preference) {
   const next = THEME_OPTIONS.includes(preference) ? preference : 'system'
   try {
     if (next === 'system') window.localStorage.removeItem(THEME_KEY)

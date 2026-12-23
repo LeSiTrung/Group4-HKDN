@@ -189,7 +189,6 @@ def test_knowledge_gap_resolve_dismiss_reopen_lifecycle_and_admin_status_fields(
     st_before = client.get('/api/admin/status?refresh=true').json()
     assert st_before['overview']['chatbot']['open_gaps'] == 2
     assert 'configured' in st_before['speech']
-    assert isinstance(st_before['demo_reservations'], bool)
     assert 'warmup' in st_before['llm']
 
     # Resolve gap 1 linked to FAQ and dismiss gap 2.
@@ -256,7 +255,6 @@ def test_admin_status_reports_circulation_and_exact_channel_readiness(client, mo
     promote_admin(client)
     st = client.get('/api/admin/status?refresh=true').json()
     assert st['circulation']['enabled'] is True
-    assert isinstance(st['circulation']['opac_sync'], bool)
     assert st['circulation']['reserved'] == 0
     assert st['circulation']['checked_out'] == 0
     assert st['circulation']['overdue'] == 0

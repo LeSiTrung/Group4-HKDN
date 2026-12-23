@@ -48,7 +48,6 @@
   --topbar-height: 58px;
   --chat-width: 780px;
   --display: 'Be Vietnam Pro', 'Segoe UI', system-ui, sans-serif;
-  --serif: var(--display);
   --radius: 14px;
   color: var(--ink);
   background: var(--canvas);
@@ -662,7 +661,6 @@ input:focus, textarea:focus, select:focus { border-color: var(--primary); }
   .topic-card:hover .topic-card-icon { background: var(--primary); color: var(--primary-ink); }
   .topic-card:hover .card-arrow { transform: translateX(3px); color: var(--primary); }
 }
-.topic-chip { min-height: 40px; padding: 7px 14px; border-radius: 999px; }
 .catalog-skeleton { display: grid; gap: 12px; margin-top: 6px; }
 .catalog-skeleton i {
   display: block; height: 112px; border-radius: var(--radius); border: 1px solid var(--line);
@@ -739,7 +737,6 @@ a.chat-book-title:hover { color: var(--primary); text-decoration: underline; }
 .chat-book-meta { font-size: 13px; line-height: 1.55; color: var(--muted); margin: 0; }
 .chat-book-card p { font-size: 12.5px; line-height: 1.6; color: var(--muted); margin: 0; }
 .chat-book-checked { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.chat-book-availability { margin: 2px 0; }
 .chat-book-footer {
   display: flex; flex-direction: column; gap: 8px;
   margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--line);
@@ -900,9 +897,6 @@ html:has(dialog[open]), html:has(.sidebar.is-open) { overflow: hidden; }
 .outcome h3 { margin-top: 14px; }
 .outcome p, .outcome small { font-size: 13px; }
 
-.demo-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.demo-book-card { display: flex; flex-direction: column; gap: 8px; margin-bottom: 0; }
-.demo-card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 /* Admin Shell & Sidebar Navigation */
 .brand-stack { display: flex; flex-direction: column; gap: 2px; }
@@ -1057,7 +1051,7 @@ table code { background: var(--code-bg); color: var(--ink); border: 1px solid va
   .sidebar-account { padding: 7px 8px; gap: 8px; }
   .sidebar-account--guest strong { font-size: 12.5px; }
   .content-page { padding: 30px 26px 45px; }
-  .account-grid, .demo-grid { grid-template-columns: 1fr; }
+  .account-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 900px) {
   .form-grid, .filter-row, .gap-filter-row, .feedback-filter-row, .health-grid, .health-grid-3, .showcase-grid, .diff-grid { grid-template-columns: 1fr; }
@@ -1399,7 +1393,6 @@ table code { background: var(--code-bg); color: var(--ink); border: 1px solid va
 .composer-context-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer-context-chip .icon-button { width: 24px; height: 24px; min-height: 24px; padding: 0; border-radius: 999px; }
 .composer-counter { font-variant-numeric: tabular-nums; }
-.composer-counter.is-near-limit { color: var(--danger); font-weight: 600; }
 
 .active-filter-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 14px; }
 .filter-chip {

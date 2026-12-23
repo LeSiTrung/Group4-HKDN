@@ -59,7 +59,6 @@ export const AUDIT_ACTION_LABELS = {
   'sync.dspace.apply': 'Áp dụng đối soát DSpace',
   'sync.dspace.collect': 'Thu thập cập nhật DSpace',
   'sync.opac.apply': 'Nhập gói danh mục OPAC',
-  'sync.opac.cache_clear': 'Xóa bộ đệm tồn kho OPAC',
   'book.opac_import': 'Nhập danh mục OPAC (CLI)',
   'book.dspace_reconcile': 'Đối soát DSpace (CLI)',
   'book.dspace_import': 'Nhập danh mục DSpace (CLI)',

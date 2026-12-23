@@ -257,7 +257,7 @@ def test_reconcile_apply_withdrawn_changed_operator_edits_drafts_new_and_non_dsp
         db.execute("INSERT INTO audit(action,target) VALUES ('book.update',?)", (str(edit_id),))
         withdraw_id = db.execute('SELECT id FROM books WHERE source_url=?', (s_withdraw['source_url'],)).fetchone()['id']
         user_id = db.execute("INSERT INTO users(email,name,password_hash) VALUES ('r@example.test','Reader','hash') RETURNING id").fetchone()[0]
-        db.execute('INSERT INTO demo_reservations(book_id,user_id) VALUES (?,?)', (withdraw_id, user_id))
+        db.execute("INSERT INTO catalog_loans(book_id,user_id,status) VALUES (?,?,'reserved')", (withdraw_id, user_id))
 
     # Build fresh collection:
     # - ID_KEEP: identical
@@ -308,7 +308,7 @@ def test_reconcile_apply_withdrawn_changed_operator_edits_drafts_new_and_non_dsp
         # Withdrawn records are marked draft (published=0), NEVER deleted, and history/reservations remain!
         assert rows[s_withdraw['source_url']]['published'] == 0
         assert rows[s_reject['source_url']]['published'] == 0
-        assert db.execute('SELECT count(*) FROM demo_reservations WHERE book_id=?', (withdraw_id,)).fetchone()[0] == 1
+        assert db.execute('SELECT count(*) FROM catalog_loans WHERE book_id=?', (withdraw_id,)).fetchone()[0] == 1
         # Changed published updated, published preserved.
         assert 'Updated Subject' in rows[s_change['source_url']]['subjects']
         assert rows[s_change['source_url']]['published'] == 1

@@ -150,7 +150,7 @@ describe('PDF OCR Import UI, OPAC/DSpace SyncAdmin & Librarian Expiring Banner',
     expect(onNavigate).toHaveBeenCalledWith('sync')
   })
 
-  it('runs DSpace dry-run/apply, OPAC pack dry-run, and OPAC cache clear in SyncAdmin', async () => {
+  it('runs DSpace dry-run/apply and an OPAC pack dry-run in SyncAdmin', async () => {
     const onRefresh = vi.fn()
     fetch.mockImplementation(async (url, init = {}) => {
       if (url === '/api/admin/sync/dspace/reconcile') {
@@ -192,9 +192,6 @@ describe('PDF OCR Import UI, OPAC/DSpace SyncAdmin & Librarian Expiring Banner',
           sample_new: [{ title: 'Kỹ thuật tàu thủy', author: 'Trần Văn B', year: '2024', kind: 'books', source_url: 'https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=1' }],
         })
       }
-      if (url === '/api/admin/sync/opac/cache-clear') {
-        return jsonResponse({ ok: true, cleared: 4 })
-      }
       return jsonResponse({})
     })
 
@@ -216,9 +213,6 @@ describe('PDF OCR Import UI, OPAC/DSpace SyncAdmin & Librarian Expiring Banner',
             local_stock_managed: 40,
           },
           opac: {
-            live_sync_enabled: true,
-            live_sync_ttl_seconds: 180,
-            cache: { entries: 4, inflight: 0 },
             packs: [{ name: 'opac-2026', records: 3, bytes: 4096, sha256_prefix: 'abc123456789', modified_at: '2026-12-12T00:00:00Z' }],
           },
           dspace: {
@@ -252,8 +246,6 @@ describe('PDF OCR Import UI, OPAC/DSpace SyncAdmin & Librarian Expiring Banner',
     fireEvent.click(screen.getByRole('button', { name: /Kiểm tra gói \(Dry-run\)/i }))
     expect(await screen.findByText('Kiểm tra thử gói opac-2026')).toBeTruthy()
     expect(screen.getByText('Sẽ thêm mới: 2')).toBeTruthy()
-
-    expect(screen.queryByRole('button', { name: /Xóa bộ đệm tồn kho OPAC/i })).toBeNull()
   })
 
   it('hides SyncAdmin from Librarian and shows expiring knowledge banner in Knowledge tab', async () => {

@@ -174,10 +174,6 @@ it('shows website copy counts without OPAC timestamps in ChatMessage and BookDet
       kind: 'books',
       available: 2,
       total_copies: 5,
-      stock_source: 'local',
-      opac_available: 2,
-      opac_total: 5,
-      opac_checked_at: '2026-12-07T11:05:00+00:00',
     },
   }
   const { rerender } = render(
@@ -190,7 +186,6 @@ it('shows website copy counts without OPAC timestamps in ChatMessage and BookDet
     />,
   )
   expect(screen.getByText('Còn 2/5 bản')).toBeTruthy()
-  expect(screen.queryByText(/Đồng bộ OPAC lúc/)).toBeNull()
   expect(screen.getByRole('button', { name: 'Đăng ký mượn' }).disabled).toBe(false)
 
   rerender(
@@ -200,7 +195,7 @@ it('shows website copy counts without OPAC timestamps in ChatMessage and BookDet
         mode: 'catalog',
         status: 'answered',
         content: 'Kết quả:',
-        books: [{ ...syncedBook, circulation: { ...syncedBook.circulation, available: 0, opac_available: 0 } }],
+        books: [{ ...syncedBook, circulation: { ...syncedBook.circulation, available: 0 } }],
       }}
       circulationEnabled
       onOpenBook={() => {}}

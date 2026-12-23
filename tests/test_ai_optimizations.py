@@ -167,14 +167,14 @@ def test_llm_distinguishes_explicit_abstention_from_transport_failure(tmp_path, 
         llm_service, 'client',
         lambda: httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={'message': {'content': '{"answer":""}'}}))),
     )
-    abstained = llm_service.generate_answer_with_status('Thư viện có bán cà phê không?', rows)
-    assert abstained == {'outcome': 'abstained', 'result': None}
+    assert llm_service.generate_answer('Thư viện có bán cà phê không?', rows) is None
+    assert llm_service.last_generation_outcome() == 'abstained'
 
     def fail(request):
         raise httpx.ConnectError('offline', request=request)
     monkeypatch.setattr(llm_service, 'client', lambda: httpx.Client(transport=httpx.MockTransport(fail)))
-    failed = llm_service.generate_answer_with_status('Thư viện có bán cà phê không?', rows)
-    assert failed == {'outcome': 'unavailable', 'result': None}
+    assert llm_service.generate_answer('Thư viện có bán cà phê không?', rows) is None
+    assert llm_service.last_generation_outcome() == 'unavailable'
 
     # End-to-end assistant abstains cleanly instead of dumping an unrelated FAQ on weak semantic match.
     monkeypatch.setenv('ENABLE_VECTORS', 'false')

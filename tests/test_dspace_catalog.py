@@ -92,7 +92,7 @@ def test_stage_reconciles_every_file_and_does_not_accept_misnamed_identity(tmp_p
     (tmp_path/(ID+'.json')).write_text(json.dumps(snapshot()),encoding='utf-8')
     (tmp_path/'bad.json').write_text('{bad json',encoding='utf-8')
     (tmp_path/(OTHER+'.json')).write_text(json.dumps(snapshot()),encoding='utf-8')
-    rows,report=dspace_catalog.stage_snapshots(tmp_path,published=True)
+    rows,report=dspace_catalog.stage_snapshots_with_hashes(tmp_path,published=True)
     assert len(rows)==1 and report['discovered']==3 and report['accepted']==1
     assert {r['reason'] for r in report['rejected']}=={'invalid_json','filename_identity'}
     assert report['accepted']+len(report['rejected'])==report['discovered']

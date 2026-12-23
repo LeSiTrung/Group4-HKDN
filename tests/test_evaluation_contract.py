@@ -1,5 +1,4 @@
 import json
-from collections import OrderedDict
 from pathlib import Path
 from runpy import run_path
 
@@ -52,13 +51,11 @@ def test_live_evaluation_observes_retry_after(tmp_path, monkeypatch):
 
 
 def test_offline_evaluation_never_contacts_live_opac(tmp_path, monkeypatch):
-    from app.services import opac_availability
     monkeypatch.setenv('LLM_PROVIDER', 'none')
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
     def unexpected(*args, **kwargs):
-        raise AssertionError('Offline evaluation contacted the live OPAC')
-    monkeypatch.setattr(opac_availability, '_fetch', unexpected)
-    monkeypatch.setattr(opac_availability, '_cache', OrderedDict())
+        raise AssertionError('Offline evaluation opened a network connection')
+    monkeypatch.setattr('httpx.HTTPTransport.handle_request', unexpected)
     cases=tmp_path/'cases.json'
     cases.write_text(json.dumps([{'id':'offline-availability',
         'message':'Tìm sách Olympic cơ học, còn mượn được không?',
@@ -69,4 +66,3 @@ def test_offline_evaluation_never_contacts_live_opac(tmp_path, monkeypatch):
     assert main()==0
     report=json.loads(output.read_text(encoding='utf-8'))
     assert report['passed']==1
-    assert all('availability_snapshot' not in book for book in report['results'][0]['response']['books'])

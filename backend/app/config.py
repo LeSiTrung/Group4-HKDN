@@ -37,14 +37,11 @@ class Settings:
     testing: bool = False
     secure_cookies: bool = False
     origins: tuple = ('http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:8000', 'http://127.0.0.1:8000')
-    demo_reservations: bool = False
     circulation: bool = True
     circulation_default_copies: int = 3
     circulation_max_active_loans: int = 5
     circulation_loan_days: int = 14
     circulation_renew_days: int = 7
-    circulation_opac_sync: bool = False
-    circulation_opac_ttl: int = 180
     llm_keep_alive: str = '30m'
     llm_num_ctx: int = 3072
     llm_num_thread: int = 0
@@ -81,14 +78,11 @@ class Settings:
             testing,
             os.getenv('COOKIE_SECURE', 'false').lower() == 'true',
             tuple(x.strip().rstrip('/') for x in os.getenv('ALLOWED_ORIGINS', ','.join(cls.origins)).split(',') if x.strip()),
-            os.getenv('ENABLE_DEMO_RESERVATIONS', 'false').lower() == 'true',
             os.getenv('ENABLE_CIRCULATION', 'true').lower() != 'false',
             clamped_int('CIRCULATION_DEFAULT_COPIES', 3, 1, 99),
             clamped_int('CIRCULATION_MAX_ACTIVE_LOANS', 5, 1, 20),
             clamped_int('CIRCULATION_LOAN_DAYS', 14, 1, 90),
             clamped_int('CIRCULATION_RENEW_DAYS', 7, 1, 60),
-            False,  # Legacy OPAC sync settings cannot enable external lookups.
-            clamped_int('CIRCULATION_OPAC_TTL', 180, 30, 1800),
             keep_alive,
             clamped_int('LLM_NUM_CTX', 3072, 1024, 16384),
             clamped_int('LLM_NUM_THREAD', 0, 0, 64),

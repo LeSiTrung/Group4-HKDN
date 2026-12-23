@@ -46,7 +46,6 @@ def test_natural_learning_requests_recommend_real_books(state, question):
     assert all(b['title'] not in b['recommendation_reason'] for b in response['books'])
     assert response['sources'] and 'OPAC' not in response['answer'].split('\n')[0]
     assert all('logistics' not in b['title'].lower() for b in response['books'])
-    assert not any('availability_snapshot' in b for b in response['books'])
 
 
 def test_explicit_beginner_preference_uses_metadata_and_avoids_advanced(state):

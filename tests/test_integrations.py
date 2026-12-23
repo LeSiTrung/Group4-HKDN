@@ -140,66 +140,6 @@ def test_crawl_external_redirect_and_oversize_rejected(network):
         service.crawl_pages('https://library.example/')
 
 
-def test_catalog_parses_observed_opac_markup(network):
-    network(lambda r: httpx.Response(200, headers={'content-type': 'text/html'}, text='<div><h2 onclick="parent.showPopupDetail(1967);">10 năm Olympic cơ học</h2><p>Tác giả: Nguyễn A</p><p>Năm xuất bản: 1999</p></div>'))
-    result = service.search_catalog('tàu', 'books')
-    assert 'rdSearchOption=1' in result['search_url']
-    assert result['items'][0]['title'] == '10 năm Olympic cơ học'
-    assert result['items'][0]['url'].endswith('ODetail.aspx?intItemId=1967')
-    assert result['items'][0]['year'] == '1999'
-
-
-def test_catalog_digital_uses_browser_verified_option(network):
-    network(lambda r: httpx.Response(200, text='<h2 onclick="parent.showPopupDetail(1967)">Digital title</h2>'))
-    result = service.search_catalog('tàu', 'digital')
-    assert 'rdSearchOption=-4' in result['search_url']
-    assert result['items'][0]['title'] == 'Digital title'
-
-
-def test_catalog_parses_live_anchor_cards_without_mixing_metadata(network):
-    html = '''<ul class="ClearFix">
-    <li><div class="item-box box-raised"><h2 class="clr-cyan"><a onclick="parent.showPopupDetail(1967)" style="cursor:pointer;">1. <span class="hightlight-text"></span> 10 năm Olympic cơ học toàn quốc 1989 - 1998</a></h2>
-    <div class="item-info ClearFix"><div class="item-intro col-right-7">
-    <p><span><b>Tác giả:&nbsp;</b>GS. TS. Đào Huy Bích (Chủ biên)</span></p>
-    <p><span><b>Chỉ số Phân loại thập phân Dewey:&nbsp;</b>533 M558N/01</span></p>
-    <p><span><b>Thông tin xuất bản:&nbsp;</b>Hà Nội , 1998</span></p>
-    <p><span><b>Dạng tài liệu:&nbsp;</b>Sách truyền thống</span></p></div></div>
-    <h3><a onclick="parent.checkMyList(1967)">Lưu danh sách</a></h3></div></li>
-    <li><div class="item-box box-raised"><h2><a onclick="parent.showPopupDetail(6310)">2. 10th International conference</a></h2>
-    <div class="item-intro"><p><b>Thông tin xuất bản:</b>America : Woodhead Publishing , 2012</p></div></div></li>
-    <li><div class="item-box box-raised"><h2><a onclick="parent.showPopupDetail(9222)">3. 2007 ABS Annual review</a></h2>
-    <div class="item-intro"><p><b>Tác giả:</b>ABS &amp; Affiliated Companies</p><p><b>Thông tin xuất bản:</b>Houston : ABS</p></div></div></li>
-    </ul>'''
-    network(lambda r: httpx.Response(200, text=html))
-    items = service.search_catalog('tàu')['items']
-    assert len(items) == 3
-    assert items[0]['title'] == '10 năm Olympic cơ học toàn quốc 1989 - 1998'
-    assert items[0]['author'] == 'GS. TS. Đào Huy Bích (Chủ biên)'
-    assert items[0]['year'] == '1998'
-    assert items[1]['author'] == '' and items[1]['year'] == '2012'
-    assert items[2]['author'] == 'ABS & Affiliated Companies' and items[2]['year'] == ''
-
-
-@pytest.mark.parametrize('response', [httpx.Response(403), httpx.Response(200, text='<h1>Challenge</h1>'), httpx.Response(200, text='<h2 onclick="parent.showPopupDetail(1)"></h2>')])
-def test_catalog_never_disguises_upstream_failure_as_empty_success(network, response):
-    network(lambda r: response)
-    with pytest.raises(service.IntegrationError):
-        service.search_catalog('tàu')
-
-
-def test_catalog_explicit_no_results_and_validation(network):
-    network(lambda r: httpx.Response(200, headers={'content-type': 'text/html'}, text='<div>Không tìm thấy kết quả</div>'))
-    assert service.search_catalog('unlikely')['items'] == []
-    for query, kind in [('', 'all'), ('x', 'invalid'), ('x' * 201, 'all')]:
-        with pytest.raises(service.IntegrationError):
-            service.search_catalog(query, kind)
-
-
-def test_catalog_skips_malformed_detail_urls(network):
-    network(lambda r: httpx.Response(200, text='<a href="https://[invalid/">Bad URL</a><h2 onclick="parent.showPopupDetail(1967)">Safe title</h2>'))
-    assert service.search_catalog('title')['items'][0]['title'] == 'Safe title'
-
-
 def test_library_unconfigured_and_no_fabricated_ack(network, monkeypatch):
     monkeypatch.delenv('LIBRARY_LOANS_URL', raising=False)
     monkeypatch.delenv('LIBRARY_RENEW_URL', raising=False)
@@ -1070,7 +1010,7 @@ def test_channel_real_rag_faq_and_dialog_memory_multi_turn_accuracy(tmp_path, mo
     monkeypatch.setattr(channels, '_client', lambda: httpx.Client(transport=httpx.MockTransport(handler)))
 
     with (
-        patch('app.services.opac_availability._fetch', side_effect=service.IntegrationError('Offline')),
+        patch('app.services.integrations._client', side_effect=service.IntegrationError('Offline')),
         TestClient(create_app(tmp_path, testing=True)) as client,
     ):
         now_ms = int(time.time() * 1000)
@@ -1345,8 +1285,8 @@ def test_channel_session_memory_caps_ttl_and_sender_lock_cleanup(webhook, monkey
         channels._append_session_turn(state, 'messenger', f'sess-user-{i}', f'Câu hỏi {i}', {'answer': f'Trả lời {i}'})
         assert len(runtime.sessions) <= 6
     assert len(runtime.sessions) == 6
-    assert channels._get_session_history(state, 'messenger', 'sess-user-0') == []
-    assert len(channels._get_session_history(state, 'messenger', 'sess-user-14')) == 2
+    assert channels._get_session(state, 'messenger', 'sess-user-0')[0] == []
+    assert len(channels._get_session(state, 'messenger', 'sess-user-14')[0]) == 2
 
     # 2. Max turns cap + per-turn field length caps.
     runtime.clear()
@@ -1359,7 +1299,7 @@ def test_channel_session_memory_caps_ttl_and_sender_lock_cleanup(webhook, monkey
             f'u{i}-' + ('x' * 1400),
             {'answer': f'a{i}-' + ('y' * 2000), 'context_query': f'q{i}-' + ('z' * 500)},
         )
-    history = channels._get_session_history(state, 'messenger', 'long-conv-user')
+    history, _ = channels._get_session(state, 'messenger', 'long-conv-user')
     assert len(history) <= channels._CHANNEL_HISTORY_MAX_TURNS
     assert len(history) >= 2
     for turn in history:

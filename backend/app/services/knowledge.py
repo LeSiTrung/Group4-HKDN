@@ -1,5 +1,4 @@
 import json
-import re
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import date, datetime
@@ -168,55 +167,6 @@ def _stored_rows(db_factory, *, ids=None):
     marks = ','.join('?' for _ in selected)
     rows = read_all(db_factory, f'SELECT * {_PUBLISHED_NOW} AND id IN ({marks}) ORDER BY id', (day_iso, day_iso, *selected))
     return [decode_row(x) for x in rows]
-
-
-def search_knowledge_postgres(db, query, *, limit=50):
-    """Ranked PostgreSQL FTS + pg_trgm candidate search over active published knowledge."""
-    from .rag_service import normalize
-
-    cleaned = normalize(query)
-    lexemes = sorted(set(re.findall(r'[a-z0-9]+', cleaned)))
-    if not lexemes:
-        return []
-    now = today().isoformat()
-    tsq = ' | '.join(lexemes)
-    typo_terms = sorted(w for w in lexemes if len(w) >= 4)[:6]
-    if typo_terms:
-        db.execute("SET LOCAL pg_trgm.word_similarity_threshold = 0.35")
-    predicates = ['ks.search_vector @@ q']
-    params = [tsq]
-    for word in typo_terms:
-        predicates.append('catalog_similar(ks.search_text, ?)')
-        params.append(word)
-    sim_expr = (
-        'GREATEST(' + ', '.join('catalog_word_similarity(ks.search_text, ?)' for _ in typo_terms) + ')'
-        if typo_terms
-        else '0.0'
-    )
-    params.extend(typo_terms)
-    params.extend((now, now, int(limit)))
-    rows = db.execute(
-        f"""
-        WITH query AS (SELECT to_tsquery('simple', ?) AS q)
-        SELECT k.*,
-               (ts_rank('{{0.1, 0.35, 0.5, 1.0}}', ks.search_vector, q) + {sim_expr} * 0.25) AS pg_rank
-        FROM knowledge_search ks
-        JOIN knowledge k ON k.id = ks.knowledge_id, query
-        WHERE ks.published
-          AND ({' OR '.join(predicates)})
-          AND (k.valid_from IS NULL OR k.valid_from <= ?)
-          AND (k.valid_until IS NULL OR k.valid_until >= ?)
-        ORDER BY pg_rank DESC, k.id
-        LIMIT ?
-        """,
-        tuple(params),
-    ).fetchall()
-    results = []
-    for row in rows:
-        data = dict(row)
-        rank = float(data.pop('pg_rank'))
-        results.append((decode_row(data), rank))
-    return results
 
 
 def seed(db_factory, seed_path):

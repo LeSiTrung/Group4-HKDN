@@ -42,7 +42,7 @@ Mở `/docs` hoặc `/openapi.json` trên ứng dụng đang chạy để xem c�
 
 Tìm kiếm với `source=local` hoặc `auto` chỉ dùng danh mục đã công bố. Khi không có kết quả, API trả danh sách rỗng. Ứng dụng từ chối `source=opac` với HTTP 422. Từ khóa và câu hỏi không được chuyển sang OPAC.
 
-Quản trị viên có thể nhập [gói danh mục đã lưu](opac-import.md). Nguồn, ngày đối chiếu và liên kết gốc được giữ lại. Chức năng tra cứu, xem chi tiết và đăng ký mượn không đọc số bản từ trang ngoài hoặc bộ đệm cũ. Cấu hình cũ `ENABLE_CIRCULATION_OPAC_SYNC` không còn tác dụng.
+Quản trị viên có thể nhập [gói danh mục đã lưu](opac-import.md). Nguồn, ngày đối chiếu và liên kết gốc được giữ lại. Chức năng tra cứu, xem chi tiết và đăng ký mượn không đọc số bản từ trang ngoài hoặc bộ đệm cũ.
 
 ## Cầu nối được thư viện chấp thuận
 
@@ -95,4 +95,4 @@ Nguồn chính thức đã đối chiếu gồm:
 
 ## Phạm vi kiểm chứng
 
-Chạy `backend/.venv/Scripts/python.exe -m pytest tests/test_integrations.py -q`. Kiểm thử dùng HTTPX MockTransport và mã truy cập, sự kiện giả lập. Các ca bao phủ URL và DNS không an toàn, Host và SNI ghim đúng, robots, chuyển hướng, giới hạn kích thước, phân tích OPAC, xác nhận cầu nối, gia hạn hết thời gian chờ, chữ ký Messenger và Zalo, gửi trùng, tin cũ, tin phản chiếu, sai trang và kết quả gửi chưa rõ. Khi nghiệm thu thật, kiểm tra quyền nhà cung cấp, mã truy cập, hạn mức và chi phí, HTTPS công khai, byte chữ ký thực tế, cơ chế gửi lại và giao dịch thư viện.
+Chạy `backend/.venv/Scripts/python.exe -m pytest tests/test_integrations.py -q`. Kiểm thử dùng HTTPX MockTransport và mã truy cập, sự kiện giả lập. Các ca bao phủ URL và DNS không an toàn, Host và SNI ghim đúng, robots, chuyển hướng, giới hạn kích thước, xác nhận cầu nối, gia hạn hết thời gian chờ, chữ ký Messenger và Zalo, gửi trùng, tin cũ, tin phản chiếu, sai trang và kết quả gửi chưa rõ. Khi nghiệm thu thật, kiểm tra quyền nhà cung cấp, mã truy cập, hạn mức và chi phí, HTTPS công khai, byte chữ ký thực tế, cơ chế gửi lại và giao dịch thư viện.

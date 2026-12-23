@@ -42,7 +42,6 @@ _ITEM = r'(?:sach|tai lieu|giao trinh|cuon|quyen)'
 _LATE = r'(?:qua han|tre han|tre hen|(?:tra|nop) (?:\w+ ){0,3}?(?:tre|cham)|(?:sach|cuon|quyen|bi|bi tra) tre|het han|tre \w+ ngay)'
 _NOT_RETURNED = r'(?:quen|khong|chua|ko|lo) (?:kip |chiu |muon )?(?:mang |dem )?tra (?:lai )?(?:sach|tai lieu|dung han)'
 _MONEY = r'(?:phi|phat|tien|dong|nop|bao nhieu|nhieu)'
-_LATE_FEE_NAME = r'(?:phi (?:phat|tre|qua han|tra tre|tra cham)|tien phat|muc phat|phat tre|no phi|no tien|dong phat|nop phat|bi phat)'
 
 # These prompts pressure for a figure, quote one, or belong to another service. Their routes decline.
 _PRESSURE = re.compile(

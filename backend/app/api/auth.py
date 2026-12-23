@@ -119,7 +119,6 @@ def require_user(user: OptionalUser):
 CurrentUser = Annotated[dict, Depends(require_user)]
 
 
-VALID_ROLES = frozenset({'reader', 'librarian', 'admin'})
 STAFF_ROLES = frozenset({'admin', 'librarian'})
 
 

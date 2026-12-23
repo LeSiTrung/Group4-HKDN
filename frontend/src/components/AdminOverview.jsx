@@ -13,7 +13,6 @@ const MODE_LABELS = {
   catalog_ai: 'AI gợi ý tài liệu',
   circulation: 'Mượn trả tài liệu',
   fallback: 'Tra cứu dự phòng',
-  demo_reservation: 'Thư viện mẫu',
 }
 
 const STATUS_LABELS = {
@@ -518,8 +517,6 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, on
   const channelEventSummary = channelEvents && Number(channelEvents.total || 0) > 0
     ? ` · ${Number(channelEvents.sent || 0).toLocaleString('vi-VN')} đã gửi${channelIssues > 0 ? ` · ${channelIssues} lỗi/đối soát` : ''}`
     : ''
-  const showDemoTile = rows?.demo_reservations === true
-    || (rows?.demo_reservations !== undefined && !circulation?.enabled)
 
   const healthItems = [
     ...(database ? [{
@@ -573,14 +570,6 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, on
       detail: circulation.enabled
         ? `Kho trên website · ${Number(circulation.checked_out || 0)} đang mượn · ${Number(circulation.reserved || 0)} chờ nhận${Number(circulation.overdue || 0) > 0 ? ` · ${Number(circulation.overdue)} quá hạn` : ''}`
         : 'Đang tắt (ENABLE_CIRCULATION=false)',
-    },
-    showDemoTile && {
-      label: 'Thư viện mẫu',
-      tone: rows.demo_reservations ? 'info' : '',
-      status: rows.demo_reservations ? 'Đang bật' : 'Đang tắt',
-      detail: rows.demo_reservations
-        ? 'Đang bật (cô lập danh mục thật)'
-        : 'Chế độ mô phỏng cũ đang tắt',
     },
     {
       label: 'Cầu nối lưu thông LIC',

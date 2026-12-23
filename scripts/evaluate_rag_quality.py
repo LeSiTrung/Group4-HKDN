@@ -10,7 +10,7 @@ import math
 import os
 import sys
 import tempfile
-from collections import Counter, OrderedDict
+from collections import Counter
 from contextlib import ExitStack
 from datetime import UTC, datetime
 from pathlib import Path
@@ -281,8 +281,7 @@ def run_evaluation(suite_paths: list[Path], *, base_url: str | None = None, incl
             from app.services.integrations import IntegrationError
             from fastapi.testclient import TestClient
 
-            stack.enter_context(patch('app.services.opac_availability._cache', OrderedDict()))
-            stack.enter_context(patch('app.services.opac_availability._fetch', side_effect=IntegrationError('Offline evaluation')))
+            stack.enter_context(patch('app.services.integrations._client', side_effect=IntegrationError('Offline evaluation')))
             directory = stack.enter_context(tempfile.TemporaryDirectory())
             app = create_app(Path(directory), testing=True, postgres_url=stack.enter_context(postgres_fixture()))
             client = stack.enter_context(

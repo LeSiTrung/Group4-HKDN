@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any
 
 from ..config import ROOT
-from . import opac_availability
 from .dspace_catalog import (
     DSPACE_URL_PREFIX,
     apply_reconciliation,
@@ -476,9 +475,6 @@ def get_sync_overview(db, settings, sync_manager: SyncManager | None = None) -> 
             'local_stock_managed': local_stock_managed,
         },
         'opac': {
-            'live_sync_enabled': bool(settings.circulation_opac_sync),
-            'live_sync_ttl_seconds': int(settings.circulation_opac_ttl),
-            'cache': opac_availability.cache_stats(),
             'packs': discover_opac_packs(settings.data_dir),
         },
         'dspace': _inspect_dspace_staging(settings.data_dir),

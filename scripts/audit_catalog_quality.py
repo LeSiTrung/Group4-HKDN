@@ -41,7 +41,6 @@ DEFAULT_INPUT = REPO_ROOT / "data" / "faq" / "catalog.json"
 ALLOWED_KINDS = frozenset({"books", "digital"})
 OPAC_DIGITAL_CATEGORIES = frozenset({"32", "11-7"})
 OPAC_PHYSICAL_CATEGORIES = frozenset({"1", "3", "9", "10", "23", "36"})
-OPAC_ALL_CATEGORIES = OPAC_DIGITAL_CATEGORIES | OPAC_PHYSICAL_CATEGORIES
 
 MIN_PLAUSIBLE_YEAR = 1450
 SEVERITY_ORDER = {"high": 3, "medium": 2, "low": 1}
@@ -192,15 +191,7 @@ _DIGITAL_URL_LOWER_RE = re.compile(
     r"(?:(?:dspace|thuvienso)\.ut\.edu\.vn|/dspace(?:/|$)|/handle/\d+/\d+|/bitstream/"
     r"|\.(?:pdf|epub|mobi|djvu|azw3)(?:$|[?#]))"
 )
-_DIGITAL_TEXT_LOWER_RE = re.compile(
-    r"(?:\bebooks?\b|\be-books?\b|\be-journals?\b|\belectronic\s+resources?\b"
-    r"|\bonline\s+resources?\b|\bdigital\s+(?:copy|edition|resource)\b"
-    r"|\bfull[- ]?text\s+online\b|\.(?:pdf|epub)\b"
-    r"|tài\s+liệu\s+số|sách\s+điện\s+tử|đọc\s+trực\s+tuyến"
-    r"|tải\s+toàn\s+văn|toàn\s+văn\s+điện\s+tử|tài\s+liệu\s+điện\s+tử"
-    r"|bản\s+điện\s+tử|tạp\s+chí\s+điện\s+tử)"
-)
-# Literal-prefixed targeted regexes for fast C Boyer-Moore prefix skipping (100% equivalent to above).
+# Literal-prefixed targeted regexes for fast C Boyer-Moore prefix skipping.
 _DIG_TAI_LIEU_RE = re.compile(r"tài\s+liệu\s+(?:số|điện\s+tử)")
 _DIG_SACH_DT_RE = re.compile(r"sách\s+điện\s+tử")
 _DIG_BAN_DT_RE = re.compile(r"bản\s+điện\s+tử")
@@ -225,11 +216,6 @@ _MARC_856_ONLINE_TEXT_LOWER_RE = re.compile(
 _PHYSICAL_MATERIAL_LOWER_RE = re.compile(
     r"(?:sách\s+truyền\s+thống|sách\s+giấy|bản\s+in|sách\s+in"
     r"|\bprint(?:ed)?\s+books?\b|\bhardcover\b|\bpaperback\b|bìa\s+cứng|bìa\s+mềm)"
-)
-_PHYSICAL_TEXT_LOWER_RE = re.compile(
-    r"(?:bản\s+in\b|sách\s+giấy|sách\s+truyền\s+thống|ký\s+hiệu\s+xếp\s+giá"
-    r"|vị\s+trí\s+kệ|kệ\s+sách|kho\s+mượn|bản\s+rỗi|\bprint\s+only\b|\bprint\s+copy\b"
-    r"|\bshelf\s+location\b|\bcall\s+number\b)"
 )
 _PHYS_BAN_IN_RE = re.compile(r"bản\s+in\b")
 _PHYS_BAN_ROI_RE = re.compile(r"bản\s+rỗi")
@@ -284,7 +270,6 @@ _RAW_HTML_TAG_RE = re.compile(
     r"</?(?:p|br|div|span|script|style|table|tr|td|ul|ol|li|strong|em|a|b|i|h[1-6])\b[^<>]{0,512}>",
     re.IGNORECASE,
 )
-_ASCII_FOUR_DIGIT_YEAR_RE = re.compile(r"[0-9]{4}")
 
 # MARC line / subfield parser.
 _MARC_LINE_RE = re.compile(r"^([0-9_ ])([0-9_ ])[\t ]+(.*)$")
@@ -457,24 +442,6 @@ def _extract_isbn_core(raw: str) -> str | None:
     if _ISBN13_RE.fullmatch(cleaned) or _ISBN10_RE.fullmatch(cleaned):
         return cleaned
     return None
-
-
-def is_valid_isbn_check_digit(raw: str) -> bool:
-    """Return True if ``raw`` is a syntactically valid ISBN-10 or ISBN-13 with a valid check digit."""
-    core = _extract_isbn_core(raw)
-    if core is None:
-        return False
-    if len(core) == 13:
-        total = sum(
-            int(digit) * (1 if idx % 2 == 0 else 3)
-            for idx, digit in enumerate(core[:12])
-        )
-        return (10 - (total % 10)) % 10 == int(core[12])
-    total = sum(
-        (10 if digit == "X" else int(digit)) * (10 - idx)
-        for idx, digit in enumerate(core)
-    )
-    return total % 11 == 0
 
 
 def normalize_isbn(raw: str) -> str | None:

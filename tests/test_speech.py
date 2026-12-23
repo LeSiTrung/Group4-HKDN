@@ -10,12 +10,17 @@ from app.main import create_app
 from fastapi.testclient import TestClient
 
 
+def _clear_audio_cache():
+    speech._audio_cache.clear()
+    speech._audio_cache_bytes = 0
+
+
 def test_speech_uses_local_vietnamese_model(tmp_path, monkeypatch):
     import subprocess
 
     monkeypatch.delenv('TTS_MODEL_DIR', raising=False)
     speech._voice_cache.clear()
-    speech._clear_audio_cache()
+    _clear_audio_cache()
     model = tmp_path / 'tts' / 'vi_VN-vais1000-medium.onnx'
     model.parent.mkdir()
     model.touch()
@@ -90,7 +95,7 @@ def test_speech_audio_cache_reuses_repeated_text_and_invalidates_on_model_change
     model.write_bytes(b'fake-model-v1')
     model.with_suffix('.onnx.json').write_text('{}', encoding='utf-8')
     speech._voice_cache.clear()
-    speech._clear_audio_cache()
+    _clear_audio_cache()
     synth_calls: list[str] = []
 
     class FakeVoice:

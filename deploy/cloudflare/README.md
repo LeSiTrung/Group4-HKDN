@@ -26,7 +26,7 @@ Nếu Instabox báo machine_cooldown, Worker trả 503 kèm Retry-After. Trang c
 
 ## Dùng laptop khi bảo vệ
 
-Bản demo dùng một container PostgreSQL riêng tên `uth-demo-db`, chỉ nghe trên 127.0.0.1. Mặc định dùng tìm kiếm cục bộ và FAQ, tắt LLM, vector, SMTP, đồng bộ mượn trả OPAC và lịch thu thập. Các liên kết ngoài vẫn cần Internet. Không nhập tài khoản thư viện thật. Dữ liệu thử không tự đồng bộ về Instabox.
+Bản demo dùng một container PostgreSQL riêng tên `uth-demo-db`, chỉ nghe trên 127.0.0.1. Mặc định dùng tìm kiếm cục bộ và FAQ, tắt LLM, vector, SMTP và lịch thu thập. Các liên kết ngoài vẫn cần Internet. Không nhập tài khoản thư viện thật. Dữ liệu thử không tự đồng bộ về Instabox.
 
 ### 1. Diễn tập không cần Internet
 

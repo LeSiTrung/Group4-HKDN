@@ -821,12 +821,6 @@ def generate_answer(question, rows, history=None, evidence=None):
             'source_ids': list(dict.fromkeys(row['source_id'] for row in chosen))}
 
 
-def generate_answer_with_status(question, rows, history=None, evidence=None):
-    """Return explicit outcome ('answered' | 'abstained' | 'unavailable') alongside generated payload."""
-    generated = generate_answer(question, rows, history=history, evidence=evidence)
-    return {'outcome': last_generation_outcome(), 'result': generated}
-
-
 def suggest_question(answer):
     """Generate a review-only question. The source answer is never rewritten."""
     if provider_name() != 'ollama' or _has_prompt_injection(answer):

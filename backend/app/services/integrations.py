@@ -4,11 +4,10 @@ import ipaddress
 import json
 import logging
 import os
-import re
 import socket
 import time
 from datetime import date
-from urllib.parse import parse_qs, urlencode, urljoin, urlsplit, urlunsplit
+from urllib.parse import urljoin, urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
 
 import httpx
@@ -186,52 +185,6 @@ def crawl_pages(url, max_pages=3):
             raise IntegrationError('Nguồn không chứa văn bản có thể nhập.')
         return pages
 
-
-def search_catalog(query, kind='all'):
-    if not isinstance(query, str) or not 1 <= len(query.strip()) <= 200 or kind not in ('all', 'books', 'digital'):
-        raise IntegrationError('Từ khóa hoặc loại tài liệu không hợp lệ.', 400)
-    option = {'all': '0', 'books': '1', 'digital': '-4'}[kind]
-    search_url = OPAC + 'Oshow.aspx?' + urlencode({'rdSearchOption': option, 'txtSearch': query.strip()})
-    with _client() as client:
-        _, status, raw, _ = _fetch(client, search_url, {'opacthuvien.ut.edu.vn'})
-    if status != 200:
-        raise IntegrationError('OPAC từ chối hoặc không thể xử lý truy vấn.')
-    soup = BeautifulSoup(raw, 'html.parser')
-    for element in soup.select('script, style'):
-        element.decompose()
-    items, seen = [], set()
-    for node in soup.select('h2[onclick], a[onclick], a[href]'):
-        match = re.search(r'(?:parent\.)?showPopupDetail\(\s*[\'"]?(\d+)', node.get('onclick', ''))
-        item_id = match.group(1) if match else None
-        if not item_id:
-            try:
-                target = urlsplit(urljoin(OPAC, node.get('href', '')))
-            except ValueError:
-                continue
-            if target.hostname == 'opacthuvien.ut.edu.vn' and target.path.lower().endswith('/odetail.aspx'):
-                item_id = next(iter(parse_qs(target.query).get('intItemId', [])), None)
-        title = re.sub(r'^\d+\.\s+', '', node.get_text(' ', strip=True))[:500]
-        if not item_id or not item_id.isdigit() or item_id in seen or not title:
-            continue
-        seen.add(item_id)
-        card = node.find_parent(class_='item-box') or node.find_parent('li') or node.parent
-        author, year = '', ''
-        if len(card.select('h2')) <= 1:
-            for paragraph in card.select('p'):
-                label, separator, value = paragraph.get_text(' ', strip=True).partition(':')
-                if separator and label.strip().lower() == 'tác giả':
-                    author = value.strip()[:300]
-                elif separator and label.strip().lower() in ('năm xuất bản', 'thông tin xuất bản', 'xuất bản'):
-                    match = re.search(r'\b((?:19|20)\d{2})\b', value)
-                    year = match.group(1) if match else ''
-        items.append({'title': title, 'author': author, 'year': year, 'url': OPAC + 'ODetail.aspx?intItemId=' + item_id})
-        if len(items) == 20:
-            break
-    if not items:
-        plain = soup.get_text(' ', strip=True).lower()
-        if not any(marker in plain for marker in ('không tìm thấy kết quả', 'không có kết quả', 'không tìm thấy tài liệu', 'không tìm thấy biểu ghi')):
-            raise IntegrationError('Không nhận diện được kết quả OPAC; vui lòng mở trang tra cứu trực tiếp.')
-    return {'items': items, 'search_url': search_url, 'warning': 'Kết quả trang đầu từ OPAC công khai; xem chi tiết để kiểm tra tình trạng bản sách.'}
 
 
 def _bridge(token, env_name, payload=None, key=None):

@@ -569,7 +569,7 @@ function IntegratedCirculation({ user, onLogin }) {
   )
 }
 
-export default function Loans({ user, onLogin, circulationEnabled = false, configured = true, renewalConfigured = true, demoEnabled = false }) {
+export default function Loans({ user, onLogin, circulationEnabled = false, configured = true, renewalConfigured = true }) {
   const [token, setToken] = useState('')
   const [showToken, setShowToken] = useState(false)
   const [loans, setLoans] = useState(null)
@@ -655,7 +655,6 @@ export default function Loans({ user, onLogin, circulationEnabled = false, confi
           <Empty title="Dịch vụ mượn trực tuyến chưa được kết nối">Bạn vẫn có thể tìm và xem tài liệu trong danh mục của website.</Empty>
           <div className="inline-actions center-actions">
             <a className="secondary" href="#catalog">Tra cứu tài liệu</a>
-            {demoEnabled && <a className="primary" href="#demo-library">Thử mượn sách mẫu</a>}
           </div>
         </div>
       ) : !user ? (

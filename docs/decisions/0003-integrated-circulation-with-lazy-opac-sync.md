@@ -2,7 +2,7 @@
 
 ## Trạng thái
 
-Phần đồng bộ trực tiếp đã được thay thế bằng [quản lý kho trên website](../architecture.md). Từ 22/12/2026, việc giao và nhận lại sách do thủ thư xác nhận, khoản mượn quá hạn có phí trễ hạn ([quy tắc hiện hành](../architecture.md#3-vòng-đời-mượn-trả-tài-liệu-giấy-trên-website)). Phần còn lại ghi nhận quyết định ban đầu.
+Phần đồng bộ trực tiếp đã được thay thế bằng [quản lý kho trên website](../architecture.md). Từ 22/12/2026, việc giao và nhận lại sách do thủ thư xác nhận, khoản mượn quá hạn có phí trễ hạn ([quy tắc hiện hành](../architecture.md#3-vòng-đời-mượn-trả-tài-liệu-giấy-trên-website)). Ngày 23/12/2026, mã nguồn của phần đồng bộ bản rỗi OPAC và màn hình Thư viện mẫu đã được gỡ bỏ. Phần còn lại ghi nhận quyết định ban đầu.
 
 ## Ngày
 

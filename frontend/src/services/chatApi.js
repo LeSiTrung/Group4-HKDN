@@ -22,7 +22,7 @@ function readCacheTtl(path) {
   return 0
 }
 
-export function clearApiCache() {
+function clearApiCache() {
   cacheBucket()?.clear()
 }
 

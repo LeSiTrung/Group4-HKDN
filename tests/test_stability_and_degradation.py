@@ -157,8 +157,8 @@ def test_llm_unreachable_cooldown_skips_repeat_connect_attempts_and_clears_on_cl
     llm_service._mark_unreachable('ollama', 'http://127.0.0.1:19999', 'qwen3:1.7b', reason='model_unreachable')
     assert llm_service.circuit_state() == {'degraded': True, 'reason': 'model_unreachable'}
     # During cooldown, generate_answer returns None immediately with outcome='unavailable'.
-    out = llm_service.generate_answer_with_status('Cách tra cứu OPAC?', [{'id': 1, 'answer': 'Mở OPAC để tra cứu.'}])
-    assert out == {'outcome': 'unavailable', 'result': None}
+    assert llm_service.generate_answer('Cách tra cứu OPAC?', [{'id': 1, 'answer': 'Mở OPAC để tra cứu.'}]) is None
+    assert llm_service.last_generation_outcome() == 'unavailable'
     llm_service.clear_cache()
     assert llm_service.circuit_state() == {'degraded': False, 'reason': None}
 
@@ -187,15 +187,16 @@ def test_ollama_inference_cooldown_survives_healthy_model_listing(monkeypatch, f
     llm_service.clear_cache()
     try:
         def generate():
-            return llm_service.generate_answer_with_status('Cách tra cứu OPAC?', [{'id': 1, 'answer': 'Mở OPAC.'}])
+            answer = llm_service.generate_answer('Cách tra cứu OPAC?', [{'id': 1, 'answer': 'Mở OPAC.'}])
+            return answer, llm_service.last_generation_outcome()
 
-        assert generate()['outcome'] == 'unavailable'
+        assert generate() == (None, 'unavailable')
         assert llm_service.check_model()['model_available']
         assert llm_service.circuit_state() == {'degraded': True, 'reason': 'inference_failed'}
-        assert generate()['outcome'] == 'unavailable'
+        assert generate() == (None, 'unavailable')
         assert calls == ['/api/chat']
         now[0] += llm_service._UNREACHABLE_COOLDOWN_SECONDS + 1
-        assert generate()['result'] == {'answer': 'Mở OPAC.', 'source_ids': [1]}
+        assert generate() == ({'answer': 'Mở OPAC.', 'source_ids': [1]}, 'answered')
         assert calls == ['/api/chat', '/api/chat']
         assert not llm_service.circuit_state()['degraded']
     finally:

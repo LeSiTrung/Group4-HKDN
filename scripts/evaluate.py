@@ -59,16 +59,14 @@ def main():
         else:
             os.environ['LLM_PROVIDER'] = 'none'
             os.environ['ENABLE_VECTORS'] = 'false'
-            from collections import OrderedDict
             from unittest.mock import patch
 
             from _postgres_test import postgres_fixture
             from app.main import create_app
             from app.services.integrations import IntegrationError
             from fastapi.testclient import TestClient
-            # Offline runs have no live observations, including cached OPAC counts.
-            stack.enter_context(patch('app.services.opac_availability._cache', OrderedDict()))
-            stack.enter_context(patch('app.services.opac_availability._fetch', side_effect=IntegrationError('Offline evaluation')))
+            # An offline run must not open a connection to a library site.
+            stack.enter_context(patch('app.services.integrations._client', side_effect=IntegrationError('Offline evaluation')))
             directory = stack.enter_context(tempfile.TemporaryDirectory())
             client = stack.enter_context(TestClient(create_app(Path(directory), testing=True, postgres_url=stack.enter_context(postgres_fixture())), headers={'X-Requested-With': 'LibraryAssistant'}))
         health = client.get('/health')

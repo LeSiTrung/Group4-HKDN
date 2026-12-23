@@ -730,11 +730,6 @@ def _get_session(state, channel: str, recipient: str) -> tuple[list[dict], dialo
         return [dict(turn) for turn in entry.turns], entry.summary.model_copy(deep=True)
 
 
-def _get_session_history(state, channel: str, recipient: str) -> list[dict]:
-    history, _ = _get_session(state, channel, recipient)
-    return history
-
-
 def _clear_session(state, channel: str, recipient: str) -> None:
     runtime = _get_runtime(state)
     key = _sender_key(channel, recipient)
