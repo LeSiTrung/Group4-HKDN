@@ -552,6 +552,7 @@ def test_rag_keyword_search_all_stopword_exact_match():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.own_database
 def test_catalog_fts_limit_underscore_opac_id_and_criteria(tmp_path):
     store = Store(tmp_path / 'cat.sqlite3')
     with store.connect() as db:

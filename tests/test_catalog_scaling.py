@@ -179,6 +179,7 @@ def test_long_search_keeps_a_distinctive_topic_word_when_the_phrase_is_absent(st
     assert [row['id'] for row in rows]==[topical['id']]
 
 
+@pytest.mark.own_database
 def test_catalog_projection_is_reused_until_another_connection_changes_books(store):
     row=add(store,'Python cơ bản')
     scans=[]

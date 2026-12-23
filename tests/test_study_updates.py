@@ -345,6 +345,7 @@ def test_topic_follow_idempotent_at_limit(reader):
     assert follow("Khác") == 422
     assert len(c.get("/api/study-updates").json()["topics"]) == 10
 
+@pytest.mark.own_database
 @pytest.mark.parametrize("postgres_feed", [False, True], ids=["sqlite", "postgres-query-shape"])
 def test_news_batches_topics_and_preserves_fresh_top_three(reader, monkeypatch, postgres_feed):
     """Two sources per topic, separate caps, and no per-topic round trips."""

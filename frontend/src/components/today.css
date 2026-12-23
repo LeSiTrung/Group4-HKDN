@@ -1,0 +1,19 @@
+.today { display: grid; gap: 14px; margin-bottom: 20px; }
+.quick-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.uth-overview > .quick-actions { margin-bottom: 16px; }
+.quick-actions button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font-size: 14px; font-weight: 600; line-height: 1.3; cursor: pointer; transition: border-color .16s ease, background .16s ease; }
+.quick-actions button:first-child { border-color: var(--primary); background: var(--primary); color: var(--primary-ink); }
+.quick-actions button:not(:first-child):hover { border-color: var(--primary); background: var(--soft); }
+.today-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+.panel.today-card { display: grid; align-content: start; gap: 4px; width: 100%; max-width: none; margin: 0; padding: 14px 16px; text-align: left; cursor: pointer; color: var(--ink); transition: border-color .16s ease, background .16s ease; }
+.today-card:hover { border-color: var(--primary); background: var(--soft); }
+.today-card strong { font-family: var(--display); font-size: 26px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.today-card span { font-weight: 600; }
+.today-card small { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.panel.today-clear { display: flex; align-items: center; gap: 10px; margin: 0; padding: 14px 16px; }
+@media (max-width: 640px) {
+  .quick-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .quick-actions button { padding: 0 12px; text-align: left; }
+  .today-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+}
+@media (prefers-reduced-motion: reduce) { .quick-actions button, .today-card { transition: none; } }

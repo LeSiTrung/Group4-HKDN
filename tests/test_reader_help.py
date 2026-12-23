@@ -163,11 +163,11 @@ def test_unconfirmed_facts_are_admitted_with_a_contact(ask, question):
 def test_library_reviewed_answer_replaces_the_built_in_one(app, ask):
     row = (
         "INSERT INTO knowledge(title,question,aliases,keywords,answer,category,source_url,source_title,checked_at,status,published) "
-        "VALUES ('Wifi','Thư viện có wifi không?','[]','[\"wifi\"]','Wifi UTH-Library mở cho sinh viên.','library_rules',"
+        "VALUES ('Wifi',?,'[]','[\"wifi\"]','Wifi UTH-Library mở cho sinh viên.','library_rules',"
         "'https://lic.ut.edu.vn/','LIC',?,'reviewed_public',TRUE)"
     )
     with app.state.db() as db:
-        db.execute(row, (today().isoformat(),))
+        db.execute(row, ('Thư viện có wifi không?', today().isoformat()))
     try:
         assert 'UTH-Library' in ask('thư viện có wifi không')['answer']
     finally:
@@ -268,7 +268,7 @@ def test_asking_to_renew_without_naming_a_book_lists_what_can_be_renewed(app, as
         with app.state.db() as db:
             db.execute(
                 "INSERT INTO catalog_loans(user_id,book_id,status,checked_out_at,due_date,renewed) SELECT u.id,b.id,'checked_out',"
-                "'2026-11-24T02:00:00Z','2026-12-08',? FROM users u, books b WHERE u.email='renew@example.test' AND b.title=?", (renewed, title))
+                "'2026-11-24T02:00:00Z','2026-12-08',? FROM users u, books b WHERE u.email='renew@example.test' AND b.title=?", (bool(renewed), title))
 
     lend('Quản lý chi phí xây dựng', 1)
     none = ask('Tôi muốn gia hạn sách')

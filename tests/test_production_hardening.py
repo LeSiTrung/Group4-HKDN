@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
 import httpx
+import pytest
 from app import main
 from app.api import channels, speech
 from app.config import Settings
@@ -317,6 +318,7 @@ def test_delete_cookie_matches_secure_flags(tmp_path, monkeypatch):
         assert 'httponly' in expired_cookie and 'secure' in expired_cookie and 'samesite=strict' in expired_cookie
 
 
+@pytest.mark.own_database
 def test_read_endpoints_do_not_block_on_sqlite_write_lock_and_export_avoids_n_plus_1(tmp_path, monkeypatch):
     monkeypatch.setenv('ENABLE_DEMO_RESERVATIONS', 'true')
     monkeypatch.setenv('LLM_PROVIDER', 'none')

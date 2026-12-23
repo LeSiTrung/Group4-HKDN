@@ -43,6 +43,7 @@ from app.api.circulation import router as circulation_router
 from app.api.demo_reservations import router as demo_reservations_router
 from app.api.feedback_review import router as feedback_review_router
 from app.api.history import router as history_router
+from app.api.knowledge_desk import router as knowledge_desk_router
 from app.api.library import router as library_router
 from app.api.library import warm_catalog_page
 from app.api.payments import router as payments_router
@@ -69,6 +70,7 @@ from app.services.llm_service import (
 from app.services.llm_service import close_client as close_llm_client
 from app.services.rag_service import VectorIndex
 from app.services.retrieval import RetrievalMetrics
+from app.services.written_answer import prepare_when_ready
 
 REQUEST_ID_VAR: ContextVar[str] = ContextVar('uth_request_id', default='-')
 _VALID_REQUEST_ID = re.compile(r'^[A-Za-z0-9._-]{1,64}$')
@@ -335,6 +337,7 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
             if not testing and os.getenv('ENABLE_VECTORS', 'true').lower() == 'true':
                 app.state.vectors.prepare_knowledge(lambda: published_rows(store.connect))
                 app.state.vectors.prepare_books(lambda: semantic_catalog(store.connect)[1])
+                threading.Thread(target=prepare_when_ready, args=(app.state,), name='phrasebook', daemon=True).start()
             if not testing:
                 logger.info(
                     'app_startup provider=%s vectors=%s demo=%s',
@@ -452,8 +455,10 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
 
             app.state.catalog_warmup = 'disabled'
             if not testing and os.getenv('CATALOG_WARMUP', 'true').lower() == 'true':
-                from app.services.catalog import search_local
+                from app.services.catalog import catalog_words, search_local
                 from app.services.named_title import warm_titles
+                from app.services.reading_need import publishers
+                from app.services.spelling import speller
 
                 async def warm_catalog():
                     try:
@@ -462,6 +467,9 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
                         else:
                             await asyncio.to_thread(search_local, store.connect, 'logistics')
                         await asyncio.to_thread(warm_titles, app.state)
+                        await asyncio.to_thread(catalog_words, store.connect)
+                        await asyncio.to_thread(publishers, app.state)
+                        await asyncio.to_thread(speller, app.state)
                         app.state.catalog_warmup = 'ready'
                     except Exception as exc:  # noqa: BLE001 - isolate background catalog warmup failures
                         app.state.catalog_warmup = 'failed'
@@ -613,6 +621,7 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
     app.include_router(chat_router, prefix='/api')
     app.include_router(speech_router, prefix='/api')
     app.include_router(admin_router, prefix='/api')
+    app.include_router(knowledge_desk_router, prefix='/api')
     app.include_router(feedback_review_router, prefix='/api')
     app.include_router(library_router, prefix='/api')
     app.include_router(channels_router, prefix='/api')

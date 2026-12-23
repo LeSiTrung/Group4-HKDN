@@ -7,26 +7,26 @@ import re
 import unicodedata
 from bisect import bisect_left
 from dataclasses import dataclass
-from functools import lru_cache
 
 from .asked_subject import bare_subject
 from .book_wording import STUDY_LANGUAGES, STUDY_LEVELS
 from .catalog import (
     CONTENT_NOISE,
-    _bilingual_expansion_pairs,
     _get_catalog_revision,
     normalize_catalog,
     public_books_by_ids,
-    search_books_with_status,
     search_local,
 )
+from .catalog_tables import Table
 from .topic_request import (
     _closeness,
     _folded,
     _spelling,
     _typed_words,
-    covers_topic,
+    _word,
     drop_lookalikes,
+    names_topic,
+    search_topic,
 )
 
 _WHO = r'(?:toi|minh|em|e|to)'
@@ -79,25 +79,38 @@ def find_titles(state, topic, *, prefix=True):
     return exact
 
 
-@lru_cache(maxsize=2)
-def _known_titles(db_factory, revision):
-    """Record numbers by folded title, so an ordinary question costs one lookup. A catalogue edit changes the revision."""
-    known = {}
+def _read_titles(db_factory, steps):
+    """Record numbers by folded title, so an ordinary question costs one lookup."""
     with db_factory() as db:
-        for row in db.execute('SELECT id,title FROM books WHERE published=TRUE ORDER BY id'):
-            for name in _names(row):
-                known.setdefault(name, []).append(row['id'])
+        rows = db.execute('SELECT id,title FROM books WHERE published=TRUE ORDER BY id').fetchall()
+    known, holders = {}, {}
+    for row in steps(rows):
+        for name in _names(row):
+            known.setdefault(name, []).append(row['id'])
     known.pop('', None)
-    return known, sorted(known)
+    names = sorted(known)
+    for place, name in enumerate(steps(names)):
+        for word in set(name.split()):
+            holders.setdefault(word, []).append(place)
+    return names, holders, known
+
+
+_TITLES = Table('titles', _read_titles, large=lambda held: len(held[0]) > 3000, pause=5)
+
+
+def title_words(state):
+    """Every folded title, where each word stands in that list, and the record numbers of a title."""
+    return _TITLES.get(state.db, _get_catalog_revision(state.db))
 
 
 def _titles(state):
-    return _known_titles(state.db, _get_catalog_revision(state.db))
+    names, _, known = title_words(state)
+    return known, names
 
 
 def warm_titles(state):
     """Read every title once at startup, so the first reader's question does not wait for it."""
-    _titles(state)
+    title_words(state)
 
 
 def _starting_with(names, title):
@@ -326,14 +339,15 @@ def bare_topic_books(state, question):
     if not 1 <= len(plain.split()) <= 12 or len(plain) < 3 or _asks(topic, plain) or not set(plain.split()) - CONTENT_NOISE:
         return topic, []
     exact = find_titles(state, topic, prefix=False)
-    rows = drop_lookalikes(topic, search_books_with_status(state, topic)[0])
+    rows = search_topic(state, topic)[0]
     rank, phrase = _closeness(topic), f' {plain} '
-    named = [book for book in rows if rank(book) < 2]
+    # "Số đỏ" is not "sơ đồ": other accents name another thing, unless one side was typed without any.
+    named = [book for book in rows if rank(book) == 0 or rank(book) == 1 and (topic.isascii() or book['title'].isascii())]
     # The catalogue tags every thesis with its field, so a tag alone is the weakest sign.
     tagged = [book for book in rows if rank(book) == 2 and phrase in f" {normalize_catalog(book.get('subjects') or '')} "]
     close = sorted(named, key=rank) + tagged
     if not close and len(plain.split()) > 1:
-        close = [book for book in rows if covers_topic(topic, book)]
+        close = [book for book in rows[:300] if names_topic(topic, [book])]
     shown = {book['id'] for book in exact}
     return topic, exact + [book for book in close if book['id'] not in shown]
 
@@ -355,8 +369,7 @@ def named_books(state, topic, author=False):
 def holds_topic(topic, book, share=0.75):
     """Whether the record really names the topic, spelled as typed: "khủng long" is not "khung … long"."""
     def spelled(text):
-        return [(normalize_catalog(word).replace(' ', ''), _spelling(word))
-                for word in re.findall(r'[^\W_]+', unicodedata.normalize('NFC', text).lower())]
+        return [(_word(word)[0], _spelling(word)) for word in re.findall(r'[^\W_]+', unicodedata.normalize('NFC', text).lower())]
 
     # "Cơ" folds to "co", the filler word "có". Drop the fillers on both sides, or no title could match in a row.
     wanted = [pair for pair in spelled(topic) if pair[0] and pair[0] not in CONTENT_NOISE]
@@ -377,22 +390,15 @@ def holds_topic(topic, book, share=0.75):
     return hits >= share * size if size > 2 else False
 
 
-def names_topic(topic, books):
-    """Whether any book shown is about the topic. Same subject in the other language counts."""
-    # A long request rarely stands in a title word for word: half of it is enough.
-    share = 0.75 if len(topic.split()) <= 5 else 0.5
-    wordings = [topic, *(text for text, _ in _bilingual_expansion_pairs(normalize_catalog(topic))[0])]
-    return any(holds_topic(text, book, share) for text in wordings for book in books)
-
-
 _SPECIALISED = re.compile(r'\b(?:chuyen nganh|business|marine|maritime|nautical|sea\w*|ship\w*|engineer\w*|thuong mai|kien truc|xay dung|thiet ke|thi cong|law|hoi thao|teaching|day hoc|'
     r'syntax|cu phap hoc|hinh thai hoc|ngu nghia hoc|phonetics|phonology|morphology|semantics)\b')
 _COURSE_BOOK = re.compile(r'\b(?:student\w*|course\w*|textbook|giao trinh|giao tiep|headway|empower|in use|cho moi nguoi|can ban|tu hoc)\b')
 
 
-def language_books(state, language, level='', shown=()):
+def language_books(state, language, level='', shown=(), skill=''):
     """Books for learning a language: general courses first, one per series, discs and trade vocabulary last."""
     words, wanted = re.compile(rf'\b(?:{STUDY_LANGUAGES[language]})\b'), level and re.compile(rf'\b(?:{STUDY_LEVELS[level]})\b')
+    practised = skill and re.compile(rf'\b(?:{skill})\b')
     with state.db() as db:
         rows = db.execute("SELECT id,title,year,kind,subjects FROM books WHERE published=TRUE AND (subjects LIKE '%goại ngữ%' OR title LIKE '%iếng %' OR title LIKE '%Ngôn ngữ%')").fetchall()
     ranked = []
@@ -401,7 +407,10 @@ def language_books(state, language, level='', shown=()):
         # "Hán ngữ" is Chinese; without its accent it reads like "Hàn ngữ".
         if language == 'tiếng Hàn' and re.search(r'\bhán ngữ\b', row['title'], re.IGNORECASE):
             continue
-        if row['id'] in shown or not words.search(title) or 'tap chi' in subjects or 'luan van' in subjects or 'khoa luan' in subjects:
+        # "Skillful 1: Listening and Speaking" is English by its subject, not by its title.
+        taught = words.search(title) or practised and language == 'tiếng Anh' and re.search(r'\b(?:tieng anh|ngon ngu anh|ngoai ngu)\b', subjects) and not any(
+            re.search(rf'\b(?:{names})\b', f'{title} {subjects}') for other, names in STUDY_LANGUAGES.items() if other != language)
+        if row['id'] in shown or not taught or practised and not practised.search(title) or 'tap chi' in subjects or 'luan van' in subjects or 'khoa luan' in subjects:
             continue
         fits = bool(wanted and wanted.search(title))
         special = bool(_SPECIALISED.search(title))

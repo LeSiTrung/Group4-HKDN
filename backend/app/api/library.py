@@ -29,6 +29,7 @@ from ..services.integrations import (
     library_loans,
     library_renew,
 )
+from ..services.topic_request import typed_first
 from .auth import CurrentUser, ensure_current_account, read_database
 
 router = APIRouter(tags=['library'])
@@ -131,13 +132,15 @@ def catalog(
             prefetched = read_catalog_revision_and_inventory(pg_store, hinted_ids)
     stock = None
     if prefetched is not None:
-        items, total, page, status = search_catalog_page(state, q, kind, prefetched[0], page, page_size)
+        items, total, page, status = search_catalog_page(state, q, kind, prefetched[0], page, page_size, order=typed_first)
         metadata = {'semantic_status': status} if status else {}
     else:
         if field == 'smart':
             rows, metadata = smart_catalog_search(state, q, kind)
         else:
             rows, status = search_books_with_status(state, q, kind, field)
+            if field == 'all' and sort == 'relevance' and not rerank:
+                rows = typed_first(q, rows)
             metadata = {'semantic_status': status} if status else {}
         if rerank and field == 'all':
             from ..services.study import variants

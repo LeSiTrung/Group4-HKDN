@@ -253,7 +253,7 @@ describe('Package 1 UX & reliability fixes', () => {
     })
 
     render(<App />)
-    expect(await screen.findByRole('heading', { name: 'Quản trị kho tri thức' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Hôm nay ở thư viện' })).toBeTruthy()
     await waitFor(() => expect(fetch.mock.calls.some(([u]) => u === '/api/admin/badges')).toBe(true))
     expect(fetch.mock.calls.some(([u]) => u === '/api/admin/status')).toBe(false)
     const gapsLink = screen.getByRole('link', { name: /Khoảng trống tri thức/ })

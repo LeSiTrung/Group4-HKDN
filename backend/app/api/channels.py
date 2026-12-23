@@ -26,6 +26,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse
 from ..database.shared import Conflict, Unavailable
 from ..services import dialog_memory
 from ..services.http_client import ClientPool
+from ..services.meant import history_as_meant, reply_as_meant
 
 try:
     import psycopg as _psycopg
@@ -1439,13 +1440,15 @@ def _handle_claimed_event(state, runtime: _ChannelRuntime, channel: str, ev: _Va
         effective_question = ev.clean_text
         try:
             with runtime.answer_semaphore:
-                resolved = None
                 if use_dialog_memory:
-                    resolved, effective_question = dialog_memory.resolve(
-                        state, ev.clean_text, session_history, session_summary, _EMPTY_PROFILE,
-                    )
-                if resolved is not None:
-                    result = resolved
+                    known_history = history_as_meant(state, session_history)
+
+                    def reply_to(text):
+                        resolved, question = dialog_memory.resolve(state, text, known_history, session_summary, _EMPTY_PROFILE)
+                        return {**(_call_answer(state, question, known_history) if resolved is None else resolved), '_asked': question}
+
+                    result = reply_as_meant(state, ev.clean_text, reply_to)
+                    effective_question = result.pop('_asked')
                 else:
                     result = _call_answer(state, effective_question, session_history)
             answer = result.get('answer') if isinstance(result, dict) else None

@@ -294,10 +294,10 @@ def test_query_cache_reuses_only_vectors_and_respects_scope(tmp_path, monkeypatc
         index.search_chunks('question', rows)
         assert len(calls) == 2
         for i in range(140):
-            index._query_vector(str(i))
+            index.query_vector(str(i))
         assert len(index._query_vectors) == 128
         index.model = Embedding()
-        index._query_vector('139')
+        index.query_vector('139')
         assert len(index._query_vectors) == 1
     finally:
         index.close()
@@ -769,5 +769,37 @@ def test_remote_book_rebuild_upgrades_only_unchanged_legacy_vectors(tmp_path, mo
         index.invalidate()
         index.rebuild(sources, "books")
         assert index.model.documents == [upgraded[0].payload["text"]]
+    finally:
+        index.close()
+
+
+def test_the_alias_follows_a_collection_built_before_the_switch(tmp_path, monkeypatch):
+    index = index_at(tmp_path)
+    monkeypatch.setattr(index, "_use_aliases", lambda: True)
+    sources = [row(i, answer=f"Source {i}") for i in range(3)]
+
+    def target():
+        return {entry.alias_name: entry.collection_name for entry in index.client.get_aliases().aliases}.get(index._alias("books"))
+
+    def point_elsewhere():
+        old = f"books_chunks_v1_old{len(index.client.get_collections().collections)}"
+        index._create_collection(old, 3)
+        index._sync_alias("books", old)
+        assert target() == old
+
+    try:
+        index.rebuild(sources, "books")
+        collection = index._collection("books")
+        assert target() == collection
+        # The same process finds nothing to do.
+        point_elsewhere()
+        index.rebuild(sources, "books")
+        assert target() == collection
+        # A restarted process trusts the record of the finished build.
+        point_elsewhere()
+        index.fingerprints.clear()
+        index.model.documents.clear()
+        index.rebuild(sources, "books")
+        assert target() == collection and not index.model.documents
     finally:
         index.close()

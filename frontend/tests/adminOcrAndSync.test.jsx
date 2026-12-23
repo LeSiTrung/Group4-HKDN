@@ -300,11 +300,12 @@ describe('PDF OCR Import UI, OPAC/DSpace SyncAdmin & Librarian Expiring Banner',
 
     render(<App />)
 
-    // Librarian attempting #admin/sync is redirected to Kho tri thức, and Sync link is hidden
-    expect(await screen.findByRole('heading', { name: 'Quản trị kho tri thức' })).toBeTruthy()
+    // Librarian attempting #admin/sync is redirected to today's work, and Sync link is hidden
+    expect(await screen.findByRole('heading', { name: 'Hôm nay ở thư viện' })).toBeTruthy()
     expect(screen.queryByRole('link', { name: 'Đồng bộ OPAC / DSpace' })).toBeNull()
     expect(fetch.mock.calls.some(([url]) => url === '/api/admin/sync')).toBe(false)
 
+    fireEvent.click(screen.getByRole('link', { name: 'Kho tri thức' }))
     // Expiring knowledge banner is visible directly in Knowledge tab and filters on click
     expect(await screen.findByText(/Có 1 mục tri thức sắp hoặc đã hết hiệu lực/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Lọc mục sắp/đã hết hạn' }))

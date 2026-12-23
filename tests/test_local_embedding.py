@@ -285,6 +285,7 @@ def test_relative_export_path_resolves_from_cwd_and_repo_root(int8_export,tmp_pa
         embedding_model.verified_export('does/not/exist/onnx-int8-parity.json')
 
 
+@pytest.mark.own_database
 def test_compact_book_chunks_v2_prepare_restart_fast_path_and_search(tmp_path,monkeypatch):
     monkeypatch.delenv('EMBEDDING_EXPORT',raising=False)
     monkeypatch.setenv('COMPACT_BOOK_CHUNKS','true')
@@ -349,6 +350,7 @@ def test_prune_legacy_collections_removes_obsolete_v1_and_pre_v1_but_keeps_activ
         idx.close()
 
 
+@pytest.mark.own_database
 def test_cli_index_all_with_prune_legacy_persists_sync_and_model_status_is_lock_free(int8_export,tmp_path,monkeypatch,capsys):
     export_path,_,_=int8_export
     monkeypatch.setenv('DATA_DIR',str(tmp_path))

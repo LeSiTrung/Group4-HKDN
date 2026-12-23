@@ -12,6 +12,7 @@ export const AuditAdmin = lazyWithPreload(() => import('./AuditAdmin.jsx'))
 export const Tasks = lazyWithPreload(() => import('./Tasks.jsx'))
 export const RenewalAdmin = lazyWithPreload(() => import('./RenewalAdmin.jsx'))
 export const FeedbackAdmin = lazyWithPreload(() => import('./FeedbackAdmin.jsx'))
+export const KnowledgeForm = lazyWithPreload(() => import('./KnowledgeForm.jsx'))
 export const Editorial = lazyWithPreload(() => import('./Editorial.jsx'))
 
 const adminTabViews = {

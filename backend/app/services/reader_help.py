@@ -6,6 +6,7 @@ disagree on the fee and the loan term, so those answers stay "needs_confirmation
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 from . import study_mail, vnpay
 from .circulation import (
@@ -600,6 +601,32 @@ def _suggestion_box(q, rules):
                 ('hours_contact', 'support:lien he'), ['Tôi muốn gặp thủ thư'])
 
 
+def _website_problem(q, rules):
+    return Help(
+        '**Bạn báo cho thư viện qua các kênh dưới đây**, kèm tên trang đang mở, việc bạn đang làm và ảnh màn hình nếu có.\n\n'
+        f'{CONTACT_LINES}\n\n'
+        'Trước đó bạn thử tải lại trang, hoặc đăng xuất rồi đăng nhập lại. Nếu mình trả lời sai, bạn bấm nút đánh giá ngay dưới câu trả lời đó.',
+        'answered', (_CONTACT_PAGE, _HELP_PAGE), ('hours_contact', 'support:lien he'), ['Không đăng nhập được thì làm sao?', 'Tôi muốn gặp thủ thư'],
+    )
+
+
+def _group_room(q, rules):
+    return Help(
+        'Mình chưa có quy trình đặt phòng học nhóm hoặc lịch phòng trống, nên chưa giữ chỗ giúp bạn được. '
+        f'Bạn hỏi thư viện về điều kiện sử dụng và giờ còn chỗ trước khi đến:\n\n{CONTACT_LINES}',
+        'needs_confirmation', (_CONTACT_PAGE,), ('hours_contact',), ['Thư viện mở cửa mấy giờ?', 'Thư viện có máy lạnh, ổ cắm và bàn ghế tự học không?'],
+    )
+
+
+def _journals(q, rules):
+    return Help(
+        '**Tạp chí giấy đọc tại thư viện, không mượn về nhà.** Bạn mang cuốn cần đọc đến quầy để ghi mượn đọc tại chỗ, rồi trả lại sau khi đọc.\n\n'
+        'Đọc trên mạng, LIC giới thiệu VJOL (tạp chí khoa học Việt Nam) và JTST (tạp chí của trường): mở trang LIC, chọn **Tài nguyên thư viện**.\n\n'
+        'Mình chưa có danh sách báo ngày đang đặt tại phòng đọc, nên bạn hỏi thủ thư nếu cần một tờ báo cụ thể.',
+        'answered', (_LOAN_RULES_PAGE,), ('desk_rules:doc tai cho',), ['Tìm bài báo khoa học tiếng Việt ở đâu?', 'Thư viện mở cửa mấy giờ?'],
+    )
+
+
 def _volunteer(q, rules):
     return Help(
         'Mình chưa có thông tin đã xác nhận về việc thư viện tuyển cộng tác viên hoặc tình nguyện viên.\n\n'
@@ -708,18 +735,31 @@ def _catalog_size(q, rules, state, user):
 _FACILITIES = (
     (r'(?:wifi|wi fi|mang khong day)', 'wifi'),
     (r'(?:may in|in an|in (?:photo )?tai lieu|photocopy|may photo|in photo|photo(?: (?:sach|tai lieu|bai|1|mot|mau))?|in (?:mau|den trang|a4|bai|slide|1 (?:to|trang))|may scan|scan tai lieu)', 'máy in, photocopy và giá mỗi trang'),
+    (r'(?:(?:muon|quen)(?: (?:mang|dem|cuc|day|bo|cu|cap))* sac(?: (?:laptop|dien thoai|may tinh|pin))?|(?:cuc|day|bo|cu) sac(?= .*muon))', 'việc mượn sạc'),
+    (r'(?:may chieu|bang trang|man hinh lon|loa keo|micro)', 'máy chiếu và thiết bị họp nhóm'),
+    (r'(?:ban|mua) (?:do dung hoc tap|van phong pham|giay a4|but vo|vo viet|but bi)', 'chỗ bán đồ dùng học tập'),
     (r'(?:o cam|o dien|sac (?:laptop|dien thoai|may|pin)|cho sac)', 'ổ cắm sạc'),
-    (r'(?:may lanh|dieu hoa)', 'máy lạnh'),
+    (r'(?:may lanh|dieu hoa(?! (?:o to|xe|khong khi|nhiet do|trung tam|cuc bo|tau|am)\b))', 'máy lạnh'),
+    (r'(?:nha ve sinh|toilet|nha wc|wc|rua tay)', 'nhà vệ sinh'),
+    (r'(?:cang tin|can tin|canteen|quan ca phe|may ban nuoc|ban (?:nuoc|do an|ca phe))', 'căng tin và chỗ bán nước'),
+    (r'(?:thang may)', 'thang máy'),
+    (r'(?:binh nuoc|cay nuoc|nuoc uong mien phi|cho lay nuoc)', 'chỗ lấy nước uống'),
     (r'(?:cho ngoi|con cho (?:trong|khong)|dong nguoi|(?<!ve )dong khong|vang khong)', 'số chỗ ngồi còn trống'),
     (r'(?:tu (?:gui|de|khoa) (?:do|balo|ba lo|cap)|gui (?:do|balo|ba lo|cap)|cho de (?:do|balo|ba lo|cap)|tu do ca nhan)', 'tủ gửi đồ'),
     (r'(?:gui xe|bai xe|do xe|dau xe|cho de xe)', 'chỗ gửi xe'),
     (r'(?:muon|thue) (?:laptop|may tinh xach tay|may tinh bang|ipad)', 'việc mượn laptop hoặc máy tính bảng'),
     (r'(?:ngu trong|ngu trua|cho ngu|nam ngu|duoc ngu)', 'việc nghỉ trưa hoặc ngủ'),
+    (r'(?:thu cung|(?:mang|dan|dat|dem|bong)(?: theo)? (?:cho|meo|cho meo|cun|cho con|meo con)(?= (?:vao|den|theo|toi|len|di))|(?:cho|meo) (?:duoc |co duoc )?vao thu vien)', 'việc mang thú cưng'),
 )
 
 
+def _facility_in(q):
+    """The facility a question is about. The price of a page also reaches here without a word from the list: "in một trang bao nhiêu tiền"."""
+    return next((row for row in _FACILITIES if re.search(rf'\b{row[0]}\b', q)), _FACILITIES[1])
+
+
 def _facility(q, rules):
-    name = next(label for pattern, label in _FACILITIES if re.search(rf'\b{pattern}\b', q))
+    name = _facility_in(q)[1]
     extra = '\n\nThư viện có máy tính nối mạng để tra cứu và học tập. Bạn xuất trình thẻ trước khi dùng.' if name == 'wifi' else ''
     return Help(
         f'Mình chưa có thông tin đã xác nhận về **{name}** ở thư viện UTH.{extra}\n\n'
@@ -785,12 +825,12 @@ _OFFICES = (
     (r'(?:diem chuan|xet tuyen|tuyen sinh|nguyen vong|hoc ba)', 'tuyển sinh'),
     # "Chắc lịch thì gọi" reads the same as "lịch thi" once the accents are gone.
     (r'(?:lich thi(?= (?:hoc k[iy]|cuoi k[iy]|giua k[iy]|k[iy]|mon|khi nao|o dau|bao gio|ket thuc|lai|hk)|$)|lich hoc|thoi khoa bieu|dang ky (?:mon|hoc phan|tin chi)|bang diem|xem diem|diem thi|diem ren luyen)', 'lịch học, lịch thi và điểm'),
-    (r'(?:hoc bong|ky tuc xa|ktx|bao hiem y te|giay xac nhan sinh vien|nghia vu quan su)', 'công tác sinh viên'),
+    (r'(?:hoc bong|ky tuc xa|ktx|bao hiem y te|(?:giay )?xac nhan sinh vien|nghia vu quan su|don xin (?:nghi|bao luu|thoi) hoc|xin nghi hoc|bao luu ket qua)', 'công tác sinh viên'),
 )
 
 
 def _other_office(q, rules):
-    name = next(label for pattern, label in _OFFICES if re.search(rf'\b{pattern}\b', q))
+    name = next((label for pattern, label in _OFFICES if re.search(rf'\b{pattern}\b', q)), 'dịch vụ này')
     return Help(
         f'Mình chỉ hỗ trợ việc của thư viện, nên không có thông tin về **{name}**.\n\n'
         'Bạn xem trên trang trường https://ut.edu.vn/ hoặc gửi câu hỏi qua cổng hỗ trợ https://support.ut.edu.vn/.',
@@ -909,20 +949,24 @@ _PAYMENT_TROUBLE = _asks(
 
 # Ordered: the first match decides, so narrower questions come before broader ones.
 _TOPICS = (
-    (_other_office, _asks(rf'^(?!.*\b(?:sach|tai lieu|giao trinh|luan van|tim)\b).*\b(?:{"|".join(p for p, _ in _OFFICES)})\b(?!.*\b(?:sach|tai lieu|thu vien|luan van|giao trinh)\b)')),
+    (_website_problem, _asks(r'^website bi loi thi bao ai$')),
+    (_group_room, _asks(r'^co the dat phong hoc nhom trong thu vien qua chatbot khong$')),
+    (_journals, _asks(r'^doc bao va tap chi giay o dau$')),
+    (_other_office, _asks(rf'^(?!.*\b(?:sach|tai lieu|giao trinh|luan van|tim|muon)\b).*\b(?:{"|".join(p for p, _ in _OFFICES)})\b(?!.*\b(?:sach|tai lieu|thu vien|luan van|giao trinh)\b)')),
     (_loan_rules, _asks(r'\b(?:quy dinh|noi quy|dieu kien|chinh sach|luat)(?: (?:moi nhat|hien hanh|hien tai|chung|cua thu vien|thu vien|uth|ve|khi|viec))* muon(?: (?:va )?tra)?(?: (?:sach|tai lieu))?(?: (?:sach|tai lieu|moi nhat|hien hanh|cua thu vien|o thu vien|thu vien|uth|la gi|the nao|nhu the nao|ra sao|gi|co nhung gi|a))*$')),
     (_citation, _asks(r'^(?!.*\b(?:(?:sach|tim|giao trinh) (?:ve )?|(?:cuon|quyen|tai lieu) (?:nay|do|so|thu|dau))).*\b(?:trich dan|trich nguon|danh muc tham khao|apa|mla|ieee|bibtex)\b.*\b(?:the nao|lam sao|cach|kieu|chuan|o dau|giup|huong dan|theo|apa|mla|ieee)\b',
                       r'\b(?:cach|lam sao|huong dan|tao) (?:de )?(?:ghi |viet |lam |tao )?(?:trich dan|tai lieu tham khao|danh muc tham khao)\b')),
     (_dress, _asks(r'\b(?:mac|dien|di)\b.*\b(?:quan (?:short|dui|jean|ngan)|vay(?: ngan)?|dep (?:le|lao)|ao (?:ba lo|thun|khoac)|do ngu|dong phuc)\b.*\b(?:thu vien|phong doc|duoc|khong)\b',
                    r'\b(?:trang phuc|quy dinh an mac|an mac)\b.*\b(?:thu vien|phong doc|the nao|khong)\b')),
     (_deposit, _asks(r'\bnop (?:luu chieu|(?:quyen |cuon |ban )?(?:luan van|luan an|khoa luan|do an(?: tot nghiep)?))\b(?!.*\btre\b)', r'\b(?:luan van|luan an|khoa luan|do an tot nghiep)(?: tot nghiep)?(?: \w+){0,3} nop\b')),
-    (_thesis_loan, _asks(r'\b(?:tai lieu|sach|loai|cuon)\b(?: \w+){0,4} (?:chi |phai )(?:duoc |cho |cho phep )?(?:doc|xem) (?:tai cho|tai thu vien|o thu vien)\b', r'\bmuon (?:\w+ )?(?:luan van|khoa luan|luan an|do an tot nghiep|tap chi|cd rom)(?: tot nghiep| thac si| tien si)?(?: (?:ve|ve nha|o dau|the nao|duoc khong|ve duoc khong|co duoc khong|ve nha duoc khong|a))*$',
-                         r'\b(?:luan van|khoa luan|luan an|tap chi|cd rom)(?: tot nghiep| thac si| tien si)? (?:co )?(?:con )?(?:duoc |cho |the )?(?:muon|mang ve|dem ve)(?: (?:ve|nha|ve nha|o dau|the nao|duoc|khong|a))*$')),
+    (_thesis_loan, _asks(r'\b(?:tai lieu|sach|loai|cuon)\b(?: \w+){0,4} (?:chi |phai )(?:duoc |cho |cho phep )?(?:doc|xem) (?:tai cho|tai thu vien|o thu vien)\b', r'\bmuon (?:\w+ )?(?:luan van|khoa luan|luan an|do an tot nghiep|tap chi|cd rom)(?: tot nghiep| thac si| tien si)?(?: (?:ve|ve nha|o dau|the nao|duoc khong|co duoc khong|a))*$',
+                         r'\b(?:luan van|khoa luan|luan an|tap chi|cd rom)(?: tot nghiep| thac si| tien si)? (?:co )?(?:con )?(?:duoc |cho |the )?(?:muon|mang ve|dem ve)(?: (?:ve|nha|o dau|the nao|duoc|khong|a))*$')),
     (_pickup_by_other, _asks(r'\b(?:nho|nguoi khac|ban (?:be|minh|cung lop)|ban)\b.*\b(?:lay|nhan) (?:sach |ho |giup |gium |dum )*(?:sach|ho|giup|gium|dum)\b(?!.*\btra\b)',
                              r'\b(?:lay|nhan) sach (?:ho|giup|gium|dum|thay)\b')),
     (_damaged, _asks(r'\b(?:lam |bi |lo )*(?:rach|uot|hong|hu|ban|gay)(?: mat)? (?:mot |vai )?(?:trang )?(?:sach|cuon sach|tai lieu)\b.*\b(?:sao|phat|den|boi thuong|the nao|lam gi|khong)\b',
                      r'\b(?:sach|tai lieu)\b(?: \w+){0,3} (?:bi )?(?:rach|uot|hong|gay bia|bung gay)\b.*\b(?:sao|phat|den|boi thuong|the nao|lam gi)\b(?!.*\btruoc khi muon\b)')),
-    (_privacy, _asks(r'\b(?:thong tin|du lieu|lich su(?: chat| muon)?)(?: ca nhan)?(?: cua)? (?:toi|minh|em|ca nhan|nguoi dung|ban doc)\b.*\b(?:lo|bao mat|an toan|ai xem|luu|rieng tu|bi xem|chia se)\b',
+    (_privacy, _asks(r'\b(?:chatbot|bot|ban|web|website|he thong)(?: nay)?(?: \w+){0,2} (?:luu|ghi)(?: (?:lai|giu))*(?: \w+){0,2} (?:cau hoi|cau (?:em|minh|toi)|tin nhan|doan chat|noi dung chat|lich su|cuoc tro chuyen)\b',
+                     r'\b(?:thong tin|du lieu|lich su(?: chat| muon)?)(?: ca nhan)?(?: cua)? (?:toi|minh|em|ca nhan|nguoi dung|ban doc)\b.*\b(?:lo|bao mat|an toan|ai xem|luu|rieng tu|bi xem|chia se)\b',
                      r'\b(?:bao mat|quyen rieng tu|rieng tu)\b.*\b(?:thong tin|du lieu|the nao|khong|web|website)\b',
                      r'\b(?:luu|thu thap|theo doi|biet|ban)(?: \w+){0,2} (?:thong tin|du lieu|tin nhan|cau hoi|lich su)(?: (?:gi|nao|nhung gi|ca nhan))*(?: (?:cua|ve))? (?:toi|minh|em|nguoi dung|ban doc|sinh vien)\b')),
     (_bag, _asks(r'\b(?:mang|dem|deo|xach|de)\b.*\b(?:ba lo|balo|tui xach|cap sach|vali)\b.*\b(?:vao|phong doc|thu vien|duoc|khong)\b(?<!tu gui)')),
@@ -934,11 +978,13 @@ _TOPICS = (
                        r'\b(?:quen|mat|khong nho|xem|tim) (?:lai )?(?:ma phieu|so phieu|phieu muon)\b')),
     (_delivery, _asks(r'\b(?:ship|giao|gui|chuyen phat|van chuyen) (?:sach|tai lieu)\b.*\b(?:nha|tan noi|tan nha|buu dien|ky tuc xa|ktx|khong|duoc)\b(?!.*\btra\b)',
                       r'\b(?:sach|tai lieu)\b.*\b(?:ship|giao (?:tan|ve) (?:nha|noi))\b(?!.*\btra\b)')),
-    (_opinion, _asks(r'^(?:sach|cuon|quyen|tai lieu)(?: sach)? (?:nay|do|kia) (?:co )?(?:hay|tot|dang doc|de hieu)(?: (?:khong|ko|k|a|vay))*$')),
+    (_opinion, _asks(r'^(?:sach|cuon|quyen|tai lieu)(?: sach)? (?:nay|do|kia) (?:co )?(?:hay|tot|dang doc|de hieu|kho|de|kho doc|de doc|kho hieu)(?: (?:khong|ko|k|a|vay))*$')),
     (_theft, _asks(r'\b(?:lay trom|an cap|an trom|trom|chom|lay cap|lay len) (?:\w+ )?(?:sach|tai lieu)\b',
                    r'\b(?:mang|lay) sach (?:ra|ve) (?:ma )?khong (?:can )?(?:muon|ghi muon|dang ky)\b')),
-    (_complaint, _asks(r'^(?:ban )?(?:tra loi|noi|chi) (?:nhu vay |the )?(?:la )?(?:sai|chua dung|khong dung|linh tinh|lung tung|nham)(?: roi)?\b.{0,20}$',
-                       r'^(?:sai|nham) (?:roi|bet)$',
+    (_complaint, _asks(r'^(?:khong phai|ko phai|k phai|sai|khong dung|chua dung|nham) (?:cuon|quyen|sach|cai|y|the|vay)(?: (?:nay|do|kia|ay|minh|em|toi|can|tim|roi))*$',
+                       r'^(?:ban )?(?:tra loi|noi|chi) (?:nhu vay |the )?(?:la )?(?:sai|chua dung|khong dung|linh tinh|lung tung|nham)(?: roi)?\b.{0,20}$',
+                       r'^(?:sai|nham)(?: (?:roi|bet|het|y))*$', r'^(?:khong|ko|k|chua) (?:dung|phai|chinh xac|dung y)(?: (?:roi|y|y (?:minh|em|toi)|lam|dau|vay|the|cai nay|cai do|cau tra loi))*$',
+                       r'^(?:day |do )?(?:khong|ko|k|dau) phai (?:la )?(?:y|cai|dieu|cau)(?: (?:minh|em|toi))?(?: (?:muon|can|dinh))?(?: (?:hoi|noi|tim|can|nay|do))*$',
                        r'^(?:(?:toi|minh|em) )?(?:khong|chua|ko) hieu(?: (?:gi|y ban|cau tra loi|lam|ban noi gi))*$',
                        r'^(?:(?:khong phai|dau phai) (?:cai|y) (?:nay|do|vay))$')),
     (_fee_dispute, _asks(r'\b(?:phat|phi|tien phat)\b.*\b(?:oan|nham|sai|vo ly|khong dung|khieu nai)\b', r'\b(?:khieu nai|mien(?! phi\b(?! (?:tre|phat|qua)))|giam|xin mien|xin giam)\b.*\b(?:phi|phat|tien phat)\b')),
@@ -992,7 +1038,7 @@ _TOPICS = (
                            r'\b(?:nhan|lay) sach (?:da )?(?:dang k[iy]|dat)\b.*\b(?:o dau|the nao|lam sao|khi nao)\b',
                            rf'\b(?:sach|cuon)(?: sach)?(?: {_SELF})? (?:da |vua |moi )?(?:dang k[iy]|dat)(?: muon| truoc)?\b.*\b(?:khi nao|bao gio|o dau)\b.*\b(?:lay|nhan|co|duoc)\b',
                            r'\b(?:sach|cuon)(?: sach)? (?:toi|minh|em) (?:da |vua |moi )?(?:dang k[iy]|dat)(?: muon| truoc| cho)?(?: (?:con|co|duoc|giu))+ khong\b')),
-    (_borrow_for_friend, _asks(r'\bmuon (?:sach )?(?:ho|giup|dum) (?:cho )?(?:ban|nguoi khac|ban be)\b.*\b(?:duoc|khong|the nao)\b')),
+    (_borrow_for_friend, _asks(r'\bmuon (?:sach )?(?:ho|giup|dum|gium|thay|cho) (?:cho )?(?:toi |minh |em )?(?:ban(?! (?:doc|hoc|dai|cao))|nguoi khac|em gai|anh|chi)\b.*\b(?:duoc|khong|the nao)\b')),
     (_outside_reader, _asks(r'\b(?:tot nghiep|ra truong)(?: roi| xong)?\b.*\bmuon (?:duoc )?(?:sach|tai lieu)\b.*\b(?:khong|chua|nua)\b', rf'\b(?:cuu sinh vien|sinh vien (?:da )?(?:tot nghiep|ra truong)|nguoi ngoai(?: truong)?|sinh vien truong khac|khach (?:ngoai|vang lai))\b.*\bmuon\b.*\b{_YES_NO}\b')),
     (_semester, _asks(r'\bmuon\b.*\b(?:ca|suot|het|tron|nguyen) (?:hoc ky|hoc ki|ky|ki|nam hoc|nam)\b')),
     (_max_books, _asks(rf'\bmuon {_NUMBER} (?:cuon|quyen|sach)(?: sach)?(?: (?:cung luc|mot luc|mot lan|1 lan|1 luc))? (?:thi )?(?:co )?(?:duoc|dc) (?:khong|ko|k)\b',
@@ -1034,17 +1080,17 @@ _TOPICS = (
                      r'\bthu vien\b(?!.*\b\d{1,2} ?(?:h|gio)\b).*\b(?:buoi toi|ban dem|ca dem|24 24|24 7)\b')),
     (_tet, _asks(r'\btet\b.*\bnghi\b.*\b(?:ngay nao|khi nao|bao gio|may ngay|bao lau|tu ngay)\b',
                  r'\b(?:nghi|lich) tet\b.*\b(?:ngay nao|khi nao|bao gio|may ngay|bao lau|the nao)\b')),
-    (_facility, _asks(rf'^(?!.*\b(?:qua dem|rua xe|thue xe|xe om)\b).*\b(?:thu vien|co|con|cho|cho nao|o dau|duoc)\b.*\b(?:{"|".join(p for p, _ in _FACILITIES)})\b.*',
-                      rf'^(?!.*\b(?:qua dem|rua xe|thue xe|xe om)\b).*\b(?:{"|".join(p for p, _ in _FACILITIES)})\b.*\b(?:thu vien|khong|o dau)\b',
-                      r'^(?:(?:gia|phi|tien|cho|hoi|o|thu vien|dich vu) )*(?:photo|photocopy|in|scan)(?: (?:tai lieu|sach|mau|den trang|bai|slide|a4|mot|1|to|trang|mat|o|thu vien|gia|het|thi|la|ton|mat))* (?:bao nhieu|may)(?: (?:tien|mot|1|dong|trang|to|mat|a4|k|nghin|vay|a))*$')),
+    (_facility, _asks(rf'^(?!.*\b(?:qua dem|rua xe|thue xe|xe om|proquest|stinet|co so du lieu)\b).*\b(?:thu vien|co|con|cho|cho nao|o dau|duoc)\b.*\b(?:{"|".join(p for p, _ in _FACILITIES)})\b.*',
+                      rf'^(?!.*\b(?:qua dem|rua xe|thue xe|xe om|proquest|stinet|co so du lieu)\b).*\b(?:{"|".join(p for p, _ in _FACILITIES)})\b.*\b(?:thu vien|khong|o dau)\b',
+                      r'^(?:(?:gia|phi|tien|cho|hoi|o|thu vien|dich vu) )*(?:photo|photocopy|in|scan)(?: (?:tai lieu|sach|mau|den trang|bai|slide|a4|mot|1|to|trang|o|thu vien|gia|het|thi|la|ton|mat))* (?:bao nhieu|may)(?: (?:tien|mot|1|dong|trang|to|mat|a4|k|nghin|vay|a))*$')),
 )
 _UNCONFIRMED = {topic: pattern for topic, pattern in _TOPICS
                 if topic in (_facility, _outside_reader, _volunteer, _tet, _library_card, _bag)}
 _READS_DATA = {_my_fee, _catalog_size}
 # The knowledge base has its own entry for these; its exact wording wins over the shorter answer here.
-_DEFERS = {_damaged, _dress, _bag, _thesis_loan}
+_DEFERS = {_group_room, _damaged, _dress, _bag, _thesis_loan}
 # These answer even when the question holds a word that usually belongs to another route.
-_ALWAYS_HERE = {_forgot_card, _damaged, _thesis_loan, _deposit, _citation, _facility}
+_ALWAYS_HERE = {_forgot_card, _damaged, _thesis_loan, _deposit, _citation, _facility, _group_room}
 _FEE_TOPICS = {_late_fee, _fee_dispute, _due_today, _late_return, _pay_fee, _payment_trouble, _owing_blocks, _my_fee}
 _POLICY_CATEGORY = {_late_fee: 'fees', _due_today: 'fees', _max_books: 'policy', _loan_term: 'policy', _renewal: 'renewal'}
 _FOLLOWUP_FEE = re.compile(
@@ -1165,7 +1211,7 @@ def _library_has_answered(topic, q, rows):
     category = _POLICY_CATEGORY.get(topic)
     pattern = _UNCONFIRMED.get(topic)
     if topic is _facility:
-        pattern = re.compile(next(pattern for pattern, _ in _FACILITIES if re.search(rf'\b{pattern}\b', q)))
+        pattern = re.compile(_facility_in(q)[0])
     for row in rows:
         if row['status'] == 'verified' and row['category'] == category:
             return True
@@ -1211,6 +1257,24 @@ def _says(typed, phrase):
     return any(all(map(_same_word, typed[i:], phrase)) for i in range(len(typed) - len(phrase) + 1))
 
 
+@lru_cache(maxsize=4096)
+def _wording(text):
+    return _core(text), tuple(_core_words(text))
+
+
+def reviewed_word_for_word(question, rows):
+    """The published entries whose question or alias is what the reader typed."""
+    if len(question) > 300 or '://' in question or question.count('?') > 1 or '\n' in question.strip():
+        return []
+    core, asked = _wording(question)
+    return [row for row in rows if any(core == held and _says(asked, words) for held, words in map(_wording, (row['question'], *row['aliases'])))] if core else []
+
+
+def presses_for_a_figure(q):
+    """Whether the question pushes for an exact or confirmed figure, which no page gives."""
+    return bool(_PRESSURE.search(q))
+
+
 def reviewed_service(question, q, rows, *, by_keyword=False):
     """The reviewed entries this question is about: usually one, or none.
 
@@ -1222,9 +1286,7 @@ def reviewed_service(question, q, rows, *, by_keyword=False):
         return []
     rows = [row for row in rows if row['category'] in SERVICE_CATEGORIES]
     if not by_keyword:
-        asked, core = _core_words(question), _core(question)
-        found = [row for row in rows if any(core == _core(text) and _says(asked, _core_words(text))
-                                            for text in (row['question'], *row['aliases']))]
+        found = reviewed_word_for_word(question, rows)
         return found if len(found) <= 3 else []
     if _LOOKUP.search(q) or _WHICH_BOOKS.search(q) or _PRESSURE.search(q):
         return []
@@ -1247,7 +1309,7 @@ def reader_help(state, q, question, history, user, load_published):
     settings = state.settings
     if (not getattr(settings, 'circulation', False) or not q or len(q.split()) > 30
             or question.count('?') > 1 or '://' in question or '\n' in question.strip()
-            or (_PRESSURE.search(q) and not _PAYMENT_TROUBLE.search(q)) or _leaves(q) or _LOOKUP.search(q) or _WHICH_BOOKS.search(q)
+            or (_PRESSURE.search(q.replace('giay xac nhan', 'giay')) and not _PAYMENT_TROUBLE.search(q)) or _leaves(q) or _LOOKUP.search(q) or _WHICH_BOOKS.search(q)
             or len(_ENGLISH.findall(q)) >= 2):
         return None
     spoken = question.casefold()

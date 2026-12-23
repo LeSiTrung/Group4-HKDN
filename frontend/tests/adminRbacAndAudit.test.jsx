@@ -46,8 +46,8 @@ describe('RBAC Portal (Admin vs Librarian), User Management, Audit Explorer & Ba
 
     render(<App />)
 
-    // Librarian lands on Kho tri thức, NOT Tổng quan & Hệ thống
-    expect(await screen.findByRole('heading', { name: 'Quản trị kho tri thức' })).toBeTruthy()
+    // Librarian lands on today's work, NOT Tổng quan & Hệ thống
+    expect(await screen.findByRole('heading', { name: 'Hôm nay ở thư viện' })).toBeTruthy()
     expect(screen.getByText('Không gian nghiệp vụ thủ thư')).toBeTruthy()
 
     // Operational links visible, admin-only links hidden

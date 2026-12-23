@@ -3,11 +3,23 @@
 "Luận văn về logistics", "sách lập trình mới nhất" and "sách ôn TOEIC" all hold words that are not the topic.
 Left in the search they match unrelated titles, or a house rule that happens to mention theses.
 """
+import itertools
 import re
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass
+from functools import lru_cache
 
-from .catalog import CONTENT_NOISE, normalize_catalog, search_books_with_status
+from .catalog import (
+    CONTENT_NOISE,
+    SPELLED_SYNONYMS,
+    _bilingual_expansion_pairs,
+    meaning_ids,
+    normalize_catalog,
+    repair_search_spacing,
+    search_books_with_status,
+    titles_with_words,
+)
 from .circulation import reads_on_site
 from .knowledge import today
 
@@ -20,11 +32,11 @@ _LEAD = (
 )
 _UNIT = r'(?:(?:cuon|quyen|bai|de tai|ban) )*'
 _TAIL = (
-    r'(?: (?:co )?(?:khong|ko|k|a|nhe|nha|vay|voi|di|nao|hay khong|duoc khong|'
-    r'(?:trong|o|tai|cua) (?:thu vien|truong)(?: uth)?|uth))*$'
+    r'(?: (?:co )?(?:khong|ko|k|a|nhe|nha|vay|(?<!con )voi|di|nao|hay khong|duoc khong|'
+    r'(?:trong|o|tai|cua) (?:thu vien|truong)|uth))*$'
 )
 _NEWEST = re.compile(
-    r'\b(?:(?:duoc )?(?:xuat ban|phat hanh|ra) )?(?:moi nhat|gan day(?: nhat)?|gan nhat|moi day|moi xuat ban|moi phat hanh|moi ra|moi(?= (?:ve|nganh|chu de) ))\b'
+    r'\b(?:(?:duoc )?(?:xuat ban|phat hanh|ra|ban) )?(?:moi nhat|gan day(?: nhat)?|gan nhat|moi day|moi xuat ban|moi phat hanh|moi ra|moi(?= (?:ve|nganh|chu de) ))\b'
 )
 _YEAR = re.compile(r'\b(?P<since>tu )?(?:(?:xuat ban|in|ra|bao ve) )?(?:trong )?nam (?P<year>(?:19|20)\d{2})\b(?: (?:tro lai day|tro di|den nay))?')
 _EXAM = r'(?:on thi|luyen thi|on tap|on luyen|luyen de|on)'
@@ -63,6 +75,13 @@ _NOT_TOPIC = re.compile(
 )
 
 
+_ENGLISH_FILLERS = frozenset('a an the to of for in on with and'.split())  # noqa: SIM905
+_FILLERS = _ENGLISH_FILLERS | frozenset((  # noqa: SIM905
+    'cách không như tìm sách theo quyển cuốn người và của các những cho với có là ở trong về một được này đó khi thì mà từ đến bằng để trên tại gì nào hay hoặc cần muốn mình tôi em bạn').split())
+# Without accents only the words that seldom fold onto another one: "tai" may be "tài", "tải" or "tại".
+_PLAIN_FILLERS = _ENGLISH_FILLERS | frozenset('va cua cac nhung cho voi trong theo ve o sach cuon tim la mot duoc nhu tren nao gi hay muon'.split())  # noqa: SIM905
+
+
 @dataclass(frozen=True)
 class TopicRequest:
     topic: str
@@ -73,6 +92,9 @@ class TopicRequest:
     exam: bool = False
     year: int = 0
     since: bool = False
+
+
+NOTHING_NAMED = 'Mình chưa thấy tài liệu nào có tên hoặc chủ đề đúng với '
 
 
 def _typed_words(question):
@@ -138,6 +160,9 @@ def parse_topic_request(question):
             return None
     digital = bool(re.fullmatch(_DIGITAL, raw_kind))
     if digital and re.match(r'tieng (?:anh|viet|nhat|trung|phap|han) ', topic):
+        return None
+    if raw_kind == 'do an' and re.search(r'(?<!\w)ăn(?!\w)', unicodedata.normalize('NFC', question).lower()):
+        # "Đồ ăn chay" is food, not a graduation project.
         return None
     label, words = _KINDS.get(raw_kind, ('', ()))
     if not label and not digital and not newest and not exam and not dated_first:
@@ -224,6 +249,7 @@ def book_year(book):
     return year if year <= today().year else 0
 
 
+@lru_cache(maxsize=65536)
 def _spelling(word):
     # "khoá" and "khóa" are the same word: compare the letters, then the marks wherever they sit.
     letters = unicodedata.normalize('NFD', word)
@@ -234,7 +260,7 @@ def _spelling(word):
 def typed_query(question, query):
     """The search words as the reader spelled them. The cleaned query has already lost its accents."""
     asked = normalize_catalog(query).split()
-    words = re.findall(r'[^\W_]+(?:\+\+|#)?', unicodedata.normalize('NFC', question))
+    words = re.findall(r'[^\W_]+(?:\+\+|#)?', repair_search_spacing(unicodedata.normalize('NFC', question)))
     folded = [normalize_catalog(word) for word in words]
     # "Tài liệu về tài chính": the words side by side, not every word that also stands in the query.
     for start in range(len(words) - len(asked), -1, -1):
@@ -243,12 +269,250 @@ def typed_query(question, query):
     return ' '.join(word for word, plain in zip(words, folded, strict=True) if plain in asked)
 
 
+# "Truyện ngắn Việt Nam" is about "truyện ngắn". Hundreds of records say "Việt Nam", so those words prove nothing.
+_SETTING = re.compile(
+    r'(?<!\w)(?:(?:của|cua|ở|o|tại|tai|trên|tren)\s+)?(?:việt nam|viet nam|nước ngoài|nuoc ngoai|trong nước|trong nuoc|thế giới|the gioi|hiện nay|hien nay|sinh viên|sinh vien|'
+    r'(?:(?:thành phố|thanh pho|tp\.?)\s*)?(?:hồ chí minh|ho chi minh|hcm)(?=\s*$)|(?:thành phố|thanh pho|tp\.?)\s*(?:hồ chí minh|ho chi minh|hcm)|tphcm|sài gòn|sai gon|hà nội|ha noi|đà nẵng|da nang|cần thơ|can tho|hải phòng|hai phong)(?!\w)', re.IGNORECASE)
+_WORK = r'(?:truyện(?: ngắn| dài| tranh| cổ tích)?|truyen(?: ngan| dai| tranh| co tich)?|tiểu thuyết|tieu thuyet|thơ|tho|văn học|van hoc|kịch|kich)'
+# The catalogue does not say which country a novel comes from.
+_WORK_FROM = re.compile(rf'^(?P<work>(?:(?:tuyển tập|tuyen tap|tập|tap)\s+)?{_WORK})\s+(?:(?:của|cua)\s+)?(?:nga|mỹ|my|anh|pháp|phap|đức|duc|ý|nhật(?: bản)?|nhat(?: ban)?|trung(?: quốc| quoc)?|hàn(?: quốc)?|han(?: quoc)?|phương tây|phuong tay|châu âu|chau au|châu á|chau a)$', re.IGNORECASE)
+
+
+def main_topic(topic):
+    """The topic without its place or time, or the topic itself when nothing else is left."""
+    work = _WORK_FROM.match(topic.strip())
+    if work:
+        return work['work']
+    left = re.sub(r'\s+(?:cho|của|cua|ở|tại|tai|trong|và|va)\s*$', '', ' '.join(_SETTING.sub(' ', topic).split()))
+    return left if set(normalize_catalog(left).split()) - CONTENT_NOISE else topic
+
+
+# "Từ" on its own means "from" and "không" means "not". In these words they are half of the subject.
+_JOINED = ('con voi', 'từ vựng', 'từ điển', 'từ ngữ', 'từ trường', 'từ tính', 'từ thông', 'điện từ', 'cách mạng', 'cách nhiệt', 'cách âm', 'cách điện', 'cách ly', 'không gian', 'không khí',
+           'không quân', 'không lưu', 'không trung', 'hàng không', 'chính sách', 'ngân sách', 'danh sách', 'cần trục', 'cần cẩu')
+_TERMS = re.compile(rf'(?<!\w)(?:{"|".join(_JOINED)})(?!\w)')
+_PLAIN_TERMS = re.compile(rf'\b(?:{"|".join(normalize_catalog(term) for term in _JOINED if term != "điện từ")})\b')
+# These words describe the document or the reader, not the subject.
+_ABOUT_DOCUMENT = re.compile(r'(?<!\w)(?:tài liệu|thư viện|tác giả|chủ đề|hướng dẫn|chuyên ngành|tai lieu|thu vien|tac gia|chu de|huong dan|chuyen nganh)(?!\w)')
+_VIETNAMESE_SYLLABLE = re.compile(r'(?:ngh?|nh|gh|gi|kh|ph|qu|th|tr|ch|[bcdghklmnpqrstvx])?[aeiouy]{1,3}(?:ng|nh|ch|[cmnpt])?')
+
+
+@lru_cache(maxsize=65536)
+def _word(word):
+    """(folded, its marks, whether it is a filler word) for one word in lower case."""
+    return normalize_catalog(word).replace(' ', ''), _spelling(word)[1] + 'đ' * word.count('đ'), word in _FILLERS
+
+
+def _spelled(text, loose):
+    """(word as compared, whether it is foreign), or None for a filler word. "Cơ" folds to the filler "có" and stays a word."""
+    text = _ABOUT_DOCUMENT.sub(' và ', unicodedata.normalize('NFC', text).lower())
+    text = (_PLAIN_TERMS if loose else _TERMS).sub(lambda term: term[0].replace(' ', ''), normalize_catalog(text) if loose else text)
+    return [None if filler or loose and folded in _PLAIN_FILLERS else (folded if loose else (folded, marks), not _VIETNAMESE_SYLLABLE.fullmatch(folded))
+            for folded, marks, filler in map(_word, re.findall(r'[^\W_]+(?:\+\+|#)?', text)) if folded]
+
+
+@lru_cache(maxsize=512)
+def _asked(topic, loose):
+    return tuple(_spelled(main_topic(repair_search_spacing(topic)), loose))
+
+
+@lru_cache(maxsize=4096)
+def _held(record, loose):
+    """The words of a record and the pairs that stand side by side in one phrase."""
+    words, pairs = set(), set()
+    for part in re.split(r'[^\w\s+#/-]|\n|\s[-/]\s', unicodedata.normalize('NFC', record)):
+        held = [word and word[0] for word in _spelled(part, loose)]
+        words.update(held)
+        pairs.update(itertools.pairwise(held))
+    return frozenset(words), frozenset(pairs)
+
+
+def topic_share(topic, book):
+    """How much of the topic the record names, from 0 to 1.
+
+    Vietnamese words are written as two or three syllables, so a syllable counts only next to its neighbour: "không gian … quản lý" does
+    not name "thời gian". A foreign word such as "blockchain" stands alone and weighs as much as a pair.
+    """
+    marc = book.get('marc') or {}
+    record = '\n'.join(filter(None, (book['title'], book.get('subjects'), marc.get('subjects'), marc.get('summary'), book.get('author'), book.get('description'))))
+    loose = topic.isascii() or book['title'].isascii()
+    asked = _asked(topic, loose)
+    if not any(asked):
+        return 1.0
+    words, pairs = _held(record, loose)
+    total = named = 0
+    for place, word in enumerate(asked):
+        if not word:
+            continue
+        text, foreign = word
+        beside = [] if foreign else [asked[near] for near in (place - 1, place + 1) if 0 <= near < len(asked) and asked[near] and not asked[near][1]]
+        before = [(near[0], text) for near in beside if place and near is asked[place - 1]]
+        after = [(text, near[0]) for near in beside if place + 1 < len(asked) and near is asked[place + 1]]
+        found = any(pair in pairs for pair in before + after) if beside else text in words
+        weight = 2 if foreign else 1
+        total, named = total + weight, named + (weight if found else 0)
+    return named / total
+
+
+_NAMED = 0.6
+
+
+# One syllable is also half of other words: "toán" stands in "kế toán" and folds to "an toàn". The records use the longer names.
+_ONE_WORD = {
+    'toán': ('toán cao cấp', 'toán ứng dụng', 'giải tích'), 'toan': ('toán cao cấp', 'toán ứng dụng', 'giải tích'),
+    'lý': ('vật lý',), 'lí': ('vật lý',), 'hóa': ('hóa học',), 'hoá': ('hóa học',), 'sinh': ('sinh học',), 'văn': ('văn học', 'văn hóa'), 'sử': ('lịch sử',), 'địa': ('địa lý',),
+    'cầu': ('thiết kế cầu', 'công trình cầu', 'cầu bê tông cốt thép'), 'đường': ('thiết kế đường', 'đường ô tô'), 'cảng': ('cảng biển', 'khai thác cảng'),
+    'tàu': ('tàu thủy', 'tàu biển'), 'máy': ('chi tiết máy', 'máy tàu thủy'), 'điện': ('kỹ thuật điện', 'mạch điện'), 'nước': ('cấp thoát nước', 'thủy lực'),
+    'nhúng': ('hệ thống nhúng',), 'ai': ('trí tuệ nhân tạo',), 'it': ('công nghệ thông tin',), 'oto': ('ô tô',), 'csdl': ('cơ sở dữ liệu',),
+    'ctdl': ('cấu trúc dữ liệu',), 'xnk': ('xuất nhập khẩu',), 'qtkd': ('quản trị kinh doanh',), 'btct': ('bê tông cốt thép',),
+}
+
+
+def full_names(topic):
+    return _ONE_WORD.get(unicodedata.normalize('NFC', topic).strip().lower(), ())
+
+
+def _wordings(topic):
+    """The topic as typed, then the words the catalogue uses for it: "ùn tắc giao thông" for "kẹt xe"."""
+    topic = repair_search_spacing(topic)
+    names = full_names(topic)
+    if names:
+        return list(names)
+    typed = {folded: word for word, folded in _typed_words(topic)}
+    wordings = [topic]
+    for text, target in _bilingual_expansion_pairs(normalize_catalog(topic))[0]:
+        if target in SPELLED_SYNONYMS and (text == target or not topic.isascii()):
+            marks = dict(zip(target.split(), SPELLED_SYNONYMS[target].split(), strict=True))
+            text = ' '.join(marks.get(word) or typed.get(word, word) for word in text.split())
+        wordings.append(text)
+    return wordings
+
+
+def closeness(topic, book):
+    """How much of the topic the record names, in the reader's words or in the catalogue's."""
+    return max(topic_share(text, book) for text in _wordings(topic))
+
+
+def names_topic(topic, books):
+    """Whether any book shown is about the topic. Same subject in the other language counts."""
+    # "Quản trị nhân sự" holds two of the three words of "quản trị mạng", and not the one that matters. A long request rarely stands in a
+    # title word for word: half of it is enough.
+    size = sum(map(bool, _asked(topic, False)))
+    share = 0.7 if size <= 3 else _NAMED if size <= 5 else 0.5
+    return any(topic_share(text, book) >= share for text in _wordings(topic) for book in books)
+
+
+_OPENING = re.compile(r'^(?:(?:giao trinh|bai giang|bai tap|nhap mon|co so|tu hoc|hoc|gioi thieu|can ban ve|dai cuong ve|(?:ky thuat )?lap trinh(?: voi| bang)?|ngon ngu|sach|mon|ve) )+')
+
+
+_THESIS_TITLE = re.compile(r'(?:khóa luận|khoá luận|luận văn|luận án|đồ án)(?: tốt nghiệp| thạc sĩ| thạc sỹ| tiến sĩ)')
+
+
+def is_thesis(book):
+    """Whether the record is a student's thesis. A handbook on "đồ án nội thất" is not one."""
+    marc = book.get('marc') or {}
+    filed = _fold_marks('; '.join(filter(None, (book.get('subjects'), marc.get('subjects')))))
+    form = re.search(r'dạng tài liệu:\s*(\S+ \S+)', _fold_marks(book.get('description')))
+    return bool(re.search(r'\b(?:luận văn|khóa luận|luận án|đồ án tốt nghiệp|thesis)\b', filed) or (form and form[1].startswith('luận án'))
+                or _THESIS_TITLE.search(_fold_marks(book['title'])) or 'gvhd' in (book.get('author') or '').lower())
+
+
+def closest_first(topic, books, limit=300):
+    """Titles that open with the topic, other titles that name it, records that name it elsewhere, then the rest.
+
+    Books come before theses, and a third edition of one title after the other titles. Otherwise the order stays.
+    """
+    if len(books) < 2:
+        return books
+    asked = [(normalize_catalog(text), '' if text.isascii() else _fold_marks(text)) for text in _wordings(topic)]
+
+    def tier(book):
+        title = normalize_catalog(book['title'])
+        starts = (title, _OPENING.sub('', title))
+        opened = [place for place, (plain, accented) in enumerate(asked)
+                  if any(f'{start} '.startswith(f'{plain} ') for start in starts) and (not accented or book['title'].isascii() or accented in _fold_marks(book['title']))]
+        if opened:
+            # The words of the reader come before a synonym.
+            return 0 if full_names(topic) or opened[0] == 0 else 1
+        return 1 if names_topic(topic, [{'title': book['title']}]) else 2 if names_topic(topic, [book]) else 3
+    ranked, editions = [], Counter()
+    for place, thesis, book in sorted(((tier(book), is_thesis(book), book) for book in books[:limit]), key=lambda found: found[:2]):
+        title = normalize_catalog(book['title'])
+        editions[title, thesis] += 1
+        ranked.append(((place > 1, thesis, place < 2 and editions[title, thesis] > 2, place), book))
+    return [book for _, book in sorted(ranked, key=lambda pair: pair[0])] + books[limit:]
+
+
+def typed_first(query, books, limit=300):
+    """For the search page: titles that hold the words as typed first, titles that only share their letters last."""
+    if query.isascii() or len(books) < 2:
+        return books
+    rank = _closeness(query)
+
+    def order(book):
+        close = rank(book)
+        return 0 if close == 0 else 3 if close == 1 and not book['title'].isascii() else 1 if topic_share(query, {'title': book['title']}) >= _NAMED else 2
+    return sorted(books[:limit], key=order) + books[limit:]
+
+
+def search_topic(state, topic, kind='all'):
+    """Books on a topic spelled as typed: records that name it first, those that only share its letters left out."""
+    topic = repair_search_spacing(topic)
+    names = full_names(topic)
+    rows, status = search_books_with_status(state, names[0] if names else topic, kind)
+    near = meaning_ids()
+    shown = {book['id'] for book in rows}
+    # A long title with every word of the topic ranks low, behind short records that carry it as a tag.
+    for wording in dict.fromkeys(map(main_topic, _wordings(topic)[:3])):
+        titled = [book for book in titles_with_words(state.db, wording, kind) if book['id'] not in shown]
+        rows, shown = rows + titled, shown | {book['id'] for book in titled}
+    # A synonym has look-alikes of its own: "tiên lượng" is not "tiền lương".
+    for wording in _wordings(topic)[:1] if names else _wordings(topic):
+        rows = drop_lookalikes(wording, rows)
+    plain = main_topic(topic)
+    # Every record with "Việt Nam" and one more word comes before the short stories. Search the subject itself as well.
+    again = [plain] if normalize_catalog(plain) != normalize_catalog(topic) else []
+    if names or not names_topic(topic, [{'title': book['title']} for book in rows[:20]]):
+        # The catalogue may only know the subject by another name.
+        again += _wordings(plain)[1:3]
+    for other in again:
+        more, _ = search_books_with_status(state, other, kind)
+        shown = {book['id'] for book in rows}
+        rows, near = rows + [book for book in drop_lookalikes(other, more) if book['id'] not in shown], near | meaning_ids()
+    distinct = {}
+    for book in rows:
+        # One edition is often recorded once per volume or delivery.
+        distinct.setdefault((normalize_catalog(book['title']), book['author'], book['year'], book['kind']), book)
+    return closest_first(topic, list(distinct.values())), status, near
+
+
+def nearest(topic, books, near, limit=300):
+    """What may still help when no record names the topic: a part of it, or the same meaning in other words."""
+    books = books[:limit]
+    if names_topic(topic, books):
+        # Some records do name it, so the ones that hold only a part of it are left out.
+        named = [book for book in books if names_topic(topic, [book])]
+        # A book close in meaning fills a short list. Next to several that name the topic it only distracts.
+        return named if len({normalize_catalog(book['title']) for book in named}) >= 3 else [book for book in books if book['id'] in near or book in named]
+    wordings = _wordings(topic)
+    return [book for book in books if book['id'] in near or any(topic_share(text, book) >= 0.4 for text in wordings)]
+
+
+_FOREIGN_WORK = re.compile(r'\b(?:truyen|tieu thuyet|tho|van hoc|kich|tac pham)\b.*\b(?:nuoc ngoai|the gioi|phuong tay|chau au|trung quoc|nhat ban|nhat|han quoc|nga|phap|my|anh)$')
+
+
+def origin_note(topic):
+    """The catalogue files every novel under "Văn học", whichever country it comes from."""
+    return (' Danh mục không ghi tác phẩm là của Việt Nam hay nước ngoài, nên bạn xem tên tác giả trên thẻ.'
+            if _FOREIGN_WORK.search(normalize_catalog(topic)) else '')
+
+
 def drop_lookalikes(query, books, limit=50):
     """Remove books that match only once the accents are gone, such as "cảm biến" for "cắm hoa".
 
     Books found by meaning or by a synonym share few letters with the query, so they stay.
     """
-    typed = [(normalize_catalog(word).replace(' ', ''), word) for word in re.findall(r'[^\W_]+', unicodedata.normalize('NFC', query).lower())]
+    typed = [(normalize_catalog(word).replace(' ', ''), word) for word in re.findall(r'[^\W_]+', unicodedata.normalize('NFC', main_topic(query)).lower())]
     wanted = {folded: word for folded, word in typed if folded and folded not in CONTENT_NOISE}
     if not wanted or all(word.isascii() for word in wanted.values()):
         return books
@@ -303,8 +567,9 @@ def covers_topic(topic, book):
 
 def find_topic_books(state, request):
     """Return (books shown, how many are close matches, extra kinds shown, semantic status)."""
-    rows, status = search_books_with_status(state, request.topic, kind=request.kind)
-    rows = drop_lookalikes(request.topic, rows)
+    rows, status, near = search_topic(state, request.topic, request.kind)
+    if not names_topic(request.topic, rows[:300]):
+        rows = nearest(request.topic, rows, near)
     rank = _closeness(request.topic)
     if request.year:
         rows = [b for b in rows if (book_year(b) >= request.year if request.since else book_year(b) == request.year)]
@@ -324,7 +589,7 @@ def find_topic_books(state, request):
             # Many records of the digital library do not say what kind of thesis they are.
             related = [book for book in pool if book['kind'] == 'digital' and covers_topic(request.topic, book)]
     if request.exam:
-        practice = re.compile(r'\b(?:on tap|on thi|luyen|de thi|bai tap|test|tests|practice|trac nghiem)\b')
+        practice = re.compile(r'\b(?:on tap|on thi|de cuong|luyen|de thi|bai tap|test|tests|practice|trac nghiem)\b')
         chosen = sorted(chosen, key=lambda book: (
             not practice.search(normalize_catalog(book['title'])), reads_on_site(book)))
     if request.newest:
@@ -350,6 +615,8 @@ def describe(request, books, total, extra):
     period = f' {"từ" if request.since else ""} năm {request.year}'.replace('  ', ' ') if request.year else ''
     if own and request.newest:
         lead = f'Đây là {own} {name} mới nhất về **{request.topic}**{period}'
+    elif own and not names_topic(request.topic, books):
+        lead = f'Mình chưa thấy {name} nào có tên hoặc chủ đề đúng với **{request.topic}**{period}. Đây là {own} {name} gần nhất, có thể chưa đúng ý bạn'
     elif own:
         more = total > own
         lead = (f'Đây là {own} {name} phù hợp nhất về **{request.topic}**{period}' if more else

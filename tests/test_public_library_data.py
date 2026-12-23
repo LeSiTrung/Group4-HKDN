@@ -64,6 +64,7 @@ def test_verified_today_schedule_precedes_default_and_old_guides_can_be_withdraw
     assert result['status']=='answered' and '07:30–18:30' in result['answer']
 
 
+@pytest.mark.own_database
 def test_import_is_idempotent_and_preserves_operator_changes(tmp_path, monkeypatch, capsys):
     from app.database.connection import Store
     monkeypatch.setenv('DATA_DIR',str(tmp_path/'runtime'))

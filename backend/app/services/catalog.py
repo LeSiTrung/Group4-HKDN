@@ -16,6 +16,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from .catalog_tables import Table
 from .knowledge import KnowledgeInput, today
 from .rag_service import (
     STOP,
@@ -59,7 +60,7 @@ _ENGLISH_STOP=frozenset({'a','an','the','to','of','for','in','on','with','and'})
 _ENGLISH_PREPOSITIONS=frozenset({'the','of','for','with','and'})
 _RESOURCE_NAMES=r'proquest|stinet|doab|doaj|co so du lieu'
 # Accent folding merges "phạt" with "phát"; these library phrases are not penalties.
-PENALTY_WORD = r'phat(?! (?:hanh(?! (?:vi|chinh|khach)\b)|trien)\b)'
+PENALTY_WORD = r'phat(?! (?:hanh(?! (?:vi|chinh|khach)\b)|trien|giao|hoc|phap|dien|am|minh|bieu|sinh|song|xa|quang)\b)'
 _BARE_TITLE_START = re.compile(r'^(?:giao trinh|bai giang|luan van|luan an|khoa luan|do an|sach|tai lieu) \S+')
 _NON_BOOK_SERVICE = re.compile(
     r'\b(?:xuat ban|phat hanh|muon|tra|gia han|(?<!chi )(?<!kinh )phi|' + PENALTY_WORD + r'|qua han|tre han|han tra|thoi han|'
@@ -102,7 +103,36 @@ _BILINGUAL_SYNONYMS = (
     ('an toan thong tin', ('cybersecurity', 'information security', 'network security')),
     ('cybersecurity', ('an toan thong tin', 'an ninh mang')),
     ('information security', ('an toan thong tin',)),
+    # Everyday words, and what the records call the same thing.
+    ('ket xe', ('un tac giao thong',)),
+    ('tac duong', ('un tac giao thong',)),
+    ('ban hang qua mang', ('thuong mai dien tu',)),
+    ('ban hang online', ('thuong mai dien tu',)),
+    ('kinh doanh online', ('thuong mai dien tu',)),
+    ('tinh luong', ('tien luong',)),
+    ('luong nhan vien', ('tien luong',)),
+    ('thuyet trinh truoc dam dong', ('ky nang thuyet trinh',)),
+    ('noi truoc dam dong', ('ky nang thuyet trinh',)),
+    ('noi truoc cong chung', ('ky nang thuyet trinh',)),
+    ('tra luong', ('tien luong',)),
+    ('tu vung tieng anh', ('tieng anh',)),
+    ('tu vung chuyen nganh', ('tieng anh chuyen nganh',)),
+    ('viet cv', ('tuyen dung',)),
+    ('bitcoin', ('tien dien tu', 'blockchain')),
+    ('crypto', ('tien dien tu', 'blockchain')),
+    ('xin viec', ('tuyen dung',)),
 )
+
+# The same phrases with their accents. "Tien luong" alone could also be "tiên lượng".
+SPELLED_SYNONYMS = {
+    'tri tue nhan tao': 'trí tuệ nhân tạo', 'hoc may': 'học máy', 'hoc sau': 'học sâu', 'co so du lieu': 'cơ sở dữ liệu',
+    'chuoi cung ung': 'chuỗi cung ứng', 'cong nghe thong tin': 'công nghệ thông tin', 'ky thuat phan mem': 'kỹ thuật phần mềm',
+    'hang hai': 'hàng hải', 'cau duong': 'cầu đường', 'o to': 'ô tô', 'cau truc du lieu': 'cấu trúc dữ liệu',
+    'mang may tinh': 'mạng máy tính', 'an toan thong tin': 'an toàn thông tin', 'an ninh mang': 'an ninh mạng',
+    'un tac giao thong': 'ùn tắc giao thông', 'thuong mai dien tu': 'thương mại điện tử', 'tien luong': 'tiền lương',
+    'ky nang thuyet trinh': 'kỹ năng thuyết trình', 'tieng anh': 'tiếng Anh', 'tieng anh chuyen nganh': 'tiếng Anh chuyên ngành',
+    'tuyen dung': 'tuyển dụng', 'tien dien tu': 'tiền điện tử',
+}
 
 _FTS_BM25_WEIGHTS = '5.0, 3.0, 2.5, 1.0, 2.5, 1.5, 4.0, 1.0'
 _GENERIC_SUBJECT_TAGS = {
@@ -500,38 +530,14 @@ def _fts_expr_to_postgres(match_expr):
     return tsquery, weights, set(terms), ([] if has_or else special), isbns
 
 
-def _adjacent_swaps(word):
-    return {
-        word[:i] + word[i:i + 2][::-1] + word[i + 2:]
-        for i in range(len(word) - 1)
-        if word[i] != word[i + 1]
-    }
-
-
-def _postgres_candidates(db, terms, kind, limit=None, *, fuzzy=False, tsquery=None, weights=None, special=(), isbns=()):
+def _postgres_candidates(db, terms, kind, limit=None, *, tsquery=None, weights=None, special=(), isbns=()):
     # Only alphanumeric lexemes enter tsquery. Python still verifies C++/C#,
     # required words, phrase boundaries and the requested field.
     lexemes = sorted(set(re.findall('[a-z0-9]+', ' '.join(terms))))
     if not lexemes and not isbns and not tsquery:
         return []
     params = []
-    typo_terms = sorted(w for w in terms - _required_terms(terms) if len(w) >= 4 and w.isalnum()) if fuzzy else []
-    if fuzzy:
-        expanded = set(lexemes)
-        for word in typo_terms:
-            # Adjacent transpositions on short tokens (e.g. htlm->html, pytohn->python,
-            # tirnh->trinh) have low trigram overlap but resolve directly in the FTS GIN index.
-            if 4 <= len(word) <= 7:
-                expanded.update(_adjacent_swaps(word))
-        q_expr = ' | '.join(sorted(expanded)) if expanded else ''
-    else:
-        q_expr = tsquery or (' & '.join(lexemes) if lexemes else '')
-
-    if typo_terms:
-        # With adjacent swaps in tsquery, any remaining edit passing SequenceMatcher >= 0.83
-        # has word_similarity >= 0.50 (len 4-6) or >= 0.55 (len >= 7).
-        threshold = '0.55' if min(len(w) for w in typo_terms) >= 7 else '0.50'
-        db.execute(f"SET LOCAL pg_trgm.word_similarity_threshold = {threshold}")
+    q_expr = tsquery or (' & '.join(lexemes) if lexemes else '')
 
     ctes = []
     from_extra = ''
@@ -544,10 +550,6 @@ def _postgres_candidates(db, terms, kind, limit=None, *, fuzzy=False, tsquery=No
         from_extra = ', query'
         match_predicates.append('bs.search_vector @@ q')
         rank_parts.append("ts_rank('{0.1, 0.4, 0.4, 1.0}', bs.search_vector, q)")
-
-    for word in typo_terms:
-        match_predicates.append('catalog_similar(bs.search_text, ?)')
-        params.append(word)
 
     isbn_list = list(isbns) if isbns else (_extract_query_isbns(' '.join(sorted(terms))) if len(terms) >= 1 else [])
     if isbn_list:
@@ -563,21 +565,11 @@ def _postgres_candidates(db, terms, kind, limit=None, *, fuzzy=False, tsquery=No
         where_clauses.append('bs.kind = ?')
         params.append(kind)
 
-    if fuzzy:
-        required_lex = sorted(set(re.findall('[a-z0-9]+', ' '.join(_required_terms(terms)))))
-        if required_lex:
-            where_clauses.append("bs.search_vector @@ to_tsquery('simple', ?)")
-            params.append(' & '.join(required_lex))
-        special_terms = sorted(w for w in terms if '+' in w or '#' in w)
-    else:
-        special_terms = list(special)
-
     text_col = 'bs.title_text' if weights == 'A' else 'bs.author_text' if weights == 'B' else 'bs.search_text'
-    for tok in special_terms:
+    for tok in special:
         where_clauses.append(f"strpos(' ' || {text_col} || ' ', ?) > 0")
         params.append(f' {tok} ')
 
-    effective_limit = limit if limit is not None else (1000 if fuzzy else None)
     cte_prefix = ('WITH ' + ', '.join(ctes) + ' ') if ctes else ''
     query = (
         f"{cte_prefix}"
@@ -586,7 +578,7 @@ def _postgres_candidates(db, terms, kind, limit=None, *, fuzzy=False, tsquery=No
         f"WHERE {' AND '.join(where_clauses)}"
     )
     final_params = list(params)
-    if effective_limit is not None:
+    if limit is not None:
         # Only rank and sort in SQL when truncating to top-K; unbounded calls are re-ranked in Python.
         score_params = []
         if isbn_list:
@@ -595,7 +587,7 @@ def _postgres_candidates(db, terms, kind, limit=None, *, fuzzy=False, tsquery=No
         rank_expr = ' + '.join(rank_parts) if rank_parts else '0.0'
         query += f" ORDER BY ({rank_expr}) DESC, bs.book_id LIMIT ?"
         final_params.extend(score_params)
-        final_params.append(int(effective_limit))
+        final_params.append(int(limit))
     return db.execute(query, final_params).fetchall()
 
 
@@ -675,22 +667,29 @@ def _char_counts(text):
     return counts
 
 
-@lru_cache(maxsize=2)
-def _fts_vocab_by_length(db_factory, revision):
-    """Compact revision-keyed unique vocabulary index from SQLite fts5vocab."""
+def _read_words(db_factory, steps):
+    """The words of the published records by length: what a misspelled word may stand for."""
     by_len = {}
     try:
         with db_factory() as db:
             if getattr(db, 'postgres', False):
-                return None
-            rows = db.execute('SELECT term FROM books_fts_vocab').fetchall()
-        for row in rows:
-            term = row[0]
-            if len(term) >= 4:
-                by_len.setdefault(len(term), []).append((term, _char_counts(term)))
+                rows = db.execute("SELECT word FROM ts_stat('SELECT search_vector FROM book_search WHERE published') "
+                                  'WHERE length(word)>=4').fetchall()
+            else:
+                rows = db.execute('SELECT term FROM books_fts_vocab').fetchall()
     except sqlite3.OperationalError:
         return None
+    for (term,) in steps(rows):
+        if len(term) >= 4:
+            by_len.setdefault(len(term), []).append((term, _char_counts(term)))
     return {length: tuple(items) for length, items in by_len.items()}
+
+
+_WORDS = Table('words', _read_words, large=lambda words: bool(words) and sum(map(len, words.values())) > 3000, pause=5)
+
+
+def catalog_words(db_factory):
+    return _WORDS.get(db_factory, _get_catalog_revision(db_factory))
 
 
 def _expand_fuzzy_word(word, vocab_by_len):
@@ -795,14 +794,9 @@ def _fts_search_rows(db_factory, revision, normalized, words, languages, kind, f
         rows = fetch(db_factory, match_expr, kind, extra_isbns=query_isbns)
         return tuple(_rank_keyword_rows(rows, normalized, words, languages, fuzzy=False))
 
-    if getattr(getattr(db_factory, '__self__', None), 'postgres', False):
-        with db_factory() as db:
-            rows = _postgres_candidates(db, words, kind, fuzzy=True, isbns=query_isbns)
-        return tuple(_rank_keyword_rows(rows, normalized, words, languages, fuzzy=True))
-
-    # Fuzzy mode: expand query terms using compact SQLite fts5vocab, then fetch minimal candidates.
+    # Fuzzy mode: replace each word by the catalogue words it may stand for, then fetch minimal candidates.
     required = _required_terms(words)
-    vocab_by_len = _fts_vocab_by_length(db_factory, revision)
+    vocab_by_len = _WORDS.get(db_factory, revision)
     if vocab_by_len is None:
         return tuple(_rank_keyword_rows(_discovery_rows(db_factory, kind, revision), normalized, words, languages, fuzzy=True))
 
@@ -816,13 +810,15 @@ def _fts_search_rows(db_factory, revision, normalized, words, languages, kind, f
     group_exprs = [_fts_group(term_groups[w]) for w in sorted(words)]
     min_hits = max(1, math.ceil(len(words) * 0.6 - 1e-9))
     req_prefix = ' AND '.join(_fts_quote(w) for w in sorted(required))
+    # PostgreSQL sends whole records over the network, so it ranks and cuts the long lists itself.
+    cut = {'limit': 1500, 'order_bm25': True} if getattr(getattr(db_factory, '__self__', None), 'postgres', False) else {}
 
     if len(words) == 1:
         match_expr = group_exprs[0]
-        rows = fetch(db_factory, match_expr, kind, extra_isbns=query_isbns)
+        rows = fetch(db_factory, match_expr, kind, extra_isbns=query_isbns, **cut)
     elif min_hits == len(words):
         match_expr = ' AND '.join(group_exprs)
-        rows = fetch(db_factory, match_expr, kind, extra_isbns=query_isbns)
+        rows = fetch(db_factory, match_expr, kind, extra_isbns=query_isbns, **cut)
     elif len(words) <= 4:
         combos = ['(' + ' AND '.join(combo) + ')' for combo in combinations(group_exprs, min_hits)]
         match_expr = ' OR '.join(combos)
@@ -869,6 +865,24 @@ def _search_local_cached(db_factory, revision, normalized, kind, field, fuzzy, l
 def search_local(db_factory,query,kind='all',field='all',*,fuzzy=True):
     rows, _ = _local_matches(db_factory, query, kind, field, fuzzy=fuzzy)
     return rows
+
+
+@lru_cache(maxsize=256)
+def _titles_with_words_cached(db_factory, revision, words, kind, limit):
+    match_expr = 'title : (' + ' AND '.join(map(_fts_quote, words)) + ')'
+    rows = _fts_fetch(db_factory, match_expr, kind, limit=limit, order_bm25=True)
+    wanted = set(words)
+    return tuple(item(row) for row in rows if wanted <= set(_normalized_metadata(row['title']).split()))
+
+
+def titles_with_words(db_factory, query, kind='all', limit=60):
+    """Books whose title holds every content word of the query, in any order."""
+    query = repair_search_spacing(query)
+    words = tuple(sorted((set(normalize_catalog(query).split()) - STOP) - _SEARCH_NOISE))
+    if not words or _programming_languages(query):
+        # A title with the letter C may be about vitamins. The main search already asks for proof that a book is on programming.
+        return []
+    return [_copy_book(row) for row in _titles_with_words_cached(db_factory, _get_catalog_revision(db_factory), words, kind, limit)]
 
 
 def _local_matches(db_factory, query, kind, field, *, fuzzy, prefer_phrase=False, copy_rows=True):
@@ -1178,15 +1192,30 @@ def published_book_rows(db_factory):
         return [item(row) for row in db.execute('SELECT * FROM books_discovery WHERE published=TRUE ORDER BY id')]
 
 
-@lru_cache(maxsize=2)
-def _semantic_catalog(db_factory, revision):
+def _read_documents(db_factory, _steps):
     rows=published_book_rows(db_factory)
     return rows,VectorDocuments(book_documents(rows),metadata_by_id=book_metadata_by_id(rows))
+
+
+# Compared with the vector index, so never an old one. Requests that need it at the same time share one build.
+_DOCUMENTS = Table('documents', _read_documents, large=lambda _held: False, pause=0)
+
+
+def _semantic_catalog(db_factory, revision):
+    return _DOCUMENTS.get(db_factory, revision)
 
 
 def semantic_catalog(db_factory):
     revision=_get_catalog_revision(db_factory)
     return _semantic_catalog(db_factory,revision)
+
+
+# The books the last search in this request found by meaning, not by their words.
+_MEANING_IDS: ContextVar[frozenset] = ContextVar('meaning_ids', default=frozenset())
+
+
+def meaning_ids():
+    return _MEANING_IDS.get()
 
 
 def search_books(state,query,kind='all',field='all'):
@@ -1348,15 +1377,18 @@ def paginate_books(rows, page, page_size):
     return rows[start:start + page_size], total, page
 
 
-def search_catalog_page(state, query, kind, revision, page, page_size):
+def search_catalog_page(state, query, kind, revision, page, page_size, order=None):
     """Read only during ranking. Keep cached rows private, copying just the requested page."""
     with catalog_revision_snapshot(state.db, revision):
         rows, status = _search_books_with_status_inner(state, query, kind, copy_rows=False)
+        if order:
+            rows = order(query, rows)
         items, total, page = paginate_books(rows, page, page_size)
         return [_copy_book(book) for book in items], total, page, status
 
 
 def _search_books_with_status_inner(state, query, kind='all', field='all', *, copy_rows=True):
+    _MEANING_IDS.set(frozenset())
     query=repair_search_spacing(query)
     normalized=normalize_catalog(query)
     if field=='all':
@@ -1501,6 +1533,7 @@ def _search_books_with_status_inner(state, query, kind='all', field='all', *, co
         else 'none'
     )
     _record_catalog_retrieval(state, method)
+    _MEANING_IDS.set(frozenset(book['id'] for book in vector_results))
     return _fuse_hybrid_results(normalized, matched, synonym_matched, vector_results, fuzzy_lexical=used_fuzzy), None
 
 
@@ -2029,7 +2062,7 @@ def book_query(question):
     else:
         q=re.sub(r'\bco khong(?: (?:a|nhi|ban|ad))?$','',q)
     q=re.sub(r'\s+(?:thi )?(?:tim|tra cuu) (?:sao|the nao|nhu the nao|o dau)$','',q).strip() or q
-    q=re.sub(r'\s+(?:voi|nhe|nha)$','',q).strip() or q
+    q=re.sub(r'\s+(?:(?<!con )voi|nhe|nha)$','',q).strip() or q
     if re.match(_SEARCH_LEAD+_FIND_DOCUMENT,normalize(question)):
         trimmed=re.sub(r'\b(?:giup (?:toi|minh|em|e)(?: voi| nhe)?|tren opac|tai thu vien)$','',q).strip()
         q=trimmed or q

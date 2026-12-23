@@ -52,7 +52,7 @@ def test_signed_malformed_unicode_is_ignored_without_claiming_or_sending(client,
     response=send(client,channel,event)
     assert response.status_code==200 and response.json()=={'status':'received'}
     with client.app.state.db() as db:
-        exists=db.execute("SELECT 1 FROM sqlite_master WHERE name='channel_events'").fetchone()
+        exists=getattr(db,'postgres',False) or db.execute("SELECT 1 FROM sqlite_master WHERE name='channel_events'").fetchone()
         assert not exists or db.execute('SELECT COUNT(*) FROM channel_events').fetchone()[0]==0
 
 

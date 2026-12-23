@@ -1,6 +1,7 @@
 """Positive HTTP contracts against only a disposable app and provider stubs."""
 from datetime import timedelta
 
+import pytest
 from app.api import admin, library
 from app.main import create_app
 from app.services.knowledge import today
@@ -37,6 +38,7 @@ def test_reader_password_loans_and_renewal_roundtrip(tmp_path, monkeypatch):
         assert len(bridge_calls) == 1
 
 
+@pytest.mark.own_database
 def test_polled_admin_resources_and_schedule_lifecycle(tmp_path, monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "none")
     monkeypatch.setenv("ENABLE_VECTORS", "false")

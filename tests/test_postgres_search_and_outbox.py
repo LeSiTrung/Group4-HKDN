@@ -138,6 +138,11 @@ def test_postgres_vietnamese_search_matrix_and_gin_plans(pg_dsn, sample_sqlite):
         assert 8 not in ids("python")  # unpublished excluded
         assert 3 in ids("logistic")
         assert 2 in ids("pythom")
+        # A wrong letter in the middle leaves few trigrams in common; the word list of the catalogue still finds the word.
+        with store.connect() as db:
+            db.execute("UPDATE books SET title='Olympic cơ học máy' WHERE id=6")
+        assert ids("olimpic") == [6] and ids("olimpic", kind="books") == [6]
+        assert ids("ky thuta o to") == ids("ky thuat o to")
         assert 1 in ids("nguyen van a")
         assert ids("nguyen van a", field="author") == [1]
         assert ids("lap trinh c++") == [4]

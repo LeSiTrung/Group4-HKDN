@@ -208,6 +208,7 @@ def test_llm_distinguishes_explicit_abstention_from_transport_failure(tmp_path, 
         assert 'sinh viên đầu khóa' not in reply['answer']
 
 
+@pytest.mark.own_database
 def test_vector_persisted_fingerprint_skips_restart_scroll_and_invalidates_cleanly(tmp_path, monkeypatch):
     Store(tmp_path / 'library.sqlite3')
     rows = [{'id': i, 'question': f'Câu hỏi {i}', 'aliases': [], 'answer': f'Nội dung tài liệu số {i}.'} for i in range(1, 6)]

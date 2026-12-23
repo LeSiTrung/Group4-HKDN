@@ -9,6 +9,7 @@ from fastapi import HTTPException
 
 from . import vnpay
 from .knowledge import today
+from .staff_search import containing
 
 _SLIP_CODE = re.compile(r'#?\s?([0-9]{1,9})')
 ALL_STATUSES = ('reserved', 'checked_out', 'returned', 'cancelled')
@@ -1009,11 +1010,12 @@ def _admin_loans_filter_sql(db, *, q: str = '', status_filter: str = 'all', curr
         params.append(int(slip[1]))
     elif needle:
         if getattr(db, 'postgres', False):
-            match = "strpos(lower(b.title || ' ' || b.author || ' ' || u.name || ' ' || u.email), ?) > 0"
+            match, values = containing(needle, ("b.title || ' ' || b.author || ' ' || u.name || ' ' || u.email",), postgres=True)
+            params.extend(values)
         else:
             db.create_function('casefold', 1, str.casefold, deterministic=True)
             match = "instr(casefold(b.title || ' ' || b.author || ' ' || u.name || ' ' || u.email), ?) > 0"
-        params.append(needle.casefold())
+            params.append(needle.casefold())
         if slip:
             match = f'({match} OR l.id=?)'
             params.append(int(slip[1]))
@@ -1069,7 +1071,9 @@ def list_admin_loans(
         'FROM catalog_loans l '
         'JOIN books b ON b.id=l.book_id '
         f'JOIN users u ON u.id=l.user_id{where} '
-        'ORDER BY l.id DESC LIMIT ? OFFSET ?',
+        # Slips to hand over come first, then books out by due date, then finished loans.
+        "ORDER BY CASE l.status WHEN 'reserved' THEN 0 WHEN 'checked_out' THEN 1 ELSE 2 END, "
+        "CASE WHEN l.status='checked_out' THEN l.due_date END, l.id DESC LIMIT ? OFFSET ?",
         (*params, page_size, (page - 1) * page_size),
     ).fetchall()
     # Only open loans need date validation. Keep the same parsing as format_loan

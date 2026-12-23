@@ -2,7 +2,9 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api, downloadApiFile, safeUrl } from '../services/chatApi.js'
 import { localTodayIso } from '../utils/download.js'
 import BookColumns from './BookColumns.jsx'
-import { foldSearch, importErrorText, safeTruncate } from '../utils/text.js'
+import CategoryField from './CategoryField.jsx'
+import SourcePicker from './SourcePicker.jsx'
+import { foldSearch, importErrorText, KNOWLEDGE_CATEGORY_CODES, knowledgeCategoryLabel, safeTruncate } from '../utils/text.js'
 import { Empty, ErrorNotice, Field, Icon, Modal, Notice } from './UI.jsx'
 import './importReview.css'
 
@@ -301,6 +303,23 @@ export default function ImportModal({
     kind: 'books',
   }))
 
+  const [usedSources, setUsedSources] = useState([])
+  useEffect(() => {
+    if (!isKnowledge) return
+    const controller = new AbortController()
+    api('/admin/knowledge/sources', { signal: controller.signal })
+      .then(data => { if (!controller.signal.aborted && Array.isArray(data)) setUsedSources(data.filter(row => row?.url && row.title)) })
+      .catch(() => { /* The source can still be typed. */ })
+    return () => controller.abort()
+  }, [isKnowledge])
+  const [pasted, setPasted] = useState('')
+  const pastedCount = useRef(0)
+  function addPastedText() {
+    pastedCount.current += 1
+    addSelectedFiles([new File([pasted.trim()], `noi-dung-dan-${pastedCount.current}.txt`, { type: 'text/plain' })])
+    setPasted('')
+  }
+
   const activeBusy = busy || parsing || sending || suggesting
   const displayError = localError || error
   const errorSummary = useRef(null)
@@ -512,6 +531,23 @@ export default function ImportModal({
     })
   }
 
+  // Files rarely carry their own address, so one source can be filled in for every row that has none.
+  const withoutSource = reviewItems.filter(item => !isValidHttpsUrl(item.data.source_url))
+  const [missingSource, setMissingSource] = useState({ url: '', title: '' })
+  function fillMissingSource() {
+    const url = missingSource.url.trim()
+    if (!isValidHttpsUrl(url)) { setLocalError('Địa chỉ nguồn bắt đầu bằng https:// và không chứa thông tin đăng nhập.'); return }
+    setLocalError('')
+    setModified(true)
+    setReviewItems(current => classifyRows(current.map(item => {
+      if (isValidHttpsUrl(item.data.source_url)) return item
+      const data = { ...item.data, source_url: isKnowledge ? url : `${url.split('#')[0]}#muc=${item.index}`, ...(isKnowledge && missingSource.title.trim() ? { source_title: missingSource.title.trim() } : {}) }
+      const errors = validatePreviewData(target, data)
+      return { ...item, data, errors, valid: !errors.length, selected: !errors.length }
+    }), isKnowledge))
+    if (filterMode === 'invalid') setFilterMode('all')
+  }
+
   function toggleItemSelected(index) {
     setModified(true)
     setOverwriteConfirmed(false)
@@ -629,13 +665,12 @@ export default function ImportModal({
     >
       {!preview ? (
         <form className="stack" onSubmit={handleParse}>
-          <div className="inline-actions">
-            <small>Với tệp lớn, chọn Phân tích nền để có thể đóng cửa sổ sau khi tải lên.</small>
-            <button type="button" disabled={activeBusy} className="text-button" onClick={() => setRefresh(n => n + 1)}>Làm mới tác vụ</button>
-          </div>
           {queueNotice && <small role="status">{queueNotice}</small>}
           {jobs.length > 0 && <section className="panel stack">
-            <strong>Phân tích trên máy chủ</strong>
+            <div className="inline-actions space-between">
+              <strong>Phân tích trên máy chủ</strong>
+              <button type="button" disabled={activeBusy} className="text-button" onClick={() => setRefresh(n => n + 1)}>Làm mới tác vụ</button>
+            </div>
             <small>Có thể đóng cửa sổ và quay lại đây. Nếu máy chủ khởi động lại trong vòng 1 giờ từ lúc tải lên, lô bị gián đoạn sẽ được đọc lại từ đầu. Kết quả giữ trong 1 giờ sau khi xử lý xong.</small>
             {jobs.map(job => <div key={job.id} className="stack">
               <span>{job.files.join(', ')} · {({queued:'Đang chờ', running:'Đang đọc', ready:'Sẵn sàng', failed:'Lỗi'})[job.state]} ({job.completed}/{job.files.length})</span>
@@ -663,11 +698,11 @@ export default function ImportModal({
           </section>}
           <div className="import-head-banner">
             <div className="import-head-copy">
-              <strong>Chọn tệp → Đối chiếu cột và bản ghi → Xác nhận nhập</strong>
+              <strong>Chọn tệp, xem trước rồi xác nhận. Chưa có gì được lưu trước bước xác nhận.</strong>
               <p className="subtle">
                 {isKnowledge
-                  ? 'Hỗ trợ PPTX, TXT, Markdown, Word (.docx), PDF (.pdf), Excel (.xlsx), CSV (.csv) và JSON (.json). Tự nhận diện Hỏi–Đáp, bảng hoặc mục tiêu đề; có thể ghép lại cột Excel/CSV sau khi phân tích.'
-                  : 'Hỗ trợ PPTX, TXT, Markdown, Excel (.xlsx), CSV (.csv), Word (.docx), PDF (.pdf) và JSON (.json). Mỗi dòng Excel nên có nhan đề và URL nguồn riêng. Bạn có thể ghép lại cột sau khi phân tích.'}
+                  ? 'Mỗi cặp câu hỏi và câu trả lời thành một mục. Văn bản thường được tách theo tiêu đề.'
+                  : 'Mỗi dòng Excel là một tài liệu, nên có nhan đề và URL nguồn riêng. Có thể ghép lại cột sau khi phân tích.'}
               </p>
             </div>
             <button
@@ -681,18 +716,6 @@ export default function ImportModal({
             </button>
           </div>
 
-          <details className="book-columns">
-            <summary>
-              Ánh xạ cột Excel / CSV
-              {mapping.trim() && ` · ${mapping.trim().split(/\r?\n/).filter(Boolean).length} quy tắc`}
-            </summary>
-            <label>Mỗi dòng ghi Tên cột=trường. Ví dụ {isKnowledge ? 'Nội dung=answer' : 'Tên tài liệu=title'}.
-            <textarea maxLength={1500} value={mapping} onChange={e => setMapping(e.target.value)} /></label>
-            <div className="inline-actions space-between">
-              <p className="subtle">{isKnowledge ? 'title, question, aliases, keywords, answer, category, source_title, source_url, checked_at, status, published, valid_from, valid_until, verified_by, ignore' : 'title, author, year, kind, source_url, subjects, description, checked_at, published, ignore'}</p>
-              {mapping.trim() && <button type="button" className="text-button" onClick={() => setMapping('')}>Xóa quy tắc</button>}
-            </div>
-          </details>
           <div
             className={`upload-dropzone ${dragging ? 'is-dragging' : ''}`}
             onDragOver={event => { event.preventDefault(); setDragging(true) }}
@@ -757,8 +780,23 @@ export default function ImportModal({
             </div>
           )}
 
+          {isKnowledge && (
+            <details className="import-paste">
+              <summary>Hoặc dán nội dung có sẵn</summary>
+              <div className="stack">
+                <Field label="Nội dung dán vào" hint="Viết “Hỏi: …” rồi “Đáp: …” cho từng câu, hoặc dán cả văn bản có tiêu đề.">
+                  <textarea rows={6} maxLength={60000} value={pasted} disabled={activeBusy} onChange={event => setPasted(event.target.value)} />
+                </Field>
+                <button type="button" className="secondary fit" disabled={activeBusy || !pasted.trim()} onClick={addPastedText}><Icon name="plus" size={16} />Thêm nội dung này</button>
+              </div>
+            </details>
+          )}
+
           <fieldset className="import-defaults-box">
-            <legend>Thông tin nguồn mặc định (áp dụng khi tệp Word/PDF hoặc ô Excel để trống)</legend>
+            <legend>Nguồn của nội dung</legend>
+            <p className="subtle">Dùng cho những mục trong tệp chưa ghi nguồn riêng.</p>
+            <SourcePicker sources={usedSources} title={defaults.source_title} url={defaults.source_url}
+              onPick={row => setDefaults(d => ({ ...d, source_url: row.url, source_title: row.title }))} />
             <div className="form-grid">
               <Field
                 label="URL nguồn mặc định (HTTPS)"
@@ -772,14 +810,6 @@ export default function ImportModal({
                   maxLength={1000}
                 />
               </Field>
-              <Field label="Ngày đối chiếu mặc định">
-                <input
-                  type="date"
-                  value={defaults.checked_at}
-                  onChange={event => setDefaults(d => ({ ...d, checked_at: event.target.value }))}
-                  required
-                />
-              </Field>
               {isKnowledge ? (
                 <>
                   <Field label="Tên nguồn mặc định" hint="Để trống sẽ tự lấy theo tên tệp.">
@@ -790,27 +820,7 @@ export default function ImportModal({
                       maxLength={200}
                     />
                   </Field>
-                  <Field label="Danh mục mặc định">
-                    <input
-                      value={defaults.category}
-                      onChange={event => setDefaults(d => ({ ...d, category: event.target.value }))}
-                      maxLength={50}
-                    />
-                  </Field>
-                  <Field label="Trạng thái kiểm duyệt mặc định">
-                    <select value={defaults.status} onChange={event => setDefaults(d => ({ ...d, status: event.target.value }))}>
-                      <option value="needs_confirmation">Cần xác nhận</option>
-                      <option value="reviewed_public">Đã duyệt nguồn công khai</option>
-                      <option value="verified">Đã xác minh</option>
-                    </select>
-                  </Field>
-                  <Field label="Người / đơn vị xác minh (nếu có)">
-                    <input
-                      value={defaults.verified_by}
-                      onChange={event => setDefaults(d => ({ ...d, verified_by: event.target.value }))}
-                      maxLength={100}
-                    />
-                  </Field>
+                  <CategoryField label="Danh mục mặc định" value={defaults.category} onChange={category => setDefaults(d => ({ ...d, category }))} />
                 </>
               ) : (
                 <Field label="Loại tài liệu mặc định">
@@ -829,6 +839,39 @@ export default function ImportModal({
               />
               <span>Cho phép xuất bản khi nhập. Nếu tắt, tất cả {isKnowledge ? 'mục tri thức' : 'tài liệu'} được lưu nháp kể cả khi tệp ghi “Có”.</span>
             </label>}
+          </fieldset>
+
+          <details className="import-more">
+            <summary>Tùy chọn thêm <small>{isKnowledge ? 'trạng thái, người xác minh, ngày đối chiếu, PDF quét, ghép cột' : 'ngày đối chiếu, PDF quét, ghép cột'}</small></summary>
+            <div className="stack">
+            <div className="form-grid">
+              <Field label="Ngày đối chiếu mặc định">
+                <input
+                  type="date"
+                  value={defaults.checked_at}
+                  onChange={event => setDefaults(d => ({ ...d, checked_at: event.target.value }))}
+                  required
+                />
+              </Field>
+              {isKnowledge && (
+                <>
+                  <Field label="Trạng thái kiểm duyệt mặc định">
+                    <select value={defaults.status} onChange={event => setDefaults(d => ({ ...d, status: event.target.value }))}>
+                      <option value="needs_confirmation">Cần xác nhận</option>
+                      <option value="reviewed_public">Đã duyệt nguồn công khai</option>
+                      <option value="verified">Đã xác minh</option>
+                    </select>
+                  </Field>
+                  <Field label="Người / đơn vị xác minh (nếu có)">
+                    <input
+                      value={defaults.verified_by}
+                      onChange={event => setDefaults(d => ({ ...d, verified_by: event.target.value }))}
+                      maxLength={100}
+                    />
+                  </Field>
+                </>
+              )}
+            </div>
             <div className="ocr-option-row">
               <label className="checkbox-field">
                 <input
@@ -854,7 +897,20 @@ export default function ImportModal({
             {ocrInfo && (!ocrInfo.configured || !ocrInfo.vietnamese_ready) && ocrInfo.detail && (
               <small className="subtle">{ocrInfo.detail}</small>
             )}
-          </fieldset>
+          <details className="book-columns">
+            <summary>
+              Ánh xạ cột Excel / CSV
+              {mapping.trim() && ` · ${mapping.trim().split(/\r?\n/).filter(Boolean).length} quy tắc`}
+            </summary>
+            <label>Mỗi dòng ghi Tên cột=trường. Ví dụ {isKnowledge ? 'Nội dung=answer' : 'Tên tài liệu=title'}.
+            <textarea maxLength={1500} value={mapping} onChange={e => setMapping(e.target.value)} /></label>
+            <div className="inline-actions space-between">
+              <p className="subtle">{isKnowledge ? 'title, question, aliases, keywords, answer, category, source_title, source_url, checked_at, status, published, valid_from, valid_until, verified_by, ignore' : 'title, author, year, kind, source_url, subjects, description, checked_at, published, ignore'}</p>
+              {mapping.trim() && <button type="button" className="text-button" onClick={() => setMapping('')}>Xóa quy tắc</button>}
+            </div>
+          </details>
+            </div>
+          </details>
 
           {parsing && <div className="stack" role="status">
             <span>Đã xử lý {progress}/{files.length} tệp · {files[progress]?.name}</span>
@@ -862,6 +918,7 @@ export default function ImportModal({
             <button type="button" className="secondary" onClick={() => queue.current?.abort()}>Dừng hàng đợi</button>
           </div>}
           {errorNotice}
+          <small className="subtle">Tệp lớn có thể chọn “Phân tích nền” rồi đóng cửa sổ. Mở lại đây để lấy kết quả.</small>
           <div className="form-actions">
             <button type="button" className="secondary" disabled={activeBusy} onClick={() => { onClearError?.(); onClose() }}>Hủy</button>
             <button type="button" className="secondary" disabled={activeBusy || !files.length} onClick={e => handleParse(e, true)}>
@@ -909,6 +966,19 @@ export default function ImportModal({
               })
             }}>Đến dòng lỗi đầu tiên</button>}
           </div>
+          {withoutSource.length > 0 && (
+            <div className="notice warning-notice import-missing-source">
+              <Icon name="info" />
+              <div className="stack">
+                <strong>{withoutSource.length} mục chưa có nguồn. Điền một lần cho tất cả:</strong>
+                <div className="form-grid">
+                  {isKnowledge && <Field label="Tên nguồn chung"><input maxLength={200} value={missingSource.title} onChange={event => setMissingSource(held => ({ ...held, title: event.target.value }))} /></Field>}
+                  <Field label="Địa chỉ nguồn chung"><input type="url" maxLength={1000} placeholder="https://…" value={missingSource.url} onChange={event => setMissingSource(held => ({ ...held, url: event.target.value }))} /></Field>
+                </div>
+                <button type="button" className="secondary fit" disabled={activeBusy || !missingSource.url.trim()} onClick={fillMissingSource}>Điền cho {withoutSource.length} mục</button>
+              </div>
+            </div>
+          )}
           <BookColumns target={target} files={preview.files || []} edits={columnEdits}
             onChange={setColumnEdits} onApply={reparseColumns} busy={activeBusy}
             background={Boolean(backgroundId)} modified={modified} />
@@ -949,13 +1019,18 @@ export default function ImportModal({
             </label>
             <label>
               Giá trị áp dụng
-              <input
+              {batchField === 'category' ? (
+                <select aria-label="Giá trị áp dụng hàng loạt" value={batchValue} onChange={e => setBatchValue(e.target.value)}>
+                  <option value="">Chọn danh mục…</option>
+                  {KNOWLEDGE_CATEGORY_CODES.map(code => <option key={code} value={code}>{knowledgeCategoryLabel(code)}</option>)}
+                </select>
+              ) : <input
                 aria-label="Giá trị áp dụng hàng loạt"
                 maxLength={batchField === 'year' ? 4 : isKnowledge ? 100 : 200}
                 value={batchValue}
                 onChange={e => setBatchValue(e.target.value)}
                 placeholder={batchField === 'year' ? 'VD: 2025' : 'Nhập giá trị…'}
-              />
+              />}
             </label>
             <button type="button" className="secondary" disabled={!batchValue.trim()||!stats.selectedValid||activeBusy}
               onClick={() => updateItemField('selected', batchField, batchValue.trim())}>Áp dụng cho mục đã chọn</button>
@@ -1105,9 +1180,7 @@ export default function ImportModal({
                             <Field label="Tiêu đề">
                               <input value={item.data.title || ''} maxLength={200} onChange={e => updateItemField(item.index, 'title', e.target.value)} />
                             </Field>
-                            <Field label="Danh mục">
-                              <input value={item.data.category || ''} maxLength={50} onChange={e => updateItemField(item.index, 'category', e.target.value)} />
-                            </Field>
+                            <CategoryField value={item.data.category || ''} onChange={value => updateItemField(item.index, 'category', value)} />
                           </div>
                           <Field label="Câu hỏi">
                             <input value={item.data.question || ''} maxLength={500} onChange={e => updateItemField(item.index, 'question', e.target.value)} />

@@ -754,6 +754,7 @@ def test_background_preview_isolated_cancel_and_no_commit(app_env, target):
     assert client.get(f'{path}/{key}').status_code == 200
 
 
+@pytest.mark.own_database
 def test_preview_survives_app_restart_until_owner_discards_it(tmp_path, monkeypatch):
     monkeypatch.setenv('COOKIE_SECURE', 'false')
     monkeypatch.setenv('ENABLE_VECTORS', 'false')

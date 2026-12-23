@@ -189,7 +189,7 @@ describe('administration', () => {
     await waitFor(() => expect(fetch).toHaveBeenCalled())
     fireEvent.click(screen.getByRole('button', { name: 'Thêm tri thức' }))
     for (const [label, value] of [['Tiêu đề', 'Nguồn thử'], ['Câu hỏi chính', 'Câu hỏi?'], ['Câu hỏi tương đương', 'Cách một, Cách hai'], ['Nội dung trả lời', 'Nội dung bản nháp'], ['Tên nguồn', 'Thư viện'], ['URL nguồn', 'https://lic.uth.edu.vn/'], ['Ngày đối chiếu', '2026-10-28']]) fireEvent.change(screen.getByLabelText(label, { exact: true }), { target: { value } })
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu mục tri thức' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu bản nháp' }))
     await waitFor(() => expect(fetch.mock.calls.some(call => call[1].method === 'POST')).toBe(true))
     const call = fetch.mock.calls.find(item => item[1].method === 'POST')
     expect(JSON.parse(call[1].body)).toMatchObject({ published: false, status: 'needs_confirmation', aliases: ['Cách một', 'Cách hai'] })

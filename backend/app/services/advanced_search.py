@@ -18,7 +18,9 @@ from .catalog import (
     warehouse_description,
 )
 from .circulation import attach_circulation, public_available_stock
+from .nearest_question import worded_as
 from .rag_service import normalize
+from .reading_need import left_out
 
 
 def field(book, labels):
@@ -317,7 +319,11 @@ def advanced_answer(state, text, history, summary):
     plan = study_answer(state, text)
     if plan:
         return plan
-    if extract_opac_item_id(text):
+    if extract_opac_item_id(text) or worded_as(text):
+        # "Tìm sách theo nhà xuất bản được không" asks how to search, not for the books of a publisher.
+        return None
+    if left_out(text):
+        # "Không cần sách tiếng Anh, chỉ cần tiếng Việt" names both languages and wants one.
         return None
     q = normalize_catalog(text)
     # A resource licensing question can mention language and material type without

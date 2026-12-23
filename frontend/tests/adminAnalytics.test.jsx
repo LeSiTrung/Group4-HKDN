@@ -212,7 +212,7 @@ describe('Admin Analytics & Knowledge Gaps Queue', () => {
     expect(await screen.findByText('Thêm mục tri thức')).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Nội dung trả lời'), { target: { value: 'Đang kiểm tra' } })
     fireEvent.change(screen.getByLabelText('Ngày đối chiếu'), { target: { value: '2026-12-06' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu mục tri thức' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu bản nháp' }))
     expect(await screen.findByText(/Câu hỏi vẫn mở/)).toBeTruthy()
     const linked = () => fetch.mock.calls.find(([url, opts]) => url === '/api/admin/gaps/91/resolve' && opts?.method === 'POST' && JSON.parse(opts.body).knowledge_id)
     expect(linked()).toBeUndefined()

@@ -21,7 +21,7 @@ const adminGroups = [
     label: 'ĐIỀU HÀNH',
     items: [
       { id: 'status', title: 'Tổng quan & Hệ thống', icon: 'monitor', adminOnly: true },
-      { id: 'tasks', title: 'Công việc & đối chiếu', icon: 'check' },
+      { id: 'tasks', title: 'Công việc hôm nay', icon: 'check' },
       { id: 'circulation', title: 'Quản lý mượn trả', icon: 'loans', requiresCirculation: true },
       { id: 'renewals', title: 'Yêu cầu gia hạn', icon: 'refresh' },
       { id: 'users', title: 'Tài khoản người dùng', icon: 'user', adminOnly: true },
@@ -50,7 +50,7 @@ const adminNavItems = adminGroups.flatMap(group => group.items)
 const adminTabIds = new Set(adminNavItems.map(item => item.id))
 const adminOnlyTabIds = new Set(adminNavItems.filter(item => item.adminOnly).map(item => item.id))
 const isStaffRole = role => role === 'admin' || role === 'librarian'
-const defaultPortalTabForRole = role => (role === 'admin' ? 'status' : 'knowledge')
+const defaultPortalTabForRole = role => (role === 'admin' ? 'status' : 'tasks')
 const resolvePortalTabForRole = (tab, role) => {
   const safe = adminTabIds.has(tab) ? tab : defaultPortalTabForRole(role)
   if (role !== 'admin' && adminOnlyTabIds.has(safe)) return defaultPortalTabForRole(role)
@@ -538,7 +538,7 @@ export default function App() {
         <button className="icon-button sidebar-close" aria-label="Đóng điều hướng" onClick={() => setDrawer(false)}><Icon name="close" /></button>
         {isStaff ? (
           <>
-            <a className="brand" href={isAdmin ? '#admin' : '#admin/knowledge'} onClick={event => { event.preventDefault(); navigateAdmin(defaultPortalTabForRole(user.role)) }} aria-label={isAdmin ? 'Cổng quản trị Thư viện UTH' : 'Không gian thủ thư Thư viện UTH'}>
+            <a className="brand" href={isAdmin ? '#admin' : '#admin/tasks'} onClick={event => { event.preventDefault(); navigateAdmin(defaultPortalTabForRole(user.role)) }} aria-label={isAdmin ? 'Cổng quản trị Thư viện UTH' : 'Không gian thủ thư Thư viện UTH'}>
               <img src={uthLogo} width="364" height="69" alt="" />
               <span className="brand-stack">
                 <span>Thư viện UTH</span>

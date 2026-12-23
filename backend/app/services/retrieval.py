@@ -74,7 +74,7 @@ _WHEN = (
     r'thu (?:hai|ba|tu|nam|sau|bay|[2-7])|t[2-7]|chu nhat|cn|luc|tam|khoang|sau|\d{1,2}(?:(?:h|g)(?:\d{2})?|(?: \d{2})?(?: gio)?)(?: ruoi| \d{2})?)'
 )
 _STILL_OPEN = re.compile(
-    rf'^(?:(?:{_WHEN}|thu vien|tv|uth|vay|the|thi|ad|oi|cho hoi) )*(?:(?:co|con|van|da) )*mo (?:khong|ko|k|hong|chua|nua)(?: (?:khong|a|ad|vay|nhi|ban|em|the))*$'
+    rf'^(?:(?:{_WHEN}|thu vien|tv|uth|vay|the|thi|ad|oi|cho hoi) ){{0,8}}(?:(?:co|con|van|da) )*mo (?:khong|ko|k|hong|chua|nua)(?: (?:khong|a|ad|vay|nhi|ban|em|the))*$'
 )
 
 

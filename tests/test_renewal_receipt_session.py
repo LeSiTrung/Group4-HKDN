@@ -40,6 +40,7 @@ def test_sent_renewal_keeps_provider_result_but_does_not_disclose_it_to_ended_se
         assert client.cookies.get('library_session') is None
 
 
+@pytest.mark.own_database
 def test_late_receipt_cannot_update_a_replacement_account_reusing_numeric_id_and_key(tmp_path,monkeypatch):
     monkeypatch.setenv('LLM_PROVIDER','none')
     monkeypatch.setenv('ENABLE_VECTORS','false')

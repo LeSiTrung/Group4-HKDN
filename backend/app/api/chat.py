@@ -2,6 +2,7 @@ import asyncio
 import inspect
 import json
 import logging
+import re
 import threading
 import time
 from typing import Annotated, Literal
@@ -13,9 +14,12 @@ from pydantic import BaseModel, Field, PrivateAttr, field_validator
 
 from ..database.shared import Conflict, Unavailable
 from ..services import dialog_memory, llm_service
+from ..services.assistant import result as result_of
 from ..services.assistant import show_named_title, stage_callback
 from ..services.circulation import attach_circulation_from_factory
-from ..services.followup import keep_shown_list
+from ..services.followup import keep_shown_list, offer_comparison
+from ..services.meant import history_as_meant, meant_text, reply_as_meant
+from ..services.nearest_question import choices, nearest
 from .auth import OptionalUser, ensure_current_account, expired_session, read_database
 
 logger = logging.getLogger(__name__)
@@ -276,6 +280,10 @@ def _reader_profile(state, user):
         return dialog_memory.profile_for(db, user['id'])
 
 
+_BROKEN_RULE = (LookupError, TypeError, ValueError, AttributeError, StopIteration, RecursionError, re.error)
+_COULD_NOT_READ = 'Mình chưa đọc được câu này do lỗi phía mình, và lỗi đã được ghi lại. Bạn thử viết lại bằng câu khác, hoặc chọn một câu bên dưới nhé.'
+
+
 def _run_answer(request: Request, payload: ChatRequest, history, user=None):
     answer_fn = request.app.state.answer
     params = inspect.signature(answer_fn).parameters
@@ -287,14 +295,34 @@ def _run_answer(request: Request, payload: ChatRequest, history, user=None):
     profile = dialog_memory.Profile()
     if user and not payload.book_id:
         profile = _reader_profile(request.app.state, user)
-    is_injected = llm_service._has_prompt_injection(payload.message)
-    result, question = (None, payload.message) if (payload.book_id or is_injected) else dialog_memory.resolve(
-        request.app.state, payload.message, history, payload._summary, profile)
-    if result is None:
-        result = keep_shown_list(answer_fn(question, history, **kwargs), question, history)
-    if not payload.book_id and not is_injected:
-        result = show_named_title(request.app.state, payload.message, result, user)
-    summary_question = result.pop("_summary_question", question)
+    state = request.app.state
+    is_injected = (llm_service._has_prompt_injection(payload.message)
+                   or llm_service._has_prompt_injection(meant_text(state, payload.message).text))
+
+    def reply_to(message):
+        try:
+            return answer_to(message)
+        except _BROKEN_RULE as exc:
+            # One wording that trips a rule must not leave the reader without an answer. The log keeps the trace.
+            logger.exception('answer_failed', extra={'error_type': type(exc).__name__})
+            near = choices(nearest(state, message))
+            return {**result_of(_COULD_NOT_READ, 'clarify', suggestions=[*near, 'Tôi muốn gặp thủ thư'][:4]), '_summary_question': message}
+
+    def answer_to(message):
+        if payload.book_id or is_injected:
+            return {**keep_shown_list(answer_fn(message, history, **kwargs), message, history), '_summary_question': message}
+        result, question = dialog_memory.resolve(state, message, history, payload._summary, profile)
+        if result is None:
+            result = keep_shown_list(answer_fn(question, history, **kwargs), question, history)
+        return {'_summary_question': question, **offer_comparison(message, show_named_title(state, message, result, user))}
+
+    if is_injected:
+        result = reply_to(payload.message)
+    else:
+        history = history_as_meant(state, history)
+        result = reply_as_meant(state, payload.message, reply_to)
+    result.pop('unsure', None)
+    summary_question = result.pop('_summary_question')
     if not is_injected:
         dialog_memory.update(payload._summary, summary_question, result)
     if not user:

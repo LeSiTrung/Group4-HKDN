@@ -7,6 +7,7 @@ from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from app.database.connection import (
     SCHEMA_VERSION,
     Store,
@@ -154,6 +155,7 @@ def test_rerank_frozen_paraphrase_regression_on_44_faqs():
         assert top1_by_id[cid] in expected_map[cid], f'{cid}: got {top1_by_id[cid]}, expected {expected_map[cid]}'
 
 
+@pytest.mark.own_database
 def test_books_fts_populates_isbns_via_sql_only_triggers_and_marc(tmp_path):
     path = tmp_path / 'isbn-triggers.sqlite3'
     Store(path)
@@ -237,6 +239,7 @@ def test_isbn_search_local_and_search_books_across_all_formats(tmp_path):
     assert catalog.search_local(store.connect, '9786047677777', fuzzy=True) == []
 
 
+@pytest.mark.own_database
 def test_legacy_v4_db_auto_upgrades_triggers_and_backfills_isbn_safely(tmp_path):
     path = tmp_path / 'legacy-v4.sqlite3'
     store = Store(path)

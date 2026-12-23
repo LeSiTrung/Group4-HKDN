@@ -208,6 +208,7 @@ def test_account_with_an_unpaid_fee_cannot_be_deleted(desk):
     assert reader.request('DELETE', '/api/auth/me', json={'password': PASSWORD}).status_code == 200
 
 
+@pytest.mark.own_database
 def test_existing_database_gains_fee_columns_without_losing_loans(tmp_path):
     path = tmp_path / 'library.sqlite3'
     Store(path)

@@ -56,7 +56,7 @@ def test_postgres_candidates_omits_ts_rank_sort_when_unbounded():
             return _Res()
 
     # Unbounded exact search skips SQL ts_rank + ORDER BY since Python re-ranks all rows.
-    _postgres_candidates(_FakeDB(), {"logistics"}, "all", limit=None, fuzzy=False)
+    _postgres_candidates(_FakeDB(), {"logistics"}, "all", limit=None)
     assert len(captured) == 1
     unbounded_sql = captured[0][0]
     assert "ORDER BY" not in unbounded_sql
@@ -65,7 +65,7 @@ def test_postgres_candidates_omits_ts_rank_sort_when_unbounded():
 
     # Bounded / fuzzy search retains SQL ts_rank + ORDER BY + LIMIT to pick best top-K.
     captured.clear()
-    _postgres_candidates(_FakeDB(), {"logistics"}, "all", limit=200, fuzzy=False)
+    _postgres_candidates(_FakeDB(), {"logistics"}, "all", limit=200)
     bounded_sql = captured[0][0]
     assert "ORDER BY" in bounded_sql
     assert "ts_rank" in bounded_sql

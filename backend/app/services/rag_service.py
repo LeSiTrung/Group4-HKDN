@@ -98,6 +98,32 @@ def _faq_similar_token(word, token):
     return matcher.ratio() >= _FUZZY_RATIO
 
 
+@lru_cache(maxsize=4096)
+def _marks(text):
+    """Each word without its accents -> the accents it was typed with. "Khoá" and "khóa" carry the same ones."""
+    marks = {}
+    for word in re.findall(r'[^\W_]+', unicodedata.normalize('NFC', text).lower()):
+        letters = unicodedata.normalize('NFD', word)
+        marks.setdefault(normalize(word), set()).add(''.join(sorted(c for c in letters if unicodedata.combining(c))) + 'đ' * word.count('đ'))
+    return marks
+
+
+@lru_cache(maxsize=1024)
+def _faq_marks(question, aliases, keywords):
+    """How an entry spells its words. Text typed without accents says nothing about them."""
+    marks = {}
+    for text in (question, *aliases, *keywords):
+        if not text.isascii():
+            for word, spelled in _marks(text).items():
+                marks.setdefault(word, set()).update(spelled)
+    return marks
+
+
+def _another_word(typed, held):
+    """Whether the reader typed other accents than the entry holds: "số đỏ" is not "sơ đồ"."""
+    return bool(typed and held and '' not in typed and '' not in held and typed.isdisjoint(held))
+
+
 @lru_cache(maxsize=1024)
 def _faq_metadata(question, aliases, keywords):
     """Cache only immutable search fields. Answers and publication state stay live."""
@@ -153,12 +179,19 @@ def keyword_search(question, rows):
                 results.append((row, 10))
         return sorted(results, key=lambda x: (-x[1], x[0]['id']))
     swaps = {word: _short_swaps(word) for word in qt if 3 <= len(word) <= 6}
+    typed = {} if question.isascii() else _marks(question)
     for row in rows:
         names, phrases, rt, rt_candidates = _faq_metadata(
             row['question'], tuple(row['aliases']), tuple(row['keywords']))
         exact = q in names
         phrase_hits = [phrase for phrase in phrases if phrase in padded]
-        common = len(qt & rt)
+        matched = qt & rt
+        if typed and matched:
+            held = _faq_marks(row['question'], tuple(row['aliases']), tuple(row['keywords']))
+            others = sum(_another_word(typed.get(word), held.get(word)) for word in matched)
+            if others and 2 * others >= len(matched):
+                continue
+        common = len(matched)
         coverage = common / len(qt)
         if exact or (phrase_hits and coverage >= 0.45) or (common >= 2 and coverage >= 0.65):
             score = 10 if exact else min(0.99, coverage * 0.7 + min(len(phrase_hits), 2) * 0.15)
@@ -885,6 +918,7 @@ class VectorIndex:
                 if exists and fingerprint == self.fingerprints.get(collection):
                     self.error = None
                     self.namespaces[namespace]['ready'] = True
+                    self._sync_alias(namespace, collection)
                     return len(rows)
                 if exists:
                     fast_chunks = self._try_persisted_fast_path(collection, fingerprint, len(rows), namespace)
@@ -892,6 +926,8 @@ class VectorIndex:
                         self.fingerprints[collection] = fingerprint
                         self.fingerprint, self.error = fingerprint, None
                         self.namespaces[namespace] = {'sources': len(rows), 'chunks': fast_chunks, 'ready': True}
+                        # A collection built ahead of a model change is complete, but the alias still names the old one.
+                        self._sync_alias(namespace, collection)
                         return len(rows)
                 documents = {}
                 for row in rows:
@@ -1012,7 +1048,7 @@ class VectorIndex:
             vectors_config=VectorParams(size=vector_size, distance=Distance.COSINE),
         )
 
-    def _query_vector(self, question):
+    def query_vector(self, question):
         # Cache embeddings, never retrieved rows. Filters and source validity are
         # reevaluated even on a hit. Keep raw questions out of cache keys.
         key = hashlib.sha256(question.encode('utf-8')).digest()
@@ -1158,7 +1194,7 @@ class VectorIndex:
     def _query_collection_chunks(self, question, corpus, namespace, collection, *, source_ids=None, kind=None, limit=None):
         from qdrant_client.models import FieldCondition, Filter, MatchAny, MatchValue
 
-        vector = self._query_vector(question)
+        vector = self.query_vector(question)
         allowed_ids = None
         if (
             namespace == 'books'

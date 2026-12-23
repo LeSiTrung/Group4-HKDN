@@ -1,5 +1,7 @@
 import json
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date, datetime
 from functools import lru_cache
 from typing import Literal
@@ -138,7 +140,31 @@ def _published_rows_cached(db_factory, day_iso, revision):
     return tuple(decode_row(x) for x in rows)
 
 
+_DRAFT = ContextVar('knowledge_draft', default=None)
+
+
+@contextmanager
+def previewing(row):
+    """Let this thread answer as if `row` were published. Stored entries and the vector index stay as they are."""
+    token = _DRAFT.set(row)
+    try:
+        yield
+    finally:
+        _DRAFT.reset(token)
+
+
+def is_preview():
+    return _DRAFT.get() is not None
+
+
 def published_rows(db_factory, *, ids=None):
+    rows, draft = _stored_rows(db_factory, ids=ids), _DRAFT.get()
+    if draft is None or (ids is not None and draft['id'] not in ids):
+        return rows
+    return [*(row for row in rows if row['id'] != draft['id']), _clone_knowledge_row(draft)]
+
+
+def _stored_rows(db_factory, *, ids=None):
     store = getattr(db_factory, '__self__', None)
     if getattr(store, 'postgres', False) and hasattr(store, 'query_one'):
         day_iso = today().isoformat()

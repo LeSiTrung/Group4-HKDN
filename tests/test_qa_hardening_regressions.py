@@ -419,6 +419,7 @@ def test_four_way_demo_reservation_race_and_admin_book_optimistic_lock_race(tmp_
             admin2.close()
 
 
+@pytest.mark.own_database
 def test_prepare_candidate_accepts_schema_v3_database(tmp_path):
     source = Store(tmp_path / 'v3' / 'library.sqlite3')
     with source.connect() as db:

@@ -1,7 +1,9 @@
 import './overview.css'
 import { useEffect, useRef, useState } from 'react'
 import { api, downloadApiFile } from '../services/chatApi.js'
+import { AUDIT_ACTION_LABELS } from '../utils/auditLabels.js'
 import { downloadBlob, localTodayIso } from '../utils/download.js'
+import { QuickActions } from './Today.jsx'
 import { displayDate, displayTime, Empty, ErrorNotice, ExternalLink, Field, Icon, Notice } from './UI.jsx'
 
 const MODE_LABELS = {
@@ -19,52 +21,6 @@ const STATUS_LABELS = {
   clarify: 'Cần làm rõ',
   needs_confirmation: 'Cần xác nhận',
   not_found: 'Chưa đủ thông tin',
-}
-
-const AUDIT_ACTION_LABELS = {
-  'knowledge.submit': 'Gửi duyệt tri thức',
-  'knowledge.approve': 'Duyệt và xuất bản tri thức',
-  'knowledge.return': 'Trả lại bản nháp',
-  'knowledge.restore': 'Khôi phục phiên bản tri thức',
-  'knowledge.undo': 'Hoàn tác lô tri thức',
-  'book.undo': 'Hoàn tác lô tài liệu',
-  'knowledge.create': 'Tạo tri thức',
-  'knowledge.update': 'Cập nhật tri thức',
-  'knowledge.delete': 'Xóa tri thức',
-  'knowledge.import': 'Nhập hàng loạt tri thức',
-  'knowledge.bulk.publish': 'Xuất bản tri thức',
-  'knowledge.bulk.unpublish': 'Gỡ xuất bản tri thức',
-  'knowledge.bulk.delete': 'Xóa hàng loạt tri thức',
-  'book.create': 'Tạo biểu ghi tài liệu',
-  'book.update': 'Cập nhật tài liệu',
-  'book.delete': 'Xóa tài liệu',
-  'book.import': 'Nhập danh mục tài liệu',
-  'book.bulk.publish': 'Xuất bản tài liệu',
-  'book.bulk.unpublish': 'Gỡ xuất bản tài liệu',
-  'book.bulk.delete': 'Xóa hàng loạt tài liệu',
-  'book.indexing.approve': 'Duyệt gợi ý biên mục',
-  'schedule.create': 'Thêm lịch phục vụ',
-  'schedule.bulk.create': 'Thêm nhanh nhiều lịch phục vụ',
-  'schedule.update': 'Sửa lịch phục vụ',
-  'schedule.delete': 'Xóa lịch phục vụ',
-  'crawl.start': 'Tạo tác vụ thu thập',
-  'user.create': 'Tạo tài khoản mới',
-  'user.active': 'Đổi trạng thái tài khoản',
-  'user.role': 'Thay đổi vai trò phân quyền',
-  'renewal.reconcile': 'Đối soát gia hạn',
-  'gap.resolved': 'Đã xử lý khoảng trống tri thức',
-  'gap.dismissed': 'Bỏ qua khoảng trống tri thức',
-  'gap.reopen': 'Mở lại khoảng trống tri thức',
-  'system.backup': 'Tải bản sao lưu CSDL',
-  'sync.dspace.apply': 'Áp dụng đối soát DSpace',
-  'sync.dspace.collect': 'Thu thập cập nhật DSpace',
-  'sync.opac.apply': 'Nhập gói danh mục OPAC',
-  'sync.opac.cache_clear': 'Xóa bộ đệm tồn kho OPAC',
-  'book.opac_import': 'Nhập danh mục OPAC (CLI)',
-  'book.dspace_reconcile': 'Đối soát DSpace (CLI)',
-  'outbox.process': 'Xử lý hàng đợi Outbox',
-  'outbox.retry': 'Thử lại sự kiện Outbox lỗi',
-  'outbox.reconcile': 'Đối soát PostgreSQL với Qdrant',
 }
 
 const NAMESPACE_LABELS = {
@@ -440,7 +396,7 @@ function TechnicalSnapshot({ data }) {
   )
 }
 
-export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, circulationEnabled = true }) {
+export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, onStart, circulationEnabled = true }) {
   const [reportError, setReportError] = useState('')
   const [reportBusy, setReportBusy] = useState(false)
   const [backupBusy, setBackupBusy] = useState(false)
@@ -754,6 +710,7 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
 
   return (
     <div className="uth-overview">
+      {onStart && <QuickActions onStart={onStart} isAdmin circulationEnabled={circulationEnabled} />}
       {llm?.degraded && (
         <Notice>
           Mô hình AI đang tạm chuyển sang chế độ dự phòng có nguồn ({llm.degraded_reason || 'ngắt mạch bảo vệ'}). Câu hỏi vẫn được trả lời từ kho tri thức đã duyệt.

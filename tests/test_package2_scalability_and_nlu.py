@@ -127,16 +127,22 @@ def test_books_and_loans_exports_neutralize_formulas_and_stream_backup(pkg2_env)
 
     # Streaming SQLite backup stays valid with sessions stripped
     backup = client.post('/api/admin/backup')
-    assert backup.status_code == 200
-    out = tmp_path / 'streamed.sqlite3'
-    out.write_bytes(backup.content)
-    with sqlite3.connect(str(out)) as conn:
-        assert conn.execute('SELECT count(*) FROM sessions').fetchone()[0] == 0
-        assert conn.execute("SELECT count(*) FROM audit WHERE action='system.backup'").fetchone()[0] >= 1
+    if getattr(app.state.store, 'postgres', False):
+        assert backup.status_code == 409  # pg_dump does it there
+    else:
+        assert backup.status_code == 200
+        out = tmp_path / 'streamed.sqlite3'
+        out.write_bytes(backup.content)
+        with sqlite3.connect(str(out)) as conn:
+            assert conn.execute('SELECT count(*) FROM sessions').fetchone()[0] == 0
+            assert conn.execute("SELECT count(*) FROM audit WHERE action='system.backup'").fetchone()[0] >= 1
 
     # Status exposes ha metadata block and preserves SharedStore.status()
     status = client.get('/api/admin/status').json()
     assert 'ha' in status and 'direct_postgres' in status['ha']
+    if getattr(app.state.store, 'postgres', False):
+        assert status['ha']['direct_postgres'] is True
+        return
 
     class _FakeSharedStore:
         cluster = 'cluster-123'

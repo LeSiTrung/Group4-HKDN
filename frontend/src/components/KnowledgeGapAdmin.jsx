@@ -46,7 +46,7 @@ export default function KnowledgeGapAdmin({
 
   return (
     <>
-      <Notice>Hiển thị các lượt chatbot chưa trả lời dứt điểm, cần xác nhận hoặc dùng chế độ dự phòng cùng câu hỏi liền trước để bổ sung kho tri thức. Không kèm thông tin tài khoản hay toàn bộ hội thoại.</Notice>
+      <Notice>Đây là những câu bạn đọc đã hỏi mà chatbot chưa trả lời dứt điểm. Viết câu trả lời rồi xuất bản, câu hỏi khớp sẽ tự đóng. Trang này không kèm thông tin tài khoản hay toàn bộ hội thoại.</Notice>
       {rows && (
         <section className="gap-summary-grid" aria-label="Tổng hợp khoảng trống tri thức">
           {summaryItems.map(entry => {

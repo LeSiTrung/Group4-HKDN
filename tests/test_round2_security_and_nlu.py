@@ -390,6 +390,7 @@ def test_round2_origin_secret_and_trusted_cf_ip(tmp_path, monkeypatch):
         assert other.status_code == 200
 
 
+@pytest.mark.own_database
 def test_round2_backup_strips_secrets_and_study_mail_cooldown_persists(r2_client, tmp_path, monkeypatch):
     _register(r2_client, 'admin-bak@ut.edu.vn', 'Admin Bak')
     with r2_client.app.state.db() as db:

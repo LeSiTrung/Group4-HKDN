@@ -5,23 +5,26 @@ import unicodedata
 from .catalog import (
     book_query,
     catalog_tokens,
+    meaning_ids,
     normalize_catalog,
     search_books_with_status,
 )
 from .llm_service import extract_book_topic
-from .named_title import holds_topic
+from .named_title import holds_topic, periodicals_last
 from .rag_service import normalize
-from .topic_request import typed_query
+from .topic_request import closest_first, full_names, names_topic, nearest, typed_query
 
 BEGINNER=r'nguoi moi(?: bat dau)?|moi(?: bat dau)? hoc|tu dau|nhap mon|co ban|can ban|dai cuong|nguyen ly|beginner|introduction|introductory|fundamentals'
 ADVANCED=r'nang cao|chuyen sau|advanced'
+# "Nguyên lý máy" is the name of a subject. In a question it does not ask for an easy book.
+_NEW_READER=BEGINNER.replace('|nguyen ly','')
 TEACHING=r'giao trinh|bai giang|tu hoc|textbook'
 BORROWING_CHOICE=r'(?:thi )?nen muon (?:sach|tai lieu|(?:cuon|quyen)(?: sach)?) (?:nao|gi)(?: day| a)?'
 _ADVISORY_GOAL=re.compile(r'\b(?:tu van|tim hieu|cai thien|tot hon|lam do an|khoa luan|luan van|ky nang|kien thuc)\b')
 
 
 def is_recommendation_request(question):
-    return bool(re.search(r'\b(?:goi y|de xuat|tu van|gioi thieu|tu hoc|de hoc|muon hoc|moi hoc|dang hoc|hoc.+nen doc|sach nao hoc|giup.+hieu|tim hieu|ky nang|kien thuc|cai thien|nen doc|'+BORROWING_CHOICE+'|'+BEGINNER+'|'+ADVANCED+r')\b',normalize(question)))
+    return bool(re.search(r'\b(?:goi y|de xuat|tu van|gioi thieu|tu hoc|de hoc|muon hoc|moi hoc|dang hoc|hoc.+nen doc|sach nao hoc|giup.+hieu|tim hieu|ky nang|kien thuc|cai thien|nen doc|'+BORROWING_CHOICE+'|'+_NEW_READER+'|'+ADVANCED+r')\b',normalize(question)))
 
 
 _AMBIGUOUS_FOLDED_FILLERS = frozenset({
@@ -59,9 +62,9 @@ def recommendation_topic(question):
 
         source_text = _UNICODE_WORD_RE.sub(_protect, nfc)
     q=normalize_catalog(source_text)
-    level='beginner' if re.search(r'\b(?:'+BEGINNER+r')\b',q) else 'advanced' if re.search(r'\b(?:'+ADVANCED+r')\b',q) else None
+    level='beginner' if re.search(r'\b(?:'+_NEW_READER+r')\b',q) else 'advanced' if re.search(r'\b(?:'+ADVANCED+r')\b',q) else None
     q=re.sub(r'\b'+BORROWING_CHOICE+r'$','',q).strip()
-    q=re.sub(r'\b(?:(?:danh )?cho |tu )?(?:hoc )?(?:'+BEGINNER+'|'+ADVANCED+r')\b',' ',q)
+    q=re.sub(r'\b(?:(?:danh )?cho |tu )?(?:hoc )?(?:'+_NEW_READER+'|'+ADVANCED+r')\b',' ',q)
     q=re.sub(r'\b(?:(?:de|muon|can|nen|dang|toi|minh|em) hoc(?: mon)?|sach nao hoc|tu hoc)\b',' ',q)
     q=re.sub(
         r'^(?:(?:toi|minh|em) la )?(?:tan )?sinh vien(?: nam (?:nhat|hai|ba|tu|1|2|3|4|cuoi))? '
@@ -72,7 +75,9 @@ def recommendation_topic(question):
     q=re.sub(r'^(?:(?:toi|minh|em) )?(?:muon|can) (?=(?:tim|kiem|tra cuu|goi y|de xuat|tu van)\b)','',q).strip()
     q=book_query(q)
     q=re.sub(r'^hoc\b',' ',q)
-    q=re.sub(r'\b(?:tot hon|de lam do an|cho de hieu|nen doc|nen hoc|bat dau|mot so|tim hieu|ky nang|kien thuc|cai thien)\b',' ',q)
+    q=re.sub(r'\b(?:tot hon|de lam do an|cho de hieu|nen doc|nen hoc|bat dau|mot so|tim hieu|kien thuc|giup (?=cai thien|nang cao|ren luyen|phat trien)|cai thien|truoc (?:dam dong|nhieu nguoi|cong chung))\b',' ',q)
+    # "Kỹ năng mềm" without its first words is only "mềm", as in "phần mềm".
+    q=re.sub(r'\bky nang\b(?! +(?:mem|song|ban|day|noi|viet|doc|nghe)\b)',' ',q)
     q=re.sub(r'^(?:cuon |quyen )?(?:nao |gi )?(?:phu hop|thich hop)\b(?: (?:voi|cho))?',' ',q)
     q=re.sub(r'\b(?:hay|cac|vai|de|nganh|can|gi|nen|hon|tot|dang|them|duoc|khong|bat|dau|the|nhe|em)\b',' ',q)
     q=re.sub(r'\b(?:it|cntt)\b','công nghệ thông tin',q)
@@ -102,7 +107,9 @@ def recommend_books(state,question):
     query,level=recommendation_topic(question)
     if not query:
         return {'books':[], 'query':'', 'level':level, 'level_unconfirmed':False, 'used_model':False, 'semantic_status':None}
-    books,semantic_status=search_books_with_status(state,query)
+    # The meaning search was trained on accented text, so it gets the words as typed.
+    asked=typed_query(question,query) or query
+    books,semantic_status=search_books_with_status(state,next(iter(full_names(asked)),asked))
     planned=None
     # Invoke LLM topic extraction only when deterministic search finds no hits or advisory phrasing needs refinement.
     if not state.settings.testing and (not books or _ADVISORY_GOAL.search(normalize(question))):
@@ -121,6 +128,9 @@ def recommend_books(state,question):
     # "Cơ bản" in an unrelated title must not outrank the books on the subject.
     # The query has lost its accents, and "kế toán" is not "thống kê toán".
     asked=(typed_query(question,query) if not planned else '') or query
+    books,named=closest_first(asked,books)[:300],True
+    if not names_topic(asked,books[:5]):
+        books,named=nearest(asked,books,meaning_ids()),False
     books=[book for book in books if holds_topic(asked,{'title':book['title'],'subjects':book.get('subjects') or (book.get('marc') or {}).get('subjects')})] or [book for book in books if holds_topic(asked,book)] or books
     preferred=[]
     for book in books:
@@ -163,7 +173,7 @@ def recommend_books(state,question):
             book['id'],
         )
 
-    books.sort(key=rank_key)
+    books=periodicals_last(question,sorted(books,key=rank_key))
     selected=[]
     seen=set()
     requested=re.search(r'\b0*([1-9][0-9]*) (?:cuon|quyen|sach|tai lieu)\b',normalize(question))
@@ -199,4 +209,4 @@ def recommend_books(state,question):
         if len(selected)==limit:
             break
     return {'books':selected, 'query':query, 'level':level, 'level_unconfirmed':bool(level and not preferred),
-            'used_model':bool(planned),'semantic_status':semantic_status}
+            'used_model':bool(planned),'semantic_status':semantic_status,'named':named,'asked':asked}

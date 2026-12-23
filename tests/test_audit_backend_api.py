@@ -168,6 +168,7 @@ def test_lone_surrogates_rejected_and_valid_emoji_replayed(tmp_path):
         assert received == [valid]
 
 
+@pytest.mark.own_database
 def test_shared_store_refresh_retries_and_uses_transaction_on_fast_path(tmp_path):
     store = SharedStore.__new__(SharedStore)
     store.layout = 'layout-1'
@@ -251,6 +252,7 @@ def test_shared_store_refresh_retries_and_uses_transaction_on_fast_path(tmp_path
         store.refresh(db)
 
 
+@pytest.mark.own_database
 def test_store_busy_timeout_and_closes_on_pragma_failure(tmp_path, monkeypatch):
     store = Store(tmp_path / 'busy.sqlite3')
     with store.connect() as db:
@@ -397,6 +399,7 @@ def test_history_punctuation_search_and_export_prune_false(tmp_path, monkeypatch
         assert seen_kwargs == [{'prune': False}]
 
 
+@pytest.mark.own_database
 def test_admin_open_gaps_crawl_guard_and_backup_audit(tmp_path, monkeypatch):
     with TestClient(_make_app(tmp_path, monkeypatch, testing=True), headers=HEADERS) as client:
         _register(client, 'adm@ut.edu.vn', 'Admin')
@@ -470,6 +473,7 @@ def test_chat_quota_precheck_and_answer_length(tmp_path, monkeypatch):
         assert len(answer_calls) == 1
 
 
+@pytest.mark.own_database
 def test_observability_early_headers_and_lifespan_startup_cleanup(tmp_path, monkeypatch):
     monkeypatch.setenv('UTH_ORIGIN_SECRET', 'sec')
     with TestClient(_make_app(tmp_path, monkeypatch, testing=True), client=('203.0.113.1', 1234)) as client:
@@ -499,6 +503,7 @@ def test_observability_early_headers_and_lifespan_startup_cleanup(tmp_path, monk
     assert closed == ['queue']
 
 
+@pytest.mark.own_database
 def test_cli_shared_guard_no_password_leak_and_backup_chmod(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv('DATA_DIR', str(tmp_path))
     monkeypatch.delenv('UTH_DEFENSE_DEMO', raising=False)

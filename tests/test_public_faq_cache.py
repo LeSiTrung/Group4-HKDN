@@ -1,4 +1,5 @@
-﻿from app.services.assistant import _public_reply, _reader_faq
+﻿import pytest
+from app.services.assistant import _public_reply, _reader_faq
 
 
 def test_reader_faq_cache_rechecks_publication_edits_and_isolates_results():
@@ -57,10 +58,8 @@ def test_catalog_warmup_runs_without_blocking_startup(monkeypatch, tmp_path):
             time.sleep(.01)
         assert app.state.catalog_warmup == 'ready'
         # The first reader's question finds the title index already read.
-        before = named_title._known_titles.cache_info()
-        named_title.is_known_title(app.state, 'Logistics')
-        after = named_title._known_titles.cache_info()
-        assert (after.hits, after.misses) == (before.hits + 1, before.misses)
+        monkeypatch.setattr(named_title._TITLES, 'build', lambda *_: pytest.fail('the titles were read again'))
+        assert not named_title.is_known_title(app.state, 'Logistics')
 
 
 def test_catalog_warmup_covers_every_suggested_topic():

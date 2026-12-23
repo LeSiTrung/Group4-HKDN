@@ -1,5 +1,6 @@
 """Tests for Wave 2 /api/admin/status observability fields (FTS5 rows, schema version, vector metadata)."""
 
+import pytest
 from app.main import create_app
 from fastapi.testclient import TestClient
 
@@ -13,6 +14,7 @@ def _make_admin_client(client):
         db.execute("UPDATE users SET role='admin'")
 
 
+@pytest.mark.own_database
 def test_admin_status_reports_fts5_rows_schema_version_and_vector_metadata(tmp_path, monkeypatch):
     monkeypatch.setenv('LLM_PROVIDER', 'none')
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
@@ -85,6 +87,7 @@ def test_admin_status_reports_fts5_rows_schema_version_and_vector_metadata(tmp_p
         assert 'by_status' in overview['chatbot']
 
 
+@pytest.mark.own_database
 def test_admin_status_handles_missing_books_fts_table_gracefully(tmp_path, monkeypatch):
     monkeypatch.setenv('LLM_PROVIDER', 'none')
     monkeypatch.setenv('ENABLE_VECTORS', 'false')

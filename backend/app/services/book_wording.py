@@ -26,7 +26,7 @@ _SHORT = {
     'cnxh': 'chủ nghĩa xã hội', 'xddd': 'xây dựng dân dụng', 'khmt': 'khoa học máy tính', 'ktpm': 'kỹ thuật phần mềm', 'khdl': 'khoa học dữ liệu',
     'cnkt': 'công nghệ kỹ thuật', 'attt': 'an toàn thông tin', 'tdh': 'tự động hóa', 'ktck': 'kỹ thuật cơ khí', 'cnpm': 'công nghệ phần mềm', 'hdh': 'hệ điều hành',
     'tthcm': 'tư tưởng Hồ Chí Minh', 'vlxd': 'vật liệu xây dựng', 'tcdn': 'tài chính doanh nghiệp',
-    'logistic': 'logistics', 'logisitc': 'logistics', 'logisitcs': 'logistics', 'logictis': 'logistics', 'logictics': 'logistics', 'logitics': 'logistics',
+    'gtrinh': 'giáo trình', 'gtr': 'giáo trình', 'logistic': 'logistics', 'logisitc': 'logistics', 'logisitcs': 'logistics', 'logictis': 'logistics', 'logictics': 'logistics', 'logitics': 'logistics',
     'logitic': 'logistics', 'logistis': 'logistics', 'logicstic': 'logistics', 'logicstics': 'logistics', 'logstics': 'logistics', 'logistíc': 'logistics',
     'phyton': 'python', 'pyton': 'python', 'pythn': 'python', 'exel': 'excel', 'excell': 'excel', 'powerpont': 'powerpoint', 'autocard': 'autocad',
     'atuocad': 'autocad', 'javascrip': 'javascript', 'mareting': 'marketing', 'maketing': 'marketing', 'marketting': 'marketing',
@@ -37,14 +37,14 @@ _COURSE_FIRST = re.compile(
     rf'{_LEAD}(?:hoc |thi |on )?(?:mon|hoc phan)(?: hoc)? (?P<topic>.+?) (?:thi |nen |can |phai )*(?:hoc|doc|dung|xem|can|tim|tham khao|co)(?: (?:nhung|cac|them|tu|theo))* {_NOUN}(?: (?:gi|nao|tham khao))+{_TAIL}')
 _PAPER = re.compile(
     rf'{_LEAD}(?:(?:chuan bi|sap|phai|bat dau|nghien cuu) )*(?:lam|viet|bao ve|nghien cuu)?(?: (?:bai|cai|mot))* ?(?:khoa luan|luan van|luan an|do an|tieu luan|de tai|bai tap lon|bao cao|nckh|bai luan)'
-    r'(?: (?:tot nghiep|mon hoc|cuoi khoa|cuoi ky|thac si|nghien cuu(?: khoa hoc)?|nhom))*(?: (?:ve|de tai|chu de|voi de tai|voi chu de|linh vuc))+ (?P<topic>.+?),? '
-    r'(?:(?:thi|nen|can|co|ma|cho|goi y|giup|tim|muon|phai|xin|voi|vay|hay|{who}|ad|ban|thu vien) )*'
+    r'(?: (?:tot nghiep|thuc tap|mon hoc|cuoi khoa|cuoi ky|thac si|nghien cuu(?: khoa hoc)?|nhom))*(?: (?:ve|nganh|de tai|chu de|voi de tai|voi chu de|linh vuc))+ (?P<topic>.+?),? '
+    r'(?:(?:thi|nen|can|co|ma|cho|goi y|giup|tim|muon|phai|xin|voi|vay|hay|{me}|ad|ban|thu vien) )*'
     r'(?:(?:doc|tham khao|xem|tim|kiem|goi y|can|dung|co)(?: (?:nhung|cac|vai|may|mot so|them|{who}))*(?: (?:sach|tai lieu|cuon|quyen|nguon|giao trinh|luan van))*(?: (?:gi|nao|tham khao|lien quan|phu hop|o dau))*|(?:sach|tai lieu|nguon) (?:gi|nao|tham khao))'
-    .replace('{who}', _WHO) + _TAIL)
+    .replace('{who}', _WHO).replace('{me}', _I) + _TAIL)
 # "Tài liệu tham khảo cho đồ án cầu bê tông": the subject is the bridge, not the assignment.
 _FOR_PAPER = re.compile(
     rf'{_LEAD}{_NOUN}(?: (?:nao|gi|tham khao|lien quan|phu hop|can doc))*(?: (?:cho|phuc vu|de (?:lam|viet)|lam|viet))(?: (?:viec|lam|viet|bai|cai|mot|{_WHO}))* '
-    r'(?:khoa luan|luan van|luan an|do an|tieu luan|de tai|bai tap lon|bao cao|nckh|bai luan)(?: (?:tot nghiep|mon hoc|cuoi khoa|cuoi ky|thac si|nghien cuu(?: khoa hoc)?|nhom))*'
+    r'(?:khoa luan|luan van|luan an|do an|tieu luan|de tai|bai tap lon|bao cao|nckh|bai luan)(?: (?:tot nghiep|thuc tap|mon hoc|cuoi khoa|cuoi ky|thac si|nghien cuu(?: khoa hoc)?|nhom))*'
     rf'(?: (?:ve|de tai|chu de|voi de tai|voi chu de|linh vuc|mon|nganh))* (?P<topic>.+?){_TAIL}')
 _STORY = re.compile(rf'{_LEAD}(?:(?:sach|cuon|quyen|bo) )*(?P<kind>truyen(?: tranh| ngan| dai)?|tieu thuyet|manga|comic|novel)(?: (?:cua|ve))? (?P<topic>.+?){_TAIL}')
 _SKILL = re.compile(rf'{_LEAD}{_NOUN}(?: (?:nao|day|hoc|ve|noi ve))* (?P<topic>ky nang .+?){_TAIL}')
@@ -59,7 +59,7 @@ _READERS_ASK = re.compile(
     rf'^(?:(?:{_WHO}|chao|ad|da|a|la|dang la|hien la|hien dang la) )*{_READER} (?P<topic>.+?){_YEAR} (?:(?:thi|nen|can|muon|phai|co the|xin|cho|{_WHO}|hoi) )+'
     rf'(?:(?:tim|doc|xem|muon|hoc|goi y|tham khao|kiem|dung|chon|co)(?: (?:nhung|cac|vai|may|mot so|them))* )+{_NOUN}(?: (?:gi|nao|tham khao|phu hop|hay|tot))*{_TAIL}')
 _ANY_STUDENT = re.compile(
-    rf'^(?:(?:{_WHO}|chao|ad|da|a|la|dang la|cho|tim|goi y|can|muon|co|{_NOUN}|(?:phu hop )?voi|phu hop|danh|gi|nao|hay|tot|tham khao) )*(?:tan )?(?:sinh vien|sv){_YEAR}'
+    rf'^(?:(?:{_WHO}|chao|ad|da|a|la|dang la|cho|tim|goi y|can|muon|co|{_NOUN}|voi|phu hop|danh|gi|nao|hay|tot|tham khao) )*(?:tan )?(?:sinh vien|sv){_YEAR}'
     rf'(?: (?:thi|nen|can|muon|phai|doc|tim|xem|hoc|tham khao|nhung|cac|gi|nao|hay|tot|truoc|{_NOUN}))*{_TAIL}')
 _USE = re.compile(r'\b(?:nop|dinh dang|trinh bay|trich dan|dao van|deadline|gia han|bao nhieu trang)\b')
 
@@ -112,7 +112,7 @@ def parse_exact_topic(question):
     text = _folded(pairs)
     for pattern, kind in ((_STORY, 'truyện'), (_SKILL, 'sách')):
         match = pattern.match(text)
-        if match and not _SERVICE.search(match['topic']) and not re.match(r'(?:nay|do|kia|gi|nao|khac|cuoi|hay|chu|moi|giai tri|duoc|o)\b', match['topic']):
+        if match and not _SERVICE.search(match['topic']) and not re.match(r'(?:nay|do|kia|gi|nao|khac|cuoi|hay|chu|moi|giai tri|duoc|o|ngan|dai|viet nam|nuoc ngoai|trong nuoc|the gioi|hien dai|(?:nga|my|anh|phap|duc|nhat(?: ban)?|trung(?: quoc)?|han(?: quoc)?|chau au|chau a|phuong tay)$)\b', match['topic']):
             return _spelled(pairs, text, match), kind
     return None
 
@@ -120,14 +120,16 @@ def parse_exact_topic(question):
 # --- "Sách logistics bằng tiếng Anh" ---
 # "Sách ngữ pháp tiếng Anh" teaches English. It is not a book on grammar that happens to be in English.
 _TEACHES = re.compile(r'\b(?:ngu phap|luyen|nghe|noi|doc|viet|hoc|day|tu dien|tu vung|giao tiep|toeic|ielts|toefl|on|thi|bai tap|chuyen nganh|giao trinh|phat am|mon|tu hoc|van pham)\b')
+LANGUAGES = {'anh': 'tiếng Anh', 'viet': 'tiếng Việt', 'nhat': 'tiếng Nhật', 'han': 'tiếng Hàn', 'trung': 'tiếng Trung', 'phap': 'tiếng Pháp', 'duc': 'tiếng Đức', 'nga': 'tiếng Nga'}
+_TONGUE = '|'.join(LANGUAGES)
 _LANGUAGE = re.compile(
-    r'\b(?:(?:duoc )?(?:viet |in |ban )?(?:bang|dang|ban) tieng (?P<a>anh|viet)(?: khong)?$|(?<!sach )(?<!lieu )(?<!trinh )tieng (?P<e>anh|viet)$|(?<=sach )tieng (?P<b>anh|viet)(?= (?:ve|noi ve|chu de) )|(?<=tai lieu )tieng (?P<c>anh|viet)(?= (?:ve|noi ve|chu de) )|'
-    r'(?<=giao trinh )tieng (?P<d>anh|viet)(?= (?:ve|noi ve|chu de) ))')
+    rf'\b(?:(?:duoc )?(?:viet |in |ban )?(?:bang|dang|ban) tieng (?P<a>{_TONGUE})(?: khong)?$|(?<!sach )(?<!lieu )(?<!trinh )tieng (?P<e>{_TONGUE})$|(?<=sach )tieng (?P<b>{_TONGUE})(?= (?:ve|noi ve|chu de) )|(?<=tai lieu )tieng (?P<c>{_TONGUE})(?= (?:ve|noi ve|chu de) )|'
+    rf'(?<=giao trinh )tieng (?P<d>{_TONGUE})(?= (?:ve|noi ve|chu de) ))')
 _ABOUT = re.compile(rf'{_LEAD}{_NOUN}(?: (?:nao|gi))?(?: (?:ve|noi ve|chu de|nganh|mon|lien quan den))* (?P<topic>.+?){_TAIL}')
 
 
 def parse_language_request(question):
-    """Return (topic, 'anh' or 'viet'), or None."""
+    """Return (topic, a key of LANGUAGES), or None."""
     if not _readable(question):
         return None
     pairs = _typed_words(question)
@@ -151,6 +153,8 @@ def parse_language_request(question):
 
 def in_language(book, language):
     subjects = normalize_catalog(book.get('subjects') or '')
+    if language not in ('anh', 'viet'):
+        return f'tieng {language}' in normalize_catalog(f"{book['title']} {book.get('subjects') or ''}")
     named = {'anh': 'tieng anh', 'viet': 'tieng viet'}
     other = named['viet' if language == 'anh' else 'anh']
     if named[language] in subjects:
@@ -169,10 +173,16 @@ STUDY_LEVELS = {
     'cho người mới bắt đầu': r'starter|elementary|beginners?|basic|a1|a2|co ban|can ban|so cap|introduct\w+|so khai|key',
     'trung cấp': r'intermediate|b1|trung cap', 'nâng cao': r'advanced|upper|b2|c1|c2|nang cao|cao cap|proficiency',
 }
+# What the reader wants to practise, by the words in the titles.
+_LANGUAGE_SKILLS = {
+    'giao tiep': r'speaking|spoken|conversations?|communicati\w+|giao tiep|dam thoai|hoi thoai|interchange|noi tieng', 'noi': r'speaking|spoken|conversations?|dam thoai|hoi thoai|noi tieng|luyen noi',
+    'nghe': r'listening|luyen nghe|nghe hieu', 'doc': r'reading|luyen doc|doc hieu', 'viet': r'writing|luyen viet|ky nang viet',
+}
+_PRACTISED = r'(?:(?:ky nang )?(?P<{0}>(?:giao tiep|nghe noi|nghe|noi|doc|viet)))'
 _STUDY = re.compile(
     r'(?:(?:cho|xin|giup|tim|kiem|goi y|can|muon|co|minh|em|toi|thu vien|nhung|cac|vai|may|mot so|gioi thieu) )*'
-    r'(?:(?:cuon|quyen|sach|tai lieu|giao trinh|bo) (?:nao |gi )?)*(?:(?:de|tu|hoc|day|luyen|on|ve|mon) )*'
-    r'(?P<name>tieng (?:anh|nhat|han|trung(?: quoc)?|hoa|phap|duc|nga)|anh van|anh ngu|english|nhat ngu|hoa ngu)(?: giao tiep| tong quat)?'
+    r'(?:(?:cuon|quyen|sach|tai lieu|giao trinh|bo) (?:nao |gi )?)*(?:(?:de|tu|hoc|day|luyen|on|ve|mon) )*(?:(?<=luyen )' + _PRACTISED.format('first') + r' |(?<=hoc )' + _PRACTISED.format('second') + r' )?'
+    r'(?P<name>tieng (?:anh|nhat|han|trung(?: quoc)?|hoa|phap|duc|nga)|anh van|anh ngu|english|nhat ngu|hoa ngu)(?: tong quat| ' + _PRACTISED.format('third') + r')?'
     r'(?: (?:(?:phu hop |danh )?cho )?(?P<level>nguoi moi(?: (?:bat dau|hoc))*|nguoi mat goc|mat goc|co ban|can ban|so cap|trung cap|nang cao|cao cap|(?:trinh do |cap do )?(?:n[1-5]|[abc][12]|hsk ?[1-6]|topik ?[1-6])))?'
     r'(?: (?:khong|ko|k|a|nhe|voi|nha|di|nao|gi|co|nhieu))*')
 
@@ -190,6 +200,13 @@ def parse_language_study(question):
             level = 'so cap' if exam in ('n5', 'n4', 'a1', 'a2') else 'trung cap' if exam in ('b1', 'n3') else 'cao cap'
         level = 'nâng cao' if level in ('nang cao', 'cao cap') else 'trung cấp' if level == 'trung cap' else 'cho người mới bắt đầu'
     return language, level
+
+
+def language_skill(question):
+    """The words that titles about "giao tiếp" or "nghe" hold, or an empty string when any course book will do."""
+    match = _STUDY.fullmatch(normalize_catalog(question)) if len(question) <= 120 else None
+    skill = match and (match['first'] or match['second'] or match['third'])
+    return '|'.join(words for name, words in _LANGUAGE_SKILLS.items() if name in skill.split() or name == skill) if skill else ''
 
 
 # --- "Sách Excel và PowerPoint" ---

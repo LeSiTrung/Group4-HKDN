@@ -31,15 +31,15 @@ _HISTORY = re.compile(
     rf'|(?:nhung |cac )?(?:sach|cuon|quyen)(?: sach)? (?:nao )?(?:ma )?{_WHO} (?:da|tung) (?:tra|muon|doc|muon va tra)(?: (?:roi|truoc day|truoc do))?'
     rf'|(?:truoc day |truoc gio |tu truoc den nay )?{_WHO} (?:da |tung |da tung )(?:muon|tra|doc) (?:nhung |cac )?(?:sach|cuon|quyen) (?:nao|gi)(?: (?:roi|truoc day|truoc do))?)$')
 _QUOTA = re.compile(
-    rf'^(?:{_WHO} )(?:con |co the |co |duoc )*(?:duoc )?(?:muon|dang k[iy])(?: (?:duoc|them|toi da|toi|them duoc|duoc them))* (?:may|bao nhieu)(?: (?:cuon|quyen|sach))?(?: (?:nua|sach nua))?$')
+    rf'^(?:{_WHO} )(?:con |co the |co |duoc )*(?:duoc )?(?:muon|dang k[iy])(?: (?:duoc|them|toi da|toi))* (?:may|bao nhieu)(?: (?:cuon|quyen|sach))?(?: (?:nua|sach nua))?$')
 _MORE = re.compile(
-    rf'^(?:gio |bay gio |hien tai |luc nay )?{_WHO} (?:co |con |co the |co duoc |duoc )*(?:muon|dang k[iy])(?: (?:muon|sach|cuon khac))* (?:them|tiep|nua|lai)(?: (?:sach|cuon|cuon khac|cuon nua|sach khac))*(?: (?:duoc|dc))?(?: (?:khong|ko|chua|nua khong))$')
+    rf'^(?:gio |bay gio |hien tai |luc nay )?{_WHO} (?:con |co (?:the )?|duoc )*+(?:muon|dang k[iy])(?: (?:muon|sach|cuon khac))* (?:them|tiep|nua|lai)(?: (?:sach|cuon|cuon khac|cuon nua|sach khac))*(?: (?:duoc|dc))?(?: (?:khong|ko|chua|nua khong))$')
 _STILL = re.compile(rf'^(?:{_WHO} )(?:da )?tra (?:sach |het )*(?:cho thu vien )?roi(?: (?:ma|day|nhe|do))*$|^(?:{_WHO} )?(?:da )?tra (?:sach )?(?:cho thu vien )?(?:roi )?(?:ma |nhung )?(?:sao |web |he thong |trang web )*(?:van|lai|con)(?: (?:con|bao|ghi|hien|thay|bi))* (?:no|muon|dang muon|qua han|tre han|chua tra|phi|tinh phi)(?: (?:phi|tien|sach|the|vay))*$')
 _SHELF = re.compile(
     rf'^(?:(?:tu sach|ke sach|gio sach|danh sach (?:sach )?(?:da luu|yeu thich)|(?:nhung |cac )?(?:sach|cuon)(?: nao)? {_WHO} (?:da )?(?:luu|danh dau|yeu thich|ghim))(?: (?:cua )?{_WHO})?(?: (?:co gi|co nhung gi|co sach gi|co cuon nao|o dau|dau|gom gi|co may cuon))*'
     rf'|(?:ghi chu)(?: (?:cua )?{_WHO})?(?: (?:o dau|dau|la gi|co gi))?)$')
 _ACCOUNT = re.compile(
-    rf'^(?:(?:ten )?tai khoan (?:cua )?{_WHO}(?: (?:la|ten|ten la|dang dung))* (?:gi|nao|ai)|(?:email|mail|ten|ho ten|ten dang nhap)(?: (?:dang nhap|dang ky|tai khoan))? (?:cua )?{_WHO}(?: (?:tren web|o day))? la gi'
+    rf'^(?:(?:ten )?tai khoan (?:cua )?{_WHO}(?: (?:la|ten|dang dung))* (?:gi|nao|ai)|(?:email|mail|ten|ho ten|ten dang nhap)(?: (?:dang nhap|dang ky|tai khoan))? (?:cua )?{_WHO}(?: (?:tren web|o day))? la gi'
     rf'|{_WHO} (?:dang )?(?:dang nhap|dung) (?:bang |voi )?(?:tai khoan|email|ten)(?: nao| gi)|{_WHO} (?:la ai|ten gi|ten la gi)|(?:ban )?(?:co )?(?:biet|nho) (?:ten )?(?:cua )?{_WHO}(?: (?:la ai|ten gi|ten la gi))?(?: khong)?)$')
 _RENAME = re.compile(rf'^(?:{_WHO} )?(?:muon )?(?:doi|sua|thay)(?: lai)? (?:ten|ho ten|email)(?: (?:tai khoan|cua {_WHO}|hien thi|dang nhap))*(?: (?:the nao|o dau|(?:co )?duoc (?:khong|ko)|nhu nao|sao))?$')
 

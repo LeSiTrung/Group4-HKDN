@@ -3,6 +3,37 @@ import { api } from '../services/chatApi.js'
 import { displayDate, ErrorNotice, ExternalLink, Modal, Status } from './UI.jsx'
 import { knowledgeCategoryLabel } from '../utils/text.js'
 
+const COMPARED = [
+  ['question', 'Câu hỏi'], ['answer', 'Câu trả lời'], ['aliases', 'Câu hỏi tương đương'], ['keywords', 'Từ khóa'], ['title', 'Tiêu đề'],
+  ['category', 'Danh mục'], ['source_title', 'Tên nguồn'], ['source_url', 'URL nguồn'], ['status', 'Trạng thái'], ['verified_by', 'Người xác minh'],
+  ['checked_at', 'Ngày đối chiếu'], ['valid_from', 'Hiệu lực từ'], ['valid_until', 'Hiệu lực đến'],
+]
+const STATUS_NAMES = { needs_confirmation: 'Cần xác nhận', reviewed_public: 'Đã duyệt nguồn công khai', verified: 'Đã xác minh' }
+
+function shown(key, value) {
+  if (Array.isArray(value)) return value.join('\n')
+  if (!value) return ''
+  if (key === 'category') return knowledgeCategoryLabel(value)
+  if (key === 'status') return STATUS_NAMES[value] || value
+  return /^(checked_at|valid_)/.test(key) ? displayDate(value) : String(value)
+}
+
+// Only what the suggestion changes, old next to new.
+function ProposalCompare({ row }) {
+  const changes = COMPARED.map(([key, label]) => [key, label, shown(key, row[key]), shown(key, row.proposal[key])]).filter(([, , before, after]) => before !== after)
+  if (!changes.length) return <p>Đề xuất không thay đổi nội dung nào.</p>
+  return (
+    <div className="proposal-compare">
+      {[['Bạn đọc đang thấy', 2], ['Đề xuất sửa thành', 3]].map(([heading, side]) => (
+        <section key={heading} aria-label={heading}>
+          <h3>{heading}</h3>
+          <dl>{changes.map(change => <div key={change[0]}><dt>{change[1]}</dt><dd>{change[side] || '(để trống)'}</dd></div>)}</dl>
+        </section>
+      ))}
+    </div>
+  )
+}
+
 export default function Editorial({ panel, onClose, mutate, busy, error, isAdmin, userId, inspect }) {
   const { kind, row } = panel || {}
   const [data, setData] = useState(null)
@@ -29,11 +60,13 @@ export default function Editorial({ panel, onClose, mutate, busy, error, isAdmin
   }
   function review(action, message) {
     if (!row) return
-    return run('knowledge/' + row.id + '/review', { action, note }, message)
+    return run('knowledge/' + row.id + '/review', { action, note }, result => message
+      + (result?.closed_gaps ? ` Đã tự đóng ${result.closed_gaps} câu hỏi của bạn đọc mà mục này trả lời.` : ''))
   }
   return <Modal title={titles[kind]} onClose={() => { if (!busy) onClose() }}>
     <div className="stack editorial-panel">
-      {row && <article className="panel">
+      {kind === 'review' && row?.proposal && <ProposalCompare row={row} />}
+      {row && !(kind === 'review' && row.proposal) && <article className="panel">
         <strong>{row.question}</strong>
         <p className="editorial-answer">{row.answer}</p>
         <ExternalLink href={row.source_url}>{row.source_title}</ExternalLink>
@@ -43,24 +76,18 @@ export default function Editorial({ panel, onClose, mutate, busy, error, isAdmin
       </article>}
       {kind === 'review' && row && (row.review_state !== 'pending'
         ? <button className="primary" disabled={busy} onClick={() => review('submit', 'Đã gửi duyệt.')}>Xác nhận gửi duyệt</button>
-        : isAdmin && <>
-          <label>Lý do trả lại<textarea maxLength={500} value={note} onChange={e => setNote(e.target.value)} /></label>
-          <div className="inline-actions">
-            <button type="button" className="secondary" disabled={busy || !note.trim()} onClick={() => review('return', 'Đã trả lại bản nháp.')}>Trả lại để sửa</button>
-            <button
-              type="button"
-              className="primary"
-              disabled={busy || row.submitter === userId}
-              title={row.submitter === userId ? 'Người gửi duyệt không thể tự phê duyệt bản nháp của chính mình.' : undefined}
-              onClick={() => review('approve', 'Đã duyệt và xuất bản.')}
-            >
-              Duyệt và xuất bản
-            </button>
-          </div>
-          {row.submitter === userId && (
-            <small className="subtle">Người gửi duyệt không thể tự phê duyệt bản nháp của chính mình; cần một quản trị viên khác rà soát và xuất bản.</small>
-          )}
-        </>)}
+        : row.submitter === userId
+          ? <>
+            <p className="subtle">{isAdmin ? 'Người gửi duyệt không thể tự phê duyệt mục của mình. Cần một quản trị viên khác duyệt. ' : 'Mục đang chờ quản trị viên duyệt. '}Muốn sửa thêm thì rút lại, sửa rồi gửi lại.</p>
+            <button type="button" className="secondary fit" disabled={busy} onClick={() => review('withdraw', row.proposal ? 'Đã rút lại đề xuất sửa.' : 'Đã rút lại. Mục trở về bản nháp để bạn sửa tiếp.')}>Rút lại để sửa</button>
+          </>
+          : isAdmin ? <>
+            <label>Lý do trả lại<textarea maxLength={500} value={note} onChange={e => setNote(e.target.value)} placeholder="Ghi rõ chỗ cần sửa để người gửi làm lại được." /></label>
+            <div className="inline-actions">
+              <button type="button" className="secondary" disabled={busy || !note.trim()} onClick={() => review('return', row.proposal ? 'Đã trả lại đề xuất sửa.' : 'Đã trả lại bản nháp.')}>Trả lại để sửa</button>
+              <button type="button" className="primary" disabled={busy} onClick={() => review('approve', row.proposal ? 'Đã duyệt. Bạn đọc thấy nội dung mới từ bây giờ.' : 'Đã duyệt và xuất bản.')}>Duyệt và xuất bản</button>
+            </div>
+          </> : <p className="subtle">Mục đang chờ quản trị viên duyệt.</p>)}
       {path && !data && !failure && <p role="status">Đang tải…</p>}
       {kind === 'similar' && data && <>
         <p>{data.semantic ? 'So sánh bằng mô hình ngữ nghĩa' : 'Chưa có mô hình sẵn sàng. Đang so khớp từ và ký tự.'} Đã so sánh {data.scanned} mục trong toàn kho. Hiển thị tối đa 50 cặp. Điểm tương đồng chỉ dùng để đối chiếu.</p>

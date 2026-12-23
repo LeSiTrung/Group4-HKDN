@@ -122,6 +122,7 @@ def test_admin_self_patch_enforces_auth_before_self_lock_conflict(admin_client, 
     assert res.status_code == expected_status, (state, res.status_code, res.text)
 
 
+@pytest.mark.own_database
 def test_admin_runtime_and_outbox_retry_preserve_valid_sqlite_contract(admin_client):
     client, _ = admin_client
     rt = client.get('/api/admin/runtime')

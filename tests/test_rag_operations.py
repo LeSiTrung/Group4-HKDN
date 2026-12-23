@@ -141,6 +141,7 @@ def test_model_check_requires_selected_model_in_catalog(client, monkeypatch, mod
     assert response.json()['model_available'] is ready and response.json()['ready'] is ready
 
 
+@pytest.mark.own_database
 def test_reindex_keeps_source_count_and_reports_namespace_totals(client, monkeypatch):
     monkeypatch.setattr(client.app.state.vectors, 'rebuild', lambda rows: 2)
     monkeypatch.setattr(client.app.state.vectors, 'status', lambda: {
@@ -186,6 +187,7 @@ def test_index_cli_reports_chunk_totals_and_releases_lock(tmp_path, monkeypatch,
     assert Index.closed
 
 
+@pytest.mark.own_database
 def test_index_cli_can_prebuild_only_published_book_metadata(tmp_path,monkeypatch,capsys):
     from app.database.connection import Store
     from app.services.catalog import BookInput, save_book

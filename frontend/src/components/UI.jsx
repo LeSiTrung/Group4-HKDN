@@ -232,9 +232,11 @@ export function Modal({ title, onClose, className = '', children, overline, focu
     </dialog>
   )
 }
-export function Field({ label, children, hint }) {
-  const hintId = useId()
-  return <div className="field"><label className="field-control"><span>{label}</span>{hint ? cloneElement(children, { 'aria-describedby': hintId }) : children}</label>{hint && <small id={hintId}>{hint}</small>}</div>
+export function Field({ label, children, hint, error }) {
+  const id = useId()
+  const described = [error && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(' ')
+  const control = described ? cloneElement(children, { 'aria-describedby': described, ...(error ? { 'aria-invalid': true } : {}) }) : children
+  return <div className="field"><label className="field-control"><span>{label}</span>{control}</label>{error && <small id={`${id}-error`} className="field-error">{error}</small>}{hint && <small id={`${id}-hint`}>{hint}</small>}</div>
 }
 export function Status({ value }) {
   if (value === 'closed') return <span className="badge warning">Nghỉ phục vụ cả ngày</span>

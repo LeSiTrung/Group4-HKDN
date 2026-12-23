@@ -3,7 +3,7 @@
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from threading import Barrier
 
 import pytest
@@ -117,7 +117,7 @@ def test_export_stays_consistent_when_one_conversation_is_deleted(reader, monkey
 def test_export_delete_and_feedback_cannot_cross_reader_boundary(reader):
     owner_id = reader.get('/api/auth/me').json()['user']['id']
     owner_cid, _, owner_mid = add_history(reader, owner_id, 'owner-private-marker')
-    with TestClient(reader.app, headers=HEADERS) as other:
+    with nullcontext(TestClient(reader.app, headers=HEADERS)) as other:  # the application goes on running after this reader
         response = other.post('/api/auth/register', json={
             'name': 'Other reader', 'email': 'other@example.test', 'password': PASSWORD,
         })

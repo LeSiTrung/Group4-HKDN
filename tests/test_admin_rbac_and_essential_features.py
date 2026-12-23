@@ -251,6 +251,9 @@ def test_audit_log_filtering_csv_export_expiring_alerts_and_backup(app_instance)
 
     # Online SQLite backup produces a valid DB with active sessions stripped!
     backup_res = admin_client.post('/api/admin/backup')
+    if getattr(admin_client.app.state.store, 'postgres', False):
+        assert backup_res.status_code == 409 and 'pg_dump' in backup_res.json()['detail']
+        return
     assert backup_res.status_code == 200
     assert 'uth-library-backup-' in backup_res.headers['content-disposition']
     backup_file = tmp_path / 'downloaded_backup.sqlite3'

@@ -102,6 +102,7 @@ def test_limits_come_from_the_environment(monkeypatch, tmp_path, raw, expected):
     assert (settings.circulation_hold_days, settings.circulation_late_fee_max) == expected
 
 
+@pytest.mark.own_database
 def test_existing_sqlite_database_gains_the_pickup_column(tmp_path):
     path = tmp_path / 'library.sqlite3'
     Store(path)

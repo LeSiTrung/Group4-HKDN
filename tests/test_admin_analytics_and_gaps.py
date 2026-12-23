@@ -66,7 +66,7 @@ def test_admin_status_reports_resolution_rate_daily_trend_and_latency_percentile
     seed_turn(client, 'Mức phí phạt mới?', 'Cần xác nhận.', status='needs_confirmation', mode='fallback')
 
     promote_admin(client)
-    res = client.get('/api/admin/status')
+    res = client.get('/api/admin/status?refresh=true')
     assert res.status_code == 200
     body = res.json()
 
@@ -95,7 +95,7 @@ def test_admin_status_reports_resolution_rate_daily_trend_and_latency_percentile
 
     # An answer that asks the reader to check with a librarian still counts as unresolved, but is told apart.
     seed_turn(client, 'Có được mang nước vào không?', 'Bạn nên hỏi lại thủ thư.', status='needs_confirmation', mode='faq')
-    today = client.get('/api/admin/status').json()['overview']['chatbot']['daily_trend'][-1]
+    today = client.get('/api/admin/status?refresh=true').json()['overview']['chatbot']['daily_trend'][-1]
     assert (today['total'], today['resolved'], today['unresolved'], today['caveated']) == (5, 2, 3, 1)
 
 
@@ -186,7 +186,7 @@ def test_knowledge_gap_resolve_dismiss_reopen_lifecycle_and_admin_status_fields(
         kid = db.execute('SELECT id FROM knowledge LIMIT 1').fetchone()[0]
 
     # Status initially shows 2 open gaps plus speech/demo/warmup fields.
-    st_before = client.get('/api/admin/status').json()
+    st_before = client.get('/api/admin/status?refresh=true').json()
     assert st_before['overview']['chatbot']['open_gaps'] == 2
     assert 'configured' in st_before['speech']
     assert isinstance(st_before['demo_reservations'], bool)
@@ -212,14 +212,14 @@ def test_knowledge_gap_resolve_dismiss_reopen_lifecycle_and_admin_status_fields(
     assert 'reader@example.test' not in json.dumps(resolved_view, ensure_ascii=False)
     assert 'Private Student' not in json.dumps(resolved_view, ensure_ascii=False)
 
-    st_after = client.get('/api/admin/status').json()
+    st_after = client.get('/api/admin/status?refresh=true').json()
     assert st_after['overview']['chatbot']['open_gaps'] == 0
 
     # Reopen gap 1 -> open_gaps returns to 1; reopening again returns 404.
     reopen = client.delete(f'/api/admin/gaps/{gap_mid_1}/resolve')
     assert reopen.status_code == 200
     assert client.delete(f'/api/admin/gaps/{gap_mid_1}/resolve').status_code == 404
-    assert client.get('/api/admin/status').json()['overview']['chatbot']['open_gaps'] == 1
+    assert client.get('/api/admin/status?refresh=true').json()['overview']['chatbot']['open_gaps'] == 1
 
     # Audit log records resolve, dismiss, and reopen actions.
     with client.app.state.db() as db:
@@ -254,7 +254,7 @@ def test_admin_status_reports_circulation_and_exact_channel_readiness(client, mo
     assert health['capabilities']['zalo_configured'] is False
 
     promote_admin(client)
-    st = client.get('/api/admin/status').json()
+    st = client.get('/api/admin/status?refresh=true').json()
     assert st['circulation']['enabled'] is True
     assert isinstance(st['circulation']['opac_sync'], bool)
     assert st['circulation']['reserved'] == 0
