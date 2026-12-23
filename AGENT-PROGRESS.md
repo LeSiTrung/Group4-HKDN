@@ -1,3 +1,12 @@
+# Sách gần nhất khi danh mục không có chủ đề · 24/12/2026
+
+Nhánh `fix/words-from-different-parts` từ `9c661e0` (`main`). Không đổi lược đồ, không đổi dữ liệu.
+
+- **Nhãn và tóm tắt không cộng dồn (`topic_request.py`):** “máy tính lượng tử” từng nhận Giáo trình toán rời rạc và Xử lý số tín hiệu, vì nhãn ghi “TV Mạng máy tính…” còn tóm tắt ghi “lượng tử hóa”. Nay câu trả lời nói rõ là chưa có sách đúng chủ đề.
+- **Sách gần nhất theo phần hiếm nhất (`closest_books`):** câu trên nhận sách vật lý lượng tử và cơ học lượng tử. Mỗi nhan đề hiện một lần.
+- **Kiểm thử:** 3.852 ca máy chủ đạt, 3 ca bỏ qua. So 5.084 lượt trả lời với bản trước trên danh mục đầy đủ: 1 câu đổi kết luận, 16 lượt đổi sách trong nhóm gần nhất hoặc bỏ nhan đề lặp.
+- **Bài học:** `catalog-demo.jsonl.gz` không có tóm tắt MARC, nên cơ sở dữ liệu thử dựng từ tệp này không lộ lỗi trên. So câu trả lời cần dùng bản sao có cả bảng `book_marc`.
+
 # Chủ đề bị hiểu nhầm thành dịch vụ · 23/12/2026
 
 Nhánh `fix/topics-read-as-services` từ `2876058` (`main`). Không đổi lược đồ, không đổi dữ liệu.
