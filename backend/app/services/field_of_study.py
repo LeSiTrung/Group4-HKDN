@@ -9,8 +9,10 @@ import unicodedata
 from functools import lru_cache
 from itertools import pairwise
 
+from .catalog import normalize_catalog
 from .nearest_question import phrases
 from .spelling import read, speller, subject_words, without_request
+from .topic_request import _word, main_topic, names_topic, search_topic
 
 _WORD = re.compile(r'[^\W_]+(?:\+\+|#)?')
 _CLAUSE = re.compile(r'[^\w\s+#]|\n')
@@ -65,3 +67,28 @@ def field_named(state, question, published_rows):
         return None
     guide_words, guide_pairs = _wording(row['question'] for row in published_rows())
     return field if pairs - guide_pairs or alone - guide_words else None
+
+
+def _rarest_part(state, topic):
+    """"Lượng tử" in "máy tính lượng tử": of its words of two syllables, the one the records hold least often."""
+    known, plain, runs = speller(state), topic.isascii(), [[]]
+    for word in _WORD.findall(main_topic(topic).lower()):
+        if _word(word)[2]:
+            runs.append([])
+        else:
+            runs[-1].append(word)
+    # Four syllables are two words. Three may be cut on either side.
+    pairs = [pair for run in runs for pair in (list(pairwise(run))[::2] if len(run) % 2 == 0 else pairwise(run))]
+    seen = {pair: known.count(*pair, True) if plain else known.count_as_typed(*pair) for pair in pairs}
+    held = [pair for pair in pairs if seen[pair] >= _SEEN]
+    return ' '.join(min(held, key=seen.get)) if len(pairs) > 1 and held else ''
+
+
+def closest_books(state, topic, books, limit):
+    """No record names the topic. Books on its rarest part come before those that share its everyday words."""
+    part = _rarest_part(state, topic)
+    found = [book for book in search_topic(state, part)[0] if names_topic(part, [book])] if part else []
+    titles = {}
+    for book in found + books:
+        titles.setdefault(normalize_catalog(book['title']), book)
+    return list(titles.values())[:limit]

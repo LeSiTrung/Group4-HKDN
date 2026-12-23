@@ -344,16 +344,23 @@ def topic_share(topic, book):
 
     Vietnamese words are written as two or three syllables, so a syllable counts only next to its neighbour: "không gian … quản lý" does
     not name "thời gian". A foreign word such as "blockchain" stands alone and weighs as much as a pair.
+
+    The headings and the summary do not add up: a textbook on signals, filed under "mạng máy tính", whose summary says "lượng tử hóa" is
+    not about "máy tính lượng tử".
     """
     marc = book.get('marc') or {}
-    record = '\n'.join(filter(None, (book['title'], book.get('subjects'), marc.get('subjects'), marc.get('summary'), book.get('author'), book.get('description'))))
-    if _MACHINE_LEARNING.search(topic) and not _MACHINE_LEARNING.search(record):
+    filed = '\n'.join(filter(None, (book['title'], book.get('subjects'), marc.get('subjects'), book.get('author'))))
+    told = '\n'.join(filter(None, (book['title'], marc.get('summary'), book.get('description'))))
+    if _MACHINE_LEARNING.search(topic) and not (_MACHINE_LEARNING.search(filed) or _MACHINE_LEARNING.search(told)):
         return 0.0
     loose = topic.isascii() or book['title'].isascii()
     asked = _asked(topic, loose)
     if not any(asked):
         return 1.0
-    words, pairs = _held(record, loose)
+    return max(_share(asked, *_held(record, loose)) for record in {filed, told})
+
+
+def _share(asked, words, pairs):
     total = named = 0
     for place, word in enumerate(asked):
         if not word:

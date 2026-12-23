@@ -7,6 +7,7 @@ from app.services.everyday import everyday_reply
 from app.services.field_of_study import field_named
 from app.services.knowledge import today
 from app.services.spelling import Speller
+from app.services.topic_request import NOTHING_NAMED, names_topic
 from fastapi.testclient import TestClient
 
 # Title -> subject headings.
@@ -28,7 +29,10 @@ BOOKS = {
     'Công suất động cơ tàu': 'Chỉ số CII; Khoa luận',
     'Quả đắng': 'Tiểu thuyết hình sự Mỹ',
     'Kinh tế vận tải': 'Kinh tế',
+    'Phân tích tín hiệu thị trường': 'Kinh tế',
 }
+# "Lượng tử hóa" is rounding a signal, not quantum physics.
+SUMMARIES = {'Phân tích tín hiệu thị trường': 'Lượng tử hóa dữ liệu giá'}
 
 
 @pytest.fixture(scope='module')
@@ -41,7 +45,7 @@ def client(tmp_path_factory):
         with app.state.db() as db:
             for number, (title, subjects) in enumerate(BOOKS.items()):
                 save_book(db, BookInput(title=title, author='Lê Văn Hai' if 'vận tải' in title else 'Trần Thị Lan', year='2015', kind='books', subjects=f'Tiếng Việt; {subjects};',
-                                        description='Dạng tài liệu: Sách truyền thống', checked_at=today(), published=True,
+                                        description=f'Dạng tài liệu: Sách truyền thống\n{SUMMARIES.get(title, "")}', checked_at=today(), published=True,
                                         source_url=f'https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId={900 + number}'))
         # A test catalogue is far smaller than the real one, so the words it proves are handed over.
         texts, _enough, headings, added = spelling._texts(app.state.db)
@@ -97,6 +101,26 @@ def test_a_heading_is_no_slip_unless_its_repair_is_a_heading_too(client):
     assert spelling.read(state, 'Tìm sách về chỉ số cii').text == 'Tìm sách về chỉ số cii'
     # One record says "Khoa luận" by mistake.
     assert spelling.read(state, 'khoa luận').text == 'khóa luận'
+
+
+def test_the_headings_and_the_summary_do_not_add_up():
+    signals = {'title': 'Xử lý số tín hiệu', 'subjects': 'Mạng máy tính và truyền thông dữ liệu', 'marc': {'summary': 'Lấy mẫu và khôi phục tín hiệu - Lượng tử hóa'}}
+    assert not names_topic('máy tính lượng tử', [signals])
+    assert names_topic('mạng máy tính', [signals]) and names_topic('lượng tử hóa', [signals])
+    assert names_topic('máy tính lượng tử', [{**signals, 'marc': {'summary': 'Nguyên lý của máy tính lượng tử'}}])
+
+
+@pytest.mark.parametrize('question', ['sách về kinh tế lượng tử', 'gợi ý sách về kinh tế lượng tử'])
+def test_the_rarest_part_leads_the_closest_books(client, question):
+    # One record is filed under "Kinh tế" and its summary says "lượng tử hóa". It holds every word and is on neither.
+    reply = ask(client, question)
+    assert reply['answer'].startswith(NOTHING_NAMED), reply['answer']
+    assert reply['books'][0]['title'] == 'Nhập môn máy tính lượng tử'
+    assert len({book['title'] for book in reply['books']}) == len(reply['books'])
+
+
+def test_the_closest_books_keep_to_the_number_asked_for(client):
+    assert len(ask(client, 'tìm 1 cuốn sách về kinh tế lượng tử')['books']) == 1
 
 
 def test_a_missing_subject_is_named(client):
