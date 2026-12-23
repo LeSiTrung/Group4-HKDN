@@ -20,7 +20,7 @@ Các bước dưới đây chạy trước truy xuất, không gọi mô hình n
 
 | Bước | Tệp | Cách làm |
 | --- | --- | --- |
-| Sửa lỗi gõ | `spelling.py` | Lấy từ và cặp từ từ danh mục đã xuất bản và hướng dẫn. Chỉ đổi một từ khi từ đứng cạnh chứng minh từ mới. Đọc được Telex, VNI gõ sót và chữ không dấu. |
+| Sửa lỗi gõ | `spelling.py` | Lấy từ và cặp từ từ danh mục đã xuất bản và hướng dẫn. Chỉ đổi một từ khi từ đứng cạnh chứng minh từ mới. Đọc được Telex, VNI gõ sót và chữ không dấu. Tin nhắn trùng một tiêu đề chủ đề (“phương pháp bottom-up”, “chỉ số CII”) được giữ nguyên, trừ khi chữ sửa ra cũng là tiêu đề. |
 | Ý trong hội thoại | `meant.py` | “Ý mình là…”, “không phải, …” sửa câu ngay trước đó. “Ý mình là luận văn ấy” sau “mượn sách được bao lâu” được đọc là “mượn luận văn được bao lâu”. |
 | Cách nói thường gặp | `service_questions.py` | Danh sách cách nói, mỗi cách nói dẫn tới một câu hỏi mẫu. |
 | Việc thường ngày | `core_requests.py` | Mỗi việc (hủy phiếu, gia hạn, quên mật khẩu…) viết một lần, ghép với mọi cách hỏi “ở đâu”, “thế nào”, “khi nào”, “được không”. |
