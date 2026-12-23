@@ -64,6 +64,7 @@ _PARTS = re.compile(r'[^\w\s+#]|\n')
 _CHANGED_RATIO = 20
 # A word missing from a few hundred titles is no slip. Below this many words the catalogue proves nothing, and messages stay as typed.
 _ENOUGH_WORDS = 20_000
+_BOOKS_ABOUT = re.compile(r'^\s*(?:(?:tìm|tìm kiếm|cho mình|cần|có) )?(?:sách|tài liệu|giáo trình) (?:(?:viết|nói) )?về ', re.IGNORECASE)
 _COLLECTION = re.compile(r'^(?:TV|TA|LA|KL|ĐA|NCKH|Ebook) (?=\S)')
 
 
@@ -578,12 +579,27 @@ def _read(known, message):
 _LEAVE = re.compile(r'["“”«»`{}<>=\\]|://|@|\n')
 
 
+def without_request(message):
+    """"Tìm sách về X" as X."""
+    return _BOOKS_ABOUT.sub('', unicodedata.normalize('NFC', message)).strip(' .!?')
+
+
+def subject_words(message):
+    return _WORD.findall(without_request(message).lower())
+
+
 def read(state, message):
     """The message as meant. Quoted words, addresses and long texts stay as they are."""
     if not message or len(message) > 300 or _LEAVE.search(message):
         return Reading(message)
     known = speller(state)
-    return known.read(unicodedata.normalize('NFC', message)) if known.enough else Reading(message)
+    if not known.enough:
+        return Reading(message)
+    reading = known.read(unicodedata.normalize('NFC', message))
+    # "Phương pháp bottom-up" and "CO2" are headings as typed. "Khoa luận" stands there once by mistake: its repair is a heading too.
+    if reading.changed and known.is_heading(subject_words(message)) and not known.is_heading(subject_words(reading.text)):
+        return Reading(message)
+    return reading
 
 
 def guesses(state, text, limit=3):

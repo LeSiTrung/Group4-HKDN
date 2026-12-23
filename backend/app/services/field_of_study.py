@@ -10,7 +10,7 @@ from functools import lru_cache
 from itertools import pairwise
 
 from .nearest_question import phrases
-from .spelling import read, speller
+from .spelling import read, speller, subject_words, without_request
 
 _WORD = re.compile(r'[^\W_]+(?:\+\+|#)?')
 _CLAUSE = re.compile(r'[^\w\s+#]|\n')
@@ -21,12 +21,11 @@ _SERVICE = re.compile(
 _NO_FIELD = re.compile(
     r'(?<!\w)(?:(?<!hàng )không(?! (?:gian|khí|dây|lưu))|ko|k|sao|nào|gì|đâu|ai|mấy|bao|nhiêu|khi|em|mình|tôi|tui|tớ|bạn|ad|admin|ạ|được|muốn|cần|cho|giúp|hỏi|gặp|xin|hôm|nay|mai|thứ|uth|sách|tài liệu|giáo trình|cuốn|quyển|'
     r'luận văn|khóa luận|đồ án|thư viện (?:số|uth|mình|trường)|phòng (?:đọc|tự học|học nhóm)|thủ thư|sinh viên|giảng viên|người dùng|hộ|giùm|nhé|nha|với|ơi|(?<!thiết )(?<!trang )bị|chết|rồi|xong|chưa|đã|đang|vừa|sắp|quên|lỡ|'
-    r'tìm|cách(?! (?:mạng|nhiệt|âm|điện|ly))|thế(?! (?:giới|kỷ|chấp))|vậy|làm|quá(?! (?:trình|độ|tải))|yêu cầu|thành công|kiểm tra|xem)(?!\w)|lệ phí$|\?|\d{3}', re.IGNORECASE)
+    r'tìm|cách(?! (?:mạng|nhiệt|âm|điện|ly))|thế(?! (?:giới|kỷ|chấp))|vậy|làm|quá(?! (?:trình|độ|tải))|yêu cầu|thành công|kiểm tra|xem)(?!\w)|lệ phí$|\d{3}', re.IGNORECASE)
 # These headings name a kind of document or something the library does.
 _NO_SUBJECT = re.compile(
     r'^(?:bài giảng|báo cáo|luận án|tiểu luận|(?:bài trích )?tạp chí|kỷ yếu|ngoại văn|tiếng việt|khai thác|nâng cao|cơ bản|vị trí|cơ hội|đạo văn|xe buýt)$|'
     r'(?<!\w)(?:sách|tài liệu|giáo trình|luận văn|kh[óo][aá] luận|đồ án|báo cáo thực tập|kỷ yếu hội thảo)(?!\w)', re.IGNORECASE)
-_REQUEST = re.compile(r'^\s*(?:(?:tìm|tìm kiếm|cho mình|cần|có) )?(?:sách|tài liệu|giáo trình) (?:(?:viết|nói) )?về ', re.IGNORECASE)
 # Seen less often than this, a pair of words proves nothing.
 _SEEN = 3
 
@@ -48,14 +47,14 @@ def _service_wording():
 
 def field_named(state, question, published_rows):
     """The subject of study in the message although one of its words names a service, else None. `published_rows()` reads the guides."""
-    field = _REQUEST.sub('', unicodedata.normalize('NFC', question)).strip(' .!')
-    words = _WORD.findall(field.lower())
+    field = without_request(question)
+    words = subject_words(question)
     if not 2 <= len(words) <= 7 or field.isascii():
         return None
     known = speller(state)
     if known.is_heading(words) and not _NO_SUBJECT.search(field):
         return field
-    if not _SERVICE.search(field) or _NO_FIELD.search(field):
+    if '?' in question or not _SERVICE.search(field) or _NO_FIELD.search(field):
         return None
     if not known.enough or read(state, field).changed:
         return None

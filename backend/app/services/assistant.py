@@ -291,7 +291,7 @@ def show_named_title(state, question, reply, user):
 
 def _books_on_field(state, question, reply, user):
     """"Máy tính lượng tử" is a subject. An answer about the computers of the reading room gives way to a search."""
-    if reply.get('books') or reply.get('mode') == 'catalog':
+    if reply.get('books') or reply.get('mode') == 'catalog' and reply['status'] != 'not_found':
         return reply
     field = field_named(state, question, lambda: published_rows(state.db))
     if not field:

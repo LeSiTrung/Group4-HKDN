@@ -24,6 +24,9 @@ BOOKS = {
     'Chăm sóc khách hàng': 'Thương mại',
     'Thành lập bản đồ địa chính': 'Trắc địa',
     'Khai thác mỏ lộ thiên': 'Mỏ',
+    'Huấn luyện trực tuyến': 'Phương pháp bottom-up; Khóa luận',
+    'Công suất động cơ tàu': 'Chỉ số CII; Khoa luận',
+    'Quả đắng': 'Tiểu thuyết hình sự Mỹ',
     'Kinh tế vận tải': 'Kinh tế',
 }
 
@@ -68,6 +71,10 @@ def ask(client, question):
     ('truyền thông không dây', 'Truyền thông không dây'),
     ('bản đồ', 'Thành lập bản đồ địa chính'),
     ('sách về bản đồ địa chính', 'Thành lập bản đồ địa chính'),
+    ('phương pháp bottom-up', 'Huấn luyện trực tuyến'),
+    ('sách về phương pháp bottom-up', 'Huấn luyện trực tuyến'),
+    ('chỉ số cii', 'Công suất động cơ tàu'),
+    ('tiểu thuyết hình sự mỹ', 'Quả đắng'),
     ('sự hài lòng của khách hàng', 'Đánh giá sự hài lòng của khách hàng'),
 ])
 def test_a_subject_gets_books(client, question, title):
@@ -82,6 +89,14 @@ def test_a_subject_gets_books(client, question, title):
 def test_the_service_keeps_its_answer(client, question):
     assert not ask(client, question)['books']
     assert field_named(client.app.state, question, lambda: ()) is None
+
+
+def test_a_heading_is_no_slip_unless_its_repair_is_a_heading_too(client):
+    state = client.app.state
+    assert spelling.read(state, 'phương pháp bottom-up').text == 'phương pháp bottom-up'
+    assert spelling.read(state, 'Tìm sách về chỉ số cii').text == 'Tìm sách về chỉ số cii'
+    # One record says "Khoa luận" by mistake.
+    assert spelling.read(state, 'khoa luận').text == 'khóa luận'
 
 
 def test_a_missing_subject_is_named(client):
