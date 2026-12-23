@@ -1,3 +1,15 @@
+# Chủ đề bị hiểu nhầm thành dịch vụ · 23/12/2026
+
+Nhánh `fix/topics-read-as-services` từ `2876058` (`main`). Không đổi lược đồ, không đổi dữ liệu.
+
+- **Chủ đề có chữ của dịch vụ (`field_of_study.py`):** “máy tính lượng tử”, “gia hạn hợp đồng”, “mở cửa nền kinh tế” trước đây nhận hướng dẫn phòng máy, gia hạn sách, giờ mở cửa. Nay được tìm thành sách. Danh mục không có sách thì câu trả lời nói rõ điều đó.
+- **Hỏi trần cả 2.483 tiêu đề chủ đề trong danh mục:** trước khi sửa 98 tiêu đề không ra sách, gồm “xây dựng”, “điện tử”, “lịch sử”, “khoa học dữ liệu”. Nay còn 62: 37 là mã nội bộ như “TV Kỹ thuật điện”, 22 là loại tài liệu hoặc từ chung (“luận văn”, “nâng cao”), 3 là lỗi còn lại (“phương pháp bottom-up”, “chỉ số cii”, “tiểu thuyết hình sự mỹ”).
+- **Chữ chỉ giống nhau khi bỏ dấu:** “đê chắn sóng” từng nhận lời an ủi (chán sống), “chất dẻo” và “đèo Cả” bị coi là lời chửi, “truyền thông” thành truyện, “bản đồ” thành “bản đó”, “cửa” thành “của”, “vay” thành “vậy”.
+- **“X của Y” là một chủ đề khi Y không phải tác giả:** “sự hài lòng của khách hàng” từng được trả lời là không có.
+- **Thứ tự sách cố định (`catalog.py`):** truy vấn không giới hạn thiếu `ORDER BY`, nên hai người hỏi cùng lúc có thể nhận thứ tự khác nhau.
+- **Kiểm thử:** 3.843 ca máy chủ đạt, 3 ca bỏ qua. 449/449 ca giao diện không đổi. 92/92 kịch bản RAG, 49/49 hội thoại, 62/62 ca OWASP. So 4.100 câu trả lời với bản trước: 5 câu đổi cách trả lời, cả 5 là chủ đề bị hiểu nhầm.
+- **Bài học:** quy tắc so trên chữ bỏ dấu phải có bước kiểm tra lại chữ gốc. Hỏi trần toàn bộ tiêu đề chủ đề là cách tìm lỗi này nhanh nhất.
+
 # Dọn mã nguồn và sửa câu trả lời yếu · 23/12/2026
 
 Nhánh `chore/remove-unused-code` từ `548cab5`. Không đổi lược đồ, không đổi dữ liệu.

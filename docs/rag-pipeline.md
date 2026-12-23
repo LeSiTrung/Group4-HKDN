@@ -28,6 +28,7 @@ Các bước dưới đây chạy trước truy xuất, không gọi mô hình n
 | Chỉ nêu chủ đề | `topic_menu.py` | “Em muốn hỏi về thẻ” nhận lại câu hỏi “Bạn cần biết gì về thẻ thư viện?” cùng bốn lựa chọn. |
 | Câu hỏi gần nhất | `nearest_question.py` | Điểm là cosine đã trừ trung bình cộng 0,5 lần độ trùng từ TF-IDF. Từ 0,8 trở lên và hơn câu kế tiếp 0,25 thì trả lời, kèm dòng “Mình hiểu bạn muốn hỏi: …”. Thấp hơn thì đưa các câu gần nhất để bạn đọc chọn. |
 | Hai chủ đề | `compared_topics.py` | “So sánh sách java và python”, “vi mô khác vĩ mô thế nào” nhận sách của từng chủ đề trong một danh sách đánh số, kèm nút so sánh hai cuốn. |
+| Chủ đề trùng chữ với dịch vụ | `field_of_study.py` | “Máy tính lượng tử”, “gia hạn hợp đồng” là chủ đề, không phải câu hỏi về máy tính hay gia hạn ở thư viện. Tin nhắn trùng một tiêu đề chủ đề của danh mục, hoặc có cặp từ chỉ thấy trong biểu ghi mà không thấy trong câu hỏi dịch vụ, được tìm thành sách. |
 | Chủ đề bị che | `core_subject.py` | Chạy khi câu gốc không ra kết quả. “Có gì cho dân xây dựng không ad” được tìm lại bằng “Tìm sách về xây dựng”, và chỉ dùng khi danh mục thật sự có sách. |
 
 Câu có dạng hỏi dịch vụ không được trả lời bằng sách chỉ vì trùng vài từ. Ngược lại, yêu cầu tìm sách không được trả lời bằng một mục hướng dẫn gần như không có từ chung. Câu ngoài phạm vi thư viện vẫn bị từ chối ngắn gọn.

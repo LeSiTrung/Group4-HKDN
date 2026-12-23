@@ -87,6 +87,7 @@ flowchart TD
 | Thêm cách hỏi cho câu trả lời đã có | `service_questions` (danh sách cách nói), `core_requests` (mẫu câu theo việc) |
 | Câu trả lời soạn sẵn về mượn, trả, phí, tiện ích | `reader_help`, `common_questions`, `shelf_number` |
 | Tách chủ đề, loại tài liệu, năm, nhà xuất bản | `asked_subject`, `book_wording`, `reading_need`, `topic_request`, `core_subject` |
+| Phân biệt chủ đề học tập với dịch vụ có cùng chữ | `field_of_study` |
 | Nhan đề gõ không có ngoặc kép | `named_title` |
 | Câu hỏi nối tiếp và bộ lọc trên danh sách vừa hiện | `followup` |
 | So sánh hai chủ đề | `compared_topics` |
