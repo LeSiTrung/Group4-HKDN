@@ -85,6 +85,7 @@ from .faq_replies import (
     reviewed_reply,
     service_detail,
 )
+from .field_of_study import field_named
 from .followup import (
     READ_ONLINE,
     WHICH_BOOK,
@@ -163,6 +164,7 @@ from .named_title import (
     exactly_named,
     find_titles,
     holds_topic,
+    named_books,
     periodicals_last,
     subject_first,
     typed_title,
@@ -267,7 +269,7 @@ def show_named_title(state, question, reply, user):
         return reply
     typed = typed_title(state, question)
     if not typed:
-        return reply
+        return _books_on_field(state, question, reply, user)
     if reply.get('books') and wanted_file(question) and all(book['kind'] == 'digital' for book in reply['books']):
         # "Ebook kinh tế vi mô" wants the documents to read online, not the printed book of that name.
         return reply
@@ -285,6 +287,26 @@ def show_named_title(state, question, reply, user):
         books = books + [book for book in search_books_with_status(state, typed.title)[0][:60]
                          if book['id'] not in numbers and holds_topic(typed.title, book, 1)]
     return title_list(state, books)
+
+
+def _books_on_field(state, question, reply, user):
+    """"Máy tính lượng tử" is a subject. An answer about the computers of the reading room gives way to a search."""
+    if reply.get('books') or reply.get('mode') == 'catalog':
+        return reply
+    field = field_named(state, question, lambda: published_rows(state.db))
+    if not field:
+        return reply
+    found = answer_question(state, f'Tìm sách về {field}', user=user, _depth=1)
+    return found if found.get('books') or reply['status'] != 'not_found' else reply
+
+
+def _subject_with_an_owner(state, question, owners, user, depth):
+    """"Sự hài lòng của khách hàng" is one subject. Read as a book by "khách hàng" it is never found."""
+    # Several titles hold the words "khách hàng" and none holds the name of a writer.
+    if depth > 1 or 'tac gia' in normalize(question) or not all(len(named_books(state, owner)) >= 3 for owner in owners):
+        return None
+    reply = bare_topic_reply(state, question) or answer_question(state, re.sub(r'(?<!\w)(?:của|cua)\s+', '', question, flags=re.IGNORECASE), user=user, _depth=depth + 1)
+    return reply if reply.get('books') else None
 
 
 _FEE = re.compile(
@@ -1115,6 +1137,9 @@ def _reply_about_named_book(ctx, criteria, group_room_info):
                 named = exactly_named(state, original_question)
                 if named:
                     return title_list(state, named)
+                subject = None if any(criteria.get(name) for name in ('year', 'exclude_terms', 'quoted_title')) else _subject_with_an_owner(state, original_question, criteria['authors'], user, depth)
+                if subject:
+                    return subject
                 return result(
                     'Chưa có biểu ghi khớp đồng thời các tiêu chí bạn nêu trong danh mục đã rà soát của chatbot. '
                     f'Điều này không chứng minh thư viện không có sách. Bạn có thể kiểm tra trực tiếp trên {markdown_link("OPAC Thư viện UTH", OPAC_HOME_URL)} hoặc gửi kèm mã OPAC.',
@@ -1294,7 +1319,7 @@ def _book_search_reply(
     question = ctx.question
     state = ctx.state
     user = ctx.user
-    if not selected_book and (re.search(r'\b(khong phai|ngoai tru|loai tru|dung lay|khong can|bo qua|mo cua|dong cua|gio phuc vu|lich phuc vu|gia han|'+PENALTY_WORD+r'|qua han|han tra|thoi han|thoi gian muon|muon bao lau|bao nhieu ngay)\b',intent_q) or names_a_fee(intent_q, original_question) or (natural and re.search(r'\bva (?:sach|tai lieu)\b',intent_q))):
+    if not selected_book and (re.search(r'\b(khong phai|ngoai tru|loai tru|dung lay|khong can|bo qua|mo cua|dong cua|gio phuc vu|lich phuc vu|gia han|'+PENALTY_WORD+r'|qua han|han tra|thoi han|thoi gian muon|muon bao lau|bao nhieu ngay)\b',intent_q) or names_a_fee(intent_q, original_question) or (natural and re.search(r'\bva (?:sach|tai lieu)\b',intent_q))) and not field_named(state, original_question, ctx.published_rows):
         named=exactly_named(state,original_question)
         if named:
             return title_list(state,named)

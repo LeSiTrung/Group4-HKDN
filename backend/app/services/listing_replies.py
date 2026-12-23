@@ -1,6 +1,7 @@
 """Lists of books: by topic, language, year, author or copies left."""
 
 import re
+import unicodedata
 from itertools import zip_longest
 
 from .book_replies import (
@@ -408,7 +409,7 @@ def nothing_found(typed, searched):
     if names_this_book(typed):
         return {**result(WHICH_BOOK, 'clarify', suggestions=['Tìm sách kế toán', 'Sách mới nhất trong thư viện', 'Tôi muốn gặp thủ thư'], mode='catalog'), 'books': []}
     topic = missing_subject(typed)
-    by = 'của' if re.search(r'\b(?:cua|tac gia)\b', normalize(typed)) else 'về'
+    by = 'của' if re.search(r'(?<!\w)(?:của|cua|tác giả|tac gia)(?!\w)', unicodedata.normalize('NFC', typed), re.IGNORECASE) else 'về'
     opening = f'Mình chưa thấy tài liệu nào {by} **{topic}** trong danh mục trên website.' if topic else 'Mình chưa thấy tài liệu phù hợp trong danh mục trên website.'
     return {**result(f'{opening} Điều này không chứng minh thư viện không có sách.\n\n'
                      '- Bạn nhập **tên/tác giả** cụ thể hơn, hoặc thử một chủ đề rộng hơn.\n'

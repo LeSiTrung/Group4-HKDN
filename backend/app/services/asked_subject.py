@@ -71,7 +71,7 @@ _HELPS = r'(?:giúp|giup)\s+(?:(?:em|mình|minh|tôi|toi|bạn|ban)\s+)?(?:hiể
 # "Tham khảo cho ngành X" is read one way only: as "tham khảo cho", then "ngành".
 _FIELD = rf'(?:{_any("bộ_môn cho_môn của_môn môn ngành chuyên_ngành thuộc_ngành cho_ngành tham_khảo_cho học_tập")}|{_any("tham_khảo")}(?!\s+cho\s))'
 _TAIL = re.compile(
-    r'\s+(?:(?<!hàng )(?<!chân )(?<!hang )(?:không|khong|ko|k|hông|hong|hok)|ạ|a|nhé|nhe|nha|nhỉ|(?<!thiếu )(?<!thieu )(?<!hài )(?<!bệnh )(?<!benh )nhi|vậy|vay|(?<!đường )(?<!duong )(?:đi|di)|với|(?<!con )(?<!loài )(?<!loai )voi|(?:thì|thi) (?:sao|thế nào|the nao)|có không|co khong|'
+    r'\s+(?:(?<!hàng )(?<!chân )(?<!hang )(?:không|khong|ko|k|hông|hong|hok)|ạ|a|nhé|nhe|nha|nhỉ|(?<!thiếu )(?<!thieu )(?<!hài )(?<!bệnh )(?<!benh )nhi|vậy|(?<!nợ )(?<!cho )(?<!vốn )vay|(?<!đường )(?<!duong )(?:đi|di)|với|(?<!con )(?<!loài )(?<!loai )voi|(?:thì|thi) (?:sao|thế nào|the nao)|có không|co khong|'
     r'(?:để|de) (?:tham khảo|tham khao|đọc|doc|học|hoc|ôn thi|on thi|ôn tập|on tap|làm bài|lam bai|nghiên cứu|nghien cuu|tự học|tu hoc|làm đồ án|lam do an|viết bài|viet bai)(?: thêm| them)?|'
     r'(?:(?:cho |dành cho )?(?:sinh viên |sinh vien |sv )?(?:năm|nam) (?:nhất|nhat|cuối|cuoi)|(?:cho |dành cho )?(?:sinh viên|sinh vien|sv) (?:năm|nam) (?:hai|ba|tư|tu|[1-5]))|(?:giúp|giup|hộ|ho|giùm|gium|dùm|dum|cho)(?: (?:em|mình|minh|tôi|toi|e))?(?: (?:với|voi))?|(?:được|duoc)(?=$)|(?:tốt |tot |giỏi |gioi |kỹ |ky |sâu |sau )?(?:hơn|hon)|(?:cho |thật )?(?:dễ hiểu|de hieu)|ad|(?:bạn|ban|ad|admin|bot|shop|thư viện|thu vien) (?:ơi|oi)|(?:ad|admin|bạn|ban|bot|nhờ ad|nho ad) (?:gợi ý|goi y|giới thiệu|gioi thieu|tư vấn|tu van|tìm|tim)|please)$', re.IGNORECASE)
 # These describe the copy, point at a list or start another kind of question.
