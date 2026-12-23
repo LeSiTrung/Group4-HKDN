@@ -64,6 +64,8 @@ _PARTS = re.compile(r'[^\w\s+#]|\n')
 _CHANGED_RATIO = 20
 # A word missing from a few hundred titles is no slip. Below this many words the catalogue proves nothing, and messages stay as typed.
 _ENOUGH_WORDS = 20_000
+_BOOKS_ABOUT = re.compile(r'^\s*(?:(?:tìm|tìm kiếm|cho mình|cần|có) )?(?:sách|tài liệu|giáo trình) (?:(?:viết|nói) )?về ', re.IGNORECASE)
+_COLLECTION = re.compile(r'^(?:TV|TA|LA|KL|ĐA|NCKH|Ebook) (?=\S)')
 
 
 def _key(word):
@@ -157,8 +159,18 @@ class Reading:
 
 
 class Speller:
-    def __init__(self, texts, enough=True, steps=iter):
+    def __init__(self, texts, enough=True, steps=iter, headings=(), added=()):
+        """`added` is the part of `texts` that comes from the library's own wording instead of its records."""
         self.enough = enough
+        self._added_words, self._added_pairs = Counter(), Counter()
+        for text, weight in dict(added).items():
+            for part in _PARTS.split(unicodedata.normalize('NFC', text)):
+                keys = [_cached_key(word) for word in _WORD.findall(part.lower())]
+                for key in keys:
+                    self._added_words[key] += weight
+                for pair in pairwise(keys):
+                    self._added_pairs[pair] += weight
+        self._headings = {tuple(map(_cached_key, _WORD.findall(heading.lower()))) for heading in headings}
         self.words, self.pairs, forms, runs = Counter(), Counter(), {}, Counter()
         for text, weight in steps(texts.items()):
             for part in _PARTS.split(unicodedata.normalize('NFC', text)):
@@ -204,6 +216,17 @@ class Speller:
         found = {word for part in {plain, *_shortened(plain)} for word in self.shorter.get(part, ()) if word != plain and _distance(plain, word) <= most}
         return found | {word for word in _same_sound(plain) if self.plain_words[word] >= 5}
 
+    def count_as_typed(self, word, after=None):
+        """How often the records hold this word, or this word and the one after it."""
+        if after:
+            pair = _cached_key(word), _cached_key(after)
+            return self.pairs[pair] - self._added_pairs[pair]
+        return self.words[_cached_key(word)] - self._added_words[_cached_key(word)]
+
+    def is_heading(self, words):
+        """Whether these words are one of the subject headings of the catalogue."""
+        return tuple(map(_cached_key, words)) in self._headings
+
     def count(self, left, right, loose):
         return (self.plain_pairs if loose else self.pairs)[left, right]
 
@@ -214,34 +237,44 @@ def _cached_key(word):
 
 
 def _texts(db_factory, steps=iter):
-    """Every distinct line of the catalogue with how often it stands there."""
-    texts = Counter()
+    """Every distinct line with how often it counts, whether the catalogue is large enough to judge by, its subject headings, and the lines that are no records."""
+    texts, headings = Counter(), set()
     with db_factory() as db:
-        rows = db.execute('SELECT title, author, subjects, marc_subjects, marc_summary FROM books_discovery WHERE published=TRUE').fetchall()
+        rows = db.execute('SELECT title, author, subjects, marc_subjects, marc_summary FROM books_discovery WHERE published=TRUE ORDER BY id').fetchall()
     for row in steps(rows):
         for value in tuple(row):
             for line in (value or '').split(';'):
                 if line.strip():
                     texts[line.strip()] += 1
+        for value in (row['subjects'], row['marc_subjects']):
+            # "TV Kỹ thuật điện" is the heading "Kỹ thuật điện" with the mark of the collection.
+            headings.update(_COLLECTION.sub('', line.strip()) for line in re.split(r';|,|--| - ', value or ''))
     # A tag on thousands of records proves the spelling no better than fifty do.
     enough = sum(count * len(text.split()) for text, count in texts.items()) >= _ENOUGH_WORDS
     texts = Counter({text: min(count, 50) for text, count in texts.items()})
+    added = Counter()
     for row in published_rows(db_factory):
-        texts[row['question']] += 20
+        added[row['question']] += 20
         for line in row['answer'].splitlines():
-            texts[line] += 5
+            added[line] += 5
     for line in re.split(r'[,\n]', _SERVICE):
         if line.strip():
-            texts[line.strip()] += 200
+            added[line.strip()] += 200
     for wording, question in phrases():
-        texts[wording] += 50 if question else 20
+        added[wording] += 50 if question else 20
     for name in _NAMES:
-        texts[name] += 20
-    return texts, enough
+        added[name] += 20
+    texts.update(added)
+    return texts, enough, headings, added
+
+
+def _built(db_factory, steps):
+    texts, enough, headings, added = _texts(db_factory, steps)
+    return Speller(texts, enough, steps, headings, added)
 
 
 # A few edits hardly change which words the catalogue holds, so ten minutes may pass before it is read again.
-_SPELLERS = Table('spelling', lambda db_factory, steps: Speller(*_texts(db_factory, steps), steps), large=lambda known: known.enough, pause=600)
+_SPELLERS = Table('spelling', _built, large=lambda known: known.enough, pause=600)
 
 
 def speller(state):
@@ -546,12 +579,27 @@ def _read(known, message):
 _LEAVE = re.compile(r'["“”«»`{}<>=\\]|://|@|\n')
 
 
+def without_request(message):
+    """"Tìm sách về X" as X."""
+    return _BOOKS_ABOUT.sub('', unicodedata.normalize('NFC', message)).strip(' .!?')
+
+
+def subject_words(message):
+    return _WORD.findall(without_request(message).lower())
+
+
 def read(state, message):
     """The message as meant. Quoted words, addresses and long texts stay as they are."""
     if not message or len(message) > 300 or _LEAVE.search(message):
         return Reading(message)
     known = speller(state)
-    return known.read(unicodedata.normalize('NFC', message)) if known.enough else Reading(message)
+    if not known.enough:
+        return Reading(message)
+    reading = known.read(unicodedata.normalize('NFC', message))
+    # "Phương pháp bottom-up" and "CO2" are headings as typed. "Khoa luận" stands there once by mistake: its repair is a heading too.
+    if reading.changed and known.is_heading(subject_words(message)) and not known.is_heading(subject_words(reading.text)):
+        return Reading(message)
+    return reading
 
 
 def guesses(state, text, limit=3):

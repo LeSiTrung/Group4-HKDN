@@ -333,10 +333,15 @@ _NOT_RECORDED = (
 WHICH_BOOK = 'Bạn đang hỏi về **cuốn nào**? Bạn nhắn tên sách, hoặc tìm sách trước rồi hỏi tiếp “cuốn này”, mình tra đúng cuốn đó.'
 
 
+def _without_maps(question):
+    """The folded message. "Bản đồ" is a map and folds to the letters of "bản đó", this copy."""
+    return normalize(re.sub(r'(?<!\w)bản đồ(?!\w)', ' ', unicodedata.normalize('NFC', question), flags=re.IGNORECASE))
+
+
 def names_this_book(question):
     """Whether the message speaks of "cuốn này" and names no title."""
     # "Nó" points, "nợ" is a debt and folds to the same letters.
-    return bool(len(question) <= 80 and (re.search(rf'\b{_THIS_BOOK}\b', normalize(question)) or re.search(r'(?<!\w)nó(?!\w)', unicodedata.normalize('NFC', question).lower())))
+    return bool(len(question) <= 80 and (re.search(rf'\b{_THIS_BOOK}\b', _without_maps(question)) or re.search(r'(?<!\w)nó(?!\w)', unicodedata.normalize('NFC', question).lower())))
 
 
 def counts_copies_of_this(question):
@@ -346,7 +351,7 @@ def counts_copies_of_this(question):
 
 def only_this_book(question):
     """"Cuốn này", "quyển đó thế nào": nothing but the pointer."""
-    return bool(_BOOK_ALONE.fullmatch(normalize(question)))
+    return bool(_BOOK_ALONE.fullmatch(_without_maps(question)))
 
 
 def not_recorded(question):

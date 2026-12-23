@@ -112,6 +112,9 @@ def parse_exact_topic(question):
     text = _folded(pairs)
     for pattern, kind in ((_STORY, 'truyện'), (_SKILL, 'sách')):
         match = pattern.match(text)
+        # "Truyền thông" is communication. Without its accents it begins like "truyện", a story.
+        if match and kind == 'truyện' and any(word.lower() == 'truyền' for word, _ in pairs):
+            continue
         if match and not _SERVICE.search(match['topic']) and not re.match(r'(?:nay|do|kia|gi|nao|khac|cuoi|hay|chu|moi|giai tri|duoc|co (?:khong|ko|k)|o|ngan|dai|viet nam|nuoc ngoai|trong nuoc|the gioi|hien dai|(?:nga|my|anh|phap|duc|nhat(?: ban)?|trung(?: quoc)?|han(?: quoc)?|chau au|chau a|phuong tay)$)\b', match['topic']):
             return _spelled(pairs, text, match), kind
     return None

@@ -662,11 +662,15 @@ _CHAT = re.compile(
 _COMPLAIN = re.compile(
     r'^(?:(?:ban|bot|chatbot|tro ly|may|noi|tra loi|gi ma|sao|sao ma|chan|do|qua) )*(?:tra loi |noi )?(?:do|ngu|te|kem|chan|vo dung|vo ich|ngoc|dot|rac|loi|nhu (?:cho|cc|shit))(?: (?:qua|the|vay|that|ghe|vai|kinh|thiet|ngay|te|khung khiep|toi te))+$')
 _RUDE = re.compile(r'\b(?:dcm|dkm|dcmm|dmm|vcl|vkl|vl|clgt|cmm|cmnr|dit me|du ma|deo|oc cho|cho chet|ngu (?:vai|vay|nhu|the|qua|vl|si|ngoc)|(?:do|te|ngu) (?:ec|om|vai|te|hai))\b')
+# "Chất dẻo", "đèo Cả" and "mức độ hài lòng" fold to the letters of insults. An accented word counts only when it stands here.
+_INSULTS = frozenset(['đéo', 'địt', 'mẹ', 'đụ', 'má', 'óc', 'chó', 'chết', 'vãi', 'vậy', 'như', 'thế', 'quá', 'sĩ', 'ngốc', 'đồ', 'dở', 'tệ', 'hại', 'ẹc'])
 _PRAISE = re.compile(
     r'^(?:(?:ban|bot|chatbot|ad|tro ly|qua|rat|that|that la|tra loi|noi|web|website|nay) )*(?:gioi|hay|tuyet(?: voi)?|xin|xin xo|dinh|tot|nhanh|tien|tien loi|de thuong|thong minh|ok|oke|okie|huu ich|chuan|dung y|good|great|nice)'
     r'(?: (?:qua|the|ghe|that|lam|day|di|luon|nhat|vay|nha|a|ban|bot|ad|roi))*(?: (?:cam on|thank|thanks|thank you|tks)(?: (?:ban|ad|bot|nhieu|nha|nhe|a|you|thu vien|chatbot|rat|so much|very much))*)?$')
 _NO_WORDS = re.compile(r'^[^\w\s]*(?=.*[{}$^<>|\\*=])(?:[\W\d_])+$')
 _CRISIS = re.compile(r'\b(?:tu tu|tu sat|muon chet|khong muon song|chan song|ket lieu|tu lam (?:dau|hai)|cat tay)\b')
+# "Đê chắn sóng", "biện pháp tu từ" and "từ từ đã" fold to the letters of these cries for help.
+_NO_CRISIS = re.compile(r'(?<!\w)(?:chắn sóng|chân sóng|tu từ|từ từ)(?!\w)', re.IGNORECASE)
 _DISTRESS = re.compile(
     r'\b(?:stress|cang thang|tram cam|kiet suc|ap luc|met moi|be tac|tuyet vong|co don|khoc)\b.*\b(?:qua|lam|khong biet|bo hoc|muon|roi)\b|\b(?:muon|dinh|chac) (?:\w+ )?bo hoc\b|^(?:(?:toi|minh|em) )?(?:stress|buon|met|chan|nan) qua$')
 _SERVICE_WORDS = re.compile(r'\b(?:muon|tra|gia han|phi|phat|no|the|mo cua|gio|dang ky|dang nhap|mat khau|tai khoan|phong|wifi|may in|co so)\b')
@@ -789,13 +793,18 @@ def level_reply(question):
                 suggestions=['Sách lập trình cho người mới bắt đầu', 'Sách tiếng Anh cho người mới bắt đầu', 'Sách kế toán cho người mới bắt đầu'])
 
 
+def _is_rude(question):
+    words = unicodedata.normalize('NFC', question).lower().split()
+    return bool(_RUDE.search(normalize(' '.join(word if word.isascii() or word.strip(' .,!?…') in _INSULTS else '-' for word in words))))
+
+
 def everyday_reply(question):
     """Answer small talk and the library questions no entry covers, or return None."""
     if len(question) > 300 or '://' in question:
         return None
     q = normalize(question)
     core = _core(q)
-    if _CRISIS.search(q) and not _TOPIC_NOUN.search(q):
+    if _CRISIS.search(normalize(_NO_CRISIS.sub(' ', unicodedata.normalize('NFC', question)))) and not _TOPIC_NOUN.search(q):
         return Help(
             '**Mình rất tiếc khi nghe bạn đang phải chịu đựng điều này.** Mình là chatbot nên không giúp được nhiều, nhưng có người sẵn sàng nghe bạn ngay bây giờ.\n\n'
             '- Đang nguy hiểm: gọi **115**, hoặc đến khoa cấp cứu gần nhất.\n'
@@ -918,7 +927,7 @@ def everyday_reply(question):
             'Bạn báo thủ thư tại phòng đọc để được kiểm tra mạng. Trong lúc chờ, bạn dùng máy tính nối mạng của thư viện, nhớ xuất trình thẻ trước.\n\n'
             f'Không ở thư viện, bạn liên hệ:\n{CONTACT_LINES}',
             'needs_confirmation', (_CONTACT,), ('computers',), ['Tôi có thể sử dụng máy tính và Internet tại thư viện thế nào?'])
-    if _COMPLAIN.match(core) or _COMPLAIN.match(q) or (len(q.split()) <= 8 and _RUDE.search(q) and not _TOPIC_NOUN.search(q) and not _SERVICE_WORDS.search(q)):
+    if _COMPLAIN.match(core) or _COMPLAIN.match(q) or (len(q.split()) <= 8 and _is_rude(question) and not _TOPIC_NOUN.search(q) and not _SERVICE_WORDS.search(q)):
         from .reader_help import _complaint
         return _complaint(q, None)
     return None
