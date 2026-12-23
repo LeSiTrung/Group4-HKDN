@@ -216,12 +216,11 @@ def main():
     args = parser.parse_args()
     if args.output.exists() or args.output.is_symlink():
         parser.error("Choose a new output file; an existing report is never replaced.")
-    if not args.output.parent.is_dir():
-        parser.error("The output parent directory must already exist.")
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     endpoint = docker("context", "inspect", "--format", "{{.Endpoints.docker.Host}}").stdout.strip()
     require(not os.getenv("DOCKER_HOST") and endpoint.startswith(("unix://", "npipe://")), "Use local Docker")
     password = secrets.token_hex(24)
-    cid = docker("run", "--pull=never", "--rm", "-d", "-e", "POSTGRES_PASSWORD=" + password,
+    cid = docker("run", "--pull=missing", "--rm", "-d", "-e", "POSTGRES_PASSWORD=" + password,
                  "-p", "127.0.0.1::5432", IMAGE).stdout.strip()
     try:
         address = docker("port", cid, "5432/tcp").stdout.strip()
