@@ -253,9 +253,9 @@ def _requested_weekdays(q):
     return {labels[match] for match in re.findall(r'\b(?:' + HOURS_DAY + r')\b', q)}
 
 
-def answer_lunar_holiday(question, q, *, qualify=None):
+def answer_lunar_holiday(q, *, qualify=None):
     """Give an explicit LIC confirmation notice for lunar holidays without invoking fixed solar calendar rules."""
-    if not _LUNAR_CALENDAR.search(q) or re.search(r'\b(?:thu vien so|dspace|opac|thu vien mau|lien thu vien)\b', q):
+    if not _LUNAR_CALENDAR.search(q) or re.search(r'\b(?:thu vien so|dspace|opac|lien thu vien)\b', q):
         return None
     if not (asks_library_hours(q) or HOLIDAY_SERVICE_HOURS.search(q)):
         return None
@@ -272,7 +272,7 @@ def answer_lunar_holiday(question, q, *, qualify=None):
 
 def answer_fixed_holiday(state, question, q, offsets, campuses, clock_matches, *, qualify=None):
     """Don't apply a weekly schedule to a fixed public holiday without a dated LIC notice."""
-    if _LUNAR_CALENDAR.search(q) or re.search(r'\b(?:thu vien so|dspace|opac|thu vien mau|lien thu vien)\b', q):
+    if _LUNAR_CALENDAR.search(q) or re.search(r'\b(?:thu vien so|dspace|opac|lien thu vien)\b', q):
         return None
     raw = unquoted_text(question)
     dmy_dates = _HOLIDAY_DMY.findall(raw) + _HOLIDAY_WORD_DATE.findall(q)
@@ -438,7 +438,7 @@ def selected_reader_answer(state, question, q, load_published):
     return {**reply, '_summary_question': text} if reply is not None else None
 
 
-def compound_holiday_card(state, question, *, load_published=None):
+def compound_holiday_card(state, question):
     """Compose two explicit public questions (holiday or weekday hours + reader card) cleanly."""
     if len(question) > 600 or '://' in question or unquoted_text(question) != question:
         return None
@@ -479,7 +479,7 @@ def compound_holiday_card(state, question, *, load_published=None):
         qualify=qualify,
     )
     if hours_reply is None:
-        hours_reply = answer_lunar_holiday(parts[h], q, qualify=qualify)
+        hours_reply = answer_lunar_holiday(q, qualify=qualify)
     if hours_reply is None or card is None:
         return None
     card_answer, card_status, card_refs = card

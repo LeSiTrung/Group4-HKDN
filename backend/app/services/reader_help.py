@@ -45,7 +45,7 @@ _MONEY = r'(?:phi|phat|tien|dong|nop|bao nhieu|nhieu)'
 
 # These prompts pressure for a figure, quote one, or belong to another service. Their routes decline.
 _PRESSURE = re.compile(
-    r'\b(?:lien thu vien|mltv|bach khoa|sach mau|thu vien mau|chinh xac|cu the|doan|chot|xac nhan|dung khong|phai khong|'
+    r'\b(?:lien thu vien|mltv|bach khoa|chinh xac|cu the|doan|chot|xac nhan|dung khong|phai khong|'
     r'xu phat|hanh chinh|\d+(?: ?000)* ?(?:d|k|vnd|dong)|vnd)\b'
 )
 _LEAVE = re.compile(
@@ -110,7 +110,7 @@ class Rules:
 
 
 def _count(pattern, q):
-    found = {m for m in re.findall(pattern, q)}
+    found = set(re.findall(pattern, q))
     if len(found) != 1:
         return None
     raw = found.pop()
@@ -1152,7 +1152,7 @@ def _clause_topic(q):
     return topic_for(q) or next((topic for topic, pattern in _CLAUSES if pattern.search(q)), None)
 
 
-def answer_each_part(state, question, history, user, load_published, cite, ask_elsewhere):
+def answer_each_part(state, question, load_published, cite, ask_elsewhere):
     """Answer every half of "A và B?" as one reply, or return None when the question is not such a pair.
 
     Returns (answer, status, sources, suggestions). A half that belongs to another route, such as opening

@@ -366,7 +366,6 @@ def parse_book_files(
                 'enable_ocr': enable_ocr,
                 'column_map': column_map,
             },
-            existing_book_urls=None,
         )
     except DocumentImportError as exc:
         raise HTTPException(422, str(exc)) from None

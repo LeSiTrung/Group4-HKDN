@@ -24,7 +24,7 @@ from .replies import format_iso_vn, result
 from .topic_request import search_topic, topic_share, typed_query
 
 _CIRC_EXCLUDED = re.compile(
-    r'\b(?:sach mau|thu vien mau|lien thu vien|mltv|o dau|the nao|lam sao|can gi|'
+    r'\b(?:lien thu vien|mltv|o dau|the nao|lam sao|can gi|'
     r'can chuan bi|thu tuc|quy trinh|bao lau|bao gio|khi nao|phai tra|vi sao|tai sao|'
     r'may ngay|toi da|phi|phat|con roi|co nhung|(?:qua|trong|tren) (?:chatbot|(?:doan |khung |o )?chat)|'
     r'tai day|truc tiep trong|co duoc khong|duoc may|bao nhieu cuon|goi y|de xuat|tu van|nen muon|'
@@ -72,8 +72,7 @@ def circulation_intent_text(unquoted: str) -> str:
     norm = re.sub(r'\b(dang k[iy]|dat|dat cho|dang|khoan) muon\b', r'\1 borrowtoken', norm)
     norm = re.sub(r'\bmuon (?=(?:giup|ho|cuon|quyen|sach|tai lieu)\b)', 'borrowtoken ', norm)
     norm = re.sub(r'\bcho (?:toi|minh|em|e) muon\b', 'cho toi borrowtoken', norm)
-    norm = re.sub(r'\btra (?=(?:sach|cuon|quyen|tai lieu)\b)', 'returntoken ', norm)
-    return norm
+    return re.sub(r'\btra (?=(?:sach|cuon|quyen|tai lieu)\b)', 'returntoken ', norm)
 
 
 _QUOTED_TITLE_RE = re.compile(r'«([^«»]+)»|“([^“”]+)”|"([^"]+)"|(?<!\w)\'([^\']+)\'(?!\w)|(?<!\w)‘([^’]+)’(?!\w)')

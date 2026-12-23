@@ -234,7 +234,7 @@ def _http_client():
     timeout = _timeout_seconds()
     stale = None
     with _POOL_LOCK:
-        if _POOLED_CLIENT is None or _POOLED_CLIENT.is_closed or _POOLED_TIMEOUT != timeout:
+        if _POOLED_CLIENT is None or _POOLED_CLIENT.is_closed or timeout != _POOLED_TIMEOUT:
             stale = _POOLED_CLIENT
             _POOLED_CLIENT = _default_client()
             _POOLED_TIMEOUT = timeout

@@ -132,17 +132,16 @@ const GUIDE_CATALOG = {
   },
 }
 
-export default function GuideImage({ sourceUrl, sources, answerText = '' }) {
+export default function GuideImage({ sources, answerText = '' }) {
   const [activeIndex, setActiveIndex] = useState(null)
   const [failedIds, setFailedIds] = useState(() => new Set())
 
   const items = useMemo(() => {
-    const input = sources ?? (sourceUrl ? [sourceUrl] : [])
-    const ids = resolveFaqGuideIds(input, answerText, { max: 3 })
+    const ids = resolveFaqGuideIds(sources ?? [], answerText, { max: 3 })
     return ids
       .filter(id => Object.hasOwn(GUIDE_CATALOG, id))
       .map(id => ({ id, ...GUIDE_CATALOG[id] }))
-  }, [sourceUrl, sources, answerText])
+  }, [sources, answerText])
 
   const multi = items.length > 1
   const current = activeIndex != null && items[activeIndex] ? items[activeIndex] : null

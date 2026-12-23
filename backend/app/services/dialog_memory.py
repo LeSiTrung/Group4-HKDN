@@ -76,15 +76,13 @@ def _clean_label(value: object, *, max_length: int = MAX_LABEL_CHARS) -> str:
     return text[:max_length].strip()
 
 
-def _extract_ids(
-    values, *, limit: int = MAX_SHELF_IDS, scan_limit: int = MAX_RAW_POOL_SCAN
-) -> list[int]:
+def _extract_ids(values, *, limit: int = MAX_SHELF_IDS) -> list[int]:
     if not isinstance(values, (list, tuple)):
         return []
     out: list[int] = []
     seen: set[int] = set()
     for idx, item in enumerate(values):
-        if idx >= scan_limit:
+        if idx >= MAX_RAW_POOL_SCAN:
             break
         if _is_valid_id(item) and item not in seen:
             seen.add(item)
@@ -162,16 +160,13 @@ class Summary(BaseModel):
 _EMPTY_PROFILE = Profile()
 
 
-def compact_summary(
-    summary: Summary | None, *, max_shelves: int = MAX_SHELVES
-) -> Summary:
+def compact_summary(summary: Summary | None) -> Summary:
     """Return a strictly bounded, sanitized copy of a dialog Summary with no aliased lists."""
     if not isinstance(summary, Summary):
         return Summary()
-    shelf_limit = max(0, min(int(max_shelves), MAX_SHELVES))
     shelves: list[Shelf] = []
     raw_shelves = summary.shelves if isinstance(summary.shelves, (list, tuple)) else ()
-    for shelf in raw_shelves[:shelf_limit]:
+    for shelf in raw_shelves[:MAX_SHELVES]:
         if not isinstance(shelf, Shelf):
             continue
         ids = _extract_ids(shelf.ids, limit=MAX_SHELF_IDS)

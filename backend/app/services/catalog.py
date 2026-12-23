@@ -511,9 +511,8 @@ def _tsquery(match_expr):
         elif tok == '(':
             if cleaned and (cleaned[-1] not in ops and cleaned[-1] != '('):
                 cleaned.append('&')
-        else:
-            if cleaned and (cleaned[-1] not in ops and cleaned[-1] != '('):
-                cleaned.append('&')
+        elif cleaned and (cleaned[-1] not in ops and cleaned[-1] != '('):
+            cleaned.append('&')
         cleaned.append(tok)
     while cleaned and cleaned[-1] in ops:
         cleaned.pop()

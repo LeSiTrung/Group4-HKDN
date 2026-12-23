@@ -1412,7 +1412,6 @@ def parse_uploaded_files(
     target: str,
     defaults: dict[str, Any],
     existing_knowledge_keys: set[tuple[str, str]] | None = None,
-    existing_book_urls: set[str] | None = None,
     progress=None,
 ) -> dict[str, Any]:
     """Parse 1..10 uploaded files into validated preview records without writing to DB."""
@@ -1531,7 +1530,6 @@ def parse_uploaded_files(
     seen_book_urls: set[str] = set()
     existing_k = {knowledge_key(*pair) for pair in existing_knowledge_keys or ()}
     seen_k = set()
-    existing_b = existing_book_urls or set()
 
     for idx, (safe_name, ext, rec) in enumerate(raw_items, start=1):
         origin = str(rec.get('_origin') or f'Mục #{idx}')
@@ -1682,14 +1680,13 @@ def parse_uploaded_files(
             elif payload['source_url']:
                 seen_book_urls.add(payload['source_url'])
 
-            duplicate = payload['source_url'] in existing_b if payload['source_url'] else False
             preview_items.append({
                 'index': idx,
                 'source_file': safe_name,
                 'origin': origin,
                 'valid': not errors,
                 'errors': errors,
-                'duplicate': duplicate,
+                'duplicate': False,  # book_preview compares with the catalogue
                 'data': payload,
             })
 

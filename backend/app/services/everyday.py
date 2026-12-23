@@ -341,7 +341,7 @@ def _open_question(question):
     if not match or not _CLOCK_IN.search(match['when']):
         return None
     words = pairs[:len(match['when'].split())]
-    when = ' '.join(word for word, folded in words)
+    when = ' '.join(word for word, _ in words)
     when = re.sub(r'(?i)\b(?:thư viện|thu vien)(?: uth)?\b', ' ', when)
     if match['campus']:
         when = f'cơ sở {match["campus"][-1]} {when}'

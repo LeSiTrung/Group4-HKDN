@@ -61,7 +61,7 @@ _OPAC_SKIP_PREFIXES = (
 )
 
 
-def attach_opac_link(answer, references, mode, status):
+def attach_opac_link(answer, references, mode):
     if not answer or not answer.strip() or 'opacthuvien.ut.edu.vn/opac' in answer:
         return answer
     if answer.startswith(_OPAC_SKIP_PREFIXES) or 'ngoài phạm vi' in answer.lower():
@@ -136,7 +136,7 @@ def result(answer,status='answered',sources=None,suggestions=None,mode='faq'):
                     paragraphs[index] = replacement + paragraph[len(prefix):]
                     break
         answer = '\n\n'.join(paragraphs)
-    answer = attach_opac_link(answer, references, mode, status)
+    answer = attach_opac_link(answer, references, mode)
     return {'answer':answer,'status':status,'sources':references,'suggestions':suggestions or [],'mode':mode}
 
 

@@ -24,7 +24,7 @@ _LIBRARY_USE = re.compile(r'\b(?:thu vien|phong doc|quay (?:thu thu|muon|tra)|(?
 _SHOW_CARD = re.compile(r'\b(?:xuat trinh|trinh|quet|xac nhan tu cach)\b')
 _ACCEPTS_CARD = re.compile(r'\b(?:dung|xuat trinh|trinh|chap nhan|nhan|thay|su dung|quet|duoc khong)\b')
 _UNRELATED = re.compile(
-    r'\b(?:bach khoa|hcmut|lien thu vien|thu vien mau|sach mau|'
+    r'\b(?:bach khoa|hcmut|lien thu vien|'
     r'(?:tim|tra cuu|goi y) (?:(?:giup|ho) )?(?:(?:cho )?(?:em|minh|toi) )?'
     r'(?:(?:mot|[1-9][0-9]*) )?(?:(?:cuon|quyen) )?(?:sach|tai lieu|giao trinh|theo nhan de)|'
     r'sach ve|tac gia|isbn|ddc|'

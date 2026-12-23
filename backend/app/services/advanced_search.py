@@ -438,7 +438,7 @@ def advanced_answer(state, text, history, summary):
 
     def segment(s):
         return (
-            re.split(cuts, s, 1)[0]
+            re.split(cuts, s, maxsplit=1)[0]
             .strip()
             .removesuffix(" cua")
             .removesuffix(" va")

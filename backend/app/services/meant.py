@@ -238,7 +238,7 @@ def closest_titles(state, text, limit=5, fewest=2):
     scores, held, total = {}, {}, 0.0
     for word in asked:
         # A word the titles hold is meant as it is.
-        spelled = {near: 0.85 for near in speller.near(word)} if len(word) >= 3 and len(holders.get(word, ())) < 3 else {}
+        spelled = dict.fromkeys(speller.near(word), 0.85) if len(word) >= 3 and len(holders.get(word, ())) < 3 else {}
         spelled[word] = 1.0
         found = {}
         for near, share in spelled.items():

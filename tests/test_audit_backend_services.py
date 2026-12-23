@@ -209,7 +209,7 @@ def test_assistant_single_quotes_opac_link_and_group_room():
     assert loan_requests.extract_quoted_title("I'm reading O'Reilly's book") == ''
 
     url = 'https://opacthuvien.ut.edu.vn/opac/OSearchAdvanced.aspx?q=a(b)'
-    attached = replies.attach_opac_link('Xem kết quả.', [{'url': url}], 'faq', 'answered')
+    attached = replies.attach_opac_link('Xem kết quả.', [{'url': url}], 'faq')
     assert 'q=a%28b%29' in attached
 
     no_card_row = {

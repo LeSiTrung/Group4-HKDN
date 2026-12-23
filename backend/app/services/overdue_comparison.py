@@ -73,7 +73,7 @@ _LIBRARY_CONTEXT = re.compile(
     r'\b(?:uth|thu vien|lic|quy dinh muon tra|noi quy|phuc vu muon tra|cuon|quyen|sach|tai lieu)\b'
 )
 _EXCLUDED_TOPIC = re.compile(
-    r'\b(?:lien thu vien|mltv|bach khoa|sach mau|thu vien mau|'
+    r'\b(?:lien thu vien|mltv|bach khoa|'
     r'phat hanh|lam hu|hu hong|hanh chinh|hanh khach|mat sach)\b'
 )
 _UNRELATED_TOPIC = re.compile(
@@ -262,7 +262,7 @@ def compare_published_overdue_fees(
     else:
         if days is None:
             return None
-        has_both_public = _PUBLIC_RATE_VALUES <= mentioned_rates
+        has_both_public = mentioned_rates >= _PUBLIC_RATE_VALUES
         refers_to_conflict = has_both_public or _mentions_doc_pair(norm_all) or bool(_CONFLICT_CUE.search(norm_unquoted))
         if not (_COMPARE.search(norm_unquoted) and refers_to_conflict and _LIBRARY_CONTEXT.search(norm_all)):
             return None

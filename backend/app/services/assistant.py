@@ -799,10 +799,10 @@ def _reply_as_worded(ctx, limits, reviewed_as_asked, typed):
         chosen = selected_reader_answer(state, original_question, intent_q, turn_published_rows)
         if chosen is not None:
             return chosen
-        compound = compound_holiday_card(state, original_question, load_published=turn_published_rows)
+        compound = compound_holiday_card(state, original_question)
         if compound is not None:
             return compound
-        lunar = answer_lunar_holiday(original_question, intent_q)
+        lunar = answer_lunar_holiday(intent_q)
         if lunar is not None:
             return lunar
         wanted = wanted_question(original_question) if depth < 2 and original_question == unquoted_text(original_question) else None
@@ -846,7 +846,7 @@ def _reply_as_worded(ctx, limits, reviewed_as_asked, typed):
                 and re.search(r'\b(?:tien|phi|phat|dong)\b', intent_q)
                 and re.search(r'\b(?:giu sach (?:toi da )?(?:may|bao nhieu) ngay|'
                               r'muon (?:sach|tai lieu) (?:trong )?bao lau|thoi han muon)\b', intent_q)
-                and not re.search(r'\b(?:lien thu vien|mltv|sach mau|thu vien mau|mat sach|hu hong)\b',
+                and not re.search(r'\b(?:lien thu vien|mltv|mat sach|hu hong)\b',
                                   intent_q)):
             policy_rows = turn_published_rows()
             topics = (
@@ -907,7 +907,7 @@ def _reply_as_worded(ctx, limits, reviewed_as_asked, typed):
             return topical
     if book_id is None and not raw_opac_id and question == unquoted:
         both = depth < 2 and answer_each_part(
-            state, original_question, history, user, turn_published_rows, source,
+            state, original_question, turn_published_rows, source,
             lambda part: answer_question(state, part, [], on_stage=callback, user=user, _depth=depth + 1),
         )
         if both:
@@ -1348,14 +1348,13 @@ def _book_search_reply(
             ]
         if exact_bare:
             books = exact_bare
+        elif attributes:
+            books,semantic_status=search_books_with_status(state,query)
         else:
-            if attributes:
-                books,semantic_status=search_books_with_status(state,query)
-            else:
-                asked=typed_query(original_question,query) or query
-                books,semantic_status,near=search_topic(state,asked)
-                books=nearest(asked,books,near)
-                books=exact_titles_first(state,asked,subject_first(query, periodicals_last(original_question, books)),original_question)
+            asked=typed_query(original_question,query) or query
+            books,semantic_status,near=search_topic(state,asked)
+            books=nearest(asked,books,near)
+            books=exact_titles_first(state,asked,subject_first(query, periodicals_last(original_question, books)),original_question)
     attribute=direct[0] if direct else (book_attribute(intent_q) or (attributes[0] if attributes else None) or ('shelf' if asks_ddc else None))
     if direct and attribute not in attributes:
         attributes=[attribute,*attributes]
@@ -1787,11 +1786,10 @@ def _knowledge_reply(
     elif (procedure or computer_service) and len(rows)==1:
         # A reviewed service category is stronger than shared words about books/accounts.
         retrieval={'ranked':[(rows[0],1)],'method':'keyword', 'degraded': False}
+    elif vectors is None:
+        retrieval=retrieve_knowledge(retrieval_question,rows)
     else:
-        if vectors is None:
-            retrieval=retrieve_knowledge(retrieval_question,rows)
-        else:
-            retrieval=retrieve_knowledge(retrieval_question,rows,vectors,index_rows=index_rows)
+        retrieval=retrieve_knowledge(retrieval_question,rows,vectors,index_rows=index_rows)
     tracker = getattr(state, 'retrieval_metrics', None)
     if tracker is not None and hasattr(tracker, 'record_knowledge'):
         tracker.record_knowledge(retrieval.get('method', 'none'), degraded=bool(retrieval.get('degraded')))

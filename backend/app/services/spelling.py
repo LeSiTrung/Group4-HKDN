@@ -495,7 +495,7 @@ def _read(known, message):
         repaired.append((text, whole))
         text = whole
     loose = text.isascii()
-    spans = [match for match in _WORD.finditer(text)]
+    spans = list(_WORD.finditer(text))
     if not spans or len(spans) > 40:
         return Reading(message)
     # Words run together come apart first, so that their parts have neighbours.
@@ -514,7 +514,7 @@ def _read(known, message):
         if known.plain_words[_plain(word)] < 3 and not slip or apart >= 10 * max(1, known.plain_words[_plain(word)]) and apart >= 50:
             text = f"{text[:match.start()]}{' '.join(parts)}{text[match.end():]}"
             repaired.append((match[0], ' '.join(parts)))
-    spans = [match for match in _WORD.finditer(text)]
+    spans = list(_WORD.finditer(text))
     typed = [match[0] for match in spans]
     if sum(bool(_typed_keys(word)) and known.plain_words[_plain(word)] < 3 for word in typed) >= 2 and loose:
         # The keyboard was set wrong for the whole message, so every word carries its keys.
