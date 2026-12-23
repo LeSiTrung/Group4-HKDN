@@ -417,6 +417,16 @@ def is_thesis(book):
                 or _THESIS_TITLE.search(_fold_marks(book['title'])) or 'gvhd' in (book.get('author') or '').lower())
 
 
+# "Xây dựng" is a field of study here. "Xây dựng chiến lược kinh doanh" only uses the word as a verb.
+_BUILT = r'(?:cau|duong|cong trinh|dan dung|nen(?! tang)|mong|mat duong|nha|ham|cang|ben|san bay|thuy|giao thong|cong nghiep|co ban|can ban|do thi|co so ha tang|ket cau)'
+_BUILDS = re.compile(rf'^xay dung (?!{_BUILT}\b)\w')
+
+
+def only_a_verb(topic, title):
+    """Whether the title says what was built up, not that it is about construction."""
+    return normalize_catalog(topic) == 'xay dung' and bool(_BUILDS.match(normalize_catalog(title)))
+
+
 def closest_first(topic, books, limit=300):
     """Titles that open with the topic, other titles that name it, records that name it elsewhere, then the rest.
 
@@ -427,6 +437,8 @@ def closest_first(topic, books, limit=300):
     asked = [(normalize_catalog(text), '' if text.isascii() else _fold_marks(text)) for text in _wordings(topic)]
 
     def tier(book):
+        if only_a_verb(topic, book['title']):
+            return 3
         title = normalize_catalog(book['title'])
         starts = (title, _OPENING.sub('', title))
         opened = [place for place, (plain, accented) in enumerate(asked)

@@ -317,7 +317,7 @@ def _run_answer(request: Request, payload: ChatRequest, history, user=None):
         result = reply_to(payload.message)
     else:
         history = history_as_meant(state, history)
-        result = reply_as_meant(state, payload.message, reply_to)
+        result = reply_as_meant(state, payload.message, reply_to, history)
     result.pop('unsure', None)
     summary_question = result.pop('_summary_question')
     if not is_injected:

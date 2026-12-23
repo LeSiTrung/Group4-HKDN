@@ -21,14 +21,16 @@ Các bước dưới đây chạy trước truy xuất, không gọi mô hình n
 | Bước | Tệp | Cách làm |
 | --- | --- | --- |
 | Sửa lỗi gõ | `spelling.py` | Lấy từ và cặp từ từ danh mục đã xuất bản và hướng dẫn. Chỉ đổi một từ khi từ đứng cạnh chứng minh từ mới. Đọc được Telex, VNI gõ sót và chữ không dấu. |
-| Ý trong hội thoại | `meant.py` | “Ý mình là…”, “không phải, …” sửa câu ngay trước đó. |
+| Ý trong hội thoại | `meant.py` | “Ý mình là…”, “không phải, …” sửa câu ngay trước đó. “Ý mình là luận văn ấy” sau “mượn sách được bao lâu” được đọc là “mượn luận văn được bao lâu”. |
 | Cách nói thường gặp | `service_questions.py` | Danh sách cách nói, mỗi cách nói dẫn tới một câu hỏi mẫu. |
 | Việc thường ngày | `core_requests.py` | Mỗi việc (hủy phiếu, gia hạn, quên mật khẩu…) viết một lần, ghép với mọi cách hỏi “ở đâu”, “thế nào”, “khi nào”, “được không”. |
 | Yêu cầu sách | `asked_subject.py`, `book_wording.py`, `reading_need.py` | Đưa mọi cách nói về dạng “Tìm sách về X”. Số cuốn (“cho em 2 cuốn về X”) là số thẻ cần hiện, không phải từ trong nhan đề. |
 | Chỉ nêu chủ đề | `topic_menu.py` | “Em muốn hỏi về thẻ” nhận lại câu hỏi “Bạn cần biết gì về thẻ thư viện?” cùng bốn lựa chọn. |
 | Câu hỏi gần nhất | `nearest_question.py` | Điểm là cosine đã trừ trung bình cộng 0,5 lần độ trùng từ TF-IDF. Từ 0,8 trở lên và hơn câu kế tiếp 0,25 thì trả lời, kèm dòng “Mình hiểu bạn muốn hỏi: …”. Thấp hơn thì đưa các câu gần nhất để bạn đọc chọn. |
+| Hai chủ đề | `compared_topics.py` | “So sánh sách java và python”, “vi mô khác vĩ mô thế nào” nhận sách của từng chủ đề trong một danh sách đánh số, kèm nút so sánh hai cuốn. |
+| Chủ đề bị che | `core_subject.py` | Chạy khi câu gốc không ra kết quả. “Có gì cho dân xây dựng không ad” được tìm lại bằng “Tìm sách về xây dựng”, và chỉ dùng khi danh mục thật sự có sách. |
 
-Câu có dạng hỏi dịch vụ không được trả lời bằng sách chỉ vì trùng vài từ. Câu ngoài phạm vi thư viện vẫn bị từ chối ngắn gọn.
+Câu có dạng hỏi dịch vụ không được trả lời bằng sách chỉ vì trùng vài từ. Ngược lại, yêu cầu tìm sách không được trả lời bằng một mục hướng dẫn gần như không có từ chung. Câu ngoài phạm vi thư viện vẫn bị từ chối ngắn gọn.
 
 Giới hạn đo được: trên 14.944 lỗi gõ sinh ngẫu nhiên, bộ sửa khôi phục đúng 64%, giữ nguyên 33% và sửa sai 2%. Khi bỏ từng cách nói ra khỏi danh sách rồi hỏi lại (1.054 lượt), câu hỏi đúng đứng đầu ở 53,3% và nằm trong ba câu đầu ở 77,1%. Vì vậy câu chưa rõ được hỏi lại thay vì đoán. Đây là lỗi gõ và cách nói do nhóm tạo, chưa phải nhật ký của bạn đọc.
 

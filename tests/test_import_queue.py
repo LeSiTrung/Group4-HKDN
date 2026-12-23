@@ -5,7 +5,7 @@ from time import time
 import pytest
 from app.database.errors import Unavailable
 from app.services import import_queue
-from database import Store
+from database import Store, finish
 from fastapi import HTTPException
 
 
@@ -21,10 +21,6 @@ def queue(store):
         yield instance
     finally:
         instance.close()
-
-
-def finish(queue, key):
-    queue.jobs[key]['future'].result(timeout=5)
 
 
 def test_cancel_during_parse_does_not_restore_preview(queue, monkeypatch):

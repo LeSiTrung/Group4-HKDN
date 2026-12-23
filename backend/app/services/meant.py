@@ -10,9 +10,11 @@ from math import log
 
 from . import nearest_question, spelling
 from .catalog import normalize_catalog, public_books_by_ids
+from .compared_topics import compare_topics
+from .core_subject import searches_left, writer_left
 from .followup import WHICH_BOOK, names_this_book
 from .knowledge import published_rows
-from .named_title import exactly_named, title_words
+from .named_title import exactly_named, holds_topic, title_words
 from .nearest_question import NOT_SURE_WHICH, UNDERSTOOD
 from .reader_help import CONTACT_LINES
 from .topic_request import NOTHING_NAMED
@@ -24,6 +26,14 @@ _CORRECTS = re.compile(
 # "Ý mình là ngày 2/9" and "ý mình là bản 2008" change a detail of the question before, which the follow-up rules read whole.
 _DETAIL = re.compile(r'\d|^(?:bản|ban|cơ sở|co so|ngày|ngay|hôm|hom|thứ|thu|chủ nhật|chu nhat|lễ|le|tết|tet|năm|nam|tháng|thang|cuốn (?:đầu|sau|kia|này|đó|trên)|cuon (?:dau|sau|kia|nay|do|tren))(?!\w)', re.IGNORECASE)
 _QUOTED = re.compile(r'["“”«»]')
+# "Ý mình là sách đặt trước ấy": the last word only points back.
+_POINTS_BACK = re.compile(r'(?<=\S)(?:\s+(?:ấy|á|đấy|cơ|mà|nha|nhé|nhe|ạ|kìa))+\s*[.!?]*$', re.IGNORECASE)
+# What a question about the service may be corrected to. On its own it asks nothing, so the question before it is read again with it.
+_THING = re.compile(
+    r'^(?:cuon |cac |loai )?(?:(?:sach|cuon|phieu|tai lieu) )?(?:dat truoc|dat cho|giu cho|dang ky truoc|da dang ky|dang ky tren web|het ban|luan van|luan an|khoa luan|do an|tap chi|bao|giao trinh|sach giao trinh|sach tham khao|tham khao|dia cd|cd|cd rom|tai lieu so|ebook|'
+    r'ngoai van|giang vien|hoc vien|cao hoc|hoc vien cao hoc|cuu sinh vien|sinh vien nam cuoi|nguoi ngoai truong)$')
+_OPENS = re.compile(r'^\s*(?:(?:thế|the|vậy|vay|còn|con|à|a|rồi|roi|thì|thi)\s+)+', re.IGNORECASE)
+_THE_BOOK = re.compile(r'(?<!\w)(?:cuốn sách|cuon sach|sách|sach|cuốn|cuon)(?!\w)', re.IGNORECASE)
 _NOTHING_ASKED = frozenset((  # noqa: SIM905
     'sach giao trinh bai giang tai lieu cuon quyen tim kiem muon doc hoc ve cho em minh toi co khong nao gi hay cua va cac nhung mot tac gia chu de thu vien trong xem can hoi xin giup').split())
 
@@ -51,12 +61,23 @@ def meant_text(state, message):
     """The message with its slips repaired. "Không phải, ý mình là sách kinh tế" asks for "sách kinh tế"."""
     corrected = _CORRECTS.match(message or '')
     if corrected and not _DETAIL.search(corrected['rest']):
-        message = corrected['rest']
+        message = _POINTS_BACK.sub('', corrected['rest'])
     if nearest_question.worded_as(message):
         return spelling.Reading(message)
     reading = spelling.read(state, message)
     # A title is right as it stands, however odd its words are.
     return spelling.Reading(message) if reading.text != message and exactly_named(state, message) else reading
+
+
+def _asked_again(message, history):
+    """"Ý mình là luận văn ấy" after "mượn sách được bao lâu" asks "mượn luận văn được bao lâu"."""
+    corrected = _CORRECTS.match(message or '')
+    thing = _POINTS_BACK.sub('', corrected['rest']).strip(' .,!?') if corrected else ''
+    before = next((turn['content'] for turn in reversed(history or []) if turn.get('role') == 'user' and isinstance(turn.get('content'), str)), '')
+    if not before or len(before) > 120 or not _THING.match(normalize_catalog(thing)):
+        return None
+    before = _OPENS.sub('', before).strip()
+    return _THE_BOOK.sub(lambda _: thing, before, count=1) if _THE_BOOK.search(before) else f'{thing} {before}'
 
 
 def history_as_meant(state, history):
@@ -95,13 +116,41 @@ def _says_yes_to_something_else(reply, what):
     return reply.get('mode') == 'faq' and reply['answer'].startswith('Có') and not asked & set(normalize_catalog(reply['answer']).split())
 
 
-def reply_as_meant(state, message, answer):
+def _subject_alone(text, answer):
+    """The books on the subject itself, when the words around it kept the search from finding any."""
+    for search in searches_left(text):
+        other = answer(search) if normalize_catalog(search) != normalize_catalog(text) else {}
+        if other.get('books') and other['status'] == 'answered' and not other['answer'].startswith(NOTHING_NAMED):
+            return _with_lead({**other, 'unsure': None}, f'{UNDERSTOOD}**{search}**')
+    return None
+
+
+def _others_by_writer(text, answer):
+    """No "java" by Phạm Văn Ất: say so, and show what that writer has here."""
+    asked = writer_left(text)
+    other = answer(f'Tìm sách của tác giả {asked[1]}') if asked else {}
+    if not other.get('books') or other['status'] != 'answered' or other['answer'].startswith(NOTHING_NAMED):
+        return None
+    if any(holds_topic(asked[0], {'title': book['title']}) for book in other['books']):
+        # The title does carry the words, so nothing is missing.
+        return answer(f'Tìm sách {asked[0]} của tác giả {asked[1]}')
+    return _with_lead({**other, 'unsure': None}, f'Mình chưa thấy tài liệu nào về **{asked[0]}** của **{asked[1]}**. Dưới đây là các tài liệu khác của tác giả này.')
+
+
+def reply_as_meant(state, message, answer, history=None):
     """`answer(text)` gives the reply to one text. It runs again only when the first reading finds nothing."""
+    message = _asked_again(message, history) or message
     reading = meant_text(state, message)
+    side_by_side = compare_topics(reading.text, answer)
+    if side_by_side:
+        return side_by_side
     reply = answer(reading.text)
     written = as_written(state, message, reply) or as_written(state, reading.text, reply) or close_to(state, reading.text, reply)
     if written:
         return {**reply, 'unsure': None, 'suggestions': [], **written}
+    about_service = _ASKS_ABOUT_SERVICE.search(normalize_catalog(reading.text))
+    if reply['answer'].startswith(MANY_CLOSE) and not about_service and (alone := _subject_alone(reading.text, answer)):
+        return alone
     there = _ASKS_WHAT_IS_THERE.match(reading.text)
     if there and (reply.get('unsure') or reply['answer'].startswith((NOTHING_NAMED, MANY_CLOSE, NOT_SURE_WHICH)) or _says_yes_to_something_else(reply, there['what'])):
         near = nearest_question.nearest(state, reading.text)
@@ -111,9 +160,14 @@ def reply_as_meant(state, message, answer):
     if reply.get('books') and reply['answer'].startswith(NOTHING_NAMED):
         # Books that only come near may answer a question about a service. Offer that reading next to them.
         near = nearest_question.nearest(state, reading.text)
-        if _ASKS_ABOUT_SERVICE.search(normalize_catalog(reading.text)) and (asked := _service_meant(near)):
+        if about_service and (asked := _service_meant(near)):
             return _answered_or_offered(reply, asked, near, answer)
+        alone = _subject_alone(reading.text, answer)
+        if alone:
+            return alone
         reply = {**reply, 'suggestions': list(dict.fromkeys([*nearest_question.choices(near, floor=_MAY_BE_A_SERVICE, limit=2), *(reply.get('suggestions') or [])]))[:4]}
+    if reply['status'] == 'not_found' and reply.get('mode') == 'catalog' and not reply.get('books') and (same_writer := _others_by_writer(reading.text, answer)):
+        return same_writer
     if not reply.get('unsure'):
         return _with_lead(reply, f'{UNDERSTOOD}**{reading.text}**') if reading.changed and not reply['answer'].startswith(UNDERSTOOD) else reply
     service = nearest_question.nearest(state, reading.text)
@@ -127,11 +181,13 @@ def reply_as_meant(state, message, answer):
     if reply['unsure'] == 'policy':
         offered = nearest_question.choices(service, floor=_CLEARLY_A_SERVICE)
         return _asks_which(reply, offered) if offered else reply
+    alone = None if about_service else _subject_alone(reading.text, answer)
+    if alone:
+        return alone
     for guess in () if nearest_question.outside(service) else spelling.guesses(state, reading.text):
         other = answer(guess)
         if _found(other):
             return _with_lead(other, f'Mình chưa thấy kết quả cho đúng câu bạn viết. Có phải bạn muốn hỏi: **{guess}**?')
-    about_service = _ASKS_ABOUT_SERVICE.search(normalize_catalog(reading.text))
     asked = _service_meant(service) if about_service else [] if reply['unsure'] == 'books' else nearest_question.choices(service, floor=_CLEARLY_A_SERVICE)
     if asked:
         return _asks_which(reply, asked)

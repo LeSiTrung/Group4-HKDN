@@ -12,7 +12,14 @@ from .catalog import (
 from .llm_service import extract_book_topic
 from .named_title import holds_topic, periodicals_last
 from .rag_service import normalize
-from .topic_request import closest_first, full_names, names_topic, nearest, typed_query
+from .topic_request import (
+    closest_first,
+    full_names,
+    names_topic,
+    nearest,
+    only_a_verb,
+    typed_query,
+)
 
 BEGINNER=r'nguoi moi(?: bat dau)?|moi(?: bat dau)? hoc|tu dau|nhap mon|co ban|can ban|dai cuong|nguyen ly|beginner|introduction|introductory|fundamentals'
 ADVANCED=r'nang cao|chuyen sau|advanced'
@@ -132,6 +139,9 @@ def recommend_books(state,question):
     if not names_topic(asked,books[:5]):
         books,named=nearest(asked,books,meaning_ids()),False
     books=[book for book in books if holds_topic(asked,{'title':book['title'],'subjects':book.get('subjects') or (book.get('marc') or {}).get('subjects')})] or [book for book in books if holds_topic(asked,book)] or books
+    if level:
+        # Some records carry a dozen tags. "Fundamentals of Wireless Communication" is tagged "Lập trình Web" and is no first book on it.
+        books=[book for book in books if holds_topic(asked,{'title':book['title']})] or books
     preferred=[]
     for book in books:
         text=_book_level_text(book)
@@ -156,7 +166,7 @@ def recommend_books(state,question):
         has_summary=bool((marc.get('summary') or '').strip())
         # "Dùng cho ngành Logistics" after the colon names the readers, not the subject.
         main_title=re.split(r'\s:|:\s',book['title'])[0]
-        named=2 if holds_topic(asked,{'title':main_title}) else 1 if holds_topic(asked,{'title':book['title']}) else 0
+        named=0 if only_a_verb(asked,book['title']) else 2 if holds_topic(asked,{'title':main_title}) else 1 if holds_topic(asked,{'title':book['title']}) else 0
         # "Giáo trình Logistics" is on logistics, "Giáo trình tài chính … dịch vụ logistics" only touches it.
         opens=re.sub(r'^(?:(?:'+TEACHING+r'|nhap mon|co so|ly thuyet)\s+)+','',normalize(main_title)).startswith(normalize(asked))
         levelled=bool(level and re.search(r'\b(?:'+(BEGINNER if level=='beginner' else ADVANCED)+r')\b',normalize(book['title'])))

@@ -1371,7 +1371,7 @@ def _handle_claimed_event(state, runtime: _ChannelRuntime, channel: str, ev: _Va
                         resolved, question = dialog_memory.resolve(state, text, known_history, session_summary, _EMPTY_PROFILE)
                         return {**(_call_answer(state, question, known_history) if resolved is None else resolved), '_asked': question}
 
-                    result = reply_as_meant(state, ev.clean_text, reply_to)
+                    result = reply_as_meant(state, ev.clean_text, reply_to, known_history)
                     effective_question = result.pop('_asked')
                 else:
                     result = _call_answer(state, effective_question, session_history)

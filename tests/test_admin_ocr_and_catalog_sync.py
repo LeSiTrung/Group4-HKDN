@@ -16,6 +16,7 @@ from app.main import create_app
 from app.services import catalog_sync, dspace_catalog, ocr_service, opac_availability
 from app.services.catalog import BookInput, save_book
 from app.services.knowledge import today
+from database import finish
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw, ImageFont
 from pypdf import PdfWriter
@@ -732,7 +733,7 @@ def test_background_preview_isolated_cancel_and_no_commit(app_env, target):
                       data={'background': 'true'})
     assert res.status_code == 200, res.text
     key = res.json()['id']
-    app.state.import_queue.jobs[key]['future'].result(timeout=10)
+    finish(app.state.import_queue, key)
     row = client.get(path, params={'target': target}).json()[0]
     assert row['state'] == 'ready' and row['completed'] == 1, row
     assert client.get(f'{path}/{key}').json()['items'][0]['data']['title'] == 'Nhập nền'
@@ -766,7 +767,7 @@ def test_preview_survives_app_restart_until_owner_discards_it(tmp_path, monkeypa
         response = first.post('/api/admin/knowledge/import/parse', data={'background': 'true'},
                               files={'files': ('faq.json', json.dumps([_draft('Resume preview')]).encode())})
         key = response.json()['id']
-        first.app.state.import_queue.jobs[key]['future'].result(timeout=15)
+        finish(first.app.state.import_queue, key)
         deadline = first.get(path, params={'target': 'knowledge'}).json()[0]['deadline']
     with TestClient(create_app(tmp_path, testing=True), headers=HEADERS) as second:
         assert second.post('/api/auth/login', json=account).status_code == 200
@@ -810,7 +811,7 @@ def test_partial_text_scan_recovers_body_in_background(app_env, monkeypatch):
     res = client.post('/api/admin/knowledge/import/parse', files={'files': ('partial.pdf', mixed.getvalue())},
                       data={'background': 'true', 'source_url': 'https://lic.ut.edu.vn/rules'})
     job_id = res.json()['id']
-    app.state.import_queue.jobs[job_id]['future'].result(timeout=45)
+    finish(app.state.import_queue, job_id, timeout=45)
     path = '/api/admin/import-jobs/' + job_id
     result = client.get(path).json()
     assert result['files'][0]['partial_pages'] == 1 and result['files'][0]['ocr_pages'] == 1

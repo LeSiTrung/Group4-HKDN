@@ -16,6 +16,13 @@ def contents(store):
                 for table in ('books', 'book_dspace_sync', 'audit')]
 
 
+def finish(queue, key, timeout=15):
+    """Wait for a preview. A job that is no longer held in memory has already been saved."""
+    job = queue.jobs.get(key)
+    if job:
+        job['future'].result(timeout=timeout)
+
+
 def add(dsn, statements):
     """Records with chosen ids; the next record without one continues after them. Nothing waits to be indexed."""
     with psycopg.connect(dsn) as pg:

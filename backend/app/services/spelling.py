@@ -43,7 +43,7 @@ _NAMES = frozenset('wifi ebook ebooks opac dspace proquest online offline email 
 # Words every request may hold. They say nothing about the word beside them.
 _FILLERS = frozenset((  # noqa: SIM905
     'sách về tìm kiếm cho em mình tôi có không cuốn quyển các những một vài và hay hoặc của với ở tại trong là gì nào này đó kia thì mà ạ nhé nha ơi giúp hộ cần muốn xin hỏi ad bạn đọc xem mượn ko k được bao nhiêu '
-    'rằng vẫn như thế nào sao từ đến để khi nếu đã đang sẽ còn nữa thêm nên phải bị vậy đi ra vào lên xuống dạ vâng ok rồi chưa nhỉ hả đâu mấy').split())
+    'rằng vẫn như thế nào sao từ đến để khi nếu đã đang sẽ còn nữa thêm nên phải bị vậy đi ra vào lên xuống dạ vâng ok rồi chưa nhỉ hả đâu mấy dù tuy vì').split())
 _PLAIN_FILLERS = frozenset(normalize_catalog(word) for word in _FILLERS) - {'do', 'co', 'the', 'la', 'hay', 'dau', 'den', 'ra'}
 # The words a request opens with, so "sáhc" and "timf" are found without a neighbour.
 _REQUEST = ('sách', 'tìm', 'mượn', 'giáo', 'thư', 'viện', 'luận', 'tài', 'liệu', 'khóa', 'trình', 'cuốn', 'quyển')

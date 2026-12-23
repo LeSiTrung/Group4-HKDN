@@ -386,8 +386,11 @@ def holds_topic(topic, book, share=0.75):
     if any(all(same(*pair) for pair in zip(wanted, held[start:start + size], strict=True)) for start in range(len(held) - size + 1)):
         return True
     named = spelled(title)
-    hits = sum(any(same(want, found) for found in named) for want in wanted)
-    return hits >= share * size if size > 2 else False
+    missing = [want for want in wanted if not any(same(want, found) for found in named)]
+    # Three words of "kinh tế vi mô" stand in "kinh tế vĩ mô", and the fourth says it is another subject.
+    if any(want[0] == found[0] for want in missing for found in named):
+        return False
+    return size - len(missing) >= share * size if size > 2 else False
 
 
 _SPECIALISED = re.compile(r'\b(?:chuyen nganh|business|marine|maritime|nautical|sea\w*|ship\w*|engineer\w*|thuong mai|kien truc|xay dung|thiet ke|thi cong|law|hoi thao|teaching|day hoc|'

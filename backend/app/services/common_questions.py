@@ -371,7 +371,7 @@ _ENTRIES = (
         f'Mình chưa có thông tin đã xác nhận về nơi giữ đồ thất lạc. Không đến ngay được thì bạn gọi trước:\n{CONTACT_LINES}',
         ['Thư viện mở cửa lúc mấy giờ hôm nay?', 'Thư viện UTH ở đâu?'], 'needs_confirmation'),
     _entry(
-        r'\b(?:che do|giao dien|nen|mau nen|theme) (?:toi|sang|den|trang|ban dem)\b|\b(?:dark|light) ?(?:mode|theme)\b',
+        r'\b(?:che do|giao dien|nen|mau nen|theme) (?:toi|sang|den|trang|ban dem)\b(?! (?:co so|cs|thu vien|quay|dau|cho nao|noi nao|luc|may|gio|khi|khu|phong|truoc|som|do|day|gap|ngay|buoi|thang|tuan|truong|mot|vao))|\b(?:dark|light) ?(?:mode|theme)\b',
         '**Có. Bạn bấm biểu tượng mặt trời, mặt trăng hoặc màn hình ở góc trên bên phải.** Mỗi lần bấm, trang chuyển lần lượt: theo thiết bị, sáng, tối.',
         ['Bạn làm được gì?', _BORROW], topics=()),
     _entry(

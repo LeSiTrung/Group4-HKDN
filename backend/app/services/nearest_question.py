@@ -14,6 +14,7 @@ from itertools import pairwise
 from math import log, sqrt
 from typing import NamedTuple
 
+from .core_subject import searches_left
 from .everyday import _core
 from .rag_service import normalize
 from .service_questions import phrases
@@ -33,6 +34,7 @@ _OUTSIDE = 0.75
 _SURE_ENTRY = 0.7  # a guide entry this close answers, whatever the phrasebook holds
 _BEATS = 0.1
 _WORDS_ONLY = 1.35  # brings the score from shared words alone to the scale used with vectors
+_FEW_WORDS = 0.34  # shared with a guide entry, when the message asks for books
 _BATCH = 16
 _lock = threading.Lock()
 
@@ -323,8 +325,15 @@ def entry_score(state, text, wordings):
 
 
 def off_the_mark(state, text, answered, near):
-    """Whether the guide entry about to answer is far from the message while the phrasebook is close. Needs the vectors to say so."""
-    if not near or same_question(near) or _prepared(state) is None:
+    """Whether the guide entry about to answer is far from the message while the phrasebook is close."""
+    if same_question(near):
+        return False
+    if _prepared(state) is None:
+        # Without the vectors only the words can tell. A short request for books that shares next to none with the entry is not about it.
+        if len(text.split()) > 16 or not searches_left(text) or clear_question(near) or near and near[0].score >= _CLOSE:
+            return False
+        return max(_words_alike(text, wording) for wording in answered) < _FEW_WORDS
+    if not near:
         return False
     offered = choices(near)
     if offered and near[0].question not in answered:

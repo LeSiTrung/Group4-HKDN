@@ -32,13 +32,15 @@ Nhánh `feat/defense-kit` từ `bdbcd6e` (`main`). Không đổi lược đồ.
   - Trang tra cứu đưa nhan đề đúng dấu lên trước nhan đề chỉ trùng chữ.
 - **Đoán ý và hỏi lại (chi tiết ở `docs/rag-pipeline.md`):**
   - `spelling.py` sửa lỗi gõ bằng từ và cặp từ có trong danh mục, chỉ đổi khi từ đứng cạnh chứng minh. Trên 14.944 lỗi gõ sinh ngẫu nhiên: 64% khôi phục đúng, 33% giữ nguyên, 2% sửa sai.
-  - `service_questions.py` (1.312 cách nói, 192 câu hỏi mẫu) và `core_requests.py` (việc thường ngày ghép với mọi cách hỏi).
+  - `service_questions.py` (1.348 cách nói, 192 câu hỏi mẫu) và `core_requests.py` (việc thường ngày ghép với mọi cách hỏi).
   - `nearest_question.py` tìm câu hỏi gần nhất. Rõ thì trả lời kèm “Mình hiểu bạn muốn hỏi: …”, chưa rõ thì đưa lựa chọn. Bỏ từng cách nói ra rồi hỏi lại: đúng ngay câu đầu 53,3%, trong ba câu đầu 77,1%.
   - `topic_menu.py` hỏi lại khi tin nhắn chỉ nêu chủ đề (“em muốn hỏi về thẻ với phí”). `shelf_number.py` giải thích nhóm Dewey của ký hiệu xếp giá.
   - `meant.py` giữ ý qua các lượt (“ý mình là…”, “không phải, …”) và không trả lời câu hỏi dịch vụ bằng sách chỉ trùng vài từ.
   - Số cuốn trong yêu cầu là số thẻ cần hiện. Bản đang chạy trước đó đem số 2 trong “giúp em 2 cuốn sách về logistics” đi tìm trong nhan đề.
   - Viết tắt kiểu tin nhắn (“đc k”, “sv nn mượn đc k ạ”) và câu không dấu được khôi phục trước khi đọc. Trên 1.240 cách nói bỏ hết dấu, 93,8% số từ được khôi phục đúng.
-  - Tám bộ câu hỏi thư viện viết mới, mỗi bộ hơn 100 câu, có 28%, 28%, 23%, 14%, 25%, 21%, 27% và 21% câu trả lời chưa tốt ở lần hỏi đầu. Cả tám bộ đã dùng để sửa nên không còn là bộ kiểm tra độc lập.
+  - Tám bộ câu hỏi thư viện viết mới, mỗi bộ hơn 100 câu, có 28%, 28%, 23%, 14%, 25%, 21%, 27% và 21% câu trả lời chưa tốt ở lần hỏi đầu. Hai bộ ngắn hỏi thêm ngày 23/12 (60 và 50 câu) đều khoảng 28%. Cả mười bộ đã dùng để sửa nên không còn là bộ kiểm tra độc lập.
+  - `compared_topics.py` đưa sách của từng chủ đề khi bạn đọc so sánh hai chủ đề. `core_subject.py` tách chủ đề ra khỏi câu nói vòng khi câu gốc không ra kết quả.
+  - Gợi ý cho người mới không còn lẫn “kinh tế vi mô” với “kinh tế vĩ mô”, và ưu tiên sách có nhan đề đúng chủ đề. “Nên tới cơ sở nào” không còn bị hiểu là “nền tối”.
 - **Công cụ cho người quản trị (chi tiết ở `docs/admin-workspace.md`):**
   - Trang đầu của thủ thư là **Công việc hôm nay**: việc đang chờ có số đếm, lối tắt viết câu trả lời, đăng nội dung, mượn trả, giờ mở cửa. Trang tổng quan của quản trị viên có cùng lối tắt.
   - Biểu mẫu viết câu trả lời chỉ còn phần cần thiết, chọn lại nguồn đã dùng, báo câu hỏi trùng, **Hỏi thử** xem chatbot sẽ trả lời gì trước khi lưu. Lưu và gửi duyệt hoặc xuất bản trong một bước.
@@ -52,12 +54,12 @@ Nhánh `feat/defense-kit` từ `bdbcd6e` (`main`). Không đổi lược đồ.
 - **Biểu thức chính quy:** viết lại các biểu thức có thể chạy rất lâu với tin nhắn dài lặp lại. Ký tự NUL trả 422 thay vì lỗi 500 trên PostgreSQL.
 - **Chỉ mục vectơ:** bí danh `books_v2`, `knowledge_v2` nay đi theo cả bộ sưu tập đã dựng sẵn trước khi đổi mô hình.
 - **Chữ viết sai trong danh mục:** 73 biểu ghi có ký tự tổ hợp hỏng được sửa. Danh sách trước khi sửa được giữ lại.
-- **Kiểm chứng:** 3.745 Pytest đạt trong 166 tệp, 3 ca bỏ qua (hai ca cần Tesseract tiếng Việt, một ca cần bộ lệnh `pg_dump` cài trên máy), tất cả chạy trên PostgreSQL 16; 454/454 Vitest (52 bộ); 92/92 RAG (trích dẫn 56/56, từ chối 35/35); mọi thao tác quản trị thử với từng vai trò; 18.593 yêu cầu sai định dạng không gây lỗi 500; 2.256 tin nhắn dài lặp lại, chậm nhất 0,37 giây; 6/6 luồng Chrome và Edge; Ruff sạch. Ngoài ra hỏi lại 4.900 câu tự nhiên với tìm kiếm theo nghĩa bật.
+- **Kiểm chứng:** 3.807 Pytest đạt trong 168 tệp, 3 ca bỏ qua (hai ca cần Tesseract tiếng Việt, một ca cần bộ lệnh `pg_dump` cài trên máy), tất cả chạy trên PostgreSQL 16; 454/454 Vitest (52 bộ); 92/92 RAG (trích dẫn 56/56, từ chối 35/35); mọi thao tác quản trị thử với từng vai trò; 18.593 yêu cầu sai định dạng không gây lỗi 500; 2.256 tin nhắn dài lặp lại, chậm nhất 0,37 giây; 6/6 luồng Chrome và Edge; Ruff sạch. Ngoài ra hỏi lại 4.900 câu tự nhiên với tìm kiếm theo nghĩa bật.
 - **Diễn tập trên bản sao cơ sở dữ liệu thật:** mượn, trả, phí, xác nhận VNPAY giả lập đều đạt. Tạo dữ liệu mẫu hai lần liên tiếp rồi gỡ, số tài khoản, phiếu mượn, hội thoại, kho và danh mục của người khác giữ nguyên. Ảnh container trước đó vẫn chạy được trên cùng lược đồ. Lần đầu lộ lỗi không gửi lại cookie `Secure`, đã sửa và thêm test.
 - **PostgreSQL là cơ sở dữ liệu duy nhất (ADR-0006, 23/12/2026):**
   - Bỏ lớp SQLite và FTS5, kho đồng bộ hai máy `uth_sync`, bảy công cụ chuyển đổi, hai tệp Compose riêng và nút sao lưu tệp SQLite trong trang quản trị.
   - `python -m app.cli init-db` tạo hoặc nâng schema. `compose.yaml` có sẵn dịch vụ `postgres` và chạy bước này trước ứng dụng. Đã dựng thử từ máy trống tới khi `/ready` báo sẵn sàng, sao lưu, khôi phục vào cơ sở dữ liệu mới, dừng rồi mở lại PostgreSQL.
-  - Mỗi ca kiểm thử có cơ sở dữ liệu riêng nhân bản từ một mẫu. Số ca giảm từ 4.100 xuống 3.745 vì nhiều ca trước đây chạy hai lần trên hai hệ, cộng với các ca chỉ dành cho SQLite đã bỏ.
+  - Mỗi ca kiểm thử có cơ sở dữ liệu riêng nhân bản từ một mẫu. Số ca giảm từ 4.100 xuống 3.745 vì nhiều ca trước đây chạy hai lần trên hai hệ, cộng với các ca chỉ dành cho SQLite đã bỏ. Sau đó thêm 65 ca cho cách hỏi mới.
   - Bản trình diễn dùng container `uth-demo-db`. Nạp 27.969 biểu ghi mất khoảng 50 giây ở lần đầu, các lần sau dùng lại.
   - Lỗi chỉ có ở PostgreSQL tìm thấy khi chuyển kiểm thử: tra một từ gõ sai (`olimpic`) không ra sách; ô tìm kiếm của cán bộ phân biệt chữ hoa và chữ thường; hai lượt nhập cùng lúc lưu trùng một trang; cấu hình Compose dùng máy chủ `postgres` nội bộ bị từ chối vì không có TLS. Tất cả đã sửa.
   - Lỗi giao diện tìm thấy khi chạy sáu trình duyệt dưới tải: chữ vừa gõ ở mười ô nhập có thể bị mất khi trang bận. Trước khi sửa lỗi 5/16 lượt, sau khi sửa 0/24 lượt.

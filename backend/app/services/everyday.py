@@ -217,6 +217,12 @@ _WAITS_FOR = re.compile(
 _SCALE_OF = re.compile(r'\b(?P<word>mô|(?<=vi )mo|(?<=quy )mo)\s+(?:của|cua)\s+(?P<next>\w)')
 _FEE_THIS_YEAR = re.compile(r'(?<=\w)\s+(?:trong\s+)?n[ăa]m\s+(?:nay|này|20\d\d)\b(?=.*(?:bao nhiêu|bao nhieu|thế nào|the nao|sao|mấy|may)|\W*$)', re.IGNORECASE)
 # The rules in force answer "quy định mượn sách năm 2026".
+_MY_FACULTY = re.compile(r'\b(học|hoc|sinh viên|sinh vien|sv) khoa (?!học\b|hoc\b)', re.IGNORECASE)
+_MY_YEAR = re.compile(r'(?P<field>\b(?:học|hoc)\s+(?:ngành |nganh )?\S[^,.?!\d]{1,40}?)\s+(?:năm|nam) (?:[1-6]|hai|ba|tư|tu)(?=\s+(?:cần|can|nên|nen|thì|thi|muốn|muon|phải|phai|đọc|doc|có|co)\b)', re.IGNORECASE)
+_KNOWS_NOTHING = re.compile(r'\b(?:cho|dành cho|danh cho)\s+(?:người|nguoi|bạn|ban|đứa|dua|em|mình|minh|sinh viên|sinh vien)\s+(?:(?:hoàn toàn|hoan toan)\s+)?(?:chưa|chua|không|khong)\s+(?:biết|biet|học|hoc)\s+(?:gì|gi|bao giờ|bao gio)(?:\s+(?:cả|ca|hết|het))?', re.IGNORECASE)
+# "Cuốn nào có chữ hàng không trong tên": the words before "trong tên" are the title's.
+_WORD_IN_TITLE = re.compile(r'^.*?\b(?:sách|sach|cuốn|cuon|quyển|quyen|tài liệu|tai lieu)\b.*?\b(?:có|co)\s+(?:chữ|chu|từ|tu|cụm từ|cum tu)\s+["“]?(?P<word>[^"“”]+?)["”]?\s+(?:trong|ở|o)\s+(?:tên|ten|nhan đề|nhan de|tựa|tua|tiêu đề|tieu de)\b', re.IGNORECASE)
+_LATEST_ISSUE = re.compile(r'\b((?:tạp chí|tap chi)\s+\S.*?)\s+(?:số|so|kỳ|ky)\s+(?:mới nhất|moi nhat|mới|moi|gần đây|gan day|tháng này|thang nay)\b', re.IGNORECASE)
 _RULE_THIS_YEAR = re.compile(
     r'^(?P<rest>(?=.*\b(?:quy định|quy dinh|nội quy|noi quy|thủ tục|thu tuc|cách|cach|hướng dẫn|huong dan|điều kiện|dieu kien)\b)(?=.*\b(?:mượn|muon|trả|tra|gia hạn|gia han|thẻ|the|thư viện|thu vien)\b)'
     r'(?!.*\b(?:về luật|luận văn|luan van)\b).{6,80}?)\s+(?:(?:trong|của|cua)\s+)?(?:năm học|nam hoc|năm|nam)\s+(?:20\d\d(?:\s*-\s*20\d\d)?|nay|này)\s*[?.!]*$', re.IGNORECASE)
@@ -255,6 +261,13 @@ def tidy(question):
     changed = _CHANGED_MIND.match(question)
     if changed and len(changed['rest'].split()) >= 2:
         question = changed['rest']
+    # "Học khoa CNTT năm 3": the faculty and the year say who is asking. "Khoa học" is one word.
+    question = _MY_YEAR.sub(r'\g<field>', _MY_FACULTY.sub(r'\1 ngành ', question))
+    question = _KNOWS_NOTHING.sub('cho nguoi moi bat dau' if question.isascii() else 'cho người mới bắt đầu', question)
+    in_title = _WORD_IN_TITLE.match(question)
+    if in_title:
+        question = f"Tìm sách {in_title['word'].strip()}"
+    question = _LATEST_ISSUE.sub(r'\1', question)
     rule = _RULE_THIS_YEAR.match(question)
     question = rule['rest'] if rule else question
     if re.match(r'(?i)(?:mức |tiền )?(?:phí|phạt|tiền phạt)\b', question):
@@ -690,7 +703,7 @@ _OUTSIDE_DB = re.compile(
 _DB_LABELS = {'ieee': 'IEEE Xplore', 'ieee xplore': 'IEEE Xplore', 'ieee explore': 'IEEE Xplore', 'ieeexplore': 'IEEE Xplore', 'science direct': 'ScienceDirect', 'sciencedirect': 'ScienceDirect',
               'springer link': 'SpringerLink', 'springerlink': 'SpringerLink', 'web of science': 'Web of Science', 'jstor': 'JSTOR', 'acm digital library': 'ACM Digital Library',
               'ebscohost': 'EBSCO', 'ebsco': 'EBSCO', 'sage journals': 'SAGE Journals'}
-_AUDIO = re.compile(r'\b(?:sach noi|audio ?books?|sach am thanh|sach nghe)(?= (?:khong|ko|k|nao|o dau|tieng|online|mp3|cho|de|tren|co)\b|$)')
+_AUDIO = re.compile(r'\b(?:sach noi|audio ?books?|sach am thanh|sach nghe(?! tieng))(?= (?:khong|ko|k|nao|o dau|tieng|online|mp3|cho|de|tren|co)\b|$)')
 # "Sách nghệ thuật", "Nghề quản lý" and "sách nội khoa" fold to the same letters as "sách nghe" and "sách nói".
 _AUDIO_TYPED = re.compile(r'\bsách (?:nói|nghe|âm thanh)\b|\baudio', re.IGNORECASE)
 _REFERENCE_TOOL = re.compile(
