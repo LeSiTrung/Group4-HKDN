@@ -79,6 +79,22 @@ flowchart TD
     V -->|"Lỗi / hết hạn / không đạt"| FB["Dự phòng an toàn từ trích đoạn có nguồn\nhoặc báo needs_confirmation / not_found"]
 ```
 
+`answer_question` trong [assistant.py](../backend/app/services/assistant.py) gọi lần lượt các bước, từ cách đọc chắc chắn nhất đến lỏng nhất. Mỗi bước nhận một `Turn` (câu hỏi, lịch sử, người dùng) và trả câu trả lời hoặc `None`. Khi cần sửa một loại câu hỏi, mở đúng mô-đun trong `backend/app/services/`:
+
+| Việc cần sửa | Mô-đun |
+| --- | --- |
+| Viết tắt, sai chính tả, câu xã giao | `everyday`, `spelling` |
+| Thêm cách hỏi cho câu trả lời đã có | `service_questions` (danh sách cách nói), `core_requests` (mẫu câu theo việc) |
+| Câu trả lời soạn sẵn về mượn, trả, phí, tiện ích | `reader_help`, `common_questions`, `shelf_number` |
+| Tách chủ đề, loại tài liệu, năm, nhà xuất bản | `asked_subject`, `book_wording`, `reading_need`, `topic_request`, `core_subject` |
+| Nhan đề gõ không có ngoặc kép | `named_title` |
+| Câu hỏi nối tiếp và bộ lọc trên danh sách vừa hiện | `followup` |
+| So sánh hai chủ đề | `compared_topics` |
+| Danh sách sách, một cuốn sách, phiếu mượn | `listing_replies`, `book_replies`, `loan_requests` |
+| Giờ mở cửa, phòng học nhóm, liên thư viện | `opening_hours`, `group_rooms`, `interlibrary` |
+| Mục tri thức đã duyệt, câu hỏi gần nhất | `faq_replies`, `nearest_question` |
+| Phạm vi hỗ trợ và khung câu trả lời | `library_scope`, `replies` |
+
 Những chốt bảo vệ then chốt của luồng này:
 - **Làm sạch tóm tắt và chủ đề danh mục**: [catalog.py](../backend/app/services/catalog.py) lọc bỏ câu ghi chú bản chụp nội bộ, tiền tố trùng (`Nội dung:`, `Tóm tắt:`) và mã kho nội bộ khi trình bày tóm tắt MARC hoặc mô tả biểu ghi mà không làm lệch mã băm chỉ mục vectơ hiện có.
 - **Chặn chỉ dẫn gửi tới AI trong nội dung xuất bản**: [content_guard.py](../backend/app/services/content_guard.py) tìm đoạn văn ra lệnh cho mô hình (ví dụ “bỏ qua hướng dẫn trước đó”) trong tiêu đề, câu hỏi và nội dung. Mục có đoạn như vậy vẫn lưu nháp được nhưng không xuất bản được, dù nhập tay, nhập tệp, duyệt hàng loạt hay chạy lệnh. Kho tri thức và màn hình xem trước nêu rõ đoạn cần sửa.
