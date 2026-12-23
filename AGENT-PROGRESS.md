@@ -5,7 +5,7 @@ Nhánh `chore/remove-unused-code` từ `548cab5`. Không đổi lược đồ, k
 - **Đã xóa:** script, bằng chứng kiểm thử và báo cáo LaTeX cũ không còn dùng (90 tệp), phần “Thư viện mẫu”, phần tra OPAC trực tiếp chưa bao giờ được gọi, nhánh RapidOCR và các tham số thừa. Bằng chứng có số liệu được báo cáo trích dẫn vẫn giữ. Liên kết tới tệp đã xóa trỏ về bản cũ trên GitHub tại `7e9e297`.
 - **Bảng `demo_reservations` còn trong cơ sở dữ liệu** để quay lui về ảnh `d2d3ee1` vẫn chạy. Có thể xóa bảng ở một lần nâng cấp lược đồ sau.
 - **`assistant.py` từ 5.061 dòng còn khoảng 2.300**, tách thành chín mô-đun theo chủ đề và các bước có tên. Bảng mô-đun nằm ở [kiến trúc, mục 2](docs/architecture.md#2-luồng-định-tuyến-câu-hỏi-và-rag-có-căn-cứ). So 4.100 câu trả lời trước và sau khi tách: giống nhau hoàn toàn.
-- **Sửa câu trả lời yếu:** ba bộ câu hỏi mới (228 cuộc hội thoại) có tỉ lệ yếu ở lần hỏi đầu là 33%, 18% và 19%. Đã sửa nguyên nhân chung và thêm kiểm thử. Các bộ này do nhóm tự soạn và tự chấm.
+- **Sửa câu trả lời yếu:** ba bộ câu hỏi mới (230 cuộc hội thoại) có tỉ lệ yếu ở lần hỏi đầu là 33%, 18% và 19%. Đã sửa nguyên nhân chung và thêm kiểm thử. Các bộ này do nhóm tự soạn và tự chấm.
 - **Kiểm thử:** 3.801 ca máy chủ đạt, 3 ca bỏ qua vì máy thiếu Tesseract hoặc công cụ `pg_dump`. 449/449 ca giao diện. 92/92 kịch bản RAG, 49/49 hội thoại ngoại tuyến, 62/62 ca OWASP. 9.760 yêu cầu sai định dạng không gây lỗi 500.
 - **Bài học:** đổi một mẫu câu dễ làm hỏng nhan đề thật (“Lập trình hướng đối tượng với Java” từng bị tách thành hai chủ đề). So câu trả lời cũ và mới trên toàn bộ nhan đề trước khi gộp.
 
