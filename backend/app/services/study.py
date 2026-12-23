@@ -87,7 +87,7 @@ def nfc_words(text):
 
 def study_answer(state, text):
     from .advanced_search import _present, beginner_evidence, rerank
-    from .assistant import result
+    from .replies import result
 
     q = normalize_catalog(text)
     if any(ch in text for ch in ('“', '”', '"')):

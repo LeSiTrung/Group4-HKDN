@@ -45,7 +45,7 @@ def main():
         parser.error(str(exc))
     os.environ.update(
         PYTHON_DOTENV_DISABLED='1', UTH_POSTGRES_URL='', UTH_NODE='', ENABLE_VECTORS='false',
-        LLM_PROVIDER='none', CRAWL_INTERVAL_HOURS='0', ENABLE_CIRCULATION_OPAC_SYNC='false',
+        LLM_PROVIDER='none', CRAWL_INTERVAL_HOURS='0',
         QDRANT_URL='', UTH_ORIGIN_SECRET='',
     )
     import uvicorn

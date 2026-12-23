@@ -139,7 +139,7 @@ def undo_batch(db, batch_id, user):
                    for table in ('gap_resolutions', 'knowledge_review', 'knowledge_versions')):
                 raise HTTPException(409, f'Tri thức #{key} đã được sử dụng hoặc kiểm duyệt.')
         elif any(db.execute(f'SELECT 1 FROM {table} WHERE book_id=?', (key,)).fetchone()
-                 for table in ('catalog_loans', 'demo_reservations', 'catalog_stock', 'book_marc', 'book_dspace_sync', 'study_shelf')):
+                 for table in ('catalog_loans', 'catalog_stock', 'book_marc', 'book_dspace_sync', 'study_shelf')):
             raise HTTPException(409, f'Sách #{key} có dữ liệu liên quan. Không hoàn tác lô này.')
         if old is None:
             db.execute(f'DELETE FROM {target} WHERE id=?', (key,))

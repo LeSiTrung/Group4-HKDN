@@ -4,17 +4,10 @@
 !/.gitignore
 !/Bao-cao-HKDN-Nhom4-UTH.docx
 !/README.md
-!/main.tex
-!/main.pdf
 !/bao-ve.tex
 !/bao-ve.pdf
 !/kich-ban.md
 !/demo-truc-tiep.md
-!/references.tex
-
-!/chapters/
-/chapters/*
-!/chapters/*.tex
 
 !/diagrams/
 /diagrams/*
@@ -22,5 +15,4 @@
 
 !/images/
 /images/*
-!/images/README.md
 !/images/*.png

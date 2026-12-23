@@ -23,7 +23,6 @@ const statusPayload = {
     warmup: { enabled: true, status: 'warmed', elapsed_ms: 48800 },
   },
   speech: { configured: true },
-  demo_reservations: true,
   library: { configured: false },
   channels: { messenger: false, zalo: false },
   audit: [],
@@ -173,7 +172,6 @@ describe('Admin Analytics & Knowledge Gaps Queue', () => {
     expect(screen.getByText('Máy chủ', { selector: '.health-tile-head strong' })).toBeTruthy()
     expect(screen.getByText('Tìm kiếm ngữ nghĩa (Qdrant)')).toBeTruthy()
     expect(screen.getByText('Sẵn sàng trên máy chủ')).toBeTruthy()
-    expect(screen.getByText('Thư viện mẫu')).toBeTruthy()
     expect(screen.getByText('11.2 / 38.4 ms')).toBeTruthy()
     expect(screen.getByText('92.1 ms')).toBeTruthy()
     expect(screen.getByRole('list', { name: 'Xu hướng câu hỏi 7 ngày gần nhất' })).toBeTruthy()
@@ -225,12 +223,11 @@ describe('Admin Analytics & Knowledge Gaps Queue', () => {
     await waitFor(() => expect(fetch.mock.calls.some(([url, opts]) => url === '/api/admin/gaps/91/resolve' && opts?.method === 'DELETE')).toBe(true))
   })
 
-  it('shows integrated circulation as active, hides disabled legacy demo tile, and flags partial channel config', async () => {
+  it('shows integrated circulation as active and flags partial channel config', async () => {
     const modernStatus = {
       ...statusPayload,
       llm: { provider: 'ollama', model: 'qwen3:1.7b', configured: true, degraded: false, degraded_reason: null, warmup: { enabled: false, status: 'disabled' } },
-      circulation: { enabled: true, opac_sync: false, reserved: 2, checked_out: 3, overdue: 0 },
-      demo_reservations: false,
+      circulation: { enabled: true, reserved: 2, checked_out: 3, overdue: 0 },
       library: { configured: false },
       channels: {
         messenger: false,
@@ -250,7 +247,6 @@ describe('Admin Analytics & Knowledge Gaps Queue', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Hệ thống' }))
     expect(await screen.findByText('Mượn trả tài liệu giấy')).toBeTruthy()
     expect(screen.getByText(/Kho trên website · 3 đang mượn · 2 chờ nhận/)).toBeTruthy()
-    expect(screen.queryByText('Thư viện mẫu')).toBeNull()
     expect(screen.getByText('Cầu nối lưu thông LIC')).toBeTruthy()
     expect(screen.getByText('Chờ API trường')).toBeTruthy()
     expect(screen.getByText(/Đang dùng mượn trả tích hợp/)).toBeTruthy()

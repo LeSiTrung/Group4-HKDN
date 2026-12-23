@@ -208,6 +208,8 @@ _STILL_THERE = re.compile(
 _WRITTEN = re.compile(r'\b(?P<noun>sách|sach|giáo trình|giao trinh|tài liệu|tai lieu|cuốn|quyển)\s+(?:nào\s+)?do\s+(?:(?:tác giả|tac gia|thầy|thay|cô)\s+)?(?P<name>[^\W\d_]+(?:\s+[^\W\d_]+){1,5}?)\s+(?:viết|viet|biên soạn|bien soan|sáng tác|chủ biên|chu bien)(?:\s+(?:không|khong|ạ))*\s*[?.!]*$', re.IGNORECASE)
 # Somebody else has the book: the reader asks how to wait for it, not who has it.
 # "Cuốn “Giải tích 1”" is a search for that title.
+# "Marketing số cơ": the last word only stresses the request. "Động cơ" and "hóa hữu cơ" are subjects.
+_LAST_CO = re.compile(r'(?<=\w\s)(?!(?:động|hữu|vô|thủ|nguy|thời|toán|đa|cá|tay)\s)(\w+)\s+cơ\s*(?=[?.!]*$)', re.IGNORECASE)
 _ONLY_QUOTED = re.compile(
     r'^\s*(?:(?:tìm|tim|cho|em|mình|minh|tôi|toi|cần|can|muốn|muon|mượn|có|co|đọc|doc|xem)\s+)*(?:cuốn|cuon|quyển|quyen)\s+["“«](?P<title>[^"“”«»]{2,200})["”»]\s*(?:không|khong|ko|nhé|nha|ạ|a|với)?\s*[?.!]*$', re.IGNORECASE)
 _WAITS_FOR = re.compile(
@@ -221,6 +223,8 @@ _MY_FACULTY = re.compile(r'\b(học|hoc|sinh viên|sinh vien|sv) khoa (?!học\b
 _MY_YEAR = re.compile(r'(?P<field>\b(?:học|hoc)\s+(?:ngành |nganh )?\S[^,.?!\d]{1,40}?)\s+(?:năm|nam) (?:[1-6]|hai|ba|tư|tu)(?=\s+(?:cần|can|nên|nen|thì|thi|muốn|muon|phải|phai|đọc|doc|có|co)\b)', re.IGNORECASE)
 _KNOWS_NOTHING = re.compile(r'\b(?:cho|dành cho|danh cho)\s+(?:người|nguoi|bạn|ban|đứa|dua|em|mình|minh|sinh viên|sinh vien)\s+(?:(?:hoàn toàn|hoan toan)\s+)?(?:chưa|chua|không|khong)\s+(?:biết|biet|học|hoc)\s+(?:gì|gi|bao giờ|bao gio)(?:\s+(?:cả|ca|hết|het))?', re.IGNORECASE)
 # "Cuốn nào có chữ hàng không trong tên": the words before "trong tên" are the title's.
+# "Sách nào giải thích X" asks for books about X. "Sách giải thích …" may be a title.
+_EXPLAINS = re.compile(r'\b((?:sách|sach|cuốn|cuon|quyển|quyen|tài liệu|tai lieu)\s+(?:nào|nao))\s+(?:giải thích|giai thich|trình bày|trinh bay)(?:\s+(?:về|ve))?\s+(?=\S)', re.IGNORECASE)
 _WORD_IN_TITLE = re.compile(r'^.*?\b(?:sách|sach|cuốn|cuon|quyển|quyen|tài liệu|tai lieu)\b.*?\b(?:có|co)\s+(?:chữ|chu|từ|tu|cụm từ|cum tu)\s+["“]?(?P<word>[^"“”]+?)["”]?\s+(?:trong|ở|o)\s+(?:tên|ten|nhan đề|nhan de|tựa|tua|tiêu đề|tieu de)\b', re.IGNORECASE)
 _LATEST_ISSUE = re.compile(r'\b((?:tạp chí|tap chi)\s+\S.*?)\s+(?:số|so|kỳ|ky)\s+(?:mới nhất|moi nhat|mới|moi|gần đây|gan day|tháng này|thang nay)\b', re.IGNORECASE)
 _RULE_THIS_YEAR = re.compile(
@@ -255,6 +259,7 @@ def tidy(question):
     quoted = _ONLY_QUOTED.match(question)
     if quoted:
         return f'Tìm sách “{quoted["title"].strip()}”'
+    question = _LAST_CO.sub(r'\1', question)
     # "Kinh Phật" folds to the word for a fine.
     question = re.sub(r'(?i)\b(?:kinh\s+)?phật(?!\w|\s+(?:giáo|học|pháp|tử|bà|đản|sự))', 'phật giáo', question)
     # "Thôi, tìm sách X": the first word drops the last request, the rest is the new one.
@@ -268,6 +273,7 @@ def tidy(question):
     if in_title:
         question = f"Tìm sách {in_title['word'].strip()}"
     question = _LATEST_ISSUE.sub(r'\1', question)
+    question = _EXPLAINS.sub(r'\1 noi ve ' if question.isascii() else r'\1 nói về ', question)
     rule = _RULE_THIS_YEAR.match(question)
     question = rule['rest'] if rule else question
     if re.match(r'(?i)(?:mức |tiền )?(?:phí|phạt|tiền phạt)\b', question):
@@ -321,6 +327,8 @@ _OPEN = re.compile(
     rf'(?:ai|nguoi|thu thu|nhan vien)(?: (?:(?:o|truc|tai|ngoi) (?:do|day|thu vien|quay|phong doc)|truc|lam))?|(?:toi|den|vao|ghe|qua|len|ra)(?: (?:thu vien|do|doc|hoc|ngoi hoc|(?P<campus>(?:thu vien )?(?:co so|cs) ?[123])(?: (?:doc|hoc|ngoi hoc))?))? (?:duoc|dc|dk))'
     rf'(?: (?:duoc|dc))?(?: gi)? {_NO}$')
 _UNTIL = re.compile(rf'^(?:thu vien )?(?P<when>{_TIME}(?: {_TIME})?)(?: (?:thu vien|thi))* (?:(?:den|toi|tu) (?:may gio|luc nao|khi nao)|(?:may gio|luc nao|khi nao|gio nao)(?: (?:thi|thu vien|moi))* (?:dong|mo|nghi|het gio|lam viec|tan)(?: cua)?)$')
+# "Thư viện Tô Ký mấy giờ đóng" leaves out "cửa".
+_CLOSES = re.compile(r'^(?:thu vien|co so|cs|phong doc)\b(?: \w+){0,6}? (?:may gio|luc nao|khi nao)(?: (?:thi|se))? (?:dong|mo)$')
 _CLOCK_IN = re.compile(rf'\b{_TIME}\b')
 
 
@@ -341,7 +349,7 @@ def _open_question(question):
     if not match or not _CLOCK_IN.search(match['when']):
         return None
     words = pairs[:len(match['when'].split())]
-    when = ' '.join(word for word, folded in words)
+    when = ' '.join(word for word, _ in words)
     when = re.sub(r'(?i)\b(?:thư viện|thu vien)(?: uth)?\b', ' ', when)
     if match['campus']:
         when = f'cơ sở {match["campus"][-1]} {when}'
@@ -586,6 +594,8 @@ def restate(question):
                 return f'Tìm sách {book["topic"] if question.isascii() else typed[1]}'
     if _NEW_BOOKS.match(core) or _WHATS_NEW.match(core):
         return f'Sách xuất bản năm {today().year}'
+    if _CLOSES.match(core):
+        return f'{question.strip(" .?!")} {"cua" if question.isascii() else "cửa"}?'
     until = _UNTIL.match(core)
     if until:
         # Reuse the typed words: the folded ones have lost their accents.

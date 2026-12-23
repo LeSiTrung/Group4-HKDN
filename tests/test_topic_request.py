@@ -7,6 +7,7 @@ from app.services.circulation import READ_ON_SITE, reads_on_site
 from app.services.knowledge import today
 from app.services.topic_request import (
     drop_lookalikes,
+    names_topic,
     parse_stock_request,
     parse_topic_request,
 )
@@ -61,6 +62,13 @@ def ask(client, question):
     ('Có sách ôn TOEIC không?', 'TOEIC', '', False, True, 0),
     ('Luận văn về logistics năm 2021', 'logistics', 'luận văn', False, False, 2021),
     ('Luận văn về logistics còn không', 'logistics', 'luận văn', False, False, 0),
+    ('tìm luận văn thạc sĩ quản lý xây dựng năm 2022', 'quản lý xây dựng', 'luận văn', False, False, 2022),
+    ('luận văn tài chính ngân hàng', 'tài chính ngân hàng', 'luận văn', False, False, 0),
+    ('luan van co khi o to', 'co khi o to', 'luận văn', False, False, 0),
+    ('luận văn của khoa kỹ thuật tàu thủy', 'kỹ thuật tàu thủy', 'luận văn', False, False, 0),
+    ('luận văn khoa học máy tính', 'khoa học máy tính', 'luận văn', False, False, 0),
+    ('giáo trình tư tưởng Hồ Chí Minh bản mới', 'tư tưởng Hồ Chí Minh', '', True, False, 0),
+    ('10 cuốn sách mới nhất về trí tuệ nhân tạo', 'trí tuệ nhân tạo', '', True, False, 0),
 ])
 def test_the_topic_is_separated_from_the_kind_and_order(question, topic, label, newest, exam, year):
     request = parse_topic_request(question)
@@ -68,7 +76,7 @@ def test_the_topic_is_separated_from_the_kind_and_order(question, topic, label, 
 
 
 @pytest.mark.parametrize('question', [
-    'Tìm luận văn khóa luận', 'Mượn luận văn về nhà được không?', 'Luận văn nộp ở đâu', 'Tải luận văn thế nào',
+    'luận văn của khóa trước', 'Tìm luận văn khóa luận', 'Mượn luận văn về nhà được không?', 'Luận văn nộp ở đâu', 'Tải luận văn thế nào',
     'Đồ án nào hay', 'Sách kinh tế vi mô', 'Thư viện mở cửa lúc mấy giờ?', 'Luận văn về',
     'Tìm “Luận văn về logistics”', 'Luận văn là gì', 'So sánh luận văn và khóa luận',
 ])
@@ -141,6 +149,18 @@ def test_stock_question_for_a_missing_book_shows_no_unrelated_record(client):
     reply = ask(client, 'Sách Nhà giả kim còn mấy cuốn')
     assert reply['status'] == 'not_found'
     assert reply['books'] == []
+
+
+def test_an_acronym_is_not_a_word_that_lost_its_accents():
+    books = [{'title': 'Bột khoáng cho bê tông nhựa'}, {'title': 'Dự án BOT và những bất cập'}]
+    assert drop_lookalikes('BOT', books) == books[1:]
+    assert drop_lookalikes('BOT', books[:1]) == books[:1]
+
+
+def test_machine_learning_is_not_the_mechanics_of_machines():
+    learning, mechanics, motors = ({'title': title, 'author': ''} for title in ('Mô hình học máy chủ động', 'Bài tập cơ học máy', 'Tài liệu môn học máy điện'))
+    assert names_topic('học máy', [learning]) and not names_topic('học máy', [mechanics]) and not names_topic('machine learning', [motors])
+    assert names_topic('cơ học máy', [mechanics])
 
 
 def test_words_that_match_only_without_accents_are_dropped():

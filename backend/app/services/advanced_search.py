@@ -255,7 +255,7 @@ def _describe(book):
 
 
 def _present(state, books, intro, ids, *, beginner=False):
-    from .assistant import result
+    from .replies import result
 
     current = public_books_by_ids(state.db, [b["id"] for b in books])
     if any(
@@ -314,7 +314,7 @@ def _positions(q):
 
 
 def advanced_answer(state, text, history, summary):
-    from .assistant import result
+    from .replies import result
     from .study import study_answer
     plan = study_answer(state, text)
     if plan:
@@ -438,7 +438,7 @@ def advanced_answer(state, text, history, summary):
 
     def segment(s):
         return (
-            re.split(cuts, s, 1)[0]
+            re.split(cuts, s, maxsplit=1)[0]
             .strip()
             .removesuffix(" cua")
             .removesuffix(" va")

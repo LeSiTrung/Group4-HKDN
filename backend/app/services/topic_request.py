@@ -28,7 +28,7 @@ LIMIT = 5
 _SELF = r'(?:toi|minh|em|e|a|ad|oi|ban|thu vien)'
 _LEAD = (
     rf'(?:(?:{_SELF}|cho|giup|hay|vui long|xin|hoi|muon|can|dang|co the|co|o day|tim|kiem|tra cuu|goi y|'
-    r'gioi thieu|liet ke|de xuat|xem|doc|nhung|cac|vai|may|mot so|mot|[1-9]) )*'
+    r'gioi thieu|liet ke|de xuat|xem|doc|nhung|cac|vai|may|mot so|mot|\d{1,2}) )*'
 )
 _UNIT = r'(?:(?:cuon|quyen|bai|de tai|ban) )*'
 _TAIL = (
@@ -36,7 +36,7 @@ _TAIL = (
     r'(?:trong|o|tai|cua) (?:thu vien|truong)|uth))*$'
 )
 _NEWEST = re.compile(
-    r'\b(?:(?:duoc )?(?:xuat ban|phat hanh|ra|ban) )?(?:moi nhat|gan day(?: nhat)?|gan nhat|moi day|moi xuat ban|moi phat hanh|moi ra|moi(?= (?:ve|nganh|chu de) ))\b'
+    r'\b(?:(?:duoc )?(?:xuat ban|phat hanh|ra|ban) )?(?:moi nhat|gan day(?: nhat)?|gan nhat|moi day|moi xuat ban|moi phat hanh|moi ra|moi(?= (?:ve|nganh|chu de) )|(?<=ban )moi$)\b'
 )
 _YEAR = re.compile(r'\b(?P<since>tu )?(?:(?:xuat ban|in|ra|bao ve) )?(?:trong )?nam (?P<year>(?:19|20)\d{2})\b(?: (?:tro lai day|tro di|den nay))?')
 _EXAM = r'(?:on thi|luyen thi|on tap|on luyen|luyen de|on)'
@@ -53,8 +53,10 @@ _KINDS = {
 _THESES = ('luận văn', 'khóa luận', 'đồ án', 'luận án')
 _DIGITAL = r'(?:tai lieu so|tai lieu dien tu|tai lieu truc tuyen|ebooks?|e book|sach dien tu|sach online)'
 _BOOK = r'(?:sach|giao trinh|tai lieu|bai giang)'
-_QUALIFIER = r'(?: (?:nao|mon hoc|tot nghiep|thac si|tien si|cu nhan|sinh vien|khoa hoc|chuyen nganh|cao hoc))*'
-_ABOUT = r'(?: (?:ve|noi ve|chu de|de tai|nganh|chuyen nganh|linh vuc|mon|lien quan den))+'
+# "Khoa học" describes the paper, "khoa học máy tính" is a field.
+_FIELD_OF_SCIENCE = r'(?:may tinh|du lieu|quan ly|hang hai|moi truong|vat lieu|tu nhien|xa hoi|ky thuat)\b'
+_QUALIFIER = rf'(?: (?:nao|mon hoc|tot nghiep|thac si|tien si|cu nhan|sinh vien|khoa hoc(?! {_FIELD_OF_SCIENCE})|chuyen nganh|cao hoc))*'
+_ABOUT = r'(?: (?:ve|noi ve|chu de|de tai|(?:cua |thuoc )?(?:khoa(?! (?:hoc|luan|truoc|nay|sau|cu|moi|\d+)\b)|nganh)|chuyen nganh|linh vuc|mon|lien quan den))+'
 _REQUEST = re.compile(
     rf'^{_LEAD}{_UNIT}(?P<kind>{"|".join(_KINDS)}|{_DIGITAL}|{_BOOK}){_QUALIFIER}'
     rf'(?: (?P<exam>{_EXAM})(?= ))?(?P<about>{_ABOUT})? (?P<topic>.+)$'
@@ -69,10 +71,15 @@ _SERVICE = re.compile(
 )
 # Without "về", ordinary words after the kind describe the document itself.
 _NOT_TOPIC = re.compile(
-    r'\b(?:co|duoc|tai|doc|xem|cua|gi|sao|dau|khi|can|phai|bi|nay|do|kia|khac|bang|online|theo|cho|trich dan|in|photo|mat|hong|'
-    r'dung|vao|ra|lay|moi|cu|hay|day du|mau|mien phi|trong|tren|nhu|thu vien|luan van|luan an|khoa luan|do an|tap chi|bai bao|'
-    r'tot nghiep|thac si|tien si|khoa hoc|sinh vien)\b'
+    r'\b(?:co(?! khi\b)|duoc|tai(?! (?:chinh|nguyen|san|xe|trong)\b)|doc|xem|cua|gi|sao|dau|(?<!co )khi(?! (?:hau|nen|thai|tuong)\b)|can|phai|bi|nay|do|kia|khac|bang|online|theo|cho|trich dan|in|photo|mat(?! duong\b)|hong|'
+    r'(?<!xay )dung|vao|ra|lay|moi(?! truong\b)|cu|hay|day du|mau|mien phi|trong|tren|nhu|thu vien|luan van|luan an|khoa luan|do an|tap chi|bai bao|'
+    rf'tot nghiep|thac si|tien si|khoa hoc(?! {_FIELD_OF_SCIENCE})|sinh vien)\b'
 )
+# The same words with their accents: "tải" is no part of "tài chính", nor "dùng" of "xây dựng".
+_NOT_TOPIC_TYPED = re.compile(
+    r'(?<!\w)(?:có|được|tải|đọc|xem|của|gì|sao|đâu|khi|cần|phải|bị|này|đó|kia|khác|bằng|online|theo|cho|trích dẫn|in|photo|mất|hỏng|'
+    r'dùng|vào|ra|lấy|mới|cũ|hay|đầy đủ|mẫu|miễn phí|trong|trên|như|thư viện|luận văn|luận án|khóa luận|đồ án|tạp chí|bài báo|'
+    r'tốt nghiệp|thạc s[iĩyỹ]|tiến s[iĩyỹ]|khoa học(?! (?:máy tính|dữ liệu|quản lý|hàng hải|môi trường|vật liệu|tự nhiên|xã hội|kỹ thuật))|sinh viên)(?!\w)', re.IGNORECASE)
 
 
 _ENGLISH_FILLERS = frozenset('a an the to of for in on with and'.split())  # noqa: SIM905
@@ -149,9 +156,10 @@ def parse_topic_request(question):
     if not match:
         return None
     topic, raw_kind = match['topic'], match['kind']
-    if _SERVICE.search(topic) or (not match['about'] and _NOT_TOPIC.search(topic)) or len(topic) < 2:
-        return None
     typed = ' '.join(word for word, _ in pairs[text[:match.start('topic')].count(' '):])
+    not_topic = _NOT_TOPIC.search(topic) if typed.isascii() else _NOT_TOPIC_TYPED.search(unicodedata.normalize('NFC', typed))
+    if _SERVICE.search(topic) or (not match['about'] and not_topic) or len(topic) < 2:
+        return None
     exam = bool(match['exam'])
     if exam and match['exam'] == 'on':
         word = pairs[text[:match.start('exam')].count(' ')][0].lower()
@@ -327,6 +335,10 @@ def _held(record, loose):
     return frozenset(words), frozenset(pairs)
 
 
+# "Cơ học máy" and "động lực học máy" are about machines, not about machine learning.
+_MACHINE_LEARNING = re.compile(r'(?<!cơ )(?<!co )(?<!lực )(?<!luc )(?<!\w)(?:học máy|hoc may)(?!\w)(?! (?:tính|tinh|điện|dien|tàu|tau|móc|moc|nén|nen|cắt|cat|may|bơm|bom|công cụ|cong cu|xây dựng|xay dung)(?!\w))|machine learning', re.IGNORECASE)
+
+
 def topic_share(topic, book):
     """How much of the topic the record names, from 0 to 1.
 
@@ -335,6 +347,8 @@ def topic_share(topic, book):
     """
     marc = book.get('marc') or {}
     record = '\n'.join(filter(None, (book['title'], book.get('subjects'), marc.get('subjects'), marc.get('summary'), book.get('author'), book.get('description'))))
+    if _MACHINE_LEARNING.search(topic) and not _MACHINE_LEARNING.search(record):
+        return 0.0
     loose = topic.isascii() or book['title'].isascii()
     asked = _asked(topic, loose)
     if not any(asked):
@@ -524,6 +538,11 @@ def drop_lookalikes(query, books, limit=50):
 
     Books found by meaning or by a synonym share few letters with the query, so they stay.
     """
+    acronym = query.strip()
+    if re.fullmatch(r'[A-Z]{2,5}', acronym):
+        # "BOT" is a kind of contract and "bột" is powder.
+        named = [book for book in books if re.search(rf'(?<!\w){acronym}(?!\w)', f"{book['title']} {book.get('subjects') or ''} {book.get('description') or ''}")]
+        return named or books
     typed = [(normalize_catalog(word).replace(' ', ''), word) for word in re.findall(r'[^\W_]+', unicodedata.normalize('NFC', main_topic(query)).lower())]
     wanted = {folded: word for folded, word in typed if folded and folded not in CONTENT_NOISE}
     if not wanted or all(word.isascii() for word in wanted.values()):

@@ -33,7 +33,7 @@ Kiểm thử tự động dùng cơ sở dữ liệu tạm và tài khoản/giao
 
 ## Các nhóm kiểm thử mới bổ sung (tháng 12/2026)
 
-- **Mượn trả trên website**. Kiểm tra số bản, đăng ký đồng thời, hủy và trường hợp cấu hình OPAC cũ bằng `test_circulation.py`, `test_circulation_opac_sync.py` và `frontend/tests/circulation.test.jsx`.
+- **Mượn trả trên website**. Kiểm tra số bản, đăng ký đồng thời và hủy bằng `test_circulation.py`, `test_website_stock.py` và `frontend/tests/circulation.test.jsx`.
 - **Giám sát quản trị và vòng xử lý khoảng trống tri thức**: `test_admin_analytics_and_gaps.py` và `frontend/tests/adminAnalytics.test.jsx` kiểm thống kê tổng quan không lộ PII (`p50`/`p95`, xu hướng 7 ngày, tỷ lệ giải đáp/dự phòng), lọc và đánh dấu `resolved`/`dismissed`/`reopen` trên bảng `gap_resolutions` kèm nhật ký `audit`.
 - **Phạm vi 3 cơ sở và làm sạch tóm tắt**: `test_campus_hours_scope.py` kiểm lịch phục vụ từng cơ sở và từ chối suy đoán cơ sở ngoài UTH; `test_qa_bugfixes.py` và `frontend/tests/readerCopy.test.jsx` kiểm việc loại bỏ câu ghi chú bản chụp nội bộ và chuẩn hóa phần tóm tắt sách.
 - **Đánh giá định lượng RAG và hợp đồng CI**: `test_rag_quality_eval.py` kiểm `scripts/evaluate_rag_quality.py` (cả preset `public-faqs` 84 ca và xuất bảng LaTeX); `test_documented_contracts.py` duyệt toàn bộ OpenAPI `/api/admin/*` để xác nhận khách (401) và bạn đọc (403) bị từ chối; `test_contribution_policy.py` kiểm `scripts/check_contributions.py`.

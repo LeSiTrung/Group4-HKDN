@@ -26,13 +26,10 @@ MAX_SCAN_DIMENSION = 6000
 _pdfium_lock = threading.RLock()
 _ocr_slots = threading.BoundedSemaphore(2)
 
-_rapid_lock = threading.Lock()
-_rapid_engine = None
-
 
 def _env_engine() -> str:
     raw = os.getenv('OCR_ENGINE', 'auto').strip().lower()
-    return raw if raw in {'auto', 'tesseract', 'rapidocr', 'none'} else 'auto'
+    return raw if raw in {'auto', 'tesseract', 'none'} else 'auto'
 
 
 def _env_lang() -> str:
@@ -105,10 +102,6 @@ def _has_pypdfium2() -> bool:
     return importlib.util.find_spec('pypdfium2') is not None
 
 
-def _has_rapidocr() -> bool:
-    return importlib.util.find_spec('rapidocr_onnxruntime') is not None
-
-
 def _resolve_tesseract_lang(requested: str, available: tuple[str, ...]) -> str:
     if not available:
         return requested
@@ -139,7 +132,7 @@ def ocr_status() -> dict[str, Any]:
             'detail': 'OCR đang tắt theo cấu hình OCR_ENGINE=none.',
         }
 
-    tess_bin = _tesseract_binary() if mode in {'auto', 'tesseract'} else None
+    tess_bin = _tesseract_binary()
     if tess_bin:
         langs = _tesseract_langs(tess_bin)
         active_lang = _resolve_tesseract_lang(_env_lang(), langs) if langs else ''
@@ -151,28 +144,15 @@ def ocr_status() -> dict[str, Any]:
             if viet_ready
             else f'Tesseract ({active_lang}) chưa bật tiếng Việt. Kiểm tra OCR_LANG và gói tesseract-ocr-vie.'
         )
-        if active_lang or mode == 'tesseract' or not _has_rapidocr():
-            return {
-                'configured': bool(active_lang),
-                'engine': 'tesseract' if active_lang else 'none',
-                'languages': list(langs),
-                'active_lang': active_lang,
-                'vietnamese_ready': viet_ready,
-                'renderer': renderer,
-                'max_pages': max_pages,
-                'detail': detail,
-            }
-
-    if mode in {'auto', 'rapidocr'} and _has_rapidocr():
         return {
-            'configured': True,
-            'engine': 'rapidocr',
-            'languages': ['latin', 'multi'],
-            'active_lang': 'rapidocr',
-            'vietnamese_ready': False,
+            'configured': bool(active_lang),
+            'engine': 'tesseract' if active_lang else 'none',
+            'languages': list(langs),
+            'active_lang': active_lang,
+            'vietnamese_ready': viet_ready,
             'renderer': renderer,
             'max_pages': max_pages,
-            'detail': 'RapidOCR ONNX sẵn sàng (nên rà soát lại dấu tiếng Việt ở bước xem trước).',
+            'detail': detail,
         }
 
     return {
@@ -301,21 +281,6 @@ def _run_tesseract_ocr(image_bytes: bytes, binary: str, lang: str) -> str:
     return proc.stdout.decode('utf-8', errors='replace').strip()
 
 
-def _run_rapidocr(image_bytes: bytes) -> str:
-    global _rapid_engine
-    with _rapid_lock:
-        if _rapid_engine is None:
-            from rapidocr_onnxruntime import RapidOCR
-
-            _rapid_engine = RapidOCR()
-        engine = _rapid_engine
-    result, _ = engine(image_bytes)
-    if not result:
-        return ''
-    lines = [str(item[1]).strip() for item in result if isinstance(item, (list, tuple)) and len(item) >= 2 and str(item[1]).strip()]
-    return '\n'.join(lines).strip()
-
-
 def _sanitize_single_frame_png(image_bytes: bytes) -> bytes:
     """Re-encode a validated single-frame image as PNG before falling back to Tesseract."""
     from PIL import Image
@@ -349,8 +314,6 @@ def ocr_image_bytes(image_bytes: bytes, *, status: dict[str, Any] | None = None)
         if text:
             return text, 'tesseract'
         return _run_tesseract_ocr(_sanitize_single_frame_png(image_bytes), binary, lang), 'tesseract'
-    if engine == 'rapidocr':
-        return _run_rapidocr(_prepare_scan(image_bytes)), 'rapidocr'
     return '', 'none'
 
 

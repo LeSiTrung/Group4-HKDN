@@ -203,12 +203,11 @@ def test_identical_prompts_share_one_generation(monkeypatch, selection):
     monkeypatch.setattr(llm_service, 'Future', ObservedFuture)
     monkeypatch.setattr(llm_service, 'client', lambda: httpx.Client(transport=httpx.MockTransport(handle)))
     with ThreadPoolExecutor(max_workers=2) as pool:
-        replies = list(pool.map(lambda _: llm_service.generate_answer_with_status('Tìm sách', ROWS), range(2)))
+        replies = list(pool.map(
+            lambda _: (llm_service.generate_answer('Tìm sách', ROWS), llm_service.last_generation_outcome()), range(2)))
     assert len(calls) == 1 and not llm_service._PENDING
     assert replies[0] == replies[1]
-    assert replies[0]['result'] == (RESULT if selection else None)
-    if not selection:
-        assert 'abstained' in replies[0].values()
+    assert replies[0] == ((RESULT, 'answered') if selection else (None, 'abstained'))
 
 
 @pytest.mark.parametrize('answer, ids', [('Evidence 999', [1]), ('https://fake.example', [1]), ('Evidence', [999]), ('Evidence', [True]), ('Evidence', [])])

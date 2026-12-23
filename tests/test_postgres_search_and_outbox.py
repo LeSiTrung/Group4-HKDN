@@ -21,7 +21,6 @@ from app.services.knowledge import (
     KnowledgeInput,
     insert_knowledge,
     published_rows,
-    search_knowledge_postgres,
     seed,
 )
 from app.services.rag_service import VectorIndex
@@ -199,8 +198,6 @@ def test_postgres_vietnamese_search_matrix_and_gin_plans(pg_dsn):
                         published=True,
                     ),
                 )
-                found_k = search_knowledge_postgres(db, "lam lai the rfid")
-                assert any("RFID" in row["question"] for row, _ in found_k)
             updated = published_rows(store_b.connect)
             assert len(updated) == len(initial) + 1
         finally:

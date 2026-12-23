@@ -32,7 +32,6 @@ from ..database.errors import Conflict, Unavailable
 from ..services import (
     editorial,
     llm_service,
-    opac_availability,
     retrieval,
     vector_outbox,
 )
@@ -1251,12 +1250,10 @@ def _build_status(state, connection, *, include_audit=True):
         'ocr': ocr_status(),
         'circulation': {
             'enabled': bool(settings.circulation),
-            'opac_sync': bool(settings.circulation_opac_sync),
             'reserved': circulation_reserved,
             'checked_out': circulation_checked_out,
             'overdue': circulation_overdue,
         },
-        'demo_reservations': bool(settings.demo_reservations),
         'library': {'configured': bool(os.getenv('LIBRARY_LOANS_URL') and os.getenv('LIBRARY_RENEW_URL'))},
         'channels': channels,
         'audit': audit_rows,
@@ -1514,14 +1511,6 @@ def sync_opac_import(body: OpacPackImportInput, request: Request, user: AdminUse
     if body.apply and report.get('imported'):
         request.app.state.vectors.invalidate_books()
     return report
-
-
-@router.post('/sync/opac/cache-clear', dependencies=[Depends(require_admin)])
-def sync_opac_cache_clear(request: Request, user: AdminUser):
-    with admin_database(request, user, write=True) as db:
-        cleared = opac_availability.clear_cache()
-        audit(db, user['id'], 'sync.opac.cache_clear', f'cleared={cleared}')
-    return {'ok': True, 'cleared': cleared}
 
 
 @router.get('/users', dependencies=[Depends(require_admin)])

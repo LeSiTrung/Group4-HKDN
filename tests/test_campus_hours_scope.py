@@ -26,7 +26,7 @@ def client(tmp_path, monkeypatch):
 
 
 def test_campus_an_khanh_standalone_and_followup_are_in_scope(client, monkeypatch):
-    monkeypatch.setattr('app.services.assistant.today', lambda: date(2026, 12, 7))
+    monkeypatch.setattr('app.services.opening_hours.today', lambda: date(2026, 12, 7))
     standalone = client.post('/api/chat', json={'message': 'vậy còn cơ sở ở An Khánh'}).json()
     assert standalone['status'] == 'answered', standalone
     assert 'ngoài phạm vi' not in standalone['answer'].lower()
@@ -65,7 +65,7 @@ def test_other_campus_queries_answer_with_verified_addresses_and_hours(client, q
 
 
 def test_today_hours_lists_each_campus_separately_with_full_address(client, monkeypatch):
-    monkeypatch.setattr('app.services.assistant.today', lambda: date(2026, 12, 7))
+    monkeypatch.setattr('app.services.opening_hours.today', lambda: date(2026, 12, 7))
     reply = client.post('/api/chat', json={'message': 'Thư viện mở cửa lúc mấy giờ hôm nay?'}).json()
     assert reply['status'] == 'answered', reply
     assert 'lịch chung' not in reply['answer'].lower()
@@ -78,7 +78,7 @@ def test_today_hours_lists_each_campus_separately_with_full_address(client, monk
 
 def test_campus3_today_5pm_answers_directly_yes_no_with_address(client, monkeypatch):
     # Monday 07/12/2026 -> open until 18:30 -> direct "Có"
-    monkeypatch.setattr('app.services.assistant.today', lambda: date(2026, 12, 7))
+    monkeypatch.setattr('app.services.opening_hours.today', lambda: date(2026, 12, 7))
     open_reply = client.post('/api/chat', json={'message': 'cơ sở 3 hôm nay 5 giờ chiều có mở không'}).json()
     assert open_reply['status'] == 'answered', open_reply
     assert open_reply['answer'].startswith('Có, cơ sở 3 mở cửa lúc 17:00'), open_reply
@@ -86,14 +86,14 @@ def test_campus3_today_5pm_answers_directly_yes_no_with_address(client, monkeypa
     assert '70 Tô Ký' in open_reply['answer'] and 'Trung Mỹ Tây' in open_reply['answer']
 
     # Saturday 12/12/2026 -> closes at 16:30 -> direct "Không"
-    monkeypatch.setattr('app.services.assistant.today', lambda: date(2026, 12, 12))
+    monkeypatch.setattr('app.services.opening_hours.today', lambda: date(2026, 12, 12))
     closed_reply = client.post('/api/chat', json={'message': 'cơ sở 3 hôm nay 5 giờ chiều có mở không'}).json()
     assert closed_reply['status'] == 'answered', closed_reply
     assert closed_reply['answer'].startswith('Không, cơ sở 3 đã đóng cửa lúc 17:00'), closed_reply
     assert '08:30–16:30' in closed_reply['answer'] and '70 Tô Ký' in closed_reply['answer']
 
     # Sunday 13/12/2026 -> closed all day -> direct "Không"
-    monkeypatch.setattr('app.services.assistant.today', lambda: date(2026, 12, 13))
+    monkeypatch.setattr('app.services.opening_hours.today', lambda: date(2026, 12, 13))
     sunday_reply = client.post('/api/chat', json={'message': 'cơ sở 3 hôm nay 5 giờ chiều có mở không'}).json()
     assert sunday_reply['status'] == 'answered', sunday_reply
     assert sunday_reply['answer'].startswith('Không, cơ sở 3 nghỉ phục vụ'), sunday_reply
@@ -159,7 +159,7 @@ def test_explicit_holiday_date_correction_does_not_hijack_other_contexts(client,
 
 
 def test_short_still_open_questions_ask_about_the_library(client, monkeypatch):
-    monkeypatch.setattr('app.services.assistant.today', lambda: date(2026, 12, 21))
+    monkeypatch.setattr('app.services.opening_hours.today', lambda: date(2026, 12, 21))
     for question in ('17h còn mở không?', '17:00 còn mở không', '5h chiều còn mở không', '5h chieu con mo ko'):
         reply = client.post('/api/chat', json={'message': question}).json()
         assert reply['status'] == 'answered' and 'lúc 17:00' in reply['answer'], (question, reply['answer'])

@@ -199,6 +199,23 @@ async function removeDirWithRetry(dirPath, retries = 6) {
   }
 }
 
+const LOAN_TITLE = 'Sách kiểm thử mượn trả'
+const RACE_TITLE = 'Sách kiểm thử chỉ còn một bản'
+
+async function openReserveDialog(session, title) {
+  await session.click('aside#app-navigation a[href="#loans"]', 'go to my loans')
+  const search = 'input[aria-label="Tìm sách trong danh mục để mượn"]'
+  await session.waitFor(`() => Boolean(document.querySelector(${JSON.stringify(search)}))`, { label: 'loans page' })
+  await session.setFieldValue(search, title)
+  const results = '[aria-label="Tìm sách để đăng ký mượn"]'
+  await session.clickButtonByText('Tìm sách', { rootSelector: results })
+  await session.waitFor(
+    `() => document.querySelector(${JSON.stringify(`${results} .loan-card h3`)})?.textContent === ${JSON.stringify(title)}`,
+    { label: `search result ${title}` }
+  )
+  await session.clickButtonByText('Đăng ký mượn', { rootSelector: `${results} .loan-card`, exact: true })
+}
+
 function prepareIsolatedDatabase(dataDir) {
   fs.mkdirSync(dataDir, { recursive: true })
   // A full catalogue is optional: the JSON lines that the demonstration uses, one published book each.
@@ -214,7 +231,8 @@ import psycopg
 from psycopg.conninfo import make_conninfo
 from app.api.auth import password_hash
 from app.database.postgres import PostgresStore
-from app.services.catalog import seed_books
+from app.services.catalog import BookInput, save_book, seed_books
+from app.services.knowledge import today
 from scripts.defense import prepare
 
 master = os.environ['UTH_TEST_PG']
@@ -233,6 +251,10 @@ with closing(PostgresStore(dsn, min_size=1, max_size=1)) as store:
         ):
             db.execute('INSERT INTO users(email, name, password_hash, role) VALUES (?, ?, ?, ?)',
                        (email, name, password_hash.hash(password), role))
+        for title, copies in ((${JSON.stringify(LOAN_TITLE)}, 2), (${JSON.stringify(RACE_TITLE)}, 1)):
+            book = save_book(db, BookInput(title=title, author='Nhóm kiểm thử', year='2026', kind='books', published=True,
+                checked_at=today(), source_url='https://lic.ut.edu.vn/e2e-' + str(copies)))
+            db.execute('INSERT INTO catalog_stock(book_id, total_copies) VALUES (?, ?)', (book['id'], copies))
         books_count = db.execute('SELECT count(*) FROM books WHERE published').fetchone()[0]
         knowledge_count = db.execute('SELECT count(*) FROM knowledge WHERE published').fetchone()[0]
 print(f'ISOLATED_DB_READY postgresql books={books_count} knowledge={knowledge_count}')
@@ -261,7 +283,8 @@ async function startIsolatedServer(port, dataDir, logDir) {
     DATA_DIR: dataDir,
     ENABLE_VECTORS: 'false',
     LLM_PROVIDER: 'none',
-    ENABLE_DEMO_RESERVATIONS: 'true',
+    // One reader walks through the whole loan, including the steps the library desk normally confirms.
+    CIRCULATION_SELF_SERVICE: 'true',
     CRAWL_INTERVAL_HOURS: '0',
     ALLOWED_ORIGINS: `${origin},http://localhost:${port}`,
     PYTHONUNBUFFERED: '1',
@@ -1675,35 +1698,27 @@ async function runBrowser3EdgeDesktopReader(session, screenshotsDir) {
   assert(ghostTurns.length === 0, `Authenticated SSE abort persisted a ghost turn in DB: ${JSON.stringify(ghostTurns)}`)
   session.recordStep('reader-auth-sse-abort-no-ghost-turn')
 
-  // 7) Demo Library full circulation flow on book 1 ("Python nhập môn"): reserve -> checkout -> renew -> return
-  await session.click('aside#app-navigation a[href="#demo-library"]', 'go to demo library')
-  await session.waitFor(`() => document.querySelectorAll('.demo-book-card').length >= 3`, { label: 'demo library books' })
-  await session.checkLayoutIntegrity('edge-desktop-reader demo-library')
-  const demoBookTitle = 'Python nhập môn'
-  const demoActions = [
-    ['Đăng ký mượn', 'Xác nhận đăng ký', 'Đã lưu đăng ký giả lập'],
-    ['Nhận sách', 'Xác nhận nhận sách', 'Đã nhận sách mẫu'],
-    ['Gia hạn', 'Xác nhận gia hạn', 'Đã gia hạn khoản mượn mẫu'],
-    ['Trả sách', 'Xác nhận trả sách', 'Đã trả sách mẫu'],
+  // 7) Full loan on the reader's own page: reserve -> collect -> renew -> return
+  await openReserveDialog(session, LOAN_TITLE)
+  const loanSteps = [
+    ['Đăng ký mượn', 'Xác nhận đăng ký mượn', 'Đã đăng ký mượn'],
+    ['Nhận sách', 'Xác nhận nhận sách', 'Đã ghi nhận nhận sách'],
+    ['Gia hạn', 'Xác nhận gia hạn', 'Đã gia hạn khoản mượn'],
+    ['Trả sách', 'Xác nhận trả sách', 'Đã trả sách thành công'],
   ]
-  for (const [btnLabel, confirmLabel, noticeText] of demoActions) {
-    await session.click(`button[aria-label="${btnLabel} ${demoBookTitle}"]`, `demo ${btnLabel}`)
-    await session.waitFor(`() => Boolean(document.querySelector('dialog.modal[open]'))`, { label: `demo confirm ${btnLabel}` })
+  for (const [btnLabel, confirmLabel, noticeText] of loanSteps) {
+    if (btnLabel !== 'Đăng ký mượn') await session.clickButtonByText(btnLabel, { rootSelector: '#loans-tabpanel .loan-card', exact: true })
     await session.clickButtonByText(confirmLabel, { rootSelector: 'dialog.modal[open]' })
     await session.waitFor(
       `() => !document.querySelector('dialog.modal[open]') && document.querySelector('.success-notice')?.textContent.includes(${JSON.stringify(noticeText)})`,
-      { label: `demo notice ${noticeText}` }
+      { label: `loan notice ${noticeText}` }
     )
     if (btnLabel === 'Nhận sách') {
-      await session.checkLayoutIntegrity('edge-desktop-reader demo-library-checked-out')
-      await session.captureScreenshot(
-        screenshotsDir,
-        '05-edge-desktop-demo-library.png',
-        'Edge Desktop Demo Library active checkout state'
-      )
+      await session.checkLayoutIntegrity('edge-desktop-reader loan checked out')
+      await session.captureScreenshot(screenshotsDir, '05-edge-desktop-loan.png', 'Edge Desktop loan checked out')
     }
   }
-  session.recordStep('reader-demo-circulation-full-cycle')
+  session.recordStep('reader-loan-full-cycle')
 
   // 8) RBAC isolation check: non-admin reader must be denied #admin and /api/admin/status (403)
   await session.eval(`() => { location.hash = 'admin' }`)
@@ -2096,64 +2111,52 @@ async function runConcurrentWorker(session, opts) {
   assert(crossStatus === 404, `[${workerKey}] Cross-user isolation breach! Accessing other user conv returned ${crossStatus}`)
   session.recordStep('session-isolation-verified(404)')
 
-  // BARRIER 3: Concurrent Demo Library reservation race on single-copy book #2 ("Cơ sở dữ liệu thực hành", stock=1)
-  const raceBookTitle = 'Cơ sở dữ liệu thực hành'
-  await session.click('aside#app-navigation a[href="#demo-library"]', 'go to demo library for race test')
-  await session.waitFor(`() => document.querySelectorAll('.demo-book-card').length >= 3`, {
-    label: `${workerKey} demo library loaded`,
-  })
-  await session.click(`button[aria-label="Đăng ký mượn ${raceBookTitle}"]`, `open race reserve modal (${workerKey})`)
-  await session.waitFor(`() => Boolean(document.querySelector('dialog.modal[open]'))`, {
-    label: `${workerKey} race reserve confirm modal`,
-  })
-  // Allow clean HTTP 409 conflict on the single-copy book #2; HTTP 500 remains strictly forbidden!
-  session.allowHttp((url, status) => status === 409 && url.endsWith('/api/demo/reservations/2'))
+  // BARRIER 3: Two readers ask for the only copy of one title at the same moment
+  await openReserveDialog(session, RACE_TITLE)
+  // One reader gets a clean HTTP 409; HTTP 500 remains strictly forbidden!
+  session.allowHttp((url, status) => status === 409 && /\/api\/circulation\/books\/\d+\/reserve$/.test(url))
 
-  await barrier('demo-race-confirm')
-  await session.clickButtonByText('Xác nhận đăng ký', { rootSelector: 'dialog.modal[open]' })
+  await barrier('loan-race-confirm')
+  await session.clickButtonByText('Xác nhận đăng ký mượn', { rootSelector: 'dialog.modal[open]' })
   await session.waitFor(
-    `() => !document.querySelector('dialog.modal[open]') && (Boolean(document.querySelector('.success-notice')) || Boolean(document.querySelector('.notice.error')))`,
-    { label: `${workerKey} demo race settled`, timeoutMs: 15000 }
+    `() => Boolean(document.querySelector('.success-notice')) || Boolean(document.querySelector('dialog.modal[open] .notice.error'))`,
+    { label: `${workerKey} loan race settled`, timeoutMs: 15000 }
   )
   const raceOutcome = await session.eval(`() => ({
     success: document.querySelector('.success-notice')?.textContent?.trim() || '',
-    error: document.querySelector('.notice.error')?.textContent?.trim() || '',
+    error: document.querySelector('dialog.modal[open] .notice.error')?.textContent?.trim() || '',
   })`)
-  if (!sharedState.demoRace) sharedState.demoRace = {}
-  const wonRace = raceOutcome.success.includes('Đã lưu đăng ký giả lập')
-  const lostCleanly = raceOutcome.error.includes('hết bản')
-  assert(
-    wonRace !== lostCleanly,
-    `[${workerKey}] Demo race yielded ambiguous UI state: ${JSON.stringify(raceOutcome)}`
-  )
-  sharedState.demoRace[workerKey] = wonRace ? 'reserved' : 'conflict'
+  if (!sharedState.loanRace) sharedState.loanRace = {}
+  const wonRace = raceOutcome.success.includes('Đã đăng ký mượn')
+  assert(wonRace !== Boolean(raceOutcome.error), `[${workerKey}] Loan race yielded ambiguous UI state: ${JSON.stringify(raceOutcome)}`)
+  sharedState.loanRace[workerKey] = wonRace ? 'reserved' : 'conflict'
 
-  await barrier('demo-race-verify')
-  const myRace = sharedState.demoRace[workerKey]
-  const otherRace = sharedState.demoRace[otherWorkerKey]
+  await barrier('loan-race-verify')
+  const myRace = sharedState.loanRace[workerKey]
   assert(
-    (myRace === 'reserved' && otherRace === 'conflict') || (myRace === 'conflict' && otherRace === 'reserved'),
-    `[${workerKey}] Single-copy demo reservation race invariant broken! ${JSON.stringify(sharedState.demoRace)}`
+    [myRace, sharedState.loanRace[otherWorkerKey]].sort().join() === 'conflict,reserved',
+    `[${workerKey}] The only copy was not given to exactly one reader! ${JSON.stringify(sharedState.loanRace)}`
   )
-  const demoInv = await session.eval(`async () => (await fetch('/api/demo/reservations', { credentials: 'include' })).json()`)
-  const book2 = (demoInv?.books || []).find(b => b.id === 2)
-  assert(
-    book2 && book2.available === 0,
-    `[${workerKey}] Demo book #2 oversold or inconsistent after race: ${JSON.stringify(book2)}`
-  )
+  const raceStock = await session.eval(`async () => {
+    const found = await (await fetch('/api/catalog?source=local&q=' + encodeURIComponent(${JSON.stringify(RACE_TITLE)}), { credentials: 'include' })).json();
+    return found.items.find(book => book.title === ${JSON.stringify(RACE_TITLE)})?.circulation;
+  }`)
+  assert(raceStock?.available === 0, `[${workerKey}] Copies wrong after the race: ${JSON.stringify(raceStock)}`)
   // Both workers must read the stock before the winner releases the copy.
-  await barrier('demo-race-read')
+  await barrier('loan-race-read')
   if (wonRace) {
-    await session.click(`button[aria-label="Hủy đăng ký ${raceBookTitle}"]`, `${workerKey} cancel won reservation`)
-    await session.waitFor(`() => Boolean(document.querySelector('dialog.modal[open]'))`, { label: 'cancel race confirm' })
-    await session.clickButtonByText('Xác nhận hủy', { rootSelector: 'dialog.modal[open]' })
+    await session.clickButtonByText('Hủy đăng ký', { rootSelector: '#loans-tabpanel .loan-card', exact: true })
+    await session.clickButtonByText('Xác nhận hủy đăng ký', { rootSelector: 'dialog.modal[open]' })
     await session.waitFor(
-      `() => !document.querySelector('dialog.modal[open]') && document.querySelector('.success-notice')?.textContent.includes('Đã hủy đăng ký giả lập')`,
+      `() => !document.querySelector('dialog.modal[open]') && document.querySelector('.success-notice')?.textContent.includes('Đã hủy đăng ký mượn')`,
       { label: 'race reservation canceled cleanly' }
     )
+  } else {
+    await session.clickButtonByText('Quay lại', { rootSelector: 'dialog.modal[open]' })
+    await session.waitFor(`() => !document.querySelector('dialog.modal[open]')`, { label: 'lost race dialog closed' })
   }
-  await session.checkLayoutIntegrity(`${workerKey} demo-race`)
-  session.recordStep(`concurrent-demo-race(${myRace})`)
+  await session.checkLayoutIntegrity(`${workerKey} loan-race`)
+  session.recordStep(`concurrent-loan-race(${myRace})`)
 
   // BARRIER 4: Simultaneous overlapping Catalog searches & filter switches across Chrome & Edge
   await session.click('aside#app-navigation a[href="#catalog"]', 'go to catalog')
@@ -2263,7 +2266,7 @@ async function main() {
       console.log(`[setup] Starting isolated uvicorn on ${baseUrl}...`)
       server = await startIsolatedServer(args.port, dataDir, logDir)
       baseUrl = server.origin
-      console.log(`[setup] Server healthy: knowledge_count=${server.health.knowledge_count}, llm=${server.health.capabilities?.llm_provider}, demo=${server.health.capabilities?.demo_reservations}`)
+      console.log(`[setup] Server healthy: knowledge_count=${server.health.knowledge_count}, llm=${server.health.capabilities?.llm_provider}`)
     }
 
     const specs = [

@@ -3,7 +3,7 @@ from datetime import date
 
 import pytest
 from app.main import create_app
-from app.services import assistant
+from app.services import opening_hours
 from app.services.catalog import BookInput, save_book
 from app.services.knowledge import KnowledgeInput, insert_knowledge, today
 from fastapi.testclient import TestClient
@@ -15,7 +15,6 @@ HEADERS = {'X-Requested-With': 'LibraryAssistant'}
 def qa_client(tmp_path, monkeypatch):
     monkeypatch.setenv('LLM_PROVIDER', 'none')
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
-    monkeypatch.setenv('ENABLE_DEMO_RESERVATIONS', 'true')
     app = create_app(tmp_path, testing=True)
     with TestClient(app, headers=HEADERS) as client:
         with client.app.state.db() as db:
@@ -104,10 +103,6 @@ def test_exact_faq_4_5_17_not_hijacked(qa_client):
 
 
 def test_ui_action_prompts_and_titles_with_internal_quotes(qa_client, monkeypatch):
-    monkeypatch.setattr(
-        'app.services.opac_availability.get_availability',
-        lambda url: {'status': 'available', 'available': 2, 'total': 2, 'checked_at': '2026-11-29T09:00:00+07:00'},
-    )
     # "Hỏi trợ lý về tài liệu này" button prompt
     r_ask = qa_client.post('/api/chat', json={
         'message': 'Cho tôi biết thông tin và tóm tắt tài liệu "Giáo trình lập trình python"',
@@ -143,7 +138,7 @@ def test_ui_action_prompts_and_titles_with_internal_quotes(qa_client, monkeypatc
 
 
 def test_hours_clock_abbreviations_campus_and_followup(qa_client, monkeypatch):
-    monkeypatch.setattr(assistant, 'today', lambda: date(2026, 11, 30))
+    monkeypatch.setattr(opening_hours, 'today', lambda: date(2026, 11, 30))
 
     r_clock = qa_client.post('/api/chat', json={'message': '15h30 thư viện còn mở cửa không?'}).json()
     assert r_clock['status'] == 'answered' and '15:30' in r_clock['answer']
@@ -194,7 +189,7 @@ def test_greetings_courtesy_help_policies_and_ordinals(qa_client):
         assert r['status'] == 'answered' and 'trợ lý thư viện UTH' in r['answer']
 
     r_chat_borrow = qa_client.post('/api/chat', json={'message': 'Cho mình mượn cuốn sách này ngay trong chatbot được không?'}).json()
-    assert r_chat_borrow['status'] == 'answered' and r_chat_borrow['mode'] == 'demo_reservation'
+    assert r_chat_borrow['status'] == 'answered' and r_chat_borrow['mode'] == 'faq'
     assert 'chưa thể mượn sách thật ngay trong chatbot' in r_chat_borrow['answer'].lower()
 
     r_cs1 = qa_client.post('/api/chat', json={'message': 'CS1 ở đâu?'}).json()
@@ -290,10 +285,6 @@ def test_duplicate_titles_disambiguate_by_book_id_and_bare_ordinal(qa_client, mo
             checked_at=today(),
             published=True,
         ))
-    monkeypatch.setattr(
-        'app.services.opac_availability.get_availability',
-        lambda url: {'status': 'available', 'available': 3, 'total': 3, 'checked_at': '2026-11-29T10:00:00+07:00'},
-    )
 
     # 1. Text-only query on duplicate title clarifies AND offers clickable ordinal suggestions
     r_ambig = qa_client.post('/api/chat', json={
@@ -375,7 +366,6 @@ def test_bare_textbook_title_tim_kiem_verb_and_has_summary_flag(qa_client):
 
 
 def test_opac_answers_include_inline_clickable_opac_link(qa_client, monkeypatch):
-    monkeypatch.setattr(qa_client.app.state.settings, 'demo_reservations', False)
     # OPAC guidance and OPAC-linked flows include clickable Markdown OPAC link in the answer
     for msg in (
         'Làm thế nào để tra cứu sách tại thư viện?',

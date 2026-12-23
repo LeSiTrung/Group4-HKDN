@@ -305,7 +305,7 @@ def test_direct_quoted_co_attributes_and_mixed_nlu_regressions(tmp_path, monkeyp
 def test_catalog_html_angle_brackets_never_call_live_opac(tmp_path, monkeypatch):
     monkeypatch.setenv('LLM_PROVIDER', 'none')
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
-    monkeypatch.setattr('app.services.integrations.search_catalog', lambda *a, **k: pytest.fail('HTML query must not reach live OPAC'))
+    monkeypatch.setattr('app.services.integrations._client', lambda *a, **k: pytest.fail('HTML query must not reach live OPAC'))
     with TestClient(create_app(tmp_path, testing=True), headers=HEADERS) as client:
         auto_res = client.get('/api/catalog', params={'q': '<img src=x onerror=alert(1)>', 'source': 'auto'})
         assert auto_res.status_code == 200
@@ -358,13 +358,16 @@ def test_admin_crawl_validates_url_upfront_and_handles_concurrent_jobs(tmp_path,
         assert shared_count == 1
 
 
-def test_four_way_demo_reservation_race_and_admin_book_optimistic_lock_race(tmp_path, monkeypatch):
+def test_four_way_reservation_race_and_admin_book_optimistic_lock_race(tmp_path, monkeypatch):
     monkeypatch.setenv('LLM_PROVIDER', 'none')
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
-    monkeypatch.setenv('ENABLE_DEMO_RESERVATIONS', 'true')
     app = create_app(tmp_path, testing=True)
     with TestClient(app, headers=HEADERS) as host:
-        # 1. Four concurrent readers racing for single-copy demo book #2.
+        # 1. Four concurrent readers racing for the only copy of one title.
+        with app.state.db() as db:
+            book_id = save_book(db, BookInput(title='Sách một bản', author='Tác giả', year='2024', kind='books',
+                source_url='https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=77', checked_at=today(), published=True))['id']
+            db.execute('INSERT INTO catalog_stock(book_id,total_copies) VALUES (?,1)', (book_id,))
         readers = [TestClient(app, headers=HEADERS) for _ in range(4)]
         try:
             for idx, rc in enumerate(readers):
@@ -375,11 +378,11 @@ def test_four_way_demo_reservation_race_and_admin_book_optimistic_lock_race(tmp_
 
             def try_reserve(rc):
                 barrier.wait(timeout=5)
-                return rc.put('/api/demo/reservations/2').status_code
+                return rc.post(f'/api/circulation/books/{book_id}/reserve').status_code
 
             with ThreadPoolExecutor(max_workers=4) as pool:
                 codes = sorted(pool.map(try_reserve, readers))
-            assert codes == [200, 409, 409, 409]
+            assert codes == [201, 409, 409, 409]
         finally:
             for rc in readers:
                 rc.close()

@@ -8,7 +8,6 @@ from fastapi.testclient import TestClient
 
 def test_admin_operations_require_an_admin(tmp_path, monkeypatch):
     monkeypatch.setenv('ENABLE_CIRCULATION', 'true')
-    monkeypatch.setenv('ENABLE_DEMO_RESERVATIONS', 'true')
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
     monkeypatch.setenv('LLM_PROVIDER', 'none')
     monkeypatch.setenv('COOKIE_SECURE', 'false')

@@ -13,7 +13,7 @@ ADMIN_ONLY={
     ('POST','/api/admin/outbox/process'),('POST','/api/admin/outbox/reconcile'),('POST','/api/admin/outbox/retry'),
     ('POST','/api/admin/reindex'),('POST','/api/admin/retrieval'),('GET','/api/admin/runtime'),
     ('GET','/api/admin/status'),('GET','/api/admin/sync'),('POST','/api/admin/sync/dspace/collect'),
-    ('POST','/api/admin/sync/dspace/reconcile'),('POST','/api/admin/sync/opac/cache-clear'),
+    ('POST','/api/admin/sync/dspace/reconcile'),
     ('POST','/api/admin/sync/opac/import'),('GET','/api/admin/users'),('POST','/api/admin/users'),
     ('PATCH','/api/admin/users/{user_id}'),('POST','/api/admin/users/{user_id}/reset-code'),
 }

@@ -110,6 +110,7 @@ _SERVICE_FOLLOWUPS = (
     (_FEES, re.compile(r'(?:dong|nop|tra tien|thanh toan)(?: (?:phi|tien|phat))? (?:o dau|cho ai|the nao|bang cach nao|cho nao)'), 'Đóng phí trễ hạn ở đâu?'),
     (_FEES, re.compile(r'(?:dong|nop|tra|thanh toan)(?: (?:phi|tien|phat))? (?:online|qua mang|chuyen khoan|truc tuyen|qua vnpay|bang momo|bang the)(?: (?:duoc )?khong)?'), 'Đóng phí trễ hạn online được không?'),
     (_FEES, re.compile(r'(?:khong|chua|k|ko) (?:dong|nop|tra)(?: (?:phi|tien|phat|no))? (?:thi sao|co sao khong|bi gi khong|thi bi gi|duoc khong)'), 'Nợ phí thì có mượn sách tiếp được không?'),
+    (_FEES, re.compile(r'(?:khong|chua|k|ko) tra(?: sach)? (?:luon|nua|lai|gi ca)(?: (?:luon|nua))? (?:thi sao|co sao khong|(?:thi )?bi (?:gi|sao)(?: khong)?)'), 'Không trả sách thì bị gì?'),
     (_FEES, re.compile(r'(?:co )?(?:duoc )?(?:mien|giam|xin mien|xin giam)(?: (?:phi|tien|phat))?(?: (?:duoc )?khong)?'), 'Xin giảm phí trễ hạn được không?'),
     (_RENEWALS, re.compile(r'(?:duoc )?(?:toi da )?(?:may|bao nhieu) lan(?: (?:lan|vay))?'), 'Gia hạn được mấy lần?'),
     (_RENEWALS, re.compile(r'(?:them |duoc |them duoc |duoc them )?(?:bao lau|may ngay|bao nhieu ngay)(?: nua)?'), 'Gia hạn thêm được mấy ngày?'),
@@ -127,6 +128,7 @@ _SERVICE_FOLLOWUPS = (
     (_THESES, re.compile(r'(?:muon|dem|mang) ve(?: nha)?(?: (?:duoc )?khong| the nao)?'), 'Mượn luận văn về nhà được không?'),
     (_LOANS, re.compile(r'(?:huy|bo|thoi)(?: (?:di|khoi|khong muon nua|dang ky|phieu))*|khong muon nua'), 'Hủy đăng ký mượn thế nào?'),
     (_HOURS, re.compile(r'(?:o |tai )?(?:co so|cho|dau|tang|phong|dia chi)(?: nao)?'), 'Thư viện UTH ở đâu?'),
+    (_HOURS, re.compile(r'(?:(?:cac |dip )?ngay )?(?:le|tet|le tet)(?: (?:thi|co|sao|the nao|mo|mo cua|nghi|khong|nhu the nao))*'), 'Ngày lễ thư viện có mở cửa không?'),
     (_ROOMS, re.compile(r'(?:dat|dang k[iy]|muon|xin|book)(?: (?:phong|cho|truoc))? (?:sao|lam sao|the nao|nhu nao|nhu the nao|kieu gi|o dau|cho ai)'), 'Đặt phòng học nhóm thế nào?'),
     (_ROOMS, re.compile(r'(?:duoc |chua |toi da |cho )*(?:may|bao nhieu) (?:nguoi|ban|cho)(?: (?:mot|moi) phong)?'), 'Phòng học nhóm chứa được mấy người?'),
     (None, re.compile(r'(?:can |phai |thi )*(?:goi|lien he|hoi|gap|bao|nhan)(?: (?:cho|voi))? (?:ai|so nao|dau|o dau|cho nao)'), 'Liên hệ thư viện bằng cách nào?'),
@@ -175,13 +177,15 @@ _END = r'(?: (?:thoi|khong|ko|nao|a|nua|di|duoc khong|co khong|thi sao|la duoc|n
 _PRINT = re.compile(rf'{_ASK_LEAD}{_THING}(?:giay|ban giay|ban in|sach in|in){_END}')
 _DIGITAL = re.compile(rf'{_ASK_LEAD}{_THING}(?:ban so|tai lieu so|so|online|pdf|ebook|e book|dien tu|doc online|doc duoc online|doc truc tuyen|truc tuyen|tai duoc|toan van){_END}')
 _LANGUAGE = re.compile(rf'{_ASK_LEAD}{_THING}(?:bang |ban |viet bang )?tieng (?P<language>anh|viet){_END}')
-_SINCE = re.compile(rf'{_ASK_LEAD}{_THING}(?:cua |xuat ban |ra |in )*(?P<way>tu|sau|truoc|trong|nam)?(?: nam)? ?(?P<year>(?:19|20)\d\d)(?: (?:tro lai day|tro di|den nay|tro ve sau|tro len|ve sau|do lai|den gio))?{_END}')
+_SINCE = re.compile(rf'{_ASK_LEAD}{_THING}(?:cua |xuat ban |ra |in )*(?P<way>tu|sau|truoc|trong|nam|moi hon|cu hon)?(?: nam)? ?(?P<year>(?:19|20)\d\d)(?: (?:tro lai day|tro di|den nay|tro ve sau|tro len|ve sau|do lai|den gio))?{_END}')
+# "Bỏ sách trước 2010", "không lấy cuốn nào sau 2015"
+_LEFT_OUT_YEARS = re.compile(r'(?:(?:thi|vay|cho|giup|em|minh|toi) )*(?:loai bo|bo|loai|tru|khong lay|khong can|khong muon)(?: (?:het|cac|nhung|may|qua|ra|di))* (?:cuon|quyen|sach|tai lieu|ban)(?: (?:nao|cu|xuat ban|ra|in))* (?P<way>truoc|sau) (?:nam )?(?P<year>(?:19|20)\d\d)(?: (?:di|ra|nhe|a|thoi))*')
 _RECENT = re.compile(rf'{_ASK_LEAD}{_THING}(?:trong )?(?P<count>\d{{1,2}}) nam (?:gan day|tro lai day|gan nhat|vua qua){_END}')
 _LOAN = re.compile(rf'{_ASK_LEAD}{_THING}(?:muon duoc|muon ve(?: nha)?(?: duoc)?|dang k[iy] duoc){_END}')
 _NEWER = re.compile(rf'{_ASK_LEAD}{_THING}(?:moi|gan day|cap nhat|moi xuat ban)(?: hon| nhat)?{_END}')
 # "Cuốn nào mới nhất" asks about the list on screen, not for a new search.
 _IN_THE_LIST = re.compile(r'^(?:(?:trong (?:do|so do|danh sach)|the|vay|thi) )*(?:cuon|quyen|sach|tai lieu|ban) nao moi nhat\b')
-_LEVEL = re.compile(rf'{_ASK_LEAD}{_THING}(?:(?:phu hop|danh|thich hop|de hieu|hop)(?: voi)? )*(?:cho )?(?P<level>nguoi moi(?: bat dau| hoc)?|co ban|nhap mon|nang cao|chuyen sau|de hieu|de doc|de hoc)(?: nhat)?{_END}')
+_LEVEL = re.compile(rf'{_ASK_LEAD}{_THING}(?:(?:phu hop|danh|thich hop|de hieu|hop)(?: voi)? )*(?:cho )?(?P<level>nguoi moi(?: bat dau| hoc)?|co ban|nhap mon|nang cao|chuyen sau|de hieu|de doc|de hoc|don gian|(?:de|kho)(?= hon)|(?:sinh vien |sv )?nam (?:nhat|1|dau))(?: nhat)?{_END}')
 _FIRST_YEAR = re.compile(rf'(?:(?:{_WHO}|la|sinh vien|sv|hoc|dang|moi) )*nam (?:1|nhat|mot|dau)(?: (?:a|thoi|nhe|ne))*')
 # "Nên đọc cuốn nào trước": the easiest one of the list.
 _FIRST = re.compile(rf'(?:(?:the|vay|thi|{_WHO}|ban|theo ban|nen|can|phai) )*nen (?:doc|hoc|xem|chon|muon) (?:sach )?gi(?: (?:truoc|dau tien|day|a|vay|nhi|bay gio))*|'
@@ -225,6 +229,8 @@ def _read_filter(text, wanted):
     without = only_left_out(text)
     if without:
         return replace(wanted, without=without)
+    # "Khó quá, có cuốn nào dễ hơn không": the remark in front says why.
+    q = _ASIDE_FIRST.sub('', q, count=1) or q
     core = _LEAD.sub('', q, count=1) or q
     for form in dict.fromkeys((q, core)):
         if _MORE.fullmatch(form):
@@ -239,19 +245,23 @@ def _read_filter(text, wanted):
             return replace(wanted, language=match['language'])
         if match := _RECENT.fullmatch(form):
             return replace(wanted, since=today().year - int(match['count']))
+        if match := _LEFT_OUT_YEARS.fullmatch(form):
+            year = int(match['year'])
+            return replace(wanted, since=year, until=0) if match['way'] == 'truoc' else replace(wanted, since=0, until=year)
         if match := _SINCE.fullmatch(form):
             year, way = int(match['year']), match['way']
-            if way == 'truoc':
+            if way in ('truoc', 'cu hon'):
                 return replace(wanted, until=year - 1, since=0)
-            open_ended = way in ('tu', 'sau') or re.search(r'\b(?:tro|den nay|ve sau|do lai|den gio)\b', form)
-            return replace(wanted, since=year + (way == 'sau'), until=0 if open_ended else year)
+            after = way in ('sau', 'moi hon')
+            open_ended = after or way == 'tu' or re.search(r'\b(?:tro|den nay|ve sau|do lai|den gio)\b', form)
+            return replace(wanted, since=year + after, until=0 if open_ended else year)
         if match := _KIND.fullmatch(form):
             label, words = _KIND_NAMES[match['kind']]
             return replace(wanted, label=label, words=words)
         if _FIRST.fullmatch(form) or _FIRST_YEAR.fullmatch(form):
             return replace(wanted, level='cho người mới bắt đầu')
         if match := _LEVEL.fullmatch(form):
-            return replace(wanted, level='nâng cao' if match['level'] in ('nang cao', 'chuyen sau') else 'cho người mới bắt đầu')
+            return replace(wanted, level='nâng cao' if match['level'] in ('nang cao', 'chuyen sau', 'kho') else 'cho người mới bắt đầu')
         if _NEWER.fullmatch(form) and not _IN_THE_LIST.match(q):
             return replace(wanted, newest=True)
     return None
@@ -259,6 +269,9 @@ def _read_filter(text, wanted):
 
 _BARE_LANGUAGE = re.compile(r'(?:sach )?tieng (?:anh|viet)')
 _THANKS = re.compile(r'^(?:cam on|thanks?|ok|oke|vang|da|u|uh|hay qua|tot qua|duoc)\b')
+# "Mắc quá", "nhiều vậy": said about the list, not a new subject.
+_ASIDE = re.compile(r'(?:(?:sao|cung|hoi|toan|thay|nhin|may cuon nay) )*(?:mac|dat|day|mong|cu|nhieu|it|kho|dai|ngan|la|hay|chan)(?: (?:qua|vay|the|ghe|nhi|a|roi|ta|troi))+')
+_ASIDE_FIRST = re.compile(rf'^(?:{_ASIDE.pattern}) (?=(?:co|con|cho|tim|lay|cuon|quyen|sach)\b)')
 _PICKS_ONE = re.compile(r'^(?:(?:con|co|vay|the|thi|cho|quay lai|xem) )*(?:cuon|quyen|no)\b|\b(?:cuon|quyen|so|thu) (?:\d|nao|nay|do)\b|\b(?:tac gia|cam on|hay nhat|tot nhat)\b')
 
 
@@ -324,6 +337,11 @@ def names_this_book(question):
     """Whether the message speaks of "cuốn này" and names no title."""
     # "Nó" points, "nợ" is a debt and folds to the same letters.
     return bool(len(question) <= 80 and (re.search(rf'\b{_THIS_BOOK}\b', normalize(question)) or re.search(r'(?<!\w)nó(?!\w)', unicodedata.normalize('NFC', question).lower())))
+
+
+def counts_copies_of_this(question):
+    """"Sách này còn mấy bản": about one book, by its pointer alone."""
+    return names_this_book(question) and bool(re.search(r'\bcon (?:may|bao nhieu) (?:ban|cuon|quyen)\b', normalize(question)))
 
 
 def only_this_book(question):
@@ -395,7 +413,7 @@ def read_refinement(question, history):
         # Opening hours or fees in between start another subject. "Cảm ơn" does not.
         if filters and _BARE_LANGUAGE.fullmatch(normalize(filters[-1])):
             break
-        if not _PICKS_ONE.search(normalize(text)) and not _THANKS.match(normalize(text)):
+        if not _PICKS_ONE.search(normalize(text)) and not _THANKS.match(normalize(text)) and not _ASIDE.fullmatch(normalize(text)):
             return None
     if not wanted:
         # "Sách tiếng Anh" filters an earlier list. With no earlier list it is the search itself, and so is "tiếng anh".

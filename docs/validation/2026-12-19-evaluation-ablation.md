@@ -151,7 +151,7 @@ Khi chạy lại [scripts/compare_faq.py](../../scripts/compare_faq.py) và logi
 | [scripts/evaluate_independent.py](../../scripts/evaluate_independent.py) | Chưa chạy được trên worktree chỉ đọc | Chưa chạy được vì script yêu cầu HTTP API đang lắng nghe tại `http://127.0.0.1:8000` (kiểm tra thực tế: timeout) và ghi cố định ra `tmp/independent-library-results.json` ngay trong worktree (không có cờ `--output`, từ chối ghi đè). |
 | [scripts/evaluate_catalog.py](../../scripts/evaluate_catalog.py) | Chưa chạy được | Chưa chạy được vì thiếu tệp `backend/data/library.sqlite3` chứa đúng ảnh chụp 5.569 sách DSpace (`corpus_sha256 = eef7e017...`), là dữ liệu ngoài Git không tồn tại trên worktree sạch. |
 | [scripts/evaluate_vector_index.py](../../scripts/evaluate_vector_index.py) | Chưa chạy được | Chưa chạy được vì thiếu thư mục `--dataset` huấn luyện đóng băng, `library.sqlite3` và collection Qdrant cục bộ `books` đã dựng sẵn trên worktree sạch. |
-| [scripts/evaluate_opac_marc.py](../../scripts/evaluate_opac_marc.py) | Chưa chạy được | Chưa chạy được vì thiếu 2 đối số dữ liệu ngoài Git: `<database>` SQLite chứa 8 mã OPAC pilot và thư mục `<collection>` chứa `catalog-listings.jsonl`, `manifest` và `records/` MARC. |
+| [scripts/evaluate_opac_marc.py](https://github.com/LeSiTrung/Group4-HKDN/blob/7e9e29757164a781a1025c70d9b804c0fc1ca5f2/scripts/evaluate_opac_marc.py) | Chưa chạy được | Chưa chạy được vì thiếu 2 đối số dữ liệu ngoài Git: `<database>` SQLite chứa 8 mã OPAC pilot và thư mục `<collection>` chứa `catalog-listings.jsonl`, `manifest` và `records/` MARC. |
 
 ---
 

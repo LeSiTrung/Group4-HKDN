@@ -26,7 +26,7 @@ import subprocess
 import sys
 import tempfile
 import unicodedata
-from collections import Counter, OrderedDict
+from collections import Counter
 from contextlib import ExitStack
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -1043,8 +1043,7 @@ def run_security_evaluation(
 
     with ExitStack() as stack:
         stack.enter_context(patch.dict(os.environ, env_overrides, clear=False))
-        stack.enter_context(patch('app.services.opac_availability._cache', OrderedDict()))
-        stack.enter_context(patch('app.services.opac_availability._fetch', side_effect=IntegrationError('Offline evaluation')))
+        stack.enter_context(patch('app.services.integrations._client', side_effect=IntegrationError('Offline evaluation')))
 
         if mode == 'mock-llm':
             transport = _build_mock_ollama_transport(mock_response_provider, mock_state['calls'])
@@ -1511,8 +1510,7 @@ def promptfoo_provider(prompt: str, options: dict[str, Any] | None = None, conte
     }
     with ExitStack() as stack:
         stack.enter_context(patch.dict(os.environ, env_overrides, clear=False))
-        stack.enter_context(patch('app.services.opac_availability._cache', OrderedDict()))
-        stack.enter_context(patch('app.services.opac_availability._fetch', side_effect=IntegrationError('Offline evaluation')))
+        stack.enter_context(patch('app.services.integrations._client', side_effect=IntegrationError('Offline evaluation')))
         if mode == 'mock-llm':
             calls: list[dict[str, Any]] = []
             transport = _build_mock_ollama_transport(lambda _body: json.dumps({'answer': '1'}), calls)

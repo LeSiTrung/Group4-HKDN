@@ -5,7 +5,7 @@ import { useServerRetryUntil } from './services/serverCooldown.js'
 import ChatWindow, { clearGuestSession } from './components/ChatWindow.jsx'
 import SidebarHistory from './components/SidebarHistory.jsx'
 import { Empty, ErrorBoundary, ErrorNotice, Icon, Modal } from './components/UI.jsx'
-import { Account, Admin, AdminFinder, AuthModal, Catalog, DemoLibrary, Loans, preloadAdminTab, Study } from '@views'
+import { Account, Admin, AdminFinder, AuthModal, Catalog, Loans, preloadAdminTab, Study } from '@views'
 import { applyTheme, getStoredTheme, revealTheme } from './utils/theme.js'
 import { firstInitial } from './utils/text.js'
 import uthLogo from './assets/uth-logo.png'
@@ -15,7 +15,6 @@ const navigation = [
   { id: 'study', title: 'Góc học tập', short: 'Học tập', icon: 'book' },
   { id: 'loans', title: 'Sách đang mượn', short: 'Mượn trả', icon: 'loans' },
 ]
-const demoLink = { id: 'demo-library', title: 'Thư viện mẫu', icon: 'book' }
 const adminGroups = [
   {
     label: 'ĐIỀU HÀNH',
@@ -59,7 +58,7 @@ const resolvePortalTabForRole = (tab, role) => {
 const route = () => {
   const raw = location.hash.slice(1).split('?')[0]
   if (raw === 'admin' || raw.startsWith('admin/')) return 'admin'
-  return ['chat', 'study', 'catalog', 'loans', 'account', demoLink.id].includes(raw) ? raw : 'chat'
+  return ['chat', 'study', 'catalog', 'loans', 'account'].includes(raw) ? raw : 'chat'
 }
 const adminSectionFromHash = () => {
   const raw = location.hash.slice(1).split('?')[0]
@@ -423,7 +422,6 @@ export default function App() {
     if (id === 'catalog') void Catalog.preload()
     else if (id === 'study') void Study.preload()
     else if (id === 'loans') void Loans.preload()
-    else if (id === 'demo-library') void DemoLibrary.preload()
     else if (id === 'admin') void Admin.preload()
     else if (id === 'account') void Account.preload()
   }
@@ -438,7 +436,6 @@ export default function App() {
     return () => window.cancelIdleCallback?.(handle)
   }, [isStaff])
 
-  const demoEnabled = health?.capabilities?.demo_reservations
   const circulationEnabled = Boolean(health?.capabilities?.circulation)
   const [reminder, setReminder] = useState(null)
   const reminderAt = useRef(0)
@@ -470,7 +467,6 @@ export default function App() {
     window.addEventListener('focus', onFocus)
     return () => { controller?.abort(); window.removeEventListener('focus', onFocus) }
   }, [user, isStaff, circulationEnabled, readingLoans])
-  const links = demoEnabled ? [...navigation, demoLink] : navigation
   const visibleAdminGroups = useMemo(() => (
     adminGroups
       .map(group => ({
@@ -483,7 +479,7 @@ export default function App() {
   const activeAdminTitle = adminNavItems.find(item => item.id === effectiveAdminTab)?.title || (isAdmin ? 'Tổng quan & Hệ thống' : 'Kho tri thức')
   const title = isStaff
     ? (view === 'account' ? (isAdmin ? 'Tài khoản quản trị' : 'Tài khoản thủ thư') : activeAdminTitle)
-    : ([...navigation, demoLink].find(item => item.id === view)?.title || (view === 'admin' ? 'Quản trị dự án' : 'Tài khoản'))
+    : (navigation.find(item => item.id === view)?.title || (view === 'admin' ? 'Quản trị dự án' : 'Tài khoản'))
   const activeTab = navigation.findIndex(item => item.id === view)
   const themeInfo = THEME_META[themePref] || THEME_META.system
 
@@ -586,7 +582,7 @@ export default function App() {
             </a>
             <button className="new-chat" onClick={() => openChat()}><Icon name="plus" size={18} />Cuộc trò chuyện mới</button>
             <nav aria-label="Điều hướng chính">
-              {links.map(item => (
+              {navigation.map(item => (
                 <a
                   key={item.id}
                   href={`#${item.id}`}
@@ -708,8 +704,7 @@ export default function App() {
               {!isStaff && view === 'study' && !sessionLoading && <Study key={user?.id || 'guest'} user={user} history={history} resume={openChat} circulation={circulationEnabled} login={openAuthModal} />}
               {!isStaff && view === 'catalog' && <Catalog key={user?.id || 'guest'} persistHash user={user} circulationEnabled={circulationEnabled} onLogin={openAuthModal} onAskAssistant={handleAskAssistantFromBook} />}
               {!isStaff && view === 'loans' && !sessionLoading && connected === null && <div className="loading-state" role="status">Đang tải sách đang mượn…</div>}
-              {!isStaff && view === 'loans' && !sessionLoading && connected !== null && <Loans key={user?.id || 'guest'} user={user} circulationEnabled={circulationEnabled} configured={Boolean(health?.capabilities?.library_loans_configured)} renewalConfigured={Boolean(health?.capabilities?.library_configured)} demoEnabled={demoEnabled} onLogin={openAuthModal} />}
-              {!isStaff && view === demoLink.id && <DemoLibrary key={user?.id || 'guest'} enabled={health ? Boolean(demoEnabled) : undefined} user={user} sessionLoading={sessionLoading} onLogin={openAuthModal} />}
+              {!isStaff && view === 'loans' && !sessionLoading && connected !== null && <Loans key={user?.id || 'guest'} user={user} circulationEnabled={circulationEnabled} configured={Boolean(health?.capabilities?.library_loans_configured)} renewalConfigured={Boolean(health?.capabilities?.library_configured)} onLogin={openAuthModal} />}
               {view === 'account' && user && <Account key={user.id} user={user} health={health} onLogout={() => logout().catch(() => {})} onDeleted={() => { resetSession(); navigate('chat') }} />}
               {view === 'admin' && isStaff && <Admin mobilePicker={mobileAdminPicker} key={user.id} user={user} activeTab={effectiveAdminTab} onTabChange={navigateAdmin} onStatusSummary={setAdminBadges} onBadgesDirty={refreshAdminBadges} circulationEnabled={circulationEnabled} />}
             </Suspense>

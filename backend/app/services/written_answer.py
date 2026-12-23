@@ -8,7 +8,7 @@ import logging
 from functools import lru_cache
 
 from . import nearest_question
-from .assistant import reviewed_reply
+from .faq_replies import reviewed_reply
 from .knowledge import published_rows
 from .rag_service import normalize
 from .reader_help import reviewed_word_for_word

@@ -251,7 +251,7 @@ def run(export, *, recovery=False):
 
         stack.enter_context(
             patch(
-                "app.services.opac_availability._fetch",
+                "app.services.integrations._client",
                 side_effect=IntegrationError("Offline"),
             )
         )

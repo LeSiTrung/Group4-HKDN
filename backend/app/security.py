@@ -372,7 +372,7 @@ class RequestGate:
             while True:
                 message = await receive()
                 if message['type'] == 'http.disconnect':
-                    return
+                    return None
                 chunk = message.get('body', b'')
                 size += len(chunk)
                 if size > body_limit:

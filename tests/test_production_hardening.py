@@ -3,10 +3,7 @@
 import asyncio
 import socket
 import sys
-import threading
-import time
 import types
-from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 from app import main
@@ -14,7 +11,7 @@ from app.api import channels, speech
 from app.config import Settings
 from app.main import create_app
 from app.security import RequestGate
-from app.services import integrations, opac_availability
+from app.services import integrations
 from database import watch
 from fastapi import FastAPI
 from fastapi.responses import PlainTextResponse, StreamingResponse
@@ -316,7 +313,6 @@ def test_delete_cookie_matches_secure_flags(tmp_path, monkeypatch):
 
 
 def test_read_endpoints_do_not_block_on_an_open_write_and_export_avoids_n_plus_1(tmp_path, monkeypatch):
-    monkeypatch.setenv('ENABLE_DEMO_RESERVATIONS', 'true')
     monkeypatch.setenv('LLM_PROVIDER', 'none')
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
     with TestClient(create_app(tmp_path, testing=True), headers={'X-Requested-With': 'LibraryAssistant'}) as client:
@@ -335,7 +331,7 @@ def test_read_endpoints_do_not_block_on_an_open_write_and_export_avoids_n_plus_1
             writer.execute("INSERT INTO audit(action,target) VALUES ('test.lock','1')")
             writer.execute('UPDATE conversations SET title=title WHERE user_id=?', (uid,))
             assert client.get('/api/conversations').status_code == 200
-            assert client.get('/api/demo/reservations').status_code == 200
+            assert client.get('/api/circulation/loans').status_code == 200
             exported = client.get('/api/export')
             assert exported.status_code == 200
             assert len(exported.json()['conversations']) == 6
@@ -347,47 +343,6 @@ def test_read_endpoints_do_not_block_on_an_open_write_and_export_avoids_n_plus_1
         assert res.status_code == 200
         message_selects = [sql for sql in executed_sql if 'FROM messages' in sql]
         assert len(message_selects) == 1
-
-
-def test_opac_availability_singleflight_and_nonblocking_cache(monkeypatch):
-    opac_availability._cache.clear()
-    opac_availability._inflight.clear()
-    url_a = 'https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=9001'
-    url_b = 'https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=9002'
-    opac_availability._cache[url_b] = (time.monotonic() + 60, {'status': 'available', 'available': 2, 'total': 2, 'checked_at': '2026-11-26T00:00:00+00:00', 'source_url': url_b})
-
-    started = threading.Event()
-    release = threading.Event()
-    calls = []
-
-    def slow_fetch(url):
-        calls.append(url)
-        started.set()
-        assert release.wait(timeout=5)
-        html = (
-            '<input id="hidItemID" value="9001"><div class="TabbedPanelsContent">'
-            '<li><span>Dạng tài liệu:</span>Sách truyền thống</li>'
-            '<p>Số bản tài liệu rỗi:</p><span>1 / 2</span></div>'
-        )
-        return url, 200, html.encode(), 'text/html'
-
-    monkeypatch.setattr(opac_availability, '_fetch', slow_fetch)
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        f_a1 = pool.submit(opac_availability.get_availability, url_a)
-        assert started.wait(timeout=5)
-        # Cached URL B returns immediately while URL A is blocked in network I/O!
-        t0 = time.monotonic()
-        res_b = opac_availability.get_availability(url_b)
-        assert (time.monotonic() - t0) < 0.5
-        assert res_b['available'] == 2
-        # Second concurrent caller for URL A coalesces via singleflight.
-        f_a2 = pool.submit(opac_availability.get_availability, url_a)
-        time.sleep(0.05)
-        release.set()
-        res_a1 = f_a1.result(timeout=5)
-        res_a2 = f_a2.result(timeout=5)
-    assert res_a1['available'] == 1 and res_a2['available'] == 1
-    assert calls == [url_a]
 
 
 def test_zalo_webhook_verifies_signature_before_json_parsing(tmp_path, monkeypatch):

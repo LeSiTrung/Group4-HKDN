@@ -217,6 +217,8 @@ def typed_title(state, question):
     # The record with just this title goes before its volumes: "Nguyên lý máy", then "Nguyên lý máy . Tập 1".
     books.sort(key=lambda book: normalize_catalog(book['title']) != plain)
     before = question[:start].rstrip(' "“«')
+    if re.search(r'(?:nxb|nhà xuất bản|nha xuat ban)\.?$', before, re.IGNORECASE):
+        return None  # "Sách của NXB Giao thông vận tải" names a publisher.
     this = 'này' if re.search(r'(?:cuốn|cuon|quyển|quyen|sách|sach)$', before, re.IGNORECASE) else 'cuốn này'
     after = question[end:].lstrip('"”»')
     return TypedTitle(title, books, f'{before} {this}{after}'.strip(), f'{before} "{title}"{after}'.strip())

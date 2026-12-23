@@ -86,7 +86,7 @@ def test_named_campus_followup_preserves_day_and_next_day_preserves_campus(clien
 
 
 def test_short_opening_question_uses_named_campus_and_date(client,monkeypatch):
-    monkeypatch.setattr('app.services.assistant.today',lambda:date(2026,11,14))
+    monkeypatch.setattr('app.services.opening_hours.today',lambda:date(2026,11,14))
     reply=client.post('/api/chat',json={'message':'Ngày mai thư viện An Khánh mở lúc 9h không?'}).json()
     assert reply['status']=='answered' and all(value in reply['answer'] for value in ('cơ sở 2','09:00','nghỉ phục vụ')),reply
 
@@ -122,7 +122,7 @@ def test_clock_followup_does_not_revive_hours_after_a_topic_change(client):
 
 def test_clock_followup_keeps_the_verified_date_after_original_turn_expires(client,monkeypatch):
     day=date(2026,11,16)
-    monkeypatch.setattr('app.services.assistant.today',lambda:day)
+    monkeypatch.setattr('app.services.opening_hours.today',lambda:day)
     with client.app.state.db() as db:
         db.execute('INSERT INTO schedules(branch,weekday,opens,closes,valid_from,valid_until,verified_by,source_url,source_title,checked_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
             ('2',day.weekday(),'09:00','15:00',str(day),str(day),'Synthetic operator','https://lic.ut.edu.vn/synthetic-hours','Test',str(day)))
@@ -135,7 +135,7 @@ def test_clock_followup_keeps_the_verified_date_after_original_turn_expires(clie
 
 
 def test_clock_followup_with_an_old_dated_schedule_asks_which_day(client,monkeypatch):
-    monkeypatch.setattr('app.services.assistant.today',lambda:date(2026,11,18))
+    monkeypatch.setattr('app.services.opening_hours.today',lambda:date(2026,11,18))
     history=[{'role':'assistant','content':'Lịch phục vụ Thứ Hai 16/11/2026.\nCơ sở 2 — 09:00–15:00.'}]
     reply=client.post('/api/chat',json={'message':'Còn lúc 17h?','history':history}).json()
     assert reply['status']=='clarify' and not reply['sources'],reply
@@ -149,8 +149,8 @@ def test_now_question_compares_local_time_with_opening_window(client,monkeypatch
         def now(cls,tz=None):
             return cls(2026,11,14,hour,5,tzinfo=ZoneInfo('Asia/Ho_Chi_Minh')).astimezone(tz)
 
-    monkeypatch.setattr('app.services.assistant.today',lambda:date(2026,11,14))
-    monkeypatch.setattr('app.services.assistant.datetime',FrozenTime)
+    monkeypatch.setattr('app.services.opening_hours.today',lambda:date(2026,11,14))
+    monkeypatch.setattr('app.services.opening_hours.datetime',FrozenTime)
     reply=client.post('/api/chat',json={'message':'Thư viện cơ sở 2 còn mở cửa bây giờ không?'}).json()
     assert reply['status']==status and all(value in reply['answer'] for value in (f'{hour}:05',expected,'LIC 2024/11','An Khánh')),reply
 
@@ -215,7 +215,7 @@ def test_topic_and_borrowing_steps_keep_the_exact_programming_language(client,mo
         for number,tag in enumerate(['C',language]):
             save_book(db,BookInput(title=f'Giáo trình lập trình {tag}',published=True,checked_at=today(),
                 source_url=f'https://lic.ut.edu.vn/test-language-{number}'))
-    monkeypatch.setattr('app.services.opac_availability.get_availability',lambda _:pytest.fail('Borrowing instructions do not require an availability lookup'))
+    monkeypatch.setattr('app.services.integrations._client',lambda:pytest.fail('Borrowing instructions do not require an availability lookup'))
     question=f'Thư viện có tài liệu nào về lập trình {language} và mình mượn sách thế nào?'
     reply=client.post('/api/chat',json={'message':question}).json()
     assert [book['title'] for book in reply['books']]==[f'Giáo trình lập trình {language}'],reply
@@ -227,16 +227,10 @@ def test_availability_lookup_keeps_the_exact_programming_language(client,monkeyp
         for number,tag in enumerate(['C','C#'],1):
             save_book(db,BookInput(title=f'Giáo trình lập trình {tag}',kind='books',published=True,checked_at=today(),
                 source_url=f'https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId={number}'))
-    checked=[]
-
-    def availability(url):
-        checked.append(url)
-        return {'status':'unknown'}
-
-    monkeypatch.setattr('app.services.opac_availability.get_availability',availability)
+    monkeypatch.setattr('app.services.integrations._client',lambda:pytest.fail('Stock comes from this website'))
     reply=client.post('/api/chat',json={'message':'Thư viện có sách lập trình C# nào đang rỗi không?'}).json()
     assert [book['title'] for book in reply['books']]==['Giáo trình lập trình C#'],reply
-    assert not checked and reply['status']=='needs_confirmation'
+    assert reply['status']=='needs_confirmation'
 
 
 @pytest.mark.parametrize('language',['C','C++','C#'])

@@ -14,7 +14,8 @@ _NOUN = r'(?:(?:các|cac|những|nhung|mấy|may|hai|2|cuốn|cuon|quyển|quyen
 _FIELD = r'(?:(?:môn|mon|ngành|nganh|ngôn ngữ|ngon ngu)\s+)?'
 _AND = r'(?:và|va|với|voi|vs|hay|hoặc|hoac)(?:\s+(?:là|la|cả|ca))?'
 _NEW = r'(?:\s+(?:cho|dành cho|danh cho)\s+(?P<new>(?:người|nguoi|bạn|ban|sinh viên|sinh vien|sv)?\s*(?:mới(?: bắt đầu| học)?|moi(?: bat dau| hoc)?|năm nhất|nam nhat|năm 1|nam 1|nhập môn|nhap mon)))?'
-_END = r'(?:\s+(?:ạ|a|vậy|vay|nhỉ|nhi|thế|the|với|voi|ad|nha|nhé|nhe|đi|di|giúp|giup|em|mình|minh|hộ|ho))*\s*[?.!]*$'
+# "…, có sách không" asks for the books, which the reply lists anyway.
+_END = r'(?:\s*,?\s+(?:có|co)\s+(?:sách|sach|tài liệu|tai lieu|cuốn|cuon)(?:\s+(?:nào|nao|về|ve))*\s+(?:không|khong|ko|k))?(?:\s+(?:ạ|a|vậy|vay|nhỉ|nhi|thế|the|với|voi|ad|nha|nhé|nhe|đi|di|giúp|giup|em|mình|minh|hộ|ho))*\s*[?.!]*$'
 _HOW = r'(?:gì|gi|nhau|nào|nao|sao|ra sao|thế nào|the nao|như thế nào|nhu the nao|chỗ nào|cho nao|ở đâu|o dau|ở chỗ nào|o cho nao|điểm nào|diem nao|ở điểm nào|o diem nao)'
 _PAIR = rf'(?:{_NOUN}\s+)?{_FIELD}(?P<one>\S.*?)\s+{_AND}\s+(?:{_NOUN}\s+)?{_FIELD}(?P<two>\S.*?)'
 _COMPARED = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (

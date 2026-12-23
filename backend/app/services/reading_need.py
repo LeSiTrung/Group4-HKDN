@@ -180,7 +180,9 @@ _NEW_AT_WORK = re.compile(rf'^(?:{_LEAD}\s+)*?{_NOUN}{_WHICH}(?:\s+{_any("hay t�
 _REPAIRS = re.compile(r'^(?:(?:cách|cach|học|hoc|tự|tu|dạy|day|nghề|nghe|muốn|muon|em|mình|minh)\s+)*(?:sửa(?: chữa)?|sua(?: chua)?)\s+(?P<thing>xe máy|xe may|ô tô|o to|xe hơi|xe hoi|máy lạnh|may lanh|điện lạnh|dien lanh|động cơ|dong co|máy tàu|may tau)\s*[?.!]*$', re.IGNORECASE)
 _SLIDES = re.compile(rf'^(?:{_LEAD}\s+)*?(?:slides?|powerpoint)\s+(?:(?:bài giảng|bai giang)\s+)?(?:(?:của|cua)\s+)?(?:(?:môn|mon|về|ve|học phần|hoc phan)\s+)+(?P<topic>\S.*?)\s*[?.!]*$', re.IGNORECASE)
 # "Logistics có cuốn nào không": the subject comes first.
-_SUBJECT_FIRST = re.compile(rf'^(?P<topic>[^,.;?!]{{2,50}}?)\s+(?:(?:thì|thi)\s+)?(?:có|co|còn|con)\s+(?:{_COPY}|{_NOUN})(?:\s+(?:sách|sach))?\s+(?:nào|nao|gì|gi)(?:\s+(?:{_any("hay không ko ạ khác tốt vậy")}))*\s*[?.!]*$', re.IGNORECASE)
+_SUBJECT_FIRST = re.compile(rf'^(?P<topic>[^,.;?!]{{2,50}}?)\s+(?:(?:thì|thi)\s+)?(?:(?:có|co|còn|con)\s+|(?=\S+\s+(?:nào|nao)\s+{_any("hay tốt")}\s*[?.!]*$))(?:{_COPY}|{_NOUN})(?:\s+(?:sách|sach))?\s+(?:nào|nao|gì|gi)(?:\s+(?:{_any("hay không ko ạ khác tốt vậy")}))*\s*[?.!]*$', re.IGNORECASE)
+# Without its accents "máy" is also "mấy".
+_MACHINES = re.compile(r'may (?:tau|xay|tinh|dien|nang|truc|bom|nen|cong cu|cat|dao|moc|thi cong)\b', re.IGNORECASE)
 _NO_SUBJECT = re.compile(rf'(?<!\w)(?:{_LEAD}|{_NOUN}|{_COPY}|này|nay|đó|do|kia|ấy|web|website|không|khong|sao)(?!\w)', re.IGNORECASE)
 # "Cuốn sách dễ hiểu về kinh tế", "sách nào giải thích dễ hiểu về mạch điện"
 _EASY = re.compile(rf'^(?:{_LEAD}\s+)*?(?:(?:{_COPY})\s+)?{_NOUN}{_WHICH}(?:\s+(?:{_any("viết giải_thích trình_bày nói nào mà")}))*\s+(?:dễ|de)\s+(?:hiểu|hieu|đọc|doc|học|hoc)(?:\s+(?:nhất|nhat))?\s+(?:về|ve|môn|mon)\s+(?P<topic>\S.*?)\s*[?.!]*$', re.IGNORECASE)
@@ -229,7 +231,7 @@ def plain_need(question):
     if author and not _ABOUT_LIBRARY.search(author['named'] or author['alone']) and not re.match(r'(?i)(?:này|nay|đó|do|nào|nao|kia|cuốn|sách|sach|ai)(?!\w)', author['named'] or author['alone']):
         return say('Tìm sách của ') + (author['named'] or author['alone'])
     first = _SUBJECT_FIRST.match(text)
-    if first and not _NO_SUBJECT.match(first['topic']) and (topic := _subject(first['topic'])):
+    if first and (_MACHINES.match(first['topic']) or not _NO_SUBJECT.match(first['topic'])) and (topic := _subject(first['topic'])):
         return say('Tìm sách về ') + topic
     lost_search = _NOT_FOUND.match(text)
     if lost_search:

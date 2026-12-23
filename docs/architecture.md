@@ -56,7 +56,7 @@ flowchart TB
 | --- | --- | --- |
 | Giao diện bạn đọc & quản trị | [App.jsx](../frontend/src/App.jsx) · `frontend/src/components/` | Chat, tra cứu danh mục, mượn trả `#loans`, tài khoản và 10 mục quản trị (`#admin/status`, `feedback`, `gaps`, `jobs`, `knowledge`, `books`, `schedules`, `circulation`, `users`, `renewals`). |
 | Cổng vào, middleware & kiểm tra sức khỏe | [main.py](../backend/app/main.py) · [config.py](../backend/app/config.py) · [security.py](../backend/app/security.py) | Nạp cấu hình, gắn `X-Request-Id`, thu thập chỉ số độ trễ p50/p95 trong tiến trình, giới hạn kích thước/tần suất/CSRF/CSP, phục vụ `/health`, `/ready` và `frontend/dist`. |
-| API nghiệp vụ & quản trị | `backend/app/api/` | Tách router theo miền: `chat`, `catalog`, `circulation`, `auth`, `history`, `speech`, `admin`, `feedback_review`, `library`, `channels`, `demo_reservations`. |
+| API nghiệp vụ & quản trị | `backend/app/api/` | Tách router theo miền: `chat`, `catalog`, `circulation`, `auth`, `history`, `speech`, `admin`, `feedback_review`, `library`, `channels`. |
 | Dịch vụ cốt lõi | `backend/app/services/` | Định tuyến hỏi đáp ([assistant.py](../backend/app/services/assistant.py)), truy xuất lai ([retrieval.py](../backend/app/services/retrieval.py)), chỉ mục vectơ ([rag_service.py](../backend/app/services/rag_service.py)), sinh câu trả lời có kiểm chứng ([llm_service.py](../backend/app/services/llm_service.py)), mượn trả ([circulation.py](../backend/app/services/circulation.py)), tích hợp an toàn ([integrations.py](../backend/app/services/integrations.py)). |
 | Dữ liệu & CLI vận hành | [postgres.py](../backend/app/database/postgres.py) · [setup.py](../backend/app/database/setup.py) · [cli.py](../backend/app/cli.py) · `scripts/` | Kết nối dùng chung (pool), schema và các bước nâng cấp Alembic, CLI `init-db`/`create-admin`/`index`/`ai-check`/`ai-warmup`/`model-status`/`import-knowledge`, và bộ tập lệnh thu thập, đối soát, đánh giá, diễn tập khôi phục. |
 
@@ -78,6 +78,22 @@ flowchart TD
     V -->|"Đạt"| ANS["Trả câu trả lời có nguồn + trạng thái"]
     V -->|"Lỗi / hết hạn / không đạt"| FB["Dự phòng an toàn từ trích đoạn có nguồn\nhoặc báo needs_confirmation / not_found"]
 ```
+
+`answer_question` trong [assistant.py](../backend/app/services/assistant.py) gọi lần lượt các bước, từ cách đọc chắc chắn nhất đến lỏng nhất. Mỗi bước nhận một `Turn` (câu hỏi, lịch sử, người dùng) và trả câu trả lời hoặc `None`. Khi cần sửa một loại câu hỏi, mở đúng mô-đun trong `backend/app/services/`:
+
+| Việc cần sửa | Mô-đun |
+| --- | --- |
+| Viết tắt, sai chính tả, câu xã giao | `everyday`, `spelling` |
+| Thêm cách hỏi cho câu trả lời đã có | `service_questions` (danh sách cách nói), `core_requests` (mẫu câu theo việc) |
+| Câu trả lời soạn sẵn về mượn, trả, phí, tiện ích | `reader_help`, `common_questions`, `shelf_number` |
+| Tách chủ đề, loại tài liệu, năm, nhà xuất bản | `asked_subject`, `book_wording`, `reading_need`, `topic_request`, `core_subject` |
+| Nhan đề gõ không có ngoặc kép | `named_title` |
+| Câu hỏi nối tiếp và bộ lọc trên danh sách vừa hiện | `followup` |
+| So sánh hai chủ đề | `compared_topics` |
+| Danh sách sách, một cuốn sách, phiếu mượn | `listing_replies`, `book_replies`, `loan_requests` |
+| Giờ mở cửa, phòng học nhóm, liên thư viện | `opening_hours`, `group_rooms`, `interlibrary` |
+| Mục tri thức đã duyệt, câu hỏi gần nhất | `faq_replies`, `nearest_question` |
+| Phạm vi hỗ trợ và khung câu trả lời | `library_scope`, `replies` |
 
 Những chốt bảo vệ then chốt của luồng này:
 - **Làm sạch tóm tắt và chủ đề danh mục**: [catalog.py](../backend/app/services/catalog.py) lọc bỏ câu ghi chú bản chụp nội bộ, tiền tố trùng (`Nội dung:`, `Tóm tắt:`) và mã kho nội bộ khi trình bày tóm tắt MARC hoặc mô tả biểu ghi mà không làm lệch mã băm chỉ mục vectơ hiện có.

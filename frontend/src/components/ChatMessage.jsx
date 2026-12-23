@@ -188,7 +188,6 @@ const ChatMessage = memo(function ChatMessage({
               book={actionShowsBook ? item.books[0] : null} onOpenBook={onOpenBook} />
           </Suspense>
         )}
-        {assistant && item.mode === 'demo_reservation' && <p className="guide-note"><a href="#demo-library">Mở Thư viện mẫu</a></p>}
         {assistant && !item.incomplete && item.mode === 'faq' && (item.status === 'answered' || item.status === 'reviewed_public') && hasFaqGuides(item.sources, item.content) && (
           <Suspense fallback={null}>
             <GuideImage sources={item.sources} answerText={item.content} />

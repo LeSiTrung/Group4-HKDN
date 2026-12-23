@@ -259,7 +259,7 @@ def test_publication_metadata_is_not_presented_as_a_content_summary(client):
 def test_mixed_claims_return_only_public_metadata(client,monkeypatch,question,availability_claim):
     def unexpected(*args,**kwargs):
         pytest.fail('Bibliographic recovery must not invoke live availability or generation')
-    monkeypatch.setattr('app.services.opac_availability.get_availability',unexpected)
+    monkeypatch.setattr('app.services.integrations._client',unexpected)
     monkeypatch.setattr('app.services.assistant.generate_answer',unexpected)
     result=ask(client,question)
     assert result['status']=='needs_confirmation' and result['mode']=='catalog',result

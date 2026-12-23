@@ -2,7 +2,7 @@
 import pytest
 from app.main import create_app
 from app.services.asked_subject import books_to_compare
-from app.services.assistant import _names_a_fee, answer_question
+from app.services.assistant import answer_question, names_a_fee
 from app.services.catalog import BookInput, save_book
 from app.services.everyday import plain_chat, tidy
 from app.services.followup import offer_comparison
@@ -73,9 +73,9 @@ def test_a_subject_that_holds_the_letters_of_a_fee_is_searched(client, message, 
 
 
 def test_a_library_fee_beside_a_book_request_is_still_seen():
-    assert _names_a_fee(normalize('sách logistics và phí trễ hạn'), 'sách logistics và phí trễ hạn')
-    assert not _names_a_fee(normalize('sách về chi phí xây dựng'), 'sách về chi phí xây dựng')
-    assert not _names_a_fee(normalize('sách phi công'), 'sách phi công')
+    assert names_a_fee(normalize('sách logistics và phí trễ hạn'), 'sách logistics và phí trễ hạn')
+    assert not names_a_fee(normalize('sách về chi phí xây dựng'), 'sách về chi phí xây dựng')
+    assert not names_a_fee(normalize('sách phi công'), 'sách phi công')
 
 
 @pytest.mark.parametrize(('message', 'request_'), [

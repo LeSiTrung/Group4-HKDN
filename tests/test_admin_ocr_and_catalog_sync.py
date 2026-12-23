@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 
 import pytest
 from app.main import create_app
-from app.services import catalog_sync, dspace_catalog, ocr_service, opac_availability
+from app.services import catalog_sync, dspace_catalog, ocr_service
 from app.services.catalog import BookInput, save_book
 from app.services.knowledge import today
 from database import finish
@@ -499,23 +499,6 @@ def test_opac_pack_sync_dry_run_apply_security_and_cache_clear(app_env):
     tampered = admin_client.post('/api/admin/sync/opac/import', json={'pack': 'opac-pack-2026', 'apply': False})
     assert tampered.status_code == 422
 
-    # OPAC availability cache clear
-    opac_availability.clear_cache()
-    opac_availability._cache['https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=9001'] = (
-        time.monotonic() + 300,
-        {
-            'status': 'available',
-            'available_copies': 2,
-            'total_copies': 3,
-            'checked_at': '2026-12-13T00:00:00Z',
-        },
-    )
-    assert opac_availability.cache_stats()['entries'] == 1
-    cleared = admin_client.post('/api/admin/sync/opac/cache-clear')
-    assert cleared.status_code == 200
-    assert cleared.json() == {'ok': True, 'cleared': 1}
-    assert opac_availability.cache_stats()['entries'] == 0
-
 
 def test_dspace_background_collect_and_concurrency_guard(app_env, monkeypatch):
     _, admin_client, _ = app_env
@@ -559,12 +542,12 @@ def test_dspace_background_collect_and_concurrency_guard(app_env, monkeypatch):
 def test_librarian_denied_all_sync_endpoints_and_audit_sync_filter(app_env):
     app, admin_client, _ = app_env
 
-    # Trigger one sync audit event so category=sync has a row
-    assert admin_client.post('/api/admin/sync/opac/cache-clear').status_code == 200
+    with app.state.db() as db:
+        db.execute("INSERT INTO audit(action,target) VALUES ('sync.dspace.collect','fetched=3')")
     audit_sync = admin_client.get('/api/admin/audit?category=sync')
     assert audit_sync.status_code == 200
     actions = [row['action'] for row in audit_sync.json()['items']]
-    assert 'sync.opac.cache_clear' in actions
+    assert 'sync.dspace.collect' in actions
     assert all(a.startswith('sync.') or a in {'book.opac_import', 'book.dspace_reconcile'} for a in actions)
 
     # Librarian must get 403 on every /api/admin/sync* route
@@ -575,7 +558,6 @@ def test_librarian_denied_all_sync_endpoints_and_audit_sync_filter(app_env):
             ('POST', '/api/admin/sync/dspace/reconcile', {'apply': False}),
             ('POST', '/api/admin/sync/dspace/collect', {'refresh': 'lastmod'}),
             ('POST', '/api/admin/sync/opac/import', {'pack': 'opac-pack-2026', 'apply': False}),
-            ('POST', '/api/admin/sync/opac/cache-clear', None),
         ]
         for method, path, body in calls:
             resp = lib_client.request(method, path, json=body)

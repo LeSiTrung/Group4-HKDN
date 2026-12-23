@@ -18,6 +18,7 @@ from app.database.errors import Conflict
 from app.services import (
     advanced_search,
     assistant,
+    book_replies,
     catalog,
     catalog_sync,
     circulation,
@@ -25,15 +26,19 @@ from app.services import (
     document_import,
     dspace_catalog,
     editorial,
+    group_rooms,
     integrations,
     knowledge,
     llm_service,
+    loan_requests,
     multi_source,
     ocr_service,
     opac_catalog,
+    opening_hours,
     overdue_comparison,
     rag_service,
     recommendations,
+    replies,
     retrieval,
     review_pairs,
     study,
@@ -120,7 +125,7 @@ def test_assistant_quoted_ddc_and_availability_no_keyerror(tmp_path, monkeypatch
     assert reply['status'] == 'clarify'
     assert 'hỏi riêng' in reply['answer'].lower()
 
-    text, status, _ = assistant.book_metadata(book, ['shelf', 'availability', 'nonexistent_field'])
+    text, status, _ = book_replies.book_metadata(book, ['shelf', 'availability', 'nonexistent_field'])
     assert status == 'needs_confirmation'
     assert '005.133' in text
     assert 'tình trạng còn sách' in text
@@ -128,7 +133,7 @@ def test_assistant_quoted_ddc_and_availability_no_keyerror(tmp_path, monkeypatch
 
 def test_assistant_clock_disambiguates_toi_accent(tmp_path, monkeypatch):
     state = _make_state(tmp_path, monkeypatch)
-    monkeypatch.setattr(assistant, 'today', lambda: date(2026, 12, 7))  # Monday
+    monkeypatch.setattr(opening_hours, 'today', lambda: date(2026, 12, 7))  # Monday
 
     r_i = assistant.answer_question(state, 'Tôi 8h đến thư viện hôm nay có mở cửa không?')
     assert '08:00' in r_i['answer'] and '20:00' not in r_i['answer']
@@ -150,11 +155,11 @@ def test_assistant_clock_disambiguates_toi_accent(tmp_path, monkeypatch):
 
 def test_assistant_campus_extraction_preserves_clock_and_date(tmp_path, monkeypatch):
     state = _make_state(tmp_path, monkeypatch)
-    monkeypatch.setattr(assistant, 'today', lambda: date(2026, 12, 7))  # Monday
+    monkeypatch.setattr(opening_hours, 'today', lambda: date(2026, 12, 7))  # Monday
 
-    assert assistant.requested_campuses('co so 1 8:30') == {'1'}
-    assert assistant.requested_campuses('co so 1 14/02') == {'1'}
-    assert assistant.requested_campuses('co so 1 va 3') == {'1', '3'}
+    assert opening_hours.requested_campuses('co so 1 8:30') == {'1'}
+    assert opening_hours.requested_campuses('co so 1 14/02') == {'1'}
+    assert opening_hours.requested_campuses('co so 1 va 3') == {'1', '3'}
 
     r1 = assistant.answer_question(state, 'Cơ sở 1 8:30 có mở cửa không?')
     assert r1['status'] == 'answered'
@@ -198,13 +203,13 @@ def test_assistant_privacy_guard_allows_editions_and_cohorts(tmp_path, monkeypat
 
 
 def test_assistant_single_quotes_opac_link_and_group_room():
-    assert assistant._extract_quoted_title("Mượn cuốn 'Python'") == 'Python'
-    assert assistant._extract_quoted_title("Gia hạn 'Python'") == 'Python'
-    assert assistant._extract_quoted_title("Trả sách ‘Python’") == 'Python'
-    assert assistant._extract_quoted_title("I'm reading O'Reilly's book") == ''
+    assert loan_requests.extract_quoted_title("Mượn cuốn 'Python'") == 'Python'
+    assert loan_requests.extract_quoted_title("Gia hạn 'Python'") == 'Python'
+    assert loan_requests.extract_quoted_title("Trả sách ‘Python’") == 'Python'
+    assert loan_requests.extract_quoted_title("I'm reading O'Reilly's book") == ''
 
     url = 'https://opacthuvien.ut.edu.vn/opac/OSearchAdvanced.aspx?q=a(b)'
-    attached = assistant._attach_opac_link('Xem kết quả.', [{'url': url}], 'faq', 'answered')
+    attached = replies.attach_opac_link('Xem kết quả.', [{'url': url}], 'faq')
     assert 'q=a%28b%29' in attached
 
     no_card_row = {
@@ -216,11 +221,11 @@ def test_assistant_single_quotes_opac_link_and_group_room():
         'source_url': 'https://lic.ut.edu.vn/phuc-vu-phong-doc/',
         'checked_at': '2026-11-12',
     }
-    res_no_card = assistant._answer_group_room('phong hoc nhom can the gi', [], [no_card_row])
+    res_no_card = group_rooms.answer_group_room('phong hoc nhom can the gi', [], [no_card_row])
     assert '**Thẻ:**' not in res_no_card['answer']
 
     card_row = {**no_card_row, 'answer': 'Xuất trình thẻ sinh viên khi vào phòng đọc.'}
-    res_card = assistant._answer_group_room('phong hoc nhom can the gi', [], [card_row])
+    res_card = group_rooms.answer_group_room('phong hoc nhom can the gi', [], [card_row])
     assert '**Thẻ:**' in res_card['answer']
 
 
@@ -671,7 +676,7 @@ def test_llm_service_homoglyph_neutralization_and_long_list_sentences(monkeypatc
         evidence=[{'source_id': 1, 'text': chunk, 'chunk_id': 'c1'}],
     )
     assert res is not None and 'Quy định số 11' in res['answer']
-    assert assistant._grounded_answer(res['answer'], [{'answer': long_answer}], 'Quy định số 11 là gì?')
+    assert replies.grounded_answer(res['answer'], [{'answer': long_answer}], 'Quy định số 11 là gì?')
 
 
 # ---------------------------------------------------------------------------

@@ -11,7 +11,7 @@ from uuid import uuid4
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / 'backend')]
+sys.path[:0] = [str(ROOT), str(ROOT / 'backend'), str(ROOT / 'scripts')]
 
 import app.main
 import psycopg

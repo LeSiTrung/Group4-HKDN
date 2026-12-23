@@ -78,4 +78,4 @@ Các thiết lập ít dùng như nhận dạng chữ trong PDF quét và ghép 
 - **Thu thập dữ liệu** cho theo dõi tiến độ và lỗi. Tại **Đồng bộ OPAC / DSpace**, chạy kiểm tra thử, đối chiếu số bản ghi và xác nhận riêng phần thu hồi. Nếu nguồn đổi, chạy kiểm tra lại. Giao diện phát hiện thay đổi theo thông tin nguồn nhận được. Chưa có cơ chế khóa phiên bản nguồn xuyên suốt lúc ghi.
 - Trong **Nhật ký kiểm duyệt**, lọc theo thời gian, tác nhân và loại sự kiện. Đặt lại bộ lọc nếu thiếu kết quả. Khi phát hiện sai lệch, dừng thao tác hàng loạt, ghi nhận mã bản ghi và thời gian, kiểm tra lịch sử phiên bản trước khi sửa. Không giả định có thể hoàn tác mọi thay đổi.
 
-Xem [hồ sơ kiểm thử](validation/admin-workspace/README.md) để phân biệt các luồng đã chạy trên trình duyệt và các tình huống kiểm thử thành phần.
+Xem [hồ sơ kiểm thử](https://github.com/LeSiTrung/Group4-HKDN/blob/7e9e29757164a781a1025c70d9b804c0fc1ca5f2/docs/validation/admin-workspace/README.md) để phân biệt các luồng đã chạy trên trình duyệt và các tình huống kiểm thử thành phần.

@@ -14,12 +14,12 @@ from pydantic import BaseModel, Field, PrivateAttr, field_validator
 
 from ..database.errors import Conflict, Unavailable
 from ..services import dialog_memory, llm_service
-from ..services.assistant import result as result_of
 from ..services.assistant import show_named_title, stage_callback
 from ..services.circulation import attach_circulation_from_factory
 from ..services.followup import keep_shown_list, offer_comparison
 from ..services.meant import history_as_meant, meant_text, reply_as_meant
 from ..services.nearest_question import choices, nearest
+from ..services.replies import result as result_of
 from .auth import OptionalUser, ensure_current_account, expired_session, read_database
 
 logger = logging.getLogger(__name__)

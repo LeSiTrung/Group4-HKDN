@@ -44,7 +44,6 @@ export const Admin = lazyWithPreload(() => import('./Admin.jsx'))
 export const AdminFinder = lazyWithPreload(() => import('./AdminFinder.jsx'))
 export const Catalog = lazyWithPreload(() => import('./Catalog.jsx'))
 export const Loans = lazyWithPreload(() => import('./Loans.jsx'))
-export const DemoLibrary = lazyWithPreload(() => import('./DemoLibrary.jsx'))
 export const Study = lazyWithPreload(() => import('./Study.jsx'))
 
 export const AuthModal = lazyWithPreload(() => import('./AuthModal.jsx').then(mod => ({ default: mod.AuthModal })))

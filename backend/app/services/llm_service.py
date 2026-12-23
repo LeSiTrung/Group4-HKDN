@@ -234,7 +234,7 @@ def _http_client():
     timeout = _timeout_seconds()
     stale = None
     with _POOL_LOCK:
-        if _POOLED_CLIENT is None or _POOLED_CLIENT.is_closed or _POOLED_TIMEOUT != timeout:
+        if _POOLED_CLIENT is None or _POOLED_CLIENT.is_closed or timeout != _POOLED_TIMEOUT:
             stale = _POOLED_CLIENT
             _POOLED_CLIENT = _default_client()
             _POOLED_TIMEOUT = timeout
@@ -819,12 +819,6 @@ def generate_answer(question, rows, history=None, evidence=None):
     _LAST_OUTCOME.set('answered')
     return {'answer': answer,
             'source_ids': list(dict.fromkeys(row['source_id'] for row in chosen))}
-
-
-def generate_answer_with_status(question, rows, history=None, evidence=None):
-    """Return explicit outcome ('answered' | 'abstained' | 'unavailable') alongside generated payload."""
-    generated = generate_answer(question, rows, history=history, evidence=evidence)
-    return {'outcome': last_generation_outcome(), 'result': generated}
 
 
 def suggest_question(answer):

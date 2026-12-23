@@ -47,7 +47,7 @@ def _values(metadata, key):
 
 def normalize_snapshot(snapshot, *, published=False):
     if not isinstance(snapshot, dict) or not isinstance(snapshot.get('record'), dict):
-        raise ValueError('invalid_snapshot')  # noqa: TRY004 - stage_snapshots expects ValueError reason codes
+        raise ValueError('invalid_snapshot')  # noqa: TRY004 - stage_snapshots_with_hashes expects ValueError reason codes
     record = snapshot['record']
     try:
         identifier = str(UUID(record['uuid']))
@@ -74,7 +74,7 @@ def normalize_snapshot(snapshot, *, published=False):
         raise ValueError('missing_title')
     metadata = record.get('metadata')
     if not isinstance(metadata, dict):
-        raise ValueError('invalid_metadata')  # noqa: TRY004 - stage_snapshots expects ValueError reason codes
+        raise ValueError('invalid_metadata')  # noqa: TRY004 - stage_snapshots_with_hashes expects ValueError reason codes
     authors = []
     for value in _values(metadata, 'dc.contributor.author'):
         for author in value.split(';'):
@@ -141,15 +141,6 @@ def stage_snapshots_with_hashes(directory, *, published=False):
             report['rejected'].append(entry)
     report['accepted'] = len(staged)
     return staged, report
-
-
-def stage_snapshots(directory, *, published=False):
-    staged, report = stage_snapshots_with_hashes(directory, published=published)
-    return [item['book'] for item in staged], {
-        'discovered': report['discovered'],
-        'accepted': report['accepted'],
-        'rejected': [{'file': row['file'], 'reason': row['reason']} for row in report['rejected']],
-    }
 
 
 def load_unavailable(directory):

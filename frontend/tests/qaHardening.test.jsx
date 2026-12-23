@@ -10,7 +10,6 @@ import Catalog from '../src/components/Catalog.jsx'
 import ChatMessage from '../src/components/ChatMessage.jsx'
 import ChatWindow from '../src/components/ChatWindow.jsx'
 import CirculationAdmin from '../src/components/CirculationAdmin.jsx'
-import DemoLibrary from '../src/components/DemoLibrary.jsx'
 import Editorial from '../src/components/Editorial.jsx'
 import Loans from '../src/components/Loans.jsx'
 import { Modal, Status } from '../src/components/UI.jsx'
@@ -491,18 +490,7 @@ describe('Theme persistence, Admin 409 conflict, Mobile drawer, Modal drag guard
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it('clears stale DemoLibrary error after retry succeeds and generates fallback loan keys without crypto.randomUUID', async () => {
-    fetch
-      .mockResolvedValueOnce(jsonResponse({ detail: 'Tạm thời lỗi tải danh mục mẫu.' }, 503))
-      .mockResolvedValueOnce(jsonResponse({ books: [{ id: 1, title: 'Sách mẫu A', available: 2, reserved: false }] }))
-
-    const { unmount } = render(<DemoLibrary enabled={true} user={{ id: 2, name: 'SV' }} sessionLoading={false} onLogin={() => {}} />)
-    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Tạm thời lỗi tải danh mục mẫu.')
-    fireEvent.click(screen.getByRole('button', { name: 'Tải lại danh mục mẫu' }))
-    await screen.findByText('Sách mẫu A')
-    expect(screen.queryByRole('alert')).toBeNull()
-    unmount()
-
+  it('generates fallback loan keys without crypto.randomUUID', async () => {
     const origCrypto = globalThis.crypto
     vi.stubGlobal('crypto', { getRandomValues: arr => arr.fill(0xab) })
     try {
@@ -515,8 +503,8 @@ describe('Theme persistence, Admin 409 conflict, Mobile drawer, Modal drag guard
       await screen.findByText('Sách mượn LAN')
       fireEvent.click(screen.getByRole('button', { name: 'Gia hạn' }))
       fireEvent.click(screen.getByRole('button', { name: 'Xác nhận gia hạn' }))
-      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(4))
-      const renewBody = JSON.parse(fetch.mock.calls[3][1].body)
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+      const renewBody = JSON.parse(fetch.mock.calls[1][1].body)
       expect(renewBody.idempotency_key).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
     } finally {
       vi.stubGlobal('crypto', origCrypto)
@@ -528,51 +516,20 @@ describe('Theme persistence, Admin 409 conflict, Mobile drawer, Modal drag guard
     expect(container.querySelector('em')?.textContent).toBe('Kiểm tra OPAC trước khi đến.')
   })
 
-  it('renders inline links inside italics, bold with inner asterisks, and demo_reservation status labels', () => {
+  it('renders inline links inside italics, and bold with inner asterisks', () => {
     const { container } = render(
       <>
         <SafeMarkdown text="Xem *hướng dẫn tại [OPAC](https://opacthuvien.ut.edu.vn/opac/)* và **2 * 3 = 6**" />
-        <Status value="demo_reservation" />
       </>,
     )
     const italicLink = container.querySelector('em a')
     expect(italicLink?.textContent).toBe('OPAC')
     expect(italicLink?.getAttribute('href')).toBe('https://opacthuvien.ut.edu.vn/opac/')
     expect(container.querySelector('strong')?.textContent).toBe('2 * 3 = 6')
-    expect(screen.getByText('Thư viện mẫu')).toBeTruthy()
   })
 })
 
 describe('Concurrency, race-condition, shelf persistence, and accessibility regressions', () => {
-  it('preserves DemoLibrary HTTP 409 conflict error after background stock refresh and clears it on manual retry', async () => {
-    const initialBook = { id: 2, title: 'Cơ sở dữ liệu thực hành', available: 1, reserved: false }
-    const depletedBook = { id: 2, title: 'Cơ sở dữ liệu thực hành', available: 0, reserved: false }
-    let getCount = 0
-    fetch.mockImplementation(async (url, options) => {
-      if (url === '/api/demo/reservations' && (!options?.method || options.method === 'GET')) {
-        getCount++
-        return jsonResponse({ books: [getCount === 1 ? initialBook : depletedBook] })
-      }
-      if (url === '/api/demo/reservations/2' && options?.method === 'PUT') {
-        return jsonResponse({ detail: 'Sách mẫu hiện đã hết bản.' }, 409)
-      }
-      throw new Error(`Unexpected ${url}`)
-    })
-
-    render(<DemoLibrary enabled={true} user={{ id: 2, name: 'SV' }} sessionLoading={false} onLogin={() => {}} />)
-    fireEvent.click(await screen.findByRole('button', { name: /Đăng ký mượn Cơ sở dữ liệu thực hành/ }))
-    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đăng ký' }))
-
-    expect(await screen.findByText('Sách mẫu hiện đã hết bản.')).toBeTruthy()
-    await waitFor(() => expect(getCount).toBe(2))
-    expect(screen.getAllByText('Hết bản mẫu').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getByRole('alert').textContent).toContain('Sách mẫu hiện đã hết bản.')
-
-    fireEvent.click(screen.getByRole('button', { name: 'Tải lại danh mục mẫu' }))
-    await waitFor(() => expect(getCount).toBe(3))
-    expect(screen.queryByRole('alert')).toBeNull()
-  })
-
   it('does not fall back to duplicate POST /api/chat when an opened SSE reader fails mid-stream with NetworkError', async () => {
     const cancel = vi.fn().mockResolvedValue(undefined)
     const releaseLock = vi.fn()

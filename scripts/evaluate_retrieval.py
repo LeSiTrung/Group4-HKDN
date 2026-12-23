@@ -36,8 +36,7 @@ CASES = [
 
 
 def check_chat(expected_urls):
-    os.environ.update(LLM_PROVIDER='none', ENABLE_VECTORS='false', CRAWL_INTERVAL_HOURS='0',
-                      ENABLE_CIRCULATION_OPAC_SYNC='false')
+    os.environ.update(LLM_PROVIDER='none', ENABLE_VECTORS='false', CRAWL_INTERVAL_HOURS='0')
     from _postgres_test import postgres_fixture
     from app.main import create_app
     from evaluate_rag_quality import _seed_public_faq_packs

@@ -1,4 +1,4 @@
-"""Explains the subject behind a shelf number, such as "658.4".
+"""Explains the subject behind a shelf number, such as "658.4" or "kệ 658 ở đâu".
 
 The library shelves by the Dewey Decimal Classification: the first digits name the subject.
 """
@@ -18,7 +18,7 @@ _DIVISIONS = {
     '650': 'quản trị kinh doanh', '657': 'kế toán', '658': 'quản trị', '690': 'xây dựng nhà cửa',
 }
 _ASKS = re.compile(
-    r'^(?:(?:toi|minh|em|cho|hoi|sach|cuon|co|thay|ghi|tren gay|cac|nhung) )*(?:ky hieu|ma so|ma|so|ky hieu xep gia|so phan loai|ma phan loai|ddc|dewey)(?: (?:xep gia|phan loai|ddc|dewey|sach|tren gay|ghi|la))* '
+    r'^(?:(?:toi|minh|em|cho|hoi|sach|cuon|co|thay|ghi|tren gay|cac|nhung) )*(?:ky hieu|ma so|ma|so|ky hieu xep gia|so phan loai|ma phan loai|ddc|dewey|ke sach|ke|day ke)(?: (?:xep gia|phan loai|ddc|dewey|sach|tren gay|ghi|la))* '
     r'(?P<number>\d{3})(?: \d{1,6})?(?: [a-z]{1,3}\d{0,4}[a-z]?)?(?: (?:thi|la|nghia|co nghia|thuoc|nam|o|cua|ve))* (?:sach gi|gi|loai (?:gi|nao)|sach nao|sach ve gi|nganh (?:gi|nao)|nhom nao|chu de (?:gi|nao)|dau|ke nao|cho nao|mon (?:gi|nao))(?: (?:vay|a|the|nhi))*$')
 
 

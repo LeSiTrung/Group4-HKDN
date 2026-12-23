@@ -511,9 +511,8 @@ def _tsquery(match_expr):
         elif tok == '(':
             if cleaned and (cleaned[-1] not in ops and cleaned[-1] != '('):
                 cleaned.append('&')
-        else:
-            if cleaned and (cleaned[-1] not in ops and cleaned[-1] != '('):
-                cleaned.append('&')
+        elif cleaned and (cleaned[-1] not in ops and cleaned[-1] != '('):
+            cleaned.append('&')
         cleaned.append(tok)
     while cleaned and cleaned[-1] in ops:
         cleaned.pop()
@@ -1721,7 +1720,7 @@ def _attribute_phrase(question, *, direct=False):
 
 
 _BOOK_POSITION = re.compile(
-    r'\b(?:cuon|quyen|sach|tai lieu)(?: sach)? '
+    r'\b(?:cuon|quyen|sach|tai lieu|cai(?= thu))(?: sach)? '
     r'(?:(?:thu|so) (nhat|mot|hai|ba|tu|bon|nam|\d{1,3})'
     r'|(dau tien|dau(?= (?:thi sao|do ai viet|tac gia|xuat ban|in nam|nam nao|noi ve|tom tat|noi dung|co |con |isbn|o ke|ke nao|xep gia|vi tri|nha xuat ban|danh cho|doi tuong|tinh trang|ddc|dewey)\b|$)))\b'
 )
@@ -2155,6 +2154,8 @@ def extract_opac_item_id(question):
         if _OPAC_BARE_MA_RE.fullmatch(match[0]) and _OPAC_MA_AFTER_STOP.match(suffix):
             continue
         code = match[1] or match[2]
+        if code and len(code) == 3 and re.search(rf'(?<!\d){code}[.,]\d', question):
+            continue  # "Mã 005.133" is a shelf number.
         if code and not (len(code) == 1 and int(code) <= 5 and re.search(r'\b(?:cuon|quyen|sach|tai lieu) (?:so )?' + code + r'\b', q)):
             return code
     return None

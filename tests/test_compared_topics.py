@@ -38,6 +38,7 @@ def talk(client, *messages):
     ('so sanh sach java va python', ('java', 'python'), False),
     ('em nên học C++ hay Python trước ạ', ('C++', 'Python'), False),
     ('java với python cái nào dễ hơn', ('java', 'python'), False),
+    ('thủy lực công trình với cơ lưu chất khác gì nhau, có sách không', ('thủy lực công trình', 'cơ lưu chất'), False),
 ])
 def test_two_subjects_are_read_from_everyday_wording(question, topics, new):
     assert topics_compared(question) == (topics, new)

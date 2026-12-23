@@ -74,13 +74,6 @@ def _audio_cache_put(model_key: tuple[str, int, int], text: str, audio: bytes) -
             _audio_cache_bytes -= len(evicted)
 
 
-def _clear_audio_cache() -> None:
-    global _audio_cache_bytes
-    with _audio_cache_lock:
-        _audio_cache.clear()
-        _audio_cache_bytes = 0
-
-
 def _load_voice(model: Path, config: Path):
     key = _model_cache_key(model)
     if key is None:

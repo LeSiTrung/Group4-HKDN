@@ -67,7 +67,7 @@ def main():
     os.environ.update(
         PYTHON_DOTENV_DISABLED='1', UTH_NODE='',
         LLM_PROVIDER='none', ENABLE_VECTORS='false', CRAWL_INTERVAL_HOURS='0',
-        ENABLE_CIRCULATION_OPAC_SYNC='false', QDRANT_URL='', EMBEDDING_EXPORT='',
+        QDRANT_URL='', EMBEDDING_EXPORT='',
     )
     from app.main import create_app
     from app.services.assistant import answer_question
