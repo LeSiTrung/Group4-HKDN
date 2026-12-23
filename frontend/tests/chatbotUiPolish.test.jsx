@@ -79,6 +79,7 @@ it('keeps the latest question in view while the answer grows, until the reader s
   render(<App />)
   fireEvent.click(await screen.findByRole('button', { name: /^Hỏi/ }))
   await screen.findByText('Đáp')
+  await vi.waitFor(() => expect(grow).toBeTypeOf('function')) // The observer starts just after the answer is painted.
   height = 1200; grow()
   expect(top).toBe(700)
   height = 3000; grow()
