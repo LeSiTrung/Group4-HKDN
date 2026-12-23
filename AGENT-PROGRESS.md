@@ -114,21 +114,21 @@ Nhánh `polish/ui-ux-server-perf` từ `472bfc9` (`main`). Đã hoàn tất gói
 
 Tiếp nối `370d0a5` trên nhánh `feat/admin-workspace`. Đã nâng cấp bộ đọc tệp Excel/CSV và giao diện xem trước cho cả **Danh mục tài liệu** và **Kho tri thức**: tránh nhận nhầm tên cột (`Mã sách`, `Mã câu hỏi`, `Nhà xuất bản`), bỏ qua dòng tiêu đề bảng đơn ô, hiển thị dữ liệu mẫu (`VD: ...`) ngay dưới từng cột, cảnh báo trực tiếp trùng trường/thiếu cột bắt buộc, nhận diện đầy đủ nhãn `Dạng tài liệu` thật của OPAC UTH (`Sách truyền thống`, `Tài liệu số (Toàn văn)`, `Luận án, luận văn`, `Báo tạp chí`, `CD-ROM`), bảo toàn giá trị sai định dạng thay vì tự mặc định ngầm, khóa an toàn chế độ bản nháp khi tắt xuất bản, xóa lỗi trùng URL nội lô khi sửa dòng đầu và chỉ tính bản ghi đã có trong CSDL cho xác nhận ghi đè.
 
-Kiểm chứng cục bộ đạt: **98/98** pytest liên quan gồm 2 ca OCR tiếng Việt (`REQUIRE_VIE_OCR=1`, 0 skip), **382/382** Vitest (43 tệp), Vite build, Ruff, `verify_hkdn_evidence.py`, Chrome E2E 390/1366 px cho cả danh mục lẫn kho tri thức, và diễn tập dữ liệu thật thư viện UTH (98 sách thật qua XLSX/CSV/JSON/DOCX, 34 FAQ thật, 9 PDF chính thức của LIC, và Chrome E2E trên fixture cô lập 500 sách thật đối chiếu hiển thị trên trang tra cứu công khai; mọi server tạm đã tắt). Xem [sổ tay](docs/admin-workspace.md) và [hồ sơ + 6 ảnh kiểm chứng](docs/validation/admin-workspace/README.md). Kiểm tra CI theo SHA mới trên PR #9. Không merge `main`, không triển khai production, không bật tác vụ PowerShell tự động.
+Kiểm chứng cục bộ đạt: **98/98** pytest liên quan gồm 2 ca OCR tiếng Việt (`REQUIRE_VIE_OCR=1`, 0 skip), **382/382** Vitest (43 tệp), Vite build, Ruff, `verify_hkdn_evidence.py`, Chrome E2E 390/1366 px cho cả danh mục lẫn kho tri thức, và diễn tập dữ liệu thật thư viện UTH (98 sách thật qua XLSX/CSV/JSON/DOCX, 34 FAQ thật, 9 PDF chính thức của LIC, và Chrome E2E trên fixture cô lập 500 sách thật đối chiếu hiển thị trên trang tra cứu công khai; mọi server tạm đã tắt). Xem [sổ tay](docs/admin-workspace.md) và [hồ sơ + 6 ảnh kiểm chứng](https://github.com/LeSiTrung/Group4-HKDN/blob/7e9e29757164a781a1025c70d9b804c0fc1ca5f2/docs/validation/admin-workspace/README.md). Kiểm tra CI theo SHA mới trên PR #9. Không merge `main`, không triển khai production, không bật tác vụ PowerShell tự động.
 
 # Tối ưu quản trị di động · PR #9
 
-Tiếp nối `99ffcdd`. Đã kiểm tra 13 phân hệ ở bốn chiều rộng điện thoại, bộ hồi quy 390/768/1366/1920, 379 Vitest và build Vite. Xem [ảnh và dữ liệu](docs/validation/admin-workspace/README.md). Bộ ảnh đầy đủ ở `output/admin8/mobile-ux.zip`. Kiểm tra CI theo SHA mới. Chưa thử điện thoại vật lý. Không merge, triển khai hoặc bật tác vụ tự động.
+Tiếp nối `99ffcdd`. Đã kiểm tra 13 phân hệ ở bốn chiều rộng điện thoại, bộ hồi quy 390/768/1366/1920, 379 Vitest và build Vite. Xem [ảnh và dữ liệu](https://github.com/LeSiTrung/Group4-HKDN/blob/7e9e29757164a781a1025c70d9b804c0fc1ca5f2/docs/validation/admin-workspace/README.md). Bộ ảnh đầy đủ ở `output/admin8/mobile-ux.zip`. Kiểm tra CI theo SHA mới. Chưa thử điện thoại vật lý. Không merge, triển khai hoặc bật tác vụ tự động.
 
 # Cổng quản trị UTH · 21/12/2026
 
-Nhánh `feat/admin-workspace`, nền `2763a9b`. Đã cập nhật 13 phân hệ, [sổ tay](docs/admin-workspace.md), [ma trận, ảnh và phép đo](docs/validation/admin-workspace/README.md), chương 4 và slide 9. Vite build, 379 Vitest, 85 pytest theo phạm vi, Ruff và kiểm tra bằng chứng HKDN đạt. Đã kiểm tra bằng Chrome trên SQLite tạm. Bộ 104 ảnh ở `output/admin8/admin-104.zip` trên máy thực hiện. CI kiểm tra theo SHA của PR. Không merge hoặc triển khai.
+Nhánh `feat/admin-workspace`, nền `2763a9b`. Đã cập nhật 13 phân hệ, [sổ tay](docs/admin-workspace.md), [ma trận, ảnh và phép đo](https://github.com/LeSiTrung/Group4-HKDN/blob/7e9e29757164a781a1025c70d9b804c0fc1ca5f2/docs/validation/admin-workspace/README.md), chương 4 và slide 9. Vite build, 379 Vitest, 85 pytest theo phạm vi, Ruff và kiểm tra bằng chứng HKDN đạt. Đã kiểm tra bằng Chrome trên SQLite tạm. Bộ 104 ảnh ở `output/admin8/admin-104.zip` trên máy thực hiện. CI kiểm tra theo SHA của PR. Không merge hoặc triển khai.
 
 Còn cần kiểm chứng độ trễ đuôi khi mở tổng quan, các thao tác ghi theo từng vai trò và OCR, đồng bộ, RAG với dịch vụ tích hợp. Không bật tác vụ PowerShell tự động. Giữ nguyên các mốc lịch sử bên dưới.
 
 # Checkpoint tối ưu API UTH
 
-Đầu vào sạch: `391c74acb108298daa519d5a9e56638e13d0b94a`, từ native Codex **Kiểm tra tiến trình và dự án**. Nhánh cục bộ cloud `uth-api-perf-20261220`, không có remote. Không nhập đè bản tích hợp trước; không thay checkout Windows, không push hay deploy. Xem [báo cáo](docs/validation/2026-12-20-api-performance-review.md).
+Đầu vào sạch: `391c74acb108298daa519d5a9e56638e13d0b94a`, từ native Codex **Kiểm tra tiến trình và dự án**. Nhánh cục bộ cloud `uth-api-perf-20261220`, không có remote. Không nhập đè bản tích hợp trước; không thay checkout Windows, không push hay deploy. Xem [báo cáo](https://github.com/LeSiTrung/Group4-HKDN/blob/7e9e29757164a781a1025c70d9b804c0fc1ca5f2/docs/validation/2026-12-20-api-performance-review.md).
 
 | Mã | Tiêu chí | Tình trạng / bước tới |
 | --- | --- | --- |
@@ -145,7 +145,7 @@ Phiên cuối chạy `scripts/audit_api_fixture_routes.py` với bộ ca chức 
 
 ## Tiếp tục: cho tải lớn, tồn kho và OCR
 
-HEAD mã đã kiểm `53e0e2494d451c790d18c7aeae95e7ab8414eecc`; commit tài liệu chỉ thêm chứng cứ. Không sửa máy phục vụ hoặc bản Codex. [Báo cáo](docs/validation/2026-12-20-stability-round.md), [A/B](docs/validation/UTH-Do-HTTP-AB-391c74a-ae737ee.md), [ma trận](docs/validation/api-route-matrix.csv).
+HEAD mã đã kiểm `53e0e2494d451c790d18c7aeae95e7ab8414eecc`; commit tài liệu chỉ thêm chứng cứ. Không sửa máy phục vụ hoặc bản Codex. [Báo cáo](https://github.com/LeSiTrung/Group4-HKDN/blob/7e9e29757164a781a1025c70d9b804c0fc1ca5f2/docs/validation/2026-12-20-stability-round.md), [A/B](https://github.com/LeSiTrung/Group4-HKDN/blob/7e9e29757164a781a1025c70d9b804c0fc1ca5f2/docs/validation/UTH-Do-HTTP-AB-391c74a-ae737ee.md), [ma trận](https://github.com/LeSiTrung/Group4-HKDN/blob/7e9e29757164a781a1025c70d9b804c0fc1ca5f2/docs/validation/api-route-matrix.csv).
 
 | Mã | Tiêu chí | Trạng thái |
 | --- | --- | --- |
@@ -162,7 +162,7 @@ Lệnh cuối: `scripts/audit_api_fixture_routes.py` với whitelist kiểm ch�
 
 Windows clone trực tiếp team remote cho thấy `origin/main` là `391c74a`, không lệch lịch sử so với ứng viên đã kiểm `a3b3eb1`. Bản gốc phục vụ không thay đổi. Nhánh `uth-release-candidate-20261220` chỉ dành cho CI và review; không phải phê duyệt merge hoặc deploy.
 
-Lượt Windows cô lập: 46 smoke backend đạt (1 ngoài phạm vi), 25/25 frontend, Vite production 104 module, kiểm danh sách publish/diff chính sách đóng góp đều đạt. Cây mã runtime, tests và scripts không đổi từ `a3b3eb1`; commit này chỉ lưu đánh giá. Xem [biên bản release candidate](docs/validation/2026-12-20-release-candidate.md). Sau push, tra workflow Verify theo đúng SHA. Production vẫn chưa đạt: cổng p95 từng lượt, staging 24–72 giờ, diễn tập restore/rollback, Qdrant/AI tích hợp chưa xác minh.
+Lượt Windows cô lập: 46 smoke backend đạt (1 ngoài phạm vi), 25/25 frontend, Vite production 104 module, kiểm danh sách publish/diff chính sách đóng góp đều đạt. Cây mã runtime, tests và scripts không đổi từ `a3b3eb1`; commit này chỉ lưu đánh giá. Xem [biên bản release candidate](https://github.com/LeSiTrung/Group4-HKDN/blob/7e9e29757164a781a1025c70d9b804c0fc1ca5f2/docs/validation/2026-12-20-release-candidate.md). Sau push, tra workflow Verify theo đúng SHA. Production vẫn chưa đạt: cổng p95 từng lượt, staging 24–72 giờ, diễn tập restore/rollback, Qdrant/AI tích hợp chưa xác minh.
 
 
 ## Đợt Production Readiness tiếp nối 6742458
@@ -197,18 +197,18 @@ Bảo toàn Windows `release/hkdn-evidence-20261220` và WIP chưa đưa sang; c
 
 - Câu hỏi ngắn về thẻ UTH và sửa ngày lễ giữ ngữ cảnh đúng; không xác nhận ảnh thẻ hoặc lịch chưa có nguồn. UI tạm nghỉ giữ bản nháp, theo một mốc chờ và không tự gửi.
 - Chỉ đọc FAQ khi ý định cần bằng chứng: 1→0 ở câu từ chối ngoài phạm vi, JSON/SSE giữ nội dung. Prototype xếp hạng và snapshot PG không đạt kỳ vọng độ trễ ở mẫu nóng, không tích hợp. Số đo giữ nguyên cả các lượt bất lợi.
-- 104 ca backend, 367/367 Vitest, Vite build, hai viewport Chromium fixture; [ma trận và giới hạn](docs/validation/hkdn-chat-follow-up.md). CI cũ 01225e9 đạt cả push và PR; bản mới cần Verify riêng. Không merge/deploy/soak.
+- 104 ca backend, 367/367 Vitest, Vite build, hai viewport Chromium fixture; [ma trận và giới hạn](https://github.com/LeSiTrung/Group4-HKDN/blob/7e9e29757164a781a1025c70d9b804c0fc1ca5f2/docs/validation/hkdn-chat-follow-up.md). CI cũ 01225e9 đạt cả push và PR; bản mới cần Verify riêng. Không merge/deploy/soak.
 
 ### Giờ phục vụ ngày lễ và giấy tờ: tiếp sau 4536bdc
 
 - `e78c582`: trả đủ hai ý rõ ràng ở đúng phạm vi UTH, giữ thứ tự/trích nguồn và phân biệt chưa có lịch riêng hoặc VNeID chưa được xác nhận. Không thay quy tắc câu đơn.
-- 116 backend chức năng đạt, 2 test giao diện nguồn chọn lọc đạt. Câu ghép kiểm thử đọc lịch 1 lần và giảm FAQ 1→0, không đo p95 hay dùng production/soak. Lưu [bằng chứng và giới hạn](docs/validation/hkdn-chat-follow-up.md#tiếp-nối-hỏi-giờ-ngày-lễ-và-giấy-tờ-trong-cùng-tin-nhắn).
+- 116 backend chức năng đạt, 2 test giao diện nguồn chọn lọc đạt. Câu ghép kiểm thử đọc lịch 1 lần và giảm FAQ 1→0, không đo p95 hay dùng production/soak. Lưu [bằng chứng và giới hạn](https://github.com/LeSiTrung/Group4-HKDN/blob/7e9e29757164a781a1025c70d9b804c0fc1ca5f2/docs/validation/hkdn-chat-follow-up.md#tiếp-nối-hỏi-giờ-ngày-lễ-và-giấy-tờ-trong-cùng-tin-nhắn).
 - `4536bdc` Verify push #97 và PR #98 xanh 3/3. Chờ CI đúng SHA mới; không merge/deploy. Câu chỉ hỏi một ý sau khi phủ định ý kia và ghép lịch ngày thường vẫn là phần tiếp theo.
 
 ### Chọn chủ đề rõ ràng: tiếp sau 69c4258
 
 - `cd1f936`: sửa “không hỏi giờ … chỉ hỏi VNeID/thẻ”, giữ nội dung và nguồn của chủ đề đã chọn. Tin nhắn gốc được lưu, tóm tắt không coi chủ đề đã loại là ý định mới. Các câu có hai ý thật và câu có/không vẫn theo quy tắc cũ.
-- 121 backend chức năng đạt. Ca chọn VNeID giảm lịch + FAQ 2→0; ca chọn lịch có nguồn giữ lượt lịch, bỏ FAQ. [Phạm vi và kiểm chứng](docs/validation/hkdn-chat-follow-up.md#tiếp-nối-chỉ-trả-lời-chủ-đề-bạn-đọc-chọn). Chưa có p95; giữ câu nối ngắn làm rõ và thẻ trường ngoài làm hạng mục tiếp theo. Verify #99/#100 của 69c4258 xanh, SHA mới cần Verify riêng. Không merge/deploy.
+- 121 backend chức năng đạt. Ca chọn VNeID giảm lịch + FAQ 2→0; ca chọn lịch có nguồn giữ lượt lịch, bỏ FAQ. [Phạm vi và kiểm chứng](https://github.com/LeSiTrung/Group4-HKDN/blob/7e9e29757164a781a1025c70d9b804c0fc1ca5f2/docs/validation/hkdn-chat-follow-up.md#tiếp-nối-chỉ-trả-lời-chủ-đề-bạn-đọc-chọn). Chưa có p95; giữ câu nối ngắn làm rõ và thẻ trường ngoài làm hạng mục tiếp theo. Verify #99/#100 của 69c4258 xanh, SHA mới cần Verify riêng. Không merge/deploy.
 ### PR #6 · tiếp nối tại Windows
 
 Đã rà `592c122` (Verify 3/3, không có luồng review chưa giải quyết). Giữ nguyên các sửa lỗi của PR và tiếp tục trên `release/hkdn-evidence-followup-20261220`. Nhánh cục bộ ban đầu lưu tại `77fc327`, không dùng làm nhánh phát hành. Không merge, không triển khai. Staging benchmark và soak 24–72 giờ ngoài phạm vi.
@@ -258,12 +258,12 @@ Phần mềm và hồ sơ bảo vệ sẵn sàng trong phạm vi đã thử. Pro
 
 ### 21/12/2026 · Giảm số lượt trao đổi PostgreSQL trên Instabox
 
-- PR #6 đã merge và hai máy chạy `6e7da2f` trước đợt này. [Số đo và cách tái lập](docs/validation/instabox-latency.md). Trung vị giao dịch đọc trên Instabox giảm từ 869 xuống 349 ms. API quản trị local với độ trễ mô phỏng giảm từ 1.552 xuống 819 ms.
+- PR #6 đã merge và hai máy chạy `6e7da2f` trước đợt này. [Số đo và cách tái lập](https://github.com/LeSiTrung/Group4-HKDN/blob/7e9e29757164a781a1025c70d9b804c0fc1ca5f2/docs/validation/instabox-latency.md). Trung vị giao dịch đọc trên Instabox giảm từ 869 xuống 349 ms. API quản trị local với độ trễ mô phỏng giảm từ 1.552 xuống 819 ms.
 - Đạt 93 ca PostgreSQL, giao dịch, quản trị và suy giảm, thêm 109 ca tích hợp, webhook và bảo mật. Diễn tập PostgreSQL 16 cục bộ đạt cả khôi phục, thu hồi phiên, sự cố và quay lui. Không thay schema, quyền hay dữ liệu thực.
 - Đã được phép merge khi CI đạt và triển khai lần lượt Instabox, laptop. Kiểm tra đúng commit, hai origin, cụm DB, tìm kiếm và chuyển tuyến. Giữ bản 6e7da2f để quay lui. Hồ sơ cục bộ tại `output/instabox-perf/`.
 
 ### 21/12/2026 · Nạp trang tra cứu khi khởi động
 
 - PR #7 đã merge tại d193407, CI 3/3 cả trước và sau merge. Hai máy đã chạy 933a5c5, giữ làm bản quay lui. Hồ sơ cục bộ trong output/instabox-perf/NGHIEM-THU-7.md. Từng gặp 429 khi đo dồn hai đường dẫn sức khỏe.
-- PostgreSQL nạp đúng đường tìm mặc định và gợi ý ID trang đầu, vẫn đọc lại phiên bản và tồn kho. [Phương pháp và kết quả](docs/validation/instabox-latency.md#khởi-động-postgresql-và-lần-tra-cứu-đầu). Trung vị lần tra cứu đầu sau nạp giảm từ 1.219 xuống 323 ms trên cơ sở dữ liệu thử. Đã kiểm tra thay đổi tồn kho và ẩn sách sau nạp.
+- PostgreSQL nạp đúng đường tìm mặc định và gợi ý ID trang đầu, vẫn đọc lại phiên bản và tồn kho. [Phương pháp và kết quả](https://github.com/LeSiTrung/Group4-HKDN/blob/7e9e29757164a781a1025c70d9b804c0fc1ca5f2/docs/validation/instabox-latency.md#khởi-động-postgresql-và-lần-tra-cứu-đầu). Trung vị lần tra cứu đầu sau nạp giảm từ 1.219 xuống 323 ms trên cơ sở dữ liệu thử. Đã kiểm tra thay đổi tồn kho và ẩn sách sau nạp.
 - Người dùng cho phép merge và triển khai lần lượt cả hai máy khi CI đạt. Xác minh thêm --require-catalog, giữ nguyên hạn mức, dừng khi 429. Chưa dùng số đo giả lập thay cho kết quả máy thật.
