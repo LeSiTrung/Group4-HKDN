@@ -83,3 +83,9 @@
   .import-modal .import-defaults-box legend { max-width: 100%; }
   .import-modal .form-actions > .inline-actions { width: 100%; }
 }
+
+.import-paste, .import-more { border: 1px solid var(--soft-border); border-radius: 11px; padding: 0 16px; }
+.import-paste > summary, .import-more > summary { cursor: pointer; padding: 12px 0; font-weight: 600; font-size: 13.5px; }
+.import-more > summary small { margin-left: 6px; font-weight: 400; color: var(--muted); }
+.import-paste > .stack, .import-more > .stack { padding-bottom: 16px; }
+.import-missing-source > .stack { flex: 1; min-width: 0; }

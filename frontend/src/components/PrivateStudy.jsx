@@ -14,8 +14,17 @@ const VI_FLASHCARD_STOPWORDS = new Set([
   'which', 'there', 'where', 'when', 'what', 'into', 'than', 'then', 'also', 'such',
 ])
 
+// Whole words only: hiding "07" must not touch "2007".
+const hideKeyword = (text, key) => key
+  ? text.replace(new RegExp(`(?<![\\p{L}\\p{N}])${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'gu'), '____')
+  : text
+
 export function pickFlashcardKeyword(text) {
-  const words = String(text || '').match(/[\p{L}\p{N}-]{3,}/gu) || []
+  const sentence = String(text || '')
+  // An amount, a date or a limit makes the best card: "phạt ____/cuốn/ngày".
+  const amount = sentence.match(/(?<![\p{L}\p{N}.,])(?:\d{1,3}(?:[.,]\d{3})+|\d{2,}|\d+(?:[.,]\d+)?(?=%|đ))(?:%|đ)?(?![\p{L}\p{N}])/u)
+  if (amount) return amount[0]
+  const words = sentence.match(/[\p{L}\p{N}-]{3,}/gu) || []
   if (!words.length) return String(text || '').split(' ')[0] || ''
   let best = ''
   let bestScore = -1
@@ -23,8 +32,10 @@ export function pickFlashcardKeyword(text) {
     const word = words[i]
     const lower = word.toLocaleLowerCase('vi')
     const isStop = VI_FLASHCARD_STOPWORDS.has(lower)
-    const isAcronym = /^[A-Z0-9-]{2,}$/.test(word) && /[A-Z]/.test(word)
-    const isMidCapitalized = i > 0 && /^\p{Lu}\p{Ll}{2,}/u.test(word)
+    // A heading typed in capitals holds no acronyms, and a word after "-" or "." only starts a sentence.
+    const isShouting = [words[i - 1], words[i + 1]].some(near => near && near === near.toLocaleUpperCase('vi') && /\p{L}/u.test(near))
+    const isAcronym = /^[A-Z0-9-]{2,}$/.test(word) && /[A-Z]/.test(word) && !isShouting
+    const isMidCapitalized = /^\p{Lu}\p{Ll}{2,}/u.test(word) && new RegExp(`[\\p{Ll}\\p{N},] ${word}`, 'u').test(sentence)
     const hasDigit = /\d/.test(word)
     let score = Math.min(word.length, 14)
     if (isStop) score -= 20
@@ -177,7 +188,7 @@ export default function PrivateStudy() {
                   return mode === 'Thẻ ôn tập' ? (
                     <details key={j}>
                       <summary>
-                        {r.location} · {key ? r.text.replaceAll(key, '____') : r.text}
+                        {r.location} · {hideKeyword(r.text, key)}
                       </summary>
                       <p>{key}</p>
                     </details>

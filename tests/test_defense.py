@@ -1,45 +1,66 @@
 """Safety checks for the laptop rehearsal launcher."""
 
-import sqlite3
+import gzip
+import json
+import os
 import sys
+
+import pytest
+from conftest import SERVER, server
 
 from scripts import defense
 
 
-def test_demo_copies_only_public_books_and_keeps_accounts_separate(tmp_path):
-    source = tmp_path / "original.sqlite3"
-    with sqlite3.connect(source) as db:
-        db.executescript("""
-            CREATE TABLE books(id INTEGER, title, author, year, kind, subjects, description, source_url, checked_at, published);
-            INSERT INTO books VALUES (1,'Public','','','books','','','https://example.org/1','2026-01-01',1);
-            INSERT INTO books VALUES (2,'Draft','','','books','','','https://example.org/2','2026-01-01',0);
-            CREATE TABLE users(email);
-            INSERT INTO users VALUES ('private@example.org');
-        """)
-    folder = tmp_path / "demo"
-    defense.prepare(folder, source)
-    defense.prepare(folder, source)
-    with sqlite3.connect(folder / "library.sqlite3") as db:
-        assert db.execute("SELECT title FROM books").fetchall() == [("Public",)]
-        assert not db.execute("SELECT * FROM users").fetchall()
-        assert db.execute("SELECT COUNT(*) FROM knowledge").fetchone()[0] > 1
-        assert db.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+@pytest.fixture
+def names(monkeypatch):
+    """Databases with names of this test run, dropped afterwards."""
+    monkeypatch.setenv("UTH_DEMO_PG", SERVER)
+    made, own = [], defense.own_database
+
+    def database(name):
+        made.append(f"{name}_{os.getpid()}")
+        return own(made[-1])
+
+    monkeypatch.setattr(defense, "own_database", database)
+    yield made
+    for name in made:
+        server.execute(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)")
 
 
-def test_demo_admin_uses_its_own_store(tmp_path, monkeypatch):
+def rows(dsn, query):
+    import psycopg
+
+    with psycopg.connect(dsn) as db:
+        db.execute("SET search_path TO uth_library")
+        return db.execute(query).fetchall()
+
+
+def test_demo_copies_only_public_books_and_keeps_accounts_separate(tmp_path, names):
+    source, empty = tmp_path / "catalog.jsonl.gz", dict.fromkeys(defense.COLUMNS.split(","), "")
+    with gzip.open(source, "wt", encoding="utf8") as lines:
+        for number, (title, published) in enumerate((("Sách công khai", True), ("Draft", False))):
+            print(json.dumps({**empty, "title": title, "kind": "books", "source_url": f"https://example.org/{number}",
+                              "checked_at": "2026-01-01", "published": published}, ensure_ascii=False), file=lines)
+    dsn = defense.own_database("defense_books")
+    defense.prepare(dsn, source)
+    defense.prepare(dsn, source)
+    assert rows(dsn, "SELECT title FROM books") == [("Sách công khai",)]
+    assert rows(dsn, "SELECT * FROM users") == []
+    assert rows(dsn, "SELECT count(*) FROM knowledge")[0][0] > 1
+
+
+def test_demo_admin_uses_its_own_store(tmp_path, monkeypatch, names):
     import getpass
-    import os
     import secrets
 
     # Run the real CLI against a temporary database with an ephemeral password.
     (tmp_path / "frontend/dist").mkdir(parents=True)
     (tmp_path / "frontend/dist/index.html").touch()
+    (tmp_path / "data/faq").mkdir(parents=True)
+    (tmp_path / "data/faq/library.json").write_text("[]", encoding="utf8")
     monkeypatch.setattr(defense, "ROOT", tmp_path)
     monkeypatch.setattr(
         sys, "argv", ["defense.py", "--tunnel", "--admin-email", "admin@example.org"]
-    )
-    monkeypatch.setattr(
-        defense, "prepare", lambda folder, catalog: folder.mkdir(parents=True)
     )
     monkeypatch.setattr(os, "environ", os.environ.copy())
     password = secrets.token_urlsafe(32)
@@ -47,8 +68,5 @@ def test_demo_admin_uses_its_own_store(tmp_path, monkeypatch):
     defense.main()
     assert os.environ["COOKIE_SECURE"] == "true"
     assert os.environ["ALLOWED_ORIGINS"] == "https://junndung.tech,https://uth.junndung.tech"
-    with sqlite3.connect(tmp_path / "tmp/defense-public/library.sqlite3") as db:
-        assert db.execute("SELECT email,role FROM users").fetchall() == [
-            ("admin@example.org", "admin")
-        ]
-    assert not (tmp_path / "tmp/defense-local").exists()
+    assert names == [f"defense_public_{os.getpid()}"] and names[0] in os.environ["UTH_POSTGRES_URL"]
+    assert rows(os.environ["UTH_POSTGRES_URL"], "SELECT email,role FROM users") == [("admin@example.org", "admin")]

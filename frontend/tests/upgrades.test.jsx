@@ -115,13 +115,24 @@ describe('Academic citation generator (APA 7, IEEE, BibTeX)', () => {
     expect(apa.text).toContain(sampleBook.url)
 
     const ieee = formatCitation(sampleBook, 'ieee')
-    expect(ieee.text).toContain('Nguyễn Văn An, Trần Thị Bình "Giáo trình lập trình Python,"')
+    expect(ieee.text).toContain('Nguyễn Văn An, Trần Thị Bình, "Giáo trình lập trình Python,"')
     expect(ieee.text).toContain('2024.')
 
     const bib = formatCitation(sampleBook, 'bibtex')
     expect(bib.text).toContain('@book{an2024_42,')
     expect(bib.text).toContain('author = {Nguyễn Văn An and Trần Thị Bình}')
     expect(bib.text).toContain('year = {2024}')
+  })
+
+  it.each([
+    ['TS. Nguyễn Văn Hinh (Chủ biên); ThS. Đặng Thị Bích Hoài, ThS. Nguyễn Thị Hồng Thu', 'Nguyễn Văn Hinh, Đặng Thị Bích Hoài & Nguyễn Thị Hồng Thu'],
+    ['Lê Tùng; GVHD. ThS. Nguyễn Hữu Vĩnh San', 'Lê Tùng'],
+    ['Al Ries; Hoài Thanh, Mai Nga (dịch)', 'Al Ries'],
+    ['Hà Vũ Hiển (dịch)', 'Hà Vũ Hiển'],
+    ['Jurafsky, Martin', 'Jurafsky, Martin'],
+    ['PGS. TS. Điện trưởng Nguyễn Hữu Khương', 'Nguyễn Hữu Khương'],
+  ])('cites the writers of "%s"', (author, cited) => {
+    expect(formatCitation({ ...sampleBook, title: 'Sách A : Tập 1', author }, 'apa').text).toContain(`${cited}. (2024). Sách A: Tập 1. Thư viện`)
   })
 
   it('reports missing author and year honestly without inventing metadata', () => {
@@ -299,6 +310,23 @@ describe('Audited bug fixes, Dark Theme, and Admin Dashboard', () => {
     expect(abort).toHaveBeenCalledTimes(1)
   })
 
+  it('does not call the loan service offline before the first health reply', async () => {
+    let answer
+    fetch.mockImplementation(url => {
+      if (url === '/health') return new Promise(resolve => { answer = resolve })
+      return Promise.resolve(jsonResponse({ detail: 'Guest' }, 401))
+    })
+    window.location.hash = '#loans'
+    render(<App />)
+    expect(await screen.findByText('Đang tải sách đang mượn…')).toBeTruthy()
+    expect(screen.getByText('Đang kết nối')).toBeTruthy()
+    expect(screen.queryByText(/chưa được kết nối/)).toBeNull()
+    await act(async () => answer(jsonResponse({ capabilities: { circulation: true } })))
+    expect(await screen.findByText('Đã kết nối')).toBeTruthy()
+    expect(screen.queryByText(/chưa được kết nối/)).toBeNull()
+    window.location.hash = ''
+  })
+
   it('toggles Light/Dark theme, updates document.title, and recovers health on online event', async () => {
     let healthCalls = 0
     fetch.mockImplementation(async url => {
@@ -332,7 +360,7 @@ describe('Audited bug fixes, Dark Theme, and Admin Dashboard', () => {
       llm: { provider: 'ollama', model: 'qwen3:1.7b', configured: true },
       library: { configured: false },
       channels: { messenger: true, zalo: false },
-      runtime: { uptime_seconds: 3720, requests_total: 920, errors_5xx: 0, fts5_available: true },
+      runtime: { uptime_seconds: 3720, requests_total: 920, errors_5xx: 0 },
       audit: [{ id: 1, created_at: '2026-11-26T05:00:00Z', actor_id: 1, action: 'knowledge.update', target: '12' }],
     }
     fetch.mockImplementation(async url => jsonResponse(url.includes('/admin/status') ? statusPayload : []))
@@ -342,14 +370,13 @@ describe('Audited bug fixes, Dark Theme, and Admin Dashboard', () => {
     expect(screen.getByText('Bản nháp chờ duyệt')).toBeTruthy()
     expect(screen.getByText('Tổng tài khoản').closest('.kpi-card').textContent).toContain('120')
     expect(screen.getByText(/1g 2p/)).toBeTruthy()
-    expect(screen.getByText('Đã kích hoạt')).toBeTruthy()
     expect(screen.getByText('knowledge.update')).toBeTruthy()
     expect(screen.getByText('Xem dữ liệu kỹ thuật (JSON)')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Làm mới' }))
     await waitFor(() => expect(fetch.mock.calls.some(([url]) => url === '/api/admin/status?refresh=true')).toBe(true))
   })
 
-  it('displays Embedding INT8 ONNX, compact chunks, vector points, FTS5 rows, schema version, and inline AI check result', async () => {
+  it('displays Embedding INT8 ONNX, compact chunks, vector points, indexed books, schema version, and inline AI check result', async () => {
     const statusPayload = {
       counts: { users: 50, conversations: 200, messages: 900, knowledge: 34, feedback: 10, books: 27969 },
       drafts: 0,
@@ -376,10 +403,8 @@ describe('Audited bug fixes, Dark Theme, and Admin Dashboard', () => {
         requests_total: 1540,
         avg_latency_ms: 42.6,
         errors_5xx: 0,
-        fts5_available: true,
-        books_fts_rows: 27969,
-        schema_version: 4,
       },
+      database: { engine: 'postgresql', indexed_books: 27969, schema_version: '0010_fee_payments' },
       audit: [],
     }
     const aiCheckResult = {
@@ -413,10 +438,9 @@ describe('Audited bug fixes, Dark Theme, and Admin Dashboard', () => {
     expect(screen.getByText('31.268')).toBeTruthy()
     expect(screen.getByText(/31\.200 điểm vector/)).toBeTruthy()
 
-    // FTS5 Search & Database showcase card
-    expect(screen.getByText('Tìm kiếm FTS5 & Cơ sở dữ liệu')).toBeTruthy()
-    expect(screen.getByText('SQLite FTS5')).toBeTruthy()
-    expect(screen.getByText('v4')).toBeTruthy()
+    // Search & database card
+    expect(screen.getByText('Tìm kiếm & cơ sở dữ liệu')).toBeTruthy()
+    expect(screen.getByText('0010_fee_payments')).toBeTruthy()
     expect(screen.getByText('42.6 ms')).toBeTruthy()
     expect(screen.getAllByText('27.969').length).toBeGreaterThanOrEqual(2)
 
@@ -433,7 +457,7 @@ describe('Audited bug fixes, Dark Theme, and Admin Dashboard', () => {
     expect(await within(checkCard).findByText(/"model_catalog"/)).toBeTruthy()
   })
 
-  it('renders FP32 ONNX pill, FTS5 off state, and inline AI error badge cleanly', async () => {
+  it('renders FP32 ONNX pill and inline AI error badge cleanly', async () => {
     const statusPayload = {
       counts: { users: 5, conversations: 10, messages: 20, knowledge: 12, feedback: 1, books: 100 },
       drafts: 1,
@@ -455,9 +479,6 @@ describe('Audited bug fixes, Dark Theme, and Admin Dashboard', () => {
         requests_total: 12,
         avg_latency_ms: 8.5,
         errors_5xx: 2,
-        fts5_available: false,
-        books_fts_rows: 0,
-        schema_version: 4,
       },
       audit: [],
     }
@@ -482,7 +503,6 @@ describe('Audited bug fixes, Dark Theme, and Admin Dashboard', () => {
     expect(await screen.findByText('FP32 ONNX')).toBeTruthy()
     expect(screen.getByText('Phân đoạn gọn: Tắt')).toBeTruthy()
     expect(screen.getByText(/Lỗi chỉ mục: IndexBusy/)).toBeTruthy()
-    expect(screen.getByText('Tắt')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra mô hình' }))
     const checkCard = await screen.findByRole('status')
@@ -669,7 +689,7 @@ describe('Audited bug fixes, Dark Theme, and Admin Dashboard', () => {
           library: { configured: false },
           channels: { messenger: false, zalo: false },
           audit: [],
-          runtime: { uptime_seconds: 120, requests_total: 40, errors_5xx: 0, avg_latency_ms: 12.5, fts5_available: true, books_fts_rows: 27969, schema_version: 4 },
+          runtime: { uptime_seconds: 120, requests_total: 40, errors_5xx: 0, avg_latency_ms: 12.5 },
           overview: {
             catalog: { total: 27969, published: 27969, drafts: 0, print_books: 14912, digital_books: 13057, marc_enriched: 7872, latest_checked_at: '2026-11-29' },
             knowledge: { total: 34, published: 34, drafts: 0, verified: 4, reviewed_public: 26, needs_confirmation: 4 },

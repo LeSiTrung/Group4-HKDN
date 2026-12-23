@@ -3,12 +3,12 @@
 Runs:
   1. Acquire exclusive scheduled-refresh lock (and respect collector.lock).
   2. Collect public UTH DSpace snapshots with ``--refresh lastmod`` (default).
-  3. Run read-only reconciliation dry-run (zero SQLite writes).
+  3. Run read-only reconciliation dry-run (zero database writes).
   4. Evaluate safety guards (complete collection, inventory floor, withdrawal caps,
      rejected-record caps). Any tripped guard holds for operator review with zero writes.
   5. Short-circuit as ``noop_up_to_date`` when dry-run shows zero pending DB mutations.
-  6. Create and verify a pre-apply SQLite backup via ``python -m app.cli backup``.
-  7. Apply planned reconciliation atomically in one ``BEGIN IMMEDIATE`` transaction.
+  6. Create and verify a pre-apply ``pg_dump`` archive of the database in ``UTH_POSTGRES_URL``.
+  7. Apply planned reconciliation atomically in one transaction.
   8. Optionally refresh the ``books`` Qdrant vector namespace when published books changed.
   9. Write structured JSONL logs, per-run JSON report, ``latest.json``, and ``history.jsonl``.
 """
@@ -19,7 +19,6 @@ import json
 import logging
 import os
 import shutil
-import sqlite3
 import subprocess
 import sys
 import time
@@ -37,9 +36,9 @@ if str(ROOT / 'scripts') not in sys.path:
     sys.path.insert(0, str(ROOT / 'scripts'))
 
 import collect_dspace
-from _db_guard import ensure_local_sqlite_safe
+import pg_ops_maintenance
 from app.config import Settings
-from app.database.connection import Store
+from app.database.postgres import open_store
 from app.services import integrations as network
 from app.services.dspace_catalog import (
     apply_reconciliation,
@@ -56,6 +55,7 @@ EXIT_BACKUP_FAILED = 6
 EXIT_APPLY_OR_REINDEX_FAILED = 7
 
 BACKUP_PREFIX = 'dspace-refresh-'
+BACKUP_NAME = 'library.dump'
 _QDRANT_LOCK_SIGNATURES = (
     'already accessed by another instance',
     'Storage folder',
@@ -159,14 +159,11 @@ def _assert_collector_unlocked(directory: Path) -> None:
         raise LockHeldError(str(exc)) from None
 
 
-def _validate_output_path(target: Path, records_dir: Path, database: Path, label: str) -> None:
+def _validate_output_path(target: Path, records_dir: Path, label: str) -> None:
     resolved_target = target.resolve()
     resolved_records = records_dir.resolve()
     if resolved_records == resolved_target or resolved_records in resolved_target.parents:
         raise ValueError(f'{label} must be outside the raw records directory.')
-    protected = {Path(str(database) + suffix).resolve() for suffix in ('', '-wal', '-shm', '-journal')}
-    if resolved_target in protected:
-        raise ValueError(f'{label} must not overwrite the SQLite database or its companion files.')
 
 
 def _open_run_logger(log_file: Path, run_id: str) -> tuple[logging.Logger, logging.Handler]:
@@ -338,128 +335,20 @@ def evaluate_safety_guards(plan: dict, config: dict, *, approve_withdrawals: boo
     }
 
 
-def verify_sqlite_backup(backup_file: Path) -> dict:
-    """Verify SQLite backup integrity strictly read-only before mutating the live DB."""
-    if not backup_file.is_file():
-        return {'verified': False, 'error': 'backup_file_missing'}
-    size_bytes = backup_file.stat().st_size
-    if size_bytes <= 0:
-        return {'verified': False, 'size_bytes': size_bytes, 'error': 'backup_file_empty'}
-    uri = f'{backup_file.resolve().as_uri()}?mode=ro'
-    try:
-        with closing(sqlite3.connect(uri, uri=True, timeout=5)) as db:
-            quick_check = db.execute('PRAGMA quick_check').fetchall()
-            if quick_check != [('ok',)]:
-                return {
-                    'verified': False,
-                    'size_bytes': size_bytes,
-                    'error': f'quick_check_failed:{quick_check}',
-                }
-            tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-            if 'books' not in tables:
-                return {'verified': False, 'size_bytes': size_bytes, 'error': 'missing_books_table'}
-            books_count = int(db.execute('SELECT count(*) FROM books').fetchone()[0])
-            user_version = int(db.execute('PRAGMA user_version').fetchone()[0])
-        return {
-            'verified': True,
-            'size_bytes': size_bytes,
-            'books_count': books_count,
-            'user_version': user_version,
-            'error': None,
-        }
-    except sqlite3.Error as exc:
-        return {'verified': False, 'size_bytes': size_bytes, 'error': f'sqlite_error:{exc}'}
-
-
-def create_sqlite_backup(
-    database: Path,
-    backup_root: Path,
-    run_id: str,
-    *,
-    verify: bool = True,
-    python_executable: str | None = None,
-) -> dict:
-    """Create a pre-run SQLite backup using ``python -m app.cli backup`` and verify it."""
-    if not database.is_file():
-        return {
-            'status': 'skipped_no_existing_db',
-            'method': None,
-            'path': None,
-            'verified': None,
-            'error': None,
-        }
-
+def create_backup(backup_root: Path, run_id: str, *, verify: bool = True) -> dict:
+    """Archive the database before it is changed, and read the archive back."""
     stamp = datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')
-    backup_dir = backup_root / f'{BACKUP_PREFIX}{stamp}-{run_id}'
-    backup_file = backup_dir / 'library.sqlite3'
-    exe = python_executable or sys.executable
-
-    if database.name == 'library.sqlite3':
-        env = os.environ.copy()
-        env['DATA_DIR'] = str(database.parent.resolve())
-        proc = subprocess.run(
-            [exe, '-m', 'app.cli', 'backup', str(backup_dir.resolve())],
-            cwd=str(ROOT / 'backend'),
-            env=env,
-            capture_output=True,
-            text=True,
-            encoding='utf-8',
-            errors='replace',
-            check=False,
-        )
-        if proc.returncode != 0:
-            detail = (proc.stderr or proc.stdout or '').strip()[:500]
-            return {
-                'status': 'failed',
-                'method': 'app.cli backup',
-                'path': str(backup_file),
-                'verified': False,
-                'error': f'backup_cli_exit_{proc.returncode}:{detail}',
-            }
-        method = 'app.cli backup'
-    else:
-        # Fallback for non-standard SQLite filenames used in isolated tests.
-        backup_dir.mkdir(parents=True, exist_ok=True)
-        if backup_file.exists():
-            return {
-                'status': 'failed',
-                'method': 'sqlite_backup_api',
-                'path': str(backup_file),
-                'verified': False,
-                'error': 'backup_already_exists',
-            }
-        try:
-            with (
-                closing(sqlite3.connect(f'{database.resolve().as_uri()}?mode=ro', uri=True, timeout=10)) as src,
-                closing(sqlite3.connect(backup_file)) as dst,
-            ):
-                src.backup(dst)
-        except sqlite3.Error as exc:
-            return {
-                'status': 'failed',
-                'method': 'sqlite_backup_api',
-                'path': str(backup_file),
-                'verified': False,
-                'error': f'sqlite_backup_failed:{exc}',
-            }
-        method = 'sqlite_backup_api'
-
-    result = {
-        'status': 'created',
-        'method': method,
-        'path': str(backup_file),
-        'directory': str(backup_dir),
-        'verified': None,
-        'error': None,
-    }
-    if verify:
-        check = verify_sqlite_backup(backup_file)
-        result.update(check)
-        if not check['verified']:
-            result['status'] = 'verification_failed'
-            return result
-        result['status'] = 'verified'
-    return result
+    archive = backup_root / f'{BACKUP_PREFIX}{stamp}-{run_id}' / BACKUP_NAME
+    result = {'status': 'created', 'method': 'pg_dump', 'path': str(archive), 'verified': None, 'error': None}
+    error = pg_ops_maintenance.create_backup(os.environ['UTH_POSTGRES_URL'], archive)
+    if error:
+        return {**result, 'status': 'failed', 'verified': False, 'error': error}
+    if not verify:
+        return result
+    check = pg_ops_maintenance.verify_backup_archive(archive)
+    return {**result, 'status': 'verified' if check['ok'] else 'verification_failed', 'verified': check['ok'],
+            'size_bytes': check.get('size_bytes'),
+            'error': None if check['ok'] else check.get('error') or check.get('stderr') or 'no_books_in_archive'}
 
 
 def prune_old_backups(backup_root: Path, keep_backups: int) -> list[str]:
@@ -472,7 +361,7 @@ def prune_old_backups(backup_root: Path, keep_backups: int) -> list[str]:
             for entry in backup_root.iterdir()
             if entry.is_dir()
             and entry.name.startswith(BACKUP_PREFIX)
-            and (entry / 'library.sqlite3').is_file()
+            and (entry / BACKUP_NAME).is_file()
         ),
         key=lambda p: p.name,
         reverse=True,
@@ -486,7 +375,6 @@ def prune_old_backups(backup_root: Path, keep_backups: int) -> list[str]:
 
 
 def run_books_reindex(
-    database: Path,
     mode: str,
     *,
     published_mutations: int,
@@ -497,16 +385,11 @@ def run_books_reindex(
         return {'mode': mode, 'status': 'skipped_disabled', 'indexed': None, 'error': None}
     if published_mutations <= 0:
         return {'mode': mode, 'status': 'skipped_no_published_changes', 'indexed': 0, 'error': None}
-    if database.name != 'library.sqlite3':
-        return {'mode': mode, 'status': 'skipped_nonstandard_db_name', 'indexed': None, 'error': None}
 
     exe = python_executable or sys.executable
-    env = os.environ.copy()
-    env['DATA_DIR'] = str(database.parent.resolve())
     proc = subprocess.run(
         [exe, '-m', 'app.cli', 'index', '--namespace', 'books'],
         cwd=str(ROOT / 'backend'),
-        env=env,
         capture_output=True,
         text=True,
         encoding='utf-8',
@@ -567,15 +450,14 @@ def _resolve_optional_path(raw_value, base_dir: Path | None) -> Path | None:
     return candidate
 
 
-def _format_operator_steps(decision: str, output_dir: Path, database: Path, reconcile_report: Path, publish: bool) -> list[str]:
+def _format_operator_steps(decision: str, output_dir: Path, reconcile_report: Path, publish: bool) -> list[str]:
     if decision == 'held_for_review':
         pub_flag = ' --publish' if publish else ''
         return [
             f'Inspect the dry-run diff in {reconcile_report} (check withdrawn, changed, and rejected entries).',
             (
                 'If the withdrawals/rejections are legitimate, approve and apply the exact staged snapshots without re-collecting: '
-                f'python scripts/scheduled_dspace_refresh.py --skip-collect --output "{output_dir}" '
-                f'--database "{database}"{pub_flag} --approve-withdrawals'
+                f'python scripts/scheduled_dspace_refresh.py --skip-collect --output "{output_dir}"{pub_flag} --approve-withdrawals'
             ),
             'If upstream DSpace had an outage or incomplete sitemap, do nothing; the next scheduled run will re-collect cleanly.',
         ]
@@ -591,8 +473,8 @@ def _format_operator_steps(decision: str, output_dir: Path, database: Path, reco
         ]
     if decision == 'aborted_backup_failed':
         return [
-            'Pre-apply SQLite backup or PRAGMA quick_check failed; reconciliation was NOT applied.',
-            'Check free disk space, backup directory permissions, and database health before retrying.',
+            'The pg_dump archive could not be made or read back; reconciliation was NOT applied.',
+            'Check that pg_dump and pg_restore 16 are installed, free disk space, and backup directory permissions before retrying.',
         ]
     return []
 
@@ -659,12 +541,16 @@ def read_schedule_status(runs_dir: Path, *, stale_warning_hours: float = 36.0) -
 
 def run_scheduled_refresh(config: dict, *, python_executable: str | None = None) -> dict:
     """Execute one scheduled DSpace incremental refresh cycle and return the full run report."""
+    with closing(open_store()) as store:
+        return _run(config, store.connect, python_executable)
+
+
+def _run(config: dict, connect, python_executable: str | None) -> dict:
     run_id = uuid.uuid4().hex[:12]
     started_at = datetime.now(UTC)
     t_total_start = time.perf_counter()
 
     output_dir = Path(config['output']).resolve()
-    database = Path(config['database']).resolve()
     records_dir = output_dir / 'records'
     baseline_records = Path(config['baseline_records']).resolve() if config.get('baseline_records') else None
     backup_root = Path(config['backup_root']).resolve()
@@ -679,10 +565,9 @@ def run_scheduled_refresh(config: dict, *, python_executable: str | None = None)
         ('log_file', log_file),
         ('backup_root', backup_root),
     ):
-        _validate_output_path(target, records_dir, database, label)
+        _validate_output_path(target, records_dir, label)
     if explicit_report is not None:
-        _validate_output_path(explicit_report, records_dir, database, 'report')
-    ensure_local_sqlite_safe(database)
+        _validate_output_path(explicit_report, records_dir, 'report')
 
     logger, handler = _open_run_logger(log_file, run_id)
     timings = {
@@ -701,7 +586,6 @@ def run_scheduled_refresh(config: dict, *, python_executable: str | None = None)
         'exit_code': EXIT_OK,
         'paths': {
             'output': str(output_dir),
-            'database': str(database),
             'reconcile_report': str(reconcile_report),
             'runs_dir': str(runs_dir),
             'log_file': str(log_file),
@@ -735,7 +619,7 @@ def run_scheduled_refresh(config: dict, *, python_executable: str | None = None)
         report['exit_code'] = exit_code
         report['error'] = error
         report['operator_next_steps'] = _format_operator_steps(
-            decision, output_dir, database, reconcile_report, bool(config['publish']),
+            decision, output_dir, reconcile_report, bool(config['publish']),
         )
         stamp = started_at.strftime('%Y%m%dT%H%M%SZ')
         run_report_path = runs_dir / f'{stamp}-{run_id}.json'
@@ -789,7 +673,6 @@ def run_scheduled_refresh(config: dict, *, python_executable: str | None = None)
             run_id,
             'scheduled_refresh_started',
             output=str(output_dir),
-            database=str(database),
             refresh=config['refresh'],
             publish=bool(config['publish']),
             skip_collect=bool(config['skip_collect']),
@@ -807,7 +690,7 @@ def run_scheduled_refresh(config: dict, *, python_executable: str | None = None)
             # 1. Collection stage (or lock check when --skip-collect)
             if not config['skip_collect']:
                 t0 = time.perf_counter()
-                catalog_by_url, _, _ = read_catalog_dspace_state(database)
+                catalog_by_url, _, _ = read_catalog_dspace_state(connect)
                 verify_missing = {
                     url
                     for url, row in catalog_by_url.items()
@@ -884,12 +767,12 @@ def run_scheduled_refresh(config: dict, *, python_executable: str | None = None)
                     _log_event(logger, logging.WARNING, run_id, 'collector_lock_held', detail=str(exc))
                     return finalize('aborted_lock_held', EXIT_LOCK_HELD, str(exc), update_latest=False)
 
-            # 2. Dry-run reconciliation plan (strictly read-only against SQLite)
+            # 2. Dry-run reconciliation plan (strictly read-only)
             t0 = time.perf_counter()
             try:
                 plan = plan_reconciliation(
                     output_dir,
-                    database,
+                    connect,
                     publish_new=bool(config['publish']),
                     baseline_records=baseline_records,
                     allow_incomplete=False,
@@ -946,18 +829,12 @@ def run_scheduled_refresh(config: dict, *, python_executable: str | None = None)
                 _log_event(logger, logging.INFO, run_id, 'noop_up_to_date')
                 return finalize('noop_up_to_date', EXIT_OK)
 
-            # 5. Pre-apply SQLite backup via existing backup CLI + integrity verification
+            # 5. Archive the database, then read the archive back
             t0 = time.perf_counter()
-            backup_result = create_sqlite_backup(
-                database,
-                backup_root,
-                run_id,
-                verify=bool(config['verify_backup']),
-                python_executable=python_executable,
-            )
+            backup_result = create_backup(backup_root, run_id, verify=bool(config['verify_backup']))
             timings['backup'] = round(time.perf_counter() - t0, 3)
             report['backup'] = backup_result
-            if backup_result['status'] not in ('created', 'verified', 'skipped_no_existing_db'):
+            if backup_result['status'] not in ('created', 'verified'):
                 _log_event(logger, logging.ERROR, run_id, 'backup_failed', detail=backup_result.get('error'))
                 return finalize('aborted_backup_failed', EXIT_BACKUP_FAILED, backup_result.get('error'))
             _log_event(
@@ -976,11 +853,10 @@ def run_scheduled_refresh(config: dict, *, python_executable: str | None = None)
                 report['reindex'] = {'mode': config['reindex'], 'status': 'skipped_noop', 'indexed': 0, 'error': None}
                 return finalize('noop_up_to_date', EXIT_OK)
 
-            # 6. Apply atomically in one BEGIN IMMEDIATE transaction
+            # 6. Apply atomically in one transaction
             t0 = time.perf_counter()
             try:
-                store = Store(database)
-                applied_report = apply_reconciliation(store.connect, plan)
+                applied_report = apply_reconciliation(connect, plan)
             except Exception as exc:  # noqa: BLE001 - capture apply failure in structured run report
                 timings['apply'] = round(time.perf_counter() - t0, 3)
                 _log_event(logger, logging.ERROR, run_id, 'apply_failed', detail=str(exc))
@@ -1018,7 +894,6 @@ def run_scheduled_refresh(config: dict, *, python_executable: str | None = None)
             )
             t0 = time.perf_counter()
             reindex_result = run_books_reindex(
-                database,
                 config['reindex'],
                 published_mutations=published_changed,
                 python_executable=python_executable,
@@ -1050,7 +925,6 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', type=Path, help='Optional JSON config file (CLI flags override config values)')
     parser.add_argument('--output', type=Path, help='DSpace collection directory (default: DATA_DIR/uth-dspace)')
-    parser.add_argument('--database', type=Path, help='SQLite catalog database path (default: DATA_DIR/library.sqlite3)')
     parser.add_argument('--baseline-records', type=Path, help='Optional baseline DSpace records directory')
     parser.add_argument('--refresh', choices=('lastmod', 'all', 'resume'), help='Collection refresh mode (default: lastmod)')
     parser.add_argument('--skip-collect', action='store_true', default=None, help='Skip network collection and reconcile existing snapshots')
@@ -1063,9 +937,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--min-catalog-for-ratio', type=int, help='Minimum published DSpace books before ratio guards engage (default: 100)')
     parser.add_argument('--max-rejected', type=int, help='Max rejected snapshots before holding for review (default: 25)')
     parser.add_argument('--max-rejected-in-catalog', type=int, help='Max rejected snapshots already in catalog before holding (default: 10)')
-    parser.add_argument('--backup-root', type=Path, help='Directory for timestamped pre-apply SQLite backups (default: <db_dir>/backups/dspace-refresh)')
-    parser.add_argument('--backup-always', action='store_true', default=None, help='Create SQLite backup even on no-op runs')
-    parser.add_argument('--verify-backup', action=argparse.BooleanOptionalAction, default=None, help='Verify SQLite backup with PRAGMA quick_check before apply (default: true)')
+    parser.add_argument('--backup-root', type=Path, help='Directory for timestamped archives made before a change (default: DATA_DIR/backups/dspace-refresh)')
+    parser.add_argument('--backup-always', action='store_true', default=None, help='Archive the database even on no-op runs')
+    parser.add_argument('--verify-backup', action=argparse.BooleanOptionalAction, default=None, help='Read the archive back with pg_restore --list before apply (default: true)')
     parser.add_argument('--keep-backups', type=int, help='Number of scheduled backups to retain after successful apply (0 disables pruning; default: 14)')
     parser.add_argument('--reindex', choices=('off', 'auto', 'cli'), help='Books vector reindex mode after published changes (default: auto)')
     parser.add_argument('--runs-dir', type=Path, help='Directory for per-run reports, latest.json, and history.jsonl (default: <output>/runs)')
@@ -1089,7 +963,6 @@ def resolve_config(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
 
     settings = Settings.load()
     output = args.output or _resolve_optional_path(cfg.get('output'), cfg_base) or (settings.data_dir / 'uth-dspace')
-    database = args.database or _resolve_optional_path(cfg.get('database'), cfg_base) or (settings.data_dir / 'library.sqlite3')
     baseline = args.baseline_records or _resolve_optional_path(cfg.get('baseline_records'), cfg_base)
     if baseline is not None and not baseline.is_dir():
         parser.error('--baseline-records directory does not exist.')
@@ -1097,7 +970,7 @@ def resolve_config(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
     backup_root = (
         args.backup_root
         or _resolve_optional_path(cfg.get('backup_root'), cfg_base)
-        or (database.resolve().parent / 'backups' / 'dspace-refresh')
+        or (settings.data_dir.resolve() / 'backups' / 'dspace-refresh')
     )
     runs_dir = (
         args.runs_dir
@@ -1118,7 +991,6 @@ def resolve_config(args: argparse.Namespace, parser: argparse.ArgumentParser) ->
 
     resolved = {
         'output': output,
-        'database': database,
         'baseline_records': baseline,
         'backup_root': backup_root,
         'runs_dir': runs_dir,

@@ -13,9 +13,9 @@ Công cụ giới hạn số truy vấn đồng thời và tổng số yêu cầ
 
 Mọi yêu cầu đến từ một IP và ứng dụng vẫn giới hạn tần suất. Mỗi máy khách giả lập đợi phản hồi rồi mới gửi yêu cầu tiếp theo. Tránh công việc tiêu tốn CPU khi so sánh các lần đo. Ghi riêng lần làm nóng mô hình. Muốn đo lúc khởi động lạnh, cần kiểm soát trạng thái dịch vụ trước khi thử.
 
-`tests/test_multi_reader_concurrency.py` kiểm tra năm phiên tài khoản giả lập lưu tin nhắn đồng thời trong SQLite tạm và từ chối truy cập lịch sử chéo tài khoản. Kiểm thử dùng kết nối trong cùng tiến trình và tắt mô hình để kiểm tra tính đúng đắn của dữ liệu.
+`tests/test_multi_reader_concurrency.py` kiểm tra năm phiên tài khoản giả lập lưu tin nhắn đồng thời trong một cơ sở dữ liệu PostgreSQL tạm và từ chối truy cập lịch sử chéo tài khoản. Kiểm thử dùng kết nối trong cùng tiến trình và tắt mô hình để kiểm tra tính đúng đắn của dữ liệu.
 
-Danh mục lưu tối đa bốn bản chiếu siêu dữ liệu công khai trong bộ nhớ đệm. Khóa bộ nhớ đệm dựa trên phiên bản cơ sở dữ liệu, được tăng bằng trigger khi ghi sách hoặc MARC. Sau khi ghi thành công, các thao tác sửa, xóa, rút công bố và cập nhật MARC làm mất hiệu lực bản chiếu. Dữ liệu người dùng, phiên và lịch sử nằm ngoài bộ nhớ đệm này. Dữ liệu SQLite hiện có được bảo toàn. Bản chụp cục bộ dùng để hoàn tác nằm ngoài Git. Quy trình sao lưu khi triển khai được mô tả trong [hướng dẫn vận hành](operations.md).
+Danh mục lưu tối đa bốn bản chiếu siêu dữ liệu công khai trong bộ nhớ đệm. Khóa bộ nhớ đệm dựa trên phiên bản cơ sở dữ liệu, được tăng bằng trigger khi ghi sách hoặc MARC. Sau khi ghi thành công, các thao tác sửa, xóa, rút công bố và cập nhật MARC làm mất hiệu lực bản chiếu. Dữ liệu người dùng, phiên và lịch sử nằm ngoài bộ nhớ đệm này. Bản chụp cục bộ dùng để hoàn tác nằm ngoài Git. Quy trình sao lưu khi triển khai được mô tả trong [hướng dẫn vận hành](operations.md).
 
 ## Bảng điểm định lượng chất lượng RAG và độ bám nguồn
 

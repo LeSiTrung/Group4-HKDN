@@ -1,9 +1,9 @@
 """Tests for MARC-enhanced recommendations, year recency, and LLM topic-extraction gating."""
 from types import SimpleNamespace
 
-from app.database.connection import Store
 from app.services import assistant, catalog, recommendations
 from app.services.knowledge import today
+from database import Store
 
 
 def _seed_book(db_factory, title, **changes):
@@ -37,7 +37,7 @@ def _seed_book(db_factory, title, **changes):
 def test_marc_summary_and_subjects_drive_level_matching_and_reasons(tmp_path, monkeypatch):
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
     monkeypatch.setenv('LLM_PROVIDER', 'none')
-    store = Store(tmp_path / 'rec-marc.sqlite3')
+    store = Store(tmp_path / 'rec-marc')
 
     beginner_via_marc = _seed_book(
         store.connect,
@@ -75,7 +75,7 @@ def test_marc_summary_and_subjects_drive_level_matching_and_reasons(tmp_path, mo
 def test_marc_subjects_appear_in_reason_when_title_lacks_query_word(tmp_path, monkeypatch):
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
     monkeypatch.setenv('LLM_PROVIDER', 'none')
-    store = Store(tmp_path / 'rec-subj.sqlite3')
+    store = Store(tmp_path / 'rec-subj')
 
     book = _seed_book(
         store.connect,
@@ -96,7 +96,7 @@ def test_marc_subjects_appear_in_reason_when_title_lacks_query_word(tmp_path, mo
 def test_year_recency_ranks_newer_edition_ahead_when_relevance_ties(tmp_path, monkeypatch):
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
     monkeypatch.setenv('LLM_PROVIDER', 'none')
-    store = Store(tmp_path / 'rec-year.sqlite3')
+    store = Store(tmp_path / 'rec-year')
 
     old = _seed_book(store.connect, 'Giáo trình lập trình Python', year='2012', subjects='Python')
     unknown = _seed_book(store.connect, 'Giáo trình lập trình Python', year='', subjects='Python')
@@ -111,7 +111,7 @@ def test_year_recency_ranks_newer_edition_ahead_when_relevance_ties(tmp_path, mo
 def test_llm_extract_book_topic_is_skipped_when_direct_deterministic_search_hits(tmp_path, monkeypatch):
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
     monkeypatch.setenv('LLM_PROVIDER', 'ollama')
-    store = Store(tmp_path / 'rec-llm-gate.sqlite3')
+    store = Store(tmp_path / 'rec-llm-gate')
     py = _seed_book(store.connect, 'Giáo trình lập trình Python cơ bản', year='2024', subjects='Python')
     net = _seed_book(store.connect, 'Bài giảng mạng máy tính', year='2023', subjects='Mạng máy tính')
     state = SimpleNamespace(db=store.connect, settings=SimpleNamespace(testing=False))

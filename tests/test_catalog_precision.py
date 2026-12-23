@@ -1,15 +1,15 @@
 from types import SimpleNamespace
 
 import pytest
-from app.database.connection import Store
 from app.services import catalog
 from app.services.knowledge import today
+from database import Store
 
 
 @pytest.fixture
 def state(tmp_path,monkeypatch):
     monkeypatch.setenv('ENABLE_VECTORS','true')
-    store=Store(tmp_path/'library.sqlite3')
+    store=Store(tmp_path)
     return SimpleNamespace(db=store.connect,settings=SimpleNamespace(testing=False),
                            vectors=SimpleNamespace(prepare_books=lambda load:'ready'))
 
@@ -97,7 +97,7 @@ def test_warm_single_token_http_lookup_skips_semantic_only_metadata_work(state, 
     with state.db() as db:
         db.executemany(
             """INSERT INTO books(title,kind,subjects,source_url,checked_at,published)
-               VALUES(?,'books','Programming',?,'2026-12-01',1)""",
+               VALUES(?,'books','Programming',?,'2026-12-01',TRUE)""",
             [(title, f"https://example.invalid/catalog/{i}") for i, title in enumerate(titles)],
         )
 

@@ -1,4 +1,4 @@
-"""Tests for Wave 2 /api/admin/status observability fields (FTS5 rows, schema version, vector metadata)."""
+"""Tests for Wave 2 /api/admin/status observability fields (search index, schema version, vector metadata)."""
 
 from app.main import create_app
 from fastapi.testclient import TestClient
@@ -13,7 +13,7 @@ def _make_admin_client(client):
         db.execute("UPDATE users SET role='admin'")
 
 
-def test_admin_status_reports_fts5_rows_schema_version_and_vector_metadata(tmp_path, monkeypatch):
+def test_admin_status_reports_search_index_schema_version_and_vector_metadata(tmp_path, monkeypatch):
     monkeypatch.setenv('LLM_PROVIDER', 'none')
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
     app = create_app(tmp_path, testing=True)
@@ -21,7 +21,7 @@ def test_admin_status_reports_fts5_rows_schema_version_and_vector_metadata(tmp_p
         _make_admin_client(client)
         with app.state.db() as db:
             db.execute(
-                "INSERT INTO books(title,author,year,kind,subjects,description,source_url,checked_at,published) VALUES (?,?,?,?,?,?,?,?,1)",
+                "INSERT INTO books(title,author,year,kind,subjects,description,source_url,checked_at,published) VALUES (?,?,?,?,?,?,?,?,TRUE)",
                 (
                     'Hệ thống cơ sở dữ liệu phân tán',
                     'Nguyễn Văn Minh',
@@ -34,7 +34,6 @@ def test_admin_status_reports_fts5_rows_schema_version_and_vector_metadata(tmp_p
                 ),
             )
             expected_books = db.execute('SELECT count(*) FROM books').fetchone()[0]
-            expected_fts = db.execute('SELECT count(*) FROM books_fts').fetchone()[0]
 
         custom_vector_status = {
             'configured': True,
@@ -63,11 +62,10 @@ def test_admin_status_reports_fts5_rows_schema_version_and_vector_metadata(tmp_p
         runtime = payload['runtime']
         assert runtime['resources']['cpus'] >= 1
         assert runtime['resources']['disk_total'] >= runtime['resources']['disk_free'] > 0
-        assert runtime['fts5_available'] is True
-        assert runtime['books_fts_rows'] == expected_fts
-        assert runtime['books_fts_rows'] >= 1
-        assert isinstance(runtime['schema_version'], int)
-        assert runtime['schema_version'] >= 4
+        database = payload['database']
+        assert database['engine'] == 'postgresql' and database['indexed_books'] == expected_books
+        assert database['schema_version'] == '0010_fee_payments'
+        assert database['outbox']['pending'] >= 1 and database['outbox']['failed'] == 0
 
         # Verify all Wave 2 vector metadata fields pass through untouched.
         assert payload['vectors'] == custom_vector_status
@@ -84,20 +82,3 @@ def test_admin_status_reports_fts5_rows_schema_version_and_vector_metadata(tmp_p
         assert 'by_mode' in overview['chatbot']
         assert 'by_status' in overview['chatbot']
 
-
-def test_admin_status_handles_missing_books_fts_table_gracefully(tmp_path, monkeypatch):
-    monkeypatch.setenv('LLM_PROVIDER', 'none')
-    monkeypatch.setenv('ENABLE_VECTORS', 'false')
-    app = create_app(tmp_path, testing=True)
-    with TestClient(app, headers={'X-Requested-With': 'LibraryAssistant'}) as client:
-        _make_admin_client(client)
-        with app.state.db() as db:
-            db.execute('DROP TABLE IF EXISTS books_fts_vocab')
-            db.execute('DROP TABLE IF EXISTS books_fts')
-
-        res = client.get('/api/admin/status')
-        assert res.status_code == 200
-        runtime = res.json()['runtime']
-        assert runtime['books_fts_rows'] == 0
-        assert isinstance(runtime['schema_version'], int)
-        assert runtime['schema_version'] >= 4

@@ -1,6 +1,5 @@
-"""Hardening regressions for security, SSE abort, SQLite WAL concurrency, admin, and Vietnamese NLU."""
+"""Hardening regressions for security, SSE abort, concurrent writes, admin, and Vietnamese NLU."""
 import asyncio
-import sqlite3
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -9,14 +8,11 @@ from contextlib import suppress
 import anyio
 import pytest
 from app.api import admin, chat
-from app.database.connection import Store
 from app.main import create_app
 from app.security import RequestGate
 from app.services.catalog import BookInput, save_book
-from app.services.knowledge import KnowledgeInput, insert_knowledge, today
+from app.services.knowledge import today
 from fastapi.testclient import TestClient
-
-from scripts.prepare_candidate import prepare_snapshot
 
 HEADERS = {'X-Requested-With': 'LibraryAssistant'}
 PASSWORD = 'Hardening-regression-pw-123'
@@ -100,7 +96,7 @@ def test_admin_status_aggregates_empty_mode_and_status_without_key_collision(tmp
         uid = reg.json()['user']['id']
         with client.app.state.db() as db:
             db.execute("UPDATE users SET role='admin' WHERE id=?", (uid,))
-            cid = db.execute("INSERT INTO conversations(user_id,title) VALUES (?,'Test')", (uid,)).lastrowid
+            cid = db.execute("INSERT INTO conversations(user_id,title) VALUES (?,'Test') RETURNING id", (uid,)).fetchone()[0]
             db.execute("INSERT INTO messages(conversation_id,role,content,status,mode) VALUES (?,'assistant','A1','answered','faq')", (cid,))
             db.execute("INSERT INTO messages(conversation_id,role,content,status,mode) VALUES (?,'assistant','A2','answered','faq')", (cid,))
             db.execute("INSERT INTO messages(conversation_id,role,content,status,mode) VALUES (?,'assistant','A3','','')", (cid,))
@@ -292,9 +288,10 @@ def test_direct_quoted_co_attributes_and_mixed_nlu_regressions(tmp_path, monkeyp
         r_shelf = client.post('/api/chat', json={'message': 'Cho tôi hỏi sách "Giáo trình lập trình python" có ở kệ nào không?'}).json()
         assert r_shelf['status'] == 'answered' and r_shelf['mode'] == 'catalog' and '005.133' in r_shelf['answer'], r_shelf
 
-        # Mixed book search + closing hours returns clarify.
+        # Mixed book search + closing hours answers both halves.
         r_mix = client.post('/api/chat', json={'message': 'Tìm sách Python và cho biết thư viện mấy giờ đóng cửa'}).json()
-        assert r_mix['status'] == 'clarify' and not r_mix['books'], r_mix
+        assert [book['title'] for book in r_mix['books']] == ['Giáo trình lập trình python'], r_mix
+        assert '18:30' in r_mix['answer'] and 'tài liệu phù hợp' in r_mix['answer'], r_mix
 
         # Combined lookup + leading-ordinal attribute resolves the exact book year.
         r_ord = client.post('/api/chat', json={'message': 'Tìm sách về cơ học đất và cuốn đầu tiên xuất bản năm nào?'}).json()
@@ -333,7 +330,7 @@ def test_admin_crawl_validates_url_upfront_and_handles_concurrent_jobs(tmp_path,
             assert db.execute('SELECT count(*) FROM jobs').fetchone()[0] == 0
             assert db.execute('SELECT count(*) FROM audit').fetchone()[0] == 0
 
-        # Concurrent crawl_job runs under SQLite WAL serialize cleanly via BEGIN IMMEDIATE.
+        # Concurrent crawl_job runs save one copy because writers wait for each other.
         barrier = threading.Barrier(2)
 
         def fake_crawl(url, max_pages):
@@ -345,8 +342,8 @@ def test_admin_crawl_validates_url_upfront_and_handles_concurrent_jobs(tmp_path,
 
         monkeypatch.setattr(admin, 'crawl_pages', fake_crawl)
         with client.app.state.db() as db:
-            j1 = db.execute("INSERT INTO jobs(url) VALUES ('https://lic.ut.edu.vn/p1/')").lastrowid
-            j2 = db.execute("INSERT INTO jobs(url) VALUES ('https://lic.ut.edu.vn/p2/')").lastrowid
+            j1 = db.execute("INSERT INTO jobs(url) VALUES ('https://lic.ut.edu.vn/p1/') RETURNING id").fetchone()[0]
+            j2 = db.execute("INSERT INTO jobs(url) VALUES ('https://lic.ut.edu.vn/p2/') RETURNING id").fetchone()[0]
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             f1 = pool.submit(admin.crawl_job, client.app.state, j1, 'https://lic.ut.edu.vn/p1/', 1)
@@ -416,22 +413,6 @@ def test_four_way_demo_reservation_race_and_admin_book_optimistic_lock_race(tmp_
             assert edit_codes == [200, 409]
         finally:
             admin2.close()
-
-
-def test_prepare_candidate_accepts_schema_v3_database(tmp_path):
-    source = Store(tmp_path / 'v3' / 'library.sqlite3')
-    with source.connect() as db:
-        insert_knowledge(db, KnowledgeInput(
-            title='V3 FAQ', question='Câu hỏi v3', answer='Trả lời v3', category='faq',
-            source_url='https://lic.ut.edu.vn/v3-faq/', source_title='LIC', checked_at=today(),
-            status='reviewed_public', published=True,
-        ))
-        db.execute('PRAGMA user_version=3')
-    report = prepare_snapshot(source.path, tmp_path / 'candidate-v3')
-    assert report['counts']['knowledge'] == 1
-    assert report['private_tables_copied'] is False
-    with sqlite3.connect(tmp_path / 'candidate-v3' / 'library.sqlite3') as check_db:
-        assert check_db.execute('PRAGMA user_version').fetchone()[0] == 4
 
 
 def test_request_gate_verified_cache_expires_and_rejects_revoked_session(tmp_path, monkeypatch):

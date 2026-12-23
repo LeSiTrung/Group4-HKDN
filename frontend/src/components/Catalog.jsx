@@ -101,7 +101,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
   const activeAdvanced = advancedValues(filters, sort)
   const filterCount = [kind !== 'all', field !== 'all'].filter(Boolean).length +
     ([yearFrom.trim(), yearTo.trim(), sort !== 'relevance'].filter(Boolean).length + Object.keys(activeAdvanced).length)
-  const changeFilter = key => event => setFilters(current => ({ ...current, [key]: event.target.type === 'checkbox' ? (event.target.checked ? 'true' : '') : event.target.value }))
+  const changeFilter = key => ({ target: { type, checked, value } }) => setFilters(current => ({ ...current, [key]: type === 'checkbox' ? (checked ? 'true' : '') : value }))
   const [submitted, setSubmitted] = useState(null)
   const [result, setResult] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -719,7 +719,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
                         {item.kind && <span className="badge">{isDigital ? 'Tài liệu số' : 'Sách in'}</span>}
                         {circBadge && (
                           <span
-                            className={`badge ${activeLoan ? 'info' : circ.available > 0 ? 'success' : 'warning'}`}
+                            className={`badge ${activeLoan ? 'info' : circBadge.tone}`}
                             title={activeLoan ? undefined : circBadge.title}
                           >
                             {activeLoan
@@ -744,7 +744,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
                           <a className="secondary compact-action" href="#loans">
                             Quản lý khoản mượn <Icon name="arrow" size={14} />
                           </a>
-                        ) : (
+                        ) : !circ?.read_on_site && (
                           <button
                             type="button"
                             className="primary compact-action"

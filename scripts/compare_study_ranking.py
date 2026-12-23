@@ -1,13 +1,14 @@
-"""Offline comparison on a snapshot of the current public catalog. No network calls."""
+"""Offline comparison on the public catalog in UTH_POSTGRES_URL. No web calls."""
 import json
 import os
 import sys
+from contextlib import closing
 from pathlib import Path
 from statistics import mean
 from time import perf_counter
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'backend'))
-from app.database.connection import Store
+from app.database.postgres import open_store
 from app.services.advanced_search import rerank
 from app.services.catalog import search_local
 from app.services.embedding_model import load_local_model, verified_export
@@ -41,5 +42,5 @@ def compare(store, model, cases):
 if __name__=='__main__':
     pack=json.loads(Path(sys.argv[1]).read_text(encoding='utf8'))
     model=load_local_model(verified_export(os.environ['EMBEDDING_EXPORT']),threads=2)
-    store=Store(Path(os.environ['DATA_DIR'])/'library.sqlite3')
-    print(json.dumps(compare(store,model,[c for c in pack['cases'] if c['field']=='title'])))
+    with closing(open_store()) as store:
+        print(json.dumps(compare(store,model,[c for c in pack['cases'] if c['field']=='title'])))

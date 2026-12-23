@@ -6,8 +6,9 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
-from app.database.connection import Store
 from app.services.opac_catalog import import_books, normalize_listing, stage_pack
+from conftest import database
+from database import Store
 
 
 def listing(identifier='5712'):
@@ -81,11 +82,11 @@ def test_long_opac_keywords_keep_the_record_and_complete_terms(tmp_path):
 
 
 def test_import_is_idempotent_preserves_operator_edits_and_rolls_back(tmp_path):
-    store = Store(tmp_path / 'db.sqlite3')
+    store = Store(tmp_path / 'db')
     book = normalize_listing(listing(), published=True)
     assert import_books(store.connect, [book]) == {'imported': 1, 'skipped_existing': 0}
     with store.connect() as db:
-        db.execute("UPDATE books SET title='Operator title', published=0")
+        db.execute("UPDATE books SET title='Operator title', published=FALSE")
     assert import_books(store.connect, [book]) == {'imported': 0, 'skipped_existing': 1}
     with store.connect() as db:
         assert dict(db.execute('SELECT title,published FROM books').fetchone()) == {'title': 'Operator title', 'published': 0}
@@ -96,21 +97,19 @@ def test_import_is_idempotent_preserves_operator_edits_and_rolls_back(tmp_path):
         assert db.execute('SELECT count(*) FROM books').fetchone()[0] == 1
 
 
-def test_cli_dry_run_and_bad_pack_apply_never_create_database(tmp_path, monkeypatch, capsys):
+def test_cli_dry_run_and_bad_pack_need_no_database(tmp_path, monkeypatch, capsys):
     from runpy import run_path
     path, _ = pack(tmp_path, [listing()])
-    runtime = tmp_path / 'not-created'
-    monkeypatch.setenv('DATA_DIR', str(runtime))
+    monkeypatch.delenv('UTH_POSTGRES_URL', raising=False)
     monkeypatch.setattr(sys, 'argv', ['import_opac.py', str(path), '--publish'])
     main = run_path(str(Path(__file__).resolve().parents[1] / 'scripts/import_opac.py'))['main']
     assert main() == 0
     assert json.loads(capsys.readouterr().out)['applied'] is False
-    assert not runtime.exists()
     path.write_text('tampered')
     monkeypatch.setattr(sys, 'argv', ['import_opac.py', str(path), '--apply'])
     with pytest.raises(SystemExit):
         main()
-    assert not runtime.exists()
+    assert 'Pack rejected before database writes' in capsys.readouterr().err
 
 
 def test_pack_with_foreign_late_row_cannot_return_partial_import(tmp_path):
@@ -120,16 +119,17 @@ def test_pack_with_foreign_late_row_cannot_return_partial_import(tmp_path):
         stage_pack(path, manifest)
 
 
-@pytest.mark.parametrize('suffix', ['', '-wal', '-shm', '-journal'])
-def test_cli_report_cannot_overwrite_sqlite_or_companions(tmp_path, monkeypatch, suffix):
+def test_cli_imports_once_and_keeps_the_pack(tmp_path, monkeypatch, capsys):
     from runpy import run_path
     path, _ = pack(tmp_path, [listing()])
-    runtime = tmp_path / 'runtime'; runtime.mkdir()
-    target = runtime / ('library.sqlite3' + suffix)
-    target.write_bytes(b'preserved SQLite data')
-    monkeypatch.setenv('DATA_DIR', str(runtime))
-    monkeypatch.setattr(sys, 'argv', ['import_opac.py', str(path), '--report', str(target)])
+    monkeypatch.setenv('UTH_POSTGRES_URL', database(tmp_path, with_samples=False))
     main = run_path(str(Path(__file__).resolve().parents[1] / 'scripts/import_opac.py'))['main']
+    monkeypatch.setattr(sys, 'argv', ['import_opac.py', str(path), '--apply'])
+    assert main() == main() == 0
+    first, second = map(json.loads, capsys.readouterr().out.splitlines())
+    assert (first['imported'], second['imported'], second['skipped_existing']) == (1, 0, 1)
+    before = path.read_bytes()
+    monkeypatch.setattr(sys, 'argv', ['import_opac.py', str(path), '--report', str(path)])
     with pytest.raises(SystemExit):
         main()
-    assert target.read_bytes() == b'preserved SQLite data'
+    assert path.read_bytes() == before

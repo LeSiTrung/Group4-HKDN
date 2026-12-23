@@ -12,6 +12,11 @@ _FP32_ASSETS = {'model.onnx', 'config.json', 'tokenizer.json', 'tokenizer_config
 _INT8_ASSETS = {'model_quantized.onnx', 'config.json', 'tokenizer.json', 'tokenizer_config.json'}
 
 
+def _family(report):
+    """Exports made before the base model was recorded are all MiniLM, and their index name must not change."""
+    return 'uth-e5small-' if 'e5-small' in str(report.get('base_model') or '') else 'uth-minilm-'
+
+
 def _is_finite_number(value):
     return type(value) in (int, float) and math.isfinite(value)
 
@@ -125,7 +130,7 @@ def verified_export(path):
         raise ValueError('Invalid embedding export report or assets') from None
     identity = hashlib.sha256(json.dumps(hashes, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
     return {
-        'name': 'local/uth-minilm-' + identity,
+        'name': 'local/' + _family(report) + identity,
         'directory': directory,
         'hashes': hashes,
         'model_file': model_file,

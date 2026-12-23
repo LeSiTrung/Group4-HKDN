@@ -80,7 +80,7 @@ export default function IndexingReview({ book, busy, error, onClearError, onMuta
                   type="checkbox"
                   disabled={busy}
                   checked={fields.includes(suggestion.field)}
-                  onChange={event => setFields(current => event.target.checked ? [...current, suggestion.field] : current.filter(field => field !== suggestion.field))}
+                  onChange={({ target: { checked } }) => setFields(current => checked ? [...current, suggestion.field] : current.filter(field => field !== suggestion.field))}
                 />
                 <strong>{labels[suggestion.field]}</strong>
               </label>

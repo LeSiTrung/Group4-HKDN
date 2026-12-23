@@ -40,7 +40,7 @@ def test_sent_renewal_keeps_provider_result_but_does_not_disclose_it_to_ended_se
         assert client.cookies.get('library_session') is None
 
 
-def test_late_receipt_cannot_update_a_replacement_account_reusing_numeric_id_and_key(tmp_path,monkeypatch):
+def test_late_receipt_cannot_update_a_replacement_account_reusing_the_key(tmp_path,monkeypatch):
     monkeypatch.setenv('LLM_PROVIDER','none')
     monkeypatch.setenv('ENABLE_VECTORS','false')
     monkeypatch.setenv('LIBRARY_RENEW_URL','https://bridge.example/synthetic-renew')
@@ -59,7 +59,7 @@ def test_late_receipt_cannot_update_a_replacement_account_reusing_numeric_id_and
             assert original.request('DELETE','/api/auth/me',json={'password':password}).status_code==200
             second=replacement.post('/api/auth/register',json={'name':'Replacement reader','email':'replacement@example.test',
                 'password':'Synthetic-replacement-password-456'}).json()['user']
-            assert second['id']==first['id']
+            assert second['id']!=first['id']
             # The new account has independently accepted a new operation with this key.
             with app.state.db() as db:
                 db.execute("INSERT INTO renewals VALUES(?,?,?,'pending',NULL)",(key,second['id'],'synthetic-loan'))

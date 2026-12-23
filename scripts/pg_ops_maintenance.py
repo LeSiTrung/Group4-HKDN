@@ -1,4 +1,4 @@
-"""Operational maintenance CLI for UTH Library (SQLite & direct PostgreSQL).
+"""Operational maintenance CLI for the UTH Library database.
 
 Subcommands:
 - prune: Dry-run (default) or apply retention pruning for expired sessions,
@@ -6,7 +6,7 @@ Subcommands:
   and expired import previews.
 - health-check: Probe /health and /ready plus optional disk & outbox thresholds.
 - backup-plan: Emit a secret-free pg_dump / pg_restore verification plan or
-  verify an existing SQLite / PostgreSQL custom-format backup archive.
+  verify an existing custom-format backup archive.
 """
 
 from __future__ import annotations
@@ -15,7 +15,6 @@ import argparse
 import json
 import os
 import shutil
-import sqlite3
 import subprocess
 import time
 import urllib.error
@@ -27,68 +26,6 @@ from typing import Any
 
 def _utc_now() -> datetime:
     return datetime.now(UTC)
-
-
-def _sqlite_table_exists(conn: sqlite3.Connection, table: str) -> bool:
-    row = conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-        (table,),
-    ).fetchone()
-    return row is not None
-
-
-def prune_sqlite(
-    db_path: Path,
-    *,
-    apply: bool = False,
-    session_grace_seconds: int = 3600,
-    channel_event_days: int = 30,
-    import_batch_days: int = 90,
-    now_ts: float | None = None,
-) -> dict[str, Any]:
-    now_epoch = int(now_ts if now_ts is not None else time.time())
-    session_cutoff = now_epoch - max(0, int(session_grace_seconds))
-    channel_cutoff = now_epoch - max(1, int(channel_event_days)) * 86400
-    batch_cutoff_dt = datetime.fromtimestamp(now_epoch, tz=UTC) - timedelta(
-        days=max(1, int(import_batch_days))
-    )
-    batch_cutoff_iso = batch_cutoff_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
-
-    conn = sqlite3.connect(str(db_path))
-    conn.execute("PRAGMA foreign_keys=ON")
-    tables: dict[str, dict[str, int]] = {}
-    try:
-        checks = [
-            ("sessions", "expires_at < ?", (session_cutoff,)),
-            ("channel_events", "created_at < ?", (channel_cutoff,)),
-            ("import_batches", "created_at < ?", (batch_cutoff_iso,)),
-        ]
-        for table, where_sql, params in checks:
-            if not _sqlite_table_exists(conn, table):
-                continue
-            eligible = int(conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {where_sql}", params).fetchone()[0])
-            deleted = 0
-            if apply and eligible > 0:
-                cur = conn.execute(f"DELETE FROM {table} WHERE {where_sql}", params)
-                deleted = int(cur.rowcount or 0)
-            tables[table] = {"eligible": eligible, "deleted": deleted}
-        if apply:
-            conn.commit()
-    finally:
-        conn.close()
-
-    return {
-        "engine": "sqlite",
-        "target": str(db_path),
-        "dry_run": not apply,
-        "checked_at": datetime.fromtimestamp(now_epoch, tz=UTC).isoformat(),
-        "cutoffs": {
-            "sessions_expires_before": session_cutoff,
-            "channel_events_before": channel_cutoff,
-            "import_batches_before": batch_cutoff_iso,
-        },
-        "tables": tables,
-    }
 
 
 def prune_postgres(
@@ -241,28 +178,28 @@ def run_health_check(
     return report
 
 
+def create_backup(dsn: str, target: Path, *, schema: str = "uth_library") -> str | None:
+    """Write a custom-format archive of the schema. Returns what went wrong, or None."""
+    from psycopg.conninfo import conninfo_to_dict
+
+    pg_dump = shutil.which("pg_dump")
+    if not pg_dump:
+        return "pg_dump_not_installed"
+    # Through the environment, so the password never shows up in the list of processes.
+    names = {"host": "PGHOST", "port": "PGPORT", "user": "PGUSER", "password": "PGPASSWORD", "dbname": "PGDATABASE",
+             "sslmode": "PGSSLMODE", "sslrootcert": "PGSSLROOTCERT"}
+    env = {**os.environ, **{names[key]: str(value) for key, value in conninfo_to_dict(dsn).items() if key in names}}
+    target.parent.mkdir(parents=True, exist_ok=True)
+    proc = subprocess.run([pg_dump, "--format=custom", f"--schema={schema}", "--no-owner", "--no-privileges", f"--file={target}"],
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, env=env)
+    return None if proc.returncode == 0 else f"pg_dump_exit_{proc.returncode}: {proc.stderr.strip()[:300]}"
+
+
 def verify_backup_archive(archive_path: Path) -> dict[str, Any]:
     if not archive_path.exists():
         return {"ok": False, "path": str(archive_path), "error": "file_not_found"}
 
     size_bytes = archive_path.stat().st_size
-    suffix = archive_path.suffix.lower()
-    if suffix in {".sqlite", ".sqlite3", ".db"}:
-        conn = sqlite3.connect(f"file:{archive_path}?mode=ro", uri=True)
-        try:
-            check = conn.execute("PRAGMA integrity_check").fetchone()[0]
-            tables = int(conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table'").fetchone()[0])
-        finally:
-            conn.close()
-        return {
-            "ok": check == "ok" and tables > 0,
-            "kind": "sqlite",
-            "path": str(archive_path),
-            "size_bytes": size_bytes,
-            "integrity_check": check,
-            "tables": tables,
-        }
-
     pg_restore = shutil.which("pg_restore")
     if not pg_restore:
         return {
@@ -275,7 +212,7 @@ def verify_backup_archive(archive_path: Path) -> dict[str, Any]:
     proc = subprocess.run([pg_restore, "--list", str(archive_path)], capture_output=True, text=True, check=False)
     toc_lines = [line for line in proc.stdout.splitlines() if line.strip() and not line.lstrip().startswith(";")]
     return {
-        "ok": proc.returncode == 0 and len(toc_lines) > 0,
+        "ok": proc.returncode == 0 and any("TABLE DATA uth_library books " in line for line in toc_lines),
         "kind": "pg_dump",
         "path": str(archive_path),
         "size_bytes": size_bytes,
@@ -307,8 +244,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_prune = sub.add_parser("prune", help="Prune expired sessions, channel events, and old import batches")
-    p_prune.add_argument("--sqlite", type=Path, help="Path to SQLite database file")
-    p_prune.add_argument("--dsn", help="PostgreSQL DSN (defaults to $UTH_POSTGRES_URL when --sqlite is not set)")
+    p_prune.add_argument("--dsn", help="PostgreSQL DSN (default: $UTH_POSTGRES_URL)")
     p_prune.add_argument("--schema", default="uth_library")
     p_prune.add_argument("--apply", action="store_true", help="Execute deletions (default is dry-run)")
     p_prune.add_argument("--session-grace-seconds", type=int, default=3600)
@@ -328,34 +264,25 @@ def main(argv: list[str] | None = None) -> int:
     p_backup = sub.add_parser("backup-plan", help="Emit secret-free backup plan or verify an archive")
     p_backup.add_argument("--schema", default="uth_library")
     p_backup.add_argument("--output-dir", default="backups")
-    p_backup.add_argument("--verify-archive", type=Path, help="Verify a .sqlite3 or pg_dump custom archive")
+    p_backup.add_argument("--verify-archive", type=Path, help="Verify a pg_dump custom archive")
 
     args = parser.parse_args(argv)
 
     if args.command == "prune":
-        if args.sqlite:
-            result = prune_sqlite(
-                args.sqlite,
-                apply=args.apply,
-                session_grace_seconds=args.session_grace_seconds,
-                channel_event_days=args.channel_event_days,
-                import_batch_days=args.import_batch_days,
-            )
-        else:
-            dsn = args.dsn or os.environ.get("UTH_POSTGRES_URL", "").strip()
-            if not dsn:
-                print(json.dumps({"ok": False, "error": "missing_dsn_or_sqlite"}))
-                return 2
-            result = prune_postgres(
-                dsn,
-                schema=args.schema,
-                apply=args.apply,
-                session_grace_seconds=args.session_grace_seconds,
-                channel_event_days=args.channel_event_days,
-                import_batch_days=args.import_batch_days,
-                outbox_done_days=args.outbox_done_days,
-                prune_previews=not args.keep_previews,
-            )
+        dsn = args.dsn or os.environ.get("UTH_POSTGRES_URL", "").strip()
+        if not dsn:
+            print(json.dumps({"ok": False, "error": "missing_dsn"}))
+            return 2
+        result = prune_postgres(
+            dsn,
+            schema=args.schema,
+            apply=args.apply,
+            session_grace_seconds=args.session_grace_seconds,
+            channel_event_days=args.channel_event_days,
+            import_batch_days=args.import_batch_days,
+            outbox_done_days=args.outbox_done_days,
+            prune_previews=not args.keep_previews,
+        )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
 

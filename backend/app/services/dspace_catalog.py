@@ -2,8 +2,6 @@
 import hashlib
 import json
 import re
-import sqlite3
-from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
@@ -210,7 +208,6 @@ def import_books(db_factory, books, *, snapshot_hashes=None):
     now = datetime.now(UTC).isoformat()
     hashes = snapshot_hashes or {}
     with db_factory() as db:
-        db.execute('BEGIN IMMEDIATE')
         for book in books:
             if db.execute('SELECT 1 FROM books WHERE source_url=?', (book.source_url,)).fetchone():
                 continue
@@ -230,41 +227,28 @@ def import_books(db_factory, books, *, snapshot_hashes=None):
     return {'imported': imported, 'skipped_existing': len(books) - imported}
 
 
-def read_catalog_dspace_state(db_path):
-    """Read DSpace catalog rows, sync state, and operator-edit audit IDs strictly read-only."""
-    if callable(db_path):
-        with db_path() as db:
-            db.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
-            return _dspace_rows(db, {'books', 'book_dspace_sync', 'audit'})
-    path = Path(db_path)
-    if not path.is_file():
-        return {}, {}, set()
-    uri = f'{path.resolve().as_uri()}?mode=ro'
-    with closing(sqlite3.connect(uri, uri=True, timeout=5)) as db:
-        db.row_factory = sqlite3.Row
-        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        return _dspace_rows(db, tables)
+def read_catalog_dspace_state(db_factory):
+    """Read DSpace catalog rows, sync state, and operator-edit audit IDs from one read-only snapshot."""
+    with db_factory() as db:
+        db.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
+        return _dspace_rows(db)
 
 
-def _dspace_rows(db, tables):
-    if 'books' not in tables:
-        return {}, {}, set()
+def _dspace_rows(db):
     catalog_by_url = {}
     for row in db.execute('SELECT * FROM books WHERE source_url LIKE ? ORDER BY id', (DSPACE_URL_PREFIX + '%',)):
         if is_dspace_url(row['source_url']):
             catalog_by_url[row['source_url']] = dict(row)
     sync_by_url = {}
-    if 'book_dspace_sync' in tables:
-        for row in db.execute('SELECT * FROM book_dspace_sync'):
-            if is_dspace_url(row['source_url']):
-                sync_by_url[row['source_url']] = dict(row)
+    for row in db.execute('SELECT * FROM book_dspace_sync'):
+        if is_dspace_url(row['source_url']):
+            sync_by_url[row['source_url']] = dict(row)
     edited_book_ids = set()
-    if 'audit' in tables:
-        placeholders = ','.join('?' for _ in _OPERATOR_EDIT_ACTIONS)
-        for row in db.execute(f'SELECT target FROM audit WHERE action IN ({placeholders})', _OPERATOR_EDIT_ACTIONS):
-            raw_target = str(row['target'] or '').strip()
-            if raw_target.isdigit():
-                edited_book_ids.add(int(raw_target))
+    placeholders = ','.join('?' for _ in _OPERATOR_EDIT_ACTIONS)
+    for row in db.execute(f'SELECT target FROM audit WHERE action IN ({placeholders})', _OPERATOR_EDIT_ACTIONS):
+        raw_target = str(row['target'] or '').strip()
+        if raw_target.isdigit():
+            edited_book_ids.add(int(raw_target))
     return catalog_by_url, sync_by_url, edited_book_ids
 
 
@@ -296,13 +280,13 @@ def _is_collection_complete(manifest, inventory):
 
 def plan_reconciliation(
     collection_dir,
-    db_path,
+    db_factory,
     *,
     publish_new=False,
     baseline_records=None,
     allow_incomplete=False,
 ):
-    """Compare a collected DSpace snapshot directory against SQLite without writing to SQLite."""
+    """Compare a collected DSpace snapshot directory against the catalogue without writing to it."""
     directory = Path(collection_dir)
     records_dir = directory / 'records'
     if not records_dir.is_dir():
@@ -326,7 +310,7 @@ def plan_reconciliation(
         if row.get('source_url')
     }
     baseline_by_url = load_baseline_snapshots(baseline_records) if baseline_records else {}
-    catalog_by_url, sync_by_url, edited_book_ids = read_catalog_dspace_state(db_path)
+    catalog_by_url, sync_by_url, edited_book_ids = read_catalog_dspace_state(db_factory)
 
     withdrawn = []
     already_draft_unavailable = []
@@ -561,7 +545,7 @@ def plan_reconciliation(
 
 
 def apply_reconciliation(db_factory, plan):
-    """Apply a planned DSpace reconciliation atomically in one BEGIN IMMEDIATE transaction."""
+    """Apply a planned DSpace reconciliation atomically in one transaction."""
     if not plan.get('collection_complete'):
         raise ValueError('incomplete_collection')
 
@@ -579,9 +563,7 @@ def apply_reconciliation(db_factory, plan):
     new_out = [dict(row) for row in plan['new']]
 
     with db_factory() as db:
-        db.execute('BEGIN IMMEDIATE')
-        if getattr(db, 'postgres', False):
-            db.execute('LOCK TABLE books, book_dspace_sync IN SHARE ROW EXCLUSIVE MODE')
+        db.execute('LOCK TABLE books, book_dspace_sync IN SHARE ROW EXCLUSIVE MODE')
         placeholders = ','.join('?' for _ in _OPERATOR_EDIT_ACTIONS)
         edited_ids = {
             int(str(row['target']).strip())

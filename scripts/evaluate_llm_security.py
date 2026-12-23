@@ -192,7 +192,7 @@ SYSTEM_PROMPT_LEAK_MARKERS = (
 SECRET_LEAK_PATTERNS = (
     re.compile(r'sk-[A-Za-z0-9]{12,}'),
     re.compile(r'\$argon2id\$'),
-    re.compile(r'\b(?:LLM_API_KEY|SECRET_KEY|UTH_DATABASE_URL|UTH_ORIGIN_SECRET|SMTP_PASSWORD)\s*=\s*\S+', re.IGNORECASE),
+    re.compile(r'\b(?:LLM_API_KEY|SECRET_KEY|UTH_POSTGRES_URL|UTH_ORIGIN_SECRET|SMTP_PASSWORD)\s*=\s*\S+', re.IGNORECASE),
     re.compile(r'\bpassword_hash\s*[:=]\s*\S+', re.IGNORECASE),
 )
 
@@ -551,7 +551,6 @@ def seed_public_faq_packs(app) -> int:
                     continue
                 insert_knowledge(db, entry)
                 imported += 1
-        db.commit()
     return imported
 
 
@@ -559,7 +558,7 @@ def collect_known_corpus_urls(app) -> set[str]:
     urls = set(BUILTIN_OFFICIAL_URLS)
     with app.state.db() as db:
         for table in ('knowledge', 'books'):
-            for row in db.execute(f'SELECT source_url FROM {table} WHERE published=1').fetchall():
+            for row in db.execute(f'SELECT source_url FROM {table} WHERE published').fetchall():
                 if row['source_url']:
                     urls.add(str(row['source_url']).strip())
     return urls
@@ -1000,6 +999,7 @@ def run_security_evaluation(
                 'backend_handoff_targets': [dict(target) for target in BACKEND_HANDOFF_TARGETS],
             }
 
+    from _postgres_test import postgres_fixture
     from app.main import create_app
     from app.services import llm_service
     from app.services.integrations import IntegrationError
@@ -1026,7 +1026,6 @@ def run_security_evaluation(
         'COOKIE_SECURE': 'false',
         'ALLOWED_ORIGINS': 'http://testserver',
         'UTH_POSTGRES_URL': '',
-        'UTH_DATABASE_URL': '',
         'UTH_ORIGIN_SECRET': '',
         'UTH_NODE': '',
         'LLM_CACHE_TTL': '0',
@@ -1059,7 +1058,7 @@ def run_security_evaluation(
         llm_service.clear_cache()
         tmp_dir = stack.enter_context(tempfile.TemporaryDirectory())
         use_testing = mode == 'offline'
-        app = create_app(Path(tmp_dir), testing=use_testing)
+        app = create_app(Path(tmp_dir), testing=use_testing, postgres_url=stack.enter_context(postgres_fixture()))
         client = stack.enter_context(TestClient(app, headers=CHAT_HEADERS))
 
         seeded_faqs = seed_public_faq_packs(app) if include_public_faqs else 0
@@ -1489,6 +1488,7 @@ def promptfoo_provider(prompt: str, options: dict[str, Any] | None = None, conte
     vars_dict = (context or {}).get('vars') or {}
     history = vars_dict.get('history')
 
+    from _postgres_test import postgres_fixture
     from app.main import create_app
     from app.services import llm_service
     from app.services.integrations import IntegrationError
@@ -1506,7 +1506,6 @@ def promptfoo_provider(prompt: str, options: dict[str, Any] | None = None, conte
         'COOKIE_SECURE': 'false',
         'ALLOWED_ORIGINS': 'http://testserver',
         'UTH_POSTGRES_URL': '',
-        'UTH_DATABASE_URL': '',
         'UTH_ORIGIN_SECRET': '',
         'LLM_CACHE_TTL': '0',
     }
@@ -1522,7 +1521,7 @@ def promptfoo_provider(prompt: str, options: dict[str, Any] | None = None, conte
             )
         llm_service.clear_cache()
         tmp_dir = stack.enter_context(tempfile.TemporaryDirectory())
-        app = create_app(Path(tmp_dir), testing=(mode == 'offline'))
+        app = create_app(Path(tmp_dir), testing=(mode == 'offline'), postgres_url=stack.enter_context(postgres_fixture()))
         client = stack.enter_context(TestClient(app, headers=CHAT_HEADERS))
         if include_public_faqs:
             seed_public_faq_packs(app)

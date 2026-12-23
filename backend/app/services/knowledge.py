@@ -1,5 +1,7 @@
 import json
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date, datetime
 from functools import lru_cache
 from typing import Literal
@@ -7,6 +9,8 @@ from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field, field_validator, model_validator
+
+from ..database.postgres import read_all, read_one
 
 
 def today():
@@ -88,7 +92,7 @@ def insert_knowledge(db, body, row_id=None):
         cursor = db.execute(f"INSERT INTO knowledge({columns}) VALUES ({','.join('?' for _ in values)}) RETURNING id", tuple(values.values()))
         row_id = cursor.fetchone()[0]
     else:
-        db.execute(f"UPDATE knowledge SET {','.join(k+'=?' for k in values)},updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id=?", (*values.values(), row_id))
+        db.execute(f"UPDATE knowledge SET {','.join(k+'=?' for k in values)},updated_at=now() WHERE id=?", (*values.values(), row_id))
     row = db.execute('SELECT * FROM knowledge WHERE id=?', (row_id,)).fetchone()
     if row is None:
         raise LookupError(f'Knowledge {row_id} not found')
@@ -107,11 +111,7 @@ def _clone_knowledge_row(row):
 
 def has_published_knowledge(db_factory):
     now = today().isoformat()
-    store = getattr(db_factory, '__self__', None)
-    if getattr(store, 'postgres', False) and hasattr(store, 'query_one'):
-        return store.query_one(f'SELECT 1 {_PUBLISHED_NOW} LIMIT 1', (now, now)) is not None
-    with db_factory() as db:
-        return db.execute(f'SELECT 1 {_PUBLISHED_NOW} LIMIT 1', (now, now)).fetchone() is not None
+    return read_one(db_factory, f'SELECT 1 {_PUBLISHED_NOW} LIMIT 1', (now, now)) is not None
 
 
 def current_records(db, *, ids=None):
@@ -129,39 +129,44 @@ def current_records(db, *, ids=None):
 
 @lru_cache(maxsize=8)
 def _published_rows_cached(db_factory, day_iso, revision):
-    store = getattr(db_factory, '__self__', None)
-    if getattr(store, 'postgres', False) and hasattr(store, 'query_all'):
-        rows = store.query_all(f'SELECT * {_PUBLISHED_NOW} ORDER BY id', (day_iso, day_iso))
-    else:
-        with db_factory() as db:
-            rows = current_records(db)
+    rows = read_all(db_factory, f'SELECT * {_PUBLISHED_NOW} ORDER BY id', (day_iso, day_iso))
     return tuple(decode_row(x) for x in rows)
 
 
+_DRAFT = ContextVar('knowledge_draft', default=None)
+
+
+@contextmanager
+def previewing(row):
+    """Let this thread answer as if `row` were published. Stored entries and the vector index stay as they are."""
+    token = _DRAFT.set(row)
+    try:
+        yield
+    finally:
+        _DRAFT.reset(token)
+
+
+def is_preview():
+    return _DRAFT.get() is not None
+
+
 def published_rows(db_factory, *, ids=None):
-    store = getattr(db_factory, '__self__', None)
-    if getattr(store, 'postgres', False) and hasattr(store, 'query_one'):
-        day_iso = today().isoformat()
-        if ids is None:
-            rev_row = store.query_one('SELECT value FROM knowledge_revision WHERE id=1')
-            revision = rev_row[0] if rev_row is not None else 0
-            try:
-                cached = _published_rows_cached(db_factory, day_iso, revision)
-                return [_clone_knowledge_row(row) for row in cached]
-            except TypeError:
-                pass
-        else:
-            selected = tuple(dict.fromkeys(ids))
-            if not selected:
-                return []
-            placeholders = ','.join('?' for _ in selected)
-            rows = store.query_all(
-                f'SELECT * {_PUBLISHED_NOW} AND id IN ({placeholders}) ORDER BY id',
-                (day_iso, day_iso, *selected),
-            )
-            return [decode_row(x) for x in rows]
-    with db_factory() as db:
-        rows = current_records(db, ids=ids)
+    rows, draft = _stored_rows(db_factory, ids=ids), _DRAFT.get()
+    if draft is None or (ids is not None and draft['id'] not in ids):
+        return rows
+    return [*(row for row in rows if row['id'] != draft['id']), _clone_knowledge_row(draft)]
+
+
+def _stored_rows(db_factory, *, ids=None):
+    day_iso = today().isoformat()
+    if ids is None:
+        revision = read_one(db_factory, 'SELECT value FROM knowledge_revision WHERE id=1')
+        return [_clone_knowledge_row(row) for row in _published_rows_cached(db_factory, day_iso, revision[0])]
+    selected = tuple(dict.fromkeys(ids))
+    if not selected:
+        return []
+    marks = ','.join('?' for _ in selected)
+    rows = read_all(db_factory, f'SELECT * {_PUBLISHED_NOW} AND id IN ({marks}) ORDER BY id', (day_iso, day_iso, *selected))
     return [decode_row(x) for x in rows]
 
 
@@ -217,7 +222,6 @@ def search_knowledge_postgres(db, query, *, limit=50):
 def seed(db_factory, seed_path):
     with db_factory() as db:
         # Deleting/withdrawing all content must not resurrect it on restart.
-        db.execute('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY,value TEXT NOT NULL)')
         if db.execute("SELECT 1 FROM meta WHERE key='seeded'").fetchone():
             return
         for item in json.loads(seed_path.read_text(encoding='utf-8')):

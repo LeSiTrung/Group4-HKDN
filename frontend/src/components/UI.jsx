@@ -232,9 +232,11 @@ export function Modal({ title, onClose, className = '', children, overline, focu
     </dialog>
   )
 }
-export function Field({ label, children, hint }) {
-  const hintId = useId()
-  return <div className="field"><label className="field-control"><span>{label}</span>{hint ? cloneElement(children, { 'aria-describedby': hintId }) : children}</label>{hint && <small id={hintId}>{hint}</small>}</div>
+export function Field({ label, children, hint, error }) {
+  const id = useId()
+  const described = [error && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(' ')
+  const control = described ? cloneElement(children, { 'aria-describedby': described, ...(error ? { 'aria-invalid': true } : {}) }) : children
+  return <div className="field"><label className="field-control"><span>{label}</span>{control}</label>{error && <small id={`${id}-error`} className="field-error">{error}</small>}{hint && <small id={`${id}-hint`}>{hint}</small>}</div>
 }
 export function Status({ value }) {
   if (value === 'closed') return <span className="badge warning">Nghỉ phục vụ cả ngày</span>
@@ -269,14 +271,18 @@ export function displayTime(value) {
 }
 export function formatCirculationBadge(circ, { showZeroTotal = false } = {}) {
   if (!circ) return null
+  if (circ.read_on_site) {
+    return { label: 'Đọc tại thư viện', title: 'Tài liệu này không cho mượn về nhà.', tone: 'info' }
+  }
   const available = Number(circ.available ?? 0)
+  const tone = available > 0 ? 'success' : 'warning'
   const total = Number(circ.total_copies ?? 0)
   if (circ.stock_default) {
     // The shelf count is not confirmed here, so say whether borrowing is open instead of a number.
-    return { label: available > 0 ? 'Có thể mượn' : 'Hết lượt mượn', title: 'Thủ thư kiểm tra bản sách trên kệ khi giao.' }
+    return { label: available > 0 ? 'Có thể mượn' : 'Hết lượt mượn', title: 'Thủ thư kiểm tra bản sách trên kệ khi giao.', tone }
   }
   const label = available > 0
     ? `Còn ${available}/${total} bản`
     : (showZeroTotal ? `Hết bản (0/${total})` : 'Hết bản')
-  return { label, title: 'Tồn kho trên website' }
+  return { label, title: 'Tồn kho trên website', tone }
 }

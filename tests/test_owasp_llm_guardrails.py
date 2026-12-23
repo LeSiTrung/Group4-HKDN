@@ -49,7 +49,6 @@ def _seed_public_faqs(app) -> None:
                     ),
                 )
                 existing.add(item['question'])
-        db.commit()
 
 
 @pytest.fixture

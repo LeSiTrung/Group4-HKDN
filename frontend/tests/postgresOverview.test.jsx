@@ -41,7 +41,7 @@ describe('AdminOverview PostgreSQL & Outbox telemetry', () => {
       configured: true,
       storage: 'server',
       ready: true,
-      model: 'local/uth-minilm-2026-11-26',
+      model: 'local/uth-e5small-2026-12-22',
       quantization: 'int8',
       compact_book_chunks: true,
       aliases: { books: 'books_v2', knowledge: 'knowledge_v2' },
@@ -60,9 +60,6 @@ describe('AdminOverview PostgreSQL & Outbox telemetry', () => {
       avg_latency_ms: 12.0,
       p50_latency_ms: 9.0,
       p95_latency_ms: 25.0,
-      fts5_available: false,
-      books_fts_rows: 27969,
-      schema_version: '0004_outbox',
     },
     overview: {
       catalog: { total: 27969, published: 27969, print_books: 14000, digital_books: 13969, marc_enriched: 22334 },
@@ -102,19 +99,20 @@ describe('AdminOverview PostgreSQL & Outbox telemetry', () => {
 
     render(<AdminOverview rows={pgRows} busy={false} onReindex={vi.fn()} />)
 
-    expect(screen.getByText('Tìm kiếm FTS & PostgreSQL')).toBeTruthy()
+    expect(screen.getByText('Tìm kiếm & cơ sở dữ liệu')).toBeTruthy()
     expect(screen.getByText('GIN + pg_trgm')).toBeTruthy()
     expect(screen.getByText('0004_outbox')).toBeTruthy()
     expect(screen.getByText('2 / 4 (tối đa 12) · 1 chờ')).toBeTruthy()
     expect(screen.getByText('8.4 / 21.7 ms')).toBeTruthy()
     expect(screen.getByText('95.0%')).toBeTruthy()
+    expect(screen.getByText('UTH E5-small (2026-12-22)')).toBeTruthy()
     expect(screen.getByText('Alias: books_v2 / knowledge_v2')).toBeTruthy()
     expect(screen.queryByText(/Laptop/)).toBeNull()
     expect(screen.getByText('Máy chủ', { selector: '.health-tile-head strong' })).toBeTruthy()
     expect(screen.getByText('Tìm kiếm ngữ nghĩa (Qdrant)')).toBeTruthy()
     expect(screen.getByText('4 / 10 · 1 dự phòng')).toBeTruthy()
     expect(screen.getByText('Độ trễ sự kiện chờ lâu nhất: 12 giây')).toBeTruthy()
-    expect(screen.getByText('Sao lưu cơ sở dữ liệu (PostgreSQL)')).toBeTruthy()
+    expect(screen.getByText('Sao lưu cơ sở dữ liệu').parentElement.textContent).toContain('mỗi đêm bằng pg_dump')
     expect(screen.queryByRole('button', { name: /Tải bản sao lưu/ })).toBeNull()
     expect(screen.getByText('Đối soát PostgreSQL với Qdrant')).toBeTruthy()
 

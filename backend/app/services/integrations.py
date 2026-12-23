@@ -6,7 +6,6 @@ import logging
 import os
 import re
 import socket
-import sqlite3
 import time
 from datetime import date
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit, urlunsplit
@@ -88,7 +87,7 @@ def _fetch(client, url, allowed, permitted=None, *, method='GET', headers=None, 
             queued_at = time.monotonic()
             try:
                 wait_for_turn(minimum_gap=minimum_gap, max_wait=max_pacing_wait)
-            except (OSError, sqlite3.Error, TimeoutError):
+            except (OSError, TimeoutError):
                 raise IntegrationError('Nguồn OPAC đang bận. Vui lòng thử lại sau.', 503) from None
             deadline += time.monotonic() - queued_at
         request_headers = {'User-Agent': USER_AGENT, 'Host': host, 'Accept': 'text/html,application/json,text/plain', **(headers or {})}

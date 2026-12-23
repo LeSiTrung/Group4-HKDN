@@ -16,13 +16,13 @@ Người dùng và quản trị viên cần trải nghiệm mượn trả nhất
 
 ## Quyết định
 
-- **Bật luồng mượn trả tích hợp theo mặc định** (`ENABLE_CIRCULATION=true`) trên bảng `catalog_stock` và `catalog_loans` trong SQLite, áp dụng **chỉ cho tài liệu giấy** (`kind='books'`):
+- **Bật luồng mượn trả tích hợp theo mặc định** (`ENABLE_CIRCULATION=true`) trên bảng `catalog_stock` và `catalog_loans`, áp dụng **chỉ cho tài liệu giấy** (`kind='books'`):
   - Quy tắc mặc định cấu hình qua biến môi trường: `CIRCULATION_DEFAULT_COPIES=3`, tối đa `CIRCULATION_MAX_ACTIVE_LOANS=5` khoản đang mở mỗi bạn đọc, hạn mượn `CIRCULATION_LOAN_DAYS=14` ngày, gia hạn tối đa 1 lần thêm `CIRCULATION_RENEW_DAYS=7` ngày (chặn gia hạn nếu đã quá hạn).
   - Giao diện bạn đọc tại `#loans`, trên thẻ sách trong `#catalog`/`#chat` và qua trợ lý trò chuyện; giao diện quản trị tại `#admin/circulation` để lọc quá hạn, chuyển trạng thái và điều chỉnh tồn kho `total_copies`.
   - Bảo toàn dữ liệu mượn đang lưu hành: `DELETE /api/auth/me` chặn tự xóa tài khoản (`409`) khi bạn đọc còn sách giấy ở trạng thái `checked_out` chưa trả (chỉ cho phép xóa khi đã trả sách hoặc chỉ còn đặt trước chưa nhận).
 - **Tài liệu số (`kind='digital'`)**: không tạo khoản mượn (`borrowable=false`), từ chối yêu cầu đặt mượn và trả kèm liên kết đọc trực tuyến (`read_online_url`).
 - **Đồng bộ bản rỗi OPAC theo nhu cầu tới khi phát sinh quản lý cục bộ** (`ENABLE_CIRCULATION_OPAC_SYNC`, mặc định bật ngoài chế độ `testing`, bộ đệm `CIRCULATION_OPAC_TTL=180` giây):
-  - Trước khi một cuốn sách giấy có bản ghi trong `catalog_stock` hoặc `catalog_loans`, ứng dụng đọc bản chụp số bản rỗi OPAC (có giới hạn tốc độ và nằm ngoài khóa ghi SQLite `BEGIN IMMEDIATE`) để hiển thị và khởi tạo tồn kho sát thực tế.
+  - Trước khi một cuốn sách giấy có bản ghi trong `catalog_stock` hoặc `catalog_loans`, ứng dụng đọc bản chụp số bản rỗi OPAC (có giới hạn tốc độ và nằm ngoài giao dịch ghi) để hiển thị và khởi tạo tồn kho sát thực tế.
   - Ngay khi sách có lượt đăng ký mượn hoặc được quản trị viên chỉnh kho, cuốn đó chuyển sang quản lý tồn kho cục bộ (`locally_managed_book_ids`) để tránh ghi đè trạng thái mượn trả đang diễn ra trong ứng dụng.
 - **Giữ tương thích ngược**: vẫn giữ `ENABLE_DEMO_RESERVATIONS=false` và cầu nối `LIBRARY_LOANS_URL`/`LIBRARY_RENEW_URL` cho kịch bản tích hợp hệ thống lưu thông chính thức của LIC sau này.
 
@@ -40,5 +40,5 @@ Người dùng và quản trị viên cần trải nghiệm mượn trả nhất
 
 ## Hệ quả
 
-- **Tích cực**: Bạn đọc thao tác trọn vòng đời mượn trả trên toàn danh mục sách giấy; tài liệu số đi thẳng tới trang đọc online; tránh làm chậm hoặc khóa SQLite vì mọi lệnh đọc mạng OPAC đều thực hiện trước giao dịch `BEGIN IMMEDIATE`.
+- **Tích cực**: Bạn đọc thao tác trọn vòng đời mượn trả trên toàn danh mục sách giấy; tài liệu số đi thẳng tới trang đọc online; tránh giữ khóa trong lúc chờ mạng vì mọi lệnh đọc OPAC đều thực hiện trước giao dịch ghi.
 - **Ràng buộc**: Tồn kho cục bộ sau lần mượn đầu độc lập với hệ thống lưu thông thật của thư viện cho đến khi có cầu nối chính thức được LIC nghiệm thu (xem [Điều kiện nghiệm thu](../requirements.md) và [Tích hợp](../integrations.md)).

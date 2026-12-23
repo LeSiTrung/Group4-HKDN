@@ -35,7 +35,6 @@ def inventory(db, user_id):
 @router.get('')
 def list_reservations(request: Request, user: CurrentUser):
     with read_database(request) as db:
-        db.execute('BEGIN')
         ensure_current_account(db, user, lock=False)
         return inventory(db, user['id'])
 
@@ -45,10 +44,8 @@ def reserve(book_id: BookId, request: Request, user: CurrentUser):
     if book_id not in SAMPLE_BOOKS:
         raise HTTPException(404, 'Không tìm thấy sách mẫu.')
     with request.app.state.db() as db:
-        db.execute('BEGIN IMMEDIATE')
         ensure_current_account(db, user)
-        if getattr(db, 'postgres', False):
-            db.execute('SELECT pg_advisory_xact_lock(1, ?)', (book_id,))
+        db.execute('SELECT pg_advisory_xact_lock(1, ?)', (book_id,))
         snapshot = inventory(db, user['id'])
         book = next(book for book in snapshot['books'] if book['id'] == book_id)
         if book['reserved']:
@@ -62,7 +59,6 @@ def reserve(book_id: BookId, request: Request, user: CurrentUser):
 @router.delete('/{book_id}', status_code=204)
 def cancel(book_id: BookId, request: Request, user: CurrentUser):
     with request.app.state.db() as db:
-        db.execute('BEGIN IMMEDIATE')
         ensure_current_account(db, user)
         key=(book_id,user['id'])
         if db.execute('SELECT 1 FROM demo_reservations WHERE book_id=? AND user_id=? AND due_date IS NOT NULL',key).fetchone():
@@ -73,7 +69,6 @@ def cancel(book_id: BookId, request: Request, user: CurrentUser):
 @router.post('/{book_id}/{action}')
 def circulate(book_id: BookId, action: Literal['checkout','renew','return'], request: Request, user: CurrentUser):
     with request.app.state.db() as db:
-        db.execute('BEGIN IMMEDIATE')
         ensure_current_account(db,user)
         key=(book_id,user['id'])
         row=db.execute('SELECT due_date,renewed FROM demo_reservations WHERE book_id=? AND user_id=?',key).fetchone()

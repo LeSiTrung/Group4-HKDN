@@ -305,7 +305,9 @@
     "id": "mixed-book-hours",
     "topic": "Giờ mở cửa",
     "message": "Tìm sách Olympic cơ học. Thư viện mở cửa lúc mấy giờ hôm nay?",
-    "status": "clarify"
+    "status": "answered",
+    "source": "2024/11/",
+    "book": "Olympic cơ học"
   },
   {
     "id": "invalid-branch",

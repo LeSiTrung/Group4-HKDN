@@ -2,7 +2,6 @@
 
 import io
 import json
-import sqlite3
 import time
 import zipfile
 
@@ -132,7 +131,6 @@ def r2_client(tmp_path, monkeypatch):
             ):
                 if extra.question not in existing:
                     insert_knowledge(db, extra)
-            db.commit()
         yield client
 
 
@@ -329,37 +327,34 @@ def test_round2_auth_session_cap_per_user_ratelimit_and_live_role_sync(tmp_path,
 
         # Per-user rate-limit bucket: two separate sessions of the same user share one bucket.
         gate.hits.clear()
-        with TestClient(client.app, headers=HEADERS) as c1, TestClient(client.app, headers=HEADERS) as c2:
-            assert c1.post('/api/auth/login', json={'email': 'cap-user@ut.edu.vn', 'password': PASSWORD}).status_code == 200
-            assert c2.post('/api/auth/login', json={'email': 'cap-user@ut.edu.vn', 'password': PASSWORD}).status_code == 200
-            sid1 = c1.cookies.get('library_session')
-            sid2 = c2.cookies.get('library_session')
-            assert sid1 and sid2 and sid1 != sid2
-            # Both separate sessions of the same user share a single per-user u:<id> rate-limit bucket.
-            gate.hits.clear()
-            assert c1.post('/api/chat', json={'message': 'Chào bạn'}).status_code == 200
-            assert c2.post('/api/chat', json={'message': 'Chào bạn'}).status_code == 200
-            user_chat_buckets = [k for k in gate.hits if k[1] == 'api' and str(k[0]).startswith('u:')]
-            assert len(user_chat_buckets) == 1
-            assert len(gate.hits[user_chat_buckets[0]]) == 2
+        c1, c2 = TestClient(client.app, headers=HEADERS), TestClient(client.app, headers=HEADERS)
+        assert c1.post('/api/auth/login', json={'email': 'cap-user@ut.edu.vn', 'password': PASSWORD}).status_code == 200
+        assert c2.post('/api/auth/login', json={'email': 'cap-user@ut.edu.vn', 'password': PASSWORD}).status_code == 200
+        sid1 = c1.cookies.get('library_session')
+        sid2 = c2.cookies.get('library_session')
+        assert sid1 and sid2 and sid1 != sid2
+        # Both separate sessions of the same user share a single per-user u:<id> rate-limit bucket.
+        gate.hits.clear()
+        assert c1.post('/api/chat', json={'message': 'Chào bạn'}).status_code == 200
+        assert c2.post('/api/chat', json={'message': 'Chào bạn'}).status_code == 200
+        user_chat_buckets = [k for k in gate.hits if k[1] == 'api' and str(k[0]).startswith('u:')]
+        assert len(user_chat_buckets) == 1
+        assert len(gate.hits[user_chat_buckets[0]]) == 2
 
-        # Live role sync inside staff_database: demoting admin -> librarian blocks admin-only backup.
+        # Live role sync inside staff_database: demoting admin -> librarian blocks admin-only pages.
         gate.hits.clear()
         _register(client, 'staff-demote@ut.edu.vn', 'Staff Demote')
         with client.app.state.db() as db:
             db.execute("UPDATE users SET role='admin' WHERE email='staff-demote@ut.edu.vn'")
-            db.commit()
         assert client.post('/api/auth/login', json={'email': 'staff-demote@ut.edu.vn', 'password': PASSWORD}).status_code == 200
         assert client.get('/api/admin/status').status_code == 200
         # Demote to librarian out-of-band without re-login.
         with client.app.state.db() as db:
             db.execute("UPDATE users SET role='librarian' WHERE email='staff-demote@ut.edu.vn'")
-            db.commit()
-        # Librarian can still access staff endpoints, but NOT admin-only endpoints (status/backup/users).
+        # Librarian can still access staff endpoints, but NOT admin-only endpoints (status/users).
         assert client.get('/api/admin/knowledge').status_code == 200
         assert client.get('/api/admin/status').status_code == 403
         assert client.get('/api/admin/users').status_code == 403
-        assert client.post('/api/admin/backup').status_code == 403
 
 
 def test_round2_origin_secret_and_trusted_cf_ip(tmp_path, monkeypatch):
@@ -375,8 +370,8 @@ def test_round2_origin_secret_and_trusted_cf_ip(tmp_path, monkeypatch):
         # Loopback /health remains accessible for container healthchecks.
         assert client.get('/health').status_code == 200
         # Non-loopback /health without secret is rejected.
-        with TestClient(client.app, headers=HEADERS, client=('203.0.113.5', 50000)) as remote:
-            assert remote.get('/health').status_code == 403
+        remote = TestClient(client.app, headers=HEADERS, client=('203.0.113.5', 50000))
+        assert remote.get('/health').status_code == 403
         # Matching secret succeeds.
         ok = client.get('/api/catalog?q=python', headers={'X-UTH-Origin-Secret': 'super-secret-edge-token-2026'})
         assert ok.status_code == 200
@@ -390,35 +385,7 @@ def test_round2_origin_secret_and_trusted_cf_ip(tmp_path, monkeypatch):
         assert other.status_code == 200
 
 
-def test_round2_backup_strips_secrets_and_study_mail_cooldown_persists(r2_client, tmp_path, monkeypatch):
-    _register(r2_client, 'admin-bak@ut.edu.vn', 'Admin Bak')
-    with r2_client.app.state.db() as db:
-        uid = db.execute("SELECT id FROM users WHERE email='admin-bak@ut.edu.vn'").fetchone()['id']
-        db.execute("UPDATE users SET role='admin' WHERE id=?", (uid,))
-        db.execute(
-            "INSERT OR REPLACE INTO channel_tokens(channel, access_token, refresh_token, expires_at, updated_at) "
-            "VALUES ('zalo', 'secret-access-token', 'secret-refresh-token', 9999999999, 1700000000)"
-        )
-        db.execute(
-            "INSERT OR REPLACE INTO study_mail(user_id, enabled, challenge, issued, attempts) "
-            "VALUES (?, 0, 'sensitive-otp-hash', 123456, 1)",
-            (uid,),
-        )
-        db.commit()
-
-    bak = r2_client.post('/api/admin/backup')
-    assert bak.status_code == 200
-    snap_path = tmp_path / 'snapshot.sqlite3'
-    snap_path.write_bytes(bak.content)
-    conn = sqlite3.connect(snap_path)
-    try:
-        assert conn.execute('SELECT count(*) FROM sessions').fetchone()[0] == 0
-        assert conn.execute('SELECT count(*) FROM channel_tokens').fetchone()[0] == 0
-        row = conn.execute('SELECT challenge, issued, attempts FROM study_mail').fetchone()
-        assert row == (None, 0, 0)
-    finally:
-        conn.close()
-
+def test_round2_study_mail_cooldown_persists(r2_client, monkeypatch):
     # Persistent SMTP cooldown survives account delete + re-register.
     monkeypatch.setenv('SMTP_HOST', '127.0.0.1')
     monkeypatch.setenv('SMTP_USER', 'library@ut.edu.vn')
@@ -449,7 +416,6 @@ def test_round2_speech_surrogate_admin_gaps_and_storage_quota(r2_client, monkeyp
     _register(r2_client, 'gaps-admin@ut.edu.vn', 'Gaps Admin')
     with r2_client.app.state.db() as db:
         db.execute("UPDATE users SET role='admin' WHERE email='gaps-admin@ut.edu.vn'")
-        db.commit()
 
     huge_q = 'Nội dung thư viện cần hỗ trợ. ' * 700  # ~21,000 chars > 16k
     huge_res = r2_client.post('/api/chat', json={'message': huge_q})
@@ -540,7 +506,6 @@ def test_round2_nlu_circulation_policy_contact_and_no_false_positives(r2_client)
                 status='reviewed_public',
             ),
         )
-        db.commit()
     proxy_official = r2_client.post('/api/chat', json={'message': 'Nhờ bạn mượn sách hộ bằng thẻ của mình được không?'}).json()
     assert proxy_official['status'] == 'answered' and 'thẻ của chính mình' in proxy_official['answer'].lower()
 

@@ -37,7 +37,7 @@ def test_search_uses_unicode_substrings_and_literal_bound_parameters(client, que
     assert len(result['items']) == min(2, total)
 
 
-def test_empty_and_huge_pages_are_clamped_without_sqlite_overflow(client):
+def test_empty_and_huge_pages_are_clamped_without_overflow(client):
     result = client.get('/api/admin/books', params={'page': 10**30}).json()
     assert (result['page'], len(result['items'])) == (3, 5)
     result = client.get('/api/admin/books', params={'q': 'missing', 'page': 10**30}).json()

@@ -60,7 +60,6 @@ def my_loans(
     page_size: Annotated[int, Query(ge=1, le=50)] = 20,
 ):
     with read_database(request) as db:
-        db.execute('BEGIN')
         ensure_current_account(db, user, lock=False)
         return list_user_loans(
             db,
@@ -75,7 +74,6 @@ def my_loans(
 @router.get('/circulation/books/{book_id}')
 def book_status(book_id: PositiveId, request: Request, user: OptionalUser):
     with read_database(request) as db:
-        db.execute('BEGIN')
         if user:
             ensure_current_account(db, user, lock=False)
         book = public_book(lambda: _BorrowedContext(db), book_id)
@@ -107,7 +105,6 @@ class _BorrowedContext:
 @router.post('/circulation/books/{book_id}/reserve', status_code=201)
 def reserve(book_id: PositiveId, request: Request, user: CurrentUser):
     with request.app.state.db() as db:
-        db.execute('BEGIN IMMEDIATE')
         ensure_current_account(db, user)
         loan, circulation, summary = reserve_book(
             db,
@@ -126,7 +123,6 @@ def circulate(
     user: CurrentUser,
 ):
     with request.app.state.db() as db:
-        db.execute('BEGIN IMMEDIATE')
         ensure_current_account(db, user)
         loan, circulation, summary = transition_loan(
             db,

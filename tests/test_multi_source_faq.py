@@ -176,7 +176,6 @@ def test_public_fee_comparison_reads_checked_at_and_respects_verified_db(tmp_pat
                 "UPDATE knowledge SET checked_at='2026-10-28' WHERE source_url=?",
                 ('https://lic.ut.edu.vn/noi-quy-thu-vien/',),
             )
-            db.commit()
         reply = client.post('/api/chat', json={'message': question}).json()
         by_url = {item['url']: item['checked_at'] for item in reply['sources']}
         assert by_url['https://lic.ut.edu.vn/noi-quy-thu-vien/'] == '2026-10-28'
@@ -187,7 +186,6 @@ def test_public_fee_comparison_reads_checked_at_and_respects_verified_db(tmp_pat
                 "UPDATE knowledge SET status='verified', answer='Mức phí chính thức là 1.000đ/cuốn/ngày.' "
                 "WHERE category='fees'",
             )
-            db.commit()
         verified_reply = client.post('/api/chat', json={'message': question}).json()
         assert 'hai kịch bản là:' not in verified_reply['answer'], verified_reply
 
@@ -432,6 +430,32 @@ def test_paraphrase_v2_covers_expected_urls_without_citation_padding(library, mo
         assert expected <= actual <= published, case['id']
         assert len(actual - expected) <= 1, case['id']
         assert reply['status'] in ('answered', 'needs_confirmation'), case['id']
+
+
+def test_every_published_question_gets_an_answer_word_for_word(library):
+    client, rows = library
+    missing = [message for row in rows for message in (row['question'], *row['aliases'])
+               if client.post('/api/chat', json={'message': message}).json()['status'] not in ('answered', 'needs_confirmation')]
+    assert not missing, missing
+
+
+def test_an_entry_still_to_be_confirmed_answers_when_nothing_else_does(library):
+    client, _ = library
+    reply = client.post('/api/chat', json={'message': 'Vì sao tôi có thể cần dùng mạng của trường để truy cập ProQuest?'}).json()
+    assert reply['status'] == 'needs_confirmation' and 'mạng nội bộ' in reply['answer'], reply['answer']
+
+
+@pytest.mark.parametrize('message', [
+    'lịch thư viện', 'lịch thư viện tuần này', 'cho em xem lịch thư viện', 'lich thu vien thang 12', 'Lịch trong hướng dẫn sử dụng thư viện năm 2024',
+])
+def test_the_library_schedule_is_its_opening_hours(library, message):
+    client, _ = library
+    assert '07:30' in client.post('/api/chat', json={'message': message}).json()['answer']
+
+
+def test_the_history_of_the_library_is_not_its_schedule(library):
+    client, _ = library
+    assert '1991' in client.post('/api/chat', json={'message': 'lịch sử thư viện'}).json()['answer']
 
 
 @pytest.mark.parametrize('name', ['public-library-2026-12-16.json', 'public-library-2026-12-22.json'])

@@ -4,6 +4,7 @@ from datetime import timedelta
 from app.api import admin, library
 from app.main import create_app
 from app.services.knowledge import today
+from database import finish
 from fastapi.testclient import TestClient
 
 
@@ -81,8 +82,6 @@ def test_polled_admin_resources_and_schedule_lifecycle(tmp_path, monkeypatch):
         csv = client.get("/api/admin/audit/export")
         assert csv.status_code == 200 and "text/csv" in csv.headers["content-type"]
         assert "schedule." in csv.text
-        backup = client.post("/api/admin/backup")
-        assert backup.status_code == 200 and backup.content.startswith(b"SQLite format 3")
 
 
 def test_staff_reconciles_fixture_renewal_and_reads_attached_pdf(tmp_path, monkeypatch):
@@ -118,7 +117,7 @@ def test_staff_reconciles_fixture_renewal_and_reads_attached_pdf(tmp_path, monke
                               data={"background": "true", "enable_ocr": "false"})
         assert preview.status_code == 200, preview.text
         key = preview.json()["id"]
-        app.state.import_queue.jobs[key]["future"].result(timeout=15)
+        finish(app.state.import_queue, key)
         download = client.get(f"/api/admin/import-jobs/{key}/pdf/0")
         assert download.status_code == 200 and download.content == raw
         assert download.headers["cache-control"] == "no-store"

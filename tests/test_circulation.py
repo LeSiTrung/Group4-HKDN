@@ -110,9 +110,9 @@ def test_admin_summary_counts_repeated_dates_and_history_across_filters(circ_env
             user_id = reader['id']
             if index:
                 user_id = db.execute(
-                    "INSERT INTO users(name,email,password_hash) VALUES ('Reader',?,'unused')",
+                    "INSERT INTO users(name,email,password_hash) VALUES ('Reader',?,'unused') RETURNING id",
                     (f'summary{index}@example.test',),
-                ).lastrowid
+                ).fetchone()[0]
             db.execute('INSERT INTO catalog_loans(book_id,user_id,status,due_date) VALUES(?,?,?,?)',
                        (books['print']['id'], user_id, status, due_date))
         db.execute("UPDATE users SET role='admin' WHERE id=?", (reader['id'],))
@@ -122,6 +122,10 @@ def test_admin_summary_counts_repeated_dates_and_history_across_filters(circ_env
     assert result['summary'] == {
         'active': 5, 'reserved': 1, 'checked_out': 4, 'overdue': 2, 'returned': 2, 'cancelled': 1,
     }
+    # Staff first see the slip to hand over, then the books out by due date, then what is finished.
+    listed = [(row['status'], row['due_date']) for row in client.get('/api/admin/circulation/loans').json()['items']]
+    assert [status for status, _ in listed] == ['reserved', *['checked_out'] * 4, 'cancelled', 'returned', 'returned']
+    assert [due for status, due in listed if status == 'checked_out'] == sorted(due for status, due in listed if status == 'checked_out')
 
 
 def test_health_exposes_circulation_and_catalog_attaches_stock(circ_env):

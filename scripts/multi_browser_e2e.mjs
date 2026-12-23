@@ -11,8 +11,10 @@
  *   5. Chrome Desktop (1280x800, Light, Concurrent Catalog + SSE Worker A)
  *   6. Edge Desktop   (1280x800, Dark,  Concurrent Catalog + SSE Worker B)
  *
+ * Runs on its own PostgreSQL 16 database, created and dropped on the server in UTH_TEST_PG.
+ *
  * Usage:
- *   node scripts/multi_browser_e2e.mjs [--port 8091] [--cdp-base-port 9222] [--screenshots-dir <dir>] [--keep-temp]
+ *   UTH_TEST_PG=postgresql://postgres:test@127.0.0.1:5432/postgres node scripts/multi_browser_e2e.mjs [--port 8091] [--cdp-base-port 9222] [--screenshots-dir <dir>] [--keep-temp]
  */
 
 import { spawn, spawnSync } from 'node:child_process'
@@ -37,6 +39,29 @@ const WORKER_A_EMAIL = 'worker-a-chrome@uth.edu.vn'
 const WORKER_A_PASS = 'WorkerAChrome!2026'
 const WORKER_B_EMAIL = 'worker-b-edge@uth.edu.vn'
 const WORKER_B_PASS = 'WorkerBEdge!2026'
+
+// The disposable PostgreSQL 16 server that holds this run's own database.
+const TEST_PG = process.env.UTH_TEST_PG || ''
+const DATABASE = `e2e_${process.pid}`
+const databaseUrl = () => Object.assign(new URL(TEST_PG), { pathname: `/${DATABASE}` }).href
+
+function runPython(code, timeout) {
+  return spawnSync(PYTHON_BIN, ['-c', code], {
+    cwd: REPO_ROOT,
+    encoding: 'utf-8',
+    windowsHide: true,
+    timeout,
+    env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+  })
+}
+
+function dropDatabase() {
+  runPython(`
+import os, psycopg
+with psycopg.connect(os.environ['UTH_TEST_PG'], autocommit=True) as pg:
+    pg.execute('DROP DATABASE IF EXISTS ${DATABASE} WITH (FORCE)')
+`, 30000)
+}
 
 function parseArgs(argv) {
   const args = {
@@ -176,58 +201,45 @@ async function removeDirWithRetry(dirPath, retries = 6) {
 
 function prepareIsolatedDatabase(dataDir) {
   fs.mkdirSync(dataDir, { recursive: true })
-  const targetDb = path.join(dataDir, 'library.sqlite3')
-  const sourceDb = path.join(REPO_ROOT, 'backend', 'runtime', 'library.sqlite3')
+  // A full catalogue is optional: the JSON lines that the demonstration uses, one published book each.
+  const catalog = process.env.E2E_CATALOG || path.join(REPO_ROOT, 'output', 'bao-ve', 'catalog-demo.jsonl.gz')
 
   const setupPy = `
-import os, sqlite3, sys
+import os, sys
+from contextlib import closing
 from pathlib import Path
-sys.path.insert(0, str(Path(${JSON.stringify(path.join(REPO_ROOT, 'backend'))})))
-from app.database.connection import Store
+root = Path(${JSON.stringify(REPO_ROOT)})
+sys.path[:0] = [str(root / 'backend'), str(root)]
+import psycopg
+from psycopg.conninfo import make_conninfo
 from app.api.auth import password_hash
-from app.services.knowledge import seed
+from app.database.postgres import PostgresStore
 from app.services.catalog import seed_books
+from scripts.defense import prepare
 
-src = Path(${JSON.stringify(sourceDb)})
-dst = Path(${JSON.stringify(targetDb)})
-
-if src.is_file():
-    ro_uri = f'{src.resolve().as_uri()}?mode=ro'
-    with sqlite3.connect(ro_uri, uri=True, timeout=15) as source_conn, sqlite3.connect(str(dst), timeout=15) as dest_conn:
-        source_conn.backup(dest_conn)
-
-store = Store(dst)
-seed(store.connect, Path(${JSON.stringify(path.join(REPO_ROOT, 'data', 'faq', 'library.json'))}))
-seed_books(store.connect, Path(${JSON.stringify(path.join(REPO_ROOT, 'data', 'faq', 'catalog.json'))}))
-
-with store.connect() as db:
-    # Remove any copied private user/session/history/audit rows so E2E runs cleanly with zero PII.
-    for table in ('feedback', 'messages', 'conversations', 'sessions', 'renewals', 'demo_reservations', 'channel_tokens', 'channel_events', 'staff_tasks', 'audit', 'jobs', 'users'):
-        db.execute(f'DELETE FROM {table}')
-    db.execute(
-        "INSERT INTO users(email, name, password_hash, role, active) VALUES (?, ?, ?, 'admin', 1)",
-        (${JSON.stringify(ADMIN_EMAIL)}, 'Quản trị viên E2E', password_hash.hash(${JSON.stringify(ADMIN_PASS)})),
-    )
-    db.execute(
-        "INSERT INTO users(email, name, password_hash, role, active) VALUES (?, ?, ?, 'reader', 1)",
-        (${JSON.stringify(WORKER_A_EMAIL)}, 'Worker A Chrome', password_hash.hash(${JSON.stringify(WORKER_A_PASS)})),
-    )
-    db.execute(
-        "INSERT INTO users(email, name, password_hash, role, active) VALUES (?, ?, ?, 'reader', 1)",
-        (${JSON.stringify(WORKER_B_EMAIL)}, 'Worker B Edge', password_hash.hash(${JSON.stringify(WORKER_B_PASS)})),
-    )
-    books_count = db.execute('SELECT count(*) FROM books WHERE published=1').fetchone()[0]
-    knowledge_count = db.execute('SELECT count(*) FROM knowledge WHERE published=1').fetchone()[0]
-    print(f'ISOLATED_DB_READY books={books_count} knowledge={knowledge_count}')
+master = os.environ['UTH_TEST_PG']
+with psycopg.connect(master, autocommit=True) as pg:
+    pg.execute('CREATE DATABASE ${DATABASE}')
+dsn = make_conninfo(master, dbname='${DATABASE}')
+catalog = Path(${JSON.stringify(catalog)})
+prepare(dsn, catalog if catalog.is_file() else None)
+with closing(PostgresStore(dsn, min_size=1, max_size=1)) as store:
+    seed_books(store.connect, root / 'data/faq/catalog.json')
+    with store.connect() as db:
+        for email, name, password, role in (
+            (${JSON.stringify(ADMIN_EMAIL)}, 'Quản trị viên E2E', ${JSON.stringify(ADMIN_PASS)}, 'admin'),
+            (${JSON.stringify(WORKER_A_EMAIL)}, 'Worker A Chrome', ${JSON.stringify(WORKER_A_PASS)}, 'reader'),
+            (${JSON.stringify(WORKER_B_EMAIL)}, 'Worker B Edge', ${JSON.stringify(WORKER_B_PASS)}, 'reader'),
+        ):
+            db.execute('INSERT INTO users(email, name, password_hash, role) VALUES (?, ?, ?, ?)',
+                       (email, name, password_hash.hash(password), role))
+        books_count = db.execute('SELECT count(*) FROM books WHERE published').fetchone()[0]
+        knowledge_count = db.execute('SELECT count(*) FROM knowledge WHERE published').fetchone()[0]
+print(f'ISOLATED_DB_READY postgresql books={books_count} knowledge={knowledge_count}')
 `
-  const res = spawnSync(PYTHON_BIN, ['-c', setupPy], {
-    cwd: REPO_ROOT,
-    encoding: 'utf-8',
-    windowsHide: true,
-    timeout: 60000,
-  })
+  const res = runPython(setupPy, 180000)
   if (res.status !== 0) {
-    throw new Error(`Failed to prepare isolated SQLite DB:\nSTDOUT: ${res.stdout}\nSTDERR: ${res.stderr}`)
+    throw new Error(`Failed to prepare the isolated PostgreSQL database:\nSTDOUT: ${res.stdout}\nSTDERR: ${res.stderr}`)
   }
   const line = (res.stdout || '').trim().split(/\r?\n/).pop()
   return line || 'ISOLATED_DB_READY'
@@ -243,7 +255,7 @@ async function startIsolatedServer(port, dataDir, logDir) {
     ...process.env,
     PYTHON_DOTENV_DISABLED: '1',
     COOKIE_SECURE: 'false',
-    UTH_DATABASE_URL: '',
+    UTH_POSTGRES_URL: databaseUrl(),
     UTH_NODE: '',
     UTH_ORIGIN_SECRET: '',
     DATA_DIR: dataDir,
@@ -273,7 +285,7 @@ async function startIsolatedServer(port, dataDir, logDir) {
     stderrTail = (stderrTail + chunk.toString('utf-8')).slice(-4000)
   })
 
-  const deadline = Date.now() + 30000
+  const deadline = Date.now() + 90000
   while (Date.now() < deadline) {
     if (proc.exitCode !== null) {
       throw new Error(`Isolated uvicorn exited prematurely (code ${proc.exitCode}):\n${stderrTail}`)
@@ -282,7 +294,8 @@ async function startIsolatedServer(port, dataDir, logDir) {
       const resp = await fetch(`${origin}/health`, { signal: AbortSignal.timeout(1500) })
       if (resp.ok) {
         const data = await resp.json()
-        if (data?.status === 'ok') {
+        // The first readers of a real deployment also find the catalogue already read.
+        if (data?.status === 'ok' && data.capabilities?.catalog_warmup !== 'warming') {
           return { proc, origin, health: data, outStream, errStream }
         }
       }
@@ -703,7 +716,7 @@ class BrowserSession {
   async clickButtonByText(textSubstring, { rootSelector = 'body', exact = false } = {}) {
     const matcher = exact
       ? `b.textContent.trim() === ${JSON.stringify(textSubstring)}`
-      : `b.textContent.trim().includes(${JSON.stringify(textSubstring)})`
+      : `(b.textContent + ' ' + (b.getAttribute('aria-label') || '')).includes(${JSON.stringify(textSubstring)})`
     await this.waitFor(
       `() => {
         const root = document.querySelector(${JSON.stringify(rootSelector)});
@@ -1781,10 +1794,10 @@ async function runBrowser4EdgeDesktopAdmin(session, screenshotsDir) {
   await session.assertThemeContrast('dark', 'edge-desktop-admin dashboard')
   await session.checkLayoutIntegrity('edge-desktop-admin dashboard')
 
-  // Verify dashboard KPIs & FTS5 status
+  // Verify dashboard KPIs & search index status
   const dashText = await session.eval(`() => document.querySelector('#main-content').innerText`)
   assert(dashText.includes('Sách trong danh mục'), 'Admin KPI missing books')
-  assert(dashText.includes('SQLite FTS5'), 'Admin dashboard missing SQLite FTS5 panel')
+  assert(dashText.includes('Tìm kiếm & cơ sở dữ liệu'), 'Admin dashboard missing the PostgreSQL search panel')
 
   // Capture Screenshot 4 at top of Admin Dashboard (KPIs & analytics cards)!
   await session.eval(`() => { window.scrollTo(0, 0); document.querySelector('#main-content')?.scrollTo?.(0, 0); }`)
@@ -2207,6 +2220,7 @@ async function main() {
   const distHtml = path.join(REPO_ROOT, 'frontend', 'dist', 'index.html')
   assert(fs.existsSync(distHtml), `Frontend build missing: ${distHtml}. Run "npm run build" in frontend/ first.`)
   assert(fs.existsSync(PYTHON_BIN), `Python venv missing: ${PYTHON_BIN}`)
+  assert(TEST_PG, 'Set UTH_TEST_PG to a disposable PostgreSQL server')
   assert(fs.existsSync(args.chromePath), `Google Chrome not found: ${args.chromePath}`)
   assert(fs.existsSync(args.edgePath), `Microsoft Edge not found: ${args.edgePath}`)
 
@@ -2224,6 +2238,7 @@ async function main() {
         // Ignore.
       }
     }
+    dropDatabase()
     if (!args.keepTemp && fs.existsSync(args.workDir)) {
       await removeDirWithRetry(args.workDir)
       removeDirIfEmpty(path.join(REPO_ROOT, 'tmp', 'multi-browser-e2e'))
@@ -2239,7 +2254,7 @@ async function main() {
   process.once('SIGTERM', onSignal)
 
   try {
-    console.log(`[setup] Preparing isolated SQLite DB in ${dataDir}...`)
+    console.log(`[setup] Preparing the isolated PostgreSQL database ${DATABASE}...`)
     const dbSummary = prepareIsolatedDatabase(dataDir)
     console.log(`[setup] ${dbSummary}`)
 
@@ -2316,6 +2331,7 @@ async function main() {
           await runners[idx]()
         } catch (err) {
           scenarioError = err
+          await session.captureScreenshot(path.join(args.workDir, 'failures'), `${session.spec.id}.png`, 'at the failure').catch(() => {})
           if (idx === 4 || idx === 5) workerBarrier.abort(err)
         }
         const elapsedMs = Math.round(performance.now() - t0)

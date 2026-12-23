@@ -39,7 +39,7 @@ def test_semantic_kind_filter_keeps_complete_index_inventory(client,monkeypatch)
         assert result and all(row['kind']==kind for row in result)
         assert {row['id'] for row in rows}<={d['id'] for d in calls[-1][0]}
         with state.db() as db:
-            expected={row['id'] for row in db.execute('SELECT id FROM books WHERE published=1 AND kind=?',(kind,))}
+            expected={row['id'] for row in db.execute('SELECT id FROM books WHERE published=TRUE AND kind=?',(kind,))}
         assert calls[-1][1]==expected
 
 
@@ -219,7 +219,7 @@ def test_marc_evidence_improves_search_and_answers_about_the_selected_title(clie
         if status=='answered':
             assert answer['sources'][0]['checked_at']=='2026-10-29'
     with client.app.state.db() as db:
-        db.execute('UPDATE books SET published=0 WHERE id=?',(row['id'],))
+        db.execute('UPDATE books SET published=FALSE WHERE id=?',(row['id'],))
     assert client.get('/api/catalog',params=params).json()['total']==0
     assert client.get(f"/api/catalog/{row['id']}").status_code==404
 
@@ -279,7 +279,7 @@ def test_direct_summary_keeps_ambiguity_and_missing_evidence_visible(client,case
                                                 source_url='https://lic.ut.edu.vn/other-edition/'))
     elif case=='withdrawn':
         with client.app.state.db() as db:
-            db.execute('UPDATE books SET published=0 WHERE id=?',(row['id'],))
+            db.execute('UPDATE books SET published=FALSE WHERE id=?',(row['id'],))
     response=client.post('/api/chat',json={'message':'Tóm tắt tài liệu “Kiểm kê chu kỳ”'}).json()
     assert response['status']=={'duplicate':'clarify','missing_summary':'needs_confirmation','withdrawn':'not_found'}[case]
     if case=='withdrawn':
@@ -310,7 +310,7 @@ def test_guest_document_context_does_not_reuse_an_older_book_after_withdrawal_or
              {'role':'user','content':'Tóm tắt sách “Python cho người mới”'}]
     if change=='withdrawn':
         with client.app.state.db() as db:
-            db.execute('UPDATE books SET published=0 WHERE id=?',(row['id'],))
+            db.execute('UPDATE books SET published=FALSE WHERE id=?',(row['id'],))
     else:
         history.append({'role':'user','content':'Tôi muốn gia hạn sách'})
     client.post('/api/auth/logout')
@@ -330,11 +330,11 @@ def test_catalog_pagination_recovers_when_published_results_shrink(client,monkey
     first=client.get('/api/catalog',params=params).json()
     assert first['page']==3 and first['total']==3 and len(first['items'])==1
     with client.app.state.db() as db:
-        db.execute('UPDATE books SET published=0 WHERE id IN (?,?)',(rows[1]['id'],rows[2]['id']))
+        db.execute('UPDATE books SET published=FALSE WHERE id IN (?,?)',(rows[1]['id'],rows[2]['id']))
     reduced=client.get('/api/catalog',params=params).json()
     assert reduced['page']==1 and reduced['total']==1 and reduced['items'][0]['id']==rows[0]['id']
     with client.app.state.db() as db:
-        db.execute('UPDATE books SET published=0 WHERE id=?',(rows[0]['id'],))
+        db.execute('UPDATE books SET published=FALSE WHERE id=?',(rows[0]['id'],))
     empty=client.get('/api/catalog',params=params).json()
     assert empty['page']==1 and empty['total']==0 and empty['items']==[] and empty['source']=='local'
 

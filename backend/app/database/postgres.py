@@ -1,4 +1,4 @@
-"""Direct PostgreSQL connections for the relational uth_library schema."""
+"""Connections to PostgreSQL 16, the only database of the library (schema uth_library)."""
 
 import json
 import math
@@ -14,22 +14,10 @@ from psycopg.conninfo import conninfo_to_dict
 from psycopg_pool import ConnectionPool, PoolTimeout
 
 from ..config import clamped_int
-from .shared import (
-    Conflict,
-    Unavailable,
-    _check_connection,
-    _is_supabase_pooler_host,
-    validate,
-)
+from .dsn import _is_supabase_pooler_host, validate
+from .errors import Conflict, Unavailable
 
 EXPECTED_REVISION = "0010_fee_payments"
-
-_CLOCK_EXPRESSIONS = {
-    "strftime('%Y-%m-%dT%H:%M:%SZ','now')": "statement_timestamp()",
-    "strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 day')": "statement_timestamp() - interval '1 day'",
-    "strftime('%Y-%m-%dT%H:%M:%SZ','now','-7 days')": "statement_timestamp() - interval '7 days'",
-    "CAST(strftime('%s','now') AS INTEGER)": "floor(extract(epoch FROM statement_timestamp()))",
-}
 
 
 def _percentile(sorted_values: list[float], pct: float) -> float:
@@ -78,19 +66,21 @@ class QueryMetrics:
             }
 
 
+def _check_connection(pg):
+    # A checkout ping is a separate network round trip. No failed write is ever retried.
+    if time.monotonic() >= getattr(pg, "_uth_next_ping", 0):
+        ConnectionPool.check_connection(pg)
+        pg._uth_next_ping = time.monotonic() + 5
+
+
 def _translate_sql(query: str, params) -> str:
-    if "strftime(" in query:
-        for expression, replacement in _CLOCK_EXPRESSIONS.items():
-            query = query.replace(expression, replacement)
     if params:
         query = query.replace("%", "%%").replace("?", "%s")
     return query
 
 
 class Record(tuple):
-    """Preserve named and positional access used by the existing services."""
-
-    postgres = True
+    """A row read by column name or by position."""
 
     def keys(self):
         return self._columns.keys()
@@ -140,18 +130,13 @@ class _PipelinedCursor:
 
 
 class PostgresSession:
-    postgres = True
-    in_transaction = True
-
     def __init__(self, connection, pipeline=None):
         self.connection = connection
         self._pipeline = pipeline
 
     def execute(self, query, params=()):
         # The pool context already opened the transaction. Writers lock the
-        # affected account, book or loan explicitly instead of locking the DB.
-        if query in ("BEGIN", "BEGIN IMMEDIATE"):
-            return None
+        # affected account, book or loan explicitly.
         translated = _translate_sql(query, params)
         cursor = self.connection.execute(translated, params or None)
         if self._pipeline is not None:
@@ -159,10 +144,12 @@ class PostgresSession:
         return cursor
 
     def executemany(self, query, rows):
+        """Run a statement once for each row and return the number of records it changed."""
         with self.connection.cursor() as cursor:
             cursor.executemany(_translate_sql(query, True), rows)
-        if self._pipeline is not None:
-            self._pipeline.sync()
+            if self._pipeline is not None:
+                self._pipeline.sync()
+            return cursor.rowcount
 
 
 def _is_direct_session(dsn: str) -> bool:
@@ -208,8 +195,6 @@ def _configure_direct_connection(conn) -> None:
 
 
 class PostgresStore:
-    postgres = True
-
     def __init__(self, dsn, *, node=None, min_size=None, max_size=None):
         self.node = node
         self.metrics = QueryMetrics()
@@ -241,7 +226,7 @@ class PostgresStore:
                     "SELECT version_num FROM alembic_version"
                 ).fetchall()
                 if revisions != [(EXPECTED_REVISION,)]:
-                    raise RuntimeError(f"Expected uth_library revision {EXPECTED_REVISION}")
+                    raise RuntimeError(f"Expected uth_library revision {EXPECTED_REVISION}. Run: python -m app.cli init-db")
                 self.cluster_id = str(
                     db.execute("SELECT cluster FROM runtime_cluster").fetchone()[0]
                 )
@@ -367,3 +352,28 @@ class PostgresStore:
 
     def close(self):
         self.pool.close()
+
+
+def read_all(connect, query, params=()):
+    """The rows of one read-only query: a single round trip when `connect` is the store's own method."""
+    store = getattr(connect, "__self__", None)
+    if hasattr(store, "query_all"):
+        return store.query_all(query, params)
+    with connect() as db:
+        return db.execute(query, params).fetchall()
+
+
+def read_one(connect, query, params=()):
+    store = getattr(connect, "__self__", None)
+    if hasattr(store, "query_one"):
+        return store.query_one(query, params)
+    with connect() as db:
+        return db.execute(query, params).fetchone()
+
+
+def open_store(**options):
+    """The library's database for a command-line tool."""
+    dsn = os.getenv("UTH_POSTGRES_URL", "").strip()
+    if not dsn:
+        raise SystemExit("Set UTH_POSTGRES_URL to the PostgreSQL 16 database.")
+    return PostgresStore(dsn, **options)

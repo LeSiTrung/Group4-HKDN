@@ -7,8 +7,10 @@ from threading import Lock
 
 from fastapi import HTTPException
 
+from ..database.postgres import read_all
 from . import vnpay
 from .knowledge import today
+from .staff_search import containing
 
 _SLIP_CODE = re.compile(r'#?\s?([0-9]{1,9})')
 ALL_STATUSES = ('reserved', 'checked_out', 'returned', 'cancelled')
@@ -17,6 +19,16 @@ ALL_STATUSES = ('reserved', 'checked_out', 'returned', 'cancelled')
 def _cfg(settings, name: str, default: int) -> int:
     value = getattr(settings, name, default)
     return int(value) if isinstance(value, int) and value > 0 else default
+
+
+# LIC lets readers use these in the library but not take them home. OPAC names the form in the description.
+_ON_SITE_FORM = re.compile(r'Dạng tài liệu:\s*(?:Luận án, luận văn|Luận văn|Luận án|Khóa luận|Báo tạp chí|CD-ROM)', re.IGNORECASE)
+READ_ON_SITE = 'Tài liệu này chỉ đọc tại thư viện. Bạn đến quầy, ghi mượn đọc tại chỗ rồi trả lại sau khi đọc.'
+
+
+def reads_on_site(book) -> bool:
+    """Theses, journals and CD-ROMs stay in the reading room."""
+    return book.get('kind', 'books') != 'digital' and bool(_ON_SITE_FORM.search(book.get('description') or ''))
 
 
 def locally_managed_book_ids(db, book_ids: list[int]) -> set[int]:
@@ -267,8 +279,10 @@ def build_book_circulation(
     user_loan = _user_active_loans_map(db, [book_id], user_id, current_day, settings).get(book_id)
     managed = is_book_locally_managed(db, book_id)
     total_copies, available = local_total, max(0, local_total - active)
+    on_site = reads_on_site(book)
     return {
-        'borrowable': True,
+        'borrowable': not on_site,
+        'read_on_site': on_site,
         'kind': 'books',
         'read_online_url': None,
         'total_copies': total_copies,
@@ -309,8 +323,10 @@ def _apply_circulation(books, settings, stocks, counts, own, managed_ids):
             active = counts.get(book_id, 0)
             managed = book_id in managed_ids
             total_copies, available = local_total, max(0, local_total - active)
+            on_site = reads_on_site(item)
             item['circulation'] = {
-                'borrowable': True,
+                'borrowable': not on_site,
+                'read_on_site': on_site,
                 'kind': 'books',
                 'read_online_url': None,
                 'total_copies': total_copies,
@@ -382,7 +398,8 @@ def attach_circulation(
 def public_available_stock(db_factory, books, settings):
     """Read only managed print availability in this request (no patron data)."""
     ids = list(dict.fromkeys(book['id'] for book in books
-                            if book.get('kind') == 'books' and isinstance(book.get('id'), int)))
+                            if book.get('kind') == 'books' and isinstance(book.get('id'), int)
+                            and not reads_on_site(book)))
     if not ids:
         return {}
     default = _default_copies(settings)
@@ -404,19 +421,7 @@ def public_available_stock(db_factory, books, settings):
             if total > active:
                 available[row['book_id']] = (total, active)
 
-    store = getattr(db_factory, '__self__', None)
-    if getattr(store, 'postgres', False) and hasattr(store, 'transaction'):
-        # One statement observes both sources. Preserve BIGINT book identifiers.
-        with store.transaction(batch_read=True) as pg:
-            cursor = pg.execute(statement("= ANY(%s::bigint[])", "%s"), (default, ids, ids))
-        collect(cursor.fetchall())
-    else:
-        # One checkout / projection refresh with a bounded number of SQLite binds.
-        with db_factory() as db:
-            for start in range(0, len(ids), 200):
-                chunk = ids[start:start + 200]
-                marks = ",".join("?" for _ in chunk)
-                collect(db.execute(statement(f"IN ({marks})", "?"), (default, *chunk, *chunk)))
+    collect(read_all(db_factory, statement("= ANY(?::bigint[])", "?"), (default, ids, ids)))
     return available
 
 
@@ -543,14 +548,14 @@ def attach_circulation_from_factory(
     settings,
     user_id: int | None = None,
 ) -> list[dict]:
-    """Attach circulation in a single pipelined round trip on PostgreSQL."""
+    """Attach circulation in a single pipelined round trip."""
     if not books:
         return books
     print_ids = print_catalog_ids(books)
     if not print_ids:
         return _apply_circulation(books, settings, {}, {}, {}, set())
     store = getattr(db_factory, '__self__', None)
-    if getattr(store, 'postgres', False) and hasattr(store, 'transaction'):
+    if hasattr(store, 'transaction'):
         current_day = today()
         with store.transaction(batch_read=True) as pg:
             stock, loans = _select_pg_inventory(pg, print_ids)
@@ -706,9 +711,8 @@ def list_user_loans(
 
 
 def _fetch_book(db, book_id: int) -> dict | None:
-    lock = ' FOR UPDATE' if getattr(db, 'postgres', False) else ''
     row = db.execute(
-        'SELECT id, title, author, year, kind, source_url, checked_at, published FROM books WHERE id=?' + lock,
+        'SELECT id, title, author, year, kind, description, source_url, checked_at, published FROM books WHERE id=? FOR UPDATE',
         (book_id,),
     ).fetchone()
     return dict(row) if row else None
@@ -726,13 +730,12 @@ def release_expired_holds(db, settings) -> int:
         ((current_day + timedelta(days=days)).isoformat(),),
     )
     rows = db.execute(
-        "SELECT id, book_id FROM catalog_loans WHERE status='reserved' AND hold_until<? ORDER BY id"
-        + (' FOR UPDATE SKIP LOCKED' if getattr(db, 'postgres', False) else ''),
+        "SELECT id, book_id FROM catalog_loans WHERE status='reserved' AND hold_until<? ORDER BY id FOR UPDATE SKIP LOCKED",
         (current_day.isoformat(),),
     ).fetchall()
     for row in rows:
         db.execute(
-            "UPDATE catalog_loans SET status='cancelled', returned_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id=?",
+            "UPDATE catalog_loans SET status='cancelled', returned_at=now() WHERE id=?",
             (row['id'],),
         )
         db.execute(
@@ -748,7 +751,7 @@ def reserve_book(
     book_id: int,
     settings,
 ) -> tuple[dict, dict, dict]:
-    """Reserve a published physical book inside an active BEGIN IMMEDIATE transaction."""
+    """Reserve a published physical book inside the caller's transaction."""
     book = _fetch_book(db, book_id)
     if not book or not book['published']:
         raise HTTPException(404, 'Không tìm thấy tài liệu đã công bố.')
@@ -761,6 +764,8 @@ def reserve_book(
                 'read_online_url': book['source_url'],
             },
         )
+    if reads_on_site(book):
+        raise HTTPException(422, {'code': 'read_on_site', 'message': READ_ON_SITE})
     release_expired_holds(db, settings)
     existing = db.execute(
         "SELECT l.*, b.title, b.author, b.year, b.kind, b.source_url, b.checked_at "
@@ -832,14 +837,14 @@ def transition_loan(
     *,
     as_admin: bool = False,
 ) -> tuple[dict, dict, dict]:
-    """Execute checkout, renew, return, or cancel inside an active BEGIN IMMEDIATE transaction."""
+    """Execute checkout, renew, return, or cancel inside the caller's transaction."""
     row = db.execute(
         'SELECT l.*, b.title, b.author, b.year, b.kind, b.source_url, b.checked_at, '
         'u.name AS reader_name, u.email AS reader_email '
         'FROM catalog_loans l '
         'JOIN books b ON b.id=l.book_id '
         'JOIN users u ON u.id=l.user_id '
-        'WHERE l.id=?' + (' FOR UPDATE OF l' if getattr(db, 'postgres', False) else ''),
+        'WHERE l.id=? FOR UPDATE OF l',
         (loan_id,),
     ).fetchone()
     if row is None or (not as_admin and row['user_id'] != actor_id):
@@ -863,7 +868,7 @@ def transition_loan(
             raise HTTPException(409, 'Phiếu này đã quá hạn nhận sách. Bạn đọc cần đăng ký mượn lại.')
         due = (current_day + timedelta(days=_loan_days(settings))).isoformat()
         db.execute(
-            "UPDATE catalog_loans SET status='checked_out', checked_out_at=strftime('%Y-%m-%dT%H:%M:%SZ','now'), due_date=? WHERE id=?",
+            "UPDATE catalog_loans SET status='checked_out', checked_out_at=now(), due_date=? WHERE id=?",
             (due, loan_id),
         )
     elif action == 'cancel':
@@ -872,7 +877,7 @@ def transition_loan(
         if status != 'reserved':
             raise HTTPException(409, 'Chỉ có thể hủy đăng ký đang chờ nhận sách.')
         db.execute(
-            "UPDATE catalog_loans SET status='cancelled', hold_until=NULL, returned_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id=?",
+            "UPDATE catalog_loans SET status='cancelled', hold_until=NULL, returned_at=now() WHERE id=?",
             (loan_id,),
         )
     elif action == 'renew':
@@ -902,7 +907,7 @@ def transition_loan(
         fee = late_fee(days, settings)
         # Freeze the fee on the day the book comes back, so a later rate change cannot alter it.
         db.execute(
-            "UPDATE catalog_loans SET status='returned', returned_at=strftime('%Y-%m-%dT%H:%M:%SZ','now'), "
+            "UPDATE catalog_loans SET status='returned', returned_at=now(), "
             'fee_days=?, fee_amount=?, fee_status=? WHERE id=?',
             (days if fee else 0, fee, 'unpaid' if fee else 'none', loan_id),
         )
@@ -946,8 +951,7 @@ def _loan_result(db, loan_id: int, settings, current_day: date, *, staff: bool) 
 def settle_fee(db, actor_id: int, loan_id: int, outcome: str, note: str, settings) -> tuple[dict, dict, dict]:
     """Record that the desk collected or waived the late fee of a returned loan."""
     row = db.execute(
-        'SELECT fee_status, fee_amount FROM catalog_loans WHERE id=?'
-        + (' FOR UPDATE' if getattr(db, 'postgres', False) else ''),
+        'SELECT fee_status, fee_amount FROM catalog_loans WHERE id=? FOR UPDATE',
         (loan_id,),
     ).fetchone()
     if row is None:
@@ -959,7 +963,7 @@ def settle_fee(db, actor_id: int, loan_id: int, outcome: str, note: str, setting
             else 'Khoản mượn này không có phí trễ hạn cần thu. Phí được chốt khi thủ thư nhận lại sách.',
         )
     db.execute(
-        "UPDATE catalog_loans SET fee_status=?, fee_settled_at=strftime('%Y-%m-%dT%H:%M:%SZ','now'), fee_note=? WHERE id=?",
+        "UPDATE catalog_loans SET fee_status=?, fee_settled_at=now(), fee_note=? WHERE id=?",
         (outcome, note or None, loan_id),
     )
     db.execute(
@@ -969,7 +973,7 @@ def settle_fee(db, actor_id: int, loan_id: int, outcome: str, note: str, setting
     return _loan_result(db, loan_id, settings, today(), staff=True)
 
 
-def _admin_loans_filter_sql(db, *, q: str = '', status_filter: str = 'all', current_day=None):
+def _admin_loans_filter_sql(*, q: str = '', status_filter: str = 'all', current_day=None):
     current_day = current_day or today()
     clauses = []
     params: list = []
@@ -991,12 +995,8 @@ def _admin_loans_filter_sql(db, *, q: str = '', status_filter: str = 'all', curr
         clauses.append('l.id=?')
         params.append(int(slip[1]))
     elif needle:
-        if getattr(db, 'postgres', False):
-            match = "strpos(lower(b.title || ' ' || b.author || ' ' || u.name || ' ' || u.email), ?) > 0"
-        else:
-            db.create_function('casefold', 1, str.casefold, deterministic=True)
-            match = "instr(casefold(b.title || ' ' || b.author || ' ' || u.name || ' ' || u.email), ?) > 0"
-        params.append(needle.casefold())
+        match, values = containing(needle, ("b.title || ' ' || b.author || ' ' || u.name || ' ' || u.email",))
+        params.extend(values)
         if slip:
             match = f'({match} OR l.id=?)'
             params.append(int(slip[1]))
@@ -1015,7 +1015,7 @@ def export_admin_loans(
     limit: int = 10000,
 ) -> list[dict]:
     current_day = today()
-    where, params = _admin_loans_filter_sql(db, q=q, status_filter=status_filter, current_day=current_day)
+    where, params = _admin_loans_filter_sql(q=q, status_filter=status_filter, current_day=current_day)
     rows = db.execute(
         'SELECT l.*, b.title, b.author, b.year, b.kind, b.source_url, b.checked_at, '
         'u.name AS reader_name, u.email AS reader_email '
@@ -1038,7 +1038,7 @@ def list_admin_loans(
     page_size: int = 20,
 ) -> dict:
     current_day = today()
-    where, params = _admin_loans_filter_sql(db, q=q, status_filter=status_filter, current_day=current_day)
+    where, params = _admin_loans_filter_sql(q=q, status_filter=status_filter, current_day=current_day)
     total = db.execute(
         'SELECT COUNT(*) FROM catalog_loans l '
         'JOIN books b ON b.id=l.book_id '
@@ -1052,7 +1052,9 @@ def list_admin_loans(
         'FROM catalog_loans l '
         'JOIN books b ON b.id=l.book_id '
         f'JOIN users u ON u.id=l.user_id{where} '
-        'ORDER BY l.id DESC LIMIT ? OFFSET ?',
+        # Slips to hand over come first, then books out by due date, then finished loans.
+        "ORDER BY CASE l.status WHEN 'reserved' THEN 0 WHEN 'checked_out' THEN 1 ELSE 2 END, "
+        "CASE WHEN l.status='checked_out' THEN l.due_date END, l.id DESC LIMIT ? OFFSET ?",
         (*params, page_size, (page - 1) * page_size),
     ).fetchall()
     # Only open loans need date validation. Keep the same parsing as format_loan
@@ -1116,7 +1118,7 @@ def update_book_stock(db, admin_id: int, book_id: int, total_copies: int, settin
     db.execute(
         'INSERT INTO catalog_stock(book_id, total_copies) VALUES (?, ?) '
         "ON CONFLICT(book_id) DO UPDATE SET total_copies=excluded.total_copies, "
-        "updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now')",
+        "updated_at=now()",
         (book_id, total_copies),
     )
     db.execute(

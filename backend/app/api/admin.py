@@ -5,13 +5,10 @@ import logging
 import os
 import re
 import shutil
-import sqlite3
-import tempfile
 import threading
 import time
-from contextlib import closing, nullcontext, suppress
+from contextlib import nullcontext, suppress
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path as FilePath
 from typing import Annotated, Literal
 
 import psutil
@@ -27,13 +24,18 @@ from fastapi import (
     Request,
     UploadFile,
 )
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import Response
 from psycopg.errors import UniqueViolation
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from ..database.shared import Conflict
-from ..services import editorial, llm_service, opac_availability, retrieval
-from ..services.catalog import book_documents, book_metadata_by_id, published_book_rows
+from ..database.errors import Conflict, Unavailable
+from ..services import (
+    editorial,
+    llm_service,
+    opac_availability,
+    retrieval,
+    vector_outbox,
+)
 from ..services.catalog_sync import (
     SyncOperationError,
     get_sync_overview,
@@ -48,6 +50,7 @@ from ..services.document_import import (
     knowledge_key,
     parse_uploaded_files,
 )
+from ..services.gaps import GAP_PREDICATE, close_answered, settles
 from ..services.import_queue import preview_owner
 from ..services.integrations import IntegrationError, crawl_pages, validate_crawl_url
 from ..services.knowledge import (
@@ -59,7 +62,7 @@ from ..services.knowledge import (
 )
 from ..services.llm_service import provider_name
 from ..services.ocr_service import ocr_status
-from ..services.rag_service import VectorDocuments
+from ..services.staff_search import containing
 from .auth import (
     RESET_CODE_MINUTES,
     AdminUser,
@@ -73,11 +76,11 @@ from .auth import (
     staff_database,
 )
 from .channels import channel_readiness
-from .feedback_review import _GAP_PREDICATE
 from .speech import speech_configured
 
 router = APIRouter(prefix='/admin', tags=['administration'], dependencies=[Depends(require_staff)])
 logger = logging.getLogger('app.api.admin')
+RecordId = Annotated[int, Path(gt=0, le=9223372036854775807)]
 
 _AUDIT_CATEGORY_SQL = {
     'knowledge': "a.action LIKE 'knowledge.%'",
@@ -107,6 +110,16 @@ def _require_publishable(rows):
 def _staff_row(row):
     entry = decode_row(row)
     return {**entry, 'revision': editorial.revision(row), 'ai_instruction': ai_instruction(entry)}
+
+
+def _staff_rows(db, rows):
+    return editorial.with_proposals(db, [_staff_row(row) for row in rows])
+
+
+def _publish_result(db, user, row_ids):
+    """Close the readers' questions that the entries just published answer word for word."""
+    marks = ','.join('?' for _ in row_ids)
+    return close_answered(db, user['id'], db.execute(f'SELECT * FROM knowledge WHERE id IN ({marks})', tuple(row_ids)).fetchall()) if row_ids else 0
 
 
 def _csv_safe(value):
@@ -203,12 +216,12 @@ def staff_tasks(request: Request, user: StaffUser):
                 conflicts.append([dict(first), dict(row)])
                 if len(conflicts) >= 50:
                     break
-        pending = db.execute("SELECT count(*) FROM knowledge_review WHERE state='pending'").fetchone()[0]
+        waiting = _desk_counts(db)
         similar = candidates(db.execute("""SELECT id,question,answer,source_url FROM knowledge
             WHERE published=TRUE AND (valid_from IS NULL OR valid_from<=?) AND (valid_until IS NULL OR valid_until>=?)
             ORDER BY id DESC LIMIT 500""", (day, day)))
-        return {'items': tasks, 'staff': staff, 'conflicts': conflicts, 'similar': similar, 'pending': pending,
-                'expiry': _collect_expiring(db)}
+        return {'items': tasks, 'staff': staff, 'conflicts': conflicts, 'similar': similar, 'pending': waiting['pending'],
+                'today': waiting, 'expiry': _collect_expiring(db)}
 
 
 @router.post('/tasks/compare/{left}/{right}')
@@ -319,12 +332,8 @@ def list_knowledge(
             'FROM knowledge k LEFT JOIN knowledge_review r ON k.id=r.knowledge_id'
         )
         if page is None and not q.strip() and category == 'all' and status == 'all':
-            return [
-                _staff_row(x)
-                for x in db.execute(
-                    f'SELECT k.*, r.state AS review_state, r.note AS review_note, r.submitter {base_sql} ORDER BY k.id DESC'
-                )
-            ]
+            return _staff_rows(db, db.execute(
+                f'SELECT k.*, r.state AS review_state, r.note AS review_note, r.submitter {base_sql} ORDER BY k.id DESC').fetchall())
         clauses: list[str] = []
         params: list = []
         if category and category != 'all':
@@ -340,47 +349,63 @@ def list_knowledge(
             params.append(status)
         needle = q.strip()
         if needle:
-            escaped = needle.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
-            like = f'%{escaped}%'
-            clauses.append(
-                "(k.title LIKE ? ESCAPE '\\' OR k.question LIKE ? ESCAPE '\\' OR k.answer LIKE ? ESCAPE '\\' OR k.category LIKE ? ESCAPE '\\')"
-            )
-            params.extend([like, like, like, like])
+            clause, values = containing(needle, ('k.title', 'k.question', 'k.answer', 'k.category'))
+            clauses.append(clause)
+            params.extend(values)
         where = (' WHERE ' + ' AND '.join(clauses)) if clauses else ''
         if page is None:
-            return [
-                _staff_row(x)
-                for x in db.execute(
-                    f'SELECT k.*, r.state AS review_state, r.note AS review_note, r.submitter {base_sql}{where} ORDER BY k.id DESC',
-                    tuple(params),
-                )
-            ]
+            return _staff_rows(db, db.execute(
+                f'SELECT k.*, r.state AS review_state, r.note AS review_note, r.submitter {base_sql}{where} ORDER BY k.id DESC',
+                tuple(params),
+            ).fetchall())
         total = int(db.execute(f'SELECT count(*) {base_sql}{where}', tuple(params)).fetchone()[0])
         clamped_page = min(page, max(1, (total + page_size - 1) // page_size))
-        rows = [
-            _staff_row(x)
-            for x in db.execute(
-                f'SELECT k.*, r.state AS review_state, r.note AS review_note, r.submitter {base_sql}{where} ORDER BY k.id DESC LIMIT ? OFFSET ?',
-                (*params, page_size, (clamped_page - 1) * page_size),
-            )
-        ]
+        rows = _staff_rows(db, db.execute(
+            f'SELECT k.*, r.state AS review_state, r.note AS review_note, r.submitter {base_sql}{where} ORDER BY k.id DESC LIMIT ? OFFSET ?',
+            (*params, page_size, (clamped_page - 1) * page_size),
+        ).fetchall())
         categories = [r[0] for r in db.execute('SELECT DISTINCT category FROM knowledge WHERE category IS NOT NULL ORDER BY category ASC')]
         return {'items': rows, 'total': total, 'page': clamped_page, 'page_size': page_size, 'categories': categories}
 
 
+class KnowledgeCreate(KnowledgeInput):
+    # The reader's question this entry was written for, and whether to ask for approval in the same step.
+    gap_id: int | None = Field(default=None, gt=0, le=9223372036854775807)
+    submit: bool = False
+
+
 @router.post('/knowledge', status_code=201)
-def add_knowledge(body: KnowledgeInput, request: Request, user: StaffUser):
+def add_knowledge(body: KnowledgeCreate, request: Request, user: StaffUser):
     with staff_database(request, user, write=True) as db:
         if body.published and user['role'] != 'admin':
             raise HTTPException(403, 'Hãy lưu bản nháp và gửi duyệt.')
-        row = insert_knowledge(db, body)
+        row = insert_knowledge(db, KnowledgeInput.model_validate(body.model_dump(exclude={'gap_id', 'submit'})))
         audit(db, user['id'], 'knowledge.create', row['id'])
+        closed = _publish_result(db, user, [row['id']])
+        if body.gap_id and settles(row):
+            closed += _close_gap(db, user, body.gap_id, row['id'])
+        if body.submit and not row['published']:
+            _submit(db, user, row)
+            audit(db, user['id'], 'knowledge.submit', row['id'])
     request.app.state.vectors.invalidate('knowledge')
-    return row
+    return {**row, 'closed_gaps': closed}
+
+
+def _close_gap(db, user, message_id, row_id):
+    # Staff may have reworded the question, so the wording alone would not find this turn.
+    if not db.execute(f'SELECT 1 FROM messages m WHERE m.id=? AND {GAP_PREDICATE}', (message_id,)).fetchone():
+        return 0
+    closed = db.execute(
+        "INSERT INTO gap_resolutions(message_id,resolution,knowledge_id,resolved_by) VALUES (?,'resolved',?,?) ON CONFLICT(message_id) DO NOTHING",
+        (message_id, row_id, user['id'])).rowcount
+    if closed:
+        audit(db, user['id'], 'gap.resolved', f'{message_id}:resolved:knowledge={row_id}')
+    return closed
 
 
 class KnowledgeEdit(KnowledgeInput):
     revision: str | None = Field(default=None, max_length=64)
+    submit: bool = False
 
 
 @router.put('/knowledge/{row_id}')
@@ -393,10 +418,36 @@ def update_knowledge(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)],
             raise HTTPException(403, 'Hãy lưu bản nháp và gửi duyệt.')
         editorial.snapshot(db, user['id'], old)
         db.execute('DELETE FROM knowledge_review WHERE knowledge_id=?', (row_id,))
-        row = insert_knowledge(db, KnowledgeInput.model_validate(body.model_dump(exclude={'revision'})), row_id)
+        row = insert_knowledge(db, KnowledgeInput.model_validate(body.model_dump(exclude={'revision', 'submit'})), row_id)
         audit(db, user['id'], 'knowledge.update', row_id)
+        closed = _publish_result(db, user, [row_id])
+        if body.submit and not row['published']:
+            _submit(db, user, row)
+            audit(db, user['id'], 'knowledge.submit', row_id)
     request.app.state.vectors.invalidate('knowledge')
-    return row
+    return {**row, 'closed_gaps': closed}
+
+
+@router.post('/knowledge/{row_id}/propose')
+def propose_change(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)], body: KnowledgeEdit, request: Request, user: StaffUser):
+    """Suggest new text for a published entry. An administrator approves or returns it."""
+    with staff_database(request, user, write=True) as db:
+        row = db.execute('SELECT * FROM knowledge WHERE id=? FOR UPDATE', (row_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, 'Không tìm thấy nội dung.')
+        if not row['published']:
+            raise HTTPException(409, 'Mục này là bản nháp. Bạn sửa trực tiếp rồi gửi duyệt.')
+        if db.execute("SELECT 1 FROM knowledge_review WHERE knowledge_id=? AND state='pending'", (row_id,)).fetchone():
+            raise HTTPException(409, 'Mục này đang có đề xuất chờ duyệt.')
+        if body.revision is not None and body.revision != editorial.revision(row):
+            raise HTTPException(409, 'Mục này vừa được sửa. Hãy sao chép phần đang soạn, tải lại kho và đối chiếu trước khi gửi.')
+        proposed = KnowledgeInput.model_validate({**body.model_dump(exclude={'revision', 'submit'}), 'published': False})
+        passage = ai_instruction(proposed.model_dump())
+        if passage:
+            raise HTTPException(422, refusal(passage, proposed.title))
+        editorial.store_proposal(db, user, row, proposed)
+        audit(db, user['id'], 'knowledge.propose', row_id)
+    return {'ok': True}
 
 
 @router.delete('/knowledge/{row_id}')
@@ -508,6 +559,8 @@ def import_knowledge_batch(body: ImportKnowledgeBatch, request: Request, user: S
     with staff_database(request, user, write=True) as db:
         if user['role'] != 'admin' and any(entry.published for entry in body.items):
             raise HTTPException(403, 'Thủ thư chỉ được nhập bản nháp.')
+        if body.skip_duplicates:
+            editorial.only_writer(db)
         urls = tuple({entry.source_url for entry in body.items})
         placeholders = ','.join('?' for _ in urls)
         known = {knowledge_key(*row) for row in db.execute(
@@ -524,6 +577,7 @@ def import_knowledge_batch(body: ImportKnowledgeBatch, request: Request, user: S
         if imported_ids:
             editorial.remember_batch(db, 'knowledge', user['id'], dict.fromkeys(imported_ids))
             audit(db, user['id'], 'knowledge.import', f'{len(imported_ids)} mục (bỏ qua {skipped})')
+            _publish_result(db, user, imported_ids)
     if imported_ids:
         request.app.state.vectors.invalidate('knowledge')
     return {'imported': len(imported_ids), 'skipped': skipped, 'ids': imported_ids}
@@ -531,43 +585,62 @@ def import_knowledge_batch(body: ImportKnowledgeBatch, request: Request, user: S
 
 class BulkActionInput(BaseModel):
     ids: list[Annotated[int, Field(strict=True, gt=0, le=9223372036854775807)]] = Field(min_length=1, max_length=200)
-    action: Literal['publish', 'unpublish', 'delete']
+    action: Literal['publish', 'unpublish', 'delete', 'submit', 'approve']
 
 
 @router.post('/knowledge/bulk')
 def bulk_knowledge_action(body: BulkActionInput, request: Request, user: StaffUser):
     unique_ids = list(dict.fromkeys(body.ids))
-    placeholders = ','.join('?' for _ in unique_ids)
+    skipped, closed = [], 0
     with staff_database(request, user, write=True) as db:
-        if body.action == 'publish' and user['role'] != 'admin':
+        if body.action in ('publish', 'approve') and user['role'] != 'admin':
             raise HTTPException(403, 'Chỉ quản trị viên được xuất bản.')
-        if body.action == 'publish':
-            _require_publishable(db.execute(f'SELECT * FROM knowledge WHERE id IN ({placeholders})', unique_ids).fetchall())
-        for item in db.execute(f'SELECT id FROM knowledge WHERE id IN ({placeholders})', unique_ids).fetchall():
-            old = editorial.require_editable(db, user, item['id'])
-            if body.action != 'delete':
-                editorial.snapshot(db, user['id'], old)
-                db.execute('DELETE FROM knowledge_review WHERE knowledge_id=?', (item['id'],))
-        if body.action == 'publish':
-            affected = db.execute(
-                f"UPDATE knowledge SET published=TRUE, updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id IN ({placeholders})",
-                tuple(unique_ids),
-            ).rowcount
-        elif body.action == 'unpublish':
-            affected = db.execute(
-                f"UPDATE knowledge SET published=FALSE, updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id IN ({placeholders})",
-                tuple(unique_ids),
-            ).rowcount
+        if body.action in ('submit', 'approve'):
+            done, skipped = _bulk_review(db, user, unique_ids, body.action)
+            affected = len(done)
         else:
-            affected = db.execute(
-                f'DELETE FROM knowledge WHERE id IN ({placeholders})',
-                tuple(unique_ids),
-            ).rowcount
+            done, affected = unique_ids, _bulk_change(db, user, unique_ids, body.action)
+        if body.action in ('publish', 'approve'):
+            closed = _publish_result(db, user, done)
         if affected:
             audit(db, user['id'], f'knowledge.bulk.{body.action}', f'{affected} mục')
-    if affected:
+    if affected and body.action != 'submit':
         request.app.state.vectors.invalidate('knowledge')
-    return {'ok': True, 'affected': int(affected)}
+    return {'ok': True, 'affected': int(affected), 'skipped': skipped, 'closed_gaps': closed}
+
+
+def _bulk_change(db, user, ids, action):
+    """Publish, take down or delete. One entry that cannot change stops the whole batch."""
+    placeholders = ','.join('?' for _ in ids)
+    if action == 'publish':
+        _require_publishable(db.execute(f'SELECT * FROM knowledge WHERE id IN ({placeholders})', ids).fetchall())
+    for item in db.execute(f'SELECT id FROM knowledge WHERE id IN ({placeholders})', ids).fetchall():
+        old = editorial.require_editable(db, user, item['id'])
+        if action != 'delete':
+            editorial.snapshot(db, user['id'], old)
+            db.execute('DELETE FROM knowledge_review WHERE knowledge_id=?', (item['id'],))
+    if action == 'delete':
+        return db.execute(f'DELETE FROM knowledge WHERE id IN ({placeholders})', tuple(ids)).rowcount
+    return db.execute(
+        f"UPDATE knowledge SET published={'TRUE' if action == 'publish' else 'FALSE'}, updated_at=now() "
+        f'WHERE id IN ({placeholders})', tuple(ids)).rowcount
+
+
+def _bulk_review(db, user, ids, action):
+    """Send drafts for approval, or approve what others sent. An entry that cannot take the step stays as it is and is named."""
+    done, skipped = [], []
+    for row_id in ids:
+        row, review = _reviewed_row(db, row_id)
+        try:
+            if action == 'submit':
+                _submit(db, user, row, review)
+            else:
+                _approve(db, user, row, review)
+        except HTTPException as exc:
+            skipped.append({'id': row_id, 'title': row['title'], 'reason': str(exc.detail)})
+        else:
+            done.append(row_id)
+    return done, skipped
 
 
 @router.post('/reindex', dependencies=[Depends(require_admin)])
@@ -579,47 +652,10 @@ def reindex(
     with admin_database(request, user):
         pass
     try:
-        store = getattr(request.app.state, 'store', None)
-        if getattr(store, 'postgres', False):
-            from ..services.vector_outbox import rebuild_with_metadata
-            if namespace == 'books':
-                count = rebuild_with_metadata(store, request.app.state.vectors, 'books')
-                return {'status': 'ready', 'namespace': 'books', 'count': count, **request.app.state.vectors.status()}
-            if namespace == 'all':
-                k_count = rebuild_with_metadata(store, request.app.state.vectors, 'knowledge')
-                b_count = rebuild_with_metadata(store, request.app.state.vectors, 'books')
-                return {
-                    'status': 'ready',
-                    'namespace': 'all',
-                    'count': k_count + b_count,
-                    'counts': {'knowledge': k_count, 'books': b_count},
-                    **request.app.state.vectors.status(),
-                }
-            count = rebuild_with_metadata(store, request.app.state.vectors, 'knowledge')
-            return {'status': 'ready', 'count': count, **request.app.state.vectors.status()}
-        if namespace == 'books':
-            book_rows = published_book_rows(request.app.state.db)
-            count = request.app.state.vectors.rebuild(
-                VectorDocuments(book_documents(book_rows), metadata_by_id=book_metadata_by_id(book_rows)),
-                namespace='books',
-            )
-            return {'status': 'ready', 'namespace': 'books', 'count': count, **request.app.state.vectors.status()}
-        if namespace == 'all':
-            k_count = request.app.state.vectors.rebuild(published_rows(request.app.state.db), namespace='knowledge')
-            book_rows = published_book_rows(request.app.state.db)
-            b_count = request.app.state.vectors.rebuild(
-                VectorDocuments(book_documents(book_rows), metadata_by_id=book_metadata_by_id(book_rows)),
-                namespace='books',
-            )
-            return {
-                'status': 'ready',
-                'namespace': 'all',
-                'count': k_count + b_count,
-                'counts': {'knowledge': k_count, 'books': b_count},
-                **request.app.state.vectors.status(),
-            }
-        count = request.app.state.vectors.rebuild(published_rows(request.app.state.db))
-        return {'status': 'ready', 'count': count, **request.app.state.vectors.status()}
+        store, vectors = request.app.state.store, request.app.state.vectors
+        counts = {name: vector_outbox.rebuild_with_metadata(store, vectors, name)
+                  for name in (('knowledge', 'books') if namespace == 'all' else (namespace,))}
+        return {'status': 'ready', 'namespace': namespace, 'count': sum(counts.values()), 'counts': counts, **vectors.status()}
     except Exception as exc:  # noqa: BLE001
         logger.warning('admin_reindex_failed', extra={'error_type': type(exc).__name__})
         raise HTTPException(503, 'Chưa xây được chỉ mục embedding. Xem trạng thái quản trị và kiểm tra mô hình/kết nối.')
@@ -633,12 +669,9 @@ def process_outbox(
 ):
     with admin_database(request, user, write=True):
         pass
-    store = getattr(request.app.state, 'store', None)
-    if not getattr(store, 'postgres', False):
-        raise HTTPException(409, 'Hàng đợi đồng bộ Outbox chỉ áp dụng cho chế độ PostgreSQL.')
+    store = request.app.state.store
     if os.getenv('ENABLE_VECTORS', 'true').lower() != 'true':
         raise HTTPException(409, 'Chỉ mục vector đang tắt (ENABLE_VECTORS=false).')
-    from ..services import vector_outbox
     stats = vector_outbox.process_once(store, request.app.state.vectors, f"admin:{user['id']}", limit=limit)
     with store.connect() as db:
         audit(
@@ -657,11 +690,8 @@ def retry_outbox(
     user: AdminUser,
     namespace: Literal['all', 'knowledge', 'books'] = Query(default='all'),
 ):
-    store = getattr(request.app.state, 'store', None)
+    store = request.app.state.store
     with admin_database(request, user, write=True) as db:
-        if not getattr(store, 'postgres', False):
-            raise HTTPException(409, 'Hàng đợi đồng bộ Outbox chỉ áp dụng cho chế độ PostgreSQL.')
-        from ..services import vector_outbox
         requeued = vector_outbox.retry_failed(db, namespace=None if namespace == 'all' else namespace)
         if requeued:
             audit(db, user['id'], 'outbox.retry', f'{namespace}:{requeued}')
@@ -677,12 +707,9 @@ def reconcile_outbox(
 ):
     with admin_database(request, user, write=True):
         pass
-    store = getattr(request.app.state, 'store', None)
-    if not getattr(store, 'postgres', False):
-        raise HTTPException(409, 'Đối soát Outbox chỉ áp dụng cho chế độ PostgreSQL.')
+    store = request.app.state.store
     if os.getenv('ENABLE_VECTORS', 'true').lower() != 'true':
         raise HTTPException(409, 'Chỉ mục vector đang tắt (ENABLE_VECTORS=false).')
-    from ..services import vector_outbox
     reconcile_lock = getattr(request.app.state, 'outbox_reconcile_lock', None)
     if reconcile_lock is not None and not reconcile_lock.acquire(blocking=False):
         raise HTTPException(409, 'Đang có tác vụ đối soát Qdrant chạy. Vui lòng đợi hoàn tất.')
@@ -772,7 +799,7 @@ def crawl_job(state, job_id, url, max_pages):
         pages = crawl_pages(url, max_pages)
         imported = 0
         with state.db() as db:
-            db.execute('BEGIN IMMEDIATE')
+            editorial.only_writer(db)
             for page in pages:
                 if db.execute('SELECT id FROM knowledge WHERE source_url=?', (page['url'],)).fetchone():
                     continue
@@ -796,7 +823,7 @@ def crawl_job(state, job_id, url, max_pages):
         try:
             with state.db() as db:
                 db.execute("UPDATE jobs SET status='failed',error=? WHERE id=?", (error, job_id))
-        except (sqlite3.Error, Conflict, OSError) as db_exc:
+        except (Conflict, Unavailable, OSError) as db_exc:
             logger.warning('crawl_job_status_update_failed', extra={'error_type': type(db_exc).__name__})
 
 
@@ -891,12 +918,8 @@ def _retrieval_snapshot(state) -> dict:
 @router.get('/runtime', dependencies=[Depends(require_admin)])
 def runtime_sample(request: Request, user: AdminUser):
     state = request.app.state
-    store = getattr(state, 'store', None)
-    database = {'engine': 'sqlite', 'healthy': True}
     with admin_database(request, user) as db:
-        if getattr(store, 'postgres', False):
-            from ..services.vector_outbox import cached_outbox_stats
-            database = {**store.status(db=db), 'outbox': cached_outbox_stats(store, db=db)}
+        database = {**state.store.status(db=db), 'outbox': vector_outbox.cached_outbox_stats(state.store, db=db)}
     return {
         **state.metrics.snapshot(),
         'chat': state.chat_metrics.snapshot(),
@@ -914,7 +937,7 @@ _RECENT_AUDIT = (
 
 
 class DashboardSnapshot:
-    """One immutable-by-convention report per PostgreSQL app. Never cache audit or credentials."""
+    """One immutable-by-convention report per application. Never cache audit or credentials."""
 
     def __init__(self, state):
         self.state = state
@@ -935,47 +958,58 @@ class DashboardSnapshot:
             return self.latest
 
 
-@router.get('/badges')
-def staff_badges(request: Request, user: StaffUser):
-    today_iso = today().isoformat()
-    with staff_database(request, user) as db:
-        drafts = int(db.execute('SELECT count(*) FROM knowledge WHERE published=FALSE').fetchone()[0])
-        open_gaps = int(db.execute(
+def _open_proposals(db):
+    """Changes to published entries that wait for an administrator."""
+    return int(db.execute("SELECT count(*) FROM knowledge_review r JOIN knowledge k ON k.id=r.knowledge_id "
+                          "WHERE r.state='pending' AND k.published=TRUE").fetchone()[0])
+
+
+def _desk_counts(db):
+    """What waits for staff, counted once for the menu badges and for the "Việc hôm nay" cards."""
+    def count(sql, *args):
+        return int(db.execute(sql, args).fetchone()[0])
+
+    return {
+        'gaps': count(
             'SELECT count(*) FROM messages m '
             'INNER JOIN conversations c ON c.id=m.conversation_id '
             'LEFT JOIN gap_resolutions g ON g.message_id=m.id '
-            f'WHERE ({_GAP_PREDICATE}) AND g.message_id IS NULL'
-        ).fetchone()[0])
-        renewals_pending = int(db.execute(
-            "SELECT count(*) FROM renewals WHERE state IN ('pending','uncertain')"
-        ).fetchone()[0])
-        circ_row = db.execute(
-            "SELECT count(*) FILTER (WHERE status='reserved'), "
-            "count(*) FILTER (WHERE status='checked_out' AND due_date IS NOT NULL AND due_date < ?) "
-            'FROM catalog_loans',
-            (today_iso,),
-        ).fetchone()
-        open_tasks = int(db.execute('SELECT count(*) FROM staff_tasks WHERE done=FALSE').fetchone()[0])
+            f'WHERE ({GAP_PREDICATE}) AND g.message_id IS NULL'),
+        'drafts': count("SELECT count(*) FROM knowledge k LEFT JOIN knowledge_review r ON r.knowledge_id=k.id AND r.state='pending' "
+                        'WHERE k.published=FALSE AND r.knowledge_id IS NULL'),
+        'pending': count("SELECT count(*) FROM knowledge_review WHERE state='pending'"),
+        'returned': count("SELECT count(*) FROM knowledge_review WHERE state='returned'"),
+        'renewals': count("SELECT count(*) FROM renewals WHERE state IN ('pending','uncertain')"),
+        'reserved': count("SELECT count(*) FROM catalog_loans WHERE status='reserved'"),
+        'overdue': count("SELECT count(*) FROM catalog_loans WHERE status='checked_out' AND due_date IS NOT NULL AND due_date < ?",
+                         today().isoformat()),
+        'tasks': count('SELECT count(*) FROM staff_tasks WHERE done=FALSE'),
+    }
+
+
+@router.get('/badges')
+def staff_badges(request: Request, user: StaffUser):
+    with staff_database(request, user) as db:
+        waiting = _desk_counts(db)
     return {
-        'knowledge': drafts,
-        'gaps': open_gaps,
-        'renewals': renewals_pending,
-        'circulation': int(circ_row[0]) + int(circ_row[1]),
-        'tasks': open_tasks,
+        'knowledge': waiting['drafts'] + waiting['pending'],
+        'gaps': waiting['gaps'],
+        'renewals': waiting['renewals'],
+        'circulation': waiting['reserved'] + waiting['overdue'],
+        'tasks': waiting['tasks'],
     }
 
 
 @router.get('/status', dependencies=[Depends(require_admin)])
 def status(request: Request, user: AdminUser, refresh: bool = False):
     state = request.app.state
-    cache = getattr(state, 'dashboard_snapshot', None)
-    if cache is None or '_session_token_hash' not in user:
+    if '_session_token_hash' not in user:
         return _build_status(state, admin_database(request, user))
 
     # require_admin checked the live session. Revalidate it after any wait for
     # the report, in the same statement that reads the private audit log.
     started = time.monotonic()
-    updated, data = cache.read(refresh=refresh)
+    updated, data = state.dashboard_snapshot.read(refresh=refresh)
     audit_started = time.monotonic()
     request.state.snapshot_ms = round((audit_started - started) * 1000, 2)
     rows = state.store.query_all(
@@ -1000,8 +1034,6 @@ def status(request: Request, user: AdminUser, refresh: bool = False):
 
 def _build_status(state, connection, *, include_audit=True):
     with connection as db:
-        postgres = getattr(db, 'postgres', False)
-        sources_len_expr = 'jsonb_array_length(sources)' if postgres else "json_array_length(coalesce(nullif(sources,''),'[]'))"
         today_utc = datetime.now(UTC).date()
         today_iso = today().isoformat()
 
@@ -1022,22 +1054,23 @@ def _build_status(state, connection, *, include_audit=True):
         conversations_query = db.execute('SELECT count(*) FROM conversations')
         messages_query = db.execute(
             "SELECT count(*), count(*) FILTER (WHERE role='assistant'), "
-            "count(*) FILTER (WHERE role='assistant' AND created_at >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 day')), "
-            "count(*) FILTER (WHERE role='assistant' AND created_at >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-7 days')), "
+            "count(*) FILTER (WHERE role='assistant' AND created_at >= now() - interval '1 day'), "
+            "count(*) FILTER (WHERE role='assistant' AND created_at >= now() - interval '7 days'), "
             "count(*) FILTER (WHERE role='assistant' AND coalesce(nullif(status,''),'answered')='answered' AND coalesce(nullif(mode,''),'faq')!='fallback'), "
             "count(*) FILTER (WHERE role='assistant' AND (status IN ('not_found','needs_confirmation','clarify') OR mode='fallback')), "
             "count(*) FILTER (WHERE role='assistant' AND mode='fallback'), "
             "count(*) FILTER (WHERE role='assistant' AND coalesce(nullif(status,''),'answered')='answered'), "
-            f"count(*) FILTER (WHERE role='assistant' AND coalesce(nullif(status,''),'answered')='answered' AND {sources_len_expr} > 0) "
+            "count(*) FILTER (WHERE role='assistant' AND coalesce(nullif(status,''),'answered')='answered' AND jsonb_array_length(sources) > 0) "
             'FROM messages'
         )
         trend_start_day = (today_utc - timedelta(days=13)).isoformat()
-        trend_start_param = f'{trend_start_day}T00:00:00Z' if postgres else trend_start_day
+        trend_start_param = f'{trend_start_day}T00:00:00Z'
         trend_query = db.execute(
             "SELECT substr(CAST(created_at AS TEXT), 1, 10) AS day, "
             'count(*) AS total, '
             "count(*) FILTER (WHERE coalesce(nullif(status,''),'answered')='answered' AND coalesce(nullif(mode,''),'faq')!='fallback') AS resolved, "
-            "count(*) FILTER (WHERE status IN ('not_found','needs_confirmation','clarify') OR mode='fallback') AS unresolved "
+            "count(*) FILTER (WHERE status IN ('not_found','needs_confirmation','clarify') OR mode='fallback') AS unresolved, "
+            "count(*) FILTER (WHERE status='needs_confirmation' AND coalesce(mode,'')<>'fallback') AS caveated "
             "FROM messages WHERE role='assistant' AND created_at >= ? "
             'GROUP BY day ORDER BY day ASC',
             (trend_start_param,),
@@ -1054,7 +1087,7 @@ def _build_status(state, connection, *, include_audit=True):
             'SELECT count(*) FROM messages m '
             'INNER JOIN conversations c ON c.id=m.conversation_id '
             'LEFT JOIN gap_resolutions g ON g.message_id=m.id '
-            f'WHERE ({_GAP_PREDICATE}) AND g.message_id IS NULL'
+            f'WHERE ({GAP_PREDICATE}) AND g.message_id IS NULL'
         )
         feedback_query = db.execute(
             'SELECT count(*), count(*) FILTER (WHERE rating=1), count(*) FILTER (WHERE rating=-1) FROM feedback'
@@ -1063,7 +1096,7 @@ def _build_status(state, connection, *, include_audit=True):
             "SELECT count(*), count(*) FILTER (WHERE active=TRUE), count(*) FILTER (WHERE role='admin'), count(*) FILTER (WHERE role='librarian') FROM users"
         )
         sessions_query = db.execute(
-            "SELECT count(*) FROM sessions WHERE expires_at > CAST(strftime('%s','now') AS INTEGER)"
+            "SELECT count(*) FROM sessions WHERE expires_at > extract(epoch FROM now())"
         )
         jobs_query = db.execute(
             "SELECT count(*), count(*) FILTER (WHERE status IN ('queued','running')), count(*) FILTER (WHERE status='failed') FROM jobs"
@@ -1084,33 +1117,19 @@ def _build_status(state, connection, *, include_audit=True):
             JOIN books b ON b.id=s.book_id WHERE b.published=TRUE
             GROUP BY b.id HAVING count(DISTINCT s.user_id)>=3
             ORDER BY readers DESC,b.id LIMIT 8""")
-        if postgres:
-            indexed_query = db.execute('SELECT count(*) FROM book_search WHERE published=TRUE')
-            version_query = db.execute('SELECT version_num FROM alembic_version')
+        indexed_query = db.execute('SELECT count(*) FROM book_search WHERE published=TRUE')
+        version_query = db.execute('SELECT version_num FROM alembic_version')
         review_query = _faq_rows(db)
         expiring_report = _collect_expiring(db, days=14)
 
         audit_rows = [dict(x) for x in audit_query] if include_audit else []
-        fts5_available = not postgres and any('FTS5' in row[0].upper() for row in db.execute('PRAGMA compile_options'))
-        books_fts_rows = 0
-        books_indexed = 0
-        pg_outbox = None
-        if postgres:
-            from ..services.vector_outbox import cached_outbox_stats
-            books_indexed = int(indexed_query.fetchone()[0])
-            books_fts_rows = books_indexed
-            pg_outbox = cached_outbox_stats(state.store, db=db)
-        elif fts5_available:
-            try:
-                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='books_fts'").fetchone():
-                    books_fts_rows = int(db.execute('SELECT count(*) FROM books_fts').fetchone()[0])
-                    books_indexed = books_fts_rows
-            except sqlite3.Error:
-                books_fts_rows = 0
-        try:
-            schema_version = version_query.fetchone()[0] if postgres else int(db.execute('PRAGMA user_version').fetchone()[0])
-        except (sqlite3.Error, TypeError, ValueError):
-            schema_version = 0
+        database_info = {
+            **state.store.status(db=db),
+            'schema_version': version_query.fetchone()[0],
+            'search_engine': 'PostgreSQL FTS + GIN + pg_trgm',
+            'indexed_books': int(indexed_query.fetchone()[0]),
+            'outbox': vector_outbox.cached_outbox_stats(state.store, db=db),
+        }
 
         # Project monitoring aggregates (counts only; no reader PII or private chat content)
         book_stats = books_query.fetchone()
@@ -1123,6 +1142,7 @@ def _build_status(state, connection, *, include_audit=True):
         knowledge_total, knowledge_published, pending = (
             int(knowledge_stats[0]), int(knowledge_stats[1]), int(knowledge_stats[2]),
         )
+        waiting_entries = pending + _open_proposals(db)
         review = _review_rows(review_query)
         knowledge_statuses = {row[0]: int(row[1]) for row in statuses_query}
 
@@ -1144,7 +1164,7 @@ def _build_status(state, connection, *, include_audit=True):
         citation_rate_pct = round((cited_messages / answered_messages) * 100.0, 1) if answered_messages else None
         trend_days = [(today_utc - timedelta(days=offset)).isoformat() for offset in range(6, -1, -1)]
         trend_by_day = {
-            row[0]: {'total': int(row[1]), 'resolved': int(row[2]), 'unresolved': int(row[3])}
+            row[0]: {'total': int(row[1]), 'resolved': int(row[2]), 'unresolved': int(row[3]), 'caveated': int(row[4])}
             for row in trend_query
         }
         daily_trend = [
@@ -1153,6 +1173,8 @@ def _build_status(state, connection, *, include_audit=True):
                 'total': trend_by_day.get(day, {}).get('total', 0),
                 'resolved': trend_by_day.get(day, {}).get('resolved', 0),
                 'unresolved': trend_by_day.get(day, {}).get('unresolved', 0),
+                # Answered, with a note to check at the desk. Part of 'unresolved'.
+                'caveated': trend_by_day.get(day, {}).get('caveated', 0),
             }
             for day in trend_days
         ]
@@ -1188,25 +1210,6 @@ def _build_status(state, connection, *, include_audit=True):
         demand = [dict(row) for row in demand_query]
         # Channel probes are read-only. Reuse the authorized dashboard connection.
         channels = channel_readiness(lambda: nullcontext(db))
-        store = state.store
-        if postgres:
-            database_info = {
-                **store.status(db=db),
-                'schema_version': schema_version,
-                'fts_available': True,
-                'search_engine': 'PostgreSQL FTS + GIN + pg_trgm',
-                'indexed_books': books_indexed,
-                'outbox': pg_outbox,
-            }
-        else:
-            database_info = {
-                'engine': 'sqlite',
-                'healthy': True,
-                'schema_version': schema_version,
-                'fts_available': fts5_available,
-                'search_engine': 'SQLite FTS5',
-                'indexed_books': books_indexed,
-            }
         counts = {
             'users': users_total,
             'conversations': conversations_total,
@@ -1232,7 +1235,7 @@ def _build_status(state, connection, *, include_audit=True):
     warmup_state = dict(getattr(state, 'llm_warmup', {'enabled': False, 'status': 'disabled'}))
     return {
         'counts': counts,
-        'drafts': pending,
+        'drafts': waiting_entries,
         'database': database_info,
         'retrieval': _retrieval_snapshot(state),
         'vectors': state.vectors.status(),
@@ -1257,27 +1260,12 @@ def _build_status(state, connection, *, include_audit=True):
         'library': {'configured': bool(os.getenv('LIBRARY_LOANS_URL') and os.getenv('LIBRARY_RENEW_URL'))},
         'channels': channels,
         'audit': audit_rows,
-        'ha': (
-            {
-                **state.store.status(),
-                'cluster_id': str(getattr(state.store, 'cluster', '') or ''),
-                'direct_postgres': False,
-            }
-            if hasattr(state.store, 'cluster')
-            else {
-                'node': getattr(state.store, 'node', None) or getattr(state, 'node', None),
-                'cluster_id': str(getattr(state.store, 'cluster_id', '') or ''),
-                'direct_postgres': postgres,
-            }
-        ),
+        'ha': {'node': state.store.node, 'cluster_id': state.store.cluster_id},
         'runtime': {
             **runtime_stats,
             'chat': state.chat_metrics.snapshot(),
             'catalog_warmup': getattr(state, 'catalog_warmup', 'disabled'),
             'resources': resource_snapshot(settings.data_dir),
-            'fts5_available': fts5_available,
-            'books_fts_rows': books_fts_rows,
-            'schema_version': schema_version,
         },
         'overview': {
             'reader_demand': demand,
@@ -1346,7 +1334,6 @@ def _build_audit_query(
     actor_id: int | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
-    postgres: bool = False,
 ) -> tuple[str, list]:
     clauses: list[str] = []
     params: list = []
@@ -1357,20 +1344,15 @@ def _build_audit_query(
         params.append(actor_id)
     if date_from is not None:
         clauses.append('a.created_at >= ?')
-        params.append(f'{date_from.isoformat()}T00:00:00Z' if postgres else date_from.isoformat())
+        params.append(f'{date_from.isoformat()}T00:00:00Z')
     if date_to is not None:
-        next_day = (date_to + timedelta(days=1)).isoformat()
         clauses.append('a.created_at < ?')
-        params.append(f'{next_day}T00:00:00Z' if postgres else next_day)
+        params.append(f'{(date_to + timedelta(days=1)).isoformat()}T00:00:00Z')
     needle = q.strip()
     if needle:
-        escaped = needle.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
-        like = f'%{escaped}%'
-        clauses.append(
-            "(a.action LIKE ? ESCAPE '\\' OR a.target LIKE ? ESCAPE '\\' "
-            "OR coalesce(u.name,'') LIKE ? ESCAPE '\\' OR coalesce(u.email,'') LIKE ? ESCAPE '\\')"
-        )
-        params.extend([like, like, like, like])
+        clause, values = containing(needle, ('a.action', 'a.target', "coalesce(u.name,'')", "coalesce(u.email,'')"))
+        clauses.append(clause)
+        params.extend(values)
     where = (' WHERE ' + ' AND '.join(clauses)) if clauses else ''
     return where, params
 
@@ -1391,7 +1373,6 @@ def list_audit_logs(
     with admin_database(request, user) as db:
         where, params = _build_audit_query(
             q=q, category=category, actor_id=actor_id, date_from=date_from, date_to=date_to,
-            postgres=getattr(db, 'postgres', False),
         )
         total = int(db.execute(f'SELECT count(*) {base}{where}', tuple(params)).fetchone()[0])
         clamped_page = min(page, max(1, (total + page_size - 1) // page_size))
@@ -1427,7 +1408,6 @@ def export_audit_csv(
     with admin_database(request, user) as db:
         where, params = _build_audit_query(
             q=q, category=category, actor_id=actor_id, date_from=date_from, date_to=date_to,
-            postgres=getattr(db, 'postgres', False),
         )
         rows = db.execute(
             f'SELECT a.id, a.created_at, a.actor_id, u.name AS actor_name, u.role AS actor_role, a.action, a.target '
@@ -1452,59 +1432,6 @@ def export_audit_csv(
         content=('\ufeff' + buf.getvalue()).encode('utf-8'),
         media_type='text/csv; charset=utf-8',
         headers={'Content-Disposition': f'attachment; filename="uth-nhat-ky-kiem-duyet-{stamp}.csv"'},
-    )
-
-
-@router.post('/backup', dependencies=[Depends(require_admin)])
-def download_database_backup(request: Request, user: AdminUser):
-    """Produce a consistent online SQLite backup with active sessions stripped."""
-    stamp = today().isoformat()
-    with tempfile.NamedTemporaryFile(prefix='uth-backup-', suffix='.sqlite3', delete=False) as tmp_handle:
-        tmp_path = FilePath(tmp_handle.name)
-    try:
-        with closing(sqlite3.connect(str(tmp_path))) as destination:
-            with admin_database(request, user) as source:
-                if getattr(source, 'postgres', False):
-                    raise HTTPException(409, 'Dùng pg_dump để sao lưu PostgreSQL.')
-                source.backup(destination)
-            destination.execute("DROP TABLE IF EXISTS _ha_cursor")
-            # Switch off WAL, delete live session token hashes, channel OAuth secrets, and OTP challenges before VACUUM.
-            destination.execute('PRAGMA journal_mode=DELETE')
-            destination.execute('DELETE FROM sessions')
-            destination.execute('DELETE FROM channel_tokens')
-            destination.execute('UPDATE study_mail SET challenge=NULL, issued=0, attempts=0')
-            destination.execute('DELETE FROM password_resets')
-            # Include the event in the exported snapshot. The live database
-            # records it once the snapshot file is verified ready to stream.
-            audit(destination, user['id'], 'system.backup', stamp)
-            destination.commit()
-            destination.execute('VACUUM')
-        size_bytes = tmp_path.stat().st_size
-    except BaseException:
-        for suffix in ('', '-wal', '-shm'):
-            with suppress(OSError):
-                FilePath(str(tmp_path) + suffix).unlink()
-        raise
-    with admin_database(request, user, write=True) as db:
-        audit(db, user['id'], 'system.backup', stamp)
-
-    def _stream_backup():
-        try:
-            with tmp_path.open('rb') as handle:
-                while chunk := handle.read(65536):
-                    yield chunk
-        finally:
-            for suffix in ('', '-wal', '-shm'):
-                with suppress(OSError):
-                    FilePath(str(tmp_path) + suffix).unlink()
-
-    return StreamingResponse(
-        _stream_backup(),
-        media_type='application/x-sqlite3',
-        headers={
-            'Content-Disposition': f'attachment; filename="uth-library-backup-{stamp}.sqlite3"',
-            'Content-Length': str(size_bytes),
-        },
     )
 
 
@@ -1613,7 +1540,7 @@ def users(
     )
     from_joins = (
         'FROM users u '
-        "LEFT JOIN (SELECT user_id, count(*) AS cnt FROM sessions WHERE expires_at > CAST(strftime('%s','now') AS INTEGER) GROUP BY user_id) s ON s.user_id=u.id "
+        "LEFT JOIN (SELECT user_id, count(*) AS cnt FROM sessions WHERE expires_at > extract(epoch FROM now()) GROUP BY user_id) s ON s.user_id=u.id "
         "LEFT JOIN (SELECT user_id, count(*) AS cnt FROM catalog_loans WHERE status IN ('reserved','checked_out') GROUP BY user_id) l ON l.user_id=u.id"
     )
     clauses: list[str] = []
@@ -1630,10 +1557,9 @@ def users(
             clauses.append('u.id=?')
             params.append(int(needle[1:]))
         else:
-            escaped = needle.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
-            like = f'%{escaped}%'
-            clauses.append("(u.name LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\')")
-            params.extend([like, like])
+            clause, values = containing(needle, ('u.name', 'u.email'))
+            clauses.append(clause)
+            params.extend(values)
     where = (' WHERE ' + ' AND '.join(clauses)) if clauses else ''
     with admin_database(request, user) as db:
         if page is None:
@@ -1687,7 +1613,7 @@ def create_user(body: AdminCreateUser, request: Request, user: AdminUser):
                     (row_id,),
                 ).fetchone()
             )
-    except (sqlite3.IntegrityError, UniqueViolation):
+    except UniqueViolation:
         raise HTTPException(409, 'Email này đã được đăng ký trong hệ thống.') from None
     return {**created, 'active_sessions': 0, 'active_loans': 0}
 
@@ -1713,8 +1639,7 @@ def user_state(
     with admin_database(request, user, write=True) as db:
         if user_id == user['id']:
             raise HTTPException(409, 'Không thể tự khóa hoặc đổi vai trò tài khoản quản trị của chính mình.')
-        lock = ' FOR UPDATE' if getattr(db, 'postgres', False) else ''
-        target = db.execute('SELECT id, email, name, role, active, created_at FROM users WHERE id=?' + lock, (user_id,)).fetchone()
+        target = db.execute('SELECT id, email, name, role, active, created_at FROM users WHERE id=? FOR UPDATE', (user_id,)).fetchone()
         if not target:
             raise HTTPException(404, 'Không tìm thấy người dùng.')
         next_active = bool(target['active']) if body.active is None else bool(body.active)
@@ -1755,8 +1680,7 @@ def user_reset_code(
     with admin_database(request, user, write=True) as db:
         if user_id == user['id']:
             raise HTTPException(409, 'Hãy đổi mật khẩu của chính bạn trong mục Tài khoản.')
-        lock = ' FOR NO KEY UPDATE' if getattr(db, 'postgres', False) else ''
-        target = db.execute('SELECT active FROM users WHERE id=?' + lock, (user_id,)).fetchone()
+        target = db.execute('SELECT active FROM users WHERE id=? FOR NO KEY UPDATE', (user_id,)).fetchone()
         if not target:
             raise HTTPException(404, 'Không tìm thấy người dùng.')
         if not target['active']:
@@ -1888,18 +1812,16 @@ def renewal_states(
             clauses.append('user_id=?')
             params.append(int(needle[1:]))
         else:
-            escaped = needle.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
-            like = f'%{escaped}%'
-            clauses.append("(idempotency_key LIKE ? ESCAPE '\\' OR CAST(loan_id AS TEXT) LIKE ? ESCAPE '\\')")
-            params.extend([like, like])
+            clause, values = containing(needle, ('idempotency_key', 'CAST(loan_id AS TEXT)'))
+            clauses.append(clause)
+            params.extend(values)
     where = (' WHERE ' + ' AND '.join(clauses)) if clauses else ''
     with staff_database(request, user) as db:
-        order = 'issued_order' if getattr(db, 'postgres', False) else 'rowid'
         if page is None:
             rows = [
                 dict(r)
                 for r in db.execute(
-                    f'SELECT idempotency_key,user_id,loan_id,state,result FROM renewals{where} ORDER BY {order} DESC LIMIT 500',
+                    f'SELECT idempotency_key,user_id,loan_id,state,result FROM renewals{where} ORDER BY issued_order DESC LIMIT 500',
                     tuple(params),
                 )
             ]
@@ -1911,7 +1833,7 @@ def renewal_states(
         rows = [
             dict(r)
             for r in db.execute(
-                f'SELECT idempotency_key,user_id,loan_id,state,result FROM renewals{where} ORDER BY {order} DESC LIMIT ? OFFSET ?',
+                f'SELECT idempotency_key,user_id,loan_id,state,result FROM renewals{where} ORDER BY issued_order DESC LIMIT ? OFFSET ?',
                 (*params, page_size, (clamped_page - 1) * page_size),
             )
         ]
@@ -1952,8 +1874,7 @@ def reconcile_renewal(
     user: StaffUser,
 ):
     with staff_database(request, user, write=True) as db:
-        lock = ' FOR UPDATE' if getattr(db, 'postgres', False) else ''
-        row = db.execute('SELECT * FROM renewals WHERE idempotency_key=?' + lock, (key,)).fetchone()
+        row = db.execute('SELECT * FROM renewals WHERE idempotency_key=? FOR UPDATE', (key,)).fetchone()
         if not row:
             raise HTTPException(404, 'Không tìm thấy yêu cầu gia hạn.')
         if row['state'] not in ('pending', 'uncertain'):
@@ -1971,7 +1892,6 @@ def reconcile_renewal(
     return {'ok': True, 'result': result}
 
 
-RecordId = Annotated[int, Path(gt=0, le=9223372036854775807)]
 JobId = Annotated[str, Path(pattern=r'^[0-9a-f]{32}$')]
 PdfPosition = Annotated[int, Path(ge=0, le=9)]
 
@@ -2050,47 +1970,77 @@ def undo_import(batch_id: RecordId, request: Request, user: StaffUser):
 
 
 class ReviewAction(BaseModel):
-    action: Literal['submit', 'approve', 'return']
+    action: Literal['submit', 'approve', 'return', 'withdraw']
     note: str = Field(default='', max_length=500)
+
+
+def _reviewed_row(db, row_id):
+    row = db.execute('SELECT * FROM knowledge WHERE id=? FOR UPDATE', (row_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, 'Không tìm thấy tri thức.')
+    return row, db.execute('SELECT * FROM knowledge_review WHERE knowledge_id=?', (row_id,)).fetchone()
+
+
+def _is_pending(review):
+    return bool(review and review['state'] == 'pending')
+
+
+def _submit(db, user, row, review=None):
+    if row['published'] or _is_pending(review):
+        raise HTTPException(409, 'Chỉ gửi duyệt bản nháp chưa chờ duyệt.')
+    db.execute("INSERT INTO knowledge_review(knowledge_id,state,submitter) VALUES(?,'pending',?) ON CONFLICT(knowledge_id) DO UPDATE SET state='pending',submitter=excluded.submitter,note=''",
+               (row['id'], user['id']))
+
+
+def _approve(db, user, row, review):
+    if not _is_pending(review):
+        raise HTTPException(409, 'Mục này không còn chờ duyệt.')
+    if review['submitter'] == user['id']:
+        raise HTTPException(403, 'Cần quản trị viên khác duyệt mục bạn đã gửi.')
+    proposed = editorial.proposed_entry(db, review['note'])
+    valid_until = row['valid_until'] if proposed is None else proposed.valid_until and proposed.valid_until.isoformat()
+    if valid_until and valid_until < today().isoformat():
+        raise HTTPException(409, 'Nội dung đã hết hiệu lực. Hãy trả lại để cập nhật.')
+    if proposed is None:
+        _require_publishable([row])
+    editorial.snapshot(db, user['id'], row)
+    if proposed is None:
+        db.execute("UPDATE knowledge SET published=TRUE,updated_at=now() WHERE id=?", (row['id'],))
+    else:
+        insert_knowledge(db, proposed, row['id'])
+    db.execute('DELETE FROM knowledge_review WHERE knowledge_id=?', (row['id'],))
 
 
 @router.post('/knowledge/{row_id}/review')
 def review_knowledge(row_id: RecordId, body: ReviewAction, request: Request, user: StaffUser):
+    closed = 0
     with staff_database(request, user, write=True) as db:
-        lock = ' FOR UPDATE' if getattr(db, 'postgres', False) else ''
-        row = db.execute('SELECT * FROM knowledge WHERE id=?' + lock, (row_id,)).fetchone()
-        if not row:
-            raise HTTPException(404, 'Không tìm thấy tri thức.')
-        review = db.execute('SELECT * FROM knowledge_review WHERE knowledge_id=?', (row_id,)).fetchone()
-        pending = review and review['state'] == 'pending'
+        row, review = _reviewed_row(db, row_id)
         if body.action == 'submit':
-            if row['published'] or pending:
-                raise HTTPException(409, 'Chỉ gửi duyệt bản nháp chưa chờ duyệt.')
-            db.execute("INSERT INTO knowledge_review(knowledge_id,state,submitter) VALUES(?,'pending',?) ON CONFLICT(knowledge_id) DO UPDATE SET state='pending',submitter=excluded.submitter,note=''",
-                       (row_id, user['id']))
+            _submit(db, user, row, review)
+        elif body.action == 'withdraw':
+            if not _is_pending(review):
+                raise HTTPException(409, 'Mục này không còn chờ duyệt.')
+            if review['submitter'] != user['id']:
+                raise HTTPException(403, 'Chỉ người đã gửi mới rút lại được.')
+            db.execute('DELETE FROM knowledge_review WHERE knowledge_id=?', (row_id,))
         else:
             if user['role'] != 'admin':
                 raise HTTPException(403, 'Chỉ quản trị viên được kiểm duyệt.')
-            if not pending:
+            if not _is_pending(review):
                 raise HTTPException(409, 'Mục này không còn chờ duyệt.')
             if body.action == 'return':
                 if not body.note.strip():
                     raise HTTPException(422, 'Vui lòng ghi lý do trả lại.')
                 db.execute("UPDATE knowledge_review SET state='returned',note=? WHERE knowledge_id=?",
-                           (body.note.strip(), row_id))
+                           (editorial.returned_note(review['note'], body.note.strip()), row_id))
             else:
-                if review['submitter'] == user['id']:
-                    raise HTTPException(403, 'Cần quản trị viên khác duyệt mục bạn đã gửi.')
-                if row['valid_until'] and row['valid_until'] < today().isoformat():
-                    raise HTTPException(409, 'Nội dung đã hết hiệu lực. Hãy trả lại để cập nhật.')
-                _require_publishable([row])
-                editorial.snapshot(db, user['id'], row)
-                db.execute("UPDATE knowledge SET published=TRUE,updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id=?", (row_id,))
-                db.execute('DELETE FROM knowledge_review WHERE knowledge_id=?', (row_id,))
+                _approve(db, user, row, review)
+                closed = _publish_result(db, user, [row_id])
         audit(db, user['id'], 'knowledge.' + body.action, row_id)
     if body.action == 'approve':
         request.app.state.vectors.invalidate('knowledge')
-    return {'ok': True}
+    return {'ok': True, 'closed_gaps': closed}
 
 
 @router.get('/knowledge/{row_id}/versions')

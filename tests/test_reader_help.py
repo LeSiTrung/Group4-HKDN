@@ -83,6 +83,35 @@ def test_loan_rules_are_answered_with_a_figure_and_a_caveat(ask, question, expec
 
 
 @pytest.mark.parametrize(('question', 'expected'), [
+    ('Phí trễ 1 tháng là bao nhiêu', '**30.000đ**'),
+    ('trễ nửa tháng phạt bao nhiêu', '**15.000đ**'),
+    ('Quy định mượn sách của thư viện', 'Mượn tối đa 5 cuốn'),
+    ('Mượn luận văn về nhà được không?', '**Không mượn về nhà được.**'),
+    ('Luận văn còn mượn được không', '**Không mượn về nhà được.**'),
+    ('Làm rách sách có bị phạt không', 'đừng tự dán'),
+    ('Nhờ bạn lấy sách giùm được không', '**Bạn nên tự đến nhận.**'),
+    ('Mình muốn mượn sách mà chưa có thẻ thì sao?', 'thẻ'),
+    ('Mình bị khoá tài khoản web thì sao', 'liên hệ thư viện để mở lại'),
+    ('Đổi mật khẩu ở đâu', 'Cập nhật mật khẩu'),
+    ('Xoá tài khoản được không', 'tự xóa tài khoản'),
+    ('Thông tin của mình có bị lộ không', 'không ai đọc lại được'),
+    ('Làm sao để trích dẫn tài liệu theo APA', 'tạo sẵn trích dẫn'),
+    ('Mặc quần short vào thư viện được không', 'đồng phục'),
+    ('Có được mang balo vào phòng đọc không', 'ba lô, túi xách'),
+    ('Khoá luận nộp cho thư viện thế nào', 'nộp lưu chiểu'),
+    ('Học phí ngành logistics bao nhiêu', '**học phí**'),
+    ('Điểm chuẩn UTH năm nay', '**tuyển sinh**'),
+    ('Còn chỗ ngồi không', '**số chỗ ngồi còn trống**'),
+    ('Sách tôi đặt còn không', 'Sách đang mượn'),
+    ('Đặt sách rồi muốn huỷ thì sao', 'hủy'),
+])
+def test_everyday_wordings_reach_the_right_topic(ask, question, expected):
+    reply = ask(question)
+    assert expected in reply['answer']
+    assert not reply.get('books')
+
+
+@pytest.mark.parametrize(('question', 'expected'), [
     ('Mượn sách trên web này như thế nào?', 'nhận sách tại quầy'),
     ('Đăng ký mượn xong thì làm gì tiếp?', 'đọc mã phiếu'),
     ('Đăng ký mượn rồi mà không đến lấy thì sao?', 'phiếu tự hủy'),
@@ -134,11 +163,11 @@ def test_unconfirmed_facts_are_admitted_with_a_contact(ask, question):
 def test_library_reviewed_answer_replaces_the_built_in_one(app, ask):
     row = (
         "INSERT INTO knowledge(title,question,aliases,keywords,answer,category,source_url,source_title,checked_at,status,published) "
-        "VALUES ('Wifi','Thư viện có wifi không?','[]','[\"wifi\"]','Wifi UTH-Library mở cho sinh viên.','library_rules',"
+        "VALUES ('Wifi',?,'[]','[\"wifi\"]','Wifi UTH-Library mở cho sinh viên.','library_rules',"
         "'https://lic.ut.edu.vn/','LIC',?,'reviewed_public',TRUE)"
     )
     with app.state.db() as db:
-        db.execute(row, (today().isoformat(),))
+        db.execute(row, ('Thư viện có wifi không?', today().isoformat()))
     try:
         assert 'UTH-Library' in ask('thư viện có wifi không')['answer']
     finally:
@@ -225,6 +254,50 @@ def test_a_signed_in_reader_sees_their_own_fee_and_next_step(app, ask, monkeypat
     assert f'**#{loan}**' in returning['answer'] and 'đến quầy' in returning['answer']
     blocked = ask('Mượn giúp tôi cuốn "Quản lý chi phí xây dựng"')
     assert 'quá hạn chưa trả' in blocked['answer'] and blocked['circulation_action']['type'] == 'my_loans'
+
+
+def test_asking_to_renew_without_naming_a_book_lists_what_can_be_renewed(app, ask, monkeypatch):
+    monkeypatch.setattr('app.services.circulation.today', lambda: date(2026, 12, 1))
+    guest = ask('Gia hạn sách giúp mình')
+    assert guest['status'] == 'needs_confirmation' and guest['circulation_action']['type'] == 'login_required'
+    account = {'email': 'renew@example.test', 'name': 'Bạn đọc', 'password': PASSWORD}
+    assert ask.client.post('/api/auth/register', json=account).status_code == 201
+    assert 'chưa có gì để gia hạn' in ask('Gia hạn sách giúp mình')['answer']
+
+    def lend(title, renewed):
+        with app.state.db() as db:
+            db.execute(
+                "INSERT INTO catalog_loans(user_id,book_id,status,checked_out_at,due_date,renewed) SELECT u.id,b.id,'checked_out',"
+                "'2026-11-24T02:00:00Z','2026-12-08',? FROM users u, books b WHERE u.email='renew@example.test' AND b.title=?", (bool(renewed), title))
+
+    lend('Quản lý chi phí xây dựng', 1)
+    none = ask('Tôi muốn gia hạn sách')
+    assert 'chưa có cuốn nào gia hạn được' in none['answer'] and 'đã gia hạn một lần' in none['answer']
+    lend('Kế toán chi phí', 0)
+    for question in ('Gia hạn sách giúp mình', 'Tôi muốn gia hạn sách đang mượn', 'Gia hạn giúp tôi'):
+        reply = ask(question)
+        assert '**Bạn gia hạn được 1 cuốn.**' in reply['answer'], (question, reply['answer'])
+        assert [loan['book']['title'] for loan in reply['circulation_action']['loans']] == ['Kế toán chi phí']
+    # A named book and a how-to question keep their own answers.
+    assert ask('Gia hạn giúp tôi cuốn "Kế toán chi phí"')['circulation_action']['type'] == 'manage_loan'
+    assert 'gia hạn được 1 lần' in ask('Gia hạn sách thế nào?')['answer']
+
+
+def test_a_citation_follow_up_returns_the_citation(ask):
+    ask('Tìm sách kế toán')
+    ask('Cuốn số 1 còn không?')
+    for question in ('Trích dẫn cuốn số 1', 'Trích dẫn cuốn này theo IEEE', 'Trích dẫn "Kế toán chi phí"'):
+        reply = ask(question)
+        assert '**APA 7**' in reply['answer'] and '**IEEE**' in reply['answer'], (question, reply['answer'])
+        assert reply['status'] == 'answered' and len(reply['books']) == 1
+    assert 'Tác giả. (2021). Kế toán chi phí. Thư viện Trường' in reply['answer']
+    assert 'Website tạo sẵn trích dẫn' in ask('Cách trích dẫn tài liệu theo APA?')['answer']
+
+
+def test_an_uncounted_book_can_still_be_reserved(ask):
+    ask('Tìm sách lập trình web')
+    answer = ask('Cuốn số 1 còn không?')['answer']
+    assert 'chưa có số bản' in answer and 'vẫn đăng ký mượn được' in answer
 
 
 @pytest.mark.parametrize(('question', 'expected'), [

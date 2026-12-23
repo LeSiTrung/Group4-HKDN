@@ -3,7 +3,7 @@
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from threading import Barrier
 
 import pytest
@@ -36,9 +36,9 @@ def reader(tmp_path, monkeypatch):
 
 def add_history(client, user_id, marker):
     with client.app.state.db() as db:
-        cid = db.execute('INSERT INTO conversations(user_id,title) VALUES (?,?)', (user_id, marker)).lastrowid
-        question = db.execute("INSERT INTO messages(conversation_id,role,content) VALUES (?,'user',?)", (cid, marker)).lastrowid
-        answer = db.execute("INSERT INTO messages(conversation_id,role,content) VALUES (?,'assistant',?)", (cid, marker)).lastrowid
+        cid = db.execute('INSERT INTO conversations(user_id,title) VALUES (?,?) RETURNING id', (user_id, marker)).fetchone()[0]
+        question = db.execute("INSERT INTO messages(conversation_id,role,content) VALUES (?,'user',?) RETURNING id", (cid, marker)).fetchone()[0]
+        answer = db.execute("INSERT INTO messages(conversation_id,role,content) VALUES (?,'assistant',?) RETURNING id", (cid, marker)).fetchone()[0]
     return cid, question, answer
 
 
@@ -117,7 +117,7 @@ def test_export_stays_consistent_when_one_conversation_is_deleted(reader, monkey
 def test_export_delete_and_feedback_cannot_cross_reader_boundary(reader):
     owner_id = reader.get('/api/auth/me').json()['user']['id']
     owner_cid, _, owner_mid = add_history(reader, owner_id, 'owner-private-marker')
-    with TestClient(reader.app, headers=HEADERS) as other:
+    with nullcontext(TestClient(reader.app, headers=HEADERS)) as other:  # the application goes on running after this reader
         response = other.post('/api/auth/register', json={
             'name': 'Other reader', 'email': 'other@example.test', 'password': PASSWORD,
         })
@@ -151,7 +151,7 @@ def test_stale_cookie_cannot_access_any_private_history_surface(reader, state):
         if state == 'expired':
             db.execute('UPDATE sessions SET expires_at=?', (int(time.time()) - 1,))
         elif state == 'disabled':
-            db.execute('UPDATE users SET active=0 WHERE id=?', (user_id,))
+            db.execute('UPDATE users SET active=FALSE WHERE id=?', (user_id,))
         elif state == 'deleted':
             db.execute('DELETE FROM users WHERE id=?', (user_id,))
         elif state == 'revoked':
@@ -302,7 +302,7 @@ def test_account_changed_after_authentication_cannot_access_or_mutate_private_hi
         assert user is not None
         with reader.app.state.db() as db:
             if state == 'disabled':
-                db.execute('UPDATE users SET active=0 WHERE id=?', (uid,))
+                db.execute('UPDATE users SET active=FALSE WHERE id=?', (uid,))
             else:
                 db.execute("UPDATE users SET password_hash='changed-synthetic-hash' WHERE id=?", (uid,))
         return user

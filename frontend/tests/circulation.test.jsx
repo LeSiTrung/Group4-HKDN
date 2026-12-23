@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import Loans from '../src/components/Loans.jsx'
 import Catalog from '../src/components/Catalog.jsx'
+import BookDetails from '../src/components/BookDetails.jsx'
 import ChatMessage from '../src/components/ChatMessage.jsx'
 import CirculationAdmin from '../src/components/CirculationAdmin.jsx'
 
@@ -117,6 +118,54 @@ describe('Integrated physical book circulation UI', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đăng ký mượn' }))
     await waitFor(() => expect(fetch.mock.calls.some(call => call[0] === '/api/circulation/books/101/reserve')).toBe(true))
     expect(await screen.findByText(/Đã đăng ký mượn “Sách giấy Python”/)).toBeTruthy()
+  })
+
+  describe('a thesis that is read on site only', () => {
+    const thesis = {
+      id: 103,
+      title: 'Luận văn logistics',
+      author: 'Tác giả C',
+      year: '2021',
+      kind: 'books',
+      url: 'https://opacthuvien.ut.edu.vn/opac/103',
+      checked_at: '2026-12-01',
+      circulation: { borrowable: false, read_on_site: true, kind: 'books', available: 1, total_copies: 1, stock_default: true, user_loan: null },
+    }
+
+    it('shows the label and no borrow button in Catalog', async () => {
+      fetch
+        .mockResolvedValueOnce(jsonResp({ items: [], total: 0, page: 1, page_size: 50, summary: {} }))
+        .mockResolvedValueOnce(jsonResp({ source: 'local', total: 1, page: 1, page_size: 20, items: [thesis] }))
+      render(<Catalog user={{ id: 1, name: 'Bạn đọc' }} circulationEnabled />)
+      fireEvent.change(screen.getByLabelText('Từ khóa tìm kiếm'), { target: { value: 'logistics' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Tra cứu', exact: true }))
+      expect((await screen.findByText('Đọc tại thư viện')).className).toBe('badge info')
+      expect(screen.queryByText('Có thể mượn')).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Đăng ký mượn' })).toBeNull()
+      expect(screen.getByRole('button', { name: /Xem chi tiết/ })).toBeTruthy()
+    })
+
+    it('explains the rule in BookDetails instead of offering a loan', async () => {
+      fetch.mockImplementation(async url => jsonResp(String(url).includes('/circulation/') ? thesis.circulation : { ...thesis, related: [] }))
+      render(<BookDetails id={103} user={{ id: 1, name: 'Bạn đọc' }} circulationEnabled onClose={vi.fn()} />)
+      expect(await screen.findByText(/không cho mượn về nhà\. Bạn mang thẻ đến quầy/)).toBeTruthy()
+      expect(screen.queryByRole('button', { name: /Đăng ký mượn/ })).toBeNull()
+    })
+
+    it('offers no borrow or stock question under a chat answer', () => {
+      render(
+        <ChatMessage
+          item={{ role: 'assistant', content: 'Mình tìm được 1 luận văn.', mode: 'catalog', status: 'answered', books: [thesis] }}
+          user={{ id: 1, name: 'Bạn đọc' }}
+          circulationEnabled
+          onFollowUp={vi.fn()}
+          onSpeak={() => {}}
+        />,
+      )
+      expect(screen.getByText('Đọc tại thư viện').className).toBe('badge info')
+      expect(screen.queryByRole('button', { name: /mượn/i })).toBeNull()
+      expect(screen.queryByRole('button', { name: /còn sách/i })).toBeNull()
+    })
   })
 
   it('allows one-click reservation and read-online inside ChatMessage circulation cards', async () => {

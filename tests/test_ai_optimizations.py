@@ -8,11 +8,11 @@ import httpx
 import numpy as np
 import pytest
 from app.config import Settings, auto_fastembed_threads, auto_llm_num_thread
-from app.database.connection import Store
 from app.main import create_app
 from app.services import assistant, embedding_model, llm_service, rag_service
 from app.services.catalog import BookInput, save_book
 from app.services.knowledge import KnowledgeInput, insert_knowledge, today
+from database import Store
 from fastapi.testclient import TestClient
 from qdrant_client import QdrantClient
 
@@ -209,11 +209,12 @@ def test_llm_distinguishes_explicit_abstention_from_transport_failure(tmp_path, 
 
 
 def test_vector_persisted_fingerprint_skips_restart_scroll_and_invalidates_cleanly(tmp_path, monkeypatch):
-    Store(tmp_path / 'library.sqlite3')
+    store = Store(tmp_path)
     rows = [{'id': i, 'question': f'Câu hỏi {i}', 'aliases': [], 'answer': f'Nội dung tài liệu số {i}.'} for i in range(1, 6)]
     settings = Settings.load(tmp_path, testing=True)
 
     first = rag_service.VectorIndex(settings)
+    first.store = store
     first.client = QdrantClient(path=str(tmp_path / 'vectors'))
     first.model = _FakeEmbedding()
     try:
@@ -222,6 +223,7 @@ def test_vector_persisted_fingerprint_skips_restart_scroll_and_invalidates_clean
         first.close()
 
     restarted = rag_service.VectorIndex(settings)
+    restarted.store = store
     restarted.client = QdrantClient(path=str(tmp_path / 'vectors'))
     restarted.model = _FakeEmbedding()
     try:
@@ -234,6 +236,7 @@ def test_vector_persisted_fingerprint_skips_restart_scroll_and_invalidates_clean
 
     # Invalidation clears persisted sync and triggers normal scroll reconciliation.
     third = rag_service.VectorIndex(settings)
+    third.store = store
     third.client = QdrantClient(path=str(tmp_path / 'vectors'))
     third.model = _FakeEmbedding()
     scrolled = []
@@ -369,7 +372,7 @@ def test_recheck_selected_faq_observes_edits_expiry_and_removal(tmp_path):
         assert published_rows(factory, ids=[second, first, first]) == rows[:2]
         with factory() as db:
             db.execute("UPDATE knowledge SET answer='New answer' WHERE id=?", (first,))
-            db.execute("UPDATE knowledge SET published=0 WHERE id=?", (second,))
+            db.execute("UPDATE knowledge SET published=FALSE WHERE id=?", (second,))
             db.execute("UPDATE knowledge SET valid_until='2000-01-01' WHERE id=?", (third,))
         current = published_rows(factory, ids=[first, second, third])
         assert [(row['id'], row['answer']) for row in current] == [(first, 'New answer')]

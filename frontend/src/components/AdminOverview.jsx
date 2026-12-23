@@ -1,7 +1,9 @@
 import './overview.css'
 import { useEffect, useRef, useState } from 'react'
-import { api, downloadApiFile } from '../services/chatApi.js'
-import { downloadBlob, localTodayIso } from '../utils/download.js'
+import { api } from '../services/chatApi.js'
+import { AUDIT_ACTION_LABELS } from '../utils/auditLabels.js'
+import { downloadBlob } from '../utils/download.js'
+import { QuickActions } from './Today.jsx'
 import { displayDate, displayTime, Empty, ErrorNotice, ExternalLink, Field, Icon, Notice } from './UI.jsx'
 
 const MODE_LABELS = {
@@ -19,52 +21,6 @@ const STATUS_LABELS = {
   clarify: 'Cần làm rõ',
   needs_confirmation: 'Cần xác nhận',
   not_found: 'Chưa đủ thông tin',
-}
-
-const AUDIT_ACTION_LABELS = {
-  'knowledge.submit': 'Gửi duyệt tri thức',
-  'knowledge.approve': 'Duyệt và xuất bản tri thức',
-  'knowledge.return': 'Trả lại bản nháp',
-  'knowledge.restore': 'Khôi phục phiên bản tri thức',
-  'knowledge.undo': 'Hoàn tác lô tri thức',
-  'book.undo': 'Hoàn tác lô tài liệu',
-  'knowledge.create': 'Tạo tri thức',
-  'knowledge.update': 'Cập nhật tri thức',
-  'knowledge.delete': 'Xóa tri thức',
-  'knowledge.import': 'Nhập hàng loạt tri thức',
-  'knowledge.bulk.publish': 'Xuất bản hàng loạt tri thức',
-  'knowledge.bulk.unpublish': 'Gỡ xuất bản hàng loạt tri thức',
-  'knowledge.bulk.delete': 'Xóa hàng loạt tri thức',
-  'book.create': 'Tạo biểu ghi tài liệu',
-  'book.update': 'Cập nhật tài liệu',
-  'book.delete': 'Xóa tài liệu',
-  'book.import': 'Nhập danh mục tài liệu',
-  'book.bulk.publish': 'Xuất bản hàng loạt tài liệu',
-  'book.bulk.unpublish': 'Gỡ xuất bản hàng loạt tài liệu',
-  'book.bulk.delete': 'Xóa hàng loạt tài liệu',
-  'book.indexing.approve': 'Duyệt gợi ý biên mục',
-  'schedule.create': 'Thêm lịch phục vụ',
-  'schedule.bulk.create': 'Thêm nhanh nhiều lịch phục vụ',
-  'schedule.update': 'Sửa lịch phục vụ',
-  'schedule.delete': 'Xóa lịch phục vụ',
-  'crawl.start': 'Tạo tác vụ thu thập',
-  'user.create': 'Tạo tài khoản mới',
-  'user.active': 'Đổi trạng thái tài khoản',
-  'user.role': 'Thay đổi vai trò phân quyền',
-  'renewal.reconcile': 'Đối soát gia hạn',
-  'gap.resolved': 'Đã xử lý khoảng trống tri thức',
-  'gap.dismissed': 'Bỏ qua khoảng trống tri thức',
-  'gap.reopen': 'Mở lại khoảng trống tri thức',
-  'system.backup': 'Tải bản sao lưu CSDL',
-  'sync.dspace.apply': 'Áp dụng đối soát DSpace',
-  'sync.dspace.collect': 'Thu thập cập nhật DSpace',
-  'sync.opac.apply': 'Nhập gói danh mục OPAC',
-  'sync.opac.cache_clear': 'Xóa bộ đệm tồn kho OPAC',
-  'book.opac_import': 'Nhập danh mục OPAC (CLI)',
-  'book.dspace_reconcile': 'Đối soát DSpace (CLI)',
-  'outbox.process': 'Xử lý hàng đợi Outbox',
-  'outbox.retry': 'Thử lại sự kiện Outbox lỗi',
-  'outbox.reconcile': 'Đối soát PostgreSQL với Qdrant',
 }
 
 const NAMESPACE_LABELS = {
@@ -86,10 +42,10 @@ function formatModelLabel(modelName) {
   const raw = String(modelName).trim()
   if (raw.startsWith('local/')) {
     const slug = raw.slice('local/'.length)
-    const match = slug.match(/^uth-minilm-(.+)$/i)
+    const match = slug.match(/^uth-(minilm|e5small)-(.+)$/i)
     if (match) {
-      const suffix = match[1]
-      return `UTH MiniLM (${suffix.length > 12 ? suffix.slice(0, 8) : suffix})`
+      const suffix = match[2]
+      return `UTH ${match[1].toLowerCase() === 'e5small' ? 'E5-small' : 'MiniLM'} (${suffix.length > 12 ? suffix.slice(0, 8) : suffix})`
     }
     return slug.length > 36 ? `${slug.slice(0, 33)}…` : slug
   }
@@ -304,8 +260,9 @@ function DailyTrendChart({ trend }) {
           const resolved = Number(item.resolved || 0)
           const unresolved = Number(item.unresolved || 0)
           const totalPct = total > 0 ? (total / maxTotal) * 100 : 0
-          const resolvedPct = total > 0 ? (resolved / total) * 100 : 0
-          const unresolvedPct = total > 0 ? Math.max(0, 100 - resolvedPct) : 0
+          const caveated = Number(item.caveated || 0)
+          const missing = Math.max(0, unresolved - caveated)
+          const share = count => `${total > 0 ? (count / total) * 100 : 0}%`
           const shortDate = typeof item.date === 'string' && item.date.length >= 10
             ? `${item.date.slice(8, 10)}/${item.date.slice(5, 7)}`
             : item.date
@@ -314,14 +271,15 @@ function DailyTrendChart({ trend }) {
               className="trend-col"
               role="listitem"
               key={item.date}
-              title={`${shortDate}: ${total} lượt (${resolved} đã giải quyết, ${unresolved} cần rà soát)`}
+              title={`${shortDate}: ${total} lượt (${resolved} trọn vẹn, ${caveated} kèm lưu ý, ${missing} chưa trả lời được)`}
             >
               <span className="trend-count">{total.toLocaleString('vi-VN')}</span>
               <div className="trend-track" aria-hidden="true">
                 {total > 0 && (
                   <div className="trend-bar-stack" style={{ height: `${totalPct}%` }}>
-                    {unresolved > 0 && <div className="trend-bar-unresolved" style={{ height: `${unresolvedPct}%` }} />}
-                    {resolved > 0 && <div className="trend-bar-resolved" style={{ height: `${resolvedPct}%` }} />}
+                    {missing > 0 && <div className="trend-bar-unresolved" style={{ height: share(missing) }} />}
+                    {caveated > 0 && <div className="trend-bar-caveated" style={{ height: share(caveated) }} />}
+                    {resolved > 0 && <div className="trend-bar-resolved" style={{ height: share(resolved) }} />}
                   </div>
                 )}
               </div>
@@ -331,17 +289,18 @@ function DailyTrendChart({ trend }) {
         })}
       </div>
       <div className="trend-legend">
-        <span><i className="legend-dot legend-resolved" aria-hidden="true" />Đã giải quyết</span>
-        <span><i className="legend-dot legend-unresolved" aria-hidden="true" />Cần bổ sung / dự phòng</span>
+        <span><i className="legend-dot legend-resolved" aria-hidden="true" />Trả lời trọn vẹn</span>
+        <span><i className="legend-dot legend-caveated" aria-hidden="true" />Kèm lưu ý hỏi lại thủ thư</span>
+        <span><i className="legend-dot legend-unresolved" aria-hidden="true" />Chưa trả lời được</span>
       </div>
       <details>
         <summary>Xem số liệu từng ngày</summary>
         <table>
           <caption className="sr-only">Số lượt trả lời theo ngày UTC</caption>
-          <thead><tr><th scope="col">Ngày</th><th scope="col">Tổng</th><th scope="col">Giải quyết</th><th scope="col">Rà soát</th></tr></thead>
+          <thead><tr><th scope="col">Ngày</th><th scope="col">Tổng</th><th scope="col">Trọn vẹn</th><th scope="col">Kèm lưu ý</th><th scope="col">Chưa được</th></tr></thead>
           <tbody>{trend.map(day => <tr key={day.date}>
             <th scope="row">{day.date.slice(8)}/{day.date.slice(5, 7)}</th>
-            <td>{day.total}</td><td>{day.resolved}</td><td>{day.unresolved}</td>
+            <td>{day.total}</td><td>{day.resolved}</td><td>{day.caveated || 0}</td><td>{Math.max(0, day.unresolved - (day.caveated || 0))}</td>
           </tr>)}</tbody>
         </table>
       </details>
@@ -437,19 +396,15 @@ function TechnicalSnapshot({ data }) {
   )
 }
 
-export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, circulationEnabled = true }) {
+export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, onStart, circulationEnabled = true }) {
   const [reportError, setReportError] = useState('')
   const [reportBusy, setReportBusy] = useState(false)
-  const [backupBusy, setBackupBusy] = useState(false)
-  const [backupError, setBackupError] = useState('')
-  const [backupNotice, setBackupNotice] = useState('')
   const [outboxBusy, setOutboxBusy] = useState('')
   const [outboxError, setOutboxError] = useState('')
   const [outboxNotice, setOutboxNotice] = useState('')
   const [outboxOverride, setOutboxOverride] = useState(null)
   const mounted = useRef(true)
   const outboxPending = useRef(false)
-  const backupPending = useRef(false)
 
   useEffect(() => {
     mounted.current = true
@@ -463,8 +418,6 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
   const database = (sample?.data?.database && rows?.database)
     ? { ...rows.database, ...sample.data.database }
     : (sample?.data?.database || rows?.database)
-  const isPostgres = database?.engine === 'postgresql'
-  const isSqlite = database?.engine === 'sqlite'
   const runtimeOutboxNewer = Boolean(
     outboxOverride
     && sample?.time
@@ -476,7 +429,6 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
     ? outboxOverride.data
     : (database?.outbox || null)
   const retrieval = sample?.data?.retrieval || rows?.retrieval || null
-  const schemaVersion = runtime?.schema_version ?? database?.schema_version
   const resources = runtime?.resources
   const gib = bytes => (bytes / 1073741824).toLocaleString('vi-VN', { maximumFractionDigits: 1 })
   const llm = rows?.llm
@@ -570,18 +522,13 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
     || (rows?.demo_reservations !== undefined && !circulation?.enabled)
 
   const healthItems = [
-    ...(isPostgres ? [{
+    ...(database ? [{
       label: 'Cơ sở dữ liệu PostgreSQL',
       tone: database.healthy === false ? 'warning' : 'success',
       status: database.healthy === false ? 'Gián đoạn' : 'Hoạt động',
       detail: database.pool
         ? `Pool ${database.pool.in_use}/${database.pool.size} (tối đa ${database.pool.max})${database.pool.waiting > 0 ? ` · ${database.pool.waiting} đang chờ` : ''}${database.latency?.sample_window > 0 ? ` · p95 ${database.latency.p95_ms} ms` : ''}`
         : (database.search_engine || 'PostgreSQL FTS + GIN + pg_trgm'),
-    }] : isSqlite ? [{
-      label: 'Cơ sở dữ liệu SQLite',
-      tone: 'success',
-      status: 'Hoạt động',
-      detail: runtime?.fts5_available ? 'WAL · FTS5 sẵn sàng' : 'SQLite cục bộ',
     }] : []),
     ...((database?.nodes || []).filter(node => node.name !== 'laptop').map(node => ({
       label: formatNodeLabel(node.name) + (node.name === database.node ? ' · Đang phục vụ' : ''),
@@ -589,12 +536,6 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
       status: node.online ? 'Đã kết nối' : 'Chưa có tín hiệu',
       detail: node.age == null ? 'Chưa ghi nhận kết nối' : `Lần cuối cách đây ${node.age} giây · PostgreSQL trực tiếp`,
     }))),
-    ...(rows?.ha?.nodes || []).filter(node => node.name !== 'laptop').map(node => ({
-      label: formatNodeLabel(node.name) + (node.name === rows.ha.node ? ' · Đang phục vụ' : ''),
-      tone: node.online && node.revision === rows.ha.revision ? 'success' : 'warning',
-      status: node.online ? 'Đã kết nối' : 'Chưa có tín hiệu',
-      detail: node.age == null ? 'Chưa ghi nhận kết nối' : `Lần cuối cách đây ${node.age} giây · Phiên bản dữ liệu ${node.revision}/${rows.ha.revision}`,
-    })),
     vectors !== undefined && {
       label: 'Tìm kiếm ngữ nghĩa (Qdrant)',
       tone: vectors?.configured ? (vectors.ready ? 'success' : 'warning') : '',
@@ -710,28 +651,6 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
     }
   }
 
-  async function handleDatabaseBackup() {
-    if (!isSqlite || backupPending.current) return
-    backupPending.current = true
-    setBackupBusy(true)
-    setBackupError('')
-    setBackupNotice('')
-    try {
-      const filename = await downloadApiFile(
-        '/admin/backup',
-        `uth-library-backup-${localTodayIso()}.sqlite3`,
-        { method: 'POST' },
-      )
-      if (!mounted.current) return
-      setBackupNotice(`Đã tải bản sao lưu nhất quán (${filename}). Phiên đăng nhập hiện hành đã được loại bỏ khỏi tệp sao lưu.`)
-    } catch (err) {
-      if (mounted.current) setBackupError(err.message)
-    } finally {
-      backupPending.current = false
-      if (mounted.current) setBackupBusy(false)
-    }
-  }
-
   const queue = [
     circulationEnabled && ['circulation', 'Phiếu mượn quá hạn', overview?.operations?.circulation_overdue, 'loans'],
     ['renewals', 'Gia hạn chờ xử lý', overview?.operations?.renewals_pending, 'clock'],
@@ -751,6 +670,7 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
 
   return (
     <div className="uth-overview">
+      {onStart && <QuickActions onStart={onStart} isAdmin circulationEnabled={circulationEnabled} />}
       {llm?.degraded && (
         <Notice>
           Mô hình AI đang tạm chuyển sang chế độ dự phòng có nguồn ({llm.degraded_reason || 'ngắt mạch bảo vệ'}). Câu hỏi vẫn được trả lời từ kho tri thức đã duyệt.
@@ -905,7 +825,7 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
             </section>}
             <BreakdownBars title="PHÂN BỐ THEO CHẾ ĐỘ XỬ LÝ" entries={overview.chatbot?.by_mode} labels={MODE_LABELS} />
             <BreakdownBars title="PHÂN BỐ THEO TRẠNG THÁI TRẢ LỜI" entries={overview.chatbot?.by_status} labels={STATUS_LABELS} />
-            {retrieval && (isPostgres || (retrieval.knowledge?.total ?? 0) > 0 || (retrieval.catalog?.total ?? 0) > 0) && (
+            {retrieval && (
               <div className="breakdown-block">
                 <div className="inline-actions space-between">
                   <span className="eyebrow">HYBRID SEARCH &amp; DỰ PHÒNG (PHIÊN HIỆN TẠI)</span>
@@ -1114,16 +1034,10 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
           {runtime && (
             <article className="panel showcase-card">
               <div className="inline-actions space-between showcase-head">
-                <h3>{isPostgres ? 'Tìm kiếm FTS & PostgreSQL' : 'Tìm kiếm FTS5 & Cơ sở dữ liệu'}</h3>
+                <h3>Tìm kiếm & cơ sở dữ liệu</h3>
                 <div className="inline-actions">
-                  <span className="badge info">{isPostgres ? 'PostgreSQL' : 'SQLite FTS5'}</span>
-                  {isPostgres ? (
-                    <span className="badge success">GIN + pg_trgm</span>
-                  ) : runtime.fts5_available !== undefined && (
-                    <span className={`badge ${runtime.fts5_available ? 'success' : 'warning'}`}>
-                      {runtime.fts5_available ? 'Đã kích hoạt' : 'Tắt'}
-                    </span>
-                  )}
+                  <span className="badge info">PostgreSQL</span>
+                  <span className="badge success">GIN + pg_trgm</span>
                 </div>
               </div>
               <p className="muted">
@@ -1146,24 +1060,14 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
               </>}
               <dl className="metric-pairs">
                 <div>
-                  <dt>{isPostgres ? 'Sách lập chỉ mục FTS' : 'Sách lập chỉ mục FTS5'}</dt>
-                  <dd>
-                    {isPostgres
-                      ? Number(database?.indexed_books ?? runtime.books_fts_rows ?? 0).toLocaleString('vi-VN')
-                      : (runtime.books_fts_rows !== undefined ? Number(runtime.books_fts_rows).toLocaleString('vi-VN') : '—')}
-                  </dd>
+                  <dt>Sách trong chỉ mục tìm kiếm</dt>
+                  <dd>{database?.indexed_books !== undefined ? Number(database.indexed_books).toLocaleString('vi-VN') : '—'}</dd>
                 </div>
                 <div>
                   <dt>Phiên bản lược đồ DB</dt>
-                  <dd>
-                    {schemaVersion !== undefined
-                      ? (typeof schemaVersion === 'string' && schemaVersion.includes('_')
-                        ? schemaVersion
-                        : `v${schemaVersion}`)
-                      : '—'}
-                  </dd>
+                  <dd>{database?.schema_version ?? '—'}</dd>
                 </div>
-                {isPostgres && database?.pool && (
+                {database?.pool && (
                   <div>
                     <dt>Kết nối pool (đang dùng / tổng)</dt>
                     <dd>
@@ -1172,7 +1076,7 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
                     </dd>
                   </div>
                 )}
-                {isPostgres && database?.latency && (
+                {database?.latency && (
                   <div>
                     <dt>Độ trễ DB p50 / p95</dt>
                     <dd>{Number(database.latency.p50_ms ?? 0).toFixed(1)} / {Number(database.latency.p95_ms ?? 0).toFixed(1)} ms</dd>
@@ -1248,30 +1152,10 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, ci
           </div>
         </div>
         <div className="panel stack backup-panel">
-          <h3>
-            {isPostgres ? 'Sao lưu cơ sở dữ liệu (PostgreSQL)'
-              : isSqlite ? 'Sao lưu cơ sở dữ liệu (SQLite)' : 'Sao lưu cơ sở dữ liệu'}
-          </h3>
-          {isPostgres && (
-            <p className="subtle">
-              Chế độ PostgreSQL dùng <code>pg_dump -Fc -n uth_library</code> ngoài ứng dụng hoặc <code>scripts/export_postgres_snapshot.py</code> để xuất bản chụp SQLite dự phòng.
-            </p>
-          )}
-          {isSqlite && (
-            <>
-              <p className="subtle">Tạo bản chụp nhất quán trực tuyến (loại bỏ phiên đăng nhập để bảo mật) và lưu về máy quản trị viên.</p>
-              <div className="inline-actions">
-                <button type="button" className="secondary" disabled={busy || backupBusy} onClick={handleDatabaseBackup}>
-                  <Icon name="download" size={16} />{backupBusy ? 'Đang tạo bản sao lưu…' : 'Tải bản sao lưu (.sqlite3)'}
-                </button>
-              </div>
-              <ErrorNotice>{backupError}</ErrorNotice>
-              {backupNotice && <small className="subtle" role="status" aria-atomic="true">{backupNotice}</small>}
-            </>
-          )}
-          {!isPostgres && !isSqlite && (
-            <p className="subtle">Chưa xác định loại cơ sở dữ liệu. Hãy kiểm tra lại trạng thái hệ thống trước khi sao lưu.</p>
-          )}
+          <h3>Sao lưu cơ sở dữ liệu</h3>
+          <p className="subtle">
+            Máy chủ tự sao lưu toàn bộ dữ liệu mỗi đêm bằng <code>pg_dump</code> và kiểm tra lại từng bản. Cách khôi phục nằm trong tài liệu vận hành (<code>docs/operations.md</code>).
+          </p>
         </div>
       </div>
       {audit.length > 0 && (

@@ -75,6 +75,16 @@ def variants(text):
     return []
 
 
+_EXERCISES = re.compile(
+    r"^(?:(?:hay|ban|giup|ho|cho|em|minh|toi|muon|can|nho) )*(?:tao|soan|ra|lam|viet|dat)(?: (?:giup|ho|cho|em|minh|toi|cac|mot|vai|nhung|bo|\d{1,2}))*"
+    r" (?:cau hoi|cau trac nghiem|trac nghiem|bai tap|de|flashcard|the|quiz)(?: (?:on tap|on thi|on|trac nghiem|tu luan|kiem tra|thi thu))*(?: (?:mon|ve|cho|cua|hoc phan))+ (?P<topic>\S.*)$"
+)
+
+
+def nfc_words(text):
+    return unicodedata.normalize("NFC", text).strip(" .,;:?!").split()
+
+
 def study_answer(state, text):
     from .advanced_search import _present, beginner_evidence, rerank
     from .assistant import result
@@ -100,8 +110,17 @@ def study_answer(state, text):
             q,
         )
     )
+    exercises = _EXERCISES.match(q)
+    if exercises:
+        topic = " ".join(nfc_words(text)[-len(exercises["topic"].split()):])
+        return result(
+            "**Mình chưa tự soạn câu hỏi ôn tập cho một môn.** Bạn có hai cách:\n\n"
+            f"- Tìm sách bài tập hoặc câu hỏi ôn tập về **{topic}** trong danh mục.\n"
+            "- Mở **Góc học tập**, chọn **Đọc tệp riêng** và tải bài giảng của bạn lên. Website tạo thẻ ôn tập từ tệp đó.",
+            suggestions=[f"Tìm sách bài tập {topic}", f"Lộ trình học {topic} 4 tuần"],
+        )
     if not research and not re.search(
-        r"\b(?:lo trinh|ke hoach hoc|muon hoc .+ trong \d+ (?:tuan|thang))\b", q
+        r"\b(?:lo trinh|ke hoach (?:tu )?(?:hoc|on)|muon hoc .+ trong \d+ (?:tuan|thang))\b", q
     ):
         return None
     if re.search(r"\b(?:gia han|phi phat|quy dinh|gio mo cua)\b", q):
@@ -122,8 +141,8 @@ def study_answer(state, text):
             return None
         dyn_raw = (
             re.search(
-                r"(?:lộ trình|lo trinh|kế hoạch|ke hoach)\s+(?:tự\s+|tu\s+)?(?:học|hoc)\s+(?:về\s+|ve\s+)?(?!trong\s+\d)(.+?)"
-                r"(?:\s+trong\s+\d{1,4}\s+(?:tuần|tuan|tháng|thang)|\s+\d{1,4}\s+(?:tuần|tuan|tháng|thang)|[?!.]*$)",
+                r"(?:lộ trình|lo trinh|kế hoạch|ke hoach)\s+(?:tự\s+|tu\s+)?(?:học|hoc|ôn thi|on thi|ôn tập|on tap|ôn|on)\s+(?:(?:về|ve|môn|mon)\s+)?(?!trong\s+\d)(.+?)"
+                r"(?:\s+trong\s+\d{1,4}\s+(?:ngày|ngay|tuần|tuan|tháng|thang)|\s+\d{1,4}\s+(?:ngày|ngay|tuần|tuan|tháng|thang)|[?!.]*$)",
                 text,
                 re.IGNORECASE,
             )
@@ -148,25 +167,36 @@ def study_answer(state, text):
                 suggestions=["Lộ trình học Python 8 tuần", "Kế hoạch học Logistics 4 tuần"],
             )
     goal = topics[-1]
-    duration = re.search(r"\b(\d{1,4}) (tuan|thang)\b", q)
-    weeks = int(duration[1]) * (4 if duration[2] == "thang" else 1) if duration else 6
-    if not research and not 3 <= weeks <= 52:
+    duration = re.search(r"\b(\d{1,4}) (ngay|tuan|thang)\b", q)
+    unit, length = "Tuần", int(duration[1]) * (4 if duration[2] == "thang" else 1) if duration else 6
+    if duration and (duration[2] == "ngay" or length < 3):
+        unit, length = "Ngày", length if duration[2] == "ngay" else length * 7
+    if not research and not 3 <= length <= (52 if unit == "Tuần" else 60):
         return result(
-            "Hãy chọn khoảng từ 3 đến 52 tuần để chia thành ba giai đoạn.", "clarify"
+            "Bạn chọn khoảng từ 3 ngày đến 52 tuần để mình chia thành ba giai đoạn nhé.", "clarify"
         )
+    exam = bool(re.search(r"\bke hoach on\b|\bon (?:thi|tap)\b", q))
     intro = ["Gợi ý học tập cá nhân, không phải chương trình chính thức của UTH."]
     if research:
         intro.append(
             f"Chủ đề nghiên cứu: {goal}. Xác định câu hỏi, so sánh phương pháp và ghi lại giới hạn từng nguồn."
         )
     else:
-        a, b = weeks // 3, 2 * weeks // 3
+        a, b = length // 3, 2 * length // 3
+
+        def span(start, end):
+            return f"{unit} {start}" if start == end else f"{unit} {start}–{end}"
+
         first = "Python" if "Python" in topics else goal
         intro.extend(
             [
-                f"Tuần 1–{a}: ôn nền tảng {first}, lập bảng thuật ngữ.",
-                f"Tuần {a + 1}–{b}: thực hành {goal} qua hai bài tập và ghi lại kết quả.",
-                f"Tuần {b + 1}–{weeks}: làm một dự án nhỏ về {goal}, đối chiếu và trích dẫn tài liệu.",
+                f"{span(1, a)}: ôn nền tảng {first}, lập bảng thuật ngữ.",
+                f"{span(a + 1, b)}: giải bài tập {goal} theo từng chương và ghi lại lỗi sai."
+                if exam
+                else f"{span(a + 1, b)}: thực hành {goal} qua hai bài tập và ghi lại kết quả.",
+                f"{span(b + 1, length)}: làm bài tổng hợp có bấm giờ, xem lại các lỗi đã ghi."
+                if exam
+                else f"{span(b + 1, length)}: làm một dự án nhỏ về {goal}, đối chiếu và trích dẫn tài liệu.",
             ]
         )
     keywords = list(dict.fromkeys([goal, *variants(goal)]))

@@ -21,7 +21,7 @@ const adminGroups = [
     label: 'ĐIỀU HÀNH',
     items: [
       { id: 'status', title: 'Tổng quan & Hệ thống', icon: 'monitor', adminOnly: true },
-      { id: 'tasks', title: 'Công việc & đối chiếu', icon: 'check' },
+      { id: 'tasks', title: 'Công việc hôm nay', icon: 'check' },
       { id: 'circulation', title: 'Quản lý mượn trả', icon: 'loans', requiresCirculation: true },
       { id: 'renewals', title: 'Yêu cầu gia hạn', icon: 'refresh' },
       { id: 'users', title: 'Tài khoản người dùng', icon: 'user', adminOnly: true },
@@ -50,7 +50,7 @@ const adminNavItems = adminGroups.flatMap(group => group.items)
 const adminTabIds = new Set(adminNavItems.map(item => item.id))
 const adminOnlyTabIds = new Set(adminNavItems.filter(item => item.adminOnly).map(item => item.id))
 const isStaffRole = role => role === 'admin' || role === 'librarian'
-const defaultPortalTabForRole = role => (role === 'admin' ? 'status' : 'knowledge')
+const defaultPortalTabForRole = role => (role === 'admin' ? 'status' : 'tasks')
 const resolvePortalTabForRole = (tab, role) => {
   const safe = adminTabIds.has(tab) ? tab : defaultPortalTabForRole(role)
   if (role !== 'admin' && adminOnlyTabIds.has(safe)) return defaultPortalTabForRole(role)
@@ -106,10 +106,10 @@ export default function App() {
   const [user, setUser] = useState(null)
   const [sessionLoading, setSessionLoading] = useState(true)
   const [health, setHealth] = useState(null)
-  const [connected, setConnected] = useState(false)
+  const [connected, setConnected] = useState(null) // null until the first health reply
   const resting = Boolean(useServerRetryUntil())
   const connectionLabel = resting ? 'Dịch vụ tạm nghỉ'
-    : connected ? 'Đã kết nối dịch vụ thư viện' : 'Chưa kết nối được dịch vụ thư viện'
+    : connected ? 'Đã kết nối dịch vụ thư viện' : connected === null ? 'Đang kết nối dịch vụ thư viện' : 'Chưa kết nối được dịch vụ thư viện'
   const [auth, setAuth] = useState(false)
   const [drawer, setDrawer] = useState(false)
   const [error, setError] = useState('')
@@ -538,7 +538,7 @@ export default function App() {
         <button className="icon-button sidebar-close" aria-label="Đóng điều hướng" onClick={() => setDrawer(false)}><Icon name="close" /></button>
         {isStaff ? (
           <>
-            <a className="brand" href={isAdmin ? '#admin' : '#admin/knowledge'} onClick={event => { event.preventDefault(); navigateAdmin(defaultPortalTabForRole(user.role)) }} aria-label={isAdmin ? 'Cổng quản trị Thư viện UTH' : 'Không gian thủ thư Thư viện UTH'}>
+            <a className="brand" href={isAdmin ? '#admin' : '#admin/tasks'} onClick={event => { event.preventDefault(); navigateAdmin(defaultPortalTabForRole(user.role)) }} aria-label={isAdmin ? 'Cổng quản trị Thư viện UTH' : 'Không gian thủ thư Thư viện UTH'}>
               <img src={uthLogo} width="364" height="69" alt="" />
               <span className="brand-stack">
                 <span>Thư viện UTH</span>
@@ -675,14 +675,13 @@ export default function App() {
               <Icon name={themeInfo.icon} size={18} />
             </button>
             <div className={`connection ${connected && !resting ? 'online' : ''}`} role="status" aria-label={connectionLabel} title={connectionLabel}>
-              <span aria-hidden="true" />{resting ? connectionLabel : connected ? 'Đã kết nối' : 'Chưa kết nối'}
+              <span aria-hidden="true" />{resting ? connectionLabel : connected ? 'Đã kết nối' : connected === null ? 'Đang kết nối' : 'Chưa kết nối'}
             </div>
           </div>
         </header>
         <main id="main-content" tabIndex={-1} className={`main-content ${!isStaff && view === 'chat' ? 'chat-page' : ''}`}>
           <Shortcuts staff={isStaff}/>
           <div className="global-error">
-            {health?.capabilities?.defense_demo && <div className="demo-banner" role="status">Bản trình diễn trên laptop · Dữ liệu riêng. Chỉ dùng tài khoản thử.</div>}
             <ErrorNotice>{error}</ErrorNotice>
             {error && <button className="text-button" onClick={() => setError('')}>Đóng thông báo</button>}
           </div>
@@ -708,7 +707,8 @@ export default function App() {
             <Suspense fallback={<div className="loading-state" role="status">Đang tải trang…</div>}>
               {!isStaff && view === 'study' && !sessionLoading && <Study key={user?.id || 'guest'} user={user} history={history} resume={openChat} circulation={circulationEnabled} login={openAuthModal} />}
               {!isStaff && view === 'catalog' && <Catalog key={user?.id || 'guest'} persistHash user={user} circulationEnabled={circulationEnabled} onLogin={openAuthModal} onAskAssistant={handleAskAssistantFromBook} />}
-              {!isStaff && view === 'loans' && !sessionLoading && <Loans key={user?.id || 'guest'} user={user} circulationEnabled={circulationEnabled} configured={Boolean(health?.capabilities?.library_loans_configured)} renewalConfigured={Boolean(health?.capabilities?.library_configured)} demoEnabled={demoEnabled} onLogin={openAuthModal} />}
+              {!isStaff && view === 'loans' && !sessionLoading && connected === null && <div className="loading-state" role="status">Đang tải sách đang mượn…</div>}
+              {!isStaff && view === 'loans' && !sessionLoading && connected !== null && <Loans key={user?.id || 'guest'} user={user} circulationEnabled={circulationEnabled} configured={Boolean(health?.capabilities?.library_loans_configured)} renewalConfigured={Boolean(health?.capabilities?.library_configured)} demoEnabled={demoEnabled} onLogin={openAuthModal} />}
               {!isStaff && view === demoLink.id && <DemoLibrary key={user?.id || 'guest'} enabled={health ? Boolean(demoEnabled) : undefined} user={user} sessionLoading={sessionLoading} onLogin={openAuthModal} />}
               {view === 'account' && user && <Account key={user.id} user={user} health={health} onLogout={() => logout().catch(() => {})} onDeleted={() => { resetSession(); navigate('chat') }} />}
               {view === 'admin' && isStaff && <Admin mobilePicker={mobileAdminPicker} key={user.id} user={user} activeTab={effectiveAdminTab} onTabChange={navigateAdmin} onStatusSummary={setAdminBadges} onBadgesDirty={refreshAdminBadges} circulationEnabled={circulationEnabled} />}

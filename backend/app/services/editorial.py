@@ -7,7 +7,7 @@ from difflib import SequenceMatcher
 
 from fastapi import HTTPException
 
-from .knowledge import decode_row
+from .knowledge import KnowledgeInput, decode_row
 from .rag_service import normalize, row_fingerprint
 
 
@@ -32,9 +32,13 @@ def revision(row):
     return hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()
 
 
+def only_writer(db):
+    """Keeps two imports from adding the same page twice: neither sees what the other has not committed."""
+    db.execute('LOCK TABLE knowledge IN SHARE ROW EXCLUSIVE MODE')
+
+
 def require_editable(db, user, row_id):
-    lock = ' FOR UPDATE' if getattr(db, 'postgres', False) else ''
-    row = db.execute('SELECT * FROM knowledge WHERE id=?' + lock, (row_id,)).fetchone()
+    row = db.execute('SELECT * FROM knowledge WHERE id=? FOR UPDATE', (row_id,)).fetchone()
     if not row:
         raise HTTPException(404, 'Không tìm thấy nội dung.')
     if db.execute("SELECT 1 FROM knowledge_review WHERE knowledge_id=? AND state='pending'", (row_id,)).fetchone():
@@ -47,6 +51,57 @@ def require_editable(db, user, row_id):
 def snapshot(db, actor, row):
     db.execute('INSERT INTO knowledge_versions(knowledge_id,actor,snapshot) VALUES(?,?,?)',
                (row['id'], actor, json.dumps(decode_row(row), ensure_ascii=False)))
+
+
+_PROPOSAL = 'proposal:'
+
+
+def store_proposal(db, user, row, body):
+    """Keep suggested changes to a published entry. Readers go on seeing the published text until an administrator approves."""
+    version = db.execute('INSERT INTO knowledge_versions(knowledge_id,actor,snapshot) VALUES(?,?,?) RETURNING id',
+                         (row['id'], user['id'], json.dumps({**body.model_dump(mode='json'), 'proposal': True}, ensure_ascii=False))).fetchone()[0]
+    db.execute("INSERT INTO knowledge_review(knowledge_id,state,submitter,note) VALUES(?,'pending',?,?) "
+               "ON CONFLICT(knowledge_id) DO UPDATE SET state='pending',submitter=excluded.submitter,note=excluded.note",
+               (row['id'], user['id'], f'{_PROPOSAL}{version}'))
+
+
+def split_note(note):
+    """The version a review is about, or None for a plain draft, and what the reviewer wrote."""
+    if not (note or '').startswith(_PROPOSAL):
+        return None, note or ''
+    version, _, reason = note[len(_PROPOSAL):].partition('\n')
+    return int(version), reason
+
+
+def returned_note(note, reason):
+    version, _ = split_note(note)
+    return reason if version is None else f'{_PROPOSAL}{version}\n{reason}'
+
+
+def with_proposals(db, entries):
+    """Show the suggested text next to the published one."""
+    held = {}
+    for entry in entries:
+        version, entry['review_note'] = split_note(entry.get('review_note'))
+        entry['proposal'] = None
+        if version is not None:
+            held[version] = entry
+    if held:
+        marks = ','.join('?' for _ in held)
+        for row in db.execute(f'SELECT id,snapshot FROM knowledge_versions WHERE id IN ({marks})', tuple(held)):
+            held[row['id']]['proposal'] = json.loads(row['snapshot'])
+    return entries
+
+
+def proposed_entry(db, note):
+    """The suggested text ready to publish, or None when the review is about a draft."""
+    version, _ = split_note(note)
+    if version is None:
+        return None
+    row = db.execute('SELECT snapshot FROM knowledge_versions WHERE id=?', (version,)).fetchone()
+    if not row:
+        raise HTTPException(409, 'Không còn nội dung đề xuất. Hãy trả lại để cán bộ gửi lại.')
+    return KnowledgeInput.model_validate({**json.loads(row['snapshot']), 'published': True})
 
 
 def remember_batch(db, target, actor, before):
@@ -63,8 +118,7 @@ def remember_batch(db, target, actor, before):
 
 
 def undo_batch(db, batch_id, user):
-    lock = ' FOR UPDATE' if getattr(db, 'postgres', False) else ''
-    batch = db.execute('SELECT * FROM import_batches WHERE id=?' + lock, (batch_id,)).fetchone()
+    batch = db.execute('SELECT * FROM import_batches WHERE id=? FOR UPDATE', (batch_id,)).fetchone()
     if not batch:
         raise HTTPException(404, 'Không tìm thấy lô nhập.')
     if user['role'] != 'admin' and batch['actor'] != user['id']:
@@ -76,7 +130,7 @@ def undo_batch(db, batch_id, user):
         raise HTTPException(409, 'Một mục trong lô đã bị xóa.')
     for old, current in json.loads(batch['changes']):
         key = current['id']
-        row = db.execute(f'SELECT * FROM {target} WHERE id=?' + lock, (key,)).fetchone()
+        row = db.execute(f'SELECT * FROM {target} WHERE id=? FOR UPDATE', (key,)).fetchone()
         if not row or dict(row) != current:
             raise HTTPException(409, f'Mục #{key} đã thay đổi. Không hoàn tác lô này.')
         if target == 'knowledge':
@@ -90,9 +144,8 @@ def undo_batch(db, batch_id, user):
         if old is None:
             db.execute(f'DELETE FROM {target} WHERE id=?', (key,))
         else:
-            if getattr(db, 'postgres', False):
-                # Batches created before migration stored a SQLite integer flag.
-                old['published'] = bool(old['published'])
+            # The oldest batches stored the flag as 0 or 1.
+            old['published'] = bool(old['published'])
             fields = [k for k in current if k != 'id']
             db.execute(f'UPDATE {target} SET ' + ','.join(f'{k}=?' for k in fields) + ' WHERE id=?',
                        (*[old[k] for k in fields], key))

@@ -184,7 +184,7 @@ export default function BookDetails({
             <span className="badge">{isDigital ? 'Tài liệu trực tuyến' : 'Tài liệu giấy'}</span>
             {book.year && <span className="badge">{book.year}</span>}
             {circBadge && (
-              <span className={`badge ${activeCirc.available > 0 ? 'success' : 'warning'}`} title={circBadge.title}>
+              <span className={`badge ${circBadge.tone}`} title={circBadge.title}>
                 {circBadge.label}
               </span>
             )}
@@ -211,9 +211,11 @@ export default function BookDetails({
                 <div className="stack">
                   <div className="circulation-panel-row">
                     <div>
-                      <strong>Mượn tài liệu giấy</strong>
+                      <strong>{activeCirc?.read_on_site ? 'Đọc tại thư viện' : 'Mượn tài liệu giấy'}</strong>
                       <p className="subtle">
-                        {activeCirc
+                        {activeCirc?.read_on_site
+                          ? 'Tài liệu này không cho mượn về nhà. Bạn mang thẻ đến quầy và ghi mượn đọc tại chỗ.'
+                          : activeCirc
                           ? (activeCirc.stock_default
                             ? (activeCirc.available > 0
                               ? 'Bạn đăng ký được trên website. Thủ thư kiểm tra bản sách trên kệ khi giao.'
@@ -237,7 +239,7 @@ export default function BookDetails({
                     </div>
                     {loanHint && <div className="loan-slip"><span>Mã phiếu</span><strong>#{userLoan.id}</strong></div>}
                     <div className="inline-actions">
-                      {!userLoan ? (
+                      {!userLoan ? !activeCirc?.read_on_site && (
                         <button
                           type="button"
                           className="primary"

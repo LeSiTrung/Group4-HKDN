@@ -1,7 +1,7 @@
 """Comprehensive tests for scripts/audit_catalog_quality.py.
 
 Follows TDD & quality-engineering practices:
-- Synthetic tmp_path fixtures across catalog.json, OPAC JSONL, OPAC MARC, DSpace, and SQLite.
+- Synthetic tmp_path fixtures across catalog.json, OPAC JSONL, OPAC MARC and DSpace.
 - Covers every check category aligned with Security > Accuracy > Speed priorities.
 - Verifies zero false positives on valid Vietnamese UTF-8 (NFC and NFD).
 - Proves strict read-only immutability (SHA-256 unchanged) and zero network/socket calls.
@@ -15,7 +15,6 @@ import hashlib
 import json
 import random
 import socket
-import sqlite3
 import subprocess
 import sys
 import time
@@ -23,8 +22,6 @@ import unicodedata
 from pathlib import Path
 
 import pytest
-from app.database.connection import Store
-from app.services.catalog import BookInput, save_book
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT_PATH = REPO_ROOT / "scripts" / "audit_catalog_quality.py"
@@ -255,7 +252,7 @@ def test_wrapped_json_containers_supported(tmp_path, wrapper_key):
     assert report["summary"]["total_findings"] == 0
 
 
-def test_clean_opac_jsonl_marc_dspace_and_sqlite_fixtures(tmp_path):
+def test_clean_opac_jsonl_marc_and_dspace_fixtures(tmp_path):
     # OPAC JSONL with both physical (category 1) and digital (category 32 + Dewey) listings.
     opac_path = tmp_path / "catalog-listings.jsonl"
     opac_rows = [
@@ -291,51 +288,16 @@ def test_clean_opac_jsonl_marc_dspace_and_sqlite_fixtures(tmp_path):
         json.dumps(_clean_dspace_snapshot(), ensure_ascii=False), encoding="utf-8"
     )
 
-    # SQLite fixture using real Store schema (books + book_marc + books_discovery).
-    db_path = tmp_path / "catalog.sqlite3"
-    store = Store(db_path)
-    with store.connect() as db:
-        saved = save_book(
-            db,
-            BookInput(
-                title="Cơ sở thiết kế đường ô tô",
-                author="Võ Văn Hùng",
-                year="2020",
-                kind="books",
-                subjects="Đường ô tô; Hạ tầng giao thông",
-                description="Giáo trình thiết kế hình học đường bộ.",
-                source_url="https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=9001",
-                checked_at="2026-10-28",
-                published=True,
-            ),
-        )
-        db.execute(
-            "INSERT INTO book_marc(book_id, source_url, checked_at, snapshot_sha256, subjects, summary, audience) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (
-                saved["id"],
-                saved["source_url"],
-                "2026-10-29",
-                "a" * 64,
-                "Giao thông — Đường bộ",
-                "Tài liệu thiết kế tuyến đường ô tô.",
-                "Sinh viên kỹ thuật xây dựng công trình giao thông.",
-            ),
-        )
-    db_sha_before = _sha256(db_path)
-
     report = audit.audit_inputs(
-        [opac_path, marc_path, dspace_path, db_path], current_year=2026
+        [opac_path, marc_path, dspace_path], current_year=2026
     )
 
-    assert _sha256(db_path) == db_sha_before
-    assert report["summary"]["total_records"] == 5
+    assert report["summary"]["total_records"] == 4
     assert report["summary"]["total_findings"] == 0
     assert report["summary"]["schemas_detected"] == {
         "dspace_snapshot": 1,
         "opac_listing": 2,
         "opac_marc": 1,
-        "sqlite_catalog": 1,
     }
 
 
@@ -1140,127 +1102,6 @@ def test_audit_throughput_on_200_synthetic_records(tmp_path):
     assert report["summary"]["speed_metrics"]["records_per_second"] > 500
 
 
-def test_sqlite_books_left_join_book_marc_without_discovery_view(tmp_path):
-    """Verify read-only LEFT JOIN book_marc extracts ISBN, call number, MARC 856 URLs, and summary errors."""
-    db_path = tmp_path / "marc_join.sqlite3"
-    conn = sqlite3.connect(db_path)
-    try:
-        conn.executescript(
-            """
-            CREATE TABLE books (
-                id INTEGER PRIMARY KEY,
-                title TEXT NOT NULL,
-                author TEXT NOT NULL,
-                year TEXT NOT NULL,
-                kind TEXT NOT NULL,
-                subjects TEXT NOT NULL,
-                description TEXT NOT NULL,
-                source_url TEXT NOT NULL,
-                checked_at TEXT NOT NULL,
-                published INTEGER NOT NULL
-            );
-            CREATE TABLE book_marc (
-                book_id INTEGER PRIMARY KEY,
-                source_url TEXT NOT NULL,
-                subjects TEXT NOT NULL,
-                summary TEXT NOT NULL,
-                audience TEXT NOT NULL,
-                isbn TEXT NOT NULL DEFAULT '',
-                call_number TEXT NOT NULL DEFAULT '',
-                marc_json TEXT NOT NULL DEFAULT ''
-            );
-            """
-        )
-        marc_1 = json.dumps(
-            [
-                {"tag": "020", "value": "__\t$a978-604-0-55555-1"},
-                {"tag": "090", "value": "__\t$a624.2$bN3"},
-            ],
-            ensure_ascii=False,
-        )
-        marc_2 = json.dumps(
-            [
-                {"tag": "020", "value": "__\t$a9786040555551"},
-                {
-                    "tag": "856",
-                    "value": "42\t$uhttp://opac.ut.edu.vn/legacy/2$3Liên kết HTTP",
-                },
-            ],
-            ensure_ascii=False,
-        )
-        conn.execute(
-            "INSERT INTO books VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (
-                1,
-                "Kỹ thuật giao thông đô thị",
-                "Nguyễn Văn M",
-                "2022",
-                "books",
-                "Giao thông",
-                "Giáo trình chuyên ngành.",
-                "https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=1",
-                "2026-10-28",
-                1,
-            ),
-        )
-        conn.execute(
-            "INSERT INTO book_marc VALUES (?,?,?,?,?,?,?,?)",
-            (
-                1,
-                "https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=1",
-                "Đô thị — Quy hoạch",
-                "Tóm tắt có ký tự điều khiển\x14ẩn.",
-                "",
-                "",
-                "",
-                marc_1,
-            ),
-        )
-        conn.execute(
-            "INSERT INTO books VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (
-                2,
-                "Kỹ thuật giao thông đô thị tập 2",
-                "Trần Văn N",
-                "2023",
-                "digital",
-                "Giao thông",
-                "Tài liệu chuyên khảo.",
-                "https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=2",
-                "2026-10-28",
-                1,
-            ),
-        )
-        conn.execute(
-            "INSERT INTO book_marc VALUES (?,?,?,?,?,?,?,?)",
-            (
-                2,
-                "https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=2",
-                "Giao thông",
-                "Nội dung chuẩn.",
-                "",
-                "",
-                "KS-624.2-T2",
-                marc_2,
-            ),
-        )
-        conn.commit()
-    finally:
-        conn.close()
-
-    sha_before = _sha256(db_path)
-    report = audit.audit_inputs([db_path], current_year=2026)
-
-    assert _sha256(db_path) == sha_before
-    rules_subrules = {
-        (f["record_id"], f["rule"], f["subrule"]) for f in report["findings"]
-    }
-    assert ("1", "encoding_error", "control_char") in rules_subrules
-    assert ("2", "duplicate_isbn", "normalized_isbn_collision") in rules_subrules
-    assert ("2", "unsafe_url", "insecure_http") in rules_subrules
-    assert ("2", "kind_mismatch", "digital_with_physical_signals") in rules_subrules
-
-
 def test_ground_truth_synthetic_sensitivity_and_specificity(tmp_path):
     """Planted-defect benchmark verifying 100% sensitivity on defects & 100% specificity on clean rows."""
     clean_records = [
@@ -1409,77 +1250,36 @@ def test_ground_truth_synthetic_sensitivity_and_specificity(tmp_path):
     assert report["summary"]["affected_records"] == len(planted_defects)
 
 
-def test_sqlite_streaming_equivalence_and_throughput_regression(tmp_path):
-    """Verify streaming SQLite audit matches non-streaming load_inputs() identically & stays fast."""
-    db_path = tmp_path / "perf1000.sqlite3"
-    conn = sqlite3.connect(db_path)
-    try:
-        conn.executescript(
-            """
-            CREATE TABLE books (
-                id INTEGER PRIMARY KEY,
-                title TEXT NOT NULL,
-                author TEXT NOT NULL,
-                year TEXT NOT NULL,
-                kind TEXT NOT NULL,
-                subjects TEXT NOT NULL,
-                description TEXT NOT NULL,
-                source_url TEXT NOT NULL,
-                checked_at TEXT NOT NULL,
-                published INTEGER NOT NULL
-            );
-            CREATE TABLE book_marc (
-                book_id INTEGER PRIMARY KEY,
-                source_url TEXT NOT NULL,
-                subjects TEXT NOT NULL,
-                summary TEXT NOT NULL,
-                audience TEXT NOT NULL
-            );
-            """
-        )
-        book_rows = [
-            (
-                i + 1,
-                f"Giáo trình Kỹ thuật hàng hải tập {i}",
-                "" if i % 50 == 0 else f"Tác giả {i % 200}",
-                "" if i % 100 == 0 else str(2000 + (i % 26)),
-                "books" if i % 2 == 0 else "digital",
-                "Hàng hải; Vận tải biển",
-                "Bản in sách giấy." if i % 2 == 0 else "Tài liệu số đọc trực tuyến.",
-                (
-                    f"https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId={50000 + i}"
-                    if i % 2 == 0
-                    else f"https://thuvienso.ut.edu.vn/items/00000000-0000-4000-8000-{i:012d}"
-                ),
-                "2026-10-28",
-                1,
-            )
-            for i in range(1000)
-        ]
-        marc_rows = [
-            (
-                i + 1,
-                f"https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId={50000 + i}",
-                "Hàng hải — Tàu thủy",
-                f"Tóm tắt nội dung quyển {i}.",
-                "",
-            )
-            for i in range(0, 1000, 2)
-        ]
-        conn.executemany("INSERT INTO books VALUES (?,?,?,?,?,?,?,?,?,?)", book_rows)
-        conn.executemany("INSERT INTO book_marc VALUES (?,?,?,?,?)", marc_rows)
-        conn.commit()
-    finally:
-        conn.close()
+def test_streaming_equivalence_and_throughput_regression(tmp_path):
+    """Verify the streaming audit matches non-streaming load_inputs() identically & stays fast."""
+    path = tmp_path / "perf1000.json"
+    path.write_text(json.dumps([
+        {
+            "id": i + 1,
+            "title": f"Giáo trình Kỹ thuật hàng hải tập {i}",
+            "author": "" if i % 50 == 0 else f"Tác giả {i % 200}",
+            "year": "" if i % 100 == 0 else str(2000 + (i % 26)),
+            "kind": "books" if i % 2 == 0 else "digital",
+            "subjects": "Hàng hải; Vận tải biển",
+            "description": "Bản in sách giấy." if i % 2 == 0 else "Tài liệu số đọc trực tuyến.",
+            "source_url": (
+                f"https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId={50000 + i}"
+                if i % 2 == 0
+                else f"https://thuvienso.ut.edu.vn/items/00000000-0000-4000-8000-{i:012d}"
+            ),
+            "checked_at": "2026-10-28",
+        }
+        for i in range(1000)
+    ], ensure_ascii=False), encoding="utf-8")
 
-    sha_before = _sha256(db_path)
-    report = audit.audit_inputs([db_path], current_year=2026)
-    assert _sha256(db_path) == sha_before
+    sha_before = _sha256(path)
+    report = audit.audit_inputs([path], current_year=2026)
+    assert _sha256(path) == sha_before
     assert report["summary"]["total_records"] == 1000
     assert report["summary"]["speed_metrics"]["records_per_second"] > 1500
 
     # Cross-check streaming audit_inputs() against batch load_inputs() + _check_duplicates().
-    records, _, _, parse_findings = audit.load_inputs([db_path])
+    records, _, _, parse_findings = audit.load_inputs([path])
     batch_findings = list(parse_findings)
     for rec in records:
         batch_findings.extend(audit._check_missing_fields(rec, current_year=2026))
@@ -1489,41 +1289,6 @@ def test_sqlite_streaming_equivalence_and_throughput_regression(tmp_path):
         batch_findings.extend(audit._check_speed_hygiene(rec))
     batch_findings.extend(audit._check_duplicates(records))
     assert len(batch_findings) == report["summary"]["total_findings"]
-
-
-def test_sqlite_wal_mode_read_only_creates_zero_wal_or_shm_sidecars(tmp_path):
-    """Opening a quiescent WAL-mode SQLite DB read-only must NOT create -wal/-shm files."""
-    db_path = tmp_path / "wal_readonly.sqlite3"
-    store = Store(db_path)
-    with store.connect() as db:
-        save_book(
-            db,
-            BookInput(
-                title="Giáo trình Cảng biển hiện đại",
-                author="TS. Lê Văn P",
-                year="2024",
-                kind="books",
-                source_url="https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=7001",
-                checked_at="2026-10-28",
-                published=True,
-            ),
-        )
-    # Confirm WAL mode header bytes (2, 2) and clean checkpoint with no sidecars.
-    header = db_path.read_bytes()[:20]
-    assert header[18:20] == b"\x02\x02"
-    wal_path = Path(f"{db_path}-wal")
-    shm_path = Path(f"{db_path}-shm")
-    assert not wal_path.exists()
-    assert not shm_path.exists()
-    sha_before = _sha256(db_path)
-
-    report = audit.audit_inputs([db_path], current_year=2026)
-
-    assert report["summary"]["total_records"] == 1
-    assert report["summary"]["total_findings"] == 0
-    assert _sha256(db_path) == sha_before
-    assert not wal_path.exists(), "Read-only audit must not create -wal sidecar"
-    assert not shm_path.exists(), "Read-only audit must not create -shm sidecar"
 
 
 # ---------------------------------------------------------------------------
@@ -1581,34 +1346,6 @@ def test_zero_network_imports_and_zero_socket_calls(tmp_path, monkeypatch):
     assert report["provenance"]["read_only"] is True
     assert report["provenance"]["network_calls"] == 0
     assert any(f["rule"] == "unsafe_url" for f in report["findings"])
-
-
-@pytest.mark.parametrize("suffix", ["", "-wal", "-shm", "-journal"])
-def test_cli_refuses_to_overwrite_input_or_sqlite_companions(tmp_path, suffix, capsys):
-    db_path = tmp_path / "books.sqlite3"
-    store = Store(db_path)
-    with store.connect() as db:
-        save_book(
-            db,
-            BookInput(
-                title="Sách kiểm thử",
-                author="Tác giả A",
-                year="2024",
-                kind="books",
-                source_url="https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=1",
-                checked_at="2026-10-28",
-                published=True,
-            ),
-        )
-    target = Path(str(db_path) + suffix)
-    if suffix:
-        target.write_bytes(b"companion-bytes")
-    before = _sha256(target)
-
-    rc = audit.main(["--input", str(db_path), "--json-out", str(target)])
-    assert rc == 2
-    assert _sha256(target) == before
-    assert "must not overwrite" in capsys.readouterr().err
 
 
 # ---------------------------------------------------------------------------
@@ -3241,3 +2978,12 @@ def test_labeled_benchmark_overall_precision_recall_f1(tmp_path):
         "recall": 1.0,
         "f1": 1.0,
     }
+
+
+def test_cli_refuses_to_overwrite_its_input(tmp_path, capsys):
+    path = tmp_path / "books.json"
+    path.write_text(json.dumps([_clean_catalog_record()], ensure_ascii=False), encoding="utf-8")
+    before = _sha256(path)
+    assert audit.main(["--input", str(path), "--json-out", str(path)]) == 2
+    assert _sha256(path) == before
+    assert "must not overwrite" in capsys.readouterr().err

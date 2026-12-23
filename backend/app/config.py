@@ -72,11 +72,7 @@ class Settings:
     def load(cls, data_dir=None, testing=False):
         directory = Path(data_dir or os.getenv('DATA_DIR', str(ROOT / 'runtime')))
         if not directory.is_absolute():
-            anchored = ROOT / directory
-            legacy = Path.cwd() / directory
-            if legacy.resolve() != anchored.resolve() and (legacy / 'library.sqlite3').is_file():
-                raise RuntimeError('Ambiguous legacy DATA_DIR. Set an absolute path to the existing database before continuing.')
-            directory = anchored
+            directory = ROOT / directory
         keep_alive = os.getenv('LLM_KEEP_ALIVE', '30m').strip() or '30m'
         raw_tts_dir = os.getenv('TTS_MODEL_DIR', '').strip()
         tts_model_dir = Path(raw_tts_dir).resolve() if raw_tts_dir else None

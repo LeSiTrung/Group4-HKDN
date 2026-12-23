@@ -11,6 +11,7 @@ import AuditAdminView from '../src/components/AuditAdmin.jsx'
 import TasksView from '../src/components/Tasks.jsx'
 import RenewalAdminView from '../src/components/RenewalAdmin.jsx'
 import FeedbackAdminView from '../src/components/FeedbackAdmin.jsx'
+import KnowledgeFormView from '../src/components/KnowledgeForm.jsx'
 import EditorialView from '../src/components/Editorial.jsx'
 
 function eagerView(getComponent) {
@@ -33,6 +34,7 @@ export const AuditAdmin = eagerView(() => AuditAdminView)
 export const Tasks = eagerView(() => TasksView)
 export const RenewalAdmin = eagerView(() => RenewalAdminView)
 export const FeedbackAdmin = eagerView(() => FeedbackAdminView)
+export const KnowledgeForm = eagerView(() => KnowledgeFormView)
 export const Editorial = eagerView(() => EditorialView)
 
 export function preloadAdminTab() {

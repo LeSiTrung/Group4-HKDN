@@ -154,6 +154,10 @@ describe('Admin Multi-File Document Import & Usability Enhancements', () => {
     render(<Admin user={{ id: 1, role: 'admin' }} />)
     expect(await screen.findByText('Mục 1')).toBeTruthy()
 
+    // Staff read the Vietnamese name, the stored code stays the filter value
+    expect(screen.getAllByText('Tra cứu OPAC').length).toBe(2)
+    expect(screen.queryByText('opac')).toBeNull()
+
     // Filter by category
     fireEvent.change(screen.getByLabelText('Lọc danh mục tri thức'), { target: { value: 'opac' } })
     expect(screen.queryByText('Mục 2')).toBeNull()
@@ -341,7 +345,7 @@ it('keeps unsaved edits when a concurrent change is returned', async () => {
   fireEvent.submit(answer.closest('form'))
   await screen.findByText(/Bản hiện có trong kho/)
   expect(answer.value).toBe('Nội dung tôi vừa viết')
-  expect(screen.getByText('Lưu mục tri thức').disabled).toBe(true)
+  expect(screen.getByText('Lưu bản nháp').disabled).toBe(true)
   expect(JSON.parse(fetch.mock.calls.find(([, init]) => init.method === 'PUT')[1].body).revision).toBe('v1')
 })
 

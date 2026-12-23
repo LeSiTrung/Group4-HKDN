@@ -1,4 +1,5 @@
-﻿from app.services.assistant import _public_reply, _reader_faq
+﻿import pytest
+from app.services.assistant import _public_reply, _reader_faq
 
 
 def test_reader_faq_cache_rechecks_publication_edits_and_isolates_results():
@@ -24,12 +25,13 @@ def test_reader_faq_cache_rechecks_publication_edits_and_isolates_results():
 
 def test_catalog_warmup_runs_without_blocking_startup(monkeypatch, tmp_path):
     import threading
+    import time
 
     from app.main import create_app
-    from app.services import catalog
+    from app.services import catalog, named_title
     from fastapi.testclient import TestClient
 
-    for key in ('UTH_DATABASE_URL', 'UTH_NODE', 'UTH_ORIGIN_SECRET', 'CRAWL_SEEDS'):
+    for key in ('UTH_NODE', 'UTH_ORIGIN_SECRET', 'CRAWL_SEEDS'):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv('LLM_PROVIDER', 'none')
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
@@ -38,10 +40,10 @@ def test_catalog_warmup_runs_without_blocking_startup(monkeypatch, tmp_path):
     finish = threading.Event()
     original = catalog.search_local
 
-    def warm(db, query):
+    def warm(*args, **options):
         started.set()
         finish.wait(5)
-        return original(db, query)
+        return original(*args, **options)
 
     monkeypatch.setattr(catalog, 'search_local', warm)
     app = create_app(tmp_path)
@@ -51,7 +53,13 @@ def test_catalog_warmup_runs_without_blocking_startup(monkeypatch, tmp_path):
             assert app.state.catalog_warmup == 'warming'
         finally:
             finish.set()
-    assert app.state.catalog_warmup == 'ready'
+        deadline = time.monotonic() + 10
+        while app.state.catalog_warmup == 'warming' and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert app.state.catalog_warmup == 'ready'
+        # The first reader's question finds the title index already read.
+        monkeypatch.setattr(named_title._TITLES, 'build', lambda *_: pytest.fail('the titles were read again'))
+        assert not named_title.is_known_title(app.state, 'Logistics')
 
 
 def test_catalog_warmup_covers_every_suggested_topic():

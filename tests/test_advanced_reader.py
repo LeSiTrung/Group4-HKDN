@@ -64,6 +64,30 @@ def chat(client, message, cid=None):
     return response.json()
 
 
+def test_comparing_digital_documents_hides_record_type_and_shelf(reader):
+    with reader.app.state.db() as db:
+        for title, kind_tag in (("Mô hình học máy cho cầu", "Article"), ("Học máy dự đoán tàu cập cảng", "Thesis")):
+            save_book(
+                db,
+                BookInput(
+                    title=title,
+                    author="Lê Thị Hoa",
+                    year="2024",
+                    kind="digital",
+                    subjects=f"Học máy; {kind_tag}",
+                    source_url=f"https://digital.lic.ut.edu.vn/{kind_tag}",
+                    checked_at=today(),
+                    published=True,
+                ),
+            )
+    listing = chat(reader, "Tìm tài liệu về học máy")
+    assert len(listing["books"]) == 2, listing
+    answer = chat(reader, "So sánh cuốn số 1 và cuốn số 2", listing["conversation_id"])["answer"]
+    assert answer.count("Nội dung / chủ đề — Học máy\n") == 2, answer
+    assert "Article" not in answer and "Thesis" not in answer and "Kệ —" not in answer
+    assert answer.count("Tình trạng — tài liệu số") == 2
+
+
 def test_filter_and_compare(reader):
     assert advanced_answer(reader.app.state, "Gợi ý sách Tiếng Việt", [], None) is None
     listing = chat(

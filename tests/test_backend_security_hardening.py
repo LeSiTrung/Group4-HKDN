@@ -10,8 +10,9 @@ from types import SimpleNamespace
 import psycopg
 import pytest
 from app.api import auth as auth_api
+from app.database.dsn import validate
+from app.database.errors import Unavailable
 from app.database.postgres import PostgresStore, QueryMetrics
-from app.database.shared import Unavailable, validate
 from app.main import create_app
 from app.services import vector_outbox
 from fastapi import Request
@@ -55,7 +56,7 @@ def _mutate_admin_after_auth(client, uid, state):
             elif state == 'expired':
                 db.execute('UPDATE sessions SET expires_at=? WHERE token_hash=?', (int(time.time()) - 1, token_hash))
             elif state == 'disabled':
-                db.execute('UPDATE users SET active=0 WHERE id=?', (uid,))
+                db.execute('UPDATE users SET active=FALSE WHERE id=?', (uid,))
             elif state == 'password_changed':
                 db.execute("UPDATE users SET password_hash='rotated-hash' WHERE id=?", (uid,))
             elif state == 'demoted':
@@ -66,7 +67,7 @@ def _mutate_admin_after_auth(client, uid, state):
 
 
 # ---------------------------------------------------------------------------
-# 1. Admin runtime / outbox / user endpoints under SQLite must enforce admin_database
+# 1. Admin runtime / outbox / user endpoints must enforce admin_database
 # ---------------------------------------------------------------------------
 
 
@@ -80,13 +81,13 @@ def _mutate_admin_after_auth(client, uid, state):
         ('demoted', 403),
     ],
 )
-def test_admin_runtime_enforces_account_and_role_checks_in_sqlite_mode(admin_client, state, expected_status):
+def test_admin_runtime_enforces_account_and_role_checks(admin_client, state, expected_status):
     client, uid = admin_client
     _mutate_admin_after_auth(client, uid, state)
     res = client.get('/api/admin/runtime')
     assert res.status_code == expected_status, (state, res.status_code, res.text)
     assert 'resources' not in res.text
-    assert 'sqlite' not in res.text.lower()
+    assert 'postgres' not in res.text.lower()
 
 
 @pytest.mark.parametrize(
@@ -99,13 +100,12 @@ def test_admin_runtime_enforces_account_and_role_checks_in_sqlite_mode(admin_cli
         ('demoted', 403),
     ],
 )
-def test_admin_outbox_retry_enforces_auth_before_engine_check_in_sqlite_mode(admin_client, state, expected_status):
+def test_admin_outbox_retry_enforces_auth_first(admin_client, state, expected_status):
     client, uid = admin_client
     _mutate_admin_after_auth(client, uid, state)
     res = client.post('/api/admin/outbox/retry')
     assert res.status_code == expected_status, (state, res.status_code, res.text)
-    # Must never reveal DB engine mode ("chỉ áp dụng cho chế độ PostgreSQL") to revoked/demoted sessions.
-    assert 'PostgreSQL' not in res.text
+    assert 'retried' not in res.text
 
 
 @pytest.mark.parametrize(
@@ -122,14 +122,13 @@ def test_admin_self_patch_enforces_auth_before_self_lock_conflict(admin_client, 
     assert res.status_code == expected_status, (state, res.status_code, res.text)
 
 
-def test_admin_runtime_and_outbox_retry_preserve_valid_sqlite_contract(admin_client):
+def test_admin_runtime_and_outbox_retry_answer_a_signed_in_admin(admin_client):
     client, _ = admin_client
     rt = client.get('/api/admin/runtime')
     assert rt.status_code == 200
-    assert rt.json()['database'] == {'engine': 'sqlite', 'healthy': True}
-    retry = client.post('/api/admin/outbox/retry')
-    assert retry.status_code == 409
-    assert 'PostgreSQL' in retry.json()['detail']
+    database = rt.json()['database']
+    assert database['engine'] == 'postgresql' and database['healthy'] is True
+    assert client.post('/api/admin/outbox/retry').status_code == 200
 
 
 # ---------------------------------------------------------------------------
@@ -152,6 +151,8 @@ def test_admin_runtime_and_outbox_retry_preserve_valid_sqlite_contract(admin_cli
         'postgresql://user:pass@evil.com,aws-1-ap-southeast-1.pooler.supabase.com/postgres?sslmode=disable',
         'postgresql://user:pass@aws-1-ap-southeast-1.pooler.supabase.com/postgres?hostaddr=203.0.113.1',
         'host=localhost service=remote_db sslmode=disable',
+        'postgresql://user:pass@postgres.evil.com/db',
+        'host=postgres hostaddr=203.0.113.1',
     ],
 )
 def test_validate_dsn_blocks_hostaddr_multihost_and_mixed_supabase_bypasses(dsn):
@@ -169,6 +170,7 @@ def test_validate_dsn_blocks_hostaddr_multihost_and_mixed_supabase_bypasses(dsn)
         'host=localhost hostaddr=127.0.0.1 dbname=qa sslmode=disable',
         'host=localhost,127.0.0.1 dbname=qa',
         'postgresql://user:pass@db.example.com/prod?sslmode=require',
+        'postgresql://uth_app:pass@postgres:5432/uth_library',
     ],
 )
 def test_validate_dsn_allows_legitimate_loopback_and_tls_remote(dsn):
@@ -285,9 +287,9 @@ def test_postgres_query_canceled_maps_to_generic_unavailable_without_leaking_sql
 @pytest.mark.parametrize(
     'rel_path',
     [
-        'scripts/verify_postgres_migration.py',
-        'scripts/export_postgres_snapshot.py',
-        'scripts/migrate_to_postgres.py',
+        'scripts/pg_ops_maintenance.py',
+        'scripts/rehearse_postgres.py',
+        'scripts/_postgres_test.py',
     ],
 )
 def test_postgres_scripts_never_concatenate_raw_sequence_names_into_sql(rel_path):

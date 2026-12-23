@@ -1,9 +1,9 @@
 from types import SimpleNamespace
 
 import pytest
-from app.database.connection import Store
 from app.services import assistant, catalog
 from app.services.knowledge import today
+from database import Store
 
 QUESTION = 'vậy thư viện hiện tại có những sách python nào có thể đăng kí mượn và có thể hướng dẫn tôi quá trình đăng kí mượn được khongi'
 
@@ -12,7 +12,7 @@ QUESTION = 'vậy thư viện hiện tại có những sách python nào có th�
 def state(tmp_path, monkeypatch):
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
     monkeypatch.setenv('LLM_PROVIDER', 'none')
-    store = Store(tmp_path/'library.sqlite3')
+    store = Store(tmp_path)
     with store.connect() as db:
         catalog.save_book(db, catalog.BookInput(title='Python thực hành', author='Tác giả thử nghiệm',
             source_url='https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=26521',

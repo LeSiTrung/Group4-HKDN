@@ -3,9 +3,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from app.database.connection import Store
 from app.services import assistant, llm_service
 from app.services.knowledge import KnowledgeInput, insert_knowledge, today
+from database import Store
 
 QUESTION = 'Vậy tôi muốn mượn sách ở thư viện để mang về trong 2 ngày thì phải làm sao, tôi muốn mượn sách ở cơ sở 3 trường mình'
 GUIDE = 'Xuất trình thẻ bạn đọc. Mang sách đến quầy thủ thư để ghi mượn. Kiểm tra hạn trả trước khi rời quầy.'
@@ -20,7 +20,7 @@ GUIDE = 'Xuất trình thẻ bạn đọc. Mang sách đến quầy thủ thư �
     ('Tôi có thể sử dụng máy tính và Internet tại thư viện thế nào?', 'Xuất trình thẻ', ('Báo thủ thư','tắt máy'), 'su-dung-may-tinh-internet'),
 ])
 def test_imported_public_guides_start_with_the_reader_action(tmp_path, question, opening, required, source_path):
-    store = Store(tmp_path/'library.sqlite3')
+    store = Store(tmp_path)
     pack = Path(__file__).resolve().parents[1]/'data/faq/public-library-2026-10-31.json'
     with store.connect() as db:
         for row in json.loads(pack.read_text(encoding='utf-8')):
@@ -39,7 +39,7 @@ def test_imported_public_guides_start_with_the_reader_action(tmp_path, question,
 ])
 def test_detailed_borrowing_uses_local_model_without_adding_policy(tmp_path, monkeypatch, output, mode):
     monkeypatch.setenv('LLM_PROVIDER', 'ollama')
-    store = Store(tmp_path/'library.sqlite3')
+    store = Store(tmp_path)
     with store.connect() as db:
         insert_knowledge(db, KnowledgeInput(title='Hướng dẫn thử nghiệm', question='Thủ tục mượn tại quầy',
             answer=GUIDE, category='borrowing_guide', source_title='Thư viện UTH',

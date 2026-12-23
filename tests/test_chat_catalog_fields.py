@@ -1,15 +1,15 @@
 from types import SimpleNamespace
 
 import pytest
-from app.database.connection import Store
 from app.services.assistant import answer_question
 from app.services.catalog import BookInput, save_book
 from app.services.knowledge import today
+from database import Store
 
 
 @pytest.fixture
 def state(tmp_path):
-    store = Store(tmp_path/'library.sqlite3')
+    store = Store(tmp_path)
     with store.connect() as db:
         for index, (title, author, subjects) in enumerate([
             ('Mở cửa tương lai', 'Nguyễn Văn An', ''),

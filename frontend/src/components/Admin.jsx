@@ -4,7 +4,7 @@ import { api, downloadApiFile } from '../services/chatApi.js'
 import { countFaqGuidesForKnowledge } from '../utils/faqGuideIndex.js'
 import { localTodayIso } from '../utils/download.js'
 import { displayDate, Empty, ErrorBoundary, ErrorNotice, ExternalLink, Field, Icon, Modal, Notice, Status } from './UI.jsx'
-import { foldSearch, safeTruncate } from '../utils/text.js'
+import { foldSearch, knowledgeCategoryLabel, safeTruncate } from '../utils/text.js'
 import {
   AdminOverview,
   AuditAdmin,
@@ -13,6 +13,7 @@ import {
   Editorial,
   FeedbackAdmin,
   ImportModal,
+  KnowledgeForm,
   KnowledgeGapAdmin,
   preloadAdminTab,
   RenewalAdmin,
@@ -27,7 +28,7 @@ function AdminLoading({ children }) {
 const panelFallback = <AdminLoading>Đang tải công cụ…</AdminLoading>
 
 const tabs = [
-  { id:'tasks', label:'Công việc & đối chiếu' },
+  { id:'tasks', label:'Công việc hôm nay' },
   { id: 'knowledge', label: 'Kho tri thức' },
   { id: 'books', label: 'Danh mục' },
   { id: 'jobs', label: 'Thu thập dữ liệu', adminOnly: true },
@@ -43,7 +44,7 @@ const tabs = [
 ]
 const ADMIN_ONLY_TABS = new Set(tabs.filter(item => item.adminOnly).map(item => item.id))
 const TAB_META = {
-  tasks: { title: 'Công việc & đối chiếu', description: 'Theo dõi tiến độ kiểm duyệt, người phụ trách và thời hạn xử lý.' },
+  tasks: { title: 'Hôm nay ở thư viện', description: 'Những việc đang chờ, lối tắt tới việc hay làm và phần việc đã phân công.' },
   status: { title: 'Tổng quan & Giám sát dự án', description: 'Theo dõi sức khỏe hệ thống, hiệu năng AI, chất lượng dữ liệu, sao lưu và nhật ký vận hành.' },
   feedback: { title: 'Phản hồi & Đánh giá chatbot', description: 'Theo dõi mức độ hài lòng của bạn đọc và tạo bản nháp tri thức từ phản hồi thực tế.' },
   gaps: { title: 'Khoảng trống tri thức & Câu hỏi cần bổ sung', description: 'Rà soát câu hỏi chưa đủ căn cứ, cần xác nhận hoặc dùng chế độ dự phòng để cập nhật FAQ.' },
@@ -59,8 +60,7 @@ const TAB_META = {
 }
 const weekdays = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ Nhật']
 const formatBranch = value => (/^[123]$/.test(String(value ?? '').trim()) ? `Cơ sở ${String(value).trim()}` : String(value || ''))
-const listValue = value => Array.isArray(value) ? value.join(', ') : value || ''
-const splitList = value => String(value || '').split(/[,;\n]/).map(item => item.trim()).filter(Boolean)
+const closedGaps = data => (data?.closed_gaps ? ` Đã tự đóng ${data.closed_gaps} câu hỏi của bạn đọc mà mục này trả lời.` : '')
 
 function scheduleValidityBadge(row) {
   const todayStr = localTodayIso()
@@ -116,7 +116,7 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
   const visibleTabs = useMemo(() => tabs.filter(item => (isAdmin || !item.adminOnly) && (!item.requiresCirculation || circulationEnabled)), [isAdmin, circulationEnabled])
   const controlled = Boolean(onTabChange)
   const [internalTab, setInternalTab] = useState(activeTab || 'knowledge')
-  const requestedTab = controlled ? (activeTab || (isAdmin ? 'status' : 'knowledge')) : internalTab
+  const requestedTab = controlled ? (activeTab || (isAdmin ? 'status' : 'tasks')) : internalTab
   const forbiddenTab = !isAdmin && ADMIN_ONLY_TABS.has(requestedTab)
   const tab = requestedTab
   const [rowsState, setRowsState] = useState({ tab, data: null })
@@ -130,11 +130,13 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
   const [modalError, setModalError] = useState('')
   const [notice, setNotice] = useState('')
   const [editing, setEditing] = useState(null)
-  const [knowledgeDirty, setKnowledgeDirty] = useState(false)
   const [conflict, setConflict] = useState(null)
-  useEffect(() => { setConflict(null); setKnowledgeDirty(false) }, [editing])
+  useEffect(() => { setConflict(null) }, [editing])
   const [removing, setRemoving] = useState(null)
   const [importingKnowledge, setImportingKnowledge] = useState(false)
+  const [importedIds, setImportedIds] = useState([])
+  const startWith = useRef(null)
+  const [loanFilter, setLoanFilter] = useState('all')
   const [exportingKnowledge, setExportingKnowledge] = useState(false)
   const [knowledgeBulkMode, setKnowledgeBulkMode] = useState(false)
   const [toolsOpen, setToolsOpen] = useState(false)
@@ -182,7 +184,27 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
     setKnowledgeBulkMode(false)
     setToolsOpen(false)
     setSelectedKnowledgeIds([])
+    setImportedIds([])
   }, [])
+
+  const beginWith = useCallback(start => {
+    setLoanFilter(start?.loans || 'all')
+    if (start?.filter) {
+      setSearch('')
+      setCategoryFilter('all')
+      setFilter(start.filter)
+    }
+    if (start?.open === 'write') setEditing({})
+    if (start?.open === 'import') setImportingKnowledge(true)
+  }, [])
+
+  // Open a tab with its form or filter ready, for the shortcuts on the start pages.
+  function startOn(next, start) {
+    if (next === tab) { beginWith(start); return }
+    if (controlled) { startWith.current = start || null; onTabChange(next); return }
+    selectTab(next)
+    beginWith(start)
+  }
 
   function selectTab(next) {
     if (next === tab) return
@@ -197,7 +219,10 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
     setPanel(null)
     if (!controlled) return
     resetTabTransientState()
-  }, [controlled, tab, resetTabTransientState])
+    const start = startWith.current
+    startWith.current = null
+    beginWith(start)
+  }, [controlled, tab, resetTabTransientState, beginWith])
 
   function moveTab(event) {
     const index = visibleTabs.findIndex(item => item.id === tab)
@@ -325,7 +350,7 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
       return data ?? true
     } catch (err) {
       if (mounted.current) {
-        if (inModal && method === 'PUT' && path.startsWith('knowledge/') && err.status === 409) {
+        if (inModal && path.startsWith('knowledge/') && err.status === 409 && (method === 'PUT' || path.endsWith('/propose'))) {
           setVersion(current => current + 1)
           setConflict(path)
         }
@@ -339,24 +364,44 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
     }
   }
 
-  async function saveKnowledge(event) {
-    event.preventDefault()
-    const data = Object.fromEntries(new FormData(event.currentTarget))
-    data.aliases = splitList(data.aliases); data.keywords = splitList(data.keywords); data.published = data.published === 'on'
-    for (const key of ['valid_from', 'valid_until', 'verified_by']) if (!data[key]) data[key] = null
-    if (editing.revision) data.revision = editing.revision
-    const linkedGapId = editing._gapMessageId
-    const result = await mutate(`knowledge${editing.id ? `/${editing.id}` : ''}`, {
-      method: editing.id ? 'PUT' : 'POST',
-      body: data,
-      message: linkedGapId
-        ? 'Đã lưu tri thức. Câu hỏi vẫn mở. Sau khi xuất bản, hãy đối chiếu kho và liên kết mục phù hợp.'
-        : 'Đã lưu mục tri thức. Chỉ mục đã xuất bản và còn hiệu lực mới được dùng để trả lời.',
+  async function saveKnowledge(values, step) {
+    const { id, revision, _gapMessageId: gapId } = editing
+    const proposing = step === 'propose'
+    const done = {
+      propose: 'Đã gửi đề xuất sửa. Bạn đọc vẫn thấy nội dung cũ cho tới khi quản trị viên duyệt.',
+      submit: 'Đã lưu và gửi duyệt. Mục sẽ dùng để trả lời khi quản trị viên khác duyệt.',
+      publish: 'Đã lưu và xuất bản. Chatbot dùng mục này từ bây giờ.',
+      draft: 'Đã lưu bản nháp. Bạn đọc chưa thấy mục này.',
+    }[step]
+    const result = await mutate(`knowledge${id ? `/${id}` : ''}${proposing ? '/propose' : ''}`, {
+      method: id && !proposing ? 'PUT' : 'POST',
+      body: {
+        ...values,
+        published: step === 'publish',
+        ...(step === 'submit' ? { submit: true } : {}),
+        ...(revision ? { revision } : {}),
+        ...(gapId ? { gap_id: gapId } : {}),
+      },
+      message: data => done + closedGaps(data)
+        + (gapId && !data?.closed_gaps ? ' Câu hỏi vẫn mở và sẽ tự đóng khi có mục đã xuất bản trả lời đúng câu đó.' : ''),
       inModal: true,
     })
     if (result) {
       setModalError('')
       setEditing(null)
+    }
+  }
+
+  async function openEntry(id) {
+    try {
+      const held = tab === 'knowledge' && Array.isArray(rows) ? rows : await api('/admin/knowledge')
+      const row = held.find(item => item.id === id)
+      if (!mounted.current || !row) return
+      if (row.review_state === 'pending') { setModalError('Mục này đang chờ duyệt. Hãy rút lại hoặc duyệt xong trước khi sửa.'); return }
+      setModalError('')
+      setEditing(row)
+    } catch (err) {
+      if (mounted.current) setModalError(err.message)
     }
   }
 
@@ -433,9 +478,15 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
       unpublish: `Đã chuyển ${ids.length} mục tri thức sang bản nháp.`,
       delete: `Đã thu hồi ${ids.length} mục tri thức.`,
     }
+    const reviewed = data => {
+      const count = data?.affected ?? ids.length
+      const skipped = Array.isArray(data?.skipped) ? data.skipped : []
+      return (action === 'submit' ? `Đã gửi duyệt ${count} mục.` : `Đã duyệt và xuất bản ${count} mục.`)
+        + (skipped.length ? ` Còn ${skipped.length} mục giữ nguyên: ${skipped.slice(0, 3).map(row => `“${safeTruncate(row.title, 60)}” (${row.reason})`).join('; ')}${skipped.length > 3 ? '…' : ''}` : '')
+    }
     const result = await mutate('knowledge/bulk', {
       body: { ids, action },
-      message: labels[action],
+      message: data => (labels[action] || reviewed(data)) + closedGaps(data),
       inModal,
     })
     if (result) {
@@ -496,7 +547,7 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
 
   const knowledgeCategories = useMemo(() => {
     if (!Array.isArray(rows) || tab !== 'knowledge') return []
-    return [...new Set(rows.map(row => row.category).filter(Boolean))].sort((a, b) => a.localeCompare(b))
+    return [...new Set(rows.map(row => row.category).filter(Boolean))].sort((a, b) => knowledgeCategoryLabel(a).localeCompare(knowledgeCategoryLabel(b), 'vi'))
   }, [rows, tab])
 
   useEffect(() => {
@@ -510,15 +561,18 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
     const matches = rows.filter(row => (
       (
         filter === 'all'
-        || row.review_state === filter || (filter === 'draft' ? !row.published : filter === 'expiring' ? Boolean(knowledgeExpiryInfo(row)) : row.status === filter)
+        || row.review_state === filter
+        || (filter === 'unsent' && !row.published && row.review_state !== 'pending')
+        || (filter === 'imported' && importedIds.includes(row.id))
+        || (filter === 'draft' ? !row.published : filter === 'expiring' ? Boolean(knowledgeExpiryInfo(row)) : row.status === filter)
       )
       && (categoryFilter === 'all' || row.category === categoryFilter)
-      && (!term || foldSearch([row.title, row.question, row.category, row.answer, row.source_title].join(' ')).includes(term))
+      && (!term || foldSearch([row.title, row.question, row.category, knowledgeCategoryLabel(row.category), row.answer, row.source_title].join(' ')).includes(term))
     ))
     if (knowledgeOrder === 'title') matches.sort((a, b) => a.title.localeCompare(b.title, 'vi'))
     if (knowledgeOrder === 'expiry') matches.sort((a, b) => (a.valid_until || '9999').localeCompare(b.valid_until || '9999'))
     return matches
-  }, [rows, tab, search, categoryFilter, filter, knowledgeOrder])
+  }, [rows, tab, search, categoryFilter, filter, knowledgeOrder, importedIds])
   const pageCount = Math.max(1, Math.ceil(knowledge.length / 20))
   const currentPage = Math.min(pageCount, knowledgePage)
   const pageRows = knowledge.slice((currentPage - 1) * 20, currentPage * 20)
@@ -538,14 +592,28 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
     ? rows.filter(row => Boolean(knowledgeExpiryInfo(row))).length
     : 0
   const editable = row => row.review_state !== 'pending' && (isAdmin || !row.published)
-  const visibleKnowledgeIds = pageRows.filter(editable).map(row => row.id)
+  // Someone else's submission can be approved in a batch. Nobody approves their own.
+  const approvable = row => isAdmin && row.review_state === 'pending' && row.submitter !== user?.id
+  const selectable = row => editable(row) || approvable(row)
+  const visibleKnowledgeIds = pageRows.filter(selectable).map(row => row.id)
   const selectedSet = new Set(selectedKnowledgeIds)
-  const activeSelectedKnowledge = knowledge.filter(row => selectedSet.has(row.id) && editable(row)).map(row => row.id)
+  const selectedRows = knowledge.filter(row => selectedSet.has(row.id) && selectable(row))
+  const activeSelectedKnowledge = selectedRows.map(row => row.id)
+  const selectedToApprove = selectedRows.filter(approvable).map(row => row.id)
+  const selectedToEdit = selectedRows.filter(editable).map(row => row.id)
+  const selectedDrafts = selectedRows.filter(row => editable(row) && !row.published).map(row => row.id)
+  const pendingCount = Array.isArray(rows) && tab === 'knowledge' ? rows.filter(row => row.review_state === 'pending').length : 0
+  const importedDrafts = Array.isArray(rows) && tab === 'knowledge' && importedIds.length
+    ? rows.filter(row => importedIds.includes(row.id) && !row.published && row.review_state !== 'pending').map(row => row.id)
+    : []
   const allKnowledgeSelected = visibleKnowledgeIds.length > 0 && visibleKnowledgeIds.every(id => selectedSet.has(id))
 
   const filteredSchedules = Array.isArray(rows) && tab === 'schedules'
     ? rows.filter(row => branchFilter === 'all' || String(row.branch) === branchFilter)
     : []
+  const latestSchedule = Array.isArray(rows) && tab === 'schedules' && rows.length
+    ? rows.reduce((latest, row) => (row.id > latest.id ? row : latest))
+    : null
   const expiredSchedulesCount = Array.isArray(rows) && tab === 'schedules'
     ? rows.filter(row => scheduleValidityBadge(row).label === 'Đã hết hạn').length
     : 0
@@ -641,7 +709,7 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
           <button className="secondary compact-action" onMouseEnter={() => { void Editorial.preload() }} onFocus={() => { void Editorial.preload() }} onClick={() => showPanel('imports')}>Lịch sử nhập liệu</button>
           {tab === 'knowledge' && <>
             <button className="secondary compact-action" onMouseEnter={() => { void Editorial.preload() }} onFocus={() => { void Editorial.preload() }} onClick={() => showPanel('similar')}>Tìm câu hỏi trùng</button>
-            <button className="secondary compact-action" onClick={() => { setSearch(''); setCategoryFilter('all'); setFilter('pending') }}>Chờ duyệt ({Array.isArray(rows) ? rows.filter(r => r.review_state === 'pending').length : 0})</button>
+            <button className="secondary compact-action" onClick={() => { setSearch(''); setCategoryFilter('all'); setFilter('pending') }}>Chờ duyệt ({pendingCount})</button>
           </>}
         </div>}
         {panel && (
@@ -669,10 +737,31 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
               onReopenGap={reopenGap}
             />
           )}
-          {tab === 'tasks' && <Tasks data={rows} user={user} busy={busy} mutate={mutate}/>}
+          {tab === 'tasks' && <Tasks data={rows} user={user} busy={busy} mutate={mutate} onStart={startOn} circulationEnabled={circulationEnabled} />}
         {tab === 'knowledge' && (
           <>
-            <Notice>Dữ liệu thu thập hoặc nhập từ tệp cần được đối chiếu trước khi xuất bản. Chính sách, phí và giờ phục vụ cần nguồn xác minh còn hiệu lực.</Notice>
+            <details className="kb-howto">
+              <summary>Cách thêm một câu trả lời cho chatbot</summary>
+              <ol>
+                <li>Bấm <strong>Thêm tri thức</strong>, viết câu hỏi như bạn đọc sẽ hỏi rồi viết câu trả lời. Có sẵn văn bản thì bấm <strong>Nhập từ tệp</strong>.</li>
+                <li>Chọn nguồn đã dùng hoặc nhập nguồn mới. Giờ mở cửa, mức phí và quy định cần thư viện xác minh và có thời gian hiệu lực.</li>
+                <li>Bấm <strong>Hỏi thử</strong> để xem chatbot sẽ trả lời ra sao, rồi {isAdmin ? <strong>Lưu và xuất bản</strong> : <strong>Lưu và gửi duyệt</strong>}.</li>
+              </ol>
+            </details>
+            {importedDrafts.length > 0 && (
+              <div className="panel expiring-banner" role="status">
+                <div className="expiring-banner-copy">
+                  <strong>{importedDrafts.length} mục vừa nhập đang là bản nháp</strong>
+                  <p className="subtle">{isAdmin ? 'Xem lại nội dung rồi xuất bản để chatbot dùng.' : 'Xem lại nội dung rồi gửi duyệt. Quản trị viên duyệt xong thì chatbot mới dùng.'}</p>
+                </div>
+                <div className="inline-actions">
+                  {filter !== 'imported' && <button type="button" className="secondary compact-action" onClick={() => { setSearch(''); setCategoryFilter('all'); setFilter('imported') }}>Xem các mục này</button>}
+                  <button type="button" className="primary compact-action" disabled={busy} onClick={() => runKnowledgeBulk(importedDrafts, isAdmin ? 'publish' : 'submit')}>
+                    {isAdmin ? `Xuất bản cả ${importedDrafts.length} mục` : `Gửi duyệt cả ${importedDrafts.length} mục`}
+                  </button>
+                </div>
+              </div>
+            )}
             {expiringKnowledgeCount > 0 && (
               <div className="panel expiring-banner" role="status">
                 <div className="expiring-banner-copy">
@@ -692,11 +781,13 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
               <label className="input-with-icon"><Icon name="search" /><input aria-label="Tìm trong kho tri thức" value={search} onChange={event => setSearch(event.target.value)} placeholder="Tìm tiêu đề, câu hỏi, nội dung, danh mục…" /></label>
               <select aria-label="Lọc danh mục tri thức" value={categoryFilter} onChange={event => setCategoryFilter(event.target.value)}>
                 <option value="all">Tất cả danh mục</option>
-                {knowledgeCategories.map(cat => <option key={cat} value={cat}>{cat}</option>)}
+                {knowledgeCategories.map(cat => <option key={cat} value={cat}>{knowledgeCategoryLabel(cat)}</option>)}
               </select>
               <select aria-label="Lọc trạng thái tri thức" value={filter} onChange={event => setFilter(event.target.value)}>
                 <option value="all">Tất cả trạng thái</option>
                 <option value="draft">Chưa xuất bản</option>
+                <option value="unsent">Bản nháp chưa gửi duyệt</option>
+                {importedIds.length > 0 && <option value="imported">Vừa nhập từ tệp ({importedIds.length})</option>}
                 <option value="pending">Chờ duyệt</option><option value="returned">Đã trả lại</option>
                 <option value="expiring">Sắp / đã hết hiệu lực{expiringKnowledgeCount > 0 ? ` (${expiringKnowledgeCount})` : ''}</option>
                 <option value="needs_confirmation">Cần xác nhận</option>
@@ -734,15 +825,21 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
                 </label>
                 {activeSelectedKnowledge.length > 0 && (
                   <div className="inline-actions">
-                    {isAdmin && <><button type="button" className="secondary compact-action" disabled={busy} onClick={() => runKnowledgeBulk(activeSelectedKnowledge, 'publish')}>
-                      <Icon name="check" size={14} />Xuất bản ({activeSelectedKnowledge.length})
+                    {selectedToApprove.length > 0 && <button type="button" className="secondary compact-action" disabled={busy} onClick={() => runKnowledgeBulk(selectedToApprove, 'approve')}>
+                      <Icon name="check" size={14} />Duyệt và xuất bản ({selectedToApprove.length})
+                    </button>}
+                    {!isAdmin && selectedDrafts.length > 0 && <button type="button" className="secondary compact-action" disabled={busy} onClick={() => runKnowledgeBulk(selectedDrafts, 'submit')}>
+                      <Icon name="send" size={14} />Gửi duyệt ({selectedDrafts.length})
+                    </button>}
+                    {isAdmin && selectedToEdit.length > 0 && <><button type="button" className="secondary compact-action" disabled={busy} onClick={() => runKnowledgeBulk(selectedToEdit, 'publish')}>
+                      <Icon name="check" size={14} />Xuất bản ({selectedToEdit.length})
                     </button>
-                    <button type="button" className="secondary compact-action" disabled={busy} onClick={() => runKnowledgeBulk(activeSelectedKnowledge, 'unpublish')}>
+                    <button type="button" className="secondary compact-action" disabled={busy} onClick={() => runKnowledgeBulk(selectedToEdit, 'unpublish')}>
                       Chuyển bản nháp
                     </button></>}
-                    <button type="button" className="danger-outline compact-action" disabled={busy} onClick={() => { setModalError(''); setBulkDeletingKnowledge(true) }}>
+                    {selectedToEdit.length > 0 && <button type="button" className="danger-outline compact-action" disabled={busy} onClick={() => { setModalError(''); setBulkDeletingKnowledge(true) }}>
                       <Icon name="trash" size={14} />Xóa đã chọn
-                    </button>
+                    </button>}
                   </div>
                 )}
               </div>
@@ -753,7 +850,7 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
                   <article className="panel knowledge-card" key={row.id}>
                     <div>
                       <div className="inline-actions">
-                        {knowledgeBulkMode && editable(row) && (
+                        {knowledgeBulkMode && selectable(row) && (
                           <input
                             type="checkbox"
                             className="card-select-check"
@@ -763,7 +860,7 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
                             onChange={() => setSelectedKnowledgeIds(current => (current.includes(row.id) ? current.filter(id => id !== row.id) : [...current, row.id]))}
                           />
                         )}
-                        <span className="eyebrow">{row.category || 'THÔNG TIN CHUNG'}</span>
+                        <span className="eyebrow">{knowledgeCategoryLabel(row.category)}</span>
                         <Status value={row.status} />
                         <span className={`badge ${row.published ? 'success' : 'warning'}`}>{row.published ? 'Đã xuất bản' : 'Bản nháp'}</span>
                         {row.status === 'reviewed_public' && countFaqGuidesForKnowledge(row) > 0 && (
@@ -774,18 +871,21 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
                         )}
                       </div>
                       <h3>{row.title}</h3>
-                      <p>{row.question}</p>
-                      {row.review_state === 'pending' && <span className="badge info">Chờ duyệt</span>}
-                      {row.review_state === 'returned' && <p className="destructive-text">Trả lại · {row.review_note}</p>}
-                      {row.answer && <p className="subtle clamp-2">{row.answer}</p>}
+                      {row.question !== row.title && <p>{row.question}</p>}
+                      {row.review_state === 'pending' && <span className="badge info">{row.proposal ? 'Có đề xuất sửa chờ duyệt' : 'Chờ duyệt'}</span>}
+                      {row.review_state === 'returned' && <p className="destructive-text">{row.proposal ? 'Đề xuất sửa bị trả lại' : 'Trả lại'} · {row.review_note}</p>}
+                      {row.answer && <p className="subtle clamp-2">{row.answer.replace(/\*\*/g, '')}</p>}
                       {row.ai_instruction && <p className="destructive-text">Có câu giống chỉ dẫn gửi cho AI: “{row.ai_instruction}”. Hãy sửa trước khi xuất bản.</p>}
                       <ExternalLink className="text-button" href={row.source_url} fallback={<span className="subtle">{row.source_title || 'Nguồn tham khảo'}</span>}><Icon name="link" size={14} />{row.source_title || 'Nguồn tham khảo'}</ExternalLink>
                       <small className="block subtle">Đối chiếu: {displayDate(row.checked_at)}{row.valid_until ? ` · Hết hiệu lực: ${displayDate(row.valid_until)}` : ''}</small>
                     </div>
                     <div className="inline-actions">
                       <button className="text-button" onMouseEnter={() => { void Editorial.preload() }} onFocus={() => { void Editorial.preload() }} onClick={() => showPanel('versions', row)}>Phiên bản</button>
-                      {!row.published && <button className="secondary compact-action" onMouseEnter={() => { void Editorial.preload() }} onFocus={() => { void Editorial.preload() }} onClick={() => showPanel('review', row)}>
+                      {(!row.published || row.review_state === 'pending') && <button className="secondary compact-action" onMouseEnter={() => { void Editorial.preload() }} onFocus={() => { void Editorial.preload() }} onClick={() => showPanel('review', row)}>
                         {row.review_state === 'pending' ? (isAdmin ? 'Kiểm duyệt' : 'Xem bản gửi') : 'Gửi duyệt'}
+                      </button>}
+                      {!isAdmin && row.published && row.review_state !== 'pending' && <button className="secondary compact-action" disabled={busy} onClick={() => { setModalError(''); setEditing(row) }}>
+                        <Icon name="edit" size={14} />Đề xuất sửa
                       </button>}
                       {editable(row) && <>
                       {isAdmin && <button
@@ -868,7 +968,13 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
               <Notice>Hiện có {expiredSchedulesCount} lịch phục vụ đã hết hạn hiệu lực — hãy cập nhật ngày hiệu lực hoặc xóa lịch cũ để tránh nhầm lẫn.</Notice>
             )}
             <form className="panel stack" onSubmit={schedule}>
-              <h3>Thêm lịch đã đối chiếu</h3>
+              <div className="inline-actions space-between">
+                <h3>Thêm lịch đã đối chiếu</h3>
+                {latestSchedule && <button type="button" className="text-button" onClick={event => {
+                  const { elements } = event.currentTarget.form
+                  for (const key of ['verified_by', 'source_url', 'source_title']) elements[key].value = latestSchedule[key] || ''
+                }}>Dùng nguồn và người xác minh của lịch gần nhất</button>}
+              </div>
               <ScheduleFormFields closed={scheduleClosed} onWeekday={day => { setPrimaryDay(day); setScheduleDays(cur => (cur.includes(day) ? cur : [...cur, day])) }} />
               <div className="weekday-quick-box">
                 <div className="inline-actions space-between">
@@ -985,13 +1091,14 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
               onRefresh={handleRefresh}
             />
           )}
-          {tab === 'circulation' && circulationEnabled && <CirculationAdmin refreshVersion={version} />}
+          {tab === 'circulation' && circulationEnabled && <CirculationAdmin key={loanFilter} initialFilter={loanFilter} refreshVersion={version} />}
           {tab === 'status' && rows && (
             <AdminOverview
               rows={rows}
               busy={busy}
               circulationEnabled={circulationEnabled}
               onNavigateTab={selectTab}
+              onStart={startOn}
               onReindex={(namespace = 'knowledge') => mutate(
                 namespace === 'knowledge' ? 'reindex' : `reindex?namespace=${namespace}`,
                 {
@@ -1008,49 +1115,22 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
       </section>
       )}
       {editing && (
-        <Modal title={editing.id ? 'Chỉnh sửa tri thức' : 'Thêm mục tri thức'} unsavedChanges={knowledgeDirty} onClose={() => { if (!busy) { setModalError(''); setKnowledgeDirty(false); setEditing(null) } }}>
-          <form className="stack" key={editing.id ?? 'new'} onInput={() => setKnowledgeDirty(true)} onChange={() => setKnowledgeDirty(true)} onSubmit={saveKnowledge}>
-            <div className="form-grid">
-              <Field label="Tiêu đề"><input name="title" defaultValue={editing.title || ''} required maxLength={200} /></Field>
-              <Field label="Danh mục"><input name="category" defaultValue={editing.category || 'general'} required maxLength={50} /></Field>
-            </div>
-            <Field label="Câu hỏi chính"><input name="question" defaultValue={editing.question || ''} required maxLength={500} /></Field>
-            <Field label="Câu hỏi tương đương" hint="Ngăn cách bằng dấu phẩy, chấm phẩy hoặc xuống dòng."><textarea name="aliases" rows={2} defaultValue={listValue(editing.aliases)} maxLength={4000} /></Field>
-            <Field label="Từ khóa"><input name="keywords" defaultValue={listValue(editing.keywords)} maxLength={2000} /></Field>
-            {('_previousAnswer' in editing) && (
-              <div className="notice review-content">
-                <strong>Chỉ để tham khảo</strong>
-                {editing._readerComment && <p className="message-content">Nhận xét của bạn đọc — {editing._readerComment}</p>}
-                {editing._previousAnswer && <p className="message-content">Câu trả lời đã gửi — {editing._previousAnswer}</p>}
-                <p>Hãy bỏ thông tin cá nhân khỏi tiêu đề và câu hỏi, rồi viết câu trả lời dựa trên nguồn đã kiểm tra.</p>
-              </div>
-            )}
-            <Field label="Nội dung trả lời"><textarea name="answer" rows={6} defaultValue={editing.answer || ''} required maxLength={12000} /></Field>
-            <div className="form-grid">
-              <Field label="Tên nguồn"><input name="source_title" defaultValue={editing.source_title || ''} required maxLength={200} /></Field>
-              <Field label="URL nguồn"><input name="source_url" type="url" defaultValue={editing.source_url || ''} required maxLength={1000} /></Field>
-              <Field label="Ngày đối chiếu"><input name="checked_at" type="date" defaultValue={editing.checked_at?.slice(0, 10) || (editing.id ? '' : localTodayIso())} required /></Field>
-              <Field label="Trạng thái kiểm duyệt"><select name="status" defaultValue={editing.status || 'needs_confirmation'}><option value="needs_confirmation">Cần xác nhận</option><option value="reviewed_public">Đã duyệt nguồn công khai</option><option value="verified">Đã xác minh</option></select></Field>
-              <Field label="Hiệu lực từ (nếu có)"><input name="valid_from" type="date" defaultValue={editing.valid_from?.slice(0, 10) || ''} /></Field>
-              <Field label="Hiệu lực đến (nếu có)"><input name="valid_until" type="date" defaultValue={editing.valid_until?.slice(0, 10) || ''} /></Field>
-            </div>
-            <Field label="Người / đơn vị xác minh"><input name="verified_by" defaultValue={editing.verified_by || ''} maxLength={100} /></Field>
-            {conflict && Array.isArray(rows) && rows.filter(r => r.id === editing.id).map(current => (
-              <aside className="panel stack" key={current.id}>
-                <strong>Bản hiện có trong kho · {current.title}</strong>
-                <span>{current.question}</span><p className="editorial-answer">{current.answer}</p>
-                <span>{current.source_url}</span>
-                <small>Nội dung bạn đang soạn vẫn ở trên. Sao chép phần muốn giữ trước khi đóng và mở lại bản mới.</small>
-              </aside>
-            ))}
-            {isAdmin && <label className="checkbox-field"><input name="published" type="checkbox" defaultChecked={Boolean(editing.published)} /><span>Xuất bản sau khi đã kiểm tra nội dung và nguồn</span></label>}
-            <ErrorNotice>{modalError}</ErrorNotice>
-            <div className="form-actions">
-              <button className="secondary" type="button" disabled={busy} onClick={() => { setModalError(''); setEditing(null) }}>Hủy</button>
-              <button className="primary" disabled={busy || Boolean(conflict)}>{busy ? 'Đang lưu…' : 'Lưu mục tri thức'}</button>
-            </div>
-          </form>
-        </Modal>
+        <ErrorBoundary resetKey={`knowledge-form-${editing.id ?? 'new'}`} onClose={() => setEditing(null)}>
+          <Suspense fallback={panelFallback}>
+            <KnowledgeForm
+              key={editing.id ?? 'new'}
+              entry={editing}
+              isAdmin={isAdmin}
+              busy={busy}
+              error={modalError}
+              conflict={conflict}
+              current={conflict && Array.isArray(rows) ? rows.find(row => row.id === editing.id) : null}
+              onSave={saveKnowledge}
+              onOpenEntry={openEntry}
+              onClose={() => { setModalError(''); setEditing(null) }}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
       {importingKnowledge && (
         <ErrorBoundary resetKey="knowledge-import" onClose={() => setImportingKnowledge(false)}>
@@ -1061,13 +1141,14 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
               error={modalError}
               onClearError={clearModalError}
               onMutate={mutate}
+              onImported={result => { if (Array.isArray(result?.ids)) setImportedIds(result.ids) }}
               onClose={() => setImportingKnowledge(false)}
             />
           </Suspense>
         </ErrorBoundary>
       )}
       {bulkDeletingKnowledge && (
-        <Modal title={`Thu hồi ${activeSelectedKnowledge.length} mục tri thức đã chọn?`} onClose={() => { if (!busy) { setModalError(''); setBulkDeletingKnowledge(false) } }}>
+        <Modal title={`Thu hồi ${selectedToEdit.length} mục tri thức đã chọn?`} onClose={() => { if (!busy) { setModalError(''); setBulkDeletingKnowledge(false) } }}>
           <p>Các mục này sẽ bị xóa vĩnh viễn và ngừng được dùng để trả lời bạn đọc.</p>
           <ErrorNotice>{modalError}</ErrorNotice>
           <div className="form-actions">
@@ -1077,13 +1158,13 @@ export default function Admin({ user, mobilePicker, activeTab, onTabChange, onSt
               className="danger"
               disabled={busy}
               onClick={async () => {
-                if (await runKnowledgeBulk(activeSelectedKnowledge, 'delete', { inModal: true })) {
+                if (await runKnowledgeBulk(selectedToEdit, 'delete', { inModal: true })) {
                   setModalError('')
                   setBulkDeletingKnowledge(false)
                 }
               }}
             >
-              {busy ? 'Đang xử lý…' : `Xác nhận thu hồi (${activeSelectedKnowledge.length})`}
+              {busy ? 'Đang xử lý…' : `Xác nhận thu hồi (${selectedToEdit.length})`}
             </button>
           </div>
         </Modal>

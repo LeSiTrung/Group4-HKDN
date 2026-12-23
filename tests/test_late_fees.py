@@ -2,12 +2,10 @@
 
 import csv
 import io
-import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
 import pytest
-from app.database.connection import Store
 from app.main import create_app
 from app.services.catalog import BookInput, save_book
 from app.services.knowledge import today
@@ -206,22 +204,3 @@ def test_account_with_an_unpaid_fee_cannot_be_deleted(desk):
     assert blocked.status_code == 409 and 'phí trễ hạn' in blocked.json()['detail']
     staff.post(f"/api/admin/circulation/loans/{loan['id']}/fee", json={'outcome': 'paid'})
     assert reader.request('DELETE', '/api/auth/me', json={'password': PASSWORD}).status_code == 200
-
-
-def test_existing_database_gains_fee_columns_without_losing_loans(tmp_path):
-    path = tmp_path / 'library.sqlite3'
-    Store(path)
-    raw = sqlite3.connect(path)
-    raw.executescript('''
-        PRAGMA foreign_keys=OFF;
-        DROP TABLE catalog_loans;
-        CREATE TABLE catalog_loans (id INTEGER PRIMARY KEY AUTOINCREMENT, book_id INTEGER NOT NULL,
-          user_id INTEGER NOT NULL, status TEXT NOT NULL, reserved_at TEXT NOT NULL DEFAULT '', checked_out_at TEXT,
-          due_date TEXT, returned_at TEXT, renewed INTEGER NOT NULL DEFAULT 0);
-        INSERT INTO catalog_loans(book_id,user_id,status,due_date) VALUES (1,1,'returned','2026-01-01');
-    ''')
-    raw.close()
-    for _ in range(2):  # Opening twice must not add the columns again.
-        with Store(path).connect() as db:
-            row = db.execute('SELECT status,fee_status,fee_amount,fee_note FROM catalog_loans').fetchone()
-    assert tuple(row) == ('returned', 'none', 0, None)

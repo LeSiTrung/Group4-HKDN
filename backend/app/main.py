@@ -6,12 +6,11 @@ import math
 import mimetypes
 import os
 import re
-import sqlite3
 import threading
 import time
 import uuid
 from collections import deque
-from contextlib import asynccontextmanager, nullcontext, suppress
+from contextlib import asynccontextmanager, suppress
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Annotated
@@ -22,6 +21,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from psycopg import DataError
 from starlette.datastructures import Headers
 from starlette.middleware.gzip import GZipMiddleware
 
@@ -43,6 +43,7 @@ from app.api.circulation import router as circulation_router
 from app.api.demo_reservations import router as demo_reservations_router
 from app.api.feedback_review import router as feedback_review_router
 from app.api.history import router as history_router
+from app.api.knowledge_desk import router as knowledge_desk_router
 from app.api.library import router as library_router
 from app.api.library import warm_catalog_page
 from app.api.payments import router as payments_router
@@ -50,16 +51,16 @@ from app.api.speech import router as speech_router
 from app.api.speech import speech_configured
 from app.api.study import router as study_router
 from app.config import ROOT, Settings
-from app.database.connection import Store
-from app.database.shared import Conflict, Unavailable
+from app.database.errors import Conflict, Unavailable
+from app.database.postgres import PostgresStore
 from app.security import RequestGate, validation_error
 from app.services import study_mail, vnpay
 from app.services.assistant import answer_question
-from app.services.catalog import seed_books, semantic_catalog
+from app.services.catalog import semantic_catalog
 from app.services.catalog_sync import SyncManager
 from app.services.import_queue import ImportQueue
 from app.services.integrations import close_client as close_integration_client
-from app.services.knowledge import has_published_knowledge, published_rows, seed, today
+from app.services.knowledge import has_published_knowledge, published_rows, today
 from app.services.llm_service import (
     check_model,
     circuit_state,
@@ -69,6 +70,7 @@ from app.services.llm_service import (
 from app.services.llm_service import close_client as close_llm_client
 from app.services.rag_service import VectorIndex
 from app.services.retrieval import RetrievalMetrics
+from app.services.written_answer import prepare_when_ready
 
 REQUEST_ID_VAR: ContextVar[str] = ContextVar('uth_request_id', default='-')
 _VALID_REQUEST_ID = re.compile(r'^[A-Za-z0-9._-]{1,64}$')
@@ -263,18 +265,9 @@ _PUBLISHED_COUNT = (
 )
 
 
-def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, postgres_url=None):
-    postgres_url = postgres_url if testing else os.getenv('UTH_POSTGRES_URL')
-    shared_url = shared_url if testing else os.getenv('UTH_DATABASE_URL')
+def create_app(data_dir=None, testing=False, *, node=None, postgres_url=None):
+    postgres_url = postgres_url or (None if testing else os.getenv('UTH_POSTGRES_URL'))
     node = (node if testing else os.getenv('UTH_NODE')) or None
-    if os.getenv('UTH_DEFENSE_DEMO') == '1':
-        shared_url = node = postgres_url = None
-    if postgres_url and shared_url:
-        raise ValueError('Choose either UTH_POSTGRES_URL or UTH_DATABASE_URL')
-    if node and not (shared_url or postgres_url):
-        raise ValueError('UTH_NODE requires UTH_DATABASE_URL or UTH_POSTGRES_URL')
-    if postgres_url and node and node not in ('laptop', 'instabox'):
-        raise ValueError('Set UTH_NODE to laptop or instabox')
     configure_logging()
     settings = Settings.load(data_dir, testing)
     metrics = RuntimeMetrics()
@@ -300,41 +293,25 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
         hold_task = None
         task = None
         try:
-            if postgres_url or shared_url:
-                from .services.shared_queue import SharedQueue
-                public_origin = os.getenv('PUBLIC_BASE_URL', 'https://junndung.tech').rstrip('/')
-                if not testing and (node or shared_url) and (not settings.secure_cookies or public_origin not in settings.origins):
-                    raise ValueError('Shared mode requires secure cookies and the main site origin')
-                if postgres_url:
-                    from .database.postgres import PostgresStore
-                    store = PostgresStore(postgres_url, node=node)
-                    settings.data_dir.mkdir(parents=True, exist_ok=True)
-                else:
-                    from .database.shared import SharedStore
-                    store = SharedStore(settings.data_dir, shared_url, node)
-                import_queue = SharedQueue(store)
-            else:
-                store = Store(settings.data_dir / 'library.sqlite3')
-                seed(store.connect, ROOT.parent / 'data' / 'faq' / 'library.json')
-                seed_books(store.connect, ROOT.parent / 'data' / 'faq' / 'catalog.json')
-                import_queue = ImportQueue(settings.data_dir / 'import-previews')
+            if not postgres_url:
+                raise RuntimeError('Set UTH_POSTGRES_URL to the PostgreSQL 16 database, then run: python -m app.cli init-db')
+            public_origin = os.getenv('PUBLIC_BASE_URL', 'https://junndung.tech').rstrip('/')
+            if not testing and node and (not settings.secure_cookies or public_origin not in settings.origins):
+                raise ValueError('A named node serves the public site: it requires secure cookies and the main site origin')
+            store = PostgresStore(postgres_url, node=node)
+            settings.data_dir.mkdir(parents=True, exist_ok=True)
+            import_queue = ImportQueue(store)
             app.state.import_queue = import_queue
             app.state.store = store
             app.state.db = store.connect
             vectors = VectorIndex(settings)
             app.state.vectors = vectors
-            if shared_url or postgres_url:
-                store.vectors = app.state.vectors
-                store.vectors.shared = True
-                if postgres_url:
-                    app.state.vectors.store = store
+            vectors.store = store
             app.state.answer = lambda text, history=None, book_id=None, user=None: answer_question(app.state, text, history, book_id=book_id, user=user)
-            if not shared_url and not postgres_url:
-                with store.connect() as db:
-                    db.execute("UPDATE jobs SET status='failed',error='Tiến trình đã dừng trước khi hoàn tất; cần chạy lại tác vụ.' WHERE status IN ('queued','running')")
             if not testing and os.getenv('ENABLE_VECTORS', 'true').lower() == 'true':
                 app.state.vectors.prepare_knowledge(lambda: published_rows(store.connect))
                 app.state.vectors.prepare_books(lambda: semantic_catalog(store.connect)[1])
+                threading.Thread(target=prepare_when_ready, args=(app.state,), name='phrasebook', daemon=True).start()
             if not testing:
                 logger.info(
                     'app_startup provider=%s vectors=%s demo=%s',
@@ -400,14 +377,14 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
                         try:
                             job_id = await asyncio.to_thread(_enqueue_crawl_job, url)
                             await asyncio.to_thread(crawl_job, app.state, job_id, url, 3)
-                        except (sqlite3.Error, Conflict, OSError) as exc:
+                        except (Conflict, Unavailable, OSError) as exc:
                             logger.warning('scheduled_crawl_failed', extra={'error_type': type(exc).__name__})
 
             async def mail_scheduler():
                 while True:
                     try:
                         await asyncio.to_thread(study_mail.deliver, store.connect)
-                    except (sqlite3.Error, Conflict, OSError) as exc:
+                    except (Conflict, Unavailable, OSError) as exc:
                         logger.warning('study_mail_check_failed', extra={'error_type': type(exc).__name__})
                     except Exception as exc:
                         logger.exception('study_mail_check_unexpected', extra={'error_type': type(exc).__name__})
@@ -418,7 +395,6 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
 
                 def release():
                     with store.connect() as db:
-                        db.execute('BEGIN IMMEDIATE')
                         return release_expired_holds(db, settings)
 
                 while True:
@@ -436,7 +412,7 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
                         await asyncio.to_thread(store.heartbeat)
                     except Unavailable:
                         logger.warning('heartbeat_store_unavailable', extra={'error_type': 'Unavailable'})
-                    except (sqlite3.Error, Conflict, OSError) as exc:
+                    except (Conflict, OSError) as exc:
                         logger.warning('heartbeat_failed', extra={'error_type': type(exc).__name__})
                     except Exception as exc:
                         logger.exception('heartbeat_unexpected', extra={'error_type': type(exc).__name__})
@@ -444,7 +420,7 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
                         await asyncio.to_thread(app.state.import_queue.recover)
                     except Unavailable:
                         logger.warning('import_queue_recover_unavailable', extra={'error_type': 'Unavailable'})
-                    except (sqlite3.Error, Conflict, OSError) as exc:
+                    except (Conflict, OSError) as exc:
                         logger.warning('import_queue_recover_failed', extra={'error_type': type(exc).__name__})
                     except Exception as exc:
                         logger.exception('import_queue_recover_unexpected', extra={'error_type': type(exc).__name__})
@@ -452,14 +428,18 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
 
             app.state.catalog_warmup = 'disabled'
             if not testing and os.getenv('CATALOG_WARMUP', 'true').lower() == 'true':
-                from app.services.catalog import search_local
+                from app.services.catalog import catalog_words
+                from app.services.named_title import warm_titles
+                from app.services.reading_need import publishers
+                from app.services.spelling import speller
 
                 async def warm_catalog():
                     try:
-                        if postgres_url:
-                            await asyncio.to_thread(warm_catalog_page, app.state)
-                        else:
-                            await asyncio.to_thread(search_local, store.connect, 'logistics')
+                        await asyncio.to_thread(warm_catalog_page, app.state)
+                        await asyncio.to_thread(warm_titles, app.state)
+                        await asyncio.to_thread(catalog_words, store.connect)
+                        await asyncio.to_thread(publishers, app.state)
+                        await asyncio.to_thread(speller, app.state)
                         app.state.catalog_warmup = 'ready'
                     except Exception as exc:  # noqa: BLE001 - isolate background catalog warmup failures
                         app.state.catalog_warmup = 'failed'
@@ -488,26 +468,24 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
                     if not drained:
                         await asyncio.sleep(poll_interval)
 
-            monitor = asyncio.create_task(heartbeat()) if shared_url or postgres_url else None
+            monitor = asyncio.create_task(heartbeat())
             # Drain PostgreSQL outbox automatically only when Qdrant is shared or on a single/primary node,
             # so multi-node embedded or laptop loopback Qdrant instances do not steal events from instabox.
             qdrant_url = os.getenv('QDRANT_URL', '').strip()
             qdrant_host = (urlsplit(qdrant_url).hostname or '').strip().lower() if qdrant_url else ''
             local_laptop_qdrant = node == 'laptop' and qdrant_host in ('localhost', '127.0.0.1', '::1')
             outbox_enabled = (
-                bool(postgres_url)
-                and not testing
+                not testing
                 and os.getenv('ENABLE_VECTORS', 'true').lower() == 'true'
                 and os.getenv('ENABLE_OUTBOX_WORKER', 'true').strip().lower() not in ('0', 'false', 'no')
                 and (bool(qdrant_url) or not node)
                 and not local_laptop_qdrant
             )
-            if bool(postgres_url) and not testing and local_laptop_qdrant:
+            if not testing and local_laptop_qdrant:
                 logger.info('outbox_worker_disabled_for_local_qdrant node=%s', node)
             outbox_task = asyncio.create_task(outbox_worker()) if outbox_enabled else None
-            if postgres_url:
-                # Only an authorized status request should scan the catalog for aggregates.
-                app.state.dashboard_snapshot = DashboardSnapshot(app.state)
+            # Only an authorized status request should scan the catalog for aggregates.
+            app.state.dashboard_snapshot = DashboardSnapshot(app.state)
             scheduled = not testing and (not node or node == 'instabox')
             mail_task = asyncio.create_task(mail_scheduler()) if scheduled and study_mail.configured() else None
             task = asyncio.create_task(scheduler()) if scheduled else None
@@ -518,7 +496,7 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
             yield
         finally:
             try:
-                # A running SQLite read in a thread cannot be cancelled by asyncio.
+                # A running read in a thread cannot be cancelled by asyncio.
                 if catalog_task is not None:
                     await catalog_task
                 for bg_task in (task, warmup_task, mail_task, hold_task, outbox_task, monitor):
@@ -535,7 +513,7 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
                 if active_vectors is not None:
                     with suppress(Exception):
                         await asyncio.to_thread(active_vectors.close)
-                if (shared_url or postgres_url) and store is not None:
+                if store is not None:
                     with suppress(Exception):
                         store.close()
                 close_integration_client()
@@ -566,14 +544,19 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
             headers={'X-Request-Id': request_id, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'},
         )
 
-    if shared_url or postgres_url:
-        @app.exception_handler(Conflict)
-        async def conflict(request, exc):
-            return JSONResponse({'detail': 'Dữ liệu đã thay đổi. Tải lại trước khi lưu.'}, status_code=409)
+    @app.exception_handler(Conflict)
+    async def conflict(request, exc):
+        return JSONResponse({'detail': 'Dữ liệu đã thay đổi. Tải lại trước khi lưu.'}, status_code=409)
 
-        @app.exception_handler(Unavailable)
-        async def unavailable(request, exc):
-            return JSONResponse({'detail': 'Kho dữ liệu tạm thời mất kết nối.'}, status_code=503)
+    @app.exception_handler(Unavailable)
+    async def unavailable(request, exc):
+        return JSONResponse({'detail': 'Kho dữ liệu tạm thời mất kết nối.'}, status_code=503)
+
+    # PostgreSQL refuses NUL characters and out-of-range numbers.
+    @app.exception_handler(DataError)
+    async def unusable_value(request, exc):
+        logger.warning('database_rejected_value', extra={'path': request.url.path, 'error_type': type(exc).__name__})
+        return JSONResponse({'detail': 'Nội dung có ký tự hoặc giá trị không hợp lệ. Hãy kiểm tra rồi gửi lại.'}, status_code=422)
 
     app.add_exception_handler(Exception, unhandled_error)
     app.state.settings = settings
@@ -603,6 +586,7 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
     app.include_router(chat_router, prefix='/api')
     app.include_router(speech_router, prefix='/api')
     app.include_router(admin_router, prefix='/api')
+    app.include_router(knowledge_desk_router, prefix='/api')
     app.include_router(feedback_review_router, prefix='/api')
     app.include_router(library_router, prefix='/api')
     app.include_router(channels_router, prefix='/api')
@@ -620,28 +604,20 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
         zalo_ok = False
         try:
             now = today().isoformat()
-            store = getattr(app.state.db, '__self__', None)
-            postgres = getattr(store, 'postgres', False)
-            # PostgreSQL can send the entire count in one round trip. Only
-            # open a second connection if Zalo actually needs a stored token.
-            with (nullcontext() if postgres else app.state.db()) as db:
-                if postgres:
-                    knowledge_count = store.query_one(_PUBLISHED_COUNT, (now, now))[0]
-                else:
-                    knowledge_count = db.execute(_PUBLISHED_COUNT, (now, now)).fetchone()[0]
-                try:
-                    zalo_ok = zalo_configured(app.state.db if postgres else lambda: nullcontext(db))
-                except (OSError, sqlite3.Error, Conflict, Unavailable) as exc:
-                    logger.warning('health_zalo_check_failed', extra={'error_type': type(exc).__name__})
-        except (OSError, sqlite3.Error, Conflict, Unavailable) as exc:
+            # The whole count in one round trip. A second connection is opened only if Zalo needs a stored token.
+            knowledge_count = app.state.store.query_one(_PUBLISHED_COUNT, (now, now))[0]
+            try:
+                zalo_ok = zalo_configured(app.state.db)
+            except (OSError, Conflict, Unavailable) as exc:
+                logger.warning('health_zalo_check_failed', extra={'error_type': type(exc).__name__})
+        except (OSError, Conflict, Unavailable) as exc:
             database = False
-            zalo_ok = False
             logger.warning('health_database_check_failed', extra={'error_type': type(exc).__name__})
         payload = {
             'status': 'ok' if database else 'degraded',
             'version': '1.0.0',
             'database': database,
-            'database_engine': 'postgresql' if getattr(app.state.store, 'postgres', False) else 'sqlite',
+            'database_engine': 'postgresql',
             'knowledge_count': knowledge_count,
             'capabilities': {
                 **({'defense_demo': True} if os.getenv('UTH_DEFENSE_DEMO') == '1' else {}),
@@ -672,7 +648,7 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
         database = False
         try:
             database = has_published_knowledge(app.state.db)
-        except (OSError, sqlite3.Error, Conflict, Unavailable) as exc:
+        except (OSError, Conflict, Unavailable) as exc:
             logger.warning('readiness_database_check_failed', extra={'error_type': type(exc).__name__})
         provider = provider_name()
         if provider == 'none':
@@ -703,8 +679,7 @@ def create_app(data_dir=None, testing=False, *, shared_url=None, node=None, post
                         cache['model_ready'] = model
         available = database and model
         return JSONResponse(
-            {**({'cluster': app.state.store.cluster, 'node': node} if shared_url else {}),
-             **({'cluster': app.state.store.cluster_id, 'node': node} if postgres_url and node else {}),
+            {**({'cluster': app.state.store.cluster_id, 'node': node} if node else {}),
              'status': 'ready' if available else 'unavailable', 'checks': {'database': database, 'model': model}},
             status_code=200 if available else 503,
         )

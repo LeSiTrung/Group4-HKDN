@@ -1,17 +1,17 @@
 from types import SimpleNamespace
 
 import pytest
-from app.database.connection import Store
 from app.services.assistant import answer_question
 from app.services.catalog import BookInput, save_book
 from app.services.knowledge import KnowledgeInput, insert_knowledge, today
+from database import Store
 
 
 @pytest.fixture
 def state(tmp_path, monkeypatch):
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
     monkeypatch.setenv('LLM_PROVIDER', 'none')
-    store = Store(tmp_path/'library.sqlite3')
+    store = Store(tmp_path)
     return SimpleNamespace(db=store.connect, settings=SimpleNamespace(testing=True))
 
 

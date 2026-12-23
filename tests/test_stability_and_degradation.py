@@ -1,10 +1,10 @@
 """Smoke and degradation tests for health/ready probes, Ollama/Qdrant outages, and chat fallbacks."""
 import json
-import sqlite3
 
 import httpx
 import pytest
 from app import main
+from app.database.errors import Unavailable
 from app.main import create_app
 from app.services import llm_service, rag_service
 from fastapi.testclient import TestClient
@@ -24,17 +24,17 @@ def test_health_reports_database_state_and_degrades_without_500(tmp_path, monkey
         assert payload['knowledge_count'] > 0
         assert payload['capabilities']['llm_degraded'] is False
 
-        def broken_db():
-            raise sqlite3.OperationalError('private-sqlite-failure')
+        def broken(*args, **kwargs):
+            raise Unavailable('private-database-failure')
 
-        client.app.state.db = broken_db
+        monkeypatch.setattr(client.app.state.store, '_transaction', broken)
         degraded = client.get('/health')
         assert degraded.status_code == 503
         bad = degraded.json()
         assert bad['status'] == 'degraded'
         assert bad['database'] is False
         assert bad['knowledge_count'] == 0
-        assert 'private-sqlite-failure' not in degraded.text
+        assert 'private-database-failure' not in degraded.text
 
 
 def test_ready_503_does_not_inflate_errors_5xx_metric(tmp_path, monkeypatch):

@@ -1,11 +1,8 @@
 """Regression tests for Lane A backend/API/database audit fixes."""
 
-import base64
 import hashlib
 import json
-import sqlite3
 import sys
-import threading
 import time
 from contextlib import contextmanager
 from types import SimpleNamespace
@@ -17,8 +14,7 @@ from app.api import auth as auth_api
 from app.api import channels, history
 from app.api import chat as chat_api
 from app.config import Settings
-from app.database.connection import Store
-from app.database.shared import Conflict, SharedStore, Unavailable
+from app.database.errors import Conflict, Unavailable
 from app.main import create_app
 from app.security import (
     MAX_INVALID_SESSIONS,
@@ -26,8 +22,8 @@ from app.security import (
     _client_peer,
     _session_cookie_token,
 )
-from app.services import import_queue
-from app.services.shared_queue import SharedQueue
+from conftest import database
+from database import Store
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from starlette.datastructures import Headers
@@ -168,112 +164,6 @@ def test_lone_surrogates_rejected_and_valid_emoji_replayed(tmp_path):
         assert received == [valid]
 
 
-def test_shared_store_refresh_retries_and_uses_transaction_on_fast_path(tmp_path):
-    store = SharedStore.__new__(SharedStore)
-    store.layout = 'layout-1'
-    store.schema = {'audit': ['id', 'actor_id', 'action', 'target', 'created_at']}
-    store.local = Store(tmp_path / 'proj.sqlite3')
-    with store.local.connect() as db:
-        db.execute('CREATE TABLE _ha_cursor(cluster TEXT PRIMARY KEY, revision INTEGER NOT NULL)')
-        db.execute("INSERT INTO _ha_cursor VALUES('c1', 1)")
-
-    tx_modes = []
-    tx_queries = []
-    attempt = {'n': 0}
-
-    class FakeResult:
-        def __init__(self, one=None, many=None):
-            self._one = one
-            self._many = many if many is not None else []
-
-        def fetchone(self):
-            return self._one
-
-        def fetchall(self):
-            return self._many
-
-    class FakePg:
-        def execute(self, sql, params=None):
-            tx_queries.append(sql)
-            if sql.startswith('SELECT 1 FROM uth_sync.head'):
-                return FakeResult(one=(1,) if params == ('c1', 'layout-1', 5) else None)
-            if sql.startswith('SELECT cluster,layout,revision,sequences'):
-                return FakeResult(one=('c1', 'layout-1', 5, {}))
-            if sql.startswith('SELECT entity,rid,payload'):
-                # On the first attempt, simulate a concurrent writer advancing cursor from 1 -> 2 (< 5).
-                attempt['n'] += 1
-                if attempt['n'] == 1:
-                    with store.local.connect() as other:
-                        other.execute("UPDATE _ha_cursor SET revision=2 WHERE cluster='c1'")
-                return FakeResult(many=[])
-            return FakeResult()
-
-    @contextmanager
-    def fake_tx(*, batch_read=False):
-        tx_modes.append(batch_read)
-        yield FakePg()
-
-    store.transaction = fake_tx
-    with store.local.connect() as db:
-        rev, changed = store.refresh(db)
-        assert rev == 5 and changed == set()
-        assert attempt['n'] == 2
-        # Fast-path hit MUST go through store.transaction() (which sets statement_timeout).
-        tx_modes.clear()
-        tx_queries.clear()
-        rev2, _ = store.refresh(db)
-        assert rev2 == 5
-        assert tx_modes == [True]
-        assert any(q.startswith('SELECT 1 FROM uth_sync.head') for q in tx_queries)
-
-    # Exhausting all 4 attempts raises Conflict when cursor keeps advancing behind head.
-    rev_counter = {'r': 5}
-
-    class AlwaysBehindPg:
-        def execute(self, sql, params=None):
-            if sql.startswith('SELECT 1 FROM uth_sync.head'):
-                return FakeResult(one=None)
-            if sql.startswith('SELECT cluster,layout,revision,sequences'):
-                return FakeResult(one=('c1', 'layout-1', 100, {}))
-            if sql.startswith('SELECT entity,rid,payload'):
-                rev_counter['r'] += 1
-                with store.local.connect() as other:
-                    other.execute("UPDATE _ha_cursor SET revision=? WHERE cluster='c1'", (rev_counter['r'],))
-                return FakeResult(many=[])
-            return FakeResult()
-
-    @contextmanager
-    def behind_tx(*, batch_read=False):
-        yield AlwaysBehindPg()
-
-    store.transaction = behind_tx
-    with store.local.connect() as db, pytest.raises(Conflict):
-        store.refresh(db)
-
-
-def test_store_busy_timeout_and_closes_on_pragma_failure(tmp_path, monkeypatch):
-    store = Store(tmp_path / 'busy.sqlite3')
-    with store.connect() as db:
-        assert db.execute('PRAGMA busy_timeout').fetchone()[0] == 15000
-
-    closed = []
-
-    class BrokenConn:
-        row_factory = None
-
-        def execute(self, sql):
-            if 'busy_timeout' in sql:
-                raise sqlite3.OperationalError('boom')
-
-        def close(self):
-            closed.append(True)
-
-    monkeypatch.setattr(sqlite3, 'connect', lambda *a, **kw: BrokenConn())
-    with pytest.raises(sqlite3.OperationalError), store.connect():
-        pass
-    assert closed == [True]
-
-
 def test_conflict_and_unavailable_handling_across_callers(tmp_path, monkeypatch):
     def raise_conflict():
         raise Conflict
@@ -288,6 +178,7 @@ def test_conflict_and_unavailable_handling_across_callers(tmp_path, monkeypatch)
         zalo_called = []
         monkeypatch.setattr(main, 'zalo_configured', lambda db: zalo_called.append(1) or True)
         monkeypatch.setattr(client.app.state, 'db', raise_conflict)
+        monkeypatch.setattr(client.app.state.store, 'query_one', lambda *args: raise_conflict())
         health = client.get('/health')
         assert health.status_code == 503
         assert health.json()['database'] is False
@@ -341,7 +232,7 @@ def test_zalo_webhook_signature_before_db_single_read_and_top_level_timestamp(tm
 
     app = FastAPI()
     app.include_router(channels.router, prefix='/api')
-    store = Store(tmp_path / 'zalo.sqlite3')
+    store = Store(tmp_path / 'zalo')
     reads = []
 
     @contextmanager
@@ -397,13 +288,13 @@ def test_history_punctuation_search_and_export_prune_false(tmp_path, monkeypatch
         assert seen_kwargs == [{'prune': False}]
 
 
-def test_admin_open_gaps_crawl_guard_and_backup_audit(tmp_path, monkeypatch):
+def test_admin_open_gaps_and_crawl_guard(tmp_path, monkeypatch):
     with TestClient(_make_app(tmp_path, monkeypatch, testing=True), headers=HEADERS) as client:
         _register(client, 'adm@ut.edu.vn', 'Admin')
         with client.app.state.db() as db:
             uid = db.execute("SELECT id FROM users WHERE email='adm@ut.edu.vn'").fetchone()['id']
             db.execute("UPDATE users SET role='admin' WHERE id=?", (uid,))
-            cid = db.execute("INSERT INTO conversations(user_id,title) VALUES (?,'G')", (uid,)).lastrowid
+            cid = db.execute("INSERT INTO conversations(user_id,title) VALUES (?,'G') RETURNING id", (uid,)).fetchone()[0]
             db.execute("INSERT INTO messages(conversation_id,role,content,status,mode) VALUES (?,'assistant','Mình đã nhận đầy đủ tin nhắn nhưng dài quá','clarify','faq')", (cid,))
             db.execute("INSERT INTO messages(conversation_id,role,content,status,mode) VALUES (?,'assistant','Chưa có thông tin.','not_found','faq')", (cid,))
         st = client.get('/api/admin/status').json()
@@ -423,34 +314,6 @@ def test_admin_open_gaps_crawl_guard_and_backup_audit(tmp_path, monkeypatch):
 
         monkeypatch.setattr(admin_api, 'crawl_pages', lambda *a: (_ for _ in ()).throw(RuntimeError('net')))
         admin_api.crawl_job(SimpleNamespace(db=flaky_db), 999, 'https://lic.ut.edu.vn/', 1)
-
-        # Backup failure must not insert system.backup audit row; success writes it to live DB.
-        orig_admin_db = admin_api.admin_database
-
-        class FailingBackupSource:
-            def __init__(self, inner):
-                self._inner = inner
-
-            def __getattr__(self, name):
-                return getattr(self._inner, name)
-
-            def backup(self, destination):
-                raise sqlite3.OperationalError('disk')
-
-        @contextmanager
-        def failing_backup_admin_db(request, user, *, write=False):
-            with orig_admin_db(request, user, write=write) as db:
-                yield FailingBackupSource(db) if not write else db
-
-        monkeypatch.setattr(admin_api, 'admin_database', failing_backup_admin_db)
-        with pytest.raises(sqlite3.OperationalError):
-            client.post('/api/admin/backup')
-        with client.app.state.db() as db:
-            assert db.execute("SELECT count(*) FROM audit WHERE action='system.backup'").fetchone()[0] == 0
-        monkeypatch.setattr(admin_api, 'admin_database', orig_admin_db)
-        assert client.post('/api/admin/backup').status_code == 200
-        with client.app.state.db() as db:
-            assert db.execute("SELECT count(*) FROM audit WHERE action='system.backup'").fetchone()[0] == 1
 
 
 def test_chat_quota_precheck_and_answer_length(tmp_path, monkeypatch):
@@ -486,7 +349,7 @@ def test_observability_early_headers_and_lifespan_startup_cleanup(tmp_path, monk
     closed = []
 
     class FakeQueue:
-        def __init__(self, directory):
+        def __init__(self, store):
             pass
 
         def close(self):
@@ -499,120 +362,14 @@ def test_observability_early_headers_and_lifespan_startup_cleanup(tmp_path, monk
     assert closed == ['queue']
 
 
-def test_cli_shared_guard_no_password_leak_and_backup_chmod(tmp_path, monkeypatch, capsys):
+def test_create_admin_never_prints_the_password(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv('DATA_DIR', str(tmp_path))
-    monkeypatch.delenv('UTH_DEFENSE_DEMO', raising=False)
-
-    # Shared-mode guard via UTH_DATABASE_URL.
-    monkeypatch.setenv('UTH_DATABASE_URL', 'postgresql://127.0.0.1/test')
+    monkeypatch.setenv('UTH_POSTGRES_URL', database(tmp_path, with_samples=False))
     monkeypatch.setattr(sys, 'argv', ['app.cli', 'create-admin', '--email', 'a@ut.edu.vn'])
-    with pytest.raises(SystemExit):
-        cli.main()
-    assert 'scripts/ha.py' in capsys.readouterr().err
-    monkeypatch.delenv('UTH_DATABASE_URL', raising=False)
 
-    # Shared-mode guard via projection.sqlite3 file.
-    proj = tmp_path / 'projection.sqlite3'
-    proj.write_bytes(b'')
-    with pytest.raises(SystemExit):
-        cli.main()
-    assert 'scripts/ha.py' in capsys.readouterr().err
-    proj.unlink()
-
-    # create-admin ValidationError must never leak password.
     secret_pw = 'short-pw!'
     monkeypatch.setattr(cli.getpass, 'getpass', lambda prompt: secret_pw)
     with pytest.raises(SystemExit):
         cli.main()
     captured = capsys.readouterr()
     assert secret_pw not in captured.err and secret_pw not in captured.out
-
-    # backup runs chmod 0o600 on POSIX (patch cli.os proxy so pathlib keeps host os.name).
-    chmod_calls = []
-    real_os = cli.os
-    monkeypatch.setattr(
-        cli,
-        'os',
-        SimpleNamespace(name='posix', getenv=real_os.getenv, chmod=lambda path, mode: chmod_calls.append((path, mode))),
-    )
-    out_dir = tmp_path / 'bak'
-    monkeypatch.setattr(sys, 'argv', ['app.cli', 'backup', str(out_dir)])
-    cli.main()
-    assert chmod_calls == [(out_dir / 'library.sqlite3', 0o600)]
-
-
-def test_shared_queue_recover_isolation_lock_order_and_eviction(monkeypatch):
-    lock_held_in_tx = []
-    good_record = json.dumps({
-        'id': 'a' * 32, 'owner': 'u1', 'target': 'knowledge', 'state': 'queued',
-        'files': ['ok.txt'], 'completed': 0, 'deadline': time.time() + 600,
-        'defaults': {}, 'data': {'0': base64.b64encode(b'hello').decode()},
-    }).encode()
-    rows = [(b'{corrupt',), (good_record,)]
-
-    class FakePg:
-        def execute(self, sql, params=None):
-            if 'RETURNING record' in sql:
-                return SimpleNamespace(fetchall=lambda: rows)
-            if 'SELECT count(*)' in sql:
-                return SimpleNamespace(fetchone=lambda: (0, 0))
-            return SimpleNamespace(fetchall=list, fetchone=lambda: None)
-
-    queue_holder = {}
-
-    class FakeStore:
-        @contextmanager
-        def transaction(self):
-            q = queue_holder['q']
-            acquired = q.lock.acquire(blocking=False)
-            lock_held_in_tx.append(not acquired)
-            if acquired:
-                q.lock.release()
-            yield FakePg()
-
-    started = threading.Event()
-    release = threading.Event()
-
-    def parse(files, **kwargs):
-        started.set()
-        release.wait(timeout=5)
-        return {'items': []}
-
-    monkeypatch.setattr(import_queue, 'parse_uploaded_files', parse)
-    q = SharedQueue(FakeStore())
-    queue_holder['q'] = q
-    try:
-        # Stale local entries do not trigger a local 429 cap on SharedQueue.
-        for i in range(6):
-            q.jobs[f'stale-{i}'] = {'owner': 'u1'}
-        q.recover()
-        assert ('a' * 32) in q.jobs
-        fut = q.jobs['a' * 32]['future']
-        assert started.wait(timeout=5)
-        release.set()
-        fut.result(timeout=5)
-        assert ('a' * 32) not in q.jobs
-
-        # submit() also bypasses stale local cap and delegates quota to PG.
-        started.clear()
-        release.clear()
-        submitted = q.submit('u1', [('b.txt', b'hi')], target='knowledge')
-        sub_fut = q.jobs[submitted['id']]['future']
-        assert started.wait(timeout=5)
-        release.set()
-        sub_fut.result(timeout=5)
-        assert submitted['id'] not in q.jobs
-        assert all(not held for held in lock_held_in_tx)
-    finally:
-        q.close()
-
-    # ImportQueue._run catches sqlite3.Error (Unavailable) without raising.
-    iq = import_queue.ImportQueue()
-    try:
-        monkeypatch.setattr(import_queue, 'parse_uploaded_files', lambda *a, **kw: {'items': []})
-        monkeypatch.setattr(iq, '_save', lambda *a, **kw: (_ for _ in ()).throw(Unavailable('pg down')) if a[0]['state'] != 'queued' else None)
-        key = iq.submit('u1', [('a.txt', b'hi')], target='knowledge')['id']
-        iq.jobs[key]['future'].result(timeout=5)
-        assert iq.jobs[key].get('temporary') is True
-    finally:
-        iq.close()

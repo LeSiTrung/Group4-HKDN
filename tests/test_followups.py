@@ -1,0 +1,269 @@
+"""Conversations: short messages that need the earlier turns, and questions about the reader's own account."""
+
+from datetime import date
+
+import pytest
+from app.main import create_app
+from app.services.catalog import BookInput, save_book
+from app.services.knowledge import today
+from fastapi.testclient import TestClient
+
+HEADERS = {'X-Requested-With': 'LibraryAssistant'}
+PRINT = 'Dạng tài liệu: Sách truyền thống\nChỉ số Phân loại thập phân Dewey: 005.133'
+NOW = date(2026, 12, 22)
+BOOKS = (
+    # title, author, year, kind, subjects
+    ('Giáo trình lập trình python', 'Trần Đăng Hưng', '2024', 'books', 'Python; Tiếng Việt'),
+    ('Python nhập môn', 'Lê Bình', '2019', 'books', 'Python; Tiếng Việt'),
+    ('Python nâng cao', 'Lê Bình', '2021', 'books', 'Python; Tiếng Việt'),
+    ('Python for Everybody', 'Charles Severance', '2016', 'digital', 'Python; Tiếng Anh'),
+    ('Python Crash Course', 'Eric Matthes', '2023', 'digital', 'Python; Tiếng Anh'),
+    ('Python Cookbook', 'David Beazley', '2013', 'digital', 'Python; Tiếng Anh'),
+    ('Fluent Python', 'Luciano Ramalho', '2022', 'digital', 'Python; Tiếng Anh'),
+    ('Nguyên lý kế toán', 'Phan Đức Dũng', '2012', 'books', 'Kế toán'),
+    ('Kế toán quản trị', 'Phạm Văn Dược', '2009', 'books', 'Kế toán'),
+    ('Giải tích 1', 'Nguyễn Đình Trí', '2015', 'books', 'Giải tích'),
+    ('Giải tích 2', 'Nguyễn Đình Trí', '2016', 'books', 'Giải tích'),
+    ('Kinh tế vi mô', 'Lê Bảo Lâm', '2016', 'books', 'Kinh tế vi mô'),
+    ('An toàn hàng hải', 'Võ Nam', '2014', 'books', 'Hàng hải'),
+    ('Phát triển logistics tại Hải Phòng: Luận văn thạc sĩ', 'Vũ Lan', '2022', 'digital', 'Logistics'),
+    ('Tối ưu kho logistics: Luận văn thạc sĩ', 'Đỗ Hà', '2025', 'digital', 'Logistics'),
+    ('Quản trị logistics', 'Lê Minh', '2020', 'books', 'Logistics'),
+)
+
+
+@pytest.fixture(scope='module')
+def app(tmp_path_factory):
+    patch = pytest.MonkeyPatch()
+    patch.setenv('LLM_PROVIDER', 'none')
+    patch.setenv('ENABLE_VECTORS', 'false')
+    patch.setenv('ENABLE_CIRCULATION', 'true')
+    for module in ('assistant', 'everyday', 'followup', 'circulation'):
+        patch.setattr(f'app.services.{module}.today', lambda: NOW)
+    application = create_app(tmp_path_factory.mktemp('followups'), testing=True)
+    with TestClient(application, headers=HEADERS) as opened:
+        with application.state.db() as db:
+            ids = {}
+            for number, (title, author, year, kind, subjects) in enumerate(BOOKS):
+                ids[title] = save_book(db, BookInput(
+                    title=title, author=author, year=year, kind=kind, subjects=subjects, description=PRINT if kind == 'books' else '',
+                    source_url=f'https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId={5000 + number}',
+                    checked_at=today(), published=True))
+        for name, email in (('Nguyễn Minh An', 'an@example.test'), ('Trần Gia Bình', 'binh@example.test'), ('Lê Thảo Chi', 'chi@example.test')):
+            reply = opened.post('/api/auth/register', json={'name': name, 'email': email, 'password': 'mat-khau-thu-123'})
+            assert reply.status_code in (200, 201), reply.text
+        with application.state.db() as db:
+            users = dict(db.execute('SELECT email, id FROM users').fetchall())
+            books = {row['title']: row['id'] for row in db.execute('SELECT id, title FROM books').fetchall()}
+            loans = (
+                ('an', 'Nguyên lý kế toán', 'checked_out', '2026-12-24', None, '', None),
+                ('an', 'Kinh tế vi mô', 'reserved', None, None, '', '2026-12-25'),
+                ('an', 'An toàn hàng hải', 'returned', '2026-12-18', '2026-12-16T03:00:00Z', '', None),
+                ('binh', 'Kế toán quản trị', 'checked_out', '2026-12-17', None, '', None),
+            )
+            for who, title, status, due, returned, _, hold in loans:
+                db.execute(
+                    'INSERT INTO catalog_loans(book_id, user_id, status, due_date, returned_at, hold_until, checked_out_at) VALUES (?,?,?,?,?,?,?)',
+                    (books[title], users[f'{who}@example.test'], status, due, returned, hold, None if status == 'reserved' else '2026-12-10T03:00:00Z'))
+        yield application
+    patch.undo()
+
+
+class Talk:
+    """One conversation, sent the way the browser sends it."""
+
+    def __init__(self, app, who=None):
+        self.client, self.who, self.history, self.conversation = TestClient(app, headers=HEADERS), who, [], None
+        if who:
+            reply = self.client.post('/api/auth/login', json={'email': f'{who}@example.test', 'password': 'mat-khau-thu-123'})
+            assert reply.status_code == 200, reply.text
+
+    def say(self, message):
+        body = {'message': message}
+        if not self.who:
+            body['history'] = self.history[-20:]
+        elif self.conversation:
+            body['conversation_id'] = self.conversation
+        response = self.client.post('/api/chat', json=body)
+        assert response.status_code == 200, (message, response.text)
+        reply = response.json()
+        self.conversation = reply.get('conversation_id') or self.conversation
+        turn = {'role': 'assistant', 'content': reply['answer'], 'book_ids': [book['id'] for book in reply.get('books') or []][:5],
+                'list_book_ids': (reply.get('list_book_ids') or [])[:5]}
+        if reply.get('summary'):
+            turn['summary'] = reply['summary']
+        self.history += [{'role': 'user', 'content': message}, turn]
+        return reply
+
+
+def titles(reply):
+    return [book['title'] for book in reply.get('books') or []]
+
+
+@pytest.fixture
+def guest(app):
+    return Talk(app)
+
+
+def test_questions_about_one_book_keep_that_book(guest):
+    listed = titles(guest.say('sách python'))
+    first = next(title for title in listed if title == 'Giáo trình lập trình python')
+    guest.say(f'cuốn số {listed.index(first) + 1} còn không')
+    for message, expected in (
+        ('tóm tắt đi', first), ('tác giả là ai', 'Trần Đăng Hưng'), ('của ai viết', 'Trần Đăng Hưng'), ('xuất bản năm nào', '2024'),
+        ('trích dẫn cuốn đó', 'APA 7'), ('nó nằm ở kệ nào', '005.133'), ('kết luận của nó là gì', first), ('đọc online được không', 'Chưa có bản đọc trực tuyến'),
+    ):
+        reply = guest.say(message)
+        assert titles(reply) == [first] and expected in reply['answer'], (message, reply['answer'])
+    borrowed = guest.say('mượn cuốn đó')
+    assert borrowed['circulation_action']['title'] == first
+    assert titles(guest.say('thế cuốn thứ 2 thì sao')) == [listed[1]]
+
+
+def test_numbers_without_so_and_the_last_book(guest):
+    listed = titles(guest.say('sách python'))
+    assert titles(guest.say('cuốn 2')) == [listed[1]]
+    assert titles(guest.say('tóm tắt cuốn 3')) == [listed[2]]
+    assert titles(guest.say('cuốn cuối')) == [listed[-1]]
+    beyond = guest.say('cuốn 9')
+    assert beyond['status'] == 'clarify' and f'có {len(listed)} tài liệu' in beyond['answer']
+    # Opening hours in between do not make the reader search again.
+    guest.say('thư viện mở cửa mấy giờ')
+    assert titles(guest.say('cuốn số 1')) == [listed[0]]
+
+
+def test_borrowing_by_number_is_not_mistaken_for_a_pick(guest):
+    listed = titles(guest.say('sách kế toán'))
+    reply = guest.say('mượn cuốn số 1')
+    assert reply['circulation_action']['type'] == 'login_required' and titles(reply) == [listed[0]]
+
+
+def test_filters_add_up(guest):
+    guest.say('sách python')
+    printed = titles(guest.say('chỉ sách giấy thôi'))
+    assert set(printed) == {'Giáo trình lập trình python', 'Python nhập môn', 'Python nâng cao'}
+    recent = guest.say('từ năm 2020 trở lại đây')
+    assert set(titles(recent)) == {'Giáo trình lập trình python', 'Python nâng cao'}
+    assert 'sách giấy, từ năm 2020' in recent['answer']
+    assert titles(guest.say('có cuốn nào mới hơn không')) == ['Giáo trình lập trình python', 'Python nâng cao']
+
+
+def test_an_empty_filter_does_not_trap_the_next_one(guest):
+    guest.say('sách python')
+    assert titles(guest.say('trước năm 2000')) == []
+    english = titles(guest.say('chỉ lấy bản tiếng anh'))
+    assert set(english) == {'Python for Everybody', 'Python Crash Course', 'Python Cookbook', 'Fluent Python'}
+
+
+def test_more_books_are_never_the_ones_already_shown(guest):
+    first = titles(guest.say('sách python'))
+    second = titles(guest.say('còn cuốn nào khác không'))
+    assert second and not set(first) & set(second) and all('ython' in title for title in second)
+    done = guest.say('xem thêm')
+    assert not titles(done) and 'Bạn đã xem hết' in done['answer']
+
+
+def test_more_books_without_a_subject_asks_for_one(guest):
+    reply = guest.say('sách khác')
+    assert reply['status'] == 'clarify' and 'chủ đề nào' in reply['answer']
+
+
+def test_level_filter_reads_the_titles(guest):
+    guest.say('sách python')
+    assert titles(guest.say('cuốn nào phù hợp cho người mới')) == ['Python nhập môn']
+    assert titles(guest.say('nâng cao')) == ['Python nâng cao']
+
+
+def test_newest_keeps_the_kind_of_document(guest):
+    guest.say('luận văn logistics')
+    reply = guest.say('có cuốn nào mới hơn không')
+    assert titles(reply)[0].startswith('Tối ưu kho logistics') and 'luận văn mới nhất về **logistics**' in reply['answer']
+
+
+def test_a_subject_can_follow_an_open_request(guest):
+    guest.say('mình cần sách')
+    assert 'Giải tích 1' in titles(guest.say('môn giải tích'))
+    assert titles(guest.say('tập 2'))[0] == 'Giải tích 2'
+    guest.say('thôi, tìm sách kinh tế vi mô')
+    assert guest.history[-1]['book_ids']
+
+
+def test_service_followups_keep_their_subject(guest):
+    for opening, turns in (
+        ('phí trễ hạn bao nhiêu', (('2 cuốn trễ 10 ngày', '20.000đ'), ('đóng ở đâu', 'quầy'), ('không đóng thì sao', 'chưa thể đăng ký mượn thêm'))),
+        ('mượn sách thế nào', (('được mấy cuốn', 'tối đa 5 cuốn'), ('bao lâu', '14 ngày'), ('nếu làm mất thì sao', 'báo thư viện'))),
+        ('gia hạn sách thế nào', (('được mấy lần', '1 lần'), ('thêm được bao nhiêu ngày', '7 ngày'))),
+    ):
+        guest.history = []
+        guest.say(opening)
+        for message, expected in turns:
+            reply = guest.say(message)
+            assert expected in reply['answer'] and not titles(reply), (opening, message, reply['answer'])
+
+
+def test_the_place_asked_about_is_the_library_not_a_shelf(guest):
+    guest.say('sách python')
+    guest.say('thư viện mở cửa mấy giờ')
+    assert 'Võ Oanh' in guest.say('ở đâu')['answer']
+
+
+def test_english_followups(guest):
+    listed = titles(guest.say('i need books about python'))
+    assert titles(guest.say('the first one')) == listed[:1]
+    assert titles(guest.say('who wrote it?')) == listed[:1]
+    assert not set(titles(guest.say('show me more'))) & set(listed)
+
+
+@pytest.mark.parametrize('question', [
+    'Bình đang mượn sách gì', 'Nguyễn Văn An đã trả sách chưa', 'ai đang mượn cuốn Kinh tế vi mô', 'xem phiếu của bạn An',
+])
+def test_naming_another_reader_is_refused(app, question):
+    for who in (None, 'chi'):
+        reply = Talk(app, who).say(question)
+        assert reply['status'] == 'not_found' and 'người khác' in reply['answer'] and not titles(reply), (who, reply['answer'])
+
+
+@pytest.mark.parametrize('question', ['Sinh viên đang mượn sách có được mượn thêm không', 'Sách đang mượn xem ở đâu'])
+def test_a_noun_at_the_start_is_not_a_name(guest, question):
+    assert 'người khác' not in guest.say(question)['answer']
+
+
+@pytest.mark.parametrize(('who', 'question', 'expected'), [
+    ('an', 'mình còn mượn được mấy cuốn nữa', 'mượn thêm được 3 cuốn'),
+    ('an', 'lịch sử mượn của tôi', 'An toàn hàng hải'),
+    ('an', 'sách nào mình đã trả', 'đã trả 16/12/2026'),
+    ('an', 'cuốn nào sắp đến hạn', 'hạn trả 24/12/2026'),
+    ('an', 'phiếu của mình tới đâu rồi', 'giữ đến 25/12/2026'),
+    ('an', 'mình là ai', 'Nguyễn Minh An'),
+    ('an', 'đổi email được không', 'chưa cho tự đổi tên hoặc email'),
+    ('binh', 'sách nào của mình quá hạn', 'Quá hạn 5 ngày'),
+    ('binh', 'tại sao mình bị phạt', '5.000đ'),
+    ('binh', 'mình mượn thêm sách được không', 'chưa mượn thêm được'),
+    ('binh', 'tại sao không mượn được', 'còn 1 cuốn quá hạn'),
+    ('binh', 'trả sách rồi mà vẫn báo nợ', 'Trả sách và đóng phí là hai bước riêng'),
+    ('chi', 'mình còn mượn được mấy cuốn nữa', 'mượn thêm được 5 cuốn'),
+    ('chi', 'lịch sử mượn của tôi', 'chưa có phiếu nào'),
+    ('chi', 'tủ sách của mình có gì', 'Tủ sách của bạn đang trống'),
+])
+def test_own_account_questions_read_the_readers_own_rows(app, who, question, expected):
+    reply = Talk(app, who).say(question)
+    assert expected in reply['answer'] and not titles(reply), reply['answer']
+
+
+@pytest.mark.parametrize('question', ['lịch sử mượn của tôi', 'mình còn mượn được mấy cuốn nữa', 'tủ sách của mình có gì', 'cuốn nào sắp đến hạn'])
+def test_own_account_questions_ask_a_guest_to_sign_in(guest, question):
+    reply = guest.say(question)
+    assert reply['circulation_action']['type'] == 'login_required' and 'đăng nhập' in reply['answer'].lower()
+
+
+def test_guests_still_get_the_steps_for_cancelling(guest):
+    assert 'Hủy đăng ký' in guest.say('muốn hủy đăng ký mượn')['answer']
+
+
+def test_numbers_after_the_loan_list_mean_those_loans(app):
+    talk = Talk(app, 'an')
+    talk.say('tôi đang mượn những sách nào')
+    renew = talk.say('gia hạn cuốn đầu tiên')['circulation_action']
+    assert (renew['type'], renew['suggested_action'], renew['title']) == ('manage_loan', 'renew', 'Nguyên lý kế toán')
+    cancel = talk.say('hủy cuốn 2')['circulation_action']
+    assert (cancel['suggested_action'], cancel['title']) == ('cancel', 'Kinh tế vi mô')

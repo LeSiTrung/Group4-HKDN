@@ -1,6 +1,5 @@
 """Unit tests for full-catalog dataset building, INT8 ONNX quantization parity, and eval suite contract."""
 import json
-import sqlite3
 import sys
 import types
 from pathlib import Path
@@ -8,6 +7,8 @@ from runpy import run_path
 
 import numpy as np
 import pytest
+from app.services.knowledge import KnowledgeInput, insert_knowledge
+from database import Store
 
 from training.export_onnx import (
     DIVERSE_QUANT_QUERIES,
@@ -17,45 +18,12 @@ from training.export_onnx import (
 from training.prepare_data import (
     build_catalog_dataset,
     load_frozen_dataset,
-    load_sqlite_catalog,
+    load_library_catalog,
     prepare_catalog_records,
 )
 
 
-def _sample_catalog_db(path):
-    con=sqlite3.connect(path)
-    con.executescript('''
-        CREATE TABLE books (
-            id INTEGER PRIMARY KEY,
-            title TEXT NOT NULL,
-            author TEXT NOT NULL DEFAULT '',
-            year TEXT NOT NULL DEFAULT '',
-            kind TEXT NOT NULL DEFAULT 'books',
-            subjects TEXT NOT NULL DEFAULT '',
-            description TEXT NOT NULL DEFAULT '',
-            source_url TEXT NOT NULL UNIQUE,
-            checked_at TEXT NOT NULL DEFAULT '2026-11-15',
-            published INTEGER NOT NULL DEFAULT 1
-        );
-        CREATE TABLE book_marc (
-            book_id INTEGER PRIMARY KEY,
-            source_url TEXT NOT NULL,
-            checked_at TEXT NOT NULL DEFAULT '2026-11-15',
-            snapshot_sha256 TEXT NOT NULL DEFAULT 'abc',
-            subjects TEXT NOT NULL DEFAULT '',
-            summary TEXT NOT NULL DEFAULT '',
-            audience TEXT NOT NULL DEFAULT ''
-        );
-        CREATE TABLE knowledge (
-            id INTEGER PRIMARY KEY,
-            question TEXT NOT NULL,
-            aliases TEXT NOT NULL DEFAULT '[]',
-            answer TEXT NOT NULL,
-            category TEXT NOT NULL DEFAULT 'opac',
-            source_url TEXT NOT NULL,
-            published INTEGER NOT NULL DEFAULT 1
-        );
-    ''')
+def _sample_library(folder):
     titles=[
         ('Giáo trình lập trình Python cơ bản','Nguyễn Văn A','2024','books','TV Lập trình Python','Thông tin xuất bản: NXB GD','Lập trình hướng đối tượng','Nội dung: Tổng quan Python và cấu trúc dữ liệu'),
         ('An Introduction to Machine Learning','Miroslav Kubat','2017','digital','Machine Learning','Thông tin xuất bản: Springer','Artificial Intelligence','Content: Supervised learning and neural networks'),
@@ -80,32 +48,28 @@ def _sample_catalog_db(path):
             '2023','books','Giao thông vận tải','',
             'Kỹ thuật giao thông',f'Nội dung: Nghiên cứu ứng dụng mô hình số {extra} trong khai thác vận tải',
         ))
-    for idx,(title,author,year,kind,subj,desc,msubj,msum) in enumerate(titles,1):
-        url=f'https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId={1000+idx}'
-        con.execute('INSERT INTO books VALUES (?,?,?,?,?,?,?,?,?,1)',(idx,title,author,year,kind,subj,desc,url,'2026-11-15'))
-        con.execute('INSERT INTO book_marc VALUES (?,?,?,?,?,?,?)',(idx,url,'2026-11-15','sha',msubj,msum,''))
-    # Add an unpublished book and a duplicate edition sharing a title family.
-    con.execute('INSERT INTO books VALUES (?,?,?,?,?,?,?,?,?,0)',(99,'Hidden Draft Book','Secret Author','2025','books','','','https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=9999','2026-11-15'))
-    con.execute('INSERT INTO books VALUES (?,?,?,?,?,?,?,?,?,1)',(100,'Giáo trình lập trình Python cơ bản (Phụ lục)','Nguyễn Văn A','2024','books','TV Lập trình Python','','https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=1100','2026-11-15'))
-    con.execute('INSERT INTO knowledge VALUES (1,?,?,?,?,?,1)',(
-        'Hướng dẫn tra cứu OPAC',
-        json.dumps(['Cách tìm sách trên OPAC','Tra cuu tai lieu OPAC']),
-        'Mở OPAC của Thư viện UTH và nhập từ khóa tìm kiếm.',
-        'opac',
-        'https://opacthuvien.ut.edu.vn/opac/Upload/HDSD_TRACUU_OPAC.v1.1.pdf#page=3',
-    ))
-    con.execute('INSERT INTO knowledge VALUES (2,?,?,?,?,?,0)',(
-        'Internal draft FAQ','[]','Not public','support','https://lic.ut.edu.vn/draft/',
-    ))
-    con.commit()
-    con.close()
+    opac='https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId='
+    store=Store(folder)
+    with store.connect() as db:
+        for idx,(title,author,year,kind,subj,desc,msubj,msum) in enumerate(titles,1):
+            db.execute('INSERT INTO books VALUES (?,?,?,?,?,?,?,?,?,TRUE)',(idx,title,author,year,kind,subj,desc,f'{opac}{1000+idx}','2026-11-15'))
+            db.execute('INSERT INTO book_marc VALUES (?,?,?,?,?,?,?)',(idx,f'{opac}{1000+idx}','2026-11-15','sha',msubj,msum,''))
+        # Add an unpublished book and a duplicate edition sharing a title family.
+        db.execute('INSERT INTO books VALUES (?,?,?,?,?,?,?,?,?,FALSE)',(99,'Hidden Draft Book','Secret Author','2025','books','','',opac+'9999','2026-11-15'))
+        db.execute('INSERT INTO books VALUES (?,?,?,?,?,?,?,?,?,TRUE)',(100,'Giáo trình lập trình Python cơ bản (Phụ lục)','Nguyễn Văn A','2024','books','TV Lập trình Python','',opac+'1100','2026-11-15'))
+        for published,question,aliases,answer,url in (
+            (True,'Hướng dẫn tra cứu OPAC',['Cách tìm sách trên OPAC','Tra cuu tai lieu OPAC'],'Mở OPAC của Thư viện UTH và nhập từ khóa tìm kiếm.',
+             'https://opacthuvien.ut.edu.vn/opac/Upload/HDSD_TRACUU_OPAC.v1.1.pdf#page=3'),
+            (False,'Internal draft FAQ',[],'Not public yet','https://lic.ut.edu.vn/draft/')):
+            insert_knowledge(db,KnowledgeInput(title=question,question=question,aliases=aliases,answer=answer,category='opac',source_url=url,
+                source_title='UTH',checked_at='2026-11-15',status='reviewed_public',published=published))
+    return store.connect
 
 
 def test_full_catalog_dataset_includes_marc_bilingual_faq_and_zero_leakage(tmp_path):
-    db_path=tmp_path/'catalog.sqlite3'
-    _sample_catalog_db(db_path)
+    connect=_sample_library(tmp_path)
 
-    books,faqs=load_sqlite_catalog(db_path,include_marc=True,include_faq=True)
+    books,faqs=load_library_catalog(connect,include_marc=True,include_faq=True)
     assert len(books)==46  # excludes unpublished id=99
     assert len(faqs)==1    # excludes unpublished faq id=2
     assert all(b['title']!='Hidden Draft Book' for b in books)
@@ -140,10 +104,9 @@ def test_full_catalog_dataset_includes_marc_bilingual_faq_and_zero_leakage(tmp_p
 
 
 def test_build_catalog_dataset_freezes_manifest_and_validates_with_loader(tmp_path):
-    db_path=tmp_path/'catalog.sqlite3'
-    _sample_catalog_db(db_path)
+    connect=_sample_library(tmp_path)
     out=tmp_path/'frozen'
-    report=build_catalog_dataset(db_path,out,include_marc=True,include_bilingual=True,include_faq=True)
+    report=build_catalog_dataset(connect,out,include_marc=True,include_bilingual=True,include_faq=True)
     assert report['documents']==47  # 46 published books + 1 published FAQ
     assert report['options']['include_marc'] is True
     assert report['options']['include_bilingual'] is True
@@ -152,7 +115,7 @@ def test_build_catalog_dataset_freezes_manifest_and_validates_with_loader(tmp_pa
     assert len(docs)==47
     assert sum(len(v) for v in splits.values())==sum(manifest['pairs_by_split'].values())
     with pytest.raises(FileExistsError):
-        build_catalog_dataset(db_path,out)
+        build_catalog_dataset(connect,out)
 
 
 def test_quantized_parity_accepts_close_normalized_embeddings_and_measures_ranking():

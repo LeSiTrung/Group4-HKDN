@@ -1,4 +1,4 @@
-"""Relational library schema imported from SQLite v4 or uth_sync."""
+"""Relational library schema."""
 
 from pathlib import Path
 

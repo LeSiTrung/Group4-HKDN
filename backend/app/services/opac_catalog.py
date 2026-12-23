@@ -104,7 +104,6 @@ def stage_pack(path, manifest_path, *, published=False):
 def import_books(db_factory, books):
     imported = 0
     with db_factory() as db:
-        db.execute('BEGIN IMMEDIATE')
         for book in books:
             if db.execute('SELECT 1 FROM books WHERE source_url=?', (book.source_url,)).fetchone():
                 continue

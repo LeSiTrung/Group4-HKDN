@@ -5,16 +5,15 @@ import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
-from uuid import uuid4
 
 import numpy as np
 import psycopg
 import pytest
 from alembic import command
 from app.config import Settings
-from app.database.connection import Store
+from app.database.errors import Unavailable
 from app.database.postgres import EXPECTED_REVISION, PostgresStore
-from app.database.shared import Unavailable
+from app.database.setup import migrations
 from app.main import create_app
 from app.services import vector_outbox
 from app.services.catalog import _fuse_hybrid_results, search_local, semantic_catalog
@@ -27,12 +26,9 @@ from app.services.knowledge import (
 )
 from app.services.rag_service import VectorIndex
 from app.services.retrieval import RetrievalMetrics, retrieve_knowledge
+from conftest import database
+from database import Store, add
 from fastapi.testclient import TestClient
-from psycopg.conninfo import make_conninfo
-
-from scripts.export_postgres_snapshot import export_snapshot
-from scripts.migrate_to_postgres import migrate, migration_transaction
-from scripts.verify_postgres_migration import verify_postgres
 
 
 class _StubModel:
@@ -56,50 +52,35 @@ class _StubModel:
 
 
 @pytest.fixture
-def pg_dsn():
-    master = os.getenv("UTH_TEST_PG")
-    if not master:
-        pytest.skip("Requires disposable PostgreSQL via UTH_TEST_PG")
-    name = "pg_search_" + uuid4().hex
-    with psycopg.connect(master, autocommit=True) as admin:
-        admin.execute("CREATE DATABASE " + name)
-        try:
-            yield make_conninfo(master, dbname=name)
-        finally:
-            admin.execute("DROP DATABASE " + name + " WITH (FORCE)")
-
-
-@pytest.fixture
-def sample_sqlite(tmp_path):
-    store = Store(tmp_path / "source.sqlite3")
+def pg_dsn(tmp_path):
+    store = Store(tmp_path / "library")
     seed(store.connect, Path(__file__).resolve().parents[1] / "data/faq/library.json")
-    with store.connect() as db:
-        db.executescript("""
-            INSERT INTO users(id,email,name,password_hash,role) VALUES(1,'reader@example.org','Bạn đọc','hash','reader');
-            INSERT INTO sessions(token_hash,user_id,expires_at) VALUES('secret-session',1,9999999999);
-            INSERT INTO channel_tokens(channel,access_token,refresh_token,expires_at,updated_at)
-            VALUES('zalo','secret-token','secret-refresh',9999999999,1);
-            INSERT INTO study_mail(user_id,enabled,challenge,issued,attempts) VALUES(1,1,'123456',100,2);
-            INSERT INTO books(id,title,author,year,kind,subjects,description,source_url,checked_at,published) VALUES
-                (1,'Kỹ thuật ô tô hiện đại','Nguyễn Văn A','2024','books','Cơ khí; Ô tô','Giáo trình kỹ thuật ô tô. ISBN: 978-604-77-1234-5','https://example.org/b1','2026-12-01',1),
-                (2,'Lập trình Python cơ bản','Trần Thị B','2023','books','Công nghệ thông tin; Python','Học Python từ đầu.','https://example.org/b2','2026-12-01',1),
-                (3,'Quản trị Logistics và chuỗi cung ứng','Lê Văn C','2022','digital','Logistics; Vận tải biển','Tài liệu về vận tải biển và logistics. ISBN 9786047799999','https://example.org/b3','2026-12-01',1),
-                (4,'Lập trình C++ nâng cao','Phạm D','2024','books','Lập trình; C++','Học lập trình C++ cho sinh viên CNTT.','https://example.org/b4','2026-12-01',1),
-                (5,'Lập trình C# với Windows Forms','Phạm E','2024','books','Lập trình; C#','Phát triển ứng dụng C# và Windows Forms.','https://example.org/b5','2026-12-01',1),
-                (6,'Nhập môn ngôn ngữ lập trình C','Phạm F','2021','books','Lập trình; C','Cơ bản về ngôn ngữ lập trình C.','https://example.org/b6','2026-12-01',1),
-                (7,'Hướng dẫn data_science thực hành','Hoàng G','2025','digital','Khoa học dữ liệu','Phân tích dữ liệu ứng dụng.','https://example.org/b7','2026-12-01',1),
-                (8,'Bản nháp bí mật Python','Ẩn danh','2025','books','Nội bộ','Không công khai.','https://example.org/b8','2026-12-01',0);
-            INSERT INTO book_marc(book_id,source_url,checked_at,snapshot_sha256,subjects,summary,audience) VALUES
-                (1,'https://example.org/b1','2026-12-01','abc','Động cơ đốt trong','Tóm tắt hệ thống truyền lực ô tô.','Đại học');
-            INSERT INTO catalog_stock(book_id,total_copies) VALUES(1,2);
-            INSERT INTO catalog_loans(book_id,user_id,status) VALUES(1,1,'checked_out');
-        """)
-    return store
+    dsn = database(tmp_path / "library", with_samples=False)
+    add(dsn, """
+        INSERT INTO users(id,email,name,password_hash,role) VALUES(1,'reader@example.org','Bạn đọc','hash','reader');
+        INSERT INTO sessions(token_hash,user_id,expires_at) VALUES('secret-session',1,9999999999);
+        INSERT INTO channel_tokens(channel,access_token,refresh_token,expires_at,updated_at)
+        VALUES('zalo','secret-token','secret-refresh',9999999999,1);
+        INSERT INTO study_mail(user_id,enabled,challenge,issued,attempts) VALUES(1,TRUE,'123456',100,2);
+        INSERT INTO books(id,title,author,year,kind,subjects,description,source_url,checked_at,published) VALUES
+            (1,'Kỹ thuật ô tô hiện đại','Nguyễn Văn A','2024','books','Cơ khí; Ô tô','Giáo trình kỹ thuật ô tô. ISBN: 978-604-77-1234-5','https://example.org/b1','2026-12-01',TRUE),
+            (2,'Lập trình Python cơ bản','Trần Thị B','2023','books','Công nghệ thông tin; Python','Học Python từ đầu.','https://example.org/b2','2026-12-01',TRUE),
+            (3,'Quản trị Logistics và chuỗi cung ứng','Lê Văn C','2022','digital','Logistics; Vận tải biển','Tài liệu về vận tải biển và logistics. ISBN 9786047799999','https://example.org/b3','2026-12-01',TRUE),
+            (4,'Lập trình C++ nâng cao','Phạm D','2024','books','Lập trình; C++','Học lập trình C++ cho sinh viên CNTT.','https://example.org/b4','2026-12-01',TRUE),
+            (5,'Lập trình C# với Windows Forms','Phạm E','2024','books','Lập trình; C#','Phát triển ứng dụng C# và Windows Forms.','https://example.org/b5','2026-12-01',TRUE),
+            (6,'Nhập môn ngôn ngữ lập trình C','Phạm F','2021','books','Lập trình; C','Cơ bản về ngôn ngữ lập trình C.','https://example.org/b6','2026-12-01',TRUE),
+            (7,'Hướng dẫn data_science thực hành','Hoàng G','2025','digital','Khoa học dữ liệu','Phân tích dữ liệu ứng dụng.','https://example.org/b7','2026-12-01',TRUE),
+            (8,'Bản nháp bí mật Python','Ẩn danh','2025','books','Nội bộ','Không công khai.','https://example.org/b8','2026-12-01',FALSE);
+        INSERT INTO book_marc(book_id,source_url,checked_at,snapshot_sha256,subjects,summary,audience) VALUES
+            (1,'https://example.org/b1','2026-12-01','abc','Động cơ đốt trong','Tóm tắt hệ thống truyền lực ô tô.','Đại học');
+        INSERT INTO catalog_stock(book_id,total_copies) VALUES(1,2);
+        INSERT INTO catalog_loans(book_id,user_id,status) VALUES(1,1,'checked_out');
+    """)
+    return dsn
 
 
-def test_migration_upgrade_downgrade_and_search_triggers(pg_dsn, sample_sqlite):
-    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
-    with migration_transaction(pg_dsn, create=False, dry_run=False) as (config, pg):
+def test_migration_upgrade_downgrade_and_search_triggers(pg_dsn):
+    with migrations(pg_dsn) as (config, pg):
         assert pg.execute("SELECT version_num FROM alembic_version").fetchone() == (EXPECTED_REVISION,)
         command.downgrade(config, "0002_runtime")
         assert pg.execute("SELECT version_num FROM alembic_version").fetchone() == ("0002_runtime",)
@@ -126,8 +107,7 @@ def test_migration_upgrade_downgrade_and_search_triggers(pg_dsn, sample_sqlite):
         store.close()
 
 
-def test_postgres_vietnamese_search_matrix_and_gin_plans(pg_dsn, sample_sqlite):
-    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
+def test_postgres_vietnamese_search_matrix_and_gin_plans(pg_dsn):
     store = PostgresStore(pg_dsn)
     try:
         def ids(query, **kwargs):
@@ -138,6 +118,11 @@ def test_postgres_vietnamese_search_matrix_and_gin_plans(pg_dsn, sample_sqlite):
         assert 8 not in ids("python")  # unpublished excluded
         assert 3 in ids("logistic")
         assert 2 in ids("pythom")
+        # A wrong letter in the middle leaves few trigrams in common; the word list of the catalogue still finds the word.
+        with store.connect() as db:
+            db.execute("UPDATE books SET title='Olympic cơ học máy' WHERE id=6")
+        assert ids("olimpic") == [6] and ids("olimpic", kind="books") == [6]
+        assert ids("ky thuta o to") == ids("ky thuat o to")
         assert 1 in ids("nguyen van a")
         assert ids("nguyen van a", field="author") == [1]
         assert ids("lap trinh c++") == [4]
@@ -224,12 +209,9 @@ def test_postgres_vietnamese_search_matrix_and_gin_plans(pg_dsn, sample_sqlite):
         store.close()
 
 
-def test_blank_node_uses_standalone_postgres_heartbeat(pg_dsn, sample_sqlite, tmp_path, monkeypatch):
-    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
+def test_blank_node_uses_standalone_postgres_heartbeat(pg_dsn, tmp_path, monkeypatch):
     monkeypatch.setenv("UTH_NODE", "")
     monkeypatch.setenv("UTH_POSTGRES_URL", pg_dsn)
-    monkeypatch.setenv("UTH_DATABASE_URL", "")
-    monkeypatch.setenv("UTH_DEFENSE_DEMO", "0")
     monkeypatch.setenv("LLM_PROVIDER", "none")
     monkeypatch.setenv("ENABLE_VECTORS", "false")
     monkeypatch.setenv("CRAWL_INTERVAL_HOURS", "0")
@@ -241,10 +223,9 @@ def test_blank_node_uses_standalone_postgres_heartbeat(pg_dsn, sample_sqlite, tm
             assert db.execute("SELECT count(*) FROM runtime_nodes").fetchone()[0] == 0
 
 
-def test_cluster_header_telemetry_and_unavailable_health(pg_dsn, sample_sqlite, tmp_path, monkeypatch):
+def test_cluster_header_telemetry_and_unavailable_health(pg_dsn, tmp_path, monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "none")
     monkeypatch.setenv("ENABLE_VECTORS", "false")
-    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
     app = create_app(tmp_path / "app", testing=True, postgres_url=pg_dsn, node="laptop")
     headers = {"X-Requested-With": "LibraryAssistant"}
     with TestClient(app, headers=headers) as client:
@@ -351,7 +332,7 @@ def test_cluster_header_telemetry_and_unavailable_health(pg_dsn, sample_sqlite, 
         assert r_down.json()["checks"]["database"] is False
 
 
-def test_transactional_outbox_coalescing_skip_locked_revision_retry_and_reconcile(pg_dsn, sample_sqlite, tmp_path, monkeypatch):
+def test_transactional_outbox_coalescing_skip_locked_revision_retry_and_reconcile(pg_dsn, tmp_path, monkeypatch):
     monkeypatch.setenv("ENABLE_VECTORS", "true")
     monkeypatch.setenv("COMPACT_BOOK_CHUNKS", "true")
     qdrant_url = os.getenv("UTH_TEST_QDRANT", "").strip()
@@ -360,7 +341,6 @@ def test_transactional_outbox_coalescing_skip_locked_revision_retry_and_reconcil
     else:
         monkeypatch.delenv("QDRANT_URL", raising=False)
 
-    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
     store = PostgresStore(pg_dsn)
     settings = Settings.load(tmp_path / "vec", testing=True)
     vectors = VectorIndex(settings)
@@ -554,40 +534,15 @@ def test_weighted_rrf_feature_flag_and_retrieval_metrics(monkeypatch):
     assert snap["catalog"]["total"] == 1
 
 
-def test_verify_and_export_roundtrip(pg_dsn, sample_sqlite, tmp_path):
-    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
-    report = verify_postgres(pg_dsn, sqlite_path=sample_sqlite.path)
-    assert report["ok"] is True, report["errors"]
-    assert report["search_drift"] == {"books": 0, "knowledge": 0}
-    assert report["overbooked_books"] == []
-    assert report["sequence_issues"] == []
-
-    exported = tmp_path / "rollback.sqlite3"
-    summary = export_snapshot(pg_dsn, exported)
-    assert summary["counts"]["books"] == 8
-    assert summary["counts"]["sessions"] == 0
-    assert summary["counts"]["channel_tokens"] == 0
-    with pytest.raises(FileExistsError):
-        export_snapshot(pg_dsn, exported)
-
-    restored = Store(exported)
-    with restored.connect() as db:
-        assert db.execute("SELECT count(*) FROM books_fts").fetchone()[0] == 8
-        assert db.execute("SELECT count(*) FROM books_fts WHERE books_fts MATCH 'Python'").fetchone()[0] >= 1
-        assert db.execute("SELECT challenge, issued, attempts FROM study_mail WHERE user_id=1").fetchone()[:] == (None, 0, 0)
-        assert db.execute("SELECT seq FROM sqlite_sequence WHERE name='books'").fetchone()[0] >= 8
-
-
 @pytest.mark.parametrize('endpoint', ['/api/chat', '/api/chat/stream'])
 def test_postgres_chat_reads_one_context_during_a_normal_concurrent_turn(
-    pg_dsn, sample_sqlite, tmp_path, monkeypatch, endpoint,
+    pg_dsn, tmp_path, monkeypatch, endpoint,
 ):
     from app.api import chat as chat_api
     from app.database.postgres import PostgresSession
 
     monkeypatch.setenv('LLM_PROVIDER', 'none')
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
-    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
     app = create_app(tmp_path / 'chat-context', testing=True, postgres_url=pg_dsn)
     with TestClient(app, headers={'X-Requested-With': 'LibraryAssistant'}) as client:
         assert client.post('/api/auth/register', json={
@@ -653,7 +608,7 @@ def test_postgres_chat_reads_one_context_during_a_normal_concurrent_turn(
         ]
 
 
-def test_postgres_api_review_chat_and_study_snapshot(pg_dsn, sample_sqlite, tmp_path, monkeypatch):
+def test_postgres_api_review_chat_and_study_snapshot(pg_dsn, tmp_path, monkeypatch):
     from datetime import timedelta
 
     from app.main import create_app
@@ -662,7 +617,6 @@ def test_postgres_api_review_chat_and_study_snapshot(pg_dsn, sample_sqlite, tmp_
 
     monkeypatch.setenv("LLM_PROVIDER", "none")
     monkeypatch.setenv("ENABLE_VECTORS", "false")
-    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
     app = create_app(tmp_path / "api", testing=True, postgres_url=pg_dsn)
     terms = [f"fixture topic {i}" for i in range(10)]
     day = today().isoformat()
@@ -736,14 +690,13 @@ def test_postgres_api_review_chat_and_study_snapshot(pg_dsn, sample_sqlite, tmp_
         assert reconciliation.json()["ok"]
 
 
-def test_postgres_public_inventory_budget_and_parity(pg_dsn, sample_sqlite, monkeypatch):
+def test_postgres_public_inventory_budget_and_parity(pg_dsn, monkeypatch):
     from contextlib import contextmanager
 
     from app.api import library
     from app.services import circulation
     from fastapi import FastAPI
 
-    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
     store = PostgresStore(pg_dsn)
     try:
         with store.connect() as db:
@@ -816,7 +769,7 @@ def test_postgres_public_inventory_budget_and_parity(pg_dsn, sample_sqlite, monk
 
 
 def test_postgres_warm_catalog_compacts_checkout_without_stale_stock_or_page(
-    pg_dsn, sample_sqlite, monkeypatch,
+    pg_dsn, monkeypatch,
 ):
     from contextlib import contextmanager
 
@@ -825,7 +778,6 @@ def test_postgres_warm_catalog_compacts_checkout_without_stale_stock_or_page(
     from fastapi import FastAPI
 
     monkeypatch.setenv("ENABLE_VECTORS", "false")
-    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
     store = PostgresStore(pg_dsn)
     try:
         with store.connect() as db:
@@ -887,16 +839,15 @@ def test_postgres_warm_catalog_compacts_checkout_without_stale_stock_or_page(
         store.close()
 
 
-def test_startup_warms_first_page_without_freezing_stock(pg_dsn, sample_sqlite, tmp_path, monkeypatch):
+def test_startup_warms_first_page_without_freezing_stock(pg_dsn, tmp_path, monkeypatch):
     import time
 
     from app.api import library
     from app.services import catalog
 
-    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
     with psycopg.connect(pg_dsn) as db:
         db.execute("UPDATE uth_library.books SET title='Logistics' WHERE id=1")
-    for key in ('UTH_DATABASE_URL', 'UTH_NODE', 'UTH_ORIGIN_SECRET', 'UTH_DEFENSE_DEMO', 'CRAWL_SEEDS'):
+    for key in ('UTH_NODE', 'UTH_ORIGIN_SECRET', 'CRAWL_SEEDS'):
         monkeypatch.delenv(key, raising=False)
     for key, value in {
         'UTH_POSTGRES_URL': pg_dsn,
@@ -948,13 +899,12 @@ def test_catalog_page_hints_are_bounded_and_store_local():
     assert _lookup_page_hint(first, 1) == ()
 
 
-def test_chat_profile_reads_live_session_and_prunes_expired_memory(pg_dsn, sample_sqlite, tmp_path, monkeypatch):
+def test_chat_profile_reads_live_session_and_prunes_expired_memory(pg_dsn, tmp_path, monkeypatch):
     from app.api.chat import _reader_profile
     from fastapi import HTTPException
 
     monkeypatch.setenv('LLM_PROVIDER', 'none')
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
-    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
     app = create_app(tmp_path / 'chat-profile', testing=True, postgres_url=pg_dsn)
     with TestClient(app, headers={'X-Requested-With': 'LibraryAssistant'}) as client:
         email = 'profile@example.test'
@@ -988,10 +938,9 @@ def test_chat_profile_reads_live_session_and_prunes_expired_memory(pg_dsn, sampl
         assert revoked.value.status_code == 401
 
 
-def test_study_recommendations_uses_book_search_fts(pg_dsn, sample_sqlite, tmp_path, monkeypatch):
+def test_study_recommendations_uses_book_search_fts(pg_dsn, tmp_path, monkeypatch):
     monkeypatch.setenv('LLM_PROVIDER', 'none')
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
-    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
     with psycopg.connect(pg_dsn) as conn:
         conn.execute(
             "UPDATE uth_library.books SET title='Giáo trình Lập trình Python cơ bản', subjects='Công nghệ thông tin', published=TRUE WHERE id=1"
@@ -1014,12 +963,11 @@ def test_study_recommendations_uses_book_search_fts(pg_dsn, sample_sqlite, tmp_p
 
 
 def test_0007_pg_perf_tuning_indexes_fillfactor_statement_triggers_and_direct_session(
-    pg_dsn, sample_sqlite, tmp_path, monkeypatch
+    pg_dsn, tmp_path, monkeypatch
 ):
     """Verify 0007_pg_perf_tuning migration, statement triggers, direct session, and admin books CTE."""
     monkeypatch.setenv('LLM_PROVIDER', 'none')
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
-    migrate(pg_dsn, sqlite_path=sample_sqlite.path)
 
     store = PostgresStore(pg_dsn)
     try:
@@ -1098,9 +1046,6 @@ def test_0007_pg_perf_tuning_indexes_fillfactor_statement_triggers_and_direct_se
             )
             assert 'idx_catalog_loans_active_book' in loan_plan
 
-        # Verify verify_postgres reports clean integrity at 0007_pg_perf_tuning.
-        report = verify_postgres(pg_dsn)
-        assert report['ok'] is True, report['errors']
     finally:
         store.close()
 
@@ -1131,3 +1076,35 @@ def test_0007_pg_perf_tuning_indexes_fillfactor_statement_triggers_and_direct_se
         assert clamped.json()['page'] >= 1
         assert len(clamped.json()['items']) >= 1
 
+
+def test_postgres_values_it_cannot_store_are_a_clear_error(pg_dsn, tmp_path):
+    """PostgreSQL refuses NUL characters. The reader must see what is wrong, not a server error."""
+    app = create_app(tmp_path / 'nul', testing=True, postgres_url=pg_dsn)
+    with TestClient(app, headers={'X-Requested-With': 'LibraryAssistant'}, raise_server_exceptions=False) as client:
+        account = {'name': 'Bạn\x00đọc', 'email': 'nul@example.test', 'password': 'Test-account-3819'}
+        refused = client.post('/api/auth/register', json=account)
+        assert refused.status_code == 422 and 'không hợp lệ' in str(refused.json()['detail'])
+        assert client.post('/api/auth/register', json=account | {'name': 'Bạn đọc'}).status_code == 201
+        with app.state.db() as db:
+            db.execute("UPDATE users SET role='admin' WHERE email='nul@example.test'")
+        for path in ('/api/admin/knowledge?q=%00', '/api/books?q=%00', '/api/admin/audit?q=%00', '/api/admin/users?q=%00'):
+            assert client.get(path).status_code < 500, path
+        assert client.post('/api/chat', json={'message': 'Tìm sách \x00 Python'}).status_code < 500
+
+
+def test_postgres_look_alike_letters_are_repaired_once(pg_dsn):
+    from scripts.repair_catalog_letters import corrections, repair
+
+    store = PostgresStore(pg_dsn)
+    try:
+        with store.connect() as db:
+            db.execute("UPDATE books SET title='\u00d0ề án Visual C ++', author='Nguуễn Сương' WHERE id=1")
+        with store.connect() as db:
+            assert corrections(db) == [(1, {'title': 'Đề án Visual C++', 'author': 'Nguyễn Cương'})]
+            repair(db)
+        with store.connect() as db:
+            assert corrections(db) == []
+            assert db.execute("SELECT COUNT(*) FROM audit WHERE action='book.letters.repair' AND target='1'").fetchone()[0] == 1
+        assert [book['id'] for book in search_local(store.connect, 'Đề án Visual C++', field='title', fuzzy=False)] == [1]
+    finally:
+        store.close()

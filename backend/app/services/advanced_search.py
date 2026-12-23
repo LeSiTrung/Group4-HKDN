@@ -8,6 +8,7 @@ from functools import lru_cache
 
 from .catalog import (
     _normalized_metadata,
+    clean_subjects,
     clean_summary_text,
     extract_opac_item_id,
     normalize_catalog,
@@ -17,7 +18,9 @@ from .catalog import (
     warehouse_description,
 )
 from .circulation import attach_circulation, public_available_stock
+from .nearest_question import worded_as
 from .rag_service import normalize
+from .reading_need import left_out
 
 
 def field(book, labels):
@@ -236,7 +239,7 @@ def _describe(book):
         copies = f"{circ['available']} bản theo kho địa phương"
     marc = book.get("marc") or {}
     summary = (
-        clean_summary_text(marc.get("summary") or "") or book.get("subjects") or ""
+        clean_summary_text(marc.get("summary") or "") or "; ".join(clean_subjects(book))
     )
     fields = [
         ("Tác giả", book.get("author")),
@@ -246,6 +249,8 @@ def _describe(book):
         ("Kệ", info["shelf"]),
         ("Tình trạng", copies),
     ]
+    if book.get("kind") == "digital":  # a digital document has no shelf to confirm
+        fields = [field for field in fields if field[0] != "Kệ"]
     return "\n".join(f"• {key} — {value or 'chưa xác nhận'}" for key, value in fields)
 
 
@@ -314,7 +319,11 @@ def advanced_answer(state, text, history, summary):
     plan = study_answer(state, text)
     if plan:
         return plan
-    if extract_opac_item_id(text):
+    if extract_opac_item_id(text) or worded_as(text):
+        # "Tìm sách theo nhà xuất bản được không" asks how to search, not for the books of a publisher.
+        return None
+    if left_out(text):
+        # "Không cần sách tiếng Anh, chỉ cần tiếng Việt" names both languages and wants one.
         return None
     q = normalize_catalog(text)
     # A resource licensing question can mention language and material type without
@@ -361,11 +370,19 @@ def advanced_answer(state, text, history, summary):
         r"\b(?:tim|goi y|de xuat|can) (?:giup (?:toi|minh|em) )?(?:(\d{1,2}) )?(?:cuon |quyen )?(sach|tai lieu|giao trinh|luan van|khoa luan|ebook)\b(.*)",
         q,
     )
+    from .book_wording import parse_language_study
+    from .named_title import without_known_title
+
+    if parse_language_study(text):
+        # "Tìm sách học tiếng Anh": the language is the subject, not a filter.
+        return None
+
+    outside = normalize_catalog(without_known_title(state, text)) if '"' in text or "“" in text else q
     if not warehouse and (
         not match
         or not re.search(
             r"\b(?:tieng (?:viet|anh)|tu (?:nam )?\d{4}|den nam \d{4}|con co the muon|chi lay sach con|uu tien sach moi|nha xuat ban|tai co so [123]|chuyen nganh|cua tac gia)\b",
-            match[3],
+            match[3] if outside == q else outside,
         )
     ):
         return None

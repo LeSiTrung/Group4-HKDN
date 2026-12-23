@@ -1,10 +1,9 @@
 """Comprehensive tests for Admin vs Librarian vs Reader RBAC, user management,
-searchable audit log + CSV export, expiring content alerts, and online SQLite backup.
+searchable audit log + CSV export, expiring content alerts.
 """
 
 from __future__ import annotations
 
-import sqlite3
 from datetime import timedelta
 
 import pytest
@@ -104,7 +103,6 @@ def test_rbac_matrix_separates_admin_librarian_and_reader(app_instance):
             ('PATCH', '/api/admin/users/1', {'active': False}),
             ('GET', '/api/admin/audit', None),
             ('GET', '/api/admin/audit/export', None),
-            ('POST', '/api/admin/backup', None),
         ]
         for method, path, body in admin_only_calls:
             resp = lib_client.request(method, path, json=body)
@@ -175,8 +173,8 @@ def test_inflight_demotion_admin_to_librarian_blocked_on_admin_only_endpoint(app
         app.dependency_overrides.clear()
 
 
-def test_audit_log_filtering_csv_export_expiring_alerts_and_backup(app_instance):
-    app, admin_client, tmp_path = app_instance
+def test_audit_log_filtering_csv_export_and_expiring_alerts(app_instance):
+    app, admin_client, _ = app_instance
     yesterday = (today() - timedelta(days=2)).isoformat()
     soon = (today() + timedelta(days=5)).isoformat()
     far = (today() + timedelta(days=60)).isoformat()
@@ -248,19 +246,6 @@ def test_audit_log_filtering_csv_export_expiring_alerts_and_backup(app_instance)
     assert 'text/csv' in csv_res.headers['content-type']
     csv_text = csv_res.content.decode('utf-8-sig')
     assert "'=CMD|calc" in csv_text
-
-    # Online SQLite backup produces a valid DB with active sessions stripped!
-    backup_res = admin_client.post('/api/admin/backup')
-    assert backup_res.status_code == 200
-    assert 'uth-library-backup-' in backup_res.headers['content-disposition']
-    backup_file = tmp_path / 'downloaded_backup.sqlite3'
-    backup_file.write_bytes(backup_res.content)
-    with sqlite3.connect(str(backup_file)) as conn:
-        assert conn.execute('SELECT count(*) FROM users').fetchone()[0] >= 1
-        assert conn.execute('SELECT count(*) FROM knowledge').fetchone()[0] >= 3
-        assert conn.execute('SELECT count(*) FROM sessions').fetchone()[0] == 0
-        actions = [r[0] for r in conn.execute('SELECT action FROM audit')]
-        assert 'system.backup' in actions
 
 
 def test_staff_badges_accessible_to_admin_and_librarian_only(app_instance):

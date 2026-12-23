@@ -1,0 +1,125 @@
+"""The plain requests of a library day, with whatever words come around them."""
+import json
+from pathlib import Path
+
+import pytest
+from app.main import create_app
+from app.services.assistant import answer_question
+from app.services.common_questions import common_reply
+from app.services.core_requests import core_request
+from app.services.everyday import restate, tidy
+from app.services.knowledge import KnowledgeInput, insert_knowledge
+from app.services.rag_service import normalize
+from fastapi.testclient import TestClient
+
+PACKS = sorted((Path(__file__).resolve().parents[1] / 'data' / 'faq').glob('public-library-*.json'))
+
+
+@pytest.fixture(scope='module')
+def state(tmp_path_factory):
+    patch = pytest.MonkeyPatch()
+    patch.setenv('LLM_PROVIDER', 'none')
+    patch.setenv('ENABLE_VECTORS', 'false')
+    app = create_app(tmp_path_factory.mktemp('core-requests'), testing=True)
+    with TestClient(app):
+        with app.state.db() as db:
+            for pack in PACKS:
+                for row in json.loads(pack.read_text(encoding='utf-8')):
+                    insert_knowledge(db, KnowledgeInput.model_validate(row))
+        yield app.state
+    patch.undo()
+
+
+@pytest.mark.parametrize(('question', 'plain'), [
+    ('mượn sách về nhà kiểu gì ạ', 'Mượn sách trên website thế nào?'),
+    ('cho em hỏi đến lấy sách đã đăng ký thì cần giấy tờ gì', 'Mượn sách cần mang gì?'),
+    ('minh moi cuon duoc trong bao lau', 'Mượn sách được bao lâu?'),
+    ('mình đang nợ phí thì có bị sao ko', 'Nợ phí thì có được mượn sách không?'),
+    ('đặt sách rồi thì giữ được mấy ngày', 'Đăng ký mượn rồi không đến lấy thì sao?'),
+    ('dat sach roi thi lay sach o dau vay', 'Đăng ký mượn xong thì nhận sách ở đâu?'),
+    ('cuốn đó hết sách thì khi nào có lại thế', 'Khi nào sách có lại?'),
+    ('sách hết rồi thì có đặt trước dc ko ạ', 'Đặt trước sách đã hết bản được không?'),
+    ('huỷ giùm em phiếu hồi nãy', 'Hủy đăng ký mượn thế nào?'),
+    ('đăng ký xong mấy giờ thì lấy được sách', 'Đăng ký mượn xong thì nhận sách ở đâu?'),
+    ('mai em lên lấy sách được chưa', 'Đăng ký mượn xong thì nhận sách ở đâu?'),
+    ('đề xuất mua sách AI được không', 'Đề nghị thư viện mua sách thế nào?'),
+    ('mình cần sách trong hôm nay thì sao', 'Mượn sách trên website thế nào?'),
+    ('tài khoản thư viện số lấy ở đâu', 'Đăng ký tài khoản thư viện số UTH thế nào?'),
+    ('trạng thái đã đăng ký nghĩa là gì', 'Phiếu mượn có những trạng thái nào?'),
+    ('hướng dẫn em viết tài liệu tham khảo kiểu apa', 'Trích dẫn tài liệu thế nào?'),
+    ('thứ 7 em lên cơ sở 3 được không', 'Thư viện cơ sở 3 thứ 7 có mở cửa không?'),
+    ('giờ này có ai ở quầy không', 'Thư viện giờ này có mở cửa không?'),
+    ('đề xuất thư viện mua sách ở đâu', 'Đề nghị thư viện mua sách thế nào?'),
+    ('giảng viên có được mượn sách không ad', 'Sinh viên có được mượn sách không?'),
+    ('quen mang the thi lam sao nhi', 'Quên mang thẻ thì có mượn sách được không?'),
+    ('nhờ bạn trả sách thì sao ạ', 'Nhờ bạn trả sách hộ được không?'),
+    ('bạn ơi trích dẫn tài liệu làm sao', 'Trích dẫn tài liệu thế nào?'),
+    ('em góp ý ở đâu ạ', 'Góp ý cho thư viện ở đâu?'),
+    ('kiểm tra sách còn bản làm sao thế', 'Xem sách còn bản rỗi và ký hiệu xếp giá ở đâu?'),
+    ('mã xếp giá thế nào nhỉ', 'Ký hiệu xếp giá là gì?'),
+    ('mình làm rách sách thì bị phạt thế nào', 'Làm hỏng sách thì đền thế nào?'),
+    ('tra muon phat bao nhieu tien', 'Phí trễ hạn là bao nhiêu?'),
+    ('tra muon 3 ngay phat bao nhieu', 'Trả sách trễ 3 ngày phạt bao nhiêu?'),
+    ('trả trễ 1 ngày bị gì', 'Trả sách trễ thì sao?'),
+    ('trễ 2 cuốn 4 ngày hết nhiêu', 'Trả sách trễ 2 cuốn 4 ngày phạt bao nhiêu?'),
+    ('12 ngày trễ là bao nhiêu tiền', 'Trả sách trễ 12 ngày phạt bao nhiêu?'),
+    ('mượn sách có cần đăng nhập không', 'Mượn sách có cần tài khoản không?'),
+    ('em chưa có tài khoản thì hỏi được không', 'Mượn sách có cần tài khoản không?'),
+    ('giáo viên có được mượn lâu hơn không', 'Mượn sách được bao lâu?'),
+    ('một người giữ được bao nhiêu sách', 'Mượn tối đa mấy cuốn?'),
+])
+def test_a_request_keeps_its_answer_however_it_ends(question, plain):
+    assert restate(question) == plain
+    # The sorting of book requests leaves it alone.
+    assert not normalize(tidy(question)).startswith('tim sach')
+
+
+@pytest.mark.parametrize('question', [
+    'nhờ bạn tra sách lập trình python giúp mình được không', 'sách mạng máy tính còn không', 'tìm sách trích dẫn hay',
+    'giáo trình hỏng hóc ô tô', 'quy định pháp luật về đường bộ', 'muốn mượn 3 cuốn về lập trình', 'trả lời giúp em câu này', 'nhờ bạn tra 1 cuốn được không', 'tìm sách về đăng nhập một lần',
+])
+def test_other_messages_are_left_to_the_rest_of_the_assistant(question):
+    assert core_request(normalize(question), question) is None
+
+
+def test_unaccented_muon_is_late_only_beside_a_fine():
+    assert core_request('tra muon phat bao nhieu', 'tra muon phat bao nhieu') == 'Phí trễ hạn là bao nhiêu?'
+    assert core_request('tra muon the nao', 'trả mượn thế nào') != 'Trả sách trễ thì sao?'
+
+
+@pytest.mark.parametrize(('question', 'expected'), [
+    ('đặt sách rồi thì giữ được mấy ngày', '3 ngày'),
+    ('mình luận văn về nhà được không nhỉ', 'Không mượn về nhà được'),
+    ('giang vien co duoc muon sach khong ad', 'Mọi tài khoản bạn đọc đều đăng ký mượn được'),
+    ('tra muon 3 ngay phat bao nhieu', '3.000đ'),
+    ('muợn sách thì mang j', 'Mang thẻ bạn đọc'),
+    ('mình được mượn tối đa mấy cuốn', '5 cuốn'),
+    ('trang web bị lỗi thì báo ai', 'kèm tên trang đang mở'),
+    ('cho mình hỏi đọc báo ở đâu nhỉ', 'Tạp chí giấy đọc tại thư viện'),
+    ('dang ky muon roi ma chua thay sach', 'đến quầy thư viện để nhận sách'),
+    ('trễ 2 cuốn 4 ngày hết nhiêu', '8.000đ'),
+    ('trả 1 cuốn trước rồi mấy cuốn kia trả sau được không', 'Mỗi cuốn là một phiếu riêng'),
+    ('quên trả sách có bị cấm thi không', 'chưa có thông tin đã xác nhận về việc nợ sách ảnh hưởng đến thi'),
+    ('ra trường còn thiếu sách thì sao', 'xét tốt nghiệp'),
+    ('em muốn phàn nàn nhân viên', 'gửi góp ý cho thư viện'),
+    ('phiếu của em sao mất tiêu', 'Lịch sử mượn trả'),
+    ('chủ nhật em lên cơ sở 2 được ko', 'nghỉ phục vụ'),
+    ('em đăng ký nhầm 2 cuốn giống nhau', 'Hủy đăng ký'),
+])
+def test_requests_are_answered_at_once(state, question, expected):
+    answer = answer_question(state, question, [])
+    assert expected in answer['answer'], answer['answer'][:300]
+    assert not answer.get('unsure') and not answer.get('books')
+
+
+@pytest.mark.parametrize(('question', 'start'), [
+    ('em vừa nhặt được cái thẻ sinh viên', '**Bạn giao món đồ'),
+    ('mùa thi thư viện mở mấy giờ', 'Mình chưa có lịch riêng'),
+    ('slide của thầy cô có trong thư viện không', '**Thư viện có bài giảng'),
+    ('trả sách hôm chủ nhật được không', None),  # "nhật được" is not "nhặt được"
+    ('tài liệu ôn thi môn kinh tế vi mô', None),  # "vi mô" is not "mở"
+    ('powerpoint', None),
+])
+def test_words_that_only_look_alike_do_not_bring_the_wrong_guide(question, start):
+    reply = common_reply(normalize(question))
+    assert reply.answer.startswith(start) if start else not reply or not reply.answer.startswith(('**Bạn giao', 'Mình chưa có lịch', '**Thư viện có bài giảng'))

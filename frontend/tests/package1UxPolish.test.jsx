@@ -191,6 +191,10 @@ describe('Package 1 UX & reliability fixes', () => {
 
     const key2 = pickFlashcardKeyword('Những sinh viên cần sử dụng Kubernetes để triển khai container.')
     expect(key2).toBe('Kubernetes')
+
+    expect(pickFlashcardKeyword('Người mượn phải nộp tiền phạt trễ hạn là 5.000đ/cuốn/ngày.')).toBe('5.000đ')
+    expect(pickFlashcardKeyword('Bạn đọc có thể gia hạn tài liệu (07 ngày) qua email.')).toBe('07')
+    expect(pickFlashcardKeyword('HỒ CHÍ MINH TRUNG TÂM THÔNG TIN giới thiệu dịch vụ chuyển phát.')).not.toBe('TRUNG')
   })
 
   it('guards Modal dismissal when unsavedChanges is true', () => {
@@ -249,7 +253,7 @@ describe('Package 1 UX & reliability fixes', () => {
     })
 
     render(<App />)
-    expect(await screen.findByRole('heading', { name: 'Quản trị kho tri thức' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Hôm nay ở thư viện' })).toBeTruthy()
     await waitFor(() => expect(fetch.mock.calls.some(([u]) => u === '/api/admin/badges')).toBe(true))
     expect(fetch.mock.calls.some(([u]) => u === '/api/admin/status')).toBe(false)
     const gapsLink = screen.getByRole('link', { name: /Khoảng trống tri thức/ })

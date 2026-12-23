@@ -256,7 +256,7 @@ def run(export, *, recovery=False):
             )
         )
         directory = stack.enter_context(tempfile.TemporaryDirectory())
-        dsn = stack.enter_context(postgres_fixture(directory))
+        dsn = stack.enter_context(postgres_fixture())
         app = create_app(Path(directory), testing=True, postgres_url=dsn)
         headers = {"X-Requested-With": "LibraryAssistant"}
         online = stack.enter_context(

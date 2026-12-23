@@ -2,7 +2,9 @@
 
 ## Trạng thái
 
-Đã chấp nhận
+Phần cơ sở dữ liệu (SQLite, FTS5) thay thế bởi [ADR-0006](0006-postgresql-only.md) từ ngày 23/12/2026. Quyết định chạy một tiến trình và dùng Qdrant cục bộ vẫn còn hiệu lực.
+
+Nội dung dưới đây giữ nguyên như lúc quyết định. Các tệp và công cụ SQLite được nhắc tới không còn trong kho mã.
 
 ## Ngày
 
@@ -21,7 +23,7 @@ Các yêu cầu bắt buộc:
 ## Quyết định
 
 Chạy ứng dụng dưới dạng **một tiến trình Uvicorn** (`--workers 1`) kết hợp:
-- **SQLite ở chế độ WAL** (`PRAGMA journal_mode=WAL`, `foreign_keys=ON`, `busy_timeout=5000`) làm nguồn sự thật duy nhất (schema hiện tại `SCHEMA_VERSION = 4` tại [connection.py](../../backend/app/database/connection.py)).
+- **SQLite ở chế độ WAL** (`PRAGMA journal_mode=WAL`, `foreign_keys=ON`, `busy_timeout=5000`) làm nguồn sự thật duy nhất (schema hiện tại `SCHEMA_VERSION = 4` tại `connection.py`).
 - **SQLite FTS5** (`books_fts` với tokenizer `unicode61 remove_diacritics 2 tokenchars '+#_'` và bộ trigger tự đồng bộ) cho tìm từ khóa nhanh và giữ chính xác các chủ đề như `C`, `C++`, `C#`.
 - **Qdrant cục bộ** lưu trong `DATA_DIR/vectors` theo mặc định, có đường nâng cấp sang dịch vụ **Qdrant độc lập** (`--profile qdrant`, `QDRANT_URL=http://qdrant:6333`) khi vượt 100.000 đoạn vectơ.
 

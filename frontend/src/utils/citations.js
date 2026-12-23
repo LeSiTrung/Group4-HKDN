@@ -7,13 +7,29 @@ export const CITATION_STYLES = [
   { id: 'bibtex', label: 'BibTeX' },
 ]
 
+// Catalogue records write "PGS. TS. Nguyễn Văn A (Chủ biên), Trần B; Lê C (dịch); GVHD. TS. D".
+// A citation names the writers only. Keep these rules the same as citation_authors() in catalog.py.
+const DEGREES = /^(?:(?:GS|PGS|TSKH|TS|PTS|Th\.?\s?S|KS|KTS|CN|GVCC|GVC|GV|NCS|NGƯT|NGND|VS|MTr|TTr|ĐT|Điện trưởng|Thuyền trưởng|Máy trưởng|MBA|PhD|Dr|Prof|Capt|Đ\/C)(?=[\s.])\.?\s*)+/i
+const SUPERVISOR = /^GV(?:HD|PB)/i
+const HELPER = /\((?:d|bd|hđ|h\.\s?đính|(?![^)]*(?:soạn|chủ biên))[^)]*(?:dịch|hiệu đính|vẽ tranh|giới thiệu|thẩm định)[^)]*)\)/i
+
 function parseAuthors(raw) {
   if (!raw || typeof raw !== 'string') return []
-  return raw
+  const groups = raw
     .normalize('NFC')
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
     .split(/[;|]/)
-    .map(part => part.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim())
+    .map(part => part.trim())
+    .filter(part => part && !SUPERVISOR.test(part))
+  const names = list => list.flatMap(group => {
+    const plain = group.replace(/\s*\([^)]*\)/g, '').trim()
+    const parts = plain.split(',').map(part => part.trim()).filter(part => /[\p{L}\p{N}]/u.test(part))
+    return parts.every(part => /\s/.test(part)) ? parts : [plain]
+  }).filter(part => !SUPERVISOR.test(part))
+    .map(part => part.replace(DEGREES, '').replace(/[\s,:]+$/, '').replace(/\s+/g, ' ').replace(/ ,/g, ',').trim())
     .filter(Boolean)
+  const writers = names(groups.filter(group => !HELPER.test(group)))
+  return writers.length ? writers : names(groups)
 }
 
 function cleanYear(raw) {
@@ -54,7 +70,7 @@ function escapeBibtexUrl(value) {
 
 export function formatCitation(book, style = 'apa') {
   const rawTitle = typeof book?.title === 'string'
-    ? book.title.normalize('NFC').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()
+    ? book.title.normalize('NFC').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').replace(/ ([:;,.])(?= |$)/g, '$1').trim()
     : ''
   const title = rawTitle || 'Chưa rõ nhan đề'
   const authors = parseAuthors(book?.author)
@@ -67,7 +83,7 @@ export function formatCitation(book, style = 'apa') {
 
   if (style === 'ieee') {
     const parts = []
-    if (authors.length) parts.push(authors.join(', '))
+    if (authors.length) parts.push(`${authors.join(', ')},`)
     parts.push(`"${title},"`)
     parts.push('Thư viện Trường Đại học Giao thông Vận tải TP.HCM (UTH)')
     if (year) parts.push(`${year}.`)

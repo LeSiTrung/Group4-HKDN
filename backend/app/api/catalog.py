@@ -1,7 +1,5 @@
 import csv
 import io
-import re
-import sqlite3
 from typing import Annotated, Literal
 
 from fastapi import (
@@ -43,7 +41,6 @@ from .admin import _csv_safe, audit
 from .auth import StaffUser, require_staff, staff_database
 
 router=APIRouter(tags=['curated catalog'])
-_ADMIN_FTS_SAFE = re.compile(r'^[\w\s+#.-]+$')
 
 
 def indexing_row(db,row_id):
@@ -98,20 +95,7 @@ def approve_indexing(row_id:Annotated[int,Path(gt=0,le=9223372036854775807)],bod
     return saved
 
 
-def _admin_fts_expr(query):
-    """Build an FTS5 contiguous phrase-prefix expression for clean admin queries."""
-    stripped = query.strip()
-    if not stripped or not _ADMIN_FTS_SAFE.fullmatch(stripped) or '_' in stripped:
-        return None
-    tokens = normalize_catalog(stripped).split()
-    if not tokens:
-        return None
-    parts = [f'"{tok}"' for tok in tokens[:-1]]
-    parts.append(f'"{tokens[-1]}"*')
-    return '{title author subjects} : ' + ' + '.join(parts)
-
-
-def _admin_books_filter_sql(db, *, q: str = '', kind: str = 'all', published: str = 'all'):
+def _admin_books_filter_sql(*, q: str = '', kind: str = 'all', published: str = 'all'):
     q = q.strip()
     clauses = []
     params = []
@@ -123,25 +107,15 @@ def _admin_books_filter_sql(db, *, q: str = '', kind: str = 'all', published: st
         params.append(published == 'published')
     from_clause = 'FROM books b'
     if q:
-        fts_expr = _admin_fts_expr(q)
-        if getattr(db, 'postgres', False):
-            folded = normalize_catalog(q)
-            if folded:
-                from_clause = 'FROM books b JOIN book_search bs ON bs.book_id=b.id'
-                escaped = folded.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
-                clauses.append("bs.admin_text LIKE ? ESCAPE '\\'")
-                params.append(f'%{escaped}%')
-            else:
-                clauses.append("strpos(lower(b.title || ' ' || b.author || ' ' || b.subjects), ?) > 0")
-                params.append(q.lower())
-        elif fts_expr:
-            from_clause = 'FROM books b JOIN books_fts f ON f.rowid=b.id'
-            clauses.append('books_fts MATCH ?')
-            params.append(fts_expr)
+        folded = normalize_catalog(q)
+        if folded:
+            from_clause = 'FROM books b JOIN book_search bs ON bs.book_id=b.id'
+            escaped = folded.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+            clauses.append("bs.admin_text LIKE ? ESCAPE '\\'")
+            params.append(f'%{escaped}%')
         else:
-            db.create_function('casefold', 1, str.casefold, deterministic=True)
-            clauses.append("instr(casefold(b.title||' '||b.author||' '||b.subjects),?)>0")
-            params.append(q.casefold())
+            clauses.append("strpos(lower(b.title || ' ' || b.author || ' ' || b.subjects), ?) > 0")
+            params.append(q.lower())
     where = (' WHERE ' + ' AND '.join(clauses)) if clauses else ''
     return from_clause, where, params
 
@@ -157,7 +131,7 @@ def list_books(
     published: Literal['all', 'published', 'draft'] = 'all',
 ):
     with staff_database(request, user) as db:
-        from_clause, where, params = _admin_books_filter_sql(db, q=q, kind=kind, published=published)
+        from_clause, where, params = _admin_books_filter_sql(q=q, kind=kind, published=published)
 
         def _fetch_admin_page(target_page: int):
             offset = (target_page - 1) * page_size
@@ -223,7 +197,7 @@ def export_books(
     format: Literal['xlsx', 'csv'] = 'xlsx',
 ):
     with staff_database(request, user) as db:
-        from_clause, where, params = _admin_books_filter_sql(db, q=q, kind=kind, published=published)
+        from_clause, where, params = _admin_books_filter_sql(q=q, kind=kind, published=published)
         rows = db.execute(
             f'SELECT b.* {from_clause}{where} ORDER BY b.id DESC LIMIT 10000',
             tuple(params),
@@ -282,7 +256,7 @@ def create_book(body:BookInput,request:Request,user:StaffUser):
         with staff_database(request,user,write=True) as db:
             row=save_book(db,body)
             audit(db,user['id'],'book.create',row['id'])
-    except (sqlite3.IntegrityError, UniqueViolation):
+    except UniqueViolation:
         raise HTTPException(409,'Nguồn biểu ghi đã tồn tại; hãy sửa bản ghi hiện có.')
     request.app.state.vectors.invalidate_books()
     return row
@@ -296,15 +270,14 @@ class BookEdit(BookInput):
 def update_book(row_id:Annotated[int,Path(gt=0,le=9223372036854775807)],body:BookEdit,request:Request,user:StaffUser):
     try:
         with staff_database(request,user,write=True) as db:
-            lock = ' FOR UPDATE' if getattr(db, 'postgres', False) else ''
-            current=db.execute('SELECT * FROM books WHERE id=?' + lock,(row_id,)).fetchone()
+            current=db.execute('SELECT * FROM books WHERE id=? FOR UPDATE',(row_id,)).fetchone()
             if not current:
                 raise HTTPException(404,'Không tìm thấy biểu ghi.')
             if body.revision is not None and body.revision!=row_fingerprint(dict(current)):
                 raise HTTPException(409,'Biểu ghi đã thay đổi. Hãy đóng biểu mẫu, làm mới danh mục và mở lại để đối chiếu.')
             row=save_book(db,body,row_id)
             audit(db,user['id'],'book.update',row_id)
-    except (sqlite3.IntegrityError, UniqueViolation):
+    except UniqueViolation:
         raise HTTPException(409,'Nguồn biểu ghi đã thuộc bản ghi khác.')
     request.app.state.vectors.invalidate_books()
     return row
@@ -414,8 +387,7 @@ def import_books_batch(body: ImportBooksBatch, request: Request, user: StaffUser
     with staff_database(request, user, write=True) as db:
         before = {}
         for book in body.items:
-            lock = ' FOR UPDATE' if getattr(db, 'postgres', False) else ''
-            existing = db.execute('SELECT * FROM books WHERE source_url=?' + lock, (book.source_url,)).fetchone()
+            existing = db.execute('SELECT * FROM books WHERE source_url=? FOR UPDATE', (book.source_url,)).fetchone()
             if body.duplicate_mode == 'update' and body.expected_versions is not None:
                 current = row_fingerprint(dict(existing)) if existing else None
                 if book.source_url not in body.expected_versions or body.expected_versions[book.source_url] != current:

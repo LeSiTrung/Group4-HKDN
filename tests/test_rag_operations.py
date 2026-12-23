@@ -8,6 +8,7 @@ from app import cli
 from app.main import create_app
 from app.services import llm_service
 from app.services.knowledge import today
+from conftest import database
 from fastapi.testclient import TestClient
 
 
@@ -56,7 +57,7 @@ def test_preview_only_includes_current_reviewed_sources_and_no_reader_data(clien
     add_source(client, status='needs_confirmation', answer='unreviewed-private-marker')
     add_source(client, valid_until=str(today() - timedelta(days=1)), answer='expired-private-marker')
     with client.app.state.db() as db:
-        conversation = db.execute("INSERT INTO conversations(user_id,title) VALUES (1,'private-reader-marker')").lastrowid
+        conversation = db.execute("INSERT INTO conversations(user_id,title) VALUES (1,'private-reader-marker') RETURNING id").fetchone()[0]
         db.execute("INSERT INTO messages(conversation_id,role,content) VALUES (?,'user','private-reader-marker')", (conversation,))
     response = client.post('/api/admin/retrieval', json={'query': 'Tra cứu mục lục OPAC'})
     assert response.status_code == 200
@@ -142,7 +143,7 @@ def test_model_check_requires_selected_model_in_catalog(client, monkeypatch, mod
 
 
 def test_reindex_keeps_source_count_and_reports_namespace_totals(client, monkeypatch):
-    monkeypatch.setattr(client.app.state.vectors, 'rebuild', lambda rows: 2)
+    monkeypatch.setattr(client.app.state.vectors, 'rebuild', lambda rows, **options: 2)
     monkeypatch.setattr(client.app.state.vectors, 'status', lambda: {
         'ready': True, 'namespaces': {'knowledge': {'sources': 2, 'chunks': 6}}})
     result = client.post('/api/admin/reindex').json()
@@ -178,7 +179,7 @@ def test_index_cli_reports_chunk_totals_and_releases_lock(tmp_path, monkeypatch,
         def close(self):
             Index.closed = True
     monkeypatch.setattr(cli, 'VectorIndex', Index)
-    monkeypatch.setenv('DATA_DIR', str(tmp_path))
+    monkeypatch.setenv('UTH_POSTGRES_URL', database(tmp_path, with_samples=False))
     monkeypatch.setattr(sys, 'argv', ['app.cli', 'index'])
     cli.main()
     result = json.loads(capsys.readouterr().out)
@@ -187,9 +188,9 @@ def test_index_cli_reports_chunk_totals_and_releases_lock(tmp_path, monkeypatch,
 
 
 def test_index_cli_can_prebuild_only_published_book_metadata(tmp_path,monkeypatch,capsys):
-    from app.database.connection import Store
     from app.services.catalog import BookInput, save_book
-    store=Store(tmp_path/'library.sqlite3')
+    from database import Store
+    store=Store(tmp_path)
     with store.connect() as db:
         for published in (True,False):
             save_book(db,BookInput(title='Public' if published else 'Draft',author='Author',subjects='Subject',description='Description',
@@ -208,7 +209,7 @@ def test_index_cli_can_prebuild_only_published_book_metadata(tmp_path,monkeypatc
         def close(self):
             Index.closed=True
     monkeypatch.setattr(cli,'VectorIndex',Index)
-    monkeypatch.setenv('DATA_DIR',str(tmp_path))
+    monkeypatch.setenv('UTH_POSTGRES_URL',database(tmp_path,with_samples=False))
     monkeypatch.setattr(sys,'argv',['app.cli','index','--namespace','books'])
     cli.main()
     result=json.loads(capsys.readouterr().out)

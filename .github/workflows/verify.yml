@@ -15,7 +15,11 @@ env:
 jobs:
   backend:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    env:
+      UTH_TEST_PG: postgresql://postgres:test_only@127.0.0.1:5432/postgres
+      SLOW_INPUT_1: tests/test_chatbot_security_hardening.py::test_v1_conjunction_and_filler_dos_stay_fast
+      SLOW_INPUT_2: tests/test_round2_security_and_nlu.py::test_round2_redos_eliminated
     services:
       postgres:
         image: postgres:16-alpine
@@ -58,21 +62,24 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y tesseract-ocr tesseract-ocr-vie tesseract-ocr-eng tesseract-ocr-osd fonts-dejavu-core
+      - name: Make the disposable PostgreSQL faster
+        run: |
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -c 'ALTER SYSTEM SET fsync=off' -c 'ALTER SYSTEM SET synchronous_commit=off' -c 'ALTER SYSTEM SET full_page_writes=off' -c 'SELECT pg_reload_conf()'
       - name: Backend regression tests
         env:
           REQUIRE_VIE_OCR: '1'
-          UTH_TEST_PG: postgresql://postgres:test_only@127.0.0.1:5432/postgres
-        run: .venv/bin/python -m pytest -q
+        run: .venv/bin/python -m pytest -q -n 4 --dist loadfile --deselect "$SLOW_INPUT_1" --deselect "$SLOW_INPUT_2"
+      - name: Time limits on hostile input, measured without other work
+        run: .venv/bin/python -m pytest -q "$SLOW_INPUT_1" "$SLOW_INPUT_2"
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Exercise local Worker failover with PostgreSQL
         env:
-          UTH_TEST_PG: postgresql://postgres:test_only@127.0.0.1:5432/postgres
           UTH_BENCHMARK_DISPOSABLE_PG: '1'
         run: .venv/bin/python scripts/rehearse_failover.py
-      - name: Restore self-test
-        run: .venv/bin/python scripts/restore.py --self-test
+      - name: Back up, restore and lose the database once
+        run: .venv/bin/python scripts/rehearse_postgres.py --output tmp/restore-drill.json
       - name: Offline conversation evaluation
         run: .venv/bin/python scripts/evaluate.py --output tmp/evaluation-offline.json
       - name: Vietnamese answer quality and sources
@@ -87,12 +94,11 @@ jobs:
       - name: Validate Docker Compose configurations
         run: |
           cp -n backend/.env.example backend/.env
-          SITE_DOMAIN=library.example.test docker compose --env-file backend/.env config -q
-          SITE_DOMAIN=junndung.tech UTH_DATABASE_URL=postgresql://placeholder docker compose --env-file backend/.env -f compose.yaml -f compose.ha.yaml config -q
-          SITE_DOMAIN=junndung.tech UTH_POSTGRES_URL=postgresql://placeholder docker compose --env-file backend/.env --profile qdrant -f compose.yaml -f compose.postgres.yaml config -q
-          SITE_DOMAIN=library.example.test docker compose --env-file backend/.env --profile qdrant config -q
-          SITE_DOMAIN=library.example.test docker compose -f compose.yaml -f compose.gpu.yaml --env-file backend/.env config -q
-          SITE_DOMAIN=library.example.test docker compose -f compose.yaml -f compose.local.yaml --env-file backend/.env config -q
+          export SITE_DOMAIN=library.example.test POSTGRES_PASSWORD=placeholder
+          docker compose --env-file backend/.env config -q
+          docker compose --env-file backend/.env --profile qdrant config -q
+          docker compose -f compose.yaml -f compose.gpu.yaml --env-file backend/.env config -q
+          docker compose -f compose.yaml -f compose.local.yaml --env-file backend/.env config -q
 
   frontend:
     runs-on: ubuntu-latest
@@ -117,6 +123,18 @@ jobs:
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: test_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      UTH_POSTGRES_URL: postgresql://postgres:test_only@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@v7
         with:
@@ -131,7 +149,8 @@ jobs:
         run: docker run --rm --network none uth-test:${{ github.sha }} python /app/scripts/check_origin.py --help
       - name: Start test library
         run: |
-          docker run -d --name uth-test -p 127.0.0.1:18091:8000 -e LLM_PROVIDER=none -e ENABLE_VECTORS=false -e ALLOWED_ORIGINS=http://127.0.0.1:18091 uth-test:${{ github.sha }}
+          docker run --rm --network host -e UTH_POSTGRES_URL uth-test:${{ github.sha }} python -m app.cli init-db
+          docker run -d --name uth-test --network host -e UTH_POSTGRES_URL -e LLM_PROVIDER=none -e ENABLE_VECTORS=false -e ALLOWED_ORIGINS=http://127.0.0.1:18091 uth-test:${{ github.sha }} python -m uvicorn app.main:app --host 127.0.0.1 --port 18091 --no-access-log
           curl -fsS --retry 20 --retry-delay 3 --retry-all-errors --max-time 10 http://127.0.0.1:18091/ready
       - name: Study workspace on mobile and desktop
         run: node frontend/study-smoke.mjs

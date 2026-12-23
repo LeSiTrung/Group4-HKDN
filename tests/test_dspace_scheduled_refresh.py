@@ -1,17 +1,15 @@
 import hashlib
 import json
-import sqlite3
 import subprocess
 import sys
-from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from xml.etree import ElementTree as ET
 
 import httpx
 import pytest
-from app.database.connection import Store
 from app.services import dspace_catalog
+from conftest import database
+from database import Store, contents
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / 'scripts') not in sys.path:
@@ -106,16 +104,35 @@ def write_collection(directory, snapshots=(), *, unavailable=None, inventory_url
     return directory
 
 
-def base_config(tmp_path, *, output=None, database=None, **overrides):
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    monkeypatch.setenv('UTH_POSTGRES_URL', database(tmp_path, with_samples=False))
+    return Store(tmp_path)
+
+
+@pytest.fixture
+def archives(monkeypatch):
+    """Stands in for pg_dump and pg_restore 16, which a developer's computer may not have."""
+    made = []
+
+    def dump(dsn, target, **options):
+        target.parent.mkdir(parents=True)
+        target.write_bytes(b'PGDMP')
+        made.append(dsn)
+
+    monkeypatch.setattr(sdr.pg_ops_maintenance, 'create_backup', dump)
+    monkeypatch.setattr(sdr.pg_ops_maintenance, 'verify_backup_archive', lambda path: {'ok': path.read_bytes() == b'PGDMP', 'size_bytes': 5})
+    return made
+
+
+def base_config(tmp_path, *, output=None, **overrides):
     out_dir = Path(output or (tmp_path / 'runtime' / 'uth-dspace'))
-    db_path = Path(database or (tmp_path / 'runtime' / 'library.sqlite3'))
     runs_dir = out_dir / 'runs'
     cfg = {
         **sdr.DEFAULT_CONFIG,
         'output': out_dir,
-        'database': db_path,
         'baseline_records': None,
-        'backup_root': db_path.parent / 'backups' / 'dspace-refresh',
+        'backup_root': tmp_path / 'backups' / 'dspace-refresh',
         'runs_dir': runs_dir,
         'log_file': runs_dir / 'scheduled-refresh.log.jsonl',
         'reconcile_report': out_dir / 'dspace-reconcile-report.json',
@@ -127,9 +144,8 @@ def base_config(tmp_path, *, output=None, database=None, **overrides):
     return cfg
 
 
-def test_scheduled_refresh_run1_applies_with_verified_backup_and_run2_is_noop(tmp_path, monkeypatch):
+def test_scheduled_refresh_run1_applies_with_verified_backup_and_run2_is_noop(tmp_path, monkeypatch, store, archives):
     runtime_dir = tmp_path / 'runtime'
-    store = Store(runtime_dir / 'library.sqlite3')
     s_keep = make_snapshot(ID_A, title='Keep Book', fetched_at=(datetime.now(UTC) - timedelta(days=30)).isoformat())
     s_withdraw = make_snapshot(ID_B, title='Withdrawn Book', fetched_at=(datetime.now(UTC) - timedelta(days=30)).isoformat())
     dspace_catalog.import_books(
@@ -178,7 +194,7 @@ def test_scheduled_refresh_run1_applies_with_verified_backup_and_run2_is_noop(tm
 
     monkeypatch.setattr(collect_dspace.network, '_client', lambda: httpx.Client(transport=httpx.MockTransport(handler)))
 
-    cfg = base_config(tmp_path, output=out_dir, database=store.path)
+    cfg = base_config(tmp_path, output=out_dir)
     run1 = sdr.run_scheduled_refresh(cfg)
 
     assert run1['exit_code'] == sdr.EXIT_OK
@@ -187,7 +203,7 @@ def test_scheduled_refresh_run1_applies_with_verified_backup_and_run2_is_noop(tm
     assert run1['collection']['fetched'] == 1
     assert run1['collection']['reuse_rate'] == 0.5
     assert run1['backup']['status'] == 'verified'
-    assert run1['backup']['method'] == 'app.cli backup'
+    assert run1['backup']['method'] == 'pg_dump' and len(archives) == 1
     assert run1['backup']['verified'] is True
     assert Path(run1['backup']['path']).is_file()
     assert run1['apply_summary']['applied_withdrawn'] == 1
@@ -206,7 +222,7 @@ def test_scheduled_refresh_run1_applies_with_verified_backup_and_run2_is_noop(tm
     # Run 2 immediately after: 100% lastmod reuse, zero item HTTP requests, no-op fast-path skips backup/apply.
     item_calls.clear()
     backups_before = list(cfg['backup_root'].iterdir())
-    db_bytes_before = store.path.read_bytes()
+    before = contents(store)
     run2 = sdr.run_scheduled_refresh(cfg)
 
     assert run2['exit_code'] == sdr.EXIT_OK
@@ -217,7 +233,7 @@ def test_scheduled_refresh_run1_applies_with_verified_backup_and_run2_is_noop(tm
     assert run2['collection']['reuse_rate'] == 1.0
     assert run2['backup']['status'] == 'skipped_noop'
     assert list(cfg['backup_root'].iterdir()) == backups_before
-    assert store.path.read_bytes() == db_bytes_before
+    assert contents(store) == before
 
     history_lines = (out_dir / 'runs' / 'history.jsonl').read_text(encoding='utf-8').strip().splitlines()
     assert len(history_lines) == 2
@@ -230,8 +246,7 @@ def test_scheduled_refresh_run1_applies_with_verified_backup_and_run2_is_noop(tm
     assert any(line['event'] == 'noop_up_to_date' and line['run_id'] == run2['run_id'] for line in log_lines)
 
 
-def test_scheduled_refresh_holds_mass_withdrawals_without_writes_and_supports_operator_override(tmp_path):
-    store = Store(tmp_path / 'runtime' / 'library.sqlite3')
+def test_scheduled_refresh_holds_mass_withdrawals_without_writes_and_supports_operator_override(tmp_path, store, archives):
     snaps = [make_snapshot(uid, title=f'Book {idx}') for idx, uid in enumerate((ID_A, ID_B, ID_C, ID_D), start=1)]
     dspace_catalog.import_books(
         store.connect,
@@ -245,8 +260,8 @@ def test_scheduled_refresh_holds_mass_withdrawals_without_writes_and_supports_op
         unavailable={ID_B: 'missing_404', ID_C: 'missing_404', ID_D: 'missing_404'},
         inventory_urls=[snaps[0]['source_url']],
     )
-    before_bytes = store.path.read_bytes()
-    cfg = base_config(tmp_path, output=col, database=store.path, skip_collect=True, max_withdrawals=2)
+    before = contents(store)
+    cfg = base_config(tmp_path, output=col, skip_collect=True, max_withdrawals=2)
     held = sdr.run_scheduled_refresh(cfg)
 
     assert held['exit_code'] == sdr.EXIT_HELD_FOR_REVIEW
@@ -256,8 +271,8 @@ def test_scheduled_refresh_holds_mass_withdrawals_without_writes_and_supports_op
     assert held['backup'] is None
     assert held['operator_next_steps']
     assert '--approve-withdrawals' in ' '.join(held['operator_next_steps'])
-    # Zero writes to SQLite!
-    assert store.path.read_bytes() == before_bytes
+    # Zero writes!
+    assert contents(store) == before
     assert not cfg['backup_root'].exists()
 
     # Operator explicitly approves that exact staged directory.
@@ -268,12 +283,11 @@ def test_scheduled_refresh_holds_mass_withdrawals_without_writes_and_supports_op
     assert applied['apply_summary']['applied_withdrawn'] == 3
     assert applied['safety_guards']['overridden_reasons']
     with store.connect() as db:
-        published_count = db.execute('SELECT count(*) FROM books WHERE published=1').fetchone()[0]
+        published_count = db.execute('SELECT count(*) FROM books WHERE published=TRUE').fetchone()[0]
         assert published_count == 1
 
 
-def test_scheduled_refresh_holds_on_inventory_drop_ratio_and_rejection_spike(tmp_path):
-    store = Store(tmp_path / 'runtime' / 'library.sqlite3')
+def test_scheduled_refresh_holds_on_inventory_drop_ratio_and_rejection_spike(tmp_path, store):
     snaps = [make_snapshot(uid, title=f'Book {idx}') for idx, uid in enumerate((ID_A, ID_B, ID_C, ID_D, ID_E), start=1)]
     dspace_catalog.import_books(
         store.connect,
@@ -288,11 +302,10 @@ def test_scheduled_refresh_holds_on_inventory_drop_ratio_and_rejection_spike(tmp
         unavailable={ID_D: 'missing_404', ID_E: 'missing_404'},
         inventory_urls=[snaps[0]['source_url'], snaps[1]['source_url'], snaps[2]['source_url'], bad_snap['source_url']],
     )
-    before_bytes = store.path.read_bytes()
+    before = contents(store)
     cfg = base_config(
         tmp_path,
         output=col,
-        database=store.path,
         skip_collect=True,
         max_withdrawals=10,
         max_withdrawal_ratio=0.05,
@@ -306,38 +319,36 @@ def test_scheduled_refresh_holds_on_inventory_drop_ratio_and_rejection_spike(tmp
     assert 'inventory_drop_below_floor' in codes
     assert 'withdrawals_exceed_ratio' in codes
     assert 'rejected_exceed_max' in codes
-    assert store.path.read_bytes() == before_bytes
+    assert contents(store) == before
 
 
-def test_scheduled_refresh_aborts_safely_when_collector_or_refresh_lock_is_held(tmp_path):
-    store = Store(tmp_path / 'runtime' / 'library.sqlite3')
+def test_scheduled_refresh_aborts_safely_when_collector_or_refresh_lock_is_held(tmp_path, store):
     snap = make_snapshot(ID_A, title='Locked Book')
     dspace_catalog.import_books(store.connect, [dspace_catalog.normalize_snapshot(snap, published=True)])
     col = write_collection(tmp_path / 'runtime' / 'uth-dspace', [snap])
-    before_bytes = store.path.read_bytes()
-    cfg = base_config(tmp_path, output=col, database=store.path, skip_collect=False)
+    before = contents(store)
+    cfg = base_config(tmp_path, output=col, skip_collect=False)
 
     # 1. Collector lock held by another process.
     with collect_dspace.collection_lock(col):
         res_collector = sdr.run_scheduled_refresh(cfg)
     assert res_collector['exit_code'] == sdr.EXIT_LOCK_HELD
     assert res_collector['decision'] == 'aborted_lock_held'
-    assert store.path.read_bytes() == before_bytes
+    assert contents(store) == before
 
     # 2. Scheduled refresh lock held by another wrapper process.
     with sdr.refresh_lock(col):
         res_wrapper = sdr.run_scheduled_refresh({**cfg, 'skip_collect': True})
     assert res_wrapper['exit_code'] == sdr.EXIT_LOCK_HELD
     assert res_wrapper['decision'] == 'aborted_lock_held'
-    assert store.path.read_bytes() == before_bytes
+    assert contents(store) == before
 
 
-def test_scheduled_refresh_aborts_safely_on_upstream_outage_and_incomplete_collection(tmp_path, monkeypatch):
-    store = Store(tmp_path / 'runtime' / 'library.sqlite3')
+def test_scheduled_refresh_aborts_safely_on_upstream_outage_and_incomplete_collection(tmp_path, monkeypatch, store):
     snap = make_snapshot(ID_A, title='Existing Book')
     dspace_catalog.import_books(store.connect, [dspace_catalog.normalize_snapshot(snap, published=True)])
     out_dir = tmp_path / 'runtime' / 'uth-dspace'
-    before_bytes = store.path.read_bytes()
+    before = contents(store)
 
     monkeypatch.setattr(collect_dspace.network, '_public_ip', lambda host: '93.184.216.34')
     monkeypatch.setattr(collect_dspace.time, 'sleep', lambda seconds: None)
@@ -346,37 +357,32 @@ def test_scheduled_refresh_aborts_safely_on_upstream_outage_and_incomplete_colle
         return httpx.Response(503, text='Upstream Maintenance')
 
     monkeypatch.setattr(collect_dspace.network, '_client', lambda: httpx.Client(transport=httpx.MockTransport(outage_handler)))
-    cfg = base_config(tmp_path, output=out_dir, database=store.path, skip_collect=False)
+    cfg = base_config(tmp_path, output=out_dir, skip_collect=False)
     res = sdr.run_scheduled_refresh(cfg)
 
     assert res['exit_code'] == sdr.EXIT_COLLECTION_FAILED
     assert res['decision'] == 'aborted_collection_failed'
-    assert store.path.read_bytes() == before_bytes
+    assert contents(store) == before
     assert not cfg['backup_root'].exists()
 
     # Incomplete collection on --skip-collect also aborts safely without writes.
     incomplete_dir = write_collection(tmp_path / 'runtime' / 'incomplete', [make_snapshot(ID_B)], complete=False, failed=1)
-    res_inc = sdr.run_scheduled_refresh(base_config(tmp_path, output=incomplete_dir, database=store.path, skip_collect=True))
+    res_inc = sdr.run_scheduled_refresh(base_config(tmp_path, output=incomplete_dir, skip_collect=True))
     assert res_inc['exit_code'] == sdr.EXIT_COLLECTION_FAILED
     assert res_inc['decision'] == 'aborted_collection_incomplete'
-    assert store.path.read_bytes() == before_bytes
+    assert contents(store) == before
 
 
-def test_scheduled_refresh_aborts_before_apply_if_backup_fails_and_prunes_only_scheduled_backups(tmp_path, monkeypatch):
-    store = Store(tmp_path / 'runtime' / 'library.sqlite3')
+def test_scheduled_refresh_aborts_before_apply_if_backup_fails_and_prunes_only_scheduled_backups(tmp_path, monkeypatch, store):
     col = write_collection(tmp_path / 'runtime' / 'uth-dspace', [make_snapshot(ID_A, title='Fresh Book')])
-    before_bytes = store.path.read_bytes()
+    before = contents(store)
 
-    monkeypatch.setattr(
-        sdr,
-        'create_sqlite_backup',
-        lambda *args, **kwargs: {'status': 'verification_failed', 'verified': False, 'error': 'quick_check_failed'},
-    )
-    cfg = base_config(tmp_path, output=col, database=store.path, skip_collect=True)
+    monkeypatch.setattr(sdr.pg_ops_maintenance, 'create_backup', lambda *args, **kwargs: 'pg_dump_exit_1: no space left on device')
+    cfg = base_config(tmp_path, output=col, skip_collect=True)
     res = sdr.run_scheduled_refresh(cfg)
     assert res['exit_code'] == sdr.EXIT_BACKUP_FAILED
     assert res['decision'] == 'aborted_backup_failed'
-    assert store.path.read_bytes() == before_bytes
+    assert contents(store) == before
 
     # Verify backup retention pruning touches only dspace-refresh-* dirs.
     broot = tmp_path / 'backups'
@@ -389,8 +395,7 @@ def test_scheduled_refresh_aborts_before_apply_if_backup_fails_and_prunes_only_s
     ):
         d = broot / name
         d.mkdir(parents=True)
-        with closing(sqlite3.connect(d / 'library.sqlite3')) as db:
-            db.execute('CREATE TABLE books(id INTEGER PRIMARY KEY)')
+        (d / 'library.dump').touch()
     pruned = sdr.prune_old_backups(broot, keep_backups=2)
     assert set(pruned) == {'dspace-refresh-20261201T031500Z-aaa', 'dspace-refresh-20261202T031500Z-bbb'}
     remaining = {p.name for p in broot.iterdir()}
@@ -401,10 +406,7 @@ def test_scheduled_refresh_aborts_before_apply_if_backup_fails_and_prunes_only_s
     }
 
 
-def test_reindex_modes_auto_defers_qdrant_lock_while_cli_fails(tmp_path, monkeypatch):
-    db_path = tmp_path / 'runtime' / 'library.sqlite3'
-    Store(db_path)
-
+def test_reindex_modes_auto_defers_qdrant_lock_while_cli_fails(monkeypatch):
     def fake_run(*args, **kwargs):
         return subprocess.CompletedProcess(
             args[0],
@@ -414,23 +416,23 @@ def test_reindex_modes_auto_defers_qdrant_lock_while_cli_fails(tmp_path, monkeyp
         )
 
     monkeypatch.setattr(sdr.subprocess, 'run', fake_run)
-    auto_res = sdr.run_books_reindex(db_path, 'auto', published_mutations=1)
+    auto_res = sdr.run_books_reindex('auto', published_mutations=1)
     assert auto_res['status'] == 'deferred_qdrant_locked'
 
-    cli_res = sdr.run_books_reindex(db_path, 'cli', published_mutations=1)
+    cli_res = sdr.run_books_reindex('cli', published_mutations=1)
     assert cli_res['status'] == 'failed'
 
-    skipped = sdr.run_books_reindex(db_path, 'cli', published_mutations=0)
+    skipped = sdr.run_books_reindex('cli', published_mutations=0)
     assert skipped['status'] == 'skipped_no_published_changes'
 
 
-def test_cli_config_status_and_path_guards(tmp_path, capsys):
-    store = Store(tmp_path / 'runtime' / 'library.sqlite3')
+def test_cli_config_status_and_path_guards(tmp_path, capsys, monkeypatch, store, archives):
+    monkeypatch.setenv('DATA_DIR', str(tmp_path / 'runtime'))
     col = write_collection(tmp_path / 'runtime' / 'uth-dspace', [make_snapshot(ID_A, title='CLI Book')])
     runs_dir = col / 'runs'
 
     # --status before any run returns exit 1 with never_run.
-    rc = sdr.main(['--status', '--output', str(col), '--database', str(store.path)])
+    rc = sdr.main(['--status', '--output', str(col)])
     assert rc == 1
     st0 = json.loads(capsys.readouterr().out)
     assert st0['status'] == 'never_run'
@@ -441,7 +443,6 @@ def test_cli_config_status_and_path_guards(tmp_path, capsys):
         '--config', str(example_cfg),
         '--skip-collect',
         '--output', str(col),
-        '--database', str(store.path),
         '--reindex', 'off',
     ])
     assert rc1 == 0
@@ -450,44 +451,14 @@ def test_cli_config_status_and_path_guards(tmp_path, capsys):
     assert out1['summary']['applied_imported'] == 1
 
     # --status after successful run returns 0 with status == ok.
-    rc_st = sdr.main(['--status', '--runs-dir', str(runs_dir), '--output', str(col), '--database', str(store.path)])
+    rc_st = sdr.main(['--status', '--runs-dir', str(runs_dir), '--output', str(col)])
     assert rc_st == 0
     st1 = json.loads(capsys.readouterr().out)
     assert st1['status'] == 'ok'
     assert st1['latest_decision'] == 'applied'
     assert st1['consecutive_non_ok'] == 0
 
-    # Reject unsafe report targets inside records/ or overwriting SQLite/WAL/SHM/journal.
-    for bad in (
-        col / 'records' / 'bad.json',
-        store.path,
-        Path(str(store.path) + '-wal'),
-        Path(str(store.path) + '-shm'),
-        Path(str(store.path) + '-journal'),
-    ):
-        with pytest.raises(SystemExit) as exc:
-            sdr.main(['--skip-collect', '--output', str(col), '--database', str(store.path), '--report', str(bad)])
-        assert exc.value.code == 2
-
-
-def test_os_scheduler_definitions_are_valid_and_reference_wrapper():
-    win_dir = ROOT / 'scripts' / 'schedule' / 'windows'
-    linux_dir = ROOT / 'scripts' / 'schedule' / 'linux'
-    xml_path = win_dir / 'dspace-refresh-task.xml'
-    tree = ET.fromstring(xml_path.read_text(encoding='utf-8'))
-    ns = {'t': 'http://schemas.microsoft.com/windows/2004/02/mit/task'}
-    assert tree.find('.//t:ScheduleByDay/t:DaysInterval', ns).text == '1'
-    assert tree.find('.//t:Settings/t:MultipleInstancesPolicy', ns).text == 'IgnoreNew'
-    assert 'run-dspace-refresh.ps1' in tree.find('.//t:Actions/t:Exec/t:Arguments', ns).text
-
-    assert (win_dir / 'run-dspace-refresh.ps1').is_file()
-    assert (win_dir / 'register-task.ps1').is_file()
-    assert 'scheduled_dspace_refresh.py' in (win_dir / 'run-dspace-refresh.ps1').read_text(encoding='utf-8')
-
-    service_text = (linux_dir / 'uth-dspace-refresh.service').read_text(encoding='utf-8')
-    timer_text = (linux_dir / 'uth-dspace-refresh.timer').read_text(encoding='utf-8')
-    cron_text = (linux_dir / 'dspace-refresh.cron').read_text(encoding='utf-8')
-    assert 'scheduled_dspace_refresh.py' in service_text
-    assert 'OnCalendar=' in timer_text
-    assert 'scheduled_dspace_refresh.py' in cron_text
-    assert 'flock -n' in cron_text
+    # Reject unsafe report targets inside records/.
+    with pytest.raises(SystemExit) as exc:
+        sdr.main(['--skip-collect', '--output', str(col), '--report', str(col / 'records' / 'bad.json')])
+    assert exc.value.code == 2

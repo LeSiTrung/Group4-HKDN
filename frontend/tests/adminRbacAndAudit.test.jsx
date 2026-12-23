@@ -28,7 +28,7 @@ afterEach(() => {
   window.location.hash = ''
 })
 
-describe('RBAC Portal (Admin vs Librarian), User Management, Audit Explorer & Backup', () => {
+describe('RBAC Portal (Admin vs Librarian), User Management & Audit Explorer', () => {
   it('isolates Librarian portal to operational modules and blocks admin-only routes', async () => {
     window.location.hash = '#chat'
     fetch.mockImplementation(async url => {
@@ -46,8 +46,8 @@ describe('RBAC Portal (Admin vs Librarian), User Management, Audit Explorer & Ba
 
     render(<App />)
 
-    // Librarian lands on Kho tri thức, NOT Tổng quan & Hệ thống
-    expect(await screen.findByRole('heading', { name: 'Quản trị kho tri thức' })).toBeTruthy()
+    // Librarian lands on today's work, NOT Tổng quan & Hệ thống
+    expect(await screen.findByRole('heading', { name: 'Hôm nay ở thư viện' })).toBeTruthy()
     expect(screen.getByText('Không gian nghiệp vụ thủ thư')).toBeTruthy()
 
     // Operational links visible, admin-only links hidden
@@ -126,7 +126,7 @@ describe('RBAC Portal (Admin vs Librarian), User Management, Audit Explorer & Ba
     })
   })
 
-  it('filters audit log entries and renders expiring banner & backup button in AdminOverview', async () => {
+  it('filters audit log entries and renders expiring banner in AdminOverview', async () => {
     const onQuery = vi.fn()
     render(
       <AuditAdmin
@@ -153,7 +153,6 @@ describe('RBAC Portal (Admin vs Librarian), User Management, Audit Explorer & Ba
       <AdminOverview
         rows={{
           counts: { books: 10, knowledge: 5, users: 3 },
-          database: { engine: 'sqlite' },
           drafts: 0,
           audit: [{ id: 1, actor_id: 1, actor_name: 'Admin', action: 'system.backup', target: '2026-12-13', created_at: '2026-12-13T01:00:00Z' }],
           overview: {
@@ -167,7 +166,6 @@ describe('RBAC Portal (Admin vs Librarian), User Management, Audit Explorer & Ba
     )
     expect(screen.getByText('Cảnh báo hiệu lực dữ liệu thư viện')).toBeTruthy()
     expect(screen.getByText(/1 mục tri thức đã hết hiệu lực/)).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Tải bản sao lưu (.sqlite3)' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Xem toàn bộ nhật ký' }))
     expect(onNavigate).toHaveBeenCalledWith('audit')
   })

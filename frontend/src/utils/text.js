@@ -61,3 +61,39 @@ export function safeTruncate(value, maxUnits, { wordBoundary = false } = {}) {
 export function foldSearch(value) {
   return value.trim().toLocaleLowerCase('vi').normalize('NFD').replace(/\p{M}/gu, '').replaceAll('đ', 'd')
 }
+
+// Import errors start with the field key so code can tell them apart. Staff only need the sentence.
+export const importErrorText = message => String(message ?? '').replace(/^[a-z_]+(?:\/[a-z_]+)?: /, '')
+
+const KNOWLEDGE_CATEGORIES = {
+  about: 'Giới thiệu thư viện',
+  borrowing_guide: 'Hướng dẫn mượn',
+  branch_directory: 'Địa chỉ cơ sở',
+  computers: 'Máy tính',
+  desk_rules: 'Quy định tại quầy',
+  digital_library: 'Thư viện số',
+  facilities: 'Cơ sở vật chất',
+  fees: 'Mức phí',
+  general: 'Thông tin chung',
+  hours: 'Giờ mở cửa',
+  hours_contact: 'Giờ mở cửa và liên hệ',
+  hours_reference: 'Giờ mở cửa tham khảo',
+  interlibrary: 'Mượn liên thư viện',
+  library_rules: 'Nội quy thư viện',
+  opac: 'Tra cứu OPAC',
+  orientation: 'Hướng dẫn tân sinh viên',
+  policy: 'Chính sách',
+  publishing: 'Xuất bản',
+  reading_room: 'Phòng đọc',
+  renewal: 'Gia hạn',
+  resources: 'Nguồn tài liệu',
+  support: 'Hỗ trợ bạn đọc',
+  web_resources: 'Nguồn trực tuyến',
+}
+
+export const KNOWLEDGE_CATEGORY_CODES = Object.keys(KNOWLEDGE_CATEGORIES)
+
+// Staff may type a category of their own; it is shown as written.
+export function knowledgeCategoryLabel(code) {
+  return Object.hasOwn(KNOWLEDGE_CATEGORIES, code || 'general') ? KNOWLEDGE_CATEGORIES[code || 'general'] : code
+}

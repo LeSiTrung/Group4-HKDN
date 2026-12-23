@@ -4,15 +4,15 @@ Lịch chung của ba cơ sở dùng hướng dẫn LIC 2024/11, trang 12. Thứ
 
 Kiểm tra DNS, HTTPS, sức tải và quy trình khôi phục trên máy đích trước khi triển khai. Xem [các kết quả kiểm thử](validation.md) và [cách chuẩn bị nguồn LIC](lic-collection.md).
 
-Quy trình LLM/RAG và cách xem nguồn/kiểm tra mô hình: [rag-pipeline.md](rag-pipeline.md). CLI `ai-check` và `model-status` có thể chạy khi API phục vụ vì chỉ đọc trạng thái và thông tin mô hình mà không khóa Qdrant cục bộ hay ghi cơ sở dữ liệu; CLI `index` cần dừng API cục bộ. Dùng `python -m app.cli index --namespace all --prune-legacy` để dựng lại đồng thời `knowledge` + `books`, lưu dấu vân tay dữ liệu đồng bộ vào SQLite `meta` (bỏ qua quét toàn bộ Qdrant khi khởi động lại) và dọn các bộ sưu tập cũ không còn hoạt động; dùng `python -m app.cli model-status` để kiểm tra JSON trạng thái mô hình nhúng (tên, kiểu lượng tử hóa và chế độ đoạn gọn), số điểm từng bộ sưu tập, `user_version`/số bản ghi SQLite và kết nối LLM. Khi API đang chạy, dùng quản trị để đồng bộ. Không xóa ổ dữ liệu Docker hoặc thư mục dữ liệu lúc chạy khi đổi phiên bản.
+Quy trình LLM/RAG và cách xem nguồn/kiểm tra mô hình: [rag-pipeline.md](rag-pipeline.md). CLI `ai-check` và `model-status` có thể chạy khi API phục vụ vì chỉ đọc trạng thái và thông tin mô hình mà không khóa Qdrant cục bộ hay ghi cơ sở dữ liệu; CLI `index` cần dừng API cục bộ. Dùng `python -m app.cli index --namespace all --prune-legacy` để dựng lại đồng thời `knowledge` + `books`, lưu dấu vân tay dữ liệu đồng bộ vào `vector_sync_state` (bỏ qua quét toàn bộ Qdrant khi khởi động lại) và dọn các bộ sưu tập cũ không còn hoạt động; dùng `python -m app.cli model-status` để kiểm tra JSON trạng thái mô hình nhúng (tên, kiểu lượng tử hóa và chế độ đoạn gọn), số điểm từng bộ sưu tập, phiên bản schema, số bản ghi và kết nối LLM. Khi API đang chạy, dùng quản trị để đồng bộ. Không xóa ổ dữ liệu Docker hoặc thư mục dữ liệu lúc chạy khi đổi phiên bản.
 
-Gói nguồn công khai: sao lưu SQLite bằng CLI `backup`, rồi từ thư mục `backend` chạy `python -m app.cli import-knowledge ../data/faq/public-library-2026-10-31.json`. Lệnh kiểm tra toàn bộ gói trước khi ghi. Cặp câu hỏi và URL đã có được bỏ qua để bảo toàn chỉnh sửa hoặc rút công bố. Các mục mới dùng trạng thái trong tệp đã rà soát. API đang chạy sẽ đồng bộ vectơ theo nội dung mới khi truy xuất. Dừng API trước khi chạy lệnh dựng chỉ mục. Các mục `hours_reference` lưu tài liệu lịch cũ để đối chiếu.
+Gói nguồn công khai: [sao lưu](#sao-lưu), rồi từ thư mục `backend` chạy `python -m app.cli import-knowledge ../data/faq/public-library-2026-10-31.json`. Lệnh kiểm tra toàn bộ gói trước khi ghi. Cặp câu hỏi và URL đã có được bỏ qua để bảo toàn chỉnh sửa hoặc rút công bố. Các mục mới dùng trạng thái trong tệp đã rà soát. API đang chạy sẽ đồng bộ vectơ theo nội dung mới khi truy xuất. Dừng API trước khi chạy lệnh dựng chỉ mục. Các mục `hours_reference` lưu tài liệu lịch cũ để đối chiếu.
 
-Chat chỉ phục vụ thư viện. Cổng trung gian (`RequestGate`) cho phép tin nhắn tại `/api/chat` và `/api/chat/stream` dài tối đa 1 MiB, webhook kênh và `/api/admin/books/import` tối đa 256 KiB, còn các thao tác ghi khác giới hạn 64 KiB. Giữ giới hạn tần suất, xác thực và kiểm tra nguồn yêu cầu. Ngữ cảnh Ollama cấu hình qua `LLM_NUM_CTX` (mặc định `3072` trong mã, `4096` trong `.env.example`, phạm vi `1024–16384`), lời nhắc tối đa 6.144 byte UTF-8 và tối đa hai lượt gọi mô hình đồng thời. Lời nhắc quá lớn không gọi mô hình mà dùng FAQ có nguồn; đầu vào hoặc ngữ cảnh vượt 16.000 ký tự yêu cầu chia phần. Tin nhắn hiện tại trong SQLite không bị cắt; lịch sử đưa vào mô hình là trích đoạn rõ ràng. Không coi khả năng nhập dài là suy luận vô hạn hoặc tăng số người dùng đồng thời đã nghiệm thu.
+Chat chỉ phục vụ thư viện. Cổng trung gian (`RequestGate`) cho phép tin nhắn tại `/api/chat` và `/api/chat/stream` dài tối đa 1 MiB, webhook kênh và `/api/admin/books/import` tối đa 256 KiB, còn các thao tác ghi khác giới hạn 64 KiB. Giữ giới hạn tần suất, xác thực và kiểm tra nguồn yêu cầu. Ngữ cảnh Ollama cấu hình qua `LLM_NUM_CTX` (mặc định `3072` trong mã, `4096` trong `.env.example`, phạm vi `1024–16384`), lời nhắc tối đa 6.144 byte UTF-8 và tối đa hai lượt gọi mô hình đồng thời. Lời nhắc quá lớn không gọi mô hình mà dùng FAQ có nguồn; đầu vào hoặc ngữ cảnh vượt 16.000 ký tự yêu cầu chia phần. Tin nhắn hiện tại trong cơ sở dữ liệu không bị cắt; lịch sử đưa vào mô hình là trích đoạn rõ ràng. Không coi khả năng nhập dài là suy luận vô hạn hoặc tăng số người dùng đồng thời đã nghiệm thu.
 
 Tên triển khai hiện tại là `uth-library`, ảnh Docker chọn bằng `LIBRARY_IMAGE`, dữ liệu container nằm tại `/var/lib/library`. Nếu đã triển khai một bản cũ với tên dự án khác, hãy sao lưu và giữ volume cũ trước khi chuyển tên; Compose mặc định đặt tên volume theo project. Dữ liệu Windows vẫn ở `backend/runtime`. Đổi tên cookie phiên yêu cầu đăng nhập lại, không xóa tài khoản/lịch sử.
 
-Một tiến trình Uvicorn + SQLite WAL + Qdrant cục bộ là cấu hình hiện tại. Không thêm `--reload`, `--workers >1`, nhiều bản sao dịch vụ hoặc cùng gắn volume Qdrant vào các API. lệnh dựng chỉ mục chạy khi API đã dừng; khi đang phục vụ, dùng quản trị → tạo lại chỉ mục. Qdrant từ xa có thể cấu hình nhưng chưa biến SQLite, giới hạn tần suất và tác vụ hiện tại thành hệ thống phân tán.
+Mỗi máy chạy một tiến trình Uvicorn. Không thêm `--reload`, `--workers >1` hoặc cùng gắn volume Qdrant cục bộ vào nhiều API. Lệnh dựng chỉ mục chạy khi API đã dừng; khi đang phục vụ, dùng quản trị → tạo lại chỉ mục. Giới hạn tần suất và bộ nhớ đệm nằm trong tiến trình, vì vậy mỗi máy tính riêng.
 
 ## Cài trên Linux
 
@@ -28,12 +28,14 @@ cd frontend
 npm ci
 npm run build
 cd ../backend
+# Đặt UTH_POSTGRES_URL trong .env trước. Lệnh tạo hoặc nâng cấp schema uth_library.
+.venv/bin/python -m app.cli init-db
 .venv/bin/python -m app.cli create-admin --email admin@example.org --name 'Quản trị viên'
 .venv/bin/python -m app.cli index
 .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-proxy-headers --no-access-log
 ```
 
-Lệnh dựng chỉ mục chủ động tải mô hình nhúng lần đầu. `DATA_DIR` tương đối được neo vào `backend`; nếu phát hiện cơ sở dữ liệu theo đường dẫn làm việc cũ khác vị trí này, ứng dụng dừng để tránh mở nhầm. Đặt đường dẫn tuyệt đối tới cơ sở dữ liệu đang dùng trước khi tiếp tục; không xóa kho cũ để vượt lỗi. Cấu hình trình quản lý dịch vụ giữ thư mục làm việc `backend`, chạy dưới người dùng ứng dụng, khởi động lại khi lỗi và dừng có thời gian để hoàn tất SQLite. Không cài gói Python vào hệ thống/root. Linux trực tiếp trên máy, systemd và GPU cần kiểm tra trên máy đích; không coi kiểm tra Windows là nghiệm thu Linux.
+Lệnh dựng chỉ mục chủ động tải mô hình nhúng lần đầu. `DATA_DIR` tương đối được neo vào `backend`. Cấu hình trình quản lý dịch vụ giữ thư mục làm việc `backend`, chạy dưới người dùng ứng dụng, khởi động lại khi lỗi và dừng có thời gian để hoàn tất yêu cầu đang xử lý. Không cài gói Python vào hệ thống/root. Linux trực tiếp trên máy, systemd và GPU cần kiểm tra trên máy đích; không coi kiểm tra Windows là nghiệm thu Linux.
 
 ## Cấu hình
 
@@ -41,8 +43,8 @@ Lệnh dựng chỉ mục chủ động tải mô hình nhúng lần đầu. `DA
 
 | Nhóm | Biến và ý nghĩa |
 | --- | --- |
-| Dữ liệu | `DATA_DIR`: SQLite, chỉ mục vectơ và bộ nhớ đệm mô hình. Mặc định `backend/runtime` khi không cấu hình; `TTS_MODEL_DIR`: thư mục mô hình Piper dự phòng (mặc định `/opt/piper-voices` trong Docker, bỏ trống để tắt mô hình đóng gói) |
-| PostgreSQL 16 (tùy chọn) | `UTH_POSTGRES_URL` (schema `uth_library` ở phiên bản `0010_fee_payments`, để trống `UTH_DATABASE_URL`), `UTH_POSTGRES_POOL_MIN`/`UTH_POSTGRES_POOL_MAX` (`2`/`10`), `UTH_POSTGRES_PREPARE=false` (chỉ bật `true` ngoài transaction pooler), `UTH_NODE` (`laptop` \| `instabox` trong chế độ 2 máy); `UTH_DATABASE_URL` chỉ dùng cho chế độ HA `uth_sync` cũ |
+| Dữ liệu | `DATA_DIR`: chỉ mục vectơ cục bộ, dữ liệu thu thập và bộ nhớ đệm mô hình. Mặc định `backend/runtime` khi không cấu hình; `TTS_MODEL_DIR`: thư mục mô hình Piper dự phòng (mặc định `/opt/piper-voices` trong Docker, bỏ trống để tắt mô hình đóng gói) |
+| PostgreSQL 16 (bắt buộc) | `UTH_POSTGRES_URL` (schema `uth_library` ở phiên bản `0010_fee_payments`; máy chủ ở xa phải dùng TLS), `POSTGRES_PASSWORD` (mật khẩu của dịch vụ `postgres` trong Compose), `UTH_POSTGRES_POOL_MIN`/`UTH_POSTGRES_POOL_MAX` (`2`/`10`), `UTH_POSTGRES_PREPARE=false` (chỉ bật `true` ngoài transaction pooler), `UTH_NODE` (tên máy khi nhiều máy dùng chung một cơ sở dữ liệu; máy có tên không cho thu thập và đối soát nguồn) |
 | Tìm kiếm lai & Outbox | `ENABLE_HYBRID_SEARCH=true` (đặt `false` để quay lui tức thời về tìm kiếm từ khóa), `ENABLE_OUTBOX_WORKER=true`, `QDRANT_USE_ALIASES=true`, `RAG_VECTOR_TOP_K=6`, `RRF_K=60`, `RRF_WEIGHT_LEXICAL`/`SEMANTIC`/`SYNONYM`/`FUZZY` |
 | Trình duyệt | `COOKIE_SECURE=true` trên HTTPS; `ALLOWED_ORIGINS=https://hostname-thuc-te`, không ký tự đại diện, không đường dẫn |
 | Mượn trả | `ENABLE_CIRCULATION=true` (mặc định bật mượn sách giấy trên toàn danh mục), `CIRCULATION_DEFAULT_COPIES=3`, `CIRCULATION_MAX_ACTIVE_LOANS=5`, `CIRCULATION_LOAN_DAYS=14`, `CIRCULATION_RENEW_DAYS=7`, `CIRCULATION_LATE_FEE_PER_DAY=1000` (đồng mỗi cuốn mỗi ngày quá hạn, `0` để tắt), `CIRCULATION_LATE_FEE_MAX=0` (mức phí tối đa cho một cuốn, `0` là không giới hạn), `CIRCULATION_HOLD_DAYS=3` (số ngày giữ sách cho phiếu đăng ký, từ 0 đến 30, `0` để tắt tự hủy), `CIRCULATION_SELF_SERVICE=false` (`true` cho bạn đọc tự xác nhận nhận/trả, chỉ dùng khi trình diễn); `ENABLE_DEMO_RESERVATIONS=false` (chỉ bật nếu cần màn hình thư viện mẫu cũ) |
@@ -64,14 +66,15 @@ Sau một câu hỏi dùng Qwen, chạy `ollama ps` và xem cột `PROCESSOR`. T
 
 Nhóm tự chuẩn bị Docker Engine/Compose v2, DNS tên máy chủ về máy, và quyền cổng 80/443 TCP; 443 UDP tùy mạng cho HTTP/3. Chỉ chạy công khai khi có quyền triển khai. Không cần đăng ký dịch vụ AI trả phí cho cấu hình Ollama.
 
-1. Sao chép `.env.example` nếu chưa có, thay `SITE_DOMAIN` bằng tên máy chủ thực của nhóm (không `https://`, đường dẫn hoặc port). Giữ thông tin bí mật thật trong tệp riêng của máy chủ. `SITE_DOMAIN` trống khiến Compose dừng rõ ràng. Chọn `LIBRARY_IMAGE` là tag duy nhất cho từng bản, ví dụ `uth-library:2026-10-29`.
+1. Sao chép `.env.example` nếu chưa có, thay `SITE_DOMAIN` bằng tên máy chủ thực của nhóm (không `https://`, đường dẫn hoặc port). Giữ thông tin bí mật thật trong tệp riêng của máy chủ. `SITE_DOMAIN` hoặc `POSTGRES_PASSWORD` trống khiến Compose dừng rõ ràng. Chọn `LIBRARY_IMAGE` là tag duy nhất cho từng bản, ví dụ `uth-library:2026-10-29`.
 2. Chạy các lệnh sau từ thư mục gốc dự án. `config --quiet` kiểm tra cấu trúc mà không in thông tin bí mật. Không gửi đầu ra đầy đủ của `docker compose config`, `docker inspect` hoặc `.env` cho người khác.
 
 ```bash
 docker compose --env-file backend/.env config --quiet
-docker compose --env-file backend/.env build app
+docker compose --env-file backend/.env build
 docker compose --env-file backend/.env up -d ollama
 docker compose --env-file backend/.env exec ollama ollama pull qwen3:1.7b
+docker compose --env-file backend/.env run --rm init-db
 docker compose --env-file backend/.env run --rm --no-deps app python -m app.cli create-admin --email admin@example.org
 # API chưa chạy nên CLI có thể giữ Qdrant local.
 docker compose --env-file backend/.env run --rm --no-deps app python -m app.cli index
@@ -79,25 +82,21 @@ docker compose --env-file backend/.env up -d
 docker compose --env-file backend/.env ps
 ```
 
-Ảnh Docker của `app` chứa bản dựng giao diện cùng nguồn web, chạy UID 10001, một tiến trình xử lý. Compose ép Secure cookie, nguồn gốc HTTPS chính xác, đường dẫn dữ liệu `/var/lib/library`, và URL Ollama nội bộ; không mở cổng 8000/11434. Chỉ Caddy mở cổng web. Caddy dùng tên máy chủ cụ thể, tự cấp/gia hạn TLS nếu DNS/cổng/CA hoạt động. Chứng chỉ và cấu hình Caddy có volume riêng. Ảnh Docker Ollama ghim ở phiên bản `0.40.13`, khớp phiên bản cục bộ đã chạy Qwen; manifest Linux amd64/arm64 đã xác minh. Caddy dùng tag `2-alpine`, Node/Python dùng tag dòng tương ứng trong Dockerfile: lưu ID hoặc mã băm của ảnh Docker đã nghiệm thu trước mỗi phát hành vì các tag dòng có thể đổi.
+Ảnh Docker của `app` chứa bản dựng giao diện cùng nguồn web, chạy UID 10001, một tiến trình xử lý. Compose ép Secure cookie, nguồn gốc HTTPS chính xác, đường dẫn dữ liệu `/var/lib/library`, và URL Ollama nội bộ; không mở cổng 5432/8000/11434. Chỉ Caddy mở cổng web. Caddy dùng tên máy chủ cụ thể, tự cấp/gia hạn TLS nếu DNS/cổng/CA hoạt động. Chứng chỉ và cấu hình Caddy có volume riêng. Ảnh Docker Ollama ghim ở phiên bản `0.40.13`, khớp phiên bản cục bộ đã chạy Qwen; manifest Linux amd64/arm64 đã xác minh. Caddy dùng tag `2-alpine`, Node/Python dùng tag dòng tương ứng trong Dockerfile: lưu ID hoặc mã băm của ảnh Docker đã nghiệm thu trước mỗi phát hành vì các tag dòng có thể đổi.
 
 Mạng proxy dùng `172.30.47.0/29`, IP Caddy là `172.30.47.2` và IP app là `172.30.47.3`. Hai địa chỉ cố định để app khởi động trước vẫn dành đúng IP cho Caddy. Uvicorn chỉ tin header chuyển tiếp từ IP của Caddy. Caddy lấy IP của máy khách và giao thức từ kết nối thực. Chỉ mở cổng của Caddy và giữ danh sách IP tin cậy cụ thể. Nếu subnet trùng mạng có sẵn, sửa đồng thời subnet, hai IP và `--forwarded-allow-ips` trong Compose. Khi đặt CDN hoặc proxy trước Caddy, kiểm tra địa chỉ máy khách và giới hạn tần suất trên máy đích.
 
-Volume `runtime` giữ SQLite, Qdrant cục bộ và bộ nhớ đệm mô hình nhúng; `ollama` giữ LLM; `qdrant_data` giữ chỉ mục Qdrant độc lập khi bật nhóm cấu hình `qdrant`; `caddy_data`/`caddy_config` giữ TLS. `docker compose down` giữ volume. Không dùng `down -v`, `volume prune` hoặc xóa dữ liệu lúc chạy để cập nhật. Dữ liệu lúc chạy cục bộ trên Windows và volume Docker là hai kho độc lập; chuyển dữ liệu bằng quy trình sao lưu và khôi phục đã kiểm tra.
+Volume `postgres_data` giữ toàn bộ dữ liệu nghiệp vụ; `runtime` giữ Qdrant cục bộ và bộ nhớ đệm mô hình nhúng; `ollama` giữ LLM; `qdrant_data` giữ chỉ mục Qdrant độc lập khi bật nhóm cấu hình `qdrant`; `caddy_data`/`caddy_config` giữ TLS. `docker compose down` giữ volume. Không dùng `down -v`, `volume prune` hoặc xóa dữ liệu lúc chạy để cập nhật. Chuyển dữ liệu giữa hai máy bằng quy trình sao lưu và khôi phục đã kiểm tra.
 
-Khi danh mục vượt 100.000 đoạn vectơ, có thể bật dịch vụ Qdrant độc lập trên mạng nội bộ `model` (không mở cổng công khai) bằng cách đặt `QDRANT_URL=http://qdrant:6333` trong `backend/.env` và chạy `docker compose --env-file backend/.env --profile qdrant up -d`. Cấu hình mặc định dùng Qdrant 1.20.0 cùng phiên bản với thư viện Python. Khi tạo bộ sưu tập mới trên Qdrant máy chủ, ứng dụng tự lập chỉ mục cho trường `source_id`. Nếu đang có volume từ phiên bản Qdrant cũ hơn, sao lưu và áp dụng lộ trình nâng cấp của Qdrant cho volume đó hoặc dựng lại chỉ mục trong volume mới từ SQLite.
+Khi danh mục vượt 100.000 đoạn vectơ, có thể bật dịch vụ Qdrant độc lập trên mạng nội bộ `model` (không mở cổng công khai) bằng cách đặt `QDRANT_URL=http://qdrant:6333` trong `backend/.env` và chạy `docker compose --env-file backend/.env --profile qdrant up -d`. Cấu hình mặc định dùng Qdrant 1.20.0 cùng phiên bản với thư viện Python. Khi tạo bộ sưu tập mới trên Qdrant máy chủ, ứng dụng tự lập chỉ mục cho trường `source_id`. Nếu đang có volume từ phiên bản Qdrant cũ hơn, sao lưu và áp dụng lộ trình nâng cấp của Qdrant cho volume đó hoặc dựng lại chỉ mục trong volume mới từ PostgreSQL.
 
-### Chế độ PostgreSQL 16 trực tiếp (`compose.postgres.yaml`)
+### Tạo và nâng cấp cơ sở dữ liệu
 
-SQLite vẫn là mặc định cho máy đơn và phát triển cục bộ. Khi triển khai trực tiếp với PostgreSQL 16 (`uth_library`, đã nâng lên `0010_fee_payments`) cùng Qdrant độc lập, dùng tệp ghi đè `compose.postgres.yaml`:
+Compose chạy dịch vụ `postgres` và lệnh `init-db` trước khi mở ứng dụng. Muốn dùng một PostgreSQL 16 khác, đặt `UTH_POSTGRES_URL` trong `backend/.env`. Tài khoản chạy `init-db` cần quyền tạo schema và extension `pg_trgm`.
 
-```bash
-docker compose --env-file backend/.env --profile qdrant -f compose.yaml -f compose.postgres.yaml up -d --build
-```
-
-- Nút sao lưu SQLite trong giao diện quản trị không áp dụng cho PostgreSQL; sao lưu bằng `pg_dump -Fc -n uth_library` và kiểm tra khôi phục bằng `pg_restore --exit-on-error --single-transaction` vào CSDL mới có `pg_trgm` cùng schema. [Diễn tập và thu hồi phiên](validation/hkdn-operations.md#trình-tự-vận-hành).
-- Để xuất ngược bản chụp SQLite v4 (đã loại bỏ `sessions`, `channel_tokens`, `password_resets` và OTP `study_mail`), chạy `python /app/scripts/export_postgres_snapshot.py --output ...` trong container `app` hoặc từ máy chủ ứng dụng sau khi chặn ghi.
-- Chi tiết quy trình chuyển đổi từ `uth_sync`/SQLite, xác minh `verify_postgres_migration.py`, phân quyền vai trò và cấu hình HA hai máy nằm tại [deploy/cloudflare/HA.md](../deploy/cloudflare/HA.md#chế-độ-postgresql-trực-tiếp-uth_library-từ-19122026).
+- `python -m app.cli init-db` đưa schema `uth_library` lên phiên bản của mã nguồn trong một giao dịch: hoặc áp dụng đủ, hoặc không đổi gì. Hai máy chạy cùng lúc cũng chỉ nâng cấp một lần. Kho trống được nạp FAQ và sách mẫu.
+- Ứng dụng kiểm tra phiên bản schema khi khởi động và dừng với hướng dẫn chạy `init-db` nếu chưa khớp.
+- Sao lưu trước khi nâng cấp. Không sửa tay các bảng của schema.
 
 ## Kiểm tra sau khởi động
 
@@ -107,7 +106,7 @@ docker compose --env-file backend/.env exec ollama ollama list
 docker compose --env-file backend/.env logs --tail 50 app proxy
 ```
 
-Thay tên máy chủ trước khi chạy. Trạng thái dịch vụ 200 xác nhận API/SQLite khởi động, không phải LLM hay mọi tích hợp đã được chấp nhận. Đăng nhập, gửi một FAQ, câu hỏi ngữ nghĩa, kiểm tra nguồn/cảnh báo, lịch sử; dùng tài khoản khác kiểm tra không xem được hội thoại; kiểm tra cookie Secure/HttpOnly/SameSite, 403 khi header `Origin` không được phép, 413 thân yêu cầu quá hạn và 429 khi vượt hạn trong môi trường thử. Không chạy kiểm thử dồn tải trên hệ thống đang phục vụ.
+Thay tên máy chủ trước khi chạy. Trạng thái dịch vụ 200 xác nhận API và cơ sở dữ liệu hoạt động, không phải LLM hay mọi tích hợp đã được chấp nhận. Đăng nhập, gửi một FAQ, câu hỏi ngữ nghĩa, kiểm tra nguồn/cảnh báo, lịch sử; dùng tài khoản khác kiểm tra không xem được hội thoại; kiểm tra cookie Secure/HttpOnly/SameSite, 403 khi header `Origin` không được phép, 413 thân yêu cầu quá hạn và 429 khi vượt hạn trong môi trường thử. Không chạy kiểm thử dồn tải trên hệ thống đang phục vụ.
 
 Không bật nhật ký truy cập chứa URL nhạy cảm: Uvicorn tắt nhật ký truy cập trong cấu hình bàn giao; Caddy tắt nhật ký truy cập. Nhật ký lỗi vẫn cần quyền truy cập, luân chuyển và kiểm tra trước khi chia sẻ. Ổ dữ liệu và bản sao lưu chứa thông tin người dùng và chat; dùng phân quyền hệ điều hành, mã hóa đĩa và bản sao lưu và thời hạn lưu của đơn vị. Không có cơ chế mã hóa cơ sở dữ liệu ở cấp ứng dụng.
 
@@ -132,7 +131,7 @@ curl --fail -X POST https://HOSTNAME-THUC-TE/api/speech \
 - **Chạy không cần TTS (tùy chọn)**: để giảm ~205 MB dung lượng ảnh Docker, dựng biến thể tối giản không có `piper-tts` và mô hình:
 
 ```bash
-INSTALL_TTS=false docker compose --env-file backend/.env build app
+INSTALL_TTS=false docker compose --env-file backend/.env build
 # hoặc: docker build --build-arg INSTALL_TTS=false -t uth-library:minimal .
 ```
 
@@ -168,7 +167,7 @@ Mỗi cuộc trò chuyện mới có một tóm tắt cập nhật tự động 
 - Với khách, giao diện gửi 6 tin nhắn gần nhất và tóm tắt của lượt cuối. Khách dùng API trực tiếp cần chuyển trường `summary` của phản hồi vào tin nhắn trợ lý cuối cùng trong `history`. Bộ nhớ khách chỉ thuộc phiên trình duyệt.
 - Khi đăng nhập, máy chủ dùng 20 tin nhắn mới nhất và tóm tắt riêng của hội thoại. Các cuộc trò chuyện cũ bắt đầu tích lũy tóm tắt từ khi có lượt mới. Xóa hội thoại cũng xóa tóm tắt. Câu “Hãy nhớ mã đề tài của tôi là QK4827” chỉ có hiệu lực trong cuộc trò chuyện hiện tại. “Quên đề tài” bỏ thông tin khỏi tóm tắt nhưng không xóa tin nhắn cũ.
 - Vào **Tài khoản → Trí nhớ cá nhân → Quản lý trí nhớ** để chủ động lưu ngành học, chủ đề quan tâm, đề tài và mã đề tài. Mặc định tắt. Thử hỏi “Tìm sách theo ngành của tôi” trong cuộc trò chuyện mới. Để trống một trường rồi lưu để xóa riêng trường đó. Khi tắt và xóa, bản ghi hồ sơ bị xóa. Các câu trả lời cũ có thể vẫn chứa thông tin đã cung cấp. Xóa cuộc hội thoại tương ứng nếu cần.
-- `GET /api/memory` và `PUT /api/memory` dùng tài khoản hiện tại. Gửi `{"enabled":false}` để xóa hồ sơ. Xuất dữ liệu tài khoản bao gồm hồ sơ và lịch sử hội thoại. Khi khởi động, SQLite tạo thêm hai bảng `conversation_summaries` và `reader_memory` nếu chưa tồn tại, không cần tạo lại chỉ mục sách.
+- `GET /api/memory` và `PUT /api/memory` dùng tài khoản hiện tại. Gửi `{"enabled":false}` để xóa hồ sơ. Xuất dữ liệu tài khoản bao gồm hồ sơ và lịch sử hội thoại.
 
 ## Giám sát quản trị và vòng xử lý khoảng trống tri thức
 
@@ -190,7 +189,7 @@ Quản trị viên và thủ thư có thể xem phản hồi và khoảng trốn
 
 Trong **Phản hồi chatbot** hoặc **Khoảng trống tri thức**, chọn **Đối chiếu kho tri thức** để xem tối đa ba FAQ đã duyệt, đã xuất bản và còn hiệu lực. Thao tác này dùng câu hỏi gốc, không chạy lại hội thoại hoặc tạo tin nhắn. Gợi ý cùng URL vẫn cần kiểm tra nội dung và ngày đối chiếu.
 
-Nếu chưa có nguồn phù hợp, tạo bản nháp và viết câu trả lời mới. Nhận xét và câu trả lời cũ chỉ hiển thị để tham khảo. Lưu FAQ vẫn giữ câu hỏi mở. Sau khi xuất bản, đối chiếu lại và chọn **Liên kết** ở mục phù hợp. Nếu FAQ đã thay đổi, đối chiếu lại để xem phiên bản mới. Nếu người khác đã xử lý câu hỏi, tải lại danh sách.
+Nếu chưa có nguồn phù hợp, tạo bản nháp và viết câu trả lời mới. Nhận xét và câu trả lời cũ chỉ hiển thị để tham khảo. Khi FAQ được xuất bản, các câu hỏi đang mở trùng với câu hỏi chính hoặc một cách hỏi đã ghi sẽ tự đóng, nhật ký ghi `gap.auto_resolved`. Với câu gần giống, đối chiếu lại và chọn **Liên kết** ở mục phù hợp. Nếu FAQ đã thay đổi, đối chiếu lại để xem phiên bản mới. Nếu người khác đã xử lý câu hỏi, tải lại danh sách.
 
 - **Tổng quan & Hệ thống (`#admin/status`, `GET /api/admin/status`)**: theo dõi số lượng bản ghi danh mục/tri thức, tỷ lệ trả lời đạt vs dự phòng, xu hướng 7 ngày (`daily_trend`), độ trễ runtime (`avg`, `p50`, `p95`, `max` trên cửa sổ 512 yêu cầu gần nhất), trạng thái FTS5/Qdrant/Ollama/Piper TTS và cảnh báo cần chú ý (khoảng trống đang mở, tác vụ thu thập lỗi, gia hạn chờ đối soát).
 - **Khoảng trống tri thức (`#admin/gaps`, `GET /api/admin/gaps`)**: liệt kê các lượt chatbot trả `not_found`, `needs_confirmation`, `clarify` hoặc `mode=fallback` cùng nhóm 5 câu hỏi chưa giải đáp lặp lại nhiều nhất. Quản trị viên có thể lọc theo loại và trạng thái (`open`/`resolved`/`all`), tạo mục FAQ mới rồi đóng khoảng trống bằng `POST /api/admin/gaps/{message_id}/resolve` (`resolved` kèm `knowledge_id` tùy chọn hoặc `dismissed`, ghi vào bảng `gap_resolutions` và nhật ký `audit`), hoặc mở lại bằng `DELETE /api/admin/gaps/{message_id}/resolve`.
@@ -222,7 +221,7 @@ Nếu website báo **VNPAY chưa gửi xác nhận**, IPN chưa tới máy chủ
 
 ## Kho tri thức và thu thập nguồn
 
-Nội dung thu thập là bản nháp, không tự trở thành bằng chứng đã được thư viện duyệt. Quản trị kiểm tra trang gốc, quyền sử dụng, đoạn văn đã trích, ngày kiểm tra, trạng thái và hiệu lực trước xuất bản. Quy định/phí/giờ cần người xác nhận nghiệp vụ và khoảng ngày hiệu lực. Không diễn giải mã 403, trang xác minh hoặc robots từ chối thành kết quả trống thành công; không vượt chặn của nguồn. Sau thay đổi nguồn dùng dựng lại chỉ mục trên giao diện; khi lỗi vectơ, kiểm tra bộ nhớ đệm và kết nối từ trạng thái quản trị. Dữ liệu thu hồi/hết hạn được lọc lại từ SQLite ngay cả khi vectơ còn cũ.
+Nội dung thu thập là bản nháp, không tự trở thành bằng chứng đã được thư viện duyệt. Quản trị kiểm tra trang gốc, quyền sử dụng, đoạn văn đã trích, ngày kiểm tra, trạng thái và hiệu lực trước xuất bản. Quy định/phí/giờ cần người xác nhận nghiệp vụ và khoảng ngày hiệu lực. Không diễn giải mã 403, trang xác minh hoặc robots từ chối thành kết quả trống thành công; không vượt chặn của nguồn. Sau thay đổi nguồn dùng dựng lại chỉ mục trên giao diện; khi lỗi vectơ, kiểm tra bộ nhớ đệm và kết nối từ trạng thái quản trị. Dữ liệu thu hồi/hết hạn được lọc lại từ PostgreSQL ngay cả khi vectơ còn cũ.
 
 Tác vụ thu thập bị ngắt được đánh dấu `failed` khi khởi động lại; quản trị quyết định chạy lại. Gia hạn và gửi tin có trạng thái `pending` hoặc `uncertain` cần đối soát hệ thống nguồn trước thử lại; không xóa sổ giao dịch để ép gửi. Xem [integrations.md](integrations.md) về giới hạn gửi tin và cơ chế chống gửi lặp.
 
@@ -234,16 +233,16 @@ Quản trị → Danh mục cho phép tạo/sửa/xóa và nhập mảng JSON si
 
 Tác vụ làm mới danh mục DSpace chạy bằng lịch của hệ điều hành bằng `scripts/scheduled_dspace_refresh.py` (mặc định hằng ngày lúc `03:15` giờ địa phương, cấu hình tại `scripts/schedule/dspace-refresh.config.example.json`; bản tùy chỉnh cục bộ đặt ở `backend/runtime/dspace-refresh.config.json` được Git bỏ qua). Chi tiết cờ dòng lệnh và định nghĩa lịch nằm trong [docs/dspace-import.md](dspace-import.md#lập-lịch-làm-mới-gia-tăng):
 
-- **Trình tự an toàn**: kiểm tra khóa độc quyền (`scheduled-refresh.lock` và `collector.lock`) → thu thập gia tăng `collect --refresh lastmod` → chạy xem trước chỉ đọc (`?mode=ro`) → kiểm tra chốt an toàn (thu thập đầy đủ, tỷ lệ tồn kho sitemap `>= 85%`, số bản ghi rút về nháp `<= 10` và `<= 2%`, số bản ghi cách ly trong ngưỡng) → bỏ qua ghi và sao lưu nếu không có biến động (`noop_up_to_date`) → sao lưu SQLite trước khi ghi bằng `python -m app.cli backup` kèm kiểm tra `PRAGMA quick_check` (giữ mặc định 14 bản sao lưu định kỳ gần nhất, không đụng bản sao lưu thủ công) → áp dụng nguyên tử trong một giao dịch `BEGIN IMMEDIATE` → cập nhật chỉ mục sách (`--reindex auto` tự hoãn an toàn nếu Qdrant cục bộ đang được API giữ khóa).
+- **Trình tự an toàn**: kiểm tra khóa độc quyền (`scheduled-refresh.lock` và `collector.lock`) → thu thập gia tăng `collect --refresh lastmod` → chạy xem trước chỉ đọc → kiểm tra chốt an toàn (thu thập đầy đủ, tỷ lệ tồn kho sitemap `>= 85%`, số bản ghi rút về nháp `<= 10` và `<= 2%`, số bản ghi cách ly trong ngưỡng) → bỏ qua ghi và sao lưu nếu không có biến động (`noop_up_to_date`) → sao lưu bằng `pg_dump` và đọc lại tệp bằng `pg_restore --list` (cần bộ lệnh PostgreSQL 16 trên máy chạy; giữ mặc định 14 bản định kỳ gần nhất, không đụng bản sao lưu thủ công) → áp dụng trong một giao dịch → cập nhật chỉ mục sách (`--reindex auto` tự hoãn an toàn nếu Qdrant cục bộ đang được API giữ khóa).
 - **Lịch Windows Task Scheduler**: đăng ký bằng `scripts/schedule/windows/register-task.ps1 -Time 03:15` (dùng mẫu `scripts/schedule/windows/dspace-refresh-task.xml` và launcher `scripts/schedule/windows/run-dspace-refresh.ps1`, chính sách `IgnoreNew` tránh chồng chéo).
 - **Lịch Linux (máy chủ đích)**: dùng cặp systemd `scripts/schedule/linux/uth-dspace-refresh.service` + `scripts/schedule/linux/uth-dspace-refresh.timer`, hoặc cron `scripts/schedule/linux/dspace-refresh.cron` (bọc `flock -n`).
 - **Kiểm tra trạng thái & xử lý mã thoát**: chạy `backend/.venv/Scripts/python.exe scripts/scheduled_dspace_refresh.py --status` hoặc xem `<output>/runs/latest.json` và nhật ký JSONL `<output>/runs/scheduled-refresh.log.jsonl`:
   - `0`: thành công (`applied`, `noop_up_to_date`, hoặc `dry_run_clean`).
-  - `3` (`held_for_review`): chốt an toàn đã giữ lại để cán bộ duyệt, chưa có thay đổi nào trên SQLite (ví dụ rút hàng loạt bất thường). Mở `dspace-reconcile-report.json`; nếu xác nhận đúng nghiệp vụ mới chạy lại thủ công với `--skip-collect --approve-withdrawals`. Không bao giờ đặt `--approve-withdrawals` trong lịch tự động.
+  - `3` (`held_for_review`): chốt an toàn đã giữ lại để cán bộ duyệt, chưa có thay đổi nào trong danh mục (ví dụ rút hàng loạt bất thường). Mở `dspace-reconcile-report.json`; nếu xác nhận đúng nghiệp vụ mới chạy lại thủ công với `--skip-collect --approve-withdrawals`. Không bao giờ đặt `--approve-withdrawals` trong lịch tự động.
   - `4` (`aborted_lock_held`): đã có tiến trình thu thập/làm mới khác giữ khóa; không ghi dữ liệu.
   - `5` (`aborted_collection_failed` / `aborted_collection_incomplete`): nguồn DSpace lỗi hoặc thu thập chưa đủ; không ghi dữ liệu, lần chạy kế tiếp tự thử lại.
-  - `6` (`aborted_backup_failed`): sao lưu SQLite hoặc `PRAGMA quick_check` thất bại; dừng trước khi ghi.
-  - `7`: lỗi khi áp dụng hoặc dựng lại chỉ mục chế độ bắt buộc (`--reindex cli`). Nếu cần quay lui, khôi phục bản sao lưu trong `<db_dir>/backups/dspace-refresh/` bằng `scripts/restore.py`.
+  - `6` (`aborted_backup_failed`): không tạo hoặc không đọc lại được bản `pg_dump`; dừng trước khi ghi.
+  - `7`: lỗi khi áp dụng hoặc dựng lại chỉ mục chế độ bắt buộc (`--reindex cli`). Nếu cần quay lui, khôi phục bản sao lưu trong `DATA_DIR/backups/dspace-refresh/` theo [hướng dẫn bên dưới](#khôi-phục-và-quay-lui).
 
 Tìm cục bộ dùng siêu dữ liệu đã xuất bản, phân trang và cảnh báo không phải tồn kho. OPAC chỉ đọc trang đầu; lỗi hệ thống nguồn hoặc gặp trang xác minh cần mở nguồn gốc, không diễn giải là thư viện không có sách. Dựng lại chỉ mục UI/CLI tạo FAQ; chỉ mục ngữ nghĩa sách xây khi cần tìm ngữ nghĩa. Thay đổi sách/nội dung làm mất hiệu lực dấu vân tay dữ liệu; khi cập nhật nhiều siêu dữ liệu, lần truy xuất vectơ tiếp theo có thể chậm do phải dựng lại chỉ mục.
 
@@ -260,14 +259,14 @@ $collection = 'backend/runtime/opac-public-20261101'
 & $python -m scripts.enrich_opac_marc $collection
 ```
 
-Đối chiếu số biểu ghi thiếu với manifest. Sao lưu SQLite theo hướng dẫn bên
-dưới, rồi chạy hai bước nhập theo thứ tự. Chọn thư mục sao lưu mới cho mỗi
-lần cập nhật.
+Đối chiếu số biểu ghi thiếu với manifest. Sao lưu theo hướng dẫn bên dưới, rồi
+chạy hai bước nhập theo thứ tự. Các lệnh ghi vào cơ sở dữ liệu trong
+`UTH_POSTGRES_URL`.
 
 ```powershell
 & $python scripts/import_opac.py "$collection/catalog-listings.jsonl" --apply --publish
 if ($LASTEXITCODE -ne 0) { throw 'Kiểm tra báo cáo nhập OPAC trước khi tiếp tục.' }
-& $python -m scripts.enrich_opac_marc $collection --apply backend/runtime/library.sqlite3
+& $python -m scripts.enrich_opac_marc $collection --apply
 ```
 
 Lệnh nhập giữ các nhan đề đã có. Khi từ khóa OPAC vượt giới hạn 1.000 ký tự,
@@ -281,27 +280,21 @@ Quản trị → Gia hạn hiển thị tối đa 100 yêu cầu mới nhất. C
 
 ## Sao lưu
 
-Bản sao lưu chứa dữ liệu bạn đọc và giao dịch. Đơn vị vận hành quyết định quyền truy cập và thời hạn lưu. Kiểm tra phục hồi trên một thư mục riêng trước khi đổi dữ liệu đang phục vụ.
+Bản sao lưu chứa dữ liệu bạn đọc và giao dịch. Đơn vị vận hành quyết định quyền truy cập và thời hạn lưu. Kiểm tra phục hồi trên một cơ sở dữ liệu riêng trước khi đổi dữ liệu đang phục vụ.
 
-CLI dùng API sao lưu của SQLite để có bản nhất quán khi API đang chạy. Không sao chép riêng `library.sqlite3` trong khi còn WAL đang ghi. Chọn thư mục mới mỗi lần; CLI từ chối ghi đè tệp sao lưu đã có.
-
-Windows, từ `backend`:
-
-```powershell
-./.venv/Scripts/python.exe -m app.cli backup ../backups/2026-10-29-before-update
-```
-
-Docker:
+`pg_dump` tạo bản nhất quán khi API đang chạy. Với PostgreSQL trong Compose:
 
 ```bash
-docker compose --env-file backend/.env exec app python -m app.cli backup /var/lib/library/backups/2026-10-29-before-update
-mkdir -p backups/2026-10-29-before-update
-docker compose --env-file backend/.env cp app:/var/lib/library/backups/2026-10-29-before-update/library.sqlite3 backups/2026-10-29-before-update/library.sqlite3
+mkdir -p backups
+docker compose --env-file backend/.env exec -T postgres pg_dump -U uth_app -d uth_library -Fc -n uth_library > backups/uth-library-2026-12-23.dump
+docker compose --env-file backend/.env exec -T postgres pg_restore --list < backups/uth-library-2026-12-23.dump | grep -c 'TABLE DATA'
 ```
 
-Giữ bản thứ hai ngoài máy/volume nguồn với quyền giới hạn; lưu riêng `.env` bằng kho bí mật được phép và thẻ phiên bản ảnh Docker. Cơ sở dữ liệu chứa sổ giao dịch gia hạn/webhook, kiến thức và người dùng; phải sao lưu tất cả cùng nhau. Vectơ là dữ liệu tái tạo, không phải bản sao duy nhất. Bộ nhớ đệm mô hình có thể giữ riêng để tránh tải lại nhưng không thay thế sao lưu cơ sở dữ liệu.
+Với máy chủ khác, chạy `pg_dump "$UTH_POSTGRES_URL" -Fc -n uth_library --file=...` từ máy có bộ lệnh PostgreSQL 16. `python scripts/pg_ops_maintenance.py backup-plan --verify-archive <tệp>` kiểm tra một bản có sẵn.
 
-### Sao lưu PostgreSQL tự động hằng ngày
+Giữ bản thứ hai ngoài máy/volume nguồn với quyền giới hạn; lưu riêng `.env` bằng kho bí mật được phép và thẻ phiên bản ảnh Docker. Vectơ là dữ liệu tái tạo, không phải bản sao duy nhất. Bộ nhớ đệm mô hình có thể giữ riêng để tránh tải lại nhưng không thay thế sao lưu cơ sở dữ liệu.
+
+### Sao lưu tự động hằng ngày
 
 `deploy/backup/` có tập lệnh và hai đơn vị systemd. Mỗi lần chạy, tập lệnh kiểm tra dung lượng trống, xuất lược đồ `uth_library`, đọc lại toàn bộ bảng từ tệp vừa tạo rồi mới xóa bản cũ. Lỗi ở bất kỳ bước nào làm dịch vụ báo thất bại và giữ nguyên các bản trước.
 
@@ -317,27 +310,20 @@ Lịch mặc định là 02:00 giờ Việt Nam, giữ 14 bản gần nhất. N�
 
 ## Khôi phục và quay lui
 
-Chỉ khôi phục ngoại tuyến sau khi dừng API/proxy và có sao lưu hiện trạng. Tập lệnh `scripts/restore.py` mở nguồn ở chế độ chỉ đọc, kiểm tra SQLite + bảng cần thiết, chỉ ghi tệp đích mới và thu hồi phiên cũ, xóa token kênh và thử thách OTP. Cấu hình lại kênh trước khi nhận webhook. Người dùng phải đăng nhập lại. Tập lệnh không thay đổi bản gốc hoặc ghi đè dữ liệu đang có.
-
-Windows, từ kho mã nguồn:
-
-```powershell
-# Dừng run.ps1 bằng Ctrl+C trước khi khôi phục.
-backend/.venv/Scripts/python.exe scripts/restore.py backups/2026-10-29-before-update/library.sqlite3 backend/runtime-recovered-2026-10-29/library.sqlite3
-```
-
-Sau đó đặt `DATA_DIR` trong `backend/.env` thành đường dẫn tuyệt đối của `backend/runtime-recovered-2026-10-29`, chạy lệnh dựng chỉ mục từ máy chủ ứng dụng rồi chạy API. Giữ nguyên dữ liệu lúc chạy cũ để quay lại. Linux dùng cùng tập lệnh với `backend/.venv/bin/python` và đường dẫn máy đích.
-
-Docker, sao lưu đã nằm trên máy chủ trong `backups/`:
+Khôi phục vào một cơ sở dữ liệu mới, kiểm tra, rồi mới chuyển ứng dụng sang. Kho cũ giữ nguyên để quay lại. Dừng API trước khi khôi phục để không mất giao dịch phát sinh.
 
 ```bash
 docker compose --env-file backend/.env stop proxy app
-docker compose --env-file backend/.env run --rm --no-deps -v "${PWD}/backups:/restore:ro" app python /app/scripts/restore.py /restore/2026-10-29-before-update/library.sqlite3 /var/lib/library/recovered-2026-10-29/library.sqlite3
+docker compose --env-file backend/.env exec -T postgres createdb -U uth_app uth_recovered
+docker compose --env-file backend/.env exec -T postgres psql -U uth_app -d uth_recovered -c 'CREATE EXTENSION pg_trgm'
+docker compose --env-file backend/.env exec -T postgres pg_restore -U uth_app -d uth_recovered --exit-on-error --single-transaction < backups/uth-library-2026-12-23.dump
+# Thu hồi phiên đăng nhập, mã đặt lại mật khẩu, mã xác nhận thư và token kênh có trong bản sao lưu.
+docker compose --env-file backend/.env exec -T postgres psql -U uth_app -d uth_recovered -c "SET search_path TO uth_library" -c "DELETE FROM sessions" -c "DELETE FROM password_resets" -c "DELETE FROM channel_tokens" -c "UPDATE study_mail SET challenge=NULL, issued=0, attempts=0"
 ```
 
-Sửa `environment.DATA_DIR` của dịch vụ `app` trong Compose thành `/var/lib/library/recovered-2026-10-29` (chỉ đổi `.env` không đủ vì Compose ghi đè giá trị này), chạy `run --rm --no-deps app python -m app.cli index`, rồi `up -d`. Thư mục mới vẫn nằm trong volume bền vững. Xác nhận số lượng dữ liệu, đăng nhập mới, nguồn và lịch sử thử trước khi tiếp tục phục vụ. Giữ bản dữ liệu lúc chạy cũ và tệp cấu hình trước khi khôi phục.
+Đổi tên cơ sở dữ liệu trong `UTH_POSTGRES_URL`, chạy `init-db` nếu bản sao lưu có schema cũ, chạy `python -m app.cli index --namespace all`, rồi mở lại ứng dụng. Xác nhận số lượng dữ liệu, đăng nhập mới, nguồn và lịch sử thử trước khi tiếp tục phục vụ. `python scripts/rehearse_postgres.py --output tmp/restore-drill.json` tự diễn tập toàn bộ quy trình trong container riêng, gồm cả tình huống mất kết nối cơ sở dữ liệu. CI chạy lệnh này ở mỗi lần đẩy mã.
 
-Trước nâng cấp, đặt thẻ để giữ ảnh Docker hiện tại, ví dụ `docker image tag uth-library:local uth-library:before-update-2026-10-29`, rồi sao lưu dữ liệu. Quay lui phần mềm bằng đặt `LIBRARY_IMAGE` về thẻ đã giữ và chạy `docker compose --env-file backend/.env up -d --no-build app proxy`. Cơ sở dữ liệu mới không được mặc định coi là tương thích phiên bản cũ: nếu lược đồ đã đổi, khôi phục sao lưu trước nâng cấp vào thư mục mới và trỏ DATA_DIR tương ứng. Sao lưu trước khi mở kho bằng bản mới. Xem [lược đồ SQLite](../backend/app/database/connection.py). Không hạ phiên bản lược đồ bằng cách xóa bảng/cột.
+Trước nâng cấp, đặt thẻ để giữ ảnh Docker hiện tại, ví dụ `docker image tag uth-library:local uth-library:before-update-2026-10-29`, rồi sao lưu dữ liệu. Quay lui phần mềm bằng đặt `LIBRARY_IMAGE` về thẻ đã giữ và chạy `docker compose --env-file backend/.env up -d --no-build app proxy`. Nếu schema đã nâng, bản phần mềm cũ sẽ từ chối khởi động: khôi phục bản sao lưu trước nâng cấp vào cơ sở dữ liệu mới. Không hạ phiên bản schema bằng cách xóa bảng/cột.
 
 ## Nguồn cấu hình
 

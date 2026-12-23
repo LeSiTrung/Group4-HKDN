@@ -8,22 +8,16 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from pydantic import BaseModel, Field
 
 from ..services import editorial, retrieval
-from ..services.knowledge import current_records, decode_row, today
+from ..services.gaps import GAP_PREDICATE as _GAP_PREDICATE
+from ..services.gaps import PRECEDING_USER_SQL as _PRECEDING_USER_SQL
+from ..services.gaps import settles as _reviewable
+from ..services.knowledge import current_records, decode_row
 from ..services.rag_service import normalize
+from ..services.staff_search import containing
 from .auth import StaffUser, require_staff, staff_database
 
 router = APIRouter(prefix='/admin', tags=['administration'], dependencies=[Depends(require_staff)])
 
-_GAP_PREDICATE = (
-    "m.role='assistant' AND "
-    "(m.status IN ('not_found','needs_confirmation','clarify') OR m.mode='fallback') "
-    "AND m.content NOT LIKE 'Mình đã nhận đầy đủ tin nhắn%'"
-)
-_PRECEDING_USER_SQL = (
-    "coalesce((SELECT CASE WHEN previous.role='user' THEN substr(previous.content, 1, 2000) ELSE '' END "
-    "FROM messages previous WHERE previous.conversation_id=m.conversation_id AND previous.id<m.id "
-    "ORDER BY previous.id DESC LIMIT 1),'')"
-)
 _SPACE_RE = re.compile(r'\s+')
 
 
@@ -32,14 +26,6 @@ class GapResolutionInput(BaseModel):
     knowledge_id: Annotated[int, Field(strict=True, gt=0, le=9223372036854775807)] | None = None
     note: str = Field(default='', max_length=500)
     revision: str | None = Field(default=None, min_length=64, max_length=64)
-
-
-def _reviewable(row):
-    now = today().isoformat()
-    return (row['published'] and row['status'] in ('verified', 'reviewed_public')
-            and (not row['valid_from'] or row['valid_from'] <= now)
-            and (not row['valid_until'] or row['valid_until'] >= now)
-            and (row['category'] not in ('fees', 'policy', 'hours') or row['status'] == 'verified'))
 
 
 @router.post('/review/{message_id}/matches')
@@ -187,10 +173,9 @@ def review_knowledge_gaps(
         params.append(kind)
     needle = q.strip()
     if needle:
-        escaped = needle.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
-        like_term = f'%{escaped}%'
-        clauses.append(f"({_PRECEDING_USER_SQL} LIKE ? ESCAPE '\\' OR m.content LIKE ? ESCAPE '\\')")
-        params.extend([like_term, like_term])
+        clause, values = containing(needle, (_PRECEDING_USER_SQL, 'm.content'))
+        clauses.append(clause)
+        params.extend(values)
     condition = ' AND '.join(clauses)
     filtered = base + (' AND ' + condition if condition else '')
     # Use the same bound predicates for the paginated count and the item query.

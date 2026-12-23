@@ -3,6 +3,7 @@
 Publications and production promotion are deliberately outside this script.
 """
 import argparse
+import glob
 import hashlib
 import json
 import logging
@@ -19,6 +20,7 @@ os.environ['TOKENIZERS_PARALLELISM']='false'
 
 import torch
 from datasets import Dataset
+from faq_pairs import faq_pairs, mixed_batches, questions
 from prepare_data import load_frozen_dataset
 from sentence_transformers import (
     SentenceTransformer,
@@ -34,6 +36,7 @@ from sentence_transformers.sentence_transformer.losses import (
 )
 from sentence_transformers.sentence_transformer.training_args import BatchSamplers
 from sentence_transformers.util import cos_sim
+from torch.utils.data import BatchSampler, SequentialSampler
 from transformers import set_seed
 
 logger=logging.getLogger(__name__)
@@ -65,6 +68,10 @@ def _cap_eval_rows(rows, max_queries):
     return ordered[:max_queries]
 
 
+def in_order(dataset,batch_size,drop_last,**_):
+    return BatchSampler(SequentialSampler(dataset),batch_size,drop_last)
+
+
 def evaluator_for(name,rows,documents,*,batch_size=32):
     return InformationRetrievalEvaluator(
         queries={row.get('pair_id',row['group_id']):row['query'] for row in rows},
@@ -80,6 +87,10 @@ def main():
     parser.add_argument('--dataset',type=Path,required=True)
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--smoke',action='store_true')
+    parser.add_argument('--base-model',default=BASE_MODEL,help='Base bi-encoder; it is trained and used without any text prefix')
+    parser.add_argument('--faq',nargs='*',default=[],help='Reviewed FAQ JSON files to mix in, so service questions keep their share')
+    parser.add_argument('--faq-share',type=float,default=.3,help='Part of every batch taken from the FAQ files')
+    parser.add_argument('--held-out',nargs='*',default=[],help='Evaluation JSON files whose questions must stay out of training')
     parser.add_argument('--steps',type=int,default=0,help='Optional explicit max training steps (0 = default formula)')
     parser.add_argument('--batch-size',type=int,default=8,help='Per-device train batch size (larger gives stronger MNRL negatives)')
     parser.add_argument('--eval-batch-size',type=int,default=32,help='Per-device evaluation batch size')
@@ -103,9 +114,12 @@ def main():
         documents={key:value for key,value in documents.items() if key in needed}
     dev_rows=_cap_eval_rows(splits['dev'],args.max_eval_queries)
     test_rows=_cap_eval_rows(splits['test'],args.max_eval_queries)
-    model=SentenceTransformer(BASE_MODEL,device='cuda',local_files_only=args.local_files_only,
+    model=SentenceTransformer(args.base_model,device='cuda',local_files_only=args.local_files_only,
         model_card_data=SentenceTransformerModelCardData(
             language='vi',license='apache-2.0',model_name='UTH library metadata retrieval experiment'))
+    if len(model)>2:
+        # E5 adds a Normalize step. The export normalises on its own, so keep transformer and mean pooling only.
+        model=SentenceTransformer(modules=[model[0],model[1]],device='cuda',model_card_data=model.model_card_data)
     model.max_seq_length=128
     dev=evaluator_for('uth-dev',dev_rows,documents,batch_size=args.eval_batch_size)
     test=evaluator_for('uth-test',test_rows,documents,batch_size=args.eval_batch_size)
@@ -119,9 +133,12 @@ def main():
     baseline_eval=baseline_dev[dev.primary_metric]
     metric_key=f'eval_{dev.primary_metric}'
     logger.info('Baseline primary metric %s=%s | test=%s',dev.primary_metric,baseline_eval,baseline_test[test.primary_metric])
-    train_dataset=Dataset.from_list([{'anchor':row['query'],'positive':row['positive']} for row in splits['train']])
+    steps=1 if args.smoke else (args.steps if args.steps>0 else min(300,max(1,len(splits['train'])//args.batch_size)))
+    faqs=faq_pairs([name for pattern in args.faq for name in glob.glob(pattern)],
+        [text for name in args.held_out for text in questions(json.loads(Path(name).read_text(encoding='utf-8')))]) if args.faq else []
+    train_dataset=Dataset.from_list(mixed_batches(splits['train'],faqs,steps=steps*args.grad_accum,batch_size=args.batch_size,share=args.faq_share,seed=SEED)
+        if faqs else [{'anchor':row['query'],'positive':row['positive']} for row in splits['train']])
     eval_dataset=Dataset.from_list([{'anchor':row['query'],'positive':row['positive']} for row in dev_rows])
-    steps=1 if args.smoke else (args.steps if args.steps>0 else min(300,max(1,len(train_dataset)//args.batch_size)))
     interval=1 if args.smoke else max(1,steps//3)
     training_args=SentenceTransformerTrainingArguments(
         output_dir=str(args.output/'checkpoints'),num_train_epochs=1,max_steps=steps,
@@ -129,7 +146,7 @@ def main():
         gradient_accumulation_steps=args.grad_accum,learning_rate=args.lr,
         warmup_steps=0.1,weight_decay=0.01,lr_scheduler_type='linear',
         bf16=torch.cuda.is_bf16_supported(),fp16=not torch.cuda.is_bf16_supported(),
-        batch_sampler=BatchSamplers.NO_DUPLICATES,
+        batch_sampler=in_order if faqs else BatchSamplers.NO_DUPLICATES,
         eval_strategy='steps',eval_steps=interval,save_strategy='steps',save_steps=interval,
         save_total_limit=2,logging_steps=20 if not args.smoke else 1,logging_first_step=True,
         load_best_model_at_end=True,metric_for_best_model=metric_key,greater_is_better=True,
@@ -150,10 +167,11 @@ def main():
     model.save_pretrained(args.output/'final')
     config=model[0].auto_model.config
     report={'kind':'synthetic public-metadata retrieval experiment; not human library acceptance',
-        'smoke':args.smoke,'base_model':BASE_MODEL,'base_revision':getattr(config,'_commit_hash',None),
+        'smoke':args.smoke,'base_model':args.base_model,'base_revision':getattr(config,'_commit_hash',None),
         'seed':SEED,'max_seq_length':128,'training_steps':trainer.state.global_step,
         'batch_size':args.batch_size,'grad_accum':args.grad_accum,'learning_rate':args.lr,
         'eval_queries':{'dev':len(dev_rows),'test':len(test_rows)},
+        'faq_rows':len(faqs),'faq_share':args.faq_share if faqs else 0,'held_out_files':[Path(name).name for name in args.held_out],
         'best_checkpoint':trainer.state.best_model_checkpoint,'selection_metric':metric_key,
         'baseline_dev':baseline_dev,'baseline_test':baseline_test,'final_dev':final_dev,'final_test':final_test,
         'verdict':verdict,'test_primary_metric':test.primary_metric,'baseline':baseline,'score':score,'delta':delta,

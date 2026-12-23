@@ -6,7 +6,7 @@ import time
 import httpx
 import pytest
 from app.api import channels
-from app.database.connection import Store
+from database import Store
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -19,7 +19,7 @@ def client(tmp_path,monkeypatch):
         monkeypatch.setenv(key,value)
     app=FastAPI()
     app.include_router(channels.router,prefix='/api')
-    app.state.db=Store(tmp_path/'library.sqlite3').connect
+    app.state.db=Store(tmp_path).connect
     app.state.answer=lambda text:{'answer':'Bạn có thể tìm tài liệu qua OPAC.'}
     def acknowledged(request):
         return httpx.Response(200,json={'message_id':'outgoing'} if request.url.host=='graph.facebook.com' else {'error':0,'data':{'message_id':'outgoing'}})
@@ -52,8 +52,8 @@ def test_signed_malformed_unicode_is_ignored_without_claiming_or_sending(client,
     response=send(client,channel,event)
     assert response.status_code==200 and response.json()=={'status':'received'}
     with client.app.state.db() as db:
-        exists=db.execute("SELECT 1 FROM sqlite_master WHERE name='channel_events'").fetchone()
-        assert not exists or db.execute('SELECT COUNT(*) FROM channel_events').fetchone()[0]==0
+        assert db.execute('SELECT COUNT(*) FROM channel_events').fetchone()[0]==0
+
 
 
 @pytest.mark.parametrize('channel',['messenger','zalo'])

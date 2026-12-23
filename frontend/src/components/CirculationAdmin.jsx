@@ -28,9 +28,9 @@ const ACTION_META = {
   waived: { label: 'Miễn phí trễ hạn', title: 'Miễn phí trễ hạn', notice: 'Đã miễn phí trễ hạn.' },
 }
 
-export default function CirculationAdmin({ refreshVersion = 0 }) {
+export default function CirculationAdmin({ refreshVersion = 0, initialFilter = 'all' }) {
   const [data, setData] = useState(null)
-  const [statusFilter, setStatusFilter] = useState('all')
+  const [statusFilter, setStatusFilter] = useState(initialFilter)
   const [queryInput, setQueryInput] = useState('')
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)

@@ -2,4 +2,4 @@ flowchart LR
     A["FastAPI<br/>(psycopg pipeline)"] -->|Ghi giao dịch ACID| B["PostgreSQL 16<br/>uth_library (rev 0010)"]
     B -->|Trigger cập nhật chỉ mục| C["book_search (GIN + ISBN)<br/>chỉ mục nhật ký và tin nhắn"]
     B -->|Ghi cùng giao dịch| D["vector_outbox<br/>(FOR UPDATE SKIP LOCKED)"]
-    D -->|Đồng bộ nền (Lease 60s)| E["Qdrant 1.20<br/>HNSW · MiniLM INT8"]
+    D -->|Đồng bộ nền (Lease 60s)| E["Qdrant 1.20<br/>HNSW · E5-small INT8"]

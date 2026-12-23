@@ -1445,12 +1445,12 @@ def run_e2e_stream_mode(
     from app.services.knowledge import published_rows
     from fastapi.testclient import TestClient
 
+    from scripts._postgres_test import postgres_fixture
     from scripts.evaluate_rag_quality import _seed_public_faq_packs
 
     env_overrides = {
         "PYTHON_DOTENV_DISABLED": "1",
         "UTH_POSTGRES_URL": "",
-        "UTH_DATABASE_URL": "",
         "UTH_NODE": "",
         "QDRANT_URL": "",
         "CRAWL_INTERVAL_HOURS": "0",
@@ -1501,8 +1501,9 @@ def run_e2e_stream_mode(
                     _link_or_copy_tree(staged_base_cache, dest)
 
                 run_t0 = perf_counter()
-                app = create_app(run_dir, testing=False)
-                with TestClient(app, headers={"X-Requested-With": "LibraryAssistant"}) as client:
+                with postgres_fixture() as dsn, TestClient(create_app(run_dir, testing=False, postgres_url=dsn),
+                                                           headers={"X-Requested-With": "LibraryAssistant"}) as client:
+                    app = client.app
                     if enable_vectors and getattr(app.state, "vectors", None) is not None:
                         job = app.state.vectors.knowledge_job
                         if job is not None:

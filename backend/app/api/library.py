@@ -29,6 +29,7 @@ from ..services.integrations import (
     library_loans,
     library_renew,
 )
+from ..services.topic_request import typed_first
 from .auth import CurrentUser, ensure_current_account, read_database
 
 router = APIRouter(tags=['library'])
@@ -123,21 +124,22 @@ def catalog(
     hinted_ids = ()
     if (field == 'all' and not advanced and sort == 'relevance'
             and year_from is None and year_to is None and kind != 'digital'
-            and state.settings.circulation and getattr(pg_store, 'postgres', False)
-            and hasattr(pg_store, 'transaction')):
+            and state.settings.circulation and hasattr(pg_store, 'transaction')):
         hint_key = hash((q, kind, page, page_size))
         hinted_ids = _lookup_page_hint(pg_store, hint_key)
         if hinted_ids:
             prefetched = read_catalog_revision_and_inventory(pg_store, hinted_ids)
     stock = None
     if prefetched is not None:
-        items, total, page, status = search_catalog_page(state, q, kind, prefetched[0], page, page_size)
+        items, total, page, status = search_catalog_page(state, q, kind, prefetched[0], page, page_size, order=typed_first)
         metadata = {'semantic_status': status} if status else {}
     else:
         if field == 'smart':
             rows, metadata = smart_catalog_search(state, q, kind)
         else:
             rows, status = search_books_with_status(state, q, kind, field)
+            if field == 'all' and sort == 'relevance' and not rerank:
+                rows = typed_first(q, rows)
             metadata = {'semantic_status': status} if status else {}
         if rerank and field == 'all':
             from ..services.study import variants
@@ -192,11 +194,9 @@ class Renewal(LibraryAccess):
 @router.post('/library/loans')
 def loans(body: LibraryAccess, request: Request, user: CurrentUser):
     with read_database(request) as db:
-        db.execute('BEGIN')
         ensure_current_account(db, user, lock=False)
     result = library_loans(body.access_token)
     with read_database(request) as db:
-        db.execute('BEGIN')
         ensure_current_account(db, user, lock=False)
     return result
 

@@ -327,7 +327,7 @@ def export(args):
     import onnxruntime as ort
     import torch
     from sentence_transformers import SentenceTransformer
-    check_candidate(args.run,args.dataset)
+    metrics=check_candidate(args.run,args.dataset)
     output=args.run/'onnx'
     if output.exists() or (args.run/'onnx-parity.json').exists():
         raise FileExistsError('ONNX output already exists; use a new run directory, never overwrite an evaluated export')
@@ -392,6 +392,7 @@ def export(args):
     verify_hashes(args.run/'final',reference['checkpoint_sha256'])
     check_candidate(args.run,args.dataset)
     report={'passed':True,'scope':'original SentenceTransformer CPU vs isolated PyTorch CPU / ONNX CPU; tensor parity only',
+        'base_model':metrics.get('base_model'),
         'max_seq_length':128,'pooling':'attention-mask mean','normalized':True,'reference':reference,
         'export_packages':packages(('torch','sentence-transformers','transformers','onnx','onnxruntime','numpy')),
         'isolated_pytorch':pytorch,'onnx_batches':reports,'fastembed':fastembed,
@@ -422,7 +423,7 @@ def export_int8(args):
     import onnxruntime as ort
     from tokenizers import Tokenizer
 
-    check_candidate(args.run,args.dataset)
+    metrics=check_candidate(args.run,args.dataset)
     fp32_dir=args.run/'onnx'/'model'
     fp32_model=fp32_dir/'model.onnx'
     if not fp32_model.is_file():
@@ -497,6 +498,7 @@ def export_int8(args):
     report={
         'passed':ort_parity['passed'] and (fastembed_report['passed'] if args.fastembed_python else True),
         'scope':'FP32 ONNX vs dynamic INT8 ONNX on 50 diverse Vietnamese+English library queries',
+        'base_model':metrics.get('base_model'),
         'max_seq_length':128,
         'pooling':'attention-mask mean',
         'normalized':True,

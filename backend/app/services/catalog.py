@@ -4,7 +4,6 @@ import logging
 import math
 import os
 import re
-import sqlite3
 import unicodedata
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -16,6 +15,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from ..database.postgres import read_all, read_one
+from .catalog_tables import Table
 from .knowledge import KnowledgeInput, today
 from .rag_service import (
     STOP,
@@ -54,11 +55,12 @@ _SPACED_SEARCH_TERM=re.compile(_QUOTED_TEXT+r'|(?P<term>(?<![\w+#])(?:p\s+y\s+t\
 _QUESTION_CLAUSE=re.compile(_QUOTED_TEXT+r'|(?P<end>[.!?;](?=\s|$)|\n)')
 _TOPIC_REFINEMENT=r'^(?:(?:toi|minh|em) )?(?:muon )?tap trung (?:vao|ve) (.+)$'
 _SEARCH_NOISE={'tim','sach','tai','lieu','theo','quyen','cuon','tac','gia','chu','de','nguoi'}
+CONTENT_NOISE=frozenset(STOP|_SEARCH_NOISE)
 _ENGLISH_STOP=frozenset({'a','an','the','to','of','for','in','on','with','and'})
 _ENGLISH_PREPOSITIONS=frozenset({'the','of','for','with','and'})
 _RESOURCE_NAMES=r'proquest|stinet|doab|doaj|co so du lieu'
 # Accent folding merges "phạt" with "phát"; these library phrases are not penalties.
-PENALTY_WORD = r'phat(?! (?:hanh(?! (?:vi|chinh|khach)\b)|trien)\b)'
+PENALTY_WORD = r'phat(?! (?:hanh(?! (?:vi|chinh|khach)\b)|trien|giao|hoc|phap|dien|am|minh|bieu|sinh|song|xa|quang)\b)'
 _BARE_TITLE_START = re.compile(r'^(?:giao trinh|bai giang|luan van|luan an|khoa luan|do an|sach|tai lieu) \S+')
 _NON_BOOK_SERVICE = re.compile(
     r'\b(?:xuat ban|phat hanh|muon|tra|gia han|(?<!chi )(?<!kinh )phi|' + PENALTY_WORD + r'|qua han|tre han|han tra|thoi han|'
@@ -101,15 +103,63 @@ _BILINGUAL_SYNONYMS = (
     ('an toan thong tin', ('cybersecurity', 'information security', 'network security')),
     ('cybersecurity', ('an toan thong tin', 'an ninh mang')),
     ('information security', ('an toan thong tin',)),
+    # Everyday words, and what the records call the same thing.
+    ('ket xe', ('un tac giao thong',)),
+    ('tac duong', ('un tac giao thong',)),
+    ('ban hang qua mang', ('thuong mai dien tu',)),
+    ('ban hang online', ('thuong mai dien tu',)),
+    ('kinh doanh online', ('thuong mai dien tu',)),
+    ('tinh luong', ('tien luong',)),
+    ('luong nhan vien', ('tien luong',)),
+    ('thuyet trinh truoc dam dong', ('ky nang thuyet trinh',)),
+    ('noi truoc dam dong', ('ky nang thuyet trinh',)),
+    ('noi truoc cong chung', ('ky nang thuyet trinh',)),
+    ('tra luong', ('tien luong',)),
+    ('tu vung tieng anh', ('tieng anh',)),
+    ('tu vung chuyen nganh', ('tieng anh chuyen nganh',)),
+    ('viet cv', ('tuyen dung',)),
+    ('bitcoin', ('tien dien tu', 'blockchain')),
+    ('crypto', ('tien dien tu', 'blockchain')),
+    ('xin viec', ('tuyen dung',)),
 )
 
-_FTS_BM25_WEIGHTS = '5.0, 3.0, 2.5, 1.0, 2.5, 1.5, 4.0, 1.0'
+# The same phrases with their accents. "Tien luong" alone could also be "tiên lượng".
+SPELLED_SYNONYMS = {
+    'tri tue nhan tao': 'trí tuệ nhân tạo', 'hoc may': 'học máy', 'hoc sau': 'học sâu', 'co so du lieu': 'cơ sở dữ liệu',
+    'chuoi cung ung': 'chuỗi cung ứng', 'cong nghe thong tin': 'công nghệ thông tin', 'ky thuat phan mem': 'kỹ thuật phần mềm',
+    'hang hai': 'hàng hải', 'cau duong': 'cầu đường', 'o to': 'ô tô', 'cau truc du lieu': 'cấu trúc dữ liệu',
+    'mang may tinh': 'mạng máy tính', 'an toan thong tin': 'an toàn thông tin', 'an ninh mang': 'an ninh mạng',
+    'un tac giao thong': 'ùn tắc giao thông', 'thuong mai dien tu': 'thương mại điện tử', 'tien luong': 'tiền lương',
+    'ky nang thuyet trinh': 'kỹ năng thuyết trình', 'tieng anh': 'tiếng Anh', 'tieng anh chuyen nganh': 'tiếng Anh chuyên ngành',
+    'tuyen dung': 'tuyển dụng', 'tien dien tu': 'tiền điện tử',
+}
+
 _GENERIC_SUBJECT_TAGS = {
     'tieng viet', 'tieng anh', 'khoa luan', 'khoa luan tot nghiep', 'luan van',
     'luan van thac sy', 'luan van thac si', 'luan van tot nghiep', 'luan an',
     'do an', 'do an tot nghiep', 'giao trinh', 'bai giang', 'sach truyen thong',
     'tai lieu so', 'ebook',
 }
+
+
+# Source records mix in letters that only look Vietnamese: Icelandic Ð for Đ, Cyrillic а, е, о.
+_LOOKALIKE_LETTERS = str.maketrans('ÐðƢƣ', 'ĐđƯư')
+_CYRILLIC_LETTERS = str.maketrans('АВЕІКМНОРСТУХЅЈаеіорсухһѕј', 'ABEIKMHOPCTYXSJaeiopcyxhsj')
+
+
+def clean_letters(text):
+    """Replace look-alike letters and the loose "C ++", so a record is found by the words a reader types."""
+    if not text:
+        return text
+    text = re.sub(r'\bC (?=\+\+|#)', 'C', text)
+    if text.isascii():
+        return text
+    text = text.translate(_LOOKALIKE_LETTERS)
+    cyrillic = [letter for letter in text if '\u0400' <= letter <= '\u04ff']
+    # A real Russian title holds letters with no Latin twin and stays as it is.
+    if cyrillic and re.search('[A-Za-z]', text) and all(ord(letter) in _CYRILLIC_LETTERS for letter in cyrillic):
+        text = text.translate(_CYRILLIC_LETTERS)
+    return text
 
 
 class BookInput(BaseModel):
@@ -122,6 +172,11 @@ class BookInput(BaseModel):
     source_url:str=Field(max_length=1000)
     checked_at:date
     published:bool=False
+
+    @field_validator('title','author','subjects')
+    @classmethod
+    def letters_value(cls,value):
+        return clean_letters(value)
 
     @field_validator('title')
     @classmethod
@@ -179,7 +234,7 @@ def clean_subjects(book, *, limit=5):
         if not label:
             continue
         norm = normalize_catalog(label)
-        if not norm or norm in seen or norm in _GENERIC_SUBJECT_TAGS or norm in ('book', 'article', 'sach iec'):
+        if not norm or norm in seen or norm in _GENERIC_SUBJECT_TAGS or norm in ('book', 'article', 'thesis', 'other', 'sach iec'):
             continue
         if re.match(r'^(?:tv|ta)\s+', norm):
             continue
@@ -254,14 +309,17 @@ def _similar_words(word,token):
 
 
 _NON_CATALOG_CHARACTER = re.compile(r'[^a-z0-9+# ]')
+_LOOSE_SIGN = re.compile(r'\bc (\+ ?\+|#)(?! ?[+#])')
 
 
 def normalize_catalog(text):
     # C, C++ and C# are distinct catalog terms.
     lowered = text.lower()
     if not lowered.isascii():
-        lowered = strip_marks(unicodedata.normalize('NFD', lowered.replace('đ', 'd')))
-    return ' '.join(_NON_CATALOG_CHARACTER.sub(' ', lowered).split())
+        lowered = strip_marks(unicodedata.normalize('NFD', lowered.replace('đ', 'd').replace('ð', 'd')))
+    plain = ' '.join(_NON_CATALOG_CHARACTER.sub(' ', lowered).split())
+    # Some records write "Visual C ++".
+    return _LOOSE_SIGN.sub(r'c\1', plain) if ' +' in plain or ' #' in plain else plain
 
 
 @lru_cache(maxsize=65536)
@@ -362,13 +420,7 @@ def _get_catalog_revision(db_factory):
     pinned = _REQUEST_CATALOG_REVISION.get()
     if pinned is not None and pinned[0] is db_factory:
         return pinned[1]
-    store = getattr(db_factory, '__self__', None)
-    if getattr(store, 'postgres', False) and hasattr(store, 'query_one'):
-        rev = store.query_one('SELECT value FROM catalog_revision WHERE id=1')[0]
-    else:
-        with db_factory() as db:
-            rev = db.execute('SELECT value FROM catalog_revision WHERE id=1').fetchone()[0]
-    return rev
+    return read_one(db_factory, 'SELECT value FROM catalog_revision WHERE id=1')[0]
 
 
 def _extract_query_isbns(text):
@@ -392,8 +444,8 @@ def _extract_query_isbns(text):
     return found
 
 
-def _fts_expr_to_postgres(match_expr):
-    """Translate catalog FTS5 expressions into selective weighted PostgreSQL tsquery."""
+def _tsquery(match_expr):
+    """Translate a search expression, such as {title subjects} : "kinh te" AND ("may" OR "tinh"), into a weighted tsquery."""
     body = match_expr.strip()
     weights = None
     col_match = _FTS_COL_PREFIX.match(body)
@@ -471,38 +523,14 @@ def _fts_expr_to_postgres(match_expr):
     return tsquery, weights, set(terms), ([] if has_or else special), isbns
 
 
-def _adjacent_swaps(word):
-    return {
-        word[:i] + word[i:i + 2][::-1] + word[i + 2:]
-        for i in range(len(word) - 1)
-        if word[i] != word[i + 1]
-    }
-
-
-def _postgres_candidates(db, terms, kind, limit=None, *, fuzzy=False, tsquery=None, weights=None, special=(), isbns=()):
+def _candidate_rows(db_factory, terms, kind, limit=None, *, tsquery=None, weights=None, special=(), isbns=()):
     # Only alphanumeric lexemes enter tsquery. Python still verifies C++/C#,
     # required words, phrase boundaries and the requested field.
     lexemes = sorted(set(re.findall('[a-z0-9]+', ' '.join(terms))))
     if not lexemes and not isbns and not tsquery:
         return []
     params = []
-    typo_terms = sorted(w for w in terms - _required_terms(terms) if len(w) >= 4 and w.isalnum()) if fuzzy else []
-    if fuzzy:
-        expanded = set(lexemes)
-        for word in typo_terms:
-            # Adjacent transpositions on short tokens (e.g. htlm->html, pytohn->python,
-            # tirnh->trinh) have low trigram overlap but resolve directly in the FTS GIN index.
-            if 4 <= len(word) <= 7:
-                expanded.update(_adjacent_swaps(word))
-        q_expr = ' | '.join(sorted(expanded)) if expanded else ''
-    else:
-        q_expr = tsquery or (' & '.join(lexemes) if lexemes else '')
-
-    if typo_terms:
-        # With adjacent swaps in tsquery, any remaining edit passing SequenceMatcher >= 0.83
-        # has word_similarity >= 0.50 (len 4-6) or >= 0.55 (len >= 7).
-        threshold = '0.55' if min(len(w) for w in typo_terms) >= 7 else '0.50'
-        db.execute(f"SET LOCAL pg_trgm.word_similarity_threshold = {threshold}")
+    q_expr = tsquery or (' & '.join(lexemes) if lexemes else '')
 
     ctes = []
     from_extra = ''
@@ -515,10 +543,6 @@ def _postgres_candidates(db, terms, kind, limit=None, *, fuzzy=False, tsquery=No
         from_extra = ', query'
         match_predicates.append('bs.search_vector @@ q')
         rank_parts.append("ts_rank('{0.1, 0.4, 0.4, 1.0}', bs.search_vector, q)")
-
-    for word in typo_terms:
-        match_predicates.append('catalog_similar(bs.search_text, ?)')
-        params.append(word)
 
     isbn_list = list(isbns) if isbns else (_extract_query_isbns(' '.join(sorted(terms))) if len(terms) >= 1 else [])
     if isbn_list:
@@ -534,21 +558,11 @@ def _postgres_candidates(db, terms, kind, limit=None, *, fuzzy=False, tsquery=No
         where_clauses.append('bs.kind = ?')
         params.append(kind)
 
-    if fuzzy:
-        required_lex = sorted(set(re.findall('[a-z0-9]+', ' '.join(_required_terms(terms)))))
-        if required_lex:
-            where_clauses.append("bs.search_vector @@ to_tsquery('simple', ?)")
-            params.append(' & '.join(required_lex))
-        special_terms = sorted(w for w in terms if '+' in w or '#' in w)
-    else:
-        special_terms = list(special)
-
     text_col = 'bs.title_text' if weights == 'A' else 'bs.author_text' if weights == 'B' else 'bs.search_text'
-    for tok in special_terms:
+    for tok in special:
         where_clauses.append(f"strpos(' ' || {text_col} || ' ', ?) > 0")
         params.append(f' {tok} ')
 
-    effective_limit = limit if limit is not None else (1000 if fuzzy else None)
     cte_prefix = ('WITH ' + ', '.join(ctes) + ' ') if ctes else ''
     query = (
         f"{cte_prefix}"
@@ -557,7 +571,7 @@ def _postgres_candidates(db, terms, kind, limit=None, *, fuzzy=False, tsquery=No
         f"WHERE {' AND '.join(where_clauses)}"
     )
     final_params = list(params)
-    if effective_limit is not None:
+    if limit is not None:
         # Only rank and sort in SQL when truncating to top-K; unbounded calls are re-ranked in Python.
         score_params = []
         if isbn_list:
@@ -566,77 +580,19 @@ def _postgres_candidates(db, terms, kind, limit=None, *, fuzzy=False, tsquery=No
         rank_expr = ' + '.join(rank_parts) if rank_parts else '0.0'
         query += f" ORDER BY ({rank_expr}) DESC, bs.book_id LIMIT ?"
         final_params.extend(score_params)
-        final_params.append(int(effective_limit))
-    return db.execute(query, final_params).fetchall()
+        final_params.append(int(limit))
+    return read_all(db_factory, query, final_params)
 
 
-def _fts_fetch(db_factory, match_expr, kind='all', *, limit=None, order_bm25=False, include_underscore=False, extra_isbns=()):
+def _fts_fetch(db_factory, match_expr, kind='all', *, limit=None, extra_isbns=()):
+    """Published records for a search expression. With `limit`, the best ones by PostgreSQL's weighted rank."""
     if not match_expr and not extra_isbns:
         return []
-    store = getattr(db_factory, '__self__', None)
-    if getattr(store, 'postgres', False) and hasattr(store, 'query_all'):
-        tsquery, weights, terms, special, isbns = _fts_expr_to_postgres(match_expr)
-        merged_isbns = list(dict.fromkeys((*extra_isbns, *isbns)))
-        class _SingleRead:
-            postgres = True
-            @staticmethod
-            def execute(query, params=()):
-                rows = store.query_all(query, params)
-                class _Result:
-                    @staticmethod
-                    def fetchall():
-                        return rows
-                return _Result()
-        return _postgres_candidates(
-            _SingleRead(), terms, kind, limit,
-            tsquery=tsquery, weights=weights, special=special, isbns=merged_isbns,
-        )
-    sqlite_match = match_expr
-    if extra_isbns:
-        isbn_group = _fts_group(extra_isbns)
-        if isbn_group:
-            isbn_clause = f'isbn : {isbn_group}'
-            sqlite_match = f'({match_expr}) OR ({isbn_clause})' if match_expr else isbn_clause
-    sub = (
-        'SELECT books_fts.rowid AS id FROM books_fts '
-        'JOIN books b ON b.id = books_fts.rowid '
-        'WHERE books_fts MATCH ? AND b.published = 1'
+    tsquery, weights, terms, special, isbns = _tsquery(match_expr)
+    return _candidate_rows(
+        db_factory, terms, kind, limit,
+        tsquery=tsquery, weights=weights, special=special, isbns=list(dict.fromkeys((*extra_isbns, *isbns))),
     )
-    params = [sqlite_match]
-    if kind != 'all':
-        sub += ' AND b.kind = ?'
-        params.append(kind)
-    if limit is not None:
-        if order_bm25:
-            sub += f' ORDER BY bm25(books_fts, {_FTS_BM25_WEIGHTS}) LIMIT ?'
-        else:
-            sub += ' LIMIT ?'
-        params.append(limit)
-    if include_underscore:
-        # Match idx_books_underscore predicate without competing with idx_books_pub_kind_id;
-        # the outer query already enforces published=TRUE.
-        under = "SELECT id FROM books WHERE (instr(title,'_') OR instr(subjects,'_'))"
-        if kind != 'all':
-            under += ' AND kind = ?'
-            params.append(kind)
-        sql = f'SELECT * FROM books_discovery WHERE published=TRUE AND id IN (SELECT id FROM ({sub}) UNION {under})'
-    else:
-        sql = f'SELECT * FROM books_discovery WHERE published=TRUE AND id IN ({sub})'
-    with db_factory() as db:
-        if getattr(db, 'postgres', False):
-            tsquery, weights, terms, special, isbns = _fts_expr_to_postgres(match_expr)
-            merged_isbns = list(dict.fromkeys((*extra_isbns, *isbns)))
-            return _postgres_candidates(
-                db, terms, kind, limit, tsquery=tsquery, weights=weights, special=special, isbns=merged_isbns,
-            )
-        return db.execute(sql, tuple(params)).fetchall()
-
-
-@lru_cache(maxsize=4)
-def _discovery_rows(db_factory,kind,revision):
-    # Revision keys invalidate this public-only projection after committed edits.
-    with db_factory() as db:
-        return db.execute('SELECT * FROM books_discovery WHERE published=TRUE'+(' AND kind=?' if kind!='all' else ''),(() if kind=='all' else (kind,))).fetchall()
 
 
 def _char_counts(text):
@@ -646,22 +602,20 @@ def _char_counts(text):
     return counts
 
 
-@lru_cache(maxsize=2)
-def _fts_vocab_by_length(db_factory, revision):
-    """Compact revision-keyed unique vocabulary index from SQLite fts5vocab."""
+def _read_words(db_factory, steps):
+    """The words of the published records by length: what a misspelled word may stand for."""
     by_len = {}
-    try:
-        with db_factory() as db:
-            if getattr(db, 'postgres', False):
-                return None
-            rows = db.execute('SELECT term FROM books_fts_vocab').fetchall()
-        for row in rows:
-            term = row[0]
-            if len(term) >= 4:
-                by_len.setdefault(len(term), []).append((term, _char_counts(term)))
-    except sqlite3.OperationalError:
-        return None
+    rows = read_all(db_factory, "SELECT word FROM ts_stat('SELECT search_vector FROM book_search WHERE published') WHERE length(word)>=4")
+    for (term,) in steps(rows):
+        by_len.setdefault(len(term), []).append((term, _char_counts(term)))
     return {length: tuple(items) for length, items in by_len.items()}
+
+
+_WORDS = Table('words', _read_words, large=lambda words: sum(map(len, words.values())) > 3000, pause=5)
+
+
+def catalog_words(db_factory):
+    return _WORDS.get(db_factory, _get_catalog_revision(db_factory))
 
 
 def _expand_fuzzy_word(word, vocab_by_len):
@@ -694,8 +648,8 @@ def _expand_fuzzy_word(word, vocab_by_len):
     return tuple(found)
 
 
-def _fts_search_rows(db_factory, revision, normalized, words, languages, kind, field, fuzzy, *, include_underscore=False):
-    fetch = partial(_fts_fetch, include_underscore=include_underscore)
+def _fts_search_rows(db_factory, revision, normalized, words, languages, kind, field, fuzzy):
+    fetch = _fts_fetch
     if field != 'all':
         col = 'title' if field == 'title' else 'author'
         tokens = normalized.split()
@@ -766,17 +720,9 @@ def _fts_search_rows(db_factory, revision, normalized, words, languages, kind, f
         rows = fetch(db_factory, match_expr, kind, extra_isbns=query_isbns)
         return tuple(_rank_keyword_rows(rows, normalized, words, languages, fuzzy=False))
 
-    if getattr(getattr(db_factory, '__self__', None), 'postgres', False):
-        with db_factory() as db:
-            rows = _postgres_candidates(db, words, kind, fuzzy=True, isbns=query_isbns)
-        return tuple(_rank_keyword_rows(rows, normalized, words, languages, fuzzy=True))
-
-    # Fuzzy mode: expand query terms using compact SQLite fts5vocab, then fetch minimal candidates.
+    # Fuzzy mode: replace each word by the catalogue words it may stand for, then fetch minimal candidates.
     required = _required_terms(words)
-    vocab_by_len = _fts_vocab_by_length(db_factory, revision)
-    if vocab_by_len is None:
-        return tuple(_rank_keyword_rows(_discovery_rows(db_factory, kind, revision), normalized, words, languages, fuzzy=True))
-
+    vocab_by_len = _WORDS.get(db_factory, revision)
     term_groups = {}
     for word in sorted(words):
         group = {word}
@@ -787,26 +733,26 @@ def _fts_search_rows(db_factory, revision, normalized, words, languages, kind, f
     group_exprs = [_fts_group(term_groups[w]) for w in sorted(words)]
     min_hits = max(1, math.ceil(len(words) * 0.6 - 1e-9))
     req_prefix = ' AND '.join(_fts_quote(w) for w in sorted(required))
-
+    # Whole records come over the network, so the database ranks and cuts the long lists.
     if len(words) == 1:
         match_expr = group_exprs[0]
-        rows = fetch(db_factory, match_expr, kind, extra_isbns=query_isbns)
+        rows = fetch(db_factory, match_expr, kind, limit=1500, extra_isbns=query_isbns)
     elif min_hits == len(words):
         match_expr = ' AND '.join(group_exprs)
-        rows = fetch(db_factory, match_expr, kind, extra_isbns=query_isbns)
+        rows = fetch(db_factory, match_expr, kind, limit=1500, extra_isbns=query_isbns)
     elif len(words) <= 4:
         combos = ['(' + ' AND '.join(combo) + ')' for combo in combinations(group_exprs, min_hits)]
         match_expr = ' OR '.join(combos)
         if req_prefix:
             match_expr = f'{req_prefix} AND ({match_expr})'
-        rows = fetch(db_factory, match_expr, kind, limit=1500, order_bm25=True, extra_isbns=query_isbns)
+        rows = fetch(db_factory, match_expr, kind, limit=1500, extra_isbns=query_isbns)
     else:
         exact_expr = ' AND '.join(_fts_quote(w) for w in sorted(words))
         exact_rows = fetch(db_factory, exact_expr, kind, extra_isbns=query_isbns)
         or_expr = ' OR '.join(group_exprs)
         if req_prefix:
             or_expr = f'{req_prefix} AND ({or_expr})'
-        broad_rows = fetch(db_factory, or_expr, kind, limit=800, order_bm25=True, extra_isbns=query_isbns)
+        broad_rows = fetch(db_factory, or_expr, kind, limit=800, extra_isbns=query_isbns)
         seen_ids = set()
         rows = []
         for row in (*exact_rows, *broad_rows):
@@ -817,11 +763,10 @@ def _fts_search_rows(db_factory, revision, normalized, words, languages, kind, f
 
 
 @lru_cache(maxsize=256)
-def _search_local_cached(db_factory, revision, normalized, kind, field, fuzzy, languages, include_underscore, prefer_phrase):
+def _search_local_cached(db_factory, revision, normalized, kind, field, fuzzy, languages, prefer_phrase):
     words = (set(normalized.split()) - STOP) - _SEARCH_NOISE
     rows = _fts_search_rows(
         db_factory, revision, normalized, words, languages, kind, field, fuzzy,
-        include_underscore=include_underscore,
     )
     if prefer_phrase and rows:
         phrase = re.compile(r'(?<![\w+#])' + re.escape(normalized) + r'(?![\w+#])')
@@ -842,17 +787,34 @@ def search_local(db_factory,query,kind='all',field='all',*,fuzzy=True):
     return rows
 
 
+@lru_cache(maxsize=256)
+def _titles_with_words_cached(db_factory, revision, words, kind, limit):
+    match_expr = 'title : (' + ' AND '.join(map(_fts_quote, words)) + ')'
+    rows = _fts_fetch(db_factory, match_expr, kind, limit=limit)
+    wanted = set(words)
+    return tuple(item(row) for row in rows if wanted <= set(_normalized_metadata(row['title']).split()))
+
+
+def titles_with_words(db_factory, query, kind='all', limit=60):
+    """Books whose title holds every content word of the query, in any order."""
+    query = repair_search_spacing(query)
+    words = tuple(sorted((set(normalize_catalog(query).split()) - STOP) - _SEARCH_NOISE))
+    if not words or _programming_languages(query):
+        # A title with the letter C may be about vitamins. The main search already asks for proof that a book is on programming.
+        return []
+    return [_copy_book(row) for row in _titles_with_words_cached(db_factory, _get_catalog_revision(db_factory), words, kind, limit)]
+
+
 def _local_matches(db_factory, query, kind, field, *, fuzzy, prefer_phrase=False, copy_rows=True):
     if field not in ('all','title','author'):
         raise ValueError('Unsupported catalog field')
     query=repair_search_spacing(query)
-    include_underscore='_' in query
     normalized=normalize_catalog(query)
     if not normalized:
         return [], False
     languages = frozenset(_programming_languages(query)) if field != 'author' else frozenset()
     revision = _get_catalog_revision(db_factory)
-    args = (db_factory, revision, normalized, kind, field, bool(fuzzy), languages, include_underscore, prefer_phrase)
+    args = (db_factory, revision, normalized, kind, field, bool(fuzzy), languages, prefer_phrase)
     try:
         hash(args)
     except TypeError:
@@ -866,7 +828,6 @@ def _rank_keyword_rows(rows,normalized,words,languages,*,fuzzy):
     required=_required_terms(words)
     exact_needles=tuple(f' {word} ' for word in words) if not fuzzy else ()
     fuzzy_matchers={word:partial(_similar_words,word) for word in words if len(word)>=4} if fuzzy else {}
-    postgres = bool(rows) and getattr(rows[0], 'postgres', False)
     query_isbns = set(_extract_query_isbns(normalized))
     ranked=[]
     complete=[]
@@ -903,9 +864,8 @@ def _rank_keyword_rows(rows,normalized,words,languages,*,fuzzy):
         if coverage==1:
             complete.append(ranked[-1])
     ranked=complete or ranked
-    # Preserve PostgreSQL's weighted rank for ties. SQLite retains its ID ordering.
-    ranked.sort(key=lambda pair:(_normalized_metadata(pair[0]['title'])!=normalized,-pair[1],
-                                 0 if postgres else pair[0]['id']))
+    # Ties keep the weighted rank of the database.
+    ranked.sort(key=lambda pair:(_normalized_metadata(pair[0]['title'])!=normalized,-pair[1]))
     return [r for r,_ in ranked]
 
 
@@ -916,7 +876,7 @@ def public_book(db_factory,row_id):
 
 
 def public_books_by_ids(db_factory, row_ids):
-    """Batch-fetch published discovery rows by IDs to avoid N+1 SQLite queries."""
+    """Batch-fetch published discovery rows by IDs in one query."""
     unique_ids = list(dict.fromkeys(int(row_id) for row_id in row_ids if row_id is not None))
     if not unique_ids:
         return {}
@@ -1059,14 +1019,14 @@ def find_related_books(db_factory, row, limit=3):
         fts_rows = []
         if phrase_exprs:
             match_expr = '{subjects marc_subjects} : (' + ' OR '.join(f'({e})' for e in phrase_exprs) + ')'
-            fts_rows = _fts_fetch(db_factory, match_expr, 'all', limit=80, order_bm25=True)
+            fts_rows = _fts_fetch(db_factory, match_expr, 'all', limit=80)
         # Also pull direct title-keyword neighbors inside the same subject space when specific subjects exist.
         if specific and title_toks:
             spec_title_toks = [t for t in sorted(title_toks) if any(t in s.split() for s in specific)]
             if spec_title_toks:
                 t_expr = '{title subjects marc_subjects} : (' + ' OR '.join(_fts_quote(t) for t in spec_title_toks[:4]) + ')'
                 seen_r = {r['id'] for r in fts_rows}
-                for r in _fts_fetch(db_factory, t_expr, 'all', limit=40, order_bm25=True):
+                for r in _fts_fetch(db_factory, t_expr, 'all', limit=40):
                     if r['id'] not in seen_r:
                         seen_r.add(r['id'])
                         fts_rows.append(r)
@@ -1111,7 +1071,7 @@ def find_related_books(db_factory, row, limit=3):
     # 3. Title fallback ONLY when neither subjects nor author produced any related book.
     if not candidates and title_toks:
         match_expr = 'title : (' + ' OR '.join(_fts_quote(t) for t in sorted(title_toks)[:8]) + ')'
-        for rank, raw_cand in enumerate(_fts_fetch(db_factory, match_expr, 'all', limit=15, order_bm25=True)):
+        for rank, raw_cand in enumerate(_fts_fetch(db_factory, match_expr, 'all', limit=15)):
             if raw_cand['id'] == row_id:
                 continue
             cand = item(raw_cand)
@@ -1149,15 +1109,30 @@ def published_book_rows(db_factory):
         return [item(row) for row in db.execute('SELECT * FROM books_discovery WHERE published=TRUE ORDER BY id')]
 
 
-@lru_cache(maxsize=2)
-def _semantic_catalog(db_factory, revision):
+def _read_documents(db_factory, _steps):
     rows=published_book_rows(db_factory)
     return rows,VectorDocuments(book_documents(rows),metadata_by_id=book_metadata_by_id(rows))
+
+
+# Compared with the vector index, so never an old one. Requests that need it at the same time share one build.
+_DOCUMENTS = Table('documents', _read_documents, large=lambda _held: False, pause=0)
+
+
+def _semantic_catalog(db_factory, revision):
+    return _DOCUMENTS.get(db_factory, revision)
 
 
 def semantic_catalog(db_factory):
     revision=_get_catalog_revision(db_factory)
     return _semantic_catalog(db_factory,revision)
+
+
+# The books the last search in this request found by meaning, not by their words.
+_MEANING_IDS: ContextVar[frozenset] = ContextVar('meaning_ids', default=frozenset())
+
+
+def meaning_ids():
+    return _MEANING_IDS.get()
 
 
 def search_books(state,query,kind='all',field='all'):
@@ -1319,15 +1294,18 @@ def paginate_books(rows, page, page_size):
     return rows[start:start + page_size], total, page
 
 
-def search_catalog_page(state, query, kind, revision, page, page_size):
+def search_catalog_page(state, query, kind, revision, page, page_size, order=None):
     """Read only during ranking. Keep cached rows private, copying just the requested page."""
     with catalog_revision_snapshot(state.db, revision):
         rows, status = _search_books_with_status_inner(state, query, kind, copy_rows=False)
+        if order:
+            rows = order(query, rows)
         items, total, page = paginate_books(rows, page, page_size)
         return [_copy_book(book) for book in items], total, page, status
 
 
 def _search_books_with_status_inner(state, query, kind='all', field='all', *, copy_rows=True):
+    _MEANING_IDS.set(frozenset())
     query=repair_search_spacing(query)
     normalized=normalize_catalog(query)
     if field=='all':
@@ -1472,6 +1450,7 @@ def _search_books_with_status_inner(state, query, kind='all', field='all', *, co
         else 'none'
     )
     _record_catalog_retrieval(state, method)
+    _MEANING_IDS.set(frozenset(book['id'] for book in vector_results))
     return _fuse_hybrid_results(normalized, matched, synonym_matched, vector_results, fuzzy_lexical=used_fuzzy), None
 
 
@@ -1661,8 +1640,49 @@ _BOOK_ATTRIBUTES=(
         ('format',r'(?:co phai|la|co) (?:(?:sach (?:in|giay)|ban in) hay (?:tai lieu so|ban so|ebook)|(?:tai lieu so|ban so|ebook) hay (?:sach (?:in|giay)|ban in)|sach (?:in|giay)|ban in|tai lieu so|ban so|ebook)(?: khong)?'),
         ('summary',r'noi ve gi|tom tat(?: ngan gon)?(?: noi dung)?|noi dung (?:la )?gi'),
         ('audience',r'danh cho ai|doi tuong doc'),
+        ('citation',r'(?:tao |ghi |lay )?(?:trich dan|trich nguon)(?: (?:theo )?(?:kieu |chuan )?(?:apa|ieee))?'),
         ('link',r'link(?: sau| opac| bieu ghi| tai lieu| sach| goc)?|duong dan(?: goc| sau| bieu ghi| tai lieu| sach)?|url'),
 )
+
+
+_DEGREES = re.compile(
+    r'^(?:(?:GS|PGS|TSKH|TS|PTS|Th\.?\s?S|KS|KTS|CN|GVCC|GVC|GV|NCS|NGƯT|NGND|VS|MTr|TTr|ĐT|Điện trưởng|Thuyền trưởng|Máy trưởng|MBA|PhD|Dr|Prof|Capt|Đ/C)(?=[\s.])\.?\s*)+', re.IGNORECASE)
+_HELPER = re.compile(
+    r'\((?:d|bd|hđ|h\.\s?đính|(?![^)]*(?:soạn|chủ biên))[^)]*(?:dịch|hiệu đính|vẽ tranh|giới thiệu|thẩm định)[^)]*)\)', re.IGNORECASE)
+
+
+_SUPERVISOR = re.compile(r'GV(?:HD|PB)', re.IGNORECASE)
+
+
+def citation_authors(raw):
+    """The writers of a record, without degrees, roles, translators or thesis supervisors."""
+    groups = [part.strip() for part in re.split(r'[;|]', unicodedata.normalize('NFC', raw or ''))]
+    groups = [group for group in groups if group and not _SUPERVISOR.match(group)]
+
+    def names(chosen):
+        found = []
+        for group in chosen:
+            plain = re.sub(r'\s*\([^)]*\)', '', group).strip()
+            parts = [part.strip() for part in plain.split(',') if re.search(r'\w', part)]
+            found += parts if all(re.search(r'\s', part) for part in parts) else [plain]
+        found = [_DEGREES.sub('', part) for part in found if not _SUPERVISOR.match(part)]
+        found = [' '.join(re.sub(r'[\s,:]+$', '', part).split()).replace(' ,', ',') for part in found]
+        return [name for name in found if name]
+
+    return names([group for group in groups if not _HELPER.search(group)]) or names(groups)
+
+
+def book_citations(book):
+    """The same APA and IEEE text as frontend/src/utils/citations.js."""
+    authors = citation_authors(book.get('author'))
+    year = re.search(r'(?<!\d)(?:1[89]\d{2}|20\d{2})(?!\d)', str(book.get('year') or ''))
+    title = re.sub(r' ([:;,.])(?= |$)', r'\1', ' '.join(unicodedata.normalize('NFC', book['title']).split()))
+    url, library = book.get('url') or '', 'Thư viện Trường Đại học Giao thông Vận tải TP.HCM (UTH)'
+    date = f'({year[0]})' if year else '(n.d.)'
+    names = f"{', '.join(authors[:-1])} & {authors[-1]}" if len(authors) > 1 else ''.join(authors)
+    apa = f'{names}. {date}. {title}. {library}. {url}' if names else f'{title}. {date}. {library}. {url}'
+    ieee = [f"{', '.join(authors)}," if authors else '', f'"{title},"', f'{library} {year[0]}.' if year else f'{library}.', f'[Trực tuyến]. Địa chỉ: {url}' if url else '']
+    return apa.strip(), ' '.join(part for part in ieee if part)
 
 
 def book_attributes(question):
@@ -1759,11 +1779,40 @@ def book_followup(question):
     return bool(book_format_filter(question) or learning_level_followup(question) or edition_followup or book_position(question) is not None or book_reference(question) or re.search(r'^(co (?:cuon|quyen|sach)|cuon nao|sach nay|sach do|cuon nay|cuon do|tai lieu (?:nay|do)|noi ve gi|tom tat|noi dung|doi tuong doc|con khong|con ban|con sach|con muon|co san|danh cho|cho nguoi moi|nguoi moi|nang cao|tuong tu|tac gia|ai viet|nam xuat ban|xuat ban|isbn|o ke|co bao nhieu ban)',q) or re.fullmatch(_TOPIC_REFINEMENT,q)) and not any(x in q for x in ('huong dan','cach tim','nhu the nao'))
 
 
+# "Có sách của Trần Đăng Hưng không?", "Trần Đăng Hưng viết sách gì?"
+_WRITTEN=r'(?:nhung |cac |may |cuon |quyen )*'+_DOCUMENT_TYPES
+_AUTHOR_ASKED=re.compile(
+    r'(?:(?:o |trong )?thu vien (?:minh |uth )?)?(?:co|con)(?: ban)? '+_WRITTEN+r'(?: (?:nao|gi))?(?: khac)? cua (?P<owner>.+?)(?: (?:con )?(?:khong|ko|k|chua))?(?: (?:a|vay|ban|ad))?'
+    r'|(?P<writer>.+?) (?:da |co )?viet '+_WRITTEN+r' (?:nao|gi)(?: (?:vay|the|a))?'
+    r'|(?P<named>tac gia .+?) (?:co|viet|da viet) '+_WRITTEN+r'(?: (?:nao|gi))?(?: (?:khong|vay|a))?')
+_NOT_AN_AUTHOR=re.compile(
+    r'(?:(?:chuyen )?nganh|khoa|mon|hoc phan|linh vuc|thu vien|truong (?:minh|ta|nay|uth)|uth|nam \d+|co so \d|bo mon|lop|chuong trinh|'
+    r'sinh vien|giang vien|giao vien|thay co|nguoi|chu de|de tai)\b'
+    r'|(?:ai|toi|minh|em|ban|ho|no)$|.*\b(?:nay|kia|nao|tren|khac|vua roi)$')
+
+
+def _asked_author(q):
+    match=_AUTHOR_ASKED.fullmatch(q)
+    if not match:
+        return None
+    name=match['owner'] or match['writer'] or match['named']
+    called=name.startswith('tac gia ')
+    name=name.removeprefix('tac gia ')
+    # Without the word "tác giả", only something as long as a full name is one.
+    if _NOT_AN_AUTHOR.match(name) or not called and not 2<=len(name.split())<=5:
+        return None
+    return name
+
+
 def author_query(question):
     q=normalize_catalog(re.sub(r'\s+(?:nhé|nhe)[.!?]?\s*$','',question,flags=re.IGNORECASE))
+    if asked:=_asked_author(q):
+        return asked
     match=re.fullmatch(_SEARCH_LEAD+_BOOK_PREFIX+r' do (?:tac gia )?(.+) viet',q)
     if not match:
-        match=re.fullmatch(_SEARCH_LEAD+_BOOK_PREFIX+r' (?:cua(?: tac gia)?|theo (?:ten )?(?:tac gia|nguoi viet)|tac gia) (.+)',q)
+        match=re.fullmatch(_SEARCH_LEAD+_BOOK_PREFIX+r' (?:cua(?: tac gia)?|theo (?:ten )?(?:tac gia|nguoi viet)|tac gia) (.+?)(?: con (?:khong|ko|k))?',q)
+        if match and _NOT_AN_AUTHOR.match(match[1]):
+            return None
     return match[1] if match else None
 
 
@@ -1890,8 +1939,14 @@ def search_correction(question):
     return corrected if prefix and is_book_request(corrected) else question
 
 
+# "Cho em xin cuốn X với ạ" asks for X. Typed accents keep "vitamin A" and "điện ạ" apart.
+_POLITE_END=re.compile(r'(?:\s+(?:với|nhé|nha|giúp|hộ|đi|ạ|nhá|nghen))+(?:\s+(?:ad|mình|em|bạn|thư viện))?\s*[.!?]*\s*$',re.IGNORECASE)
+
+
 def book_query(question):
     question=search_correction(question)
+    polite=_POLITE_END.search(question,max(0,len(question)-80))
+    question=question[:polite.start()] or question if polite else question
     structured=structured_book_query(question)
     if structured:
         return structured[1]
@@ -1908,10 +1963,13 @@ def book_query(question):
     q=re.sub(r'^(?:hay|vui long|lam on|giup (?:toi|minh|em|e)|cho (?:toi|minh|em|e) (?:xin )?hoi)\s+','',q)
     q=re.sub(r'^cho (?:toi|minh|em|e) (?:xem|xin)(?: (?:vai|mot so|may|nhung|cac|0*[1-9][0-9]*))* '+_DOCUMENT_TYPES+r'\b','',q).strip()
     q=re.sub(r'\b(?:muon|can|nen) muon\b','muon',q)
+    q=re.sub(r'^(?:(?:thu vien|truong|uth|ben|kho|website|web|ban|minh|ad|oi|nay|hien|dang) )+(?=(?:co|con) (?:ebook|'+_DOCUMENT_TYPES+r')\b)','',q)
     interrogative=bool(re.match(r'^co (?:ebook|'+_DOCUMENT_TYPES+r')\b',q))
     wrapper=r'(?:(?:toi|minh|em|e|ban) )?(?:'+_FIND_DOCUMENT+r'|(?:(?:co|(?:nen|muon|can)(?: doc)?) )?(?:ebook|'+_DOCUMENT_TYPES+r')(?: (?:nao|gi))?)'
     q=re.sub(r'^'+wrapper+r'\b','',q,count=1).strip()
-    q=re.sub(r'^(?:ve|tuong tu|theo chu de|theo ten)\b','',q)
+    # "Vệ sinh lao động" folds to the same letters as "về sinh lao động".
+    about='ve|' if question.isascii() or re.search(r'\b(?:về|ve)\b',unicodedata.normalize('NFC',question),re.IGNORECASE) else ''
+    q=re.sub(r'^(?:'+about+r'(?:noi|viet|ban) ve|lien quan (?:den|toi)|tuong tu|theo chu de|theo ten)\b','',q)
     q=re.sub(r'\bco '+_DOCUMENT_TYPES+r' (?:nao|gi)\b',' ',q)
     q=re.sub(r'\b(?:nen|can) doc '+_DOCUMENT_TYPES+r'(?: (?:gi|nao))?$','',q)
     q=re.split(r'\b(?:con muon|muon duoc|con ban|con sach|co san|bao nhieu ban|tinh trang)\b',q,maxsplit=1)[0]
@@ -1921,7 +1979,7 @@ def book_query(question):
     else:
         q=re.sub(r'\bco khong(?: (?:a|nhi|ban|ad))?$','',q)
     q=re.sub(r'\s+(?:thi )?(?:tim|tra cuu) (?:sao|the nao|nhu the nao|o dau)$','',q).strip() or q
-    q=re.sub(r'\s+(?:voi|nhe|nha)$','',q).strip() or q
+    q=re.sub(r'\s+(?:(?<!con )voi|nhe|nha)$','',q).strip() or q
     if re.match(_SEARCH_LEAD+_FIND_DOCUMENT,normalize(question)):
         trimmed=re.sub(r'\b(?:giup (?:toi|minh|em|e)(?: voi| nhe)?|tren opac|tai thu vien)$','',q).strip()
         q=trimmed or q
@@ -2401,6 +2459,8 @@ def parse_book_criteria(question):
     authors = []
     # Preserve Vietnamese diacritics before accent-folding so "Trần Việt Dũng" != "viết" and "sau đó" != "do".
     author_scan = re.sub(r'(?<!https)(?<!http):+', ' ; ', outside_raw)
+    # "Sách của ngành logistics" names a field of study, not a writer.
+    author_scan = re.sub(r'\b(?:của|cua)\s+(?=(?:chuyên\s+|chuyen\s+)?(?:ngành|nganh|môn|mon|khoa|lĩnh\s+vực|linh\s+vuc)\b)', ' ', author_scan, flags=re.IGNORECASE)
     author_scan = re.sub(r'\b(?:nằm\s+ở|ở\s+đâu|kiểu\s+gì|in\s+năm|trường\s+(?:uth|đại\s+học|học|mình|nằm)|thư\s+viện|thu\s+vien)\b', ' ; ', author_scan, flags=re.IGNORECASE)
     author_scan = _RAW_AUTHOR_DO_RE.sub(' AUTHORCUE ', author_scan)
     author_scan = _RAW_AUTHOR_BOUNDARY_RE.sub(' ; ', author_scan)

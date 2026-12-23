@@ -389,12 +389,12 @@ def test_quoted_metadata_does_not_guess_a_title_from_a_fragment(client,title):
 def test_exact_title_wins_and_draft_subtitle_never_creates_ambiguity(client):
     with client.app.state.db() as db:
         db.execute("UPDATE books SET title='Java nhập môn : Bản nâng cao' WHERE author='Tác giả mẫu 2'")
-        db.execute("UPDATE books SET title='Java nhập môn : Bản nháp',published=0 WHERE author='Tác giả mẫu 1'")
+        db.execute("UPDATE books SET title='Java nhập môn : Bản nháp',published=FALSE WHERE author='Tác giả mẫu 1'")
     question='Tác giả của sách “Java nhập môn” là ai?'
     exact=turn(client,[],question)
     assert exact['status']=='answered' and [b['author'] for b in exact['books']]==['Tác giả mẫu 3']
     with client.app.state.db() as db:
-        db.execute("UPDATE books SET published=0 WHERE author='Tác giả mẫu 3'")
+        db.execute("UPDATE books SET published=FALSE WHERE author='Tác giả mẫu 3'")
     subtitle=turn(client,[],question)
     assert subtitle['status']=='answered' and [b['author'] for b in subtitle['books']]==['Tác giả mẫu 2']
 
@@ -465,7 +465,7 @@ def test_selected_metadata_is_reread_after_publication_changes(client,guest):
     result=turn(client,history,'Tìm sách Python')
     result=turn(client,history,'Cuốn thứ hai do ai viết?',result['conversation_id'])
     with client.app.state.db() as db:
-        db.execute('UPDATE books SET published=0 WHERE id=?',(result['books'][0]['id'],))
+        db.execute('UPDATE books SET published=FALSE WHERE id=?',(result['books'][0]['id'],))
     result=turn(client,history,'Xuất bản năm nào?',result['conversation_id'])
     assert result['status']=='clarify',result
     assert not result['books'] and not result['sources']
@@ -565,7 +565,7 @@ def test_memory_multiple_topics_and_hundred_turn_delay(client, guest):
     assert not turn(client, history, 'Xuất bản năm nào?', cid)['books']
     assert target['title'] in turn(client, history, 'Sách lúc đầu tên gì?', cid)['answer']
     with client.app.state.db() as db:
-        db.execute('UPDATE books SET published=0 WHERE id=?', (target['id'],))
+        db.execute('UPDATE books SET published=FALSE WHERE id=?', (target['id'],))
     assert not turn(client, history, 'Quay lại cuốn Python thứ hai, tác giả là ai?', cid)['books']
     if not guest:
         assert client.delete(f'/api/conversations/{cid}').status_code == 200
@@ -646,7 +646,7 @@ def test_recap_uses_current_public_records_and_excludes_other_conversations(clie
     assert 'QK4827' in recap and book['title'] in recap and 'Tài khoản' in recap
     assert 'QK4827' not in turn(client, [], question)['answer']
     with client.app.state.db() as db:
-        db.execute('UPDATE books SET published=0 WHERE id=?', (book['id'],))
+        db.execute('UPDATE books SET published=FALSE WHERE id=?', (book['id'],))
     assert book['title'] not in turn(client, hist, question, cid)['answer']
 
 

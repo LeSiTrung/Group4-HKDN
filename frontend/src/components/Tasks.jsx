@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
 import { localTodayIso } from '../utils/download.js'
+import Today from './Today.jsx'
 import { displayDate } from './UI.jsx'
 import './study.css'
 
@@ -36,12 +37,12 @@ function Compare({ a, b }) {
   )
 }
 
-export default function Tasks({ data, user, busy, mutate }) {
+export default function Tasks({ data, user, busy, mutate, onStart, circulationEnabled = true }) {
   const [title, setTitle] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const titleInputRef = useRef(null)
   if (!data?.items || !data.staff) return null
-  const { items, staff, expiry, conflicts, pending } = data
+  const { items, staff, expiry, conflicts } = data
   const visibleItems = items.filter(item => (
     statusFilter === 'open' ? !item.done : statusFilter === 'done' ? Boolean(item.done) : true
   ))
@@ -54,71 +55,10 @@ export default function Tasks({ data, user, busy, mutate }) {
   }
   return (
     <div className="study">
-      <section className="panel">
-        <div className="inline-actions space-between">
-          <div>
-            <h2>Cần xử lý</h2>
-            <p className="subtle">Tự tạo tối đa 25 việc xác minh từ FAQ hết hạn, sắp hết hạn (14 ngày) hoặc cần xác nhận.</p>
-          </div>
-          <button
-            className="secondary"
-            disabled={busy}
-            onClick={() =>
-              mutate('tasks/renew-review', {
-                body: {},
-                message: ({ created }) =>
-                  created
-                    ? `Đã giao cho bạn ${created} việc xác minh FAQ.`
-                    : 'Không có FAQ mới cần giao. Các việc đang mở được giữ nguyên.',
-              })
-            }
-          >
-            Nhận việc xác minh FAQ
-          </button>
-        </div>
-        <div className="tasks-summary-bar">
-          <span className="badge">{pending} mục chờ duyệt</span>
-          <span className={`badge ${expiry.summary.expiring_total > 0 ? 'warning' : ''}`}>{expiry.summary.expiring_total} sắp hết hạn</span>
-          <span className={`badge ${expiry.summary.expired_total > 0 ? 'warning' : ''}`}>{expiry.summary.expired_total} hết hạn</span>
-        </div>
-        <div className="inline-actions tasks-quick-links">
-          <a className="chip-button" href="#admin/knowledge">Kiểm duyệt</a>
-          <a className="chip-button" href="#admin/gaps">Câu hỏi còn thiếu</a>
-          <a className="chip-button" href="#admin/feedback">Phản hồi</a>
-        </div>
-        {[...expiry.knowledge_expired, ...expiry.knowledge_expiring].map((r) => (
-          <button
-            type="button"
-            className="text-button"
-            key={r.id}
-            onClick={() => prefillTask('Rà soát #' + r.id + ' · ' + r.title)}
-          >
-            {r.title} · {displayDate(r.valid_until)}
-          </button>
-        ))}
-        <h3>{conflicts.length} cặp cùng câu hỏi, khác câu trả lời</h3>
-        <p>{data.similar?.length || 0} cặp gần nghĩa gợi ý từ 500 mục mới nhất. AI chỉ hỗ trợ rà soát.</p>
-        {[...conflicts, ...(data.similar || [])].map(([a, b]) => (
-          <details key={[a.id, b.id, a.answer, b.answer].join('|')}>
-            <summary>
-              {a.question}
-              {b.question && b.question !== a.question && ' ↔ ' + b.question}
-            </summary>
-            {[a, b].map((r) => (
-              <div key={r.id}>
-                <strong>
-                  #{r.id} · {r.source_url}
-                </strong>
-                <p>{r.answer}</p>
-              </div>
-            ))}
-            <Compare a={a} b={b} />
-            <button type="button" className="secondary" onClick={() => prefillTask('Đối chiếu #' + a.id + ' và #' + b.id)}>
-              Tạo việc đối chiếu
-            </button>
-          </details>
-        ))}
-      </section>
+      {data.today && onStart && (
+        <Today today={data.today} expiring={expiry.knowledge_expired.length + expiry.knowledge_expiring.length}
+          onStart={onStart} isAdmin={user?.role === 'admin'} circulationEnabled={circulationEnabled} />
+      )}
       <section className="panel">
         <h2>Phân công</h2>
         <form
@@ -221,6 +161,65 @@ export default function Tasks({ data, user, busy, mutate }) {
               )
             )}
           </article>
+        ))}
+      </section>
+      <section className="panel">
+        <div className="inline-actions space-between">
+          <div>
+            <h2>Rà soát FAQ</h2>
+            <p className="subtle">Tự tạo tối đa 25 việc xác minh từ FAQ hết hạn, sắp hết hạn (14 ngày) hoặc cần xác nhận.</p>
+          </div>
+          <button
+            className="secondary"
+            disabled={busy}
+            onClick={() =>
+              mutate('tasks/renew-review', {
+                body: {},
+                message: ({ created }) =>
+                  created
+                    ? `Đã giao cho bạn ${created} việc xác minh FAQ.`
+                    : 'Không có FAQ mới cần giao. Các việc đang mở được giữ nguyên.',
+              })
+            }
+          >
+            Nhận việc xác minh FAQ
+          </button>
+        </div>
+        <div className="tasks-summary-bar">
+          <span className={`badge ${expiry.summary.expiring_total > 0 ? 'warning' : ''}`}>{expiry.summary.expiring_total} sắp hết hạn</span>
+          <span className={`badge ${expiry.summary.expired_total > 0 ? 'warning' : ''}`}>{expiry.summary.expired_total} hết hạn</span>
+        </div>
+        {[...expiry.knowledge_expired, ...expiry.knowledge_expiring].map((r) => (
+          <button
+            type="button"
+            className="text-button"
+            key={r.id}
+            onClick={() => prefillTask('Rà soát #' + r.id + ' · ' + r.title)}
+          >
+            {r.title} · {displayDate(r.valid_until)}
+          </button>
+        ))}
+        <h3>{conflicts.length} cặp cùng câu hỏi, khác câu trả lời</h3>
+        <p>{data.similar?.length || 0} cặp gần nghĩa gợi ý từ 500 mục mới nhất. AI chỉ hỗ trợ rà soát.</p>
+        {[...conflicts, ...(data.similar || [])].map(([a, b]) => (
+          <details key={[a.id, b.id, a.answer, b.answer].join('|')}>
+            <summary>
+              {a.question}
+              {b.question && b.question !== a.question && ' ↔ ' + b.question}
+            </summary>
+            {[a, b].map((r) => (
+              <div key={r.id}>
+                <strong>
+                  #{r.id} · {r.source_url}
+                </strong>
+                <p>{r.answer}</p>
+              </div>
+            ))}
+            <Compare a={a} b={b} />
+            <button type="button" className="secondary" onClick={() => prefillTask('Đối chiếu #' + a.id + ' và #' + b.id)}>
+              Tạo việc đối chiếu
+            </button>
+          </details>
         ))}
       </section>
     </div>

@@ -7,7 +7,7 @@ down_revision = "0007_pg_perf_tuning"
 
 
 def upgrade():
-    # A fresh import already has these columns because 0001 mirrors the SQLite layout.
+    # A fresh import already has these columns because 0001 mirrors the complete layout.
     # On an existing database, constant defaults avoid rewriting the loan table.
     op.execute(
         "ALTER TABLE uth_library.catalog_loans "

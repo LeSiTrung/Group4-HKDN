@@ -7,9 +7,9 @@ import Admin from '../src/components/Admin.jsx'
 const jsonResponse = (value, ok = true) => ({ ok, status: ok ? 200 : 503, json: async () => value })
 
 const statusPayload = {
-  ha: { node: 'laptop', revision: 20, nodes: [
-    { name: 'laptop', online: true, revision: 20, age: 2 },
-    { name: 'instabox', online: false, revision: 18, age: 60 },
+  database: { engine: 'postgresql', node: 'laptop', nodes: [
+    { name: 'laptop', online: true, age: 2 },
+    { name: 'instabox', online: false, age: 60 },
   ] },
   counts: { books: 27969, knowledge: 34, users: 12, conversations: 45, messages: 90, feedback: 10 },
   drafts: 2,
@@ -36,9 +36,6 @@ const statusPayload = {
     p95_latency_ms: 38.4,
     max_latency_ms: 92.1,
     sample_window: 120,
-    fts5_available: true,
-    books_fts_rows: 27969,
-    schema_version: 4,
   },
   overview: {
     catalog: { total: 27969, published: 27969, drafts: 0, print_books: 14912, digital_books: 13057, marc_enriched: 22334, latest_checked_at: '2026-12-03' },
@@ -175,7 +172,6 @@ describe('Admin Analytics & Knowledge Gaps Queue', () => {
     expect(screen.queryByText(/Laptop/)).toBeNull()
     expect(screen.getByText('Máy chủ', { selector: '.health-tile-head strong' })).toBeTruthy()
     expect(screen.getByText('Tìm kiếm ngữ nghĩa (Qdrant)')).toBeTruthy()
-    expect(screen.getByText(/Phiên bản dữ liệu 18\/20/)).toBeTruthy()
     expect(screen.getByText('Sẵn sàng trên máy chủ')).toBeTruthy()
     expect(screen.getByText('Thư viện mẫu')).toBeTruthy()
     expect(screen.getByText('11.2 / 38.4 ms')).toBeTruthy()
@@ -212,7 +208,7 @@ describe('Admin Analytics & Knowledge Gaps Queue', () => {
     expect(await screen.findByText('Thêm mục tri thức')).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Nội dung trả lời'), { target: { value: 'Đang kiểm tra' } })
     fireEvent.change(screen.getByLabelText('Ngày đối chiếu'), { target: { value: '2026-12-06' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu mục tri thức' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu bản nháp' }))
     expect(await screen.findByText(/Câu hỏi vẫn mở/)).toBeTruthy()
     const linked = () => fetch.mock.calls.find(([url, opts]) => url === '/api/admin/gaps/91/resolve' && opts?.method === 'POST' && JSON.parse(opts.body).knowledge_id)
     expect(linked()).toBeUndefined()

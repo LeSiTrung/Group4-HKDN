@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 import io
-import sqlite3
 
 import openpyxl
 import pytest
 from app.main import create_app
 from app.services import catalog as catalog_service
-from app.services import catalog_sync
 from app.services.catalog import BookInput, save_book
 from fastapi.testclient import TestClient
 
@@ -78,8 +76,8 @@ def test_admin_pagination_for_users_renewals_and_knowledge(pkg2_env):
     assert 'items' in k_page and 'total' in k_page and len(k_page['items']) <= 5
 
 
-def test_books_and_loans_exports_neutralize_formulas_and_stream_backup(pkg2_env):
-    app, client, tmp_path = pkg2_env
+def test_books_and_loans_exports_neutralize_formulas(pkg2_env):
+    app, client, _ = pkg2_env
     with app.state.db() as db:
         b1 = save_book(db, BookInput(
             title='=SUM(1,2) Sách Python',
@@ -125,35 +123,8 @@ def test_books_and_loans_exports_neutralize_formulas_and_stream_backup(pkg2_env)
     assert "'=SUM(1,2) Sách Python" in text
     assert 'Giáo trình Logistics' in text
 
-    # Streaming SQLite backup stays valid with sessions stripped
-    backup = client.post('/api/admin/backup')
-    assert backup.status_code == 200
-    out = tmp_path / 'streamed.sqlite3'
-    out.write_bytes(backup.content)
-    with sqlite3.connect(str(out)) as conn:
-        assert conn.execute('SELECT count(*) FROM sessions').fetchone()[0] == 0
-        assert conn.execute("SELECT count(*) FROM audit WHERE action='system.backup'").fetchone()[0] >= 1
-
-    # Status exposes ha metadata block and preserves SharedStore.status()
     status = client.get('/api/admin/status').json()
-    assert 'ha' in status and 'direct_postgres' in status['ha']
-
-    class _FakeSharedStore:
-        cluster = 'cluster-123'
-
-        @staticmethod
-        def status():
-            return {'node': 'instabox', 'revision': 7, 'nodes': [{'name': 'instabox', 'online': True}]}
-
-    original_store = app.state.store
-    app.state.store = _FakeSharedStore()
-    try:
-        ha_shared = client.get('/api/admin/status?refresh=true').json()['ha']
-        assert ha_shared['node'] == 'instabox'
-        assert ha_shared['revision'] == 7
-        assert ha_shared['cluster_id'] == 'cluster-123'
-    finally:
-        app.state.store = original_store
+    assert status['ha'] == {'node': None, 'cluster_id': app.state.store.cluster_id}
 
 
 def test_lunar_holiday_and_compound_weekday_card_nlu(pkg2_env):
@@ -176,19 +147,10 @@ def test_lunar_holiday_and_compound_weekday_card_nlu(pkg2_env):
     assert compound['sources'], compound
 
 
-def test_normalized_metadata_cache_cap_and_ha_store_guard():
+def test_normalized_metadata_cache_cap():
     catalog_service._normalized_metadata_cached.cache_clear()
     short_val = 'Giáo trình Python cơ bản'
     long_val = 'Mô tả chi tiết ' * 40  # > 256 chars
     assert catalog_service._normalized_metadata(short_val) == 'giao trinh python co ban'
     assert catalog_service._normalized_metadata(long_val).startswith('mo ta chi tiet')
     assert catalog_service._normalized_metadata_cached.cache_info().currsize == 1
-
-    class PgHaStore:
-        node = 'instabox'
-
-    class SingleStore:
-        node = None
-
-    assert catalog_sync._is_ha_store(PgHaStore()) is True
-    assert catalog_sync._is_ha_store(SingleStore()) is False

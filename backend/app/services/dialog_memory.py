@@ -14,6 +14,7 @@ from pydantic import (
 )
 
 from .advanced_search import advanced_answer
+from .asked_subject import books_in_language
 from .assistant import (
     HOURS_DAY,
     MAX_MODEL_MESSAGE_CHARS,
@@ -258,7 +259,7 @@ _SELF_REF_CUE = re.compile(
 )
 _SELF_PRONOUN_RE = re.compile(r"\b(?:toi|minh|em)\b")
 _NON_PERSONAL_SEARCH_RE = re.compile(
-    r"\b(?:tim|goi y|sach|muon|tra cuu|nguoi khac)\b"
+    r"\b(?:tim|goi y|sach|muon|tra cuu|nguoi khac|tham khao|tai lieu|(?:thi|nen|can) (?:doc|xem|nop|lam|trinh bay)|o dau|the nao|bao gio|khi nao)\b"
 )
 _PERSONAL_FIELDS = (
     (re.compile(r"\b(?:ma de tai)\b"), "code", "Mã đề tài"),
@@ -507,7 +508,8 @@ def resolve(state, text, history, summary, profile):
         if summary.active == "hours" and summary.campus:
             return None, f"Thư viện cơ sở {summary.campus} {text}"
         return result("Bạn muốn xem giờ phục vụ ở cơ sở 1, 2 hay 3?", "clarify"), text
-    advanced = advanced_answer(state, text, recent_history, summary)
+    # "Cho em 2 sách tiếng Anh về X" asks for the same as "tìm 2 cuốn sách tiếng Anh về X".
+    advanced = advanced_answer(state, books_in_language(text) or text, recent_history, summary)
     if advanced:
         return advanced, text
     active_profile = (

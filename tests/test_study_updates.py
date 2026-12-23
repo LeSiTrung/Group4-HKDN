@@ -26,7 +26,7 @@ def reader(tmp_path, monkeypatch):
         assert reg.status_code == 201
         with app.state.db() as db:
             bid = db.execute("""INSERT INTO books(title,source_url,checked_at,published)
-                VALUES('Python căn bản','https://example.org/python','2026-01-01',1)""").lastrowid
+                VALUES('Python căn bản','https://example.org/python','2026-01-01',TRUE) RETURNING id""").fetchone()[0]
         yield client, bid
 
 
@@ -169,7 +169,7 @@ def test_topic_updates(reader):
     )
     with c.app.state.db() as db:
         db.execute("""INSERT INTO books(title,source_url,checked_at,published)
-            VALUES('Chuỗi cung ứng','https://example.org/scm','2026-01-01',1)""")
+            VALUES('Chuỗi cung ứng','https://example.org/scm','2026-01-01',TRUE)""")
     assert c.get("/api/study-updates").json()["news"][0]["title"] == "Chuỗi cung ứng"
     assert (
         c.put("/api/topics", json={"topic": "cung ung", "follow": False}).status_code
@@ -225,7 +225,7 @@ def test_mail_subscription(reader, monkeypatch):
     )
     with c.app.state.db() as db:
         db.execute("""INSERT INTO books(title,source_url,checked_at,published)
-            VALUES('Python mới','https://example.org/new','2026-01-01',1)""")
+            VALUES('Python mới','https://example.org/new','2026-01-01',TRUE)""")
     for _ in range(2):
         study_mail.deliver(c.app.state.db)
     assert len(sent) == 2 and "Python mới" in sent[1] and "căn bản" not in sent[1]
@@ -253,9 +253,9 @@ def test_semantic_review(reader, monkeypatch):
         ids = [
             db.execute(
                 """INSERT INTO knowledge(title,question,answer,category,source_url,source_title,checked_at,status,published)
-            VALUES('Thử',?,?,'rules','https://example.org','test','2026-01-01','verified',1)""",
+            VALUES('Thử',?,?,'rules','https://example.org','test','2026-01-01','verified',TRUE) RETURNING id""",
                 (q, a),
-            ).lastrowid
+            ).fetchone()[0]
             for q, a in [
                 ("Sinh viên được mượn sách bao lâu?", "10 ngày"),
                 (
@@ -275,7 +275,7 @@ def test_semantic_review(reader, monkeypatch):
     monkeypatch.setattr(llm_service, "_generate", lambda *args: {"answer": "CONFLICT"})
     assert c.post(url).json() == {"label": "CONFLICT"}
     with c.app.state.db() as db:
-        db.execute("UPDATE knowledge SET published=0 WHERE id=?", (ids[0],))
+        db.execute("UPDATE knowledge SET published=FALSE WHERE id=?", (ids[0],))
     assert c.post(url).status_code == 404
 
 
@@ -297,7 +297,7 @@ def test_personalized_and_review_queue(reader):
     assert c.post(url).status_code == 403
     with c.app.state.db() as db:
         db.execute("UPDATE users SET role='admin'")
-        db.execute("UPDATE knowledge SET valid_until='2020-01-01' WHERE published=1")
+        db.execute("UPDATE knowledge SET valid_until='2020-01-01' WHERE published=TRUE")
     assert c.post(url).json()["created"] > 0
     assert c.post(url).json()["created"] == 0
     assert c.get("/api/admin/status").json()["overview"]["reader_demand"] == []
@@ -317,7 +317,7 @@ def test_indexed_recommendations_keep_word_boundaries_and_current_state(reader):
             ]
         ):
             db.execute(
-                "INSERT INTO books(title,subjects,source_url,checked_at,published) VALUES(?,?,?,'2026-01-01',1)",
+                "INSERT INTO books(title,subjects,source_url,checked_at,published) VALUES(?,?,?,'2026-01-01',TRUE)",
                 (title, subjects, f"https://example.org/auto/{i}"),
             )
     assert [r["title"] for r in c.get(path, params=field).json()] == [
@@ -325,7 +325,7 @@ def test_indexed_recommendations_keep_word_boundaries_and_current_state(reader):
         "Tài liệu",
     ]
     with c.app.state.db() as db:
-        db.execute("UPDATE books SET published=0 WHERE title='Động_cơ diesel'")
+        db.execute("UPDATE books SET published=FALSE WHERE title='Động_cơ diesel'")
         db.execute("UPDATE books SET subjects='' WHERE title='Tài liệu'")
         db.execute("UPDATE books SET title='Động cơ mới' WHERE id=?", (bid,))
     assert [r["id"] for r in c.get(path, params=field).json()] == [bid]
@@ -345,13 +345,12 @@ def test_topic_follow_idempotent_at_limit(reader):
     assert follow("Khác") == 422
     assert len(c.get("/api/study-updates").json()["topics"]) == 10
 
-@pytest.mark.parametrize("postgres_feed", [False, True], ids=["sqlite", "postgres-query-shape"])
-def test_news_batches_topics_and_preserves_fresh_top_three(reader, monkeypatch, postgres_feed):
+def test_news_batches_topics_and_preserves_fresh_top_three(reader, monkeypatch):
     """Two sources per topic, separate caps, and no per-topic round trips."""
-    from contextlib import contextmanager
     from datetime import timedelta
 
     from app.services.knowledge import today
+    from database import watch
 
     client, _ = reader
     topics = [f'study keyword {i}' for i in range(10)]
@@ -368,32 +367,10 @@ def test_news_batches_topics_and_preserves_fresh_top_three(reader, monkeypatch, 
                 db.execute("""INSERT INTO knowledge(title,question,answer,category,source_url,source_title,
                            checked_at,status,published,valid_until) VALUES(?,?,?,?,?,?,?,?,?,?)""",
                            (title, 'q', 'a', 'library', 'https://example.test/guide', 'guide',
-                            f'2025-02-0{rank+1}', 'verified', 1,
+                            f'2025-02-0{rank+1}', 'verified', True,
                             (today()-timedelta(days=1)).isoformat() if rank == 4 else None))
     statements = []
-
-    @contextmanager
-    def traced():
-        with factory() as db:
-            db.set_trace_callback(statements.append)
-            yield db
-
-    monkeypatch.setattr(client.app.state, 'db', traced)
-    if postgres_feed:
-        # Run the generated SQL shape over identical SQLite data. PostgreSQL's actual
-        # connection, pipeline and timings are validated separately with a disposable DB.
-        from app.api import study
-        real_news = study._topic_news
-
-        def run_pg_shape(db, rows, day, normalize):
-            db.create_function("strpos", 2, lambda value, needle: value.find(needle) + 1)
-            db.create_function("fold_catalog", 1, normalize)
-            class FeedConnection:
-                postgres = True
-                execute = db.execute
-            return real_news(FeedConnection(), rows, day, normalize)
-
-        monkeypatch.setattr(study, "_topic_news", run_pg_shape)
+    statements = watch(monkeypatch)
     response = client.get('/api/study-updates')
     assert response.status_code == 200
     data = response.json()
@@ -402,8 +379,8 @@ def test_news_batches_topics_and_preserves_fresh_top_three(reader, monkeypatch, 
         {'topic': topic, 'title': f'{topic} {rank}', **({'knowledge': True} if kind == 'guide' else {})}
         for topic in data['topics'] for kind in ('book', 'guide') for rank in (3, 2, 1)
     ]
-    feed_reads = [s for s in statements if 'study_text(title)' in s.lower() or 'fold_catalog(title)' in s.lower()]
-    assert len(feed_reads) == (2 if postgres_feed else 20)
+    feed_reads = [s for s in statements if 'fold_catalog(title)' in s.lower()]
+    assert len(feed_reads) == 2
     with factory() as db:
         db.execute('UPDATE books SET published=FALSE WHERE title=?', (f'{topics[0]} 3',))
     next_response = client.get('/api/study-updates').json()

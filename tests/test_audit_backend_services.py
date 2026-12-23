@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import io
 import json
-import sqlite3
 import subprocess
 import sys
 import threading
@@ -15,8 +14,7 @@ from datetime import date
 from types import SimpleNamespace
 
 import pytest
-from app.database.connection import Store
-from app.database.shared import Conflict
+from app.database.errors import Conflict
 from app.services import (
     advanced_search,
     assistant,
@@ -41,6 +39,7 @@ from app.services import (
     study,
     study_mail,
 )
+from database import Store
 from fastapi import HTTPException
 from PIL import Image
 from pydantic import ValidationError
@@ -87,7 +86,7 @@ def _knowledge_input(question: str, **overrides) -> knowledge.KnowledgeInput:
 def _make_state(tmp_path, monkeypatch, *, circulation_enabled: bool = False):
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
     monkeypatch.setenv('LLM_PROVIDER', 'none')
-    store = Store(tmp_path / 'library.sqlite3')
+    store = Store(tmp_path)
     settings = SimpleNamespace(
         testing=True,
         circulation=circulation_enabled,
@@ -166,7 +165,7 @@ def test_assistant_campus_extraction_preserves_clock_and_date(tmp_path, monkeypa
     assert 'cơ sở 1' in r2['answer'].lower() and '15:30' in r2['answer']
 
     r3 = assistant.answer_question(state, 'Cơ sở 1 14/02 có mở cửa không?')
-    assert r3['status'] == 'clarify'
+    assert r3['status'] == 'answered' and 'Chủ nhật 14/02/2027' in r3['answer'] and 'nghỉ phục vụ' in r3['answer']
     assert 'cơ sở 1, 2 hay 3' not in r3['answer'].lower()
 
     history = [{'role': 'user', 'content': 'Thư viện mở cửa lúc mấy giờ hôm nay?'}]
@@ -387,7 +386,7 @@ def test_document_import_pdf_tiny_shared_and_array_bomb():
 
 
 def test_dspace_apply_reconciliation_skips_sync_when_book_deleted(tmp_path):
-    store = Store(tmp_path / 'dspace.sqlite3')
+    store = Store(tmp_path / 'dspace')
     url = 'https://thuvienso.ut.edu.vn/handle/123456/999'
     with store.connect() as db:
         saved = catalog.save_book(db, _book_input('DSpace item', source_url=url, kind='digital'))
@@ -553,7 +552,7 @@ def test_rag_keyword_search_all_stopword_exact_match():
 
 
 def test_catalog_fts_limit_underscore_opac_id_and_criteria(tmp_path):
-    store = Store(tmp_path / 'cat.sqlite3')
+    store = Store(tmp_path / 'cat')
     with store.connect() as db:
         for i in range(5):
             catalog.save_book(db, _book_input(f'Alpha beta draft {i}', idx=i + 1, published=False))
@@ -568,15 +567,10 @@ def test_catalog_fts_limit_underscore_opac_id_and_criteria(tmp_path):
         )
         assert evil['id'] < opac_first['id']
 
-        plan = db.execute(
-            "EXPLAIN QUERY PLAN SELECT id FROM books WHERE (instr(title,'_') OR instr(subjects,'_'))"
-        ).fetchall()
-        assert any('idx_books_underscore' in str(tuple(step)) for step in plan), [tuple(step) for step in plan]
-
         with pytest.raises(LookupError):
             catalog.save_book(db, _book_input('Missing', idx=99), row_id=999999)
 
-    fetched = catalog._fts_fetch(store.connect, '"alpha" AND "beta"', kind='books', limit=1, order_bm25=True)
+    fetched = catalog._fts_fetch(store.connect, '"alpha" AND "beta"', kind='books', limit=1)
     assert [r['id'] for r in fetched] == [pub['id']]
 
     assert [b['id'] for b in catalog.search_local(store.connect, 'Python_basic')] == [under['id']]
@@ -619,14 +613,14 @@ def test_catalog_fts_limit_underscore_opac_id_and_criteria(tmp_path):
 
 
 def test_study_mail_ceiling_ignores_drafts_and_isolates_user_errors(tmp_path, monkeypatch):
-    store = Store(tmp_path / 'mail.sqlite3')
+    store = Store(tmp_path / 'mail')
     for k, v in (('SMTP_HOST', 'smtp.test'), ('SMTP_USER', 'u'), ('SMTP_PASSWORD', 'p'), ('SMTP_FROM', 'f@test.com')):
         monkeypatch.setenv(k, v)
     with store.connect() as db:
-        db.execute("INSERT INTO users(id,email,name,password_hash,active) VALUES (1,'a@test.com','A','h',1)")
-        db.execute("INSERT INTO users(id,email,name,password_hash,active) VALUES (2,'b@test.com','B','h',1)")
-        db.execute("INSERT INTO study_mail(user_id,enabled,cursor,sent_day,next_check) VALUES (1,1,0,'',0)")
-        db.execute("INSERT INTO study_mail(user_id,enabled,cursor,sent_day,next_check) VALUES (2,1,0,'',0)")
+        db.execute("INSERT INTO users(id,email,name,password_hash,active) VALUES (1,'a@test.com','A','h',TRUE)")
+        db.execute("INSERT INTO users(id,email,name,password_hash,active) VALUES (2,'b@test.com','B','h',TRUE)")
+        db.execute("INSERT INTO study_mail(user_id,enabled,cursor,sent_day,next_check) VALUES (1,TRUE,0,'',0)")
+        db.execute("INSERT INTO study_mail(user_id,enabled,cursor,sent_day,next_check) VALUES (2,TRUE,0,'',0)")
         db.execute("INSERT INTO followed_topics(user_id,topic,followed_on,last_book) VALUES (1,'python','2026-01-01',0)")
         db.execute("INSERT INTO followed_topics(user_id,topic,followed_on,last_book) VALUES (2,'python','2026-01-01',0)")
         draft = catalog.save_book(db, _book_input('Python draft later published', idx=1, published=False))
@@ -638,7 +632,7 @@ def test_study_mail_ceiling_ignores_drafts_and_isolates_user_errors(tmp_path, mo
     with store.connect() as db:
         # Cursor stayed at 0 (not draft['id']).
         assert db.execute('SELECT cursor FROM study_mail WHERE user_id=1').fetchone()[0] == 0
-        db.execute('UPDATE books SET published=1 WHERE id=?', (draft['id'],))
+        db.execute('UPDATE books SET published=TRUE WHERE id=?', (draft['id'],))
         db.execute('UPDATE study_mail SET next_check=0')
 
     calls = 0
@@ -696,15 +690,15 @@ def test_catalog_sync_guards(tmp_path, monkeypatch):
     packs = catalog_sync.discover_opac_packs(tmp_path)
     assert packs[0]['records'] == 0 and packs[0]['bytes'] == 0
 
-    class FakeClusterStore:
-        cluster = True
+    class PublicStore:
+        node = 'instabox'
 
         def connect(self):
             raise AssertionError('should not open db')
 
     with pytest.raises(catalog_sync.SyncOperationError) as exc:
         catalog_sync.import_opac_pack(
-            FakeClusterStore().connect,
+            PublicStore().connect,
             SimpleNamespace(data_dir=tmp_path),
             pack_name='bad-pack',
             apply=True,
@@ -728,7 +722,7 @@ def test_catalog_sync_guards(tmp_path, monkeypatch):
 
 
 def test_editorial_undo_batch_updates_knowledge_table(tmp_path):
-    store = Store(tmp_path / 'ed.sqlite3')
+    store = Store(tmp_path / 'ed')
     with store.connect() as db:
         db.execute("INSERT INTO users(id,email,name,password_hash,role) VALUES (1,'a@test.com','A','h','admin')")
         original = knowledge.insert_knowledge(db, _knowledge_input('Q?', answer='Old answer'))
@@ -833,15 +827,15 @@ def test_circulation_null_and_empty_due_date(tmp_path, monkeypatch):
         db.execute("INSERT INTO users(id,email,name,password_hash) VALUES (1,'u@test.com','U','h')")
         book = catalog.save_book(db, _book_input('Circ book', idx=1))
         cur = db.execute(
-            "INSERT INTO catalog_loans(book_id,user_id,status,due_date) VALUES (?,1,'checked_out',NULL)",
+            "INSERT INTO catalog_loans(book_id,user_id,status,due_date) VALUES (?,1,'checked_out',NULL) RETURNING id",
             (book['id'],),
         )
-        loan_id = cur.lastrowid
+        loan_id = cur.fetchone()[0]
         cur_empty = db.execute(
-            "INSERT INTO catalog_loans(book_id,user_id,status,due_date) VALUES (?,1,'checked_out','')",
+            "INSERT INTO catalog_loans(book_id,user_id,status,due_date) VALUES (?,1,'checked_out','') RETURNING id",
             (book['id'],),
         )
-        empty_loan_id = cur_empty.lastrowid
+        empty_loan_id = cur_empty.fetchone()[0]
         row = db.execute('SELECT * FROM catalog_loans WHERE id=?', (loan_id,)).fetchone()
         assert circulation.format_loan(row)['can_renew'] is False
         for target_id in (loan_id, empty_loan_id):
@@ -872,7 +866,7 @@ def test_integrations_bridge_invalid_url_and_idna(monkeypatch):
     assert seen['allowed'] == {'xn--mnchen-3ya.example'}
 
 
-def test_review_pairs_sqlite_row_and_recursive_injection(monkeypatch):
+def test_review_pairs_database_rows_and_recursive_injection(monkeypatch, tmp_path):
     monkeypatch.setattr(llm_service, 'provider_name', lambda: 'ollama')
     captured = {}
 
@@ -882,12 +876,9 @@ def test_review_pairs_sqlite_row_and_recursive_injection(monkeypatch):
 
     monkeypatch.setattr(llm_service, '_generate', fake_generate)
 
-    conn = sqlite3.connect(':memory:')
-    conn.row_factory = sqlite3.Row
-    conn.execute('CREATE TABLE k(id INT, question TEXT, answer TEXT, secret_col TEXT)')
-    conn.execute("INSERT INTO k VALUES (1,'Giờ mở cửa thứ 2?','Mở lúc 7h30.','secret')")
-    conn.execute("INSERT INTO k VALUES (2,'Giờ mở cửa thứ hai?','Mở từ 7:30 sáng.','secret')")
-    rows = conn.execute('SELECT * FROM k').fetchall()
+    with Store(tmp_path).connect() as db:
+        rows = db.execute("SELECT * FROM (VALUES (1,'Giờ mở cửa thứ 2?','Mở lúc 7h30.','secret'),"
+                          "(2,'Giờ mở cửa thứ hai?','Mở từ 7:30 sáng.','secret')) k(id,question,answer,secret_col)").fetchall()
     assert review_pairs.assess(rows) == 'COMPATIBLE'
     assert 'secret_col' not in captured['content']
 
@@ -980,6 +971,6 @@ def test_opac_catalog_multi_source_and_knowledge(tmp_path):
 
     with pytest.raises(ValidationError):
         _knowledge_input('Valid question?', category='   ')
-    store = Store(tmp_path / 'k.sqlite3')
+    store = Store(tmp_path / 'k')
     with store.connect() as db, pytest.raises(LookupError):
         knowledge.insert_knowledge(db, _knowledge_input('Valid question?'), row_id=999999)
