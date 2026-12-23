@@ -1,112 +1,78 @@
 import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
-from pathlib import Path
 from threading import Event
 from uuid import uuid4
 
 import psycopg
 import pytest
 from alembic import command
-from app.database.connection import Store
-from app.database.shared import initialize
-from app.services.knowledge import seed, today
+from app.database.setup import migrations, upgrade
+from app.services.knowledge import today
+from conftest import database
+from database import add
 from fastapi.testclient import TestClient
 from psycopg.conninfo import make_conninfo
-from sqlalchemy.exc import ProgrammingError
-
-from scripts.migrate_to_postgres import migrate, migration_transaction
 
 
 @pytest.fixture
-def target():
-    if not os.getenv("UTH_TEST_PG"):
-        pytest.skip("Requires disposable PostgreSQL")
-    master = os.environ["UTH_TEST_PG"]
+def empty():
     name = "migration_" + uuid4().hex
-    with psycopg.connect(master, autocommit=True) as pg:
+    with psycopg.connect(os.environ["UTH_TEST_PG"], autocommit=True) as pg:
         pg.execute("CREATE DATABASE " + name)
         try:
-            yield make_conninfo(master, dbname=name)
+            yield make_conninfo(os.environ["UTH_TEST_PG"], dbname=name)
         finally:
             pg.execute("DROP DATABASE " + name + " WITH (FORCE)")
 
 
 @pytest.fixture
-def source(tmp_path):
-    store = Store(tmp_path / "library.sqlite3")
-    seed(store.connect, Path(__file__).resolve().parents[1] / "data/faq/library.json")
-    with store.connect() as db:
-        db.executescript("""
-            INSERT INTO users(id,email,name,password_hash) VALUES(5,'test@example.org','Đạt','test');
-            INSERT INTO conversations(id,user_id,title) VALUES(8,5,'Hỏi đáp');
-            INSERT INTO messages(conversation_id,role,content,sources)
-            VALUES(8,'assistant','Có sách','[{"url":"https://example.org"}]');
-            INSERT INTO books(id,title,source_url,checked_at,published)
-            VALUES(10,'Kỹ thuật ô tô','https://example.org','2026-12-01',1),
-                  (19,'Deleted','https://example.org/deleted','2026-12-01',0);
-            DELETE FROM books WHERE id=19;
-            INSERT INTO catalog_stock(book_id,total_copies) VALUES(10,1);
-            INSERT INTO catalog_loans(book_id,user_id,status) VALUES(10,5,'checked_out');
-            INSERT INTO meta VALUES('vector_sync:old','stale');
-        """)
-    return store
+def target(tmp_path):
+    dsn = database(tmp_path / "pair", with_samples=False)
+    add(dsn, """
+        INSERT INTO knowledge(title,question,answer,category,source_url,source_title,checked_at,status,published)
+        VALUES('Giờ mở cửa','Thư viện mở cửa lúc mấy giờ?','Thư viện mở cửa từ 7 giờ 30.','hours','https://example.org/hours','UTH','2026-12-01','reviewed_public',TRUE);
+        INSERT INTO users(id,email,name,password_hash) VALUES(5,'test@example.org','Đạt','test');
+        INSERT INTO conversations(id,user_id,title) VALUES(8,5,'Hỏi đáp');
+        INSERT INTO messages(conversation_id,role,content,sources)
+        VALUES(8,'assistant','Có sách','[{"url":"https://example.org"}]');
+        INSERT INTO books(id,title,source_url,checked_at,published)
+        VALUES(10,'Kỹ thuật ô tô','https://example.org','2026-12-01',TRUE);
+        INSERT INTO catalog_stock(book_id,total_copies) VALUES(10,1);
+        INSERT INTO catalog_loans(book_id,user_id,status) VALUES(10,5,'checked_out');
+    """)
+    return dsn
 
 
-@pytest.mark.parametrize("shared", [False, True])
-def test_migration_preserves_data_and_refuses_overwrite(source, target, shared):
-    if shared:
-        initialize(target, source.path)
-        options = {"shared_dsn": target}
-    else:
-        options = {"sqlite_path": source.path}
-    counts = migrate(target, **options)
-    assert counts["knowledge"] > 0
-    assert counts["books"] == counts["catalog_loans"] == 1
-    with pytest.raises(ProgrammingError, match="uth_library"):
-        migrate(target, **options)
-    with psycopg.connect(target) as pg:
+def test_empty_database_is_set_up_once_and_a_trial_run_changes_nothing(empty):
+    def tables():
+        with psycopg.connect(empty) as pg:
+            return pg.execute("SELECT count(*) FROM information_schema.tables WHERE table_schema='uth_library'").fetchone()[0]
+
+    upgrade(empty, dry_run=True)
+    assert tables() == 0
+    # Two servers that start together set the library up once.
+    with ThreadPoolExecutor(2) as workers:
+        list(workers.map(upgrade, (empty, empty)))
+    assert tables() > 40
+    with psycopg.connect(empty) as pg:
         pg.execute("SET search_path TO uth_library")
-        assert pg.execute("SELECT sources FROM messages").fetchone()[0] == [
-            {"url": "https://example.org"}
-        ]
-        assert pg.execute("""
-            SELECT u.name,b.title,b.published,s.total_copies FROM catalog_loans l
-            JOIN users u ON u.id=l.user_id JOIN books b ON b.id=l.book_id
-            JOIN catalog_stock s ON s.book_id=l.book_id
-        """).fetchone() == ("Đạt", "Kỹ thuật ô tô", True, 1)
-        assert not pg.execute(
-            "SELECT 1 FROM meta WHERE key='vector_sync:old'"
-        ).fetchone()
-        assert pg.execute("""
-            INSERT INTO books(title,source_url,checked_at)
-            VALUES('Test','https://example.org/new','2026-12-01') RETURNING id
-        """).fetchone() == (20,)
+        pg.execute("INSERT INTO books(title,source_url,checked_at) VALUES('Test','https://example.org/new','2026-12-01')")
+    upgrade(empty)
+    with psycopg.connect(empty) as pg:
+        assert pg.execute("SELECT title FROM uth_library.books").fetchall() == [("Test",)]
+        assert not pg.execute("SELECT has_schema_privilege('public','uth_library','USAGE')").fetchone()[0]
 
 
-def test_bad_row_rolls_back_and_dry_run_is_repeatable(source, target):
-    with source.connect() as db:
-        db.execute("UPDATE messages SET sources='{}'")
-    with pytest.raises(ValueError, match="JSON array"):
-        migrate(target, sqlite_path=source.path)
-    with source.connect() as db:
-        db.execute("UPDATE messages SET sources='[]'")
-    preview = migrate(target, sqlite_path=source.path, dry_run=True)
-    assert migrate(target, sqlite_path=source.path) == preview
-
-
-def test_upgrade_existing_schema_and_rollback(target):
-    with migration_transaction(target, create=True, dry_run=False) as (config, pg):
+def test_upgrade_existing_schema_and_rollback(empty):
+    with migrations(empty) as (config, pg):
         command.upgrade(config, "0001_library")
         pg.execute(
             "INSERT INTO users(email,name,password_hash) VALUES ('a@example.org','Reader','hash')"
         )
         pg.execute("INSERT INTO sessions VALUES ('example',1,100)")
     for dry_run in (True, False):
-        with migration_transaction(target, create=False, dry_run=dry_run) as (
-            config,
-            pg,
-        ):
+        with migrations(empty, dry_run=dry_run) as (config, pg):
             assert pg.execute("SELECT version_num FROM alembic_version").fetchone() == (
                 "0001_library",
             )
@@ -119,7 +85,7 @@ def test_upgrade_existing_schema_and_rollback(target):
         ).fetchone()[0]
 
     # A database that already runs 0007 has loans but no fee columns; rolling back must work too.
-    with migration_transaction(target, create=False, dry_run=False) as (config, pg):
+    with migrations(empty) as (config, pg):
         command.downgrade(config, "0007_pg_perf_tuning")
         assert fee_columns(pg) == 0
         pg.execute("INSERT INTO books(id,title,source_url,checked_at) VALUES (1,'T','https://example.org/1','2026-01-01')")
@@ -133,7 +99,7 @@ def test_upgrade_existing_schema_and_rollback(target):
         assert pg.execute("SELECT fee_status, fee_amount FROM catalog_loans").fetchone() == ("none", 0)
     from app.database.postgres import PostgresStore
 
-    store = PostgresStore(target)
+    store = PostgresStore(empty)
     try:
         with pytest.raises(RuntimeError, match="cancel"), store.connect() as db:
             db.execute("DELETE FROM sessions")
@@ -146,10 +112,9 @@ def test_upgrade_existing_schema_and_rollback(target):
         store.close()
 
 
-def test_pipeline_failure_never_commits_or_contaminates_next_checkout(source, target):
+def test_pipeline_failure_never_commits_or_contaminates_next_checkout(target):
     from app.database.postgres import PostgresStore
 
-    migrate(target, sqlite_path=source.path)
     store = PostgresStore(target, min_size=1, max_size=1)
     try:
         with store.connect() as db:
@@ -177,13 +142,11 @@ def test_pipeline_failure_never_commits_or_contaminates_next_checkout(source, ta
 
 
 @pytest.fixture
-def direct_pair(source, target, tmp_path, monkeypatch):
+def direct_pair(target, tmp_path, monkeypatch):
     from app.main import create_app
 
     monkeypatch.setenv("LLM_PROVIDER", "none")
     monkeypatch.setenv("ENABLE_VECTORS", "false")
-    monkeypatch.delenv("UTH_DEFENSE_DEMO", raising=False)
-    migrate(target, sqlite_path=source.path)
     headers = {"X-Requested-With": "LibraryAssistant"}
     apps = [
         create_app(tmp_path / node, testing=True, postgres_url=target, node=node)
@@ -347,7 +310,6 @@ def test_postgres_two_nodes_release_an_expired_hold_once(direct_pair):
 
     def sweep(client):
         with client.app.state.db() as db:
-            db.execute("BEGIN IMMEDIATE")
             return release_expired_holds(db, client.app.state.settings)
 
     with ThreadPoolExecutor(2) as workers:
@@ -428,11 +390,10 @@ def test_staff_read_rechecks_session_account_and_role(direct_pair):
         assert exc.value.status_code == code
 
 
-def test_public_traffic_does_not_start_admin_reports(source, target, tmp_path, monkeypatch):
+def test_public_traffic_does_not_start_admin_reports(target, tmp_path, monkeypatch):
     from app.main import DashboardSnapshot, create_app
 
-    migrate(target, sqlite_path=source.path)
-    for name in ("UTH_DATABASE_URL", "UTH_DEFENSE_DEMO", "UTH_NODE", "SMTP_HOST"):
+    for name in ("UTH_NODE", "SMTP_HOST"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("UTH_POSTGRES_URL", target)
     monkeypatch.setenv("ENABLE_VECTORS", "false")
@@ -507,7 +468,6 @@ def test_postgres_api(direct_pair):
         assert a.get("/api/admin/" + route).status_code == 200, route
     for route in ("memory", "shelf", "study-updates"):
         assert a.get("/api/" + route).status_code == 200, route
-    assert a.post("/api/admin/backup").status_code == 409
     assert a.post("/api/auth/logout").status_code == 200
     assert a.get("/api/auth/me").status_code == 401
 
@@ -550,24 +510,16 @@ def test_postgres_preview_and_catalog_invalidation(direct_pair, monkeypatch):
     assert b.get("/api/catalog?q=postgresql").json()["total"] == 0
 
 
-def test_undo_import_from_sqlite(source, target):
+def test_undo_import_restores_the_older_record(target):
     from app.database.postgres import PostgresStore
     from app.services.editorial import remember_batch, undo_batch
 
-    with source.connect() as db:
-        db.execute(
-            "INSERT INTO books(title,source_url,checked_at) VALUES('Old','https://example.org/new','2026-01-01')"
-        )
-        old = dict(db.execute("SELECT * FROM books WHERE title='Old'").fetchone())
-        db.execute("UPDATE books SET title='New',published=1 WHERE id=?", (old["id"],))
-        remember_batch(db, "books", 5, {old["id"]: old})
-    migrate(target, sqlite_path=source.path)
     store = PostgresStore(target)
-    try:
-        with store.connect() as db:
-            assert undo_batch(db, 1, {"role": "admin", "id": 5}) == "books"
-            assert db.execute(
-                "SELECT title,published FROM books WHERE id=?", (old["id"],)
-            ).fetchone() == ("Old", False)
-    finally:
-        store.close()
+    with store.connect() as db:
+        db.execute("INSERT INTO books(title,source_url,checked_at) VALUES('Old','https://example.org/new','2026-01-01')")
+        old = dict(db.execute("SELECT * FROM books WHERE title='Old'").fetchone())
+        db.execute("UPDATE books SET title='New',published=TRUE WHERE id=?", (old["id"],))
+        remember_batch(db, "books", 5, {old["id"]: old})
+    with store.connect() as db:
+        assert undo_batch(db, 1, {"role": "admin", "id": 5}) == "books"
+        assert db.execute("SELECT title,published FROM books WHERE id=?", (old["id"],)).fetchone() == ("Old", False)

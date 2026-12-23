@@ -3,13 +3,14 @@ import os
 import secrets
 import socket
 import subprocess
-import sys
 import tempfile
 import threading
 import time
+from contextlib import closing
 from pathlib import Path
 
 import uvicorn
+from _postgres_test import postgres_fixture
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -17,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     if not (ROOT / "frontend/dist/index.html").is_file():
         raise SystemExit("Run npm run build --prefix frontend first")
-    with tempfile.TemporaryDirectory(prefix="uth-ui-") as directory, socket.socket() as sock:
+    with tempfile.TemporaryDirectory(prefix="uth-ui-") as directory, postgres_fixture() as dsn, socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = str(sock.getsockname()[1])
         env = os.environ.copy()
@@ -30,18 +31,16 @@ def main():
             "SYSTEMDRIVE", "LOCALAPPDATA", "APPDATA", "PROGRAMFILES", "PROGRAMFILES(X86)",
         }})
         os.environ.update(
-            DATA_DIR=directory, PYTHON_DOTENV_DISABLED="1", LLM_PROVIDER="none",
+            DATA_DIR=directory, UTH_POSTGRES_URL=dsn, PYTHON_DOTENV_DISABLED="1", LLM_PROVIDER="none",
             ENABLE_VECTORS="false", ALLOWED_ORIGINS=f"http://127.0.0.1:{port}",
         )
-        sys.path.insert(0, str(ROOT / "backend"))
         from app.api.auth import password_hash
-        from app.database.connection import Store
+        from app.database.postgres import open_store
         from app.main import create_app
 
-        store = Store(Path(directory) / "library.sqlite3")
-        with store.connect() as db:
+        with closing(open_store(min_size=1, max_size=1)) as store, store.connect() as db:
             db.execute(
-                "INSERT INTO users(email, name, password_hash, role, active) VALUES (?, ?, ?, 'admin', 1)",
+                "INSERT INTO users(email, name, password_hash, role, active) VALUES (?, ?, ?, 'admin', TRUE)",
                 ("admin@example.test", "Quản trị thử nghiệm", password_hash.hash(password)),
             )
         server = uvicorn.Server(uvicorn.Config(create_app(), log_level="warning"))

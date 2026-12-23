@@ -3,7 +3,6 @@ import logging
 import re
 import secrets
 import smtplib
-import sqlite3
 import time
 from contextlib import contextmanager
 from typing import Annotated
@@ -95,12 +94,8 @@ def optional_user(request: Request):
         'WHERE s.token_hash=? AND s.expires_at>? AND u.active=TRUE'
     )
     params = (hashlib.sha256(token.encode()).hexdigest(), int(time.time()))
-    store = getattr(request.app.state, 'store', None)
-    if (
-        getattr(store, 'postgres', False)
-        and hasattr(store, 'query_one')
-        and getattr(request.app.state.db, '__self__', None) is store
-    ):
+    store = request.app.state.store
+    if getattr(request.app.state.db, '__self__', None) is store:
         row = store.query_one(query, params)
     else:
         with request.app.state.db() as db:
@@ -147,12 +142,10 @@ AdminUser = Annotated[dict, Depends(require_admin)]
 
 
 def ensure_current_account(db, user, *, lock=True):
-    if lock and not db.in_transaction:
-        db.execute('BEGIN IMMEDIATE')
-    row_lock = ' FOR NO KEY UPDATE' if (lock and getattr(db, 'postgres', False)) else ''
+    row_lock = ' FOR NO KEY UPDATE' if lock else ''
     if not db.execute('SELECT id FROM users WHERE id=? AND password_hash=? AND active=TRUE' + row_lock, (user['id'], user['password_hash'])).fetchone():
         raise HTTPException(409, 'Tài khoản đã thay đổi trong khi xử lý. Vui lòng đăng nhập lại.')
-    session_lock = ' FOR SHARE' if (lock and getattr(db, 'postgres', False)) else ''
+    session_lock = ' FOR SHARE' if lock else ''
     if '_session_token_hash' in user and not db.execute('SELECT 1 FROM sessions WHERE token_hash=? AND user_id=? AND expires_at>?' + session_lock,
             (user['_session_token_hash'], user['id'], int(time.time()))).fetchone():
         raise expired_session(secure=bool(user.get('_secure_cookies', False)))
@@ -162,11 +155,8 @@ _DEFAULT_ENSURE_CURRENT_ACCOUNT = ensure_current_account
 
 
 def read_database(request):
-    store = getattr(request.app.state, 'store', None)
-    if (
-        getattr(store, 'postgres', False)
-        and getattr(request.app.state.db, '__self__', None) is store
-    ):
+    store = request.app.state.store
+    if getattr(request.app.state.db, '__self__', None) is store:
         return store.connect(read_only=True)
     return request.app.state.db()
 
@@ -177,10 +167,9 @@ def staff_database(request, user, *, write=False, roles=('admin', 'librarian')):
     placeholders = ','.join('?' for _ in allowed)
     db_ctx = request.app.state.db() if write else read_database(request)
     with db_ctx as db:
-        db.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
-        if (not write and getattr(db, 'postgres', False) and '_session_token_hash' in user
+        if (not write and '_session_token_hash' in user
                 and ensure_current_account is _DEFAULT_ENSURE_CURRENT_ACCOUNT):
-            # Recheck account, session and role against the same PostgreSQL snapshot.
+            # Recheck account, session and role against the same snapshot.
             row = db.execute(
                 'SELECT u.role, EXISTS (SELECT 1 FROM sessions s WHERE s.user_id=u.id '
                 'AND s.token_hash=? AND s.expires_at>?) AS session_valid '
@@ -226,11 +215,10 @@ def start_session(request, response, user_id, expected_hash):
         db.execute('DELETE FROM sessions WHERE expires_at<=?', (now,))
         db.execute('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES (?,?,?)', (token_hash, user_id, now + 86400 * 7))
         # Cap active concurrent sessions per account without evicting the newly inserted session on ties.
-        order = 'issued_order' if getattr(db, 'postgres', False) else 'rowid'
         db.execute(
-            f'''DELETE FROM sessions WHERE user_id=? AND token_hash<>? AND token_hash NOT IN (
+            '''DELETE FROM sessions WHERE user_id=? AND token_hash<>? AND token_hash NOT IN (
                    SELECT token_hash FROM sessions WHERE user_id=?
-                   ORDER BY expires_at DESC, (token_hash = ?) DESC, {order} DESC LIMIT ?
+                   ORDER BY expires_at DESC, (token_hash = ?) DESC, issued_order DESC LIMIT ?
                )''',
             (user_id, token_hash, user_id, token_hash, MAX_SESSIONS_PER_USER),
         )
@@ -246,7 +234,7 @@ def register(body: Registration, request: Request, response: Response):
         with request.app.state.db() as db:
             cursor = db.execute('INSERT INTO users(email,name,password_hash) VALUES (?,?,?) RETURNING *', (body.email, body.name, hashed))
             user = public_user(cursor.fetchone())
-    except (sqlite3.IntegrityError, UniqueViolation):
+    except UniqueViolation:
         raise HTTPException(409, 'Không thể đăng ký email này. Hãy đăng nhập hoặc dùng email khác.')
     start_session(request, response, user['id'], hashed)
     return {'user': user}
@@ -322,16 +310,14 @@ def issue_reset_code(db, user_id):
 def _email_reset_code(connect, email):
     """Runs after the response, so neither timing nor content reveals whether the account exists."""
     with connect() as db:
-        db.execute('BEGIN IMMEDIATE')
-        lock = ' FOR NO KEY UPDATE' if getattr(db, 'postgres', False) else ''
         # Staff accounts can change library data, so another administrator resets those in person.
-        user = db.execute("SELECT id FROM users WHERE email=? AND active=TRUE AND role='reader'" + lock, (email,)).fetchone()
+        user = db.execute("SELECT id FROM users WHERE email=? AND active=TRUE AND role='reader' FOR NO KEY UPDATE", (email,)).fetchone()
         if not user:
             return
         pending = db.execute('SELECT issued_at FROM password_resets WHERE user_id=?', (user['id'],)).fetchone()
         sent = db.execute(
             "SELECT count(*) FROM audit WHERE action='password.code.email' AND target=? "
-            "AND created_at>strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 day')", (str(user['id']),),
+            "AND created_at>now() - interval '1 day'", (str(user['id']),),
         ).fetchone()[0]
         if sent >= RESET_EMAILS_PER_DAY or (pending and time.time() - pending['issued_at'] < 120):
             return
@@ -372,11 +358,9 @@ class PasswordReset(AccountEmail):
 def reset_password(body: PasswordReset, request: Request):
     hashed = password_hash.hash(body.new_password)
     with request.app.state.db() as db:
-        db.execute('BEGIN IMMEDIATE')
         row = db.execute(
             'SELECT r.user_id, r.code_hash, r.issued_at, r.attempts FROM password_resets r '
-            'JOIN users u ON u.id=r.user_id WHERE u.email=? AND u.active=TRUE'
-            + (' FOR UPDATE OF r' if getattr(db, 'postgres', False) else ''), (body.email,),
+            'JOIN users u ON u.id=r.user_id WHERE u.email=? AND u.active=TRUE FOR UPDATE OF r', (body.email,),
         ).fetchone()
         usable = bool(row) and row['attempts'] < RESET_CODE_ATTEMPTS and time.time() - row['issued_at'] < RESET_CODE_MINUTES * 60
         valid = password_hash.verify(body.code, row['code_hash'] if usable else DUMMY_HASH) and usable

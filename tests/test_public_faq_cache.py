@@ -31,7 +31,7 @@ def test_catalog_warmup_runs_without_blocking_startup(monkeypatch, tmp_path):
     from app.services import catalog, named_title
     from fastapi.testclient import TestClient
 
-    for key in ('UTH_DATABASE_URL', 'UTH_NODE', 'UTH_ORIGIN_SECRET', 'CRAWL_SEEDS'):
+    for key in ('UTH_NODE', 'UTH_ORIGIN_SECRET', 'CRAWL_SEEDS'):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv('LLM_PROVIDER', 'none')
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
@@ -40,10 +40,10 @@ def test_catalog_warmup_runs_without_blocking_startup(monkeypatch, tmp_path):
     finish = threading.Event()
     original = catalog.search_local
 
-    def warm(db, query):
+    def warm(*args, **options):
         started.set()
         finish.wait(5)
-        return original(db, query)
+        return original(*args, **options)
 
     monkeypatch.setattr(catalog, 'search_local', warm)
     app = create_app(tmp_path)

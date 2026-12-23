@@ -37,24 +37,16 @@ def conversation(db, user_id, row):
 @router.get('/conversations')
 def conversations(request: Request, user: CurrentUser, q: Annotated[str, Query(max_length=120)] = ''):
     with read_database(request) as db:
-        db.execute('BEGIN')
         ensure_current_account(db, user, lock=False)
         if q.strip():
             needle = normalize(q)
             if not needle:
                 return []
-            if getattr(db, 'postgres', False):
-                return [dict(row) for row in db.execute(
-                    """SELECT id,title,created_at,updated_at FROM conversations c
-                    WHERE c.user_id=? AND (strpos(fold_catalog(c.title),?)>0 OR EXISTS (
-                        SELECT 1 FROM messages m WHERE m.conversation_id=c.id
-                        AND strpos(fold_catalog(substr(m.content,1,16000)),?)>0))
-                    ORDER BY updated_at DESC,id DESC LIMIT 200""", (user['id'], needle, needle))]
-            db.create_function('fold_text', 1, normalize, deterministic=True)
             return [dict(row) for row in db.execute(
                 """SELECT id,title,created_at,updated_at FROM conversations c
-                WHERE c.user_id=? AND (instr(fold_text(c.title),?) OR EXISTS (
-                    SELECT 1 FROM messages m WHERE m.conversation_id=c.id AND instr(fold_text(substr(m.content,1,16000)),?)))
+                WHERE c.user_id=? AND (strpos(fold_catalog(c.title),?)>0 OR EXISTS (
+                    SELECT 1 FROM messages m WHERE m.conversation_id=c.id
+                    AND strpos(fold_catalog(substr(m.content,1,16000)),?)>0))
                 ORDER BY updated_at DESC,id DESC LIMIT 200""", (user['id'], needle, needle))]
         return [
             dict(x)
@@ -68,7 +60,6 @@ def conversations(request: Request, user: CurrentUser, q: Annotated[str, Query(m
 @router.get('/conversations/{conversation_id}')
 def get_conversation(conversation_id: Annotated[int, Path(gt=0, le=9223372036854775807)], request: Request, user: CurrentUser):
     with read_database(request) as db:
-        db.execute('BEGIN')
         ensure_current_account(db, user, lock=False)
         row = db.execute('SELECT * FROM conversations WHERE id=? AND user_id=?', (conversation_id, user['id'])).fetchone()
         if not row:
@@ -106,7 +97,6 @@ def _favorites(db, ids):
 @router.post('/memory/books/{row_id}')
 def pin_book(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)], request: Request, user: CurrentUser):
     with request.app.state.db() as db:
-        db.execute('BEGIN IMMEDIATE')
         ensure_current_account(db,user)
         profile = profile_for(db,user['id'])
         if not profile.enabled:
@@ -124,7 +114,6 @@ def pin_book(row_id: Annotated[int, Path(gt=0, le=9223372036854775807)], request
 @router.put('/memory')
 def save_memory(body: Profile, request: Request, user: CurrentUser):
     with request.app.state.db() as db:
-        db.execute('BEGIN IMMEDIATE')
         ensure_current_account(db, user)
         if not body.enabled:
             db.execute('DELETE FROM reader_memory WHERE user_id=?', (user['id'],))
@@ -147,7 +136,6 @@ def save_memory(body: Profile, request: Request, user: CurrentUser):
 @router.get('/export')
 def export(request: Request, user: CurrentUser):
     with read_database(request) as db:
-        db.execute('BEGIN')
         ensure_current_account(db, user, lock=False)
         rows = db.execute('SELECT * FROM conversations WHERE user_id=? ORDER BY id', (user['id'],)).fetchall()
         by_conversation = {row['id']: [] for row in rows}

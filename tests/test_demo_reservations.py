@@ -69,20 +69,6 @@ def test_sample_circulation_keeps_stock_and_due_date_consistent(tmp_path, monkey
         assert other.put(route).status_code==200
 
 
-def test_existing_reservation_can_be_checked_out_after_upgrade(tmp_path, monkeypatch):
-    import sqlite3
-    path=tmp_path/'library.sqlite3'
-    with sqlite3.connect(path) as db:
-        db.execute('CREATE TABLE demo_reservations (book_id INTEGER NOT NULL, user_id INTEGER NOT NULL, PRIMARY KEY(book_id,user_id))')
-    monkeypatch.setenv('ENABLE_DEMO_RESERVATIONS','true')
-    with TestClient(create_app(tmp_path,testing=True),headers=HEADERS) as client:
-        register(client,'reader@example.test')
-        with client.app.state.db() as db:
-            db.execute('INSERT INTO demo_reservations(book_id,user_id) SELECT 2,id FROM users')
-        assert client.get(PATH).json()['books'][1]['due_date'] is None
-        assert client.post(PATH+'/2/checkout').status_code==200
-
-
 def test_overdue_sample_loan_can_be_returned_but_not_renewed(tmp_path,monkeypatch):
     monkeypatch.setenv('ENABLE_DEMO_RESERVATIONS','true')
     route=PATH+'/2'

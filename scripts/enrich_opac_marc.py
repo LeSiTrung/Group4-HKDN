@@ -3,6 +3,7 @@ import argparse
 import json
 import re
 import sys
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -11,11 +12,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / 'backend') not in sys.path:
     sys.path.insert(0, str(ROOT / 'backend'))
 
-from app.database.connection import Store
+from app.database.postgres import open_store
 from app.services.knowledge import today
 from app.services.opac_catalog import BASE, stage_pack
 
-from ._db_guard import ensure_local_sqlite_safe
 from .collect_opac import read_snapshot
 
 
@@ -61,34 +61,30 @@ def stage_marc(directory, urls):
 
 def apply_marc(db_factory, records):
     with db_factory() as db:
-        db.execute('BEGIN IMMEDIATE')
         return db.executemany("""
             INSERT INTO book_marc (book_id,source_url,checked_at,snapshot_sha256,subjects,summary,audience)
-            SELECT id,source_url,?,?,?,?,? FROM books WHERE source_url=? AND published=1
+            SELECT id,source_url,?,?,?,?,? FROM books WHERE source_url=? AND published
             ON CONFLICT(book_id) DO UPDATE SET
                 source_url=excluded.source_url, checked_at=excluded.checked_at,
                 snapshot_sha256=excluded.snapshot_sha256, subjects=excluded.subjects,
                 summary=excluded.summary, audience=excluded.audience
             WHERE book_marc.source_url<>excluded.source_url OR book_marc.checked_at<excluded.checked_at
-        """,((*metadata,url) for url,*metadata in records)).rowcount
+        """,[(*metadata,url) for url,*metadata in records])
 
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('collection',type=Path)
-    parser.add_argument('--apply',type=Path,metavar='LIBRARY_SQLITE',help='Enrich an existing catalog database.')
+    parser.add_argument('--apply',action='store_true',help='Enrich the catalog in UTH_POSTGRES_URL.')
     args=parser.parse_args()
-    if args.apply:
-        if not args.apply.is_file():
-            parser.error('--apply requires an existing catalog database.')
-        ensure_local_sqlite_safe(args.apply)
     if not (args.collection/'records').is_dir():
         parser.error('Missing collector records directory.')
     books,inventory=stage_pack(args.collection/'catalog-listings.jsonl',args.collection/'catalog-listings-manifest.json')
     records,report=stage_marc(args.collection/'records',{book.source_url for book in books})
     report.update(pack_sha256=inventory['pack_sha256'],applied=0)
     if args.apply and records:
-        report['applied']=apply_marc(Store(args.apply).connect,records)
+        with closing(open_store()) as store:
+            report['applied']=apply_marc(store.connect,records)
     print(json.dumps(report,ensure_ascii=False))
 
 

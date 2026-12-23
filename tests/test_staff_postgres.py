@@ -1,13 +1,12 @@
 """PostgreSQL compares text and isolates writers its own way: what staff search for, and two of them at work at once."""
-import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
 import pytest
+from app.api import admin
 from app.main import create_app
 from fastapi.testclient import TestClient
-
-pytestmark = pytest.mark.skipif(not os.getenv('UTH_TEST_PG'), reason='PostgreSQL compares text its own way')
 
 
 @pytest.fixture
@@ -49,14 +48,20 @@ def test_a_list_is_found_in_small_letters_and_without_accents(staff, path, words
         assert staff.get(path, params={'q': other, 'page': 1}).json()['total'] == (path.endswith('knowledge') and other == '%'), other
 
 
-def test_two_librarians_importing_the_same_file_add_it_once(staff):
+def test_two_librarians_importing_the_same_file_add_it_once(staff, monkeypatch):
     entry = {'title': 'Phòng học nhóm', 'question': 'Đặt phòng học nhóm thế nào?', 'answer': 'Đăng ký tại quầy.', 'category': 'service',
              'source_url': 'https://example.test/rooms', 'source_title': 'LIC', 'checked_at': '2026-01-01', 'status': 'needs_confirmation'}
     assert staff.post('/api/admin/users', json={
         'name': 'Thủ thư', 'email': 'other@example.test', 'password': 'Synthetic-password-123', 'role': 'librarian'}).status_code == 201
     other = TestClient(staff.app, headers={'X-Requested-With': 'LibraryAssistant'})
     assert other.post('/api/auth/login', json={'email': 'other@example.test', 'password': 'Synthetic-password-123'}).status_code == 200
-    together = Barrier(2)
+    together, insert = Barrier(2), admin.insert_knowledge
+
+    def slowly(*args):
+        time.sleep(0.3)  # long enough for the other import to look for duplicates
+        return insert(*args)
+
+    monkeypatch.setattr(admin, 'insert_knowledge', slowly)
 
     def send(client):
         together.wait(timeout=5)

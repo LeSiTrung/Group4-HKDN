@@ -1,8 +1,8 @@
 """Strictly read-only catalog quality auditor for UTH Library metadata.
 
 Supports local catalog JSON arrays/wrappers, OPAC listing JSONL, OPAC MARC
-snapshots, DSpace item snapshots, LIC source manifests, and read-only SQLite
-catalogs (opened via ``?mode=ro`` + ``PRAGMA query_only = ON``).
+snapshots, DSpace item snapshots and LIC source manifests. To check the running
+library, export its books as JSON from the admin workspace and pass that file.
 
 Makes zero network, socket, HTTP, or write calls against input sources.
 Every check maps explicitly to the three engineering priorities:
@@ -21,13 +21,11 @@ import html.entities
 import ipaddress
 import json
 import re
-import sqlite3
 import sys
 import time
 import unicodedata
 from collections import Counter
 from collections.abc import Iterator
-from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -731,7 +729,7 @@ def _normalize_catalog_dict(
         if isinstance(raw_marc.get("summary"), str) and raw_marc["summary"]:
             description = "\n".join(filter(None, (description, raw_marc["summary"])))
 
-    # SQLite books_discovery / book_marc companion MARC columns.
+    # Companion MARC columns of an exported catalogue.
     if isinstance(row.get("marc_subjects"), str) and row["marc_subjects"]:
         subjects = "; ".join(filter(None, (subjects, row["marc_subjects"])))
     if isinstance(row.get("marc_summary"), str) and row["marc_summary"]:
@@ -1299,479 +1297,6 @@ def _read_text_with_encoding_check(
         return raw_bytes.decode("utf-8", errors="replace")
 
 
-_SQLITE_BOOK_COLUMNS = (
-    "id",
-    "book_id",
-    "uuid",
-    "title",
-    "author",
-    "year",
-    "kind",
-    "source_url",
-    "url",
-    "material_type",
-    "format",
-    "subjects",
-    "description",
-    "call_number",
-    "shelf_location",
-    "holdings",
-    "isbn",
-    "isbn10",
-    "isbn13",
-    "isbns",
-)
-
-
-def _build_sqlite_catalog_query(db: sqlite3.Connection, source_label: str) -> str:
-    """Select the richest read-only catalog query (LEFT JOIN book_marc when present)."""
-    objects = {
-        (row[0], row[1])
-        for row in db.execute(
-            "SELECT type, name FROM sqlite_master WHERE type IN ('table', 'view')"
-        )
-    }
-    if ("table", "books") in objects:
-        book_cols = {
-            row[1] for row in db.execute("PRAGMA table_info(books)").fetchall()
-        }
-        selected_book_cols = [
-            f"b.{col}" for col in _SQLITE_BOOK_COLUMNS if col in book_cols
-        ]
-        book_select = ", ".join(selected_book_cols) if selected_book_cols else "b.*"
-        if ("table", "book_marc") in objects:
-            marc_cols = {
-                row[1] for row in db.execute("PRAGMA table_info(book_marc)").fetchall()
-            }
-            if "book_id" in marc_cols:
-                extra_selects: list[str] = []
-                col_aliases = (
-                    ("subjects", "marc_subjects"),
-                    ("summary", "marc_summary"),
-                    ("audience", "marc_audience"),
-                    ("source_url", "marc_source_url"),
-                    ("isbn", "marc_isbn"),
-                    ("call_number", "marc_call_number"),
-                )
-                for col_name, alias in col_aliases:
-                    if col_name in marc_cols:
-                        extra_selects.append(f"m.{col_name} AS {alias}")
-                for raw_col in ("marc_json", "raw_marc", "marc"):
-                    if raw_col in marc_cols:
-                        extra_selects.append(f"m.{raw_col} AS marc_json")
-                        break
-                select_clause = book_select + (
-                    ", " + ", ".join(extra_selects) if extra_selects else ""
-                )
-                return (
-                    f"SELECT {select_clause} FROM books b "
-                    "LEFT JOIN book_marc m ON m.book_id = b.id "
-                    "ORDER BY b.id"
-                )
-    if ("view", "books_discovery") in objects:
-        return "SELECT * FROM books_discovery ORDER BY id"
-    if ("table", "books") in objects:
-        return f"SELECT {book_select} FROM books b ORDER BY b.id"
-    raise ValueError(
-        f"SQLite database {source_label} has no 'books' table or 'books_discovery' view."
-    )
-
-
-def _sqlite_readonly_uri(path: Path) -> str:
-    """Build strictly read-only SQLite URI avoiding WAL/SHM sidecar creation when no active WAL exists."""
-    resolved = path.resolve()
-    wal_path = Path(f"{resolved}-wal")
-    has_non_empty_wal = wal_path.exists() and wal_path.stat().st_size > 0
-    if has_non_empty_wal:
-        return f"{resolved.as_uri()}?mode=ro"
-    return f"{resolved.as_uri()}?mode=ro&immutable=1"
-
-
-def _iter_sqlite_catalog(path: Path, source_label: str) -> Iterator[NormalizedRecord]:
-    """Stream catalog rows from SQLite strictly read-only (``?mode=ro[&immutable=1]`` + ``query_only``)."""
-    uri = _sqlite_readonly_uri(path)
-    with closing(sqlite3.connect(uri, uri=True, timeout=5)) as db:
-        db.execute("PRAGMA query_only = ON")
-        query = _build_sqlite_catalog_query(db, source_label)
-        cursor = db.execute(query)
-        col_idx = {desc[0]: pos for pos, desc in enumerate(cursor.description or ())}
-
-        i_id = col_idx.get("id")
-        i_book_id = col_idx.get("book_id")
-        i_uuid = col_idx.get("uuid")
-        i_title = col_idx.get("title")
-        i_author = col_idx.get("author")
-        i_year = col_idx.get("year")
-        i_kind = col_idx.get("kind")
-        i_source_url = col_idx.get("source_url")
-        i_url = col_idx.get("url")
-        i_material_type = col_idx.get("material_type")
-        i_format = col_idx.get("format")
-        i_subjects = col_idx.get("subjects")
-        i_description = col_idx.get("description")
-        i_call_number = col_idx.get("call_number")
-        i_shelf_location = col_idx.get("shelf_location")
-        i_marc_call_number = col_idx.get("marc_call_number")
-        i_holdings = col_idx.get("holdings")
-        i_marc_subjects = col_idx.get("marc_subjects")
-        i_marc_summary = col_idx.get("marc_summary")
-        i_marc_source_url = col_idx.get("marc_source_url")
-        i_marc_json = col_idx.get("marc_json")
-        isbn_indices = tuple(
-            col_idx[k]
-            for k in ("isbn", "isbn10", "isbn13", "isbns", "marc_isbn")
-            if k in col_idx
-        )
-        text_field_cols = tuple(
-            (key, col_idx[key])
-            for key in (
-                "title",
-                "author",
-                "subjects",
-                "description",
-                "material_type",
-                "format",
-                "call_number",
-                "shelf_location",
-                "holdings",
-                "marc_subjects",
-                "marc_summary",
-                "marc_audience",
-            )
-            if key in col_idx
-        )
-
-        # Fast path when schema matches the standard books + optional book_marc table
-        # (no extra url/material/call_number/holdings/isbn/marc_json columns).
-        standard_fast_path = (
-            i_id is not None
-            and i_title is not None
-            and i_author is not None
-            and i_year is not None
-            and i_kind is not None
-            and i_source_url is not None
-            and i_subjects is not None
-            and i_description is not None
-            and i_url is None
-            and i_material_type is None
-            and i_format is None
-            and i_call_number is None
-            and i_shelf_location is None
-            and i_marc_call_number is None
-            and i_holdings is None
-            and i_marc_json is None
-            and not isbn_indices
-        )
-
-        idx = 0
-        if standard_fast_path:
-            empty_list: list[Any] = []
-            i_marc_audience = col_idx.get("marc_audience")
-            while True:
-                batch = cursor.fetchmany(256)
-                if not batch:
-                    break
-                for row in batch:
-                    raw_id = row[i_id]
-                    if raw_id is None:
-                        record_id = f"record-{idx}"
-                    elif type(raw_id) is int:
-                        record_id = str(raw_id)
-                    else:
-                        rid_s = str(raw_id)
-                        record_id = rid_s if rid_s.strip() else f"record-{idx}"
-
-                    raw_title = row[i_title]
-                    raw_author = row[i_author]
-                    year = row[i_year]
-                    raw_kind = row[i_kind]
-                    raw_source_url = row[i_source_url]
-
-                    title = (
-                        raw_title
-                        if type(raw_title) is str or raw_title is None
-                        else str(raw_title)
-                    )
-                    author = (
-                        raw_author
-                        if type(raw_author) is str or raw_author is None
-                        else str(raw_author)
-                    )
-                    kind = (
-                        raw_kind
-                        if type(raw_kind) is str or raw_kind is None
-                        else str(raw_kind)
-                    )
-                    source_url = (
-                        raw_source_url
-                        if type(raw_source_url) is str or raw_source_url is None
-                        else str(raw_source_url)
-                    )
-
-                    raw_subjects = row[i_subjects]
-                    subjects = (
-                        raw_subjects
-                        if type(raw_subjects) is str
-                        else ("" if raw_subjects is None else str(raw_subjects))
-                    )
-                    raw_desc = row[i_description]
-                    description = (
-                        raw_desc
-                        if type(raw_desc) is str
-                        else ("" if raw_desc is None else str(raw_desc))
-                    )
-
-                    text_fields: dict[str, str] = {}
-                    if type(raw_title) is str and raw_title:
-                        text_fields["title"] = raw_title
-                    if type(raw_author) is str and raw_author:
-                        text_fields["author"] = raw_author
-                    if type(raw_subjects) is str and raw_subjects:
-                        text_fields["subjects"] = raw_subjects
-                    if type(raw_desc) is str and raw_desc:
-                        text_fields["description"] = raw_desc
-
-                    extra_urls: list[tuple[str, str]] = empty_list
-                    if i_marc_source_url is not None:
-                        msu = row[i_marc_source_url]
-                        if (
-                            type(msu) is str
-                            and msu
-                            and msu != source_url
-                            and msu.strip()
-                        ):
-                            extra_urls = [("book_marc.source_url", msu)]
-
-                    if i_marc_subjects is not None:
-                        ms = row[i_marc_subjects]
-                        if type(ms) is str and ms:
-                            text_fields["marc_subjects"] = ms
-                            subjects = f"{subjects}; {ms}" if subjects else ms
-                    if i_marc_summary is not None:
-                        msum = row[i_marc_summary]
-                        if type(msum) is str and msum:
-                            text_fields["marc_summary"] = msum
-                            description = (
-                                f"{description}\n{msum}" if description else msum
-                            )
-                    if i_marc_audience is not None:
-                        maud = row[i_marc_audience]
-                        if type(maud) is str and maud:
-                            text_fields["marc_audience"] = maud
-
-                    yield NormalizedRecord(
-                        record_index=idx,
-                        record_id=record_id,
-                        source_file=source_label,
-                        schema="sqlite_catalog",
-                        title=title,
-                        author=author,
-                        year=year,
-                        kind=kind,
-                        kind_explicit=bool(kind and kind.strip()),
-                        source_url=source_url,
-                        extra_urls=extra_urls,
-                        isbns=empty_list,
-                        subjects=subjects,
-                        description=description,
-                        material_type="",
-                        call_number="",
-                        holdings="",
-                        marc_fields=empty_list,
-                        text_fields=text_fields,
-                    )
-                    idx += 1
-            return
-
-        while True:
-            batch = cursor.fetchmany(256)
-            if not batch:
-                break
-            for row in batch:
-                raw_id = (
-                    (row[i_id] if i_id is not None else None)
-                    or (row[i_book_id] if i_book_id is not None else None)
-                    or (row[i_uuid] if i_uuid is not None else None)
-                )
-                record_id = (
-                    str(raw_id)
-                    if raw_id is not None and str(raw_id).strip()
-                    else f"record-{idx}"
-                )
-
-                raw_title = row[i_title] if i_title is not None else None
-                raw_author = row[i_author] if i_author is not None else None
-                year = row[i_year] if i_year is not None else None
-                raw_source_url = row[i_source_url] if i_source_url is not None else None
-                raw_url = row[i_url] if i_url is not None else None
-                extra_urls = []
-                if raw_source_url is None and i_url is not None:
-                    raw_source_url = raw_url
-                elif isinstance(raw_url, str) and raw_url and raw_url != raw_source_url:
-                    extra_urls.append(("url", raw_url))
-
-                raw_kind = row[i_kind] if i_kind is not None else None
-                kind_explicit = raw_kind is not None and str(raw_kind).strip() != ""
-                raw_mat = (
-                    (row[i_material_type] if i_material_type is not None else None)
-                    or (row[i_format] if i_format is not None else None)
-                    or ""
-                )
-                material_type = raw_mat if isinstance(raw_mat, str) else str(raw_mat)
-                if not kind_explicit and material_type.strip():
-                    raw_kind = material_type
-                    kind_explicit = True
-
-                raw_subjects = row[i_subjects] if i_subjects is not None else ""
-                subjects = (
-                    raw_subjects
-                    if isinstance(raw_subjects, str)
-                    else str(raw_subjects or "")
-                )
-                raw_desc = row[i_description] if i_description is not None else ""
-                description = (
-                    raw_desc if isinstance(raw_desc, str) else str(raw_desc or "")
-                )
-
-                raw_call = (
-                    (row[i_call_number] if i_call_number is not None else None)
-                    or (row[i_shelf_location] if i_shelf_location is not None else None)
-                    or (
-                        row[i_marc_call_number]
-                        if i_marc_call_number is not None
-                        else None
-                    )
-                    or ""
-                )
-                call_number = raw_call if isinstance(raw_call, str) else str(raw_call)
-                raw_holdings = row[i_holdings] if i_holdings is not None else ""
-                holdings = (
-                    raw_holdings
-                    if isinstance(raw_holdings, str)
-                    else str(raw_holdings or "")
-                )
-
-                isbns: list[str] = []
-                for pos in isbn_indices:
-                    val = row[pos]
-                    if val:
-                        isbns.extend(_extract_isbns_from_value(val))
-
-                if i_marc_source_url is not None:
-                    msu = row[i_marc_source_url]
-                    if isinstance(msu, str) and msu.strip() and msu != raw_source_url:
-                        extra_urls.append(("book_marc.source_url", msu))
-
-                marc_fields: list[dict[str, str]] = []
-                if i_marc_json is not None:
-                    raw_mj = row[i_marc_json]
-                    if isinstance(raw_mj, str) and raw_mj.strip():
-                        try:
-                            parsed_marc = json.loads(raw_mj)
-                        except json.JSONDecodeError:
-                            parsed_marc = None
-                        if isinstance(parsed_marc, list):
-                            for entry in parsed_marc:
-                                if (
-                                    isinstance(entry, dict)
-                                    and isinstance(entry.get("tag"), str)
-                                    and isinstance(entry.get("value"), str)
-                                ):
-                                    tag = entry["tag"]
-                                    val = entry["value"]
-                                    marc_fields.append({"tag": tag, "value": val})
-                                    if tag == "020":
-                                        _, _, subs = _parse_marc_value(val)
-                                        isbns.extend(
-                                            v for code, v in subs if code == "a"
-                                        )
-                                    elif tag == "856":
-                                        _, _, subs = _parse_marc_value(val)
-                                        for code, v in subs:
-                                            if code == "u":
-                                                extra_urls.append(("marc.856", v))
-                                    elif tag in ("050", "090"):
-                                        _, _, subs = _parse_marc_value(val)
-                                        joined_call = " ".join(
-                                            v for code, v in subs if code in ("a", "b")
-                                        )
-                                        if joined_call:
-                                            call_number = "; ".join(
-                                                filter(None, (call_number, joined_call))
-                                            )
-                        elif isinstance(parsed_marc, dict):
-                            if (
-                                isinstance(parsed_marc.get("subjects"), str)
-                                and parsed_marc["subjects"]
-                            ):
-                                subjects = "; ".join(
-                                    filter(None, (subjects, parsed_marc["subjects"]))
-                                )
-                            if (
-                                isinstance(parsed_marc.get("summary"), str)
-                                and parsed_marc["summary"]
-                            ):
-                                description = "\n".join(
-                                    filter(None, (description, parsed_marc["summary"]))
-                                )
-
-                if i_marc_subjects is not None:
-                    ms = row[i_marc_subjects]
-                    if isinstance(ms, str) and ms:
-                        subjects = f"{subjects}; {ms}" if subjects else ms
-                if i_marc_summary is not None:
-                    msum = row[i_marc_summary]
-                    if isinstance(msum, str) and msum:
-                        description = f"{description}\n{msum}" if description else msum
-
-                text_fields = {}
-                for key, pos in text_field_cols:
-                    val = row[pos]
-                    if isinstance(val, str) and val:
-                        text_fields[key] = val
-                if marc_fields:
-                    for idx_m, entry in enumerate(marc_fields):
-                        text_fields[f"marc[{idx_m}].{entry['tag']}"] = entry["value"]
-
-                yield NormalizedRecord(
-                    record_index=idx,
-                    record_id=record_id,
-                    source_file=source_label,
-                    schema="sqlite_catalog",
-                    title=raw_title
-                    if isinstance(raw_title, str)
-                    else (None if raw_title is None else str(raw_title)),
-                    author=raw_author
-                    if isinstance(raw_author, str)
-                    else (None if raw_author is None else str(raw_author)),
-                    year=year,
-                    kind=raw_kind
-                    if isinstance(raw_kind, str)
-                    else (None if raw_kind is None else str(raw_kind)),
-                    kind_explicit=kind_explicit,
-                    source_url=raw_source_url
-                    if isinstance(raw_source_url, str)
-                    else (None if raw_source_url is None else str(raw_source_url)),
-                    extra_urls=extra_urls,
-                    isbns=isbns,
-                    subjects=subjects,
-                    description=description,
-                    material_type=material_type,
-                    call_number=call_number,
-                    holdings=holdings,
-                    marc_fields=marc_fields,
-                    text_fields=text_fields,
-                )
-                idx += 1
-
-
-def load_sqlite_catalog(
-    path: Path, source_label: str
-) -> tuple[list[NormalizedRecord], str]:
-    """Read catalog rows from SQLite strictly read-only (``?mode=ro`` + ``query_only``)."""
-    return list(_iter_sqlite_catalog(path, source_label)), "sqlite_catalog"
-
-
 def load_jsonl_catalog(
     path: Path,
     source_label: str,
@@ -2053,9 +1578,6 @@ def load_inputs(
                     ".json",
                     ".jsonl",
                     ".ndjson",
-                    ".sqlite3",
-                    ".sqlite",
-                    ".db",
                 ):
                     expanded.append((child, True))
         else:
@@ -2066,18 +1588,7 @@ def load_inputs(
         suffix = file_path.suffix.lower()
         sha256 = _file_sha256(file_path)
 
-        if suffix in (".sqlite3", ".sqlite", ".db"):
-            records, schema = load_sqlite_catalog(file_path, label)
-            all_records.extend(records)
-            source_files.append(
-                {
-                    "path": label,
-                    "schema": schema,
-                    "records": len(records),
-                    "sha256": sha256,
-                }
-            )
-        elif suffix in (".jsonl", ".ndjson"):
+        if suffix in (".jsonl", ".ndjson"):
             records, schema = load_jsonl_catalog(file_path, label, parse_findings)
             all_records.extend(records)
             source_files.append(
@@ -3807,7 +3318,7 @@ def _infer_dataset_scope(
     if all_under_repo_data:
         return (
             "repo_sample_data",
-            "Auditing tracked repository sample/seed data under data/ — NOT the ~27,969-book local production SQLite catalog (22,401 OPAC + 5,568 DSpace).",
+            "Auditing tracked repository sample/seed data under data/ — NOT the ~27,969-book production catalog (22,401 OPAC + 5,568 DSpace).",
         )
     return (
         "external_or_runtime_dataset",
@@ -3827,9 +3338,6 @@ def _expand_input_paths(input_paths: list[Path]) -> list[tuple[Path, bool]]:
                     ".json",
                     ".jsonl",
                     ".ndjson",
-                    ".sqlite3",
-                    ".sqlite",
-                    ".db",
                 ):
                     expanded.append((child, True))
         else:
@@ -3891,17 +3399,7 @@ def audit_inputs(
         suffix = file_path.suffix.lower()
         sha256 = _file_sha256(file_path)
 
-        if suffix in (".sqlite3", ".sqlite", ".db"):
-            count = _audit_stream(_iter_sqlite_catalog(file_path, label), dup_tracker)
-            source_files.append(
-                {
-                    "path": label,
-                    "schema": "sqlite_catalog",
-                    "records": count,
-                    "sha256": sha256,
-                }
-            )
-        elif suffix in (".jsonl", ".ndjson"):
+        if suffix in (".jsonl", ".ndjson"):
             file_parse_findings: list[Finding] = []
             records, schema = load_jsonl_catalog(file_path, label, file_parse_findings)
             findings.extend(file_parse_findings)
@@ -4217,7 +3715,7 @@ def render_markdown(report: dict[str, Any]) -> str:
 
 
 def _ensure_safe_output_path(output_path: Path, input_paths: list[Path]) -> None:
-    """Prevent accidental overwrite of any input file or SQLite companion file."""
+    """Prevent accidental overwrite of any input file."""
     target = output_path.resolve()
     protected: set[Path] = set()
     for raw in input_paths:
@@ -4229,11 +3727,9 @@ def _ensure_safe_output_path(output_path: Path, input_paths: list[Path]) -> None
                 )
         else:
             protected.add(resolved)
-            for suffix in ("-wal", "-shm", "-journal"):
-                protected.add(Path(str(resolved) + suffix).resolve())
     if target in protected:
         raise ValueError(
-            f"Output path '{output_path}' must not overwrite an input or SQLite companion file."
+            f"Output path '{output_path}' must not overwrite an input file."
         )
 
 
@@ -4302,7 +3798,7 @@ def main(argv: list[str] | None = None) -> int:
             if out_path is not None:
                 _ensure_safe_output_path(out_path, args.input)
         report = audit_inputs(args.input, dataset_scope=args.dataset_scope)
-    except (OSError, ValueError, sqlite3.DatabaseError) as error:
+    except (OSError, ValueError) as error:
         print(f"Audit failed: {error}", file=sys.stderr)
         return 2
 

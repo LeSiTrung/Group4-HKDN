@@ -31,10 +31,6 @@ def _iso(seconds):
     return datetime.fromtimestamp(seconds, UTC).strftime('%Y-%m-%dT%H:%M:%SZ') if seconds else None
 
 
-def _lock(db):
-    return ' FOR UPDATE' if getattr(db, 'postgres', False) else ''
-
-
 def describe(row):
     """One payment as the reader and the desk see it. An abandoned attempt reads as expired."""
     status = row['status']
@@ -56,7 +52,7 @@ def start_payment(db, user_id):
     if not vnpay.configured():
         raise HTTPException(409, 'Website chưa mở thanh toán trực tuyến. Bạn hãy đóng phí tại quầy thư viện.')
     loans = db.execute(
-        "SELECT id, fee_amount FROM catalog_loans WHERE user_id=? AND fee_status='unpaid' ORDER BY id" + _lock(db),
+        "SELECT id, fee_amount FROM catalog_loans WHERE user_id=? AND fee_status='unpaid' ORDER BY id FOR UPDATE",
         (user_id,),
     ).fetchall()
     amount = sum(loan['fee_amount'] for loan in loans)
@@ -87,7 +83,7 @@ def start_payment(db, user_id):
 def settle_from_gateway(db, params):
     """Apply one verified IPN call and return VNPAY's (RspCode, Message)."""
     payment = db.execute(
-        'SELECT * FROM fee_payments WHERE txn_ref=?' + _lock(db), (params.get('vnp_TxnRef', ''),),
+        'SELECT * FROM fee_payments WHERE txn_ref=? FOR UPDATE', (params.get('vnp_TxnRef', ''),),
     ).fetchone()
     if payment is None:
         return '01', 'Order not found'
@@ -106,7 +102,7 @@ def settle_from_gateway(db, params):
         status = 'paid'
         for item in db.execute(
             'SELECT i.amount, l.id, l.fee_status FROM fee_payment_loans i JOIN catalog_loans l ON l.id=i.loan_id '
-            'WHERE i.payment_id=? ORDER BY l.id' + (' FOR UPDATE OF l' if getattr(db, 'postgres', False) else ''),
+            'WHERE i.payment_id=? ORDER BY l.id FOR UPDATE OF l',
             (payment['id'],),
         ).fetchall():
             if item['fee_status'] != 'unpaid':
@@ -114,7 +110,7 @@ def settle_from_gateway(db, params):
                 status = 'review'
                 continue
             db.execute(
-                "UPDATE catalog_loans SET fee_status='paid', fee_settled_at=strftime('%Y-%m-%dT%H:%M:%SZ','now'), fee_note=? WHERE id=?",
+                "UPDATE catalog_loans SET fee_status='paid', fee_settled_at=now(), fee_note=? WHERE id=?",
                 (f'VNPAY thử nghiệm, mã giao dịch {number}', item['id']),
             )
             db.execute(

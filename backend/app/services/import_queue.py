@@ -1,20 +1,18 @@
-"""Bounded, single-process preview jobs. Only explicit batch commits modify the catalog."""
+"""Preview jobs for uploaded files, kept in PostgreSQL so they outlive a restart. Only explicit batch commits modify the catalog."""
 import base64
 import hashlib
 import json
 import logging
-import os
-import re
-import sqlite3
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import PureWindowsPath
-from time import monotonic, time
+from time import time
 from uuid import uuid4
 
 from fastapi import HTTPException
 
 from ..config import clamped_int
+from ..database.errors import Conflict, Unavailable
 from .document_import import (
     MAX_FILE_BYTES,
     MAX_FILES_PER_REQUEST,
@@ -23,6 +21,7 @@ from .document_import import (
 )
 
 TTL = 3600
+logger = logging.getLogger(__name__)
 
 
 def preview_owner(user):
@@ -30,100 +29,65 @@ def preview_owner(user):
 
 
 class ImportQueue:
-    _enforce_local_cap = True
-    _keep_completed = True
+    """Each job belongs to its uploader. A job whose worker died is taken over once its lease runs out."""
 
-    def __init__(self, directory=None):
+    def __init__(self, store):
+        self.store = store
+        self.worker = uuid4().hex
         self.pool = ThreadPoolExecutor(max_workers=clamped_int('IMPORT_WORKERS', 2, 1, 2),
                                        thread_name_prefix='import-preview')
         self.lock = threading.Lock()
-        self.jobs = {}
-        self.timer = None
-        self.directory = directory
-        if directory is not None:
-            directory.mkdir(mode=0o700, exist_ok=True)
-            with self.lock:
-                self._restore()
-                if self.jobs:
-                    self._schedule()
+        self.jobs = {}  # being parsed by this worker; the rest is in the database
 
     def _save(self, job, files, defaults=None):
-        if self.directory is None:
-            return
-        # A pending snapshot contains the inputs. A completed one keeps only
-        # the preview and the PDFs needed for side-by-side review.
-        record = {k: job[k] for k in ('id', 'owner', 'target', 'state', 'files', 'completed',
-                                      'deadline', 'preview', 'error') if k in job}
+        record = {
+            k: job[k]
+            for k in (
+                'id',
+                'owner',
+                'target',
+                'state',
+                'files',
+                'completed',
+                'deadline',
+                'preview',
+                'error',
+            )
+            if k in job
+        }
         record['defaults'] = defaults
-        record['data'] = {i: base64.b64encode(raw).decode('ascii') for i, raw in files.items()}
-        path = self.directory / (job['id'] + '.json')
-        temp = path.with_suffix('.part')
-        try:
-            with temp.open('x', encoding='utf8') as stream:
-                json.dump(record, stream, ensure_ascii=False)
-                stream.flush()
-                os.fsync(stream.fileno())
-            temp.replace(path)
-        finally:
-            temp.unlink(missing_ok=True)
-
-    def _restore(self):
-        for path in sorted(self.directory.iterdir(), key=lambda p: p.stat().st_mtime):
-            if not re.fullmatch(r'[0-9a-f]{32}\.(json|part)', path.name):
-                continue
-            if path.suffix == '.part':
-                path.unlink()
-                continue
-            try:
-                job = json.loads(path.read_text(encoding='utf8'))
-                remaining = job['deadline'] - time()
-                if remaining <= 0 or job['id'] != path.stem:
-                    path.unlink()
-                    continue
-                if job['target'] not in ('knowledge', 'books') or not job['owner'] or not job['files']:
-                    raise ValueError('Invalid preview metadata')
-                data = {int(i): base64.b64decode(raw, validate=True) for i, raw in job.pop('data').items()}
-                job['pdfs'] = {i: raw for i, raw in data.items() if job['files'][i].lower().endswith('.pdf')}
-                defaults = job.pop('defaults')
-                if job['state'] == 'queued':
-                    files = [(name, data[i]) for i, name in enumerate(job['files'])]
-                    params = {'target': job['target'], 'defaults': defaults}
-                    job['future'] = self.pool.submit(self._run, job, files, params)
-                elif job['state'] in ('ready', 'failed'):
-                    if job['state'] == 'ready' and not isinstance(job['preview']['items'], list):
-                        raise ValueError('Invalid preview contents')
-                    job['expires'] = monotonic() + remaining
-                else:
-                    raise ValueError('Unknown preview state')
-                self.jobs[job['id']] = job
-            except (KeyError, IndexError, TypeError, ValueError, AttributeError):
-                logging.getLogger(__name__).warning('Discarding invalid import preview %s', path.stem)
-                path.unlink(missing_ok=True)
+        record['data'] = {i: base64.b64encode(raw).decode() for i, raw in files.items()}
+        blob = json.dumps(record, ensure_ascii=False).encode()
+        with self.store.transaction() as pg:
+            if job['state'] == 'queued':
+                pg.execute('SELECT pg_advisory_xact_lock(417206)')
+                total, own = pg.execute(
+                    'SELECT count(*),count(*) FILTER(WHERE owner=%s) FROM previews WHERE deadline>extract(epoch FROM now())',
+                    (job['owner'],),
+                ).fetchone()
+                if total >= 24 or own >= 5:
+                    raise HTTPException(429, 'Hàng đợi xem trước đã đầy.')
+                pg.execute(
+                    "INSERT INTO previews VALUES(%s,%s,%s,%s,%s,%s,now()+interval '90 seconds')",
+                    (
+                        job['id'],
+                        job['owner'],
+                        job['target'],
+                        job['deadline'],
+                        blob,
+                        self.worker,
+                    ),
+                )
+            else:
+                pg.execute(
+                    'UPDATE previews SET record=%s,deadline=%s,lease=NULL WHERE id=%s AND worker=%s',
+                    (blob, job['deadline'], job['id'], self.worker),
+                )
 
     def _remove(self, key):
-        if self.directory is not None:
-            (self.directory / (key + '.json')).unlink(missing_ok=True)
         job = self.jobs.pop(key)
         if 'future' in job:
             job['future'].cancel()
-
-    def _sweep(self):
-        with self.lock:
-            self._expire()
-            self.timer = None
-            if self.jobs:
-                self._schedule()
-
-    def _schedule(self):
-        if self.timer is None:
-            self.timer = threading.Timer(60, self._sweep)
-            self.timer.daemon = True
-            self.timer.start()
-
-    def _expire(self):
-        for key in list(self.jobs):
-            if self.jobs[key].get('expires', float('inf')) <= monotonic():
-                self._remove(key)
 
     def submit(self, owner, files, **params):
         if not 1 <= len(files) <= MAX_FILES_PER_REQUEST or sum(len(f[1]) for f in files) > MAX_FILE_BYTES:
@@ -135,30 +99,14 @@ class ImportQueue:
         job = {'id': key, 'owner': owner, 'target': params['target'], 'state': 'queued',
                'files': [name for name, _ in files], 'completed': 0, 'deadline': time() + TTL}
         job['pdfs'] = {i: raw for i, (name, raw) in enumerate(files) if name.lower().endswith('.pdf')}
-        raw_files = {i: raw for i, (_, raw) in enumerate(files)}
-        if not self._enforce_local_cap:
-            try:
-                self._save(job, raw_files, params.get('defaults'))
-            except OSError:
-                raise HTTPException(503, 'Không thể lưu tác vụ nền. Hãy thử phân tích trực tiếp.') from None
-            with self.lock:
-                self._expire()
-                self.jobs[key] = job
-                self._schedule()
-                job['future'] = self.pool.submit(self._run, job, files, params)
-                return {'id': key, 'state': 'queued'}
+        try:
+            self._save(job, {i: raw for i, (_, raw) in enumerate(files)}, params.get('defaults'))
+        except (OSError, Unavailable):
+            raise HTTPException(503, 'Không thể lưu tác vụ nền. Hãy thử phân tích trực tiếp.') from None
         with self.lock:
-            self._expire()
-            if len(self.jobs) >= 24 or sum(existing['owner'] == owner for existing in self.jobs.values()) >= 5:
-                raise HTTPException(429, 'Hàng đợi đầy. Hãy xóa bản xem trước cũ hoặc thử lại sau.')
-            try:
-                self._save(job, raw_files, params.get('defaults'))
-            except OSError:
-                raise HTTPException(503, 'Không thể lưu tác vụ nền. Hãy thử phân tích trực tiếp.') from None
             self.jobs[key] = job
-            self._schedule()
             job['future'] = self.pool.submit(self._run, job, files, params)
-            return {'id': key, 'state': 'queued'}
+        return {'id': key, 'state': 'queued'}
 
     def _run(self, job, files, params):
         def progress(completed):
@@ -176,62 +124,118 @@ class ImportQueue:
         except DocumentImportError as exc:
             final = {'state': 'failed', 'error': str(exc)}
         except Exception as exc:  # noqa: BLE001 - isolate the failed preview from other jobs
-            logging.getLogger(__name__).warning('Preview failed: %s', type(exc).__name__)
+            logger.warning('Preview failed: %s', type(exc).__name__)
             final = {'state': 'failed', 'error': 'Không thể đọc tệp. Kiểm tra định dạng rồi tải lại.'}
         with self.lock:
             if job['id'] not in self.jobs:
                 return
-            job.update(**final, expires=monotonic() + TTL, deadline=time() + TTL)
+            job.update(**final, deadline=time() + TTL)
             if job['state'] == 'failed':
                 job['pdfs'].clear()
             snapshot = dict(job)
             pdfs = dict(job['pdfs'])
-        saved = True
         try:
             self._save(snapshot, pdfs)
-        except (OSError, sqlite3.Error) as exc:
-            saved = False
-            logging.getLogger(__name__).warning(
-                'Could not persist completed preview %s',
-                job['id'],
-                extra={'error_type': type(exc).__name__},
-            )
+        except (OSError, Conflict, Unavailable) as exc:
+            # The queued copy stays in the database: once its lease runs out, a worker parses it again.
+            logger.warning('Could not persist completed preview %s', job['id'], extra={'error_type': type(exc).__name__})
         with self.lock:
-            if job['id'] not in self.jobs:
-                if saved and self.directory is not None:
-                    (self.directory / (job['id'] + '.json')).unlink(missing_ok=True)
-                return
-            if not saved:
-                job['temporary'] = True
-            elif not self._keep_completed:
-                self.jobs.pop(job['id'], None)
+            self.jobs.pop(job['id'], None)
+
+    def recover(self):
+        with self.lock:
+            pending = [
+                k
+                for k, j in self.jobs.items()
+                if j.get('future') and not j['future'].done()
+            ]
+        with self.store.transaction() as pg:
+            pg.execute(
+                "UPDATE previews SET lease=now()+interval '90 seconds' WHERE worker=%s AND lease IS NOT NULL AND id=ANY(%s)",
+                (self.worker, pending),
+            )
+            jobs = pg.execute(
+                """UPDATE previews SET worker=%s,lease=now()+interval '90 seconds'
+                WHERE lease<now() AND deadline>extract(epoch FROM now()) RETURNING record""",
+                (self.worker,),
+            ).fetchall()
+        decoded = []
+        for (blob,) in jobs:
+            try:
+                job = json.loads(blob)
+                if not isinstance(job, dict):
+                    raise TypeError('Invalid preview payload')
+                raw = job.pop('data')
+                defaults = job.pop('defaults')
+                if not isinstance(raw, dict) or not isinstance(job.get('files'), list):
+                    raise TypeError('Invalid preview data')
+                files = [
+                    (name, base64.b64decode(raw[str(i)], validate=True))
+                    for i, name in enumerate(job['files'])
+                ]
+                job['pdfs'] = {
+                    i: data
+                    for i, (name, data) in enumerate(files)
+                    if name.lower().endswith('.pdf')
+                }
+                job_id = job['id']
+                target = job['target']
+            except (ValueError, TypeError, KeyError, IndexError, AttributeError) as exc:
+                logger.warning(
+                    'preview_decode_failed',
+                    extra={'error_type': type(exc).__name__},
+                )
+                continue
+            decoded.append((job_id, job, files, target, defaults))
+        if decoded:
+            with self.lock:
+                for job_id, job, files, target, defaults in decoded:
+                    if job_id in self.jobs:
+                        continue
+                    self.jobs[job_id] = job
+                    job['future'] = self.pool.submit(
+                        self._run,
+                        job,
+                        files,
+                        {'target': target, 'defaults': defaults},
+                    )
 
     def list_jobs(self, owner, target):
+        with self.store.transaction() as pg:
+            rows = pg.execute(
+                'SELECT record FROM previews WHERE owner=%s AND target=%s AND deadline>extract(epoch FROM now()) ORDER BY deadline DESC',
+                (owner, target),
+            )
+            records = [json.loads(blob) for (blob,) in rows]
         with self.lock:
-            self._expire()
-            return [{k: job[k] for k in ('id', 'files', 'state', 'completed', 'error', 'deadline', 'temporary') if k in job}
-                    for job in reversed(self.jobs.values()) if job['owner'] == owner and job['target'] == target]
+            progress = {key: {'state': job['state'], 'completed': job['completed']} for key, job in self.jobs.items()}
+        return [
+            {**{k: job[k] for k in ('id', 'files', 'state', 'completed', 'error', 'deadline') if k in job}, **progress.get(job['id'], {})}
+            for job in records
+        ]
 
     def access(self, owner, key, *, remove=False, pdf=None):
-        with self.lock:
-            self._expire()
-            job = self.jobs.get(key)
-            if not job or job['owner'] != owner:
-                raise HTTPException(404, 'Tác vụ không tồn tại hoặc đã hết hạn.')
-            if remove:
-                self._remove(key)
-                return {'ok': True}
-            if job['state'] != 'ready':
-                raise HTTPException(409, 'Chưa có kết quả xem trước.')
-            if pdf is not None:
-                if pdf not in job['pdfs']:
-                    raise HTTPException(404, 'Không có tệp PDF này.')
-                return job['pdfs'][pdf]
-            return job['preview']
+        condition = ' WHERE owner=%s AND id=%s AND deadline>extract(epoch FROM now())'
+        sql = f'DELETE FROM previews{condition} RETURNING id' if remove else f'SELECT record FROM previews{condition}'
+        with self.store.transaction() as pg:
+            row = pg.execute(sql, (owner, key)).fetchone()
+        if not row:
+            raise HTTPException(404, 'Tác vụ không tồn tại hoặc đã hết hạn.')
+        if remove:
+            with self.lock:
+                if key in self.jobs:
+                    self._remove(key)
+            return {'ok': True}
+        job = json.loads(row[0])
+        if job['state'] != 'ready':
+            raise HTTPException(409, 'Chưa có kết quả xem trước.')
+        if pdf is not None:
+            if str(pdf) not in job['data']:
+                raise HTTPException(404, 'Không có tệp PDF này.')
+            return base64.b64decode(job['data'][str(pdf)])
+        return job['preview']
 
     def close(self):
         with self.lock:
             self.jobs.clear()
-            if self.timer:
-                self.timer.cancel()
         self.pool.shutdown(wait=True, cancel_futures=True)

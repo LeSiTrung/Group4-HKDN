@@ -31,7 +31,6 @@ def recommendations(request: Request, user: CurrentUser, field: str):
     if field not in FIELDS:
         raise HTTPException(422, "Hãy chọn ngành trong danh sách.")
     with read_database(request) as db:
-        db.execute("BEGIN")
         ensure_current_account(db, user, lock=False)
         interests = [
             r[0]
@@ -41,30 +40,16 @@ def recommendations(request: Request, user: CurrentUser, field: str):
         ]
         terms = [(normalize_catalog(t), t) for t in FIELDS[field]]
         interests = set(map(normalize_catalog, interests)) - {""}
-        # Only server-defined phrases enter MATCH. FTS treats underscores as
-        # token characters, while normalize_catalog treats them as spaces.
-        match = (
-            "{title subjects} : (" + " OR ".join(f'"{word}"' for word, _ in terms) + ")"
+        # Only server-defined phrases enter the query. Titles weigh A, subjects C.
+        match = " | ".join(
+            "(" + " <-> ".join(f"'{token}':AC" for token in phrase.split()) + ")"
+            for phrase, _ in terms
+            if phrase.split()
         )
         ranked = []
-        if getattr(db, "postgres", False):
-            ts_phrases = [
-                " <-> ".join(f"'{token}':AC" for token in phrase.split())
-                for phrase, _ in terms
-                if phrase.split()
-            ]
-            from_clause = "FROM books b JOIN book_search bs ON bs.book_id=b.id"
-            predicate = "bs.published=TRUE AND bs.search_vector @@ to_tsquery('simple', ?)"
-            match = " | ".join(f"({expr})" for expr in ts_phrases)
-        else:
-            from_clause = "FROM books b"
-            predicate = """b.id IN (
-                SELECT rowid FROM books_fts WHERE books_fts MATCH ?
-                UNION ALL SELECT id FROM books WHERE instr(title,'_') OR instr(subjects,'_')
-            )"""
         for row in db.execute(
-            f"""SELECT b.id,b.title,b.author,b.year,b.kind,b.subjects {from_clause}
-            WHERE {predicate} AND b.published=TRUE AND NOT EXISTS (
+            """SELECT b.id,b.title,b.author,b.year,b.kind,b.subjects FROM books b JOIN book_search bs ON bs.book_id=b.id
+            WHERE bs.published=TRUE AND bs.search_vector @@ to_tsquery('simple', ?) AND b.published=TRUE AND NOT EXISTS (
                 SELECT 1 FROM study_shelf s WHERE s.user_id=? AND s.book_id=b.id
             )""",
             (match, user["id"]),
@@ -103,7 +88,6 @@ def follow_topic(body: TopicChoice, request: Request, user: CurrentUser):
     if len(title) < 2:
         raise HTTPException(422, "Hãy nhập chủ đề dài ít nhất hai ký tự.")
     with request.app.state.db() as db:
-        db.execute("BEGIN IMMEDIATE")
         ensure_current_account(db, user)
         uid = user["id"]
         if body.follow:
@@ -137,30 +121,6 @@ def follow_topic(body: TopicChoice, request: Request, user: CurrentUser):
 
 def _topic_news(db, topics, day, normalize):
     """Read two bounded feeds per group; never share a reader's news across requests."""
-    if not getattr(db, "postgres", False):
-        # SQLite is in-process: executing small indexed reads is cheaper than preparing
-        # the compound query in this backend. Keep its original per-topic recipe.
-        db.create_function("study_text", 1, normalize, deterministic=True)
-        news = []
-        for row in topics:
-            term = normalize(row["topic"])
-            if not term:
-                continue
-            for item in db.execute(
-                """SELECT title FROM books WHERE id>? AND published=TRUE
-                     AND instr(study_text(title),?)>0 ORDER BY id DESC LIMIT 3""",
-                (row["last_book"], term),
-            ):
-                news.append({"topic": row["topic"], "title": item["title"]})
-            for item in db.execute(
-                """SELECT title FROM knowledge WHERE published=TRUE AND checked_at>=?
-                    AND (valid_from IS NULL OR valid_from<=?) AND (valid_until IS NULL OR valid_until>=?)
-                    AND instr(study_text(title),?)>0 ORDER BY checked_at DESC LIMIT 3""",
-                (row["followed_on"], day, day, term),
-            ):
-                news.append({"topic": row["topic"], "title": item["title"], "knowledge": True})
-        return news
-
     contains = "strpos(fold_catalog(title),?)>0"
     terms = [(topic, normalized) for topic in topics if (normalized := normalize(topic["topic"]))]
     news = []
@@ -204,7 +164,6 @@ def study_updates(request: Request, user: CurrentUser):
 
     day = today()
     with read_database(request) as db:
-        db.execute("BEGIN")
         ensure_current_account(db, user, lock=False)
         topics = [
             dict(r)
@@ -265,7 +224,6 @@ def mail_choice(body: MailChoice, request: Request, user: CurrentUser):
     now = int(time.time())
     email_key = "study_mail_cooldown:" + hashlib.sha256(user["email"].strip().lower().encode("utf-8")).hexdigest()[:32]
     with request.app.state.db() as db:
-        db.execute("BEGIN IMMEDIATE")
         ensure_current_account(db, user)
         if body.action == "disable":
             db.execute(
@@ -336,13 +294,12 @@ class ShelfEntry(BaseModel):
 
 
 def shelf_rows(db, uid):
-    order = "issued_order" if getattr(db, "postgres", False) else "rowid"
     return [
         dict(r)
         for r in db.execute(
-            f"""SELECT b.id,b.title,b.author,b.year,b.kind,b.source_url,s.collection,s.note
+            """SELECT b.id,b.title,b.author,b.year,b.kind,b.source_url,s.collection,s.note
            FROM study_shelf s JOIN books b ON b.id=s.book_id
-           WHERE s.user_id=? AND b.published=TRUE ORDER BY s.{order} DESC""",
+           WHERE s.user_id=? AND b.published=TRUE ORDER BY s.issued_order DESC""",
             (uid,),
         )
     ]
@@ -351,7 +308,6 @@ def shelf_rows(db, uid):
 @router.get("/shelf")
 def shelf(request: Request, user: CurrentUser):
     with read_database(request) as db:
-        db.execute("BEGIN")
         ensure_current_account(db, user, lock=False)
         return shelf_rows(db, user["id"])
 
@@ -364,7 +320,6 @@ def save_entry(
     user: CurrentUser,
 ):
     with request.app.state.db() as db:
-        db.execute("BEGIN IMMEDIATE")
         ensure_current_account(db, user)
         uid = user["id"]
         if not body.collection.strip():
@@ -396,7 +351,6 @@ def remove_entry(
     user: CurrentUser,
 ):
     with request.app.state.db() as db:
-        db.execute("BEGIN IMMEDIATE")
         ensure_current_account(db, user)
         db.execute(
             "DELETE FROM study_shelf WHERE user_id=? AND book_id=?",

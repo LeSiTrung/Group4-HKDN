@@ -176,7 +176,6 @@ def test_public_fee_comparison_reads_checked_at_and_respects_verified_db(tmp_pat
                 "UPDATE knowledge SET checked_at='2026-10-28' WHERE source_url=?",
                 ('https://lic.ut.edu.vn/noi-quy-thu-vien/',),
             )
-            db.commit()
         reply = client.post('/api/chat', json={'message': question}).json()
         by_url = {item['url']: item['checked_at'] for item in reply['sources']}
         assert by_url['https://lic.ut.edu.vn/noi-quy-thu-vien/'] == '2026-10-28'
@@ -187,7 +186,6 @@ def test_public_fee_comparison_reads_checked_at_and_respects_verified_db(tmp_pat
                 "UPDATE knowledge SET status='verified', answer='Mức phí chính thức là 1.000đ/cuốn/ngày.' "
                 "WHERE category='fees'",
             )
-            db.commit()
         verified_reply = client.post('/api/chat', json={'message': question}).json()
         assert 'hai kịch bản là:' not in verified_reply['answer'], verified_reply
 

@@ -1,14 +1,54 @@
 name: uth-library
+x-app: &app
+  image: ${LIBRARY_IMAGE:-uth-library:local}
+  build:
+    context: .
+    args:
+      INSTALL_TTS: ${INSTALL_TTS:-true}
+  env_file: backend/.env
+x-database: &database
+  # Another PostgreSQL 16 server can take over: set UTH_POSTGRES_URL (TLS required) in backend/.env.
+  UTH_POSTGRES_URL: ${UTH_POSTGRES_URL:-postgresql://uth_app:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in backend/.env}@postgres:5432/uth_library}
 services:
-  app:
-    image: ${LIBRARY_IMAGE:-uth-library:local}
-    build:
-      context: .
-      args:
-        INSTALL_TTS: ${INSTALL_TTS:-true}
+  postgres:
+    image: postgres:16-alpine
     restart: unless-stopped
-    env_file: backend/.env
     environment:
+      POSTGRES_DB: uth_library
+      POSTGRES_USER: uth_app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in backend/.env}
+    command: [postgres, -c, shared_buffers=384MB, -c, effective_cache_size=1536MB, -c, work_mem=16MB, -c, maintenance_work_mem=128MB, -c, random_page_cost=1.1, -c, jit=off, -c, max_connections=60]
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - model
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "uth_app", "-d", "uth_library"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      options: {max-size: "10m", max-file: "3"}
+  # Creates the schema in an empty database, upgrades an older one, then exits.
+  init-db:
+    <<: *app
+    command: ["python", "-m", "app.cli", "init-db"]
+    environment: *database
+    networks:
+      - model
+    depends_on:
+      postgres:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+  app:
+    <<: *app
+    restart: unless-stopped
+    environment:
+      <<: *database
       DATA_DIR: /var/lib/library
       COOKIE_SECURE: "true"
       ALLOWED_ORIGINS: https://${SITE_DOMAIN:?Set SITE_DOMAIN in backend/.env}
@@ -21,6 +61,8 @@ services:
         ipv4_address: 172.30.47.3
       model:
     depends_on:
+      init-db:
+        condition: service_completed_successfully
       ollama:
         condition: service_healthy
       qdrant:
@@ -108,6 +150,7 @@ services:
     logging:
       options: {max-size: "10m", max-file: "3"}
 volumes:
+  postgres_data:
   runtime:
   ollama:
   qdrant_data:

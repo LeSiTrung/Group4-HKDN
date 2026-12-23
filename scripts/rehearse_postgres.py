@@ -33,33 +33,42 @@ def docker(*args, check=True):
     )
 
 
-def seed(path):
-    from app.database.connection import Store
-    with Store(path).connect() as db:
-        db.executescript("""
-            INSERT INTO users(id,email,name,password_hash) VALUES(1,'reader@example.test','Đạt','fixture');
+def seed(dsn):
+    from app.database.setup import upgrade
+
+    upgrade(dsn)
+    with psycopg.connect(dsn) as db:
+        db.execute("SET search_path TO uth_library")
+        db.execute("""
+            INSERT INTO users(email,name,password_hash) VALUES('reader@example.test','Đạt','fixture');
             INSERT INTO channel_tokens(channel,access_token,refresh_token,expires_at,updated_at)
             VALUES('zalo','fixture','fixture',9999999999,1);
-            INSERT INTO study_mail(user_id,enabled,challenge,issued,attempts) VALUES(1,1,'fixture',100,2);
+            INSERT INTO study_mail(user_id,enabled,challenge,issued,attempts) VALUES(1,TRUE,'fixture',100,2);
             INSERT INTO knowledge(title,question,answer,category,source_url,source_title,checked_at,status,published)
-            VALUES('Lịch','Mở cửa?','Mở thứ ba','faq','https://example.test/faq','Fixture','2026-01-01','verified',1);
-            INSERT INTO books(id,title,source_url,checked_at,published)
-            VALUES(1,'Giáo trình Python','https://example.test/book','2026-01-01',1);
+            VALUES('Lịch','Mở cửa?','Mở thứ ba','faq','https://example.test/faq','Fixture','2026-01-01','verified',TRUE);
+            INSERT INTO books(title,source_url,checked_at,published)
+            VALUES('Giáo trình Python','https://example.test/book','2026-01-01',TRUE);
             INSERT INTO catalog_stock(book_id,total_copies) VALUES(1,3);
             INSERT INTO catalog_loans(book_id,user_id,status) VALUES(1,1,'checked_out');
         """)
-        db.execute("INSERT INTO sessions VALUES (?,1,9999999999)", (hashlib.sha256(COOKIE.encode()).hexdigest(),))
+        db.execute("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES (%s,1,9999999999)", (hashlib.sha256(COOKIE.encode()).hexdigest(),))
+
+
+def fingerprint(dsn):
+    """Every table with its number of records and a digest of what they hold."""
+    with psycopg.connect(dsn) as db:
+        tables = [row[0] for row in db.execute("SELECT tablename FROM pg_tables WHERE schemaname='uth_library' ORDER BY 1")]
+        return {name: db.execute(f"SELECT count(*),md5(string_agg(t::text,'|' ORDER BY t::text)) FROM uth_library.{name} t").fetchone()
+                for name in tables}
 
 
 def probe(directory, dsn, available, auth):
     from app.main import create_app
-    expected_engine = "postgresql" if dsn else "sqlite"
     with TestClient(create_app(directory, testing=True, postgres_url=dsn)) as client:
         health = client.get("/health")
         ready = client.get("/ready")
         statuses = {"/health": health.status_code, "/ready": ready.status_code}
         require(all(status == 200 for status in statuses.values()), statuses)
-        require(health.json().get("database_engine") == expected_engine, "Unexpected database engine")
         require(ready.json().get("checks", {}).get("database") is True, "Database was not ready")
         response = client.get("/api/catalog", params={"q": "python"})
         response.raise_for_status()
@@ -70,7 +79,7 @@ def probe(directory, dsn, available, auth):
         client.cookies.set("library_session", COOKIE)
         status = client.get("/api/auth/me").status_code
         require(status == auth, f"Auth expected {auth}, got {status}")
-        return {**statuses, "database_engine": expected_engine, "/api/catalog": response.status_code,
+        return {**statuses, "/api/catalog": response.status_code,
                 "available": count, "/api/auth/me": status}
 
 
@@ -155,10 +164,6 @@ def outage_drill(directory, master, recovered):
 
 
 def rehearse(cid, directory, master):
-    from export_postgres_snapshot import export_snapshot
-    from migrate_to_postgres import migrate
-    from verify_postgres_migration import verify_postgres
-
     with psycopg.connect(master, autocommit=True) as db:
         version = db.execute("SHOW server_version").fetchone()[0]
         require(version.startswith("16."), "Expected PostgreSQL 16")
@@ -166,13 +171,12 @@ def rehearse(cid, directory, master):
         db.execute("CREATE DATABASE recovered")
     original = make_conninfo(master, dbname="original")
     recovered = make_conninfo(master, dbname="recovered")
-    seed_path = directory / "seed.sqlite3"
-    seed(seed_path)
-    migrate(original, sqlite_path=seed_path)
+    seed(original)
     report = {"utc": datetime.now(UTC).isoformat(), "postgres": version,
               "image": docker("inspect", "-f", "{{.Image}}", cid).stdout.strip()}
     report["before"] = probe(directory / "before", original, 2, 200)
     archive = "/tmp/uth.dump"
+    archived = fingerprint(original)
     docker("exec", cid, "pg_dump", "-U", "postgres", "-Fc", "-n", "uth_library", "-f", archive, "original")
     report["dump_sha256"] = docker("exec", cid, "sha256sum", archive).stdout.split()[0]
     with psycopg.connect(original) as db:
@@ -188,9 +192,9 @@ def rehearse(cid, directory, master):
         db.execute("CREATE EXTENSION pg_trgm WITH SCHEMA public")
     report["missing_trgm_rollback"] = {"exit": failed.returncode, "partial_schema": False}
     docker(*restore)
-    verified = verify_postgres(recovered, sqlite_path=seed_path)
-    require(verified["ok"], verified["errors"])
-    report["exact_restore"] = verified
+    restored = fingerprint(recovered)
+    require(restored == archived, {name for name in archived if restored.get(name) != archived[name]})
+    report["exact_restore"] = {name: count for name, (count, _) in restored.items()}
     with psycopg.connect(recovered) as db:
         db.execute("SET LOCAL search_path TO uth_library, pg_temp")
         revoked = {
@@ -200,28 +204,7 @@ def rehearse(cid, directory, master):
         }
         require(all(v == 1 for v in revoked.values()), revoked)
     report["revoked"] = revoked
-    # Verify the committed result against an independently sanitized source.
-    from app.database.connection import Store
-    with Store(seed_path).connect() as db:
-        db.executescript("""
-            DELETE FROM sessions;
-            DELETE FROM channel_tokens;
-            UPDATE study_mail SET challenge=NULL, issued=0, attempts=0;
-        """)
-    sanitized = verify_postgres(recovered, sqlite_path=seed_path)
-    require(sanitized["ok"], sanitized["errors"])
-    report["sanitized_tables_matched"] = len(sanitized["tables"])
     report["recovered"] = probe(directory / "recovered", recovered, 2, 401)
-    # Fallback exported from the write-frozen *latest* database preserves the later change.
-    rollback = directory / "rollback"
-    snapshot = rollback / "library.sqlite3"
-    export_snapshot(original, snapshot)
-    with Store(snapshot).connect() as db:
-        require(db.execute("SELECT count(*) FROM sessions").fetchone()[0] == 0, "Leaked sessions")
-        require(db.execute("SELECT count(*) FROM channel_tokens").fetchone()[0] == 0, "Leaked tokens")
-        row = db.execute("SELECT enabled,challenge,issued,attempts FROM study_mail").fetchone()
-        require(tuple(row) == (1, None, 0, 0), "OTP state")
-    report["sqlite_rollback"] = probe(rollback, None, 3, 401)
     report["outage_drill"] = outage_drill(directory / "outage", master, recovered)
     return report
 
@@ -229,7 +212,7 @@ def rehearse(cid, directory, master):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--tests", action="store_true", help="Also run the PostgreSQL and shared test suites")
+    parser.add_argument("--tests", action="store_true", help="Also run the PostgreSQL test suites")
     args = parser.parse_args()
     if args.output.exists() or args.output.is_symlink():
         parser.error("Choose a new output file; an existing report is never replaced.")
@@ -261,14 +244,14 @@ def main():
             report = rehearse(cid, Path(folder), master)
             if args.tests:
                 subprocess.run([sys.executable, "-m", "pytest", "-q", "tests/test_postgres_migration.py",
-                                "tests/test_postgres_search_and_outbox.py", "tests/test_shared.py"],
+                                "tests/test_postgres_search_and_outbox.py"],
                                cwd=ROOT, check=True)
                 report["postgres_tests"] = "passed"
     finally:
         docker("rm", "-fv", cid)
     with args.output.open("x", encoding="utf-8", newline="\n") as output:
         output.write(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
-    print("Verified backup, atomic failure, recovery, session revocation and rollback:", args.output)
+    print("Verified backup, atomic failure, recovery and session revocation:", args.output)
 
 
 if __name__ == "__main__":

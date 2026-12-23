@@ -1,8 +1,8 @@
 import './overview.css'
 import { useEffect, useRef, useState } from 'react'
-import { api, downloadApiFile } from '../services/chatApi.js'
+import { api } from '../services/chatApi.js'
 import { AUDIT_ACTION_LABELS } from '../utils/auditLabels.js'
-import { downloadBlob, localTodayIso } from '../utils/download.js'
+import { downloadBlob } from '../utils/download.js'
 import { QuickActions } from './Today.jsx'
 import { displayDate, displayTime, Empty, ErrorNotice, ExternalLink, Field, Icon, Notice } from './UI.jsx'
 
@@ -399,16 +399,12 @@ function TechnicalSnapshot({ data }) {
 export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, onStart, circulationEnabled = true }) {
   const [reportError, setReportError] = useState('')
   const [reportBusy, setReportBusy] = useState(false)
-  const [backupBusy, setBackupBusy] = useState(false)
-  const [backupError, setBackupError] = useState('')
-  const [backupNotice, setBackupNotice] = useState('')
   const [outboxBusy, setOutboxBusy] = useState('')
   const [outboxError, setOutboxError] = useState('')
   const [outboxNotice, setOutboxNotice] = useState('')
   const [outboxOverride, setOutboxOverride] = useState(null)
   const mounted = useRef(true)
   const outboxPending = useRef(false)
-  const backupPending = useRef(false)
 
   useEffect(() => {
     mounted.current = true
@@ -422,8 +418,6 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, on
   const database = (sample?.data?.database && rows?.database)
     ? { ...rows.database, ...sample.data.database }
     : (sample?.data?.database || rows?.database)
-  const isPostgres = database?.engine === 'postgresql'
-  const isSqlite = database?.engine === 'sqlite'
   const runtimeOutboxNewer = Boolean(
     outboxOverride
     && sample?.time
@@ -435,7 +429,6 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, on
     ? outboxOverride.data
     : (database?.outbox || null)
   const retrieval = sample?.data?.retrieval || rows?.retrieval || null
-  const schemaVersion = runtime?.schema_version ?? database?.schema_version
   const resources = runtime?.resources
   const gib = bytes => (bytes / 1073741824).toLocaleString('vi-VN', { maximumFractionDigits: 1 })
   const llm = rows?.llm
@@ -529,18 +522,13 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, on
     || (rows?.demo_reservations !== undefined && !circulation?.enabled)
 
   const healthItems = [
-    ...(isPostgres ? [{
+    ...(database ? [{
       label: 'Cơ sở dữ liệu PostgreSQL',
       tone: database.healthy === false ? 'warning' : 'success',
       status: database.healthy === false ? 'Gián đoạn' : 'Hoạt động',
       detail: database.pool
         ? `Pool ${database.pool.in_use}/${database.pool.size} (tối đa ${database.pool.max})${database.pool.waiting > 0 ? ` · ${database.pool.waiting} đang chờ` : ''}${database.latency?.sample_window > 0 ? ` · p95 ${database.latency.p95_ms} ms` : ''}`
         : (database.search_engine || 'PostgreSQL FTS + GIN + pg_trgm'),
-    }] : isSqlite ? [{
-      label: 'Cơ sở dữ liệu SQLite',
-      tone: 'success',
-      status: 'Hoạt động',
-      detail: runtime?.fts5_available ? 'WAL · FTS5 sẵn sàng' : 'SQLite cục bộ',
     }] : []),
     ...((database?.nodes || []).filter(node => node.name !== 'laptop').map(node => ({
       label: formatNodeLabel(node.name) + (node.name === database.node ? ' · Đang phục vụ' : ''),
@@ -548,12 +536,6 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, on
       status: node.online ? 'Đã kết nối' : 'Chưa có tín hiệu',
       detail: node.age == null ? 'Chưa ghi nhận kết nối' : `Lần cuối cách đây ${node.age} giây · PostgreSQL trực tiếp`,
     }))),
-    ...(rows?.ha?.nodes || []).filter(node => node.name !== 'laptop').map(node => ({
-      label: formatNodeLabel(node.name) + (node.name === rows.ha.node ? ' · Đang phục vụ' : ''),
-      tone: node.online && node.revision === rows.ha.revision ? 'success' : 'warning',
-      status: node.online ? 'Đã kết nối' : 'Chưa có tín hiệu',
-      detail: node.age == null ? 'Chưa ghi nhận kết nối' : `Lần cuối cách đây ${node.age} giây · Phiên bản dữ liệu ${node.revision}/${rows.ha.revision}`,
-    })),
     vectors !== undefined && {
       label: 'Tìm kiếm ngữ nghĩa (Qdrant)',
       tone: vectors?.configured ? (vectors.ready ? 'success' : 'warning') : '',
@@ -666,28 +648,6 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, on
     } finally {
       outboxPending.current = false
       if (mounted.current) setOutboxBusy('')
-    }
-  }
-
-  async function handleDatabaseBackup() {
-    if (!isSqlite || backupPending.current) return
-    backupPending.current = true
-    setBackupBusy(true)
-    setBackupError('')
-    setBackupNotice('')
-    try {
-      const filename = await downloadApiFile(
-        '/admin/backup',
-        `uth-library-backup-${localTodayIso()}.sqlite3`,
-        { method: 'POST' },
-      )
-      if (!mounted.current) return
-      setBackupNotice(`Đã tải bản sao lưu nhất quán (${filename}). Phiên đăng nhập hiện hành đã được loại bỏ khỏi tệp sao lưu.`)
-    } catch (err) {
-      if (mounted.current) setBackupError(err.message)
-    } finally {
-      backupPending.current = false
-      if (mounted.current) setBackupBusy(false)
     }
   }
 
@@ -865,7 +825,7 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, on
             </section>}
             <BreakdownBars title="PHÂN BỐ THEO CHẾ ĐỘ XỬ LÝ" entries={overview.chatbot?.by_mode} labels={MODE_LABELS} />
             <BreakdownBars title="PHÂN BỐ THEO TRẠNG THÁI TRẢ LỜI" entries={overview.chatbot?.by_status} labels={STATUS_LABELS} />
-            {retrieval && (isPostgres || (retrieval.knowledge?.total ?? 0) > 0 || (retrieval.catalog?.total ?? 0) > 0) && (
+            {retrieval && (
               <div className="breakdown-block">
                 <div className="inline-actions space-between">
                   <span className="eyebrow">HYBRID SEARCH &amp; DỰ PHÒNG (PHIÊN HIỆN TẠI)</span>
@@ -1074,16 +1034,10 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, on
           {runtime && (
             <article className="panel showcase-card">
               <div className="inline-actions space-between showcase-head">
-                <h3>{isPostgres ? 'Tìm kiếm FTS & PostgreSQL' : 'Tìm kiếm FTS5 & Cơ sở dữ liệu'}</h3>
+                <h3>Tìm kiếm & cơ sở dữ liệu</h3>
                 <div className="inline-actions">
-                  <span className="badge info">{isPostgres ? 'PostgreSQL' : 'SQLite FTS5'}</span>
-                  {isPostgres ? (
-                    <span className="badge success">GIN + pg_trgm</span>
-                  ) : runtime.fts5_available !== undefined && (
-                    <span className={`badge ${runtime.fts5_available ? 'success' : 'warning'}`}>
-                      {runtime.fts5_available ? 'Đã kích hoạt' : 'Tắt'}
-                    </span>
-                  )}
+                  <span className="badge info">PostgreSQL</span>
+                  <span className="badge success">GIN + pg_trgm</span>
                 </div>
               </div>
               <p className="muted">
@@ -1106,24 +1060,14 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, on
               </>}
               <dl className="metric-pairs">
                 <div>
-                  <dt>{isPostgres ? 'Sách lập chỉ mục FTS' : 'Sách lập chỉ mục FTS5'}</dt>
-                  <dd>
-                    {isPostgres
-                      ? Number(database?.indexed_books ?? runtime.books_fts_rows ?? 0).toLocaleString('vi-VN')
-                      : (runtime.books_fts_rows !== undefined ? Number(runtime.books_fts_rows).toLocaleString('vi-VN') : '—')}
-                  </dd>
+                  <dt>Sách trong chỉ mục tìm kiếm</dt>
+                  <dd>{database?.indexed_books !== undefined ? Number(database.indexed_books).toLocaleString('vi-VN') : '—'}</dd>
                 </div>
                 <div>
                   <dt>Phiên bản lược đồ DB</dt>
-                  <dd>
-                    {schemaVersion !== undefined
-                      ? (typeof schemaVersion === 'string' && schemaVersion.includes('_')
-                        ? schemaVersion
-                        : `v${schemaVersion}`)
-                      : '—'}
-                  </dd>
+                  <dd>{database?.schema_version ?? '—'}</dd>
                 </div>
-                {isPostgres && database?.pool && (
+                {database?.pool && (
                   <div>
                     <dt>Kết nối pool (đang dùng / tổng)</dt>
                     <dd>
@@ -1132,7 +1076,7 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, on
                     </dd>
                   </div>
                 )}
-                {isPostgres && database?.latency && (
+                {database?.latency && (
                   <div>
                     <dt>Độ trễ DB p50 / p95</dt>
                     <dd>{Number(database.latency.p50_ms ?? 0).toFixed(1)} / {Number(database.latency.p95_ms ?? 0).toFixed(1)} ms</dd>
@@ -1208,30 +1152,10 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, on
           </div>
         </div>
         <div className="panel stack backup-panel">
-          <h3>
-            {isPostgres ? 'Sao lưu cơ sở dữ liệu (PostgreSQL)'
-              : isSqlite ? 'Sao lưu cơ sở dữ liệu (SQLite)' : 'Sao lưu cơ sở dữ liệu'}
-          </h3>
-          {isPostgres && (
-            <p className="subtle">
-              Chế độ PostgreSQL dùng <code>pg_dump -Fc -n uth_library</code> ngoài ứng dụng hoặc <code>scripts/export_postgres_snapshot.py</code> để xuất bản chụp SQLite dự phòng.
-            </p>
-          )}
-          {isSqlite && (
-            <>
-              <p className="subtle">Tạo bản chụp nhất quán trực tuyến (loại bỏ phiên đăng nhập để bảo mật) và lưu về máy quản trị viên.</p>
-              <div className="inline-actions">
-                <button type="button" className="secondary" disabled={busy || backupBusy} onClick={handleDatabaseBackup}>
-                  <Icon name="download" size={16} />{backupBusy ? 'Đang tạo bản sao lưu…' : 'Tải bản sao lưu (.sqlite3)'}
-                </button>
-              </div>
-              <ErrorNotice>{backupError}</ErrorNotice>
-              {backupNotice && <small className="subtle" role="status" aria-atomic="true">{backupNotice}</small>}
-            </>
-          )}
-          {!isPostgres && !isSqlite && (
-            <p className="subtle">Chưa xác định loại cơ sở dữ liệu. Hãy kiểm tra lại trạng thái hệ thống trước khi sao lưu.</p>
-          )}
+          <h3>Sao lưu cơ sở dữ liệu</h3>
+          <p className="subtle">
+            Máy chủ tự sao lưu toàn bộ dữ liệu mỗi đêm bằng <code>pg_dump</code> và kiểm tra lại từng bản. Cách khôi phục nằm trong tài liệu vận hành (<code>docs/operations.md</code>).
+          </p>
         </div>
       </div>
       {audit.length > 0 && (

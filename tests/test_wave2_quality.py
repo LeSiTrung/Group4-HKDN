@@ -4,11 +4,11 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from app.database.connection import Store
 from app.main import create_app
 from app.services import catalog, llm_service
 from app.services.catalog import BookInput, save_book
 from app.services.knowledge import KnowledgeInput, insert_knowledge, today
+from database import Store
 from fastapi.testclient import TestClient
 
 from scripts.benchmark_load import loopback_url
@@ -75,7 +75,7 @@ def test_english_title_with_articles_and_introduction_matches_exact_record_witho
 
 def test_english_article_relaxation_recovers_title_while_preserving_oov_and_vietnamese_precision(tmp_path, monkeypatch):
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
-    store = Store(tmp_path / 'english-relax.sqlite3')
+    store = Store(tmp_path / 'english-relax')
     target = _add_book(store.connect, 'Python Algorithms Handbook', subjects='Computer Science')
     vn_book = _add_book(store.connect, 'Đồ án ô tô cơ bản', subjects='Cơ khí ô tô')
     state = SimpleNamespace(db=store.connect, settings=SimpleNamespace(testing=True))
@@ -95,7 +95,7 @@ def test_english_article_relaxation_recovers_title_while_preserving_oov_and_viet
 
 def test_bilingual_synonym_requires_contiguous_target_phrase(tmp_path, monkeypatch):
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
-    store = Store(tmp_path / 'bilingual-phrase.sqlite3')
+    store = Store(tmp_path / 'bilingual-phrase')
     real_vn_ml = _add_book(store.connect, 'Giáo trình học máy ứng dụng', subjects='Trí tuệ nhân tạo')
     _add_book(
         store.connect,

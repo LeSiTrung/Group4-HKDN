@@ -7,7 +7,7 @@ down_revision = "0008_late_fees"
 
 
 def upgrade():
-    # A fresh import already has both because 0001 mirrors the SQLite layout.
+    # A fresh import already has both because 0001 mirrors the complete layout.
     # Existing reservations stay NULL here; the app gives each one a full hold period when it first sees it.
     op.execute("ALTER TABLE uth_library.catalog_loans ADD COLUMN IF NOT EXISTS hold_until TEXT")
     op.execute(

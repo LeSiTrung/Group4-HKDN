@@ -123,8 +123,8 @@ def clear(db):
         db.execute("DELETE FROM catalog_stock WHERE book_id=?", (book,))
 
 
-def seed_local(folder, secret):
-    """Reset the demo accounts of the demonstration kept in this folder."""
+def seed_local(dsn, secret, folder=None):
+    """Reset the demo accounts of the demonstration kept in this database."""
     from app.main import create_app
 
     # The starter prints the accounts next, so the request log stays out of the way.
@@ -134,7 +134,7 @@ def seed_local(folder, secret):
             warnings.simplefilter("ignore")
             from fastapi.testclient import TestClient
 
-            app = create_app(folder, testing=True)
+            app = create_app(folder, testing=True, postgres_url=dsn)
             with TestClient(app, headers=HEADERS):
                 return seed_demo(app.state.db, lambda: TestClient(app, headers=HEADERS), app.state.settings, secret)
     finally:
@@ -171,7 +171,7 @@ def seed_demo(connect, open_client, settings, secret, *, public=False):
                     "SELECT id FROM books WHERE kind='books' AND published=TRUE AND description LIKE '%Sách truyền thống%' "
                     "AND id NOT IN (SELECT book_id FROM catalog_loans) ORDER BY id LIMIT 1").fetchone()
             if row is None:
-                raise SystemExit("Danh mục trống. Hãy chạy với tệp catalog-demo.sqlite3.")
+                raise SystemExit("Danh mục trống. Hãy chạy với tệp catalog-demo.jsonl.gz.")
             return row[0]
 
         def update(loan, **values):

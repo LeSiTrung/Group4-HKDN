@@ -1,17 +1,19 @@
 import hashlib
 import json
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from app import cli
 from app.config import Settings
-from app.database.connection import Store
 from app.services import embedding_model, llm_service
 from app.services.catalog import BookInput, save_book
-from app.services.knowledge import today
+from app.services.knowledge import seed, today
 from app.services.rag_service import VectorIndex
+from conftest import database
+from database import Store
 from qdrant_client import QdrantClient
 from qdrant_client.models import Distance, VectorParams
 
@@ -285,11 +287,10 @@ def test_relative_export_path_resolves_from_cwd_and_repo_root(int8_export,tmp_pa
         embedding_model.verified_export('does/not/exist/onnx-int8-parity.json')
 
 
-@pytest.mark.own_database
 def test_compact_book_chunks_v2_prepare_restart_fast_path_and_search(tmp_path,monkeypatch):
     monkeypatch.delenv('EMBEDDING_EXPORT',raising=False)
     monkeypatch.setenv('COMPACT_BOOK_CHUNKS','true')
-    Store(tmp_path/'library.sqlite3')
+    store=Store(tmp_path)
     settings=Settings.load(tmp_path,testing=True)
     books=[
         {'id':1,'question':'Giáo trình lập trình Python','aliases':['Tác giả Ẩn','Python; Lập trình'],
@@ -298,6 +299,7 @@ def test_compact_book_chunks_v2_prepare_restart_fast_path_and_search(tmp_path,mo
          'answer':'Thiết kế kết cấu nhịp cầu bê tông cốt thép.'},
     ]
     first=VectorIndex(settings)
+    first.store=store
     first.client=QdrantClient(path=str(tmp_path/'vectors'))
     first.model=_FakeEmbedding()
     try:
@@ -314,6 +316,7 @@ def test_compact_book_chunks_v2_prepare_restart_fast_path_and_search(tmp_path,mo
 
     # Restarted index skips Qdrant scrolling using persisted meta fingerprint for v2 collection.
     restarted=VectorIndex(settings)
+    restarted.store=store
     restarted.client=QdrantClient(path=str(tmp_path/'vectors'))
     restarted.model=_FakeEmbedding()
     try:
@@ -330,7 +333,7 @@ def test_compact_book_chunks_v2_prepare_restart_fast_path_and_search(tmp_path,mo
 def test_prune_legacy_collections_removes_obsolete_v1_and_pre_v1_but_keeps_active_and_foreign(tmp_path,monkeypatch):
     monkeypatch.delenv('EMBEDDING_EXPORT',raising=False)
     monkeypatch.setenv('COMPACT_BOOK_CHUNKS','true')
-    Store(tmp_path/'library.sqlite3')
+    Store(tmp_path)
     settings=Settings.load(tmp_path,testing=True)
     idx=VectorIndex(settings)
     idx.client=QdrantClient(path=str(tmp_path/'vectors'))
@@ -350,7 +353,6 @@ def test_prune_legacy_collections_removes_obsolete_v1_and_pre_v1_but_keeps_activ
         idx.close()
 
 
-@pytest.mark.own_database
 def test_cli_index_all_with_prune_legacy_persists_sync_and_model_status_is_lock_free(int8_export,tmp_path,monkeypatch,capsys):
     export_path,_,_=int8_export
     monkeypatch.setenv('DATA_DIR',str(tmp_path))
@@ -358,7 +360,9 @@ def test_cli_index_all_with_prune_legacy_persists_sync_and_model_status_is_lock_
     monkeypatch.setenv('COMPACT_BOOK_CHUNKS','true')
     monkeypatch.delenv('QDRANT_URL',raising=False)
 
-    store=Store(tmp_path/'library.sqlite3')
+    monkeypatch.setenv('UTH_POSTGRES_URL',database(tmp_path,with_samples=False))
+    store=Store(tmp_path)
+    seed(store.connect,Path(__file__).resolve().parents[1]/'data/faq/library.json')
     with store.connect() as db:
         book=save_book(db,BookInput(
             title='Giáo trình lập trình Python',author='Nguyễn Văn Mẫu',year='2025',
@@ -402,6 +406,7 @@ def test_cli_index_all_with_prune_legacy_persists_sync_and_model_status_is_lock_
 
     # Verify persisted meta fingerprint allows a fresh VectorIndex to skip scrolling on both namespaces.
     restarted=VectorIndex(Settings.load(tmp_path,testing=True))
+    restarted.store=store
     try:
         restarted._init(model=False)
         monkeypatch.setattr(restarted.client,'scroll',lambda *a,**k: pytest.fail('restart after cli index must skip scroll'))
@@ -433,22 +438,20 @@ def test_cli_index_all_with_prune_legacy_persists_sync_and_model_status_is_lock_
     active_b=status_out['embedding']['active_collections']['books']
     assert set(status_out['vectors']['collections'])=={active_k,active_b}
     assert status_out['vectors']['collections'][active_k]['active'] is True
-    assert status_out['vectors']['collections'][active_k]['points']>0
     assert status_out['vectors']['collections'][active_b]['active'] is True
-    assert status_out['vectors']['collections'][active_b]['points']>=1
-    assert status_out['database']['exists'] is True
-    assert status_out['database']['user_version']==4
+    assert status_out['database']['engine']=='postgresql' and status_out['database']['counts']['books']==1
+    assert status_out['database']['vector_sync'][active_b]['item_count']==1
     assert status_out['database']['counts']['books']==1
     assert status_out['database']['counts']['book_marc']==1
-    assert status_out['database']['counts']['books_fts']==1
     assert status_out['database']['counts']['knowledge']>=1
     assert status_out['llm']==fake_llm
     assert str(tmp_path) not in json.dumps(status_out)
 
 
-def test_cli_model_status_does_not_create_missing_database_or_vectors(tmp_path,monkeypatch,capsys):
+def test_cli_model_status_does_not_create_missing_vectors(tmp_path,monkeypatch,capsys):
     unused=tmp_path/'fresh-empty-dir'
     monkeypatch.setenv('DATA_DIR',str(unused))
+    monkeypatch.setenv('UTH_POSTGRES_URL',database(tmp_path,with_samples=False))
     monkeypatch.delenv('EMBEDDING_EXPORT',raising=False)
     monkeypatch.delenv('QDRANT_URL',raising=False)
     monkeypatch.setattr(llm_service,'check_model',lambda: {'provider':'none','model':'','configured':False,'ready':False,
@@ -457,6 +460,6 @@ def test_cli_model_status_does_not_create_missing_database_or_vectors(tmp_path,m
     cli.main()
     out=json.loads(capsys.readouterr().out)
     assert out['embedding']['quantization']=='base'
-    assert out['database']['exists'] is False
+    assert out['database']['counts']=={'books':0,'book_marc':0,'knowledge':0} and out['database']['vector_sync']=={}
     assert out['vectors']['collections']=={}
     assert not unused.exists()

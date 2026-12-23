@@ -24,10 +24,10 @@ def admin(client):
 def rated_answer(client, rating=1, question='Question', answer='Answer', comment='Comment'):
     with client.app.state.db() as db:
         user_id = db.execute('SELECT id FROM users').fetchone()[0]
-        conversation_id = db.execute('INSERT INTO conversations(user_id,title) VALUES (?,?)', (user_id, 'Private title')).lastrowid
+        conversation_id = db.execute('INSERT INTO conversations(user_id,title) VALUES (?,?) RETURNING id', (user_id, 'Private title')).fetchone()[0]
         db.execute("INSERT INTO messages(conversation_id,role,content) VALUES (?,'user','Unrelated private turn')", (conversation_id,))
         db.execute("INSERT INTO messages(conversation_id,role,content) VALUES (?,'user',?)", (conversation_id, question))
-        message_id = db.execute("INSERT INTO messages(conversation_id,role,content,sources,status,mode) VALUES (?,'assistant',?,?,'answered','faq')", (conversation_id, answer, json.dumps([{'title': 'Source', 'url': 'https://lic.uth.edu.vn/'}]))).lastrowid
+        message_id = db.execute("INSERT INTO messages(conversation_id,role,content,sources,status,mode) VALUES (?,'assistant',?,?,'answered','faq') RETURNING id", (conversation_id, answer, json.dumps([{'title': 'Source', 'url': 'https://lic.uth.edu.vn/'}]))).fetchone()[0]
     assert client.post('/api/feedback', json={'message_id': message_id, 'rating': rating, 'comment': comment}).status_code == 200
     return conversation_id, message_id
 

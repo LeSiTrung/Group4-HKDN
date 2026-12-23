@@ -1,20 +1,15 @@
 """The sample data for the defence resets itself and never touches another account."""
 
-import os
-from uuid import uuid4
-
 import httpx
-import psycopg
 import pytest
-from app.database.connection import Store
 from app.main import create_app
 from app.services.catalog import BookInput, save_book
 from app.services.knowledge import today
+from conftest import database
+from database import Store
 from fastapi.testclient import TestClient
-from psycopg.conninfo import make_conninfo
 
 from scripts import demo_data
-from scripts.migrate_to_postgres import migrate
 
 SECRET = 'uth-demo-654321'
 
@@ -39,14 +34,14 @@ def folder(tmp_path, monkeypatch):
 
 
 def snapshot(folder):
-    with Store(folder / 'library.sqlite3').connect() as db:
+    with Store(folder).connect() as db:
         return {
             'users': [tuple(row) for row in db.execute('SELECT email,role FROM users ORDER BY email')],
             'loans': sorted(tuple(row) for row in db.execute(
                 'SELECT u.email,l.status,l.renewed,l.fee_days,l.fee_amount,l.fee_status FROM catalog_loans l JOIN users u ON u.id=l.user_id')),
             'messages': db.execute('SELECT count(*) FROM messages').fetchone()[0],
-            'days': db.execute("SELECT count(DISTINCT substr(created_at,1,10)) FROM messages WHERE role='assistant'").fetchone()[0],
-            'future': db.execute("SELECT count(*) FROM messages WHERE created_at>strftime('%Y-%m-%dT%H:%M:%SZ','now')").fetchone()[0],
+            'days': db.execute("SELECT count(DISTINCT created_at::date) FROM messages WHERE role='assistant'").fetchone()[0],
+            'future': db.execute('SELECT count(*) FROM messages WHERE created_at>now()').fetchone()[0],
             'ratings': sorted(row[0] for row in db.execute('SELECT rating FROM feedback')),
             'tasks': sorted(row[0] for row in db.execute('SELECT title FROM staff_tasks')),
             'order': db.execute(
@@ -55,7 +50,7 @@ def snapshot(folder):
 
 
 def test_sample_data_covers_every_state_and_resets_to_the_same_start(folder):
-    created = demo_data.seed_local(folder, SECRET)
+    created = demo_data.seed_local(database(folder, with_samples=True), SECRET, folder)
     first = snapshot(folder)
     assert {fee for *_, fee in first['loans']} == {'none', 'unpaid', 'paid', 'waived'}
     assert ('quocbinh@junndung.tech', 'returned', 0, 12, 12000, 'unpaid') in first['loans']
@@ -70,12 +65,12 @@ def test_sample_data_covers_every_state_and_resets_to_the_same_start(folder):
         assert login.status_code == 200, login.text
         assert client.post(f"/api/admin/circulation/loans/{created['pickup']}/checkout").status_code == 200
     assert snapshot(folder) != first
-    demo_data.seed_local(folder, SECRET)
+    demo_data.seed_local(database(folder, with_samples=True), SECRET, folder)
     assert snapshot(folder) == first
 
 
 def test_other_accounts_keep_their_loans_and_tasks(folder):
-    demo_data.seed_local(folder, SECRET)
+    demo_data.seed_local(database(folder, with_samples=True), SECRET, folder)
     after = snapshot(folder)
     assert ('that@example.test', 'reader') in after['users']
     assert ('that@example.test', 'reserved', 0, 0, 0, 'none') in after['loans']
@@ -104,49 +99,40 @@ def test_the_public_run_keeps_a_secure_session_over_plain_http():
 
 
 def test_an_address_that_belongs_to_somebody_else_stops_the_run(folder):
-    with Store(folder / 'library.sqlite3').connect() as db:
+    with Store(folder).connect() as db:
         db.execute("INSERT INTO users(email,name,password_hash) VALUES ('minhan@junndung.tech','Người khác','x')")
     with pytest.raises(SystemExit, match='thuộc về người khác'):
-        demo_data.seed_local(folder, SECRET)
+        demo_data.seed_local(database(folder, with_samples=True), SECRET, folder)
     assert ('minhan@junndung.tech', 'reader') in snapshot(folder)['users']
 
 
-@pytest.mark.skipif(not os.getenv('UTH_TEST_PG'), reason='Requires disposable PostgreSQL via UTH_TEST_PG')
 def test_the_public_site_keeps_only_readers_and_everything_else(folder):
-    name = 'demo_data_' + uuid4().hex
-    with psycopg.connect(os.environ['UTH_TEST_PG'], autocommit=True) as admin:
-        admin.execute('CREATE DATABASE ' + name)
-        try:
-            dsn = make_conninfo(os.environ['UTH_TEST_PG'], dbname=name)
-            migrate(dsn, sqlite_path=folder / 'library.sqlite3')
-            app = create_app(folder / 'public', testing=True, postgres_url=dsn)
-            with TestClient(app, headers=demo_data.HEADERS):
-                connect = app.state.db
-                with connect() as db:
-                    before = demo_data._others(db)
-                for _ in range(2):
-                    demo_data.seed_demo(connect, lambda: TestClient(app, headers=demo_data.HEADERS), app.state.settings, SECRET, public=True)
-                    # The live presentation borrows one more book, which writes the default copy count down.
-                    reader, rows = TestClient(app, headers=demo_data.HEADERS), 'SELECT count(*) FROM catalog_stock'
-                    with connect() as db:
-                        book = db.execute("SELECT id FROM books WHERE title='Sách tham khảo số 11'").fetchone()[0]
-                        stock = db.execute(rows).fetchone()[0]
-                    reader.post('/api/auth/login', json={'email': 'minhan@junndung.tech', 'password': SECRET})
-                    assert reader.post(f'/api/circulation/books/{book}/reserve').status_code == 201
-                    with connect() as db:
-                        assert db.execute(rows).fetchone()[0] == stock + 1
-                        assert demo_data._others(db) == before
-                with connect() as db:
-                    assert demo_data._others(db) == before
-                    roles = {row[0]: row[1] for row in db.execute("SELECT email,role FROM users WHERE email LIKE '%@junndung.tech'")}
-                    assert set(roles.values()) == {'reader'} and len(roles) == 3
-                    unpaid = db.execute("SELECT fee_amount FROM catalog_loans WHERE fee_status='unpaid'").fetchall()
-                    assert [row[0] for row in unpaid] == [12000]
-                    assert db.execute("SELECT count(*) FROM staff_tasks").fetchone()[0] == 1
-                    demo_data.clear(db)
-                with connect() as db:
-                    assert db.execute('SELECT count(*) FROM catalog_stock').fetchone()[0] == before['stock']
-                    assert demo_data._others(db) == before
-                    assert db.execute("SELECT count(*) FROM users WHERE email LIKE '%@junndung.tech'").fetchone()[0] == 0
-        finally:
-            admin.execute('DROP DATABASE ' + name + ' WITH (FORCE)')
+    app = create_app(folder, testing=True)
+    with TestClient(app, headers=demo_data.HEADERS):
+        connect = app.state.db
+        with connect() as db:
+            before = demo_data._others(db)
+        for _ in range(2):
+            demo_data.seed_demo(connect, lambda: TestClient(app, headers=demo_data.HEADERS), app.state.settings, SECRET, public=True)
+            # The live presentation borrows one more book, which writes the default copy count down.
+            reader, rows = TestClient(app, headers=demo_data.HEADERS), 'SELECT count(*) FROM catalog_stock'
+            with connect() as db:
+                book = db.execute("SELECT id FROM books WHERE title='Sách tham khảo số 11'").fetchone()[0]
+                stock = db.execute(rows).fetchone()[0]
+            reader.post('/api/auth/login', json={'email': 'minhan@junndung.tech', 'password': SECRET})
+            assert reader.post(f'/api/circulation/books/{book}/reserve').status_code == 201
+            with connect() as db:
+                assert db.execute(rows).fetchone()[0] == stock + 1
+                assert demo_data._others(db) == before
+        with connect() as db:
+            assert demo_data._others(db) == before
+            roles = {row[0]: row[1] for row in db.execute("SELECT email,role FROM users WHERE email LIKE '%@junndung.tech'")}
+            assert set(roles.values()) == {'reader'} and len(roles) == 3
+            unpaid = db.execute("SELECT fee_amount FROM catalog_loans WHERE fee_status='unpaid'").fetchall()
+            assert [row[0] for row in unpaid] == [12000]
+            assert db.execute("SELECT count(*) FROM staff_tasks").fetchone()[0] == 1
+            demo_data.clear(db)
+        with connect() as db:
+            assert db.execute('SELECT count(*) FROM catalog_stock').fetchone()[0] == before['stock']
+            assert demo_data._others(db) == before
+            assert db.execute("SELECT count(*) FROM users WHERE email LIKE '%@junndung.tech'").fetchone()[0] == 0

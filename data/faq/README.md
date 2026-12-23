@@ -29,7 +29,7 @@ Sau khi khung giờ chung được xác nhận cho chatbot, câu hỏi giờ ph�
 - [Quy định mượn trả](https://lic.ut.edu.vn/quy-dinh-muon-tra-tai-lieu/) nêu yêu cầu dùng thẻ của mình. Nội dung bồi thường giữ trạng thái `needs_confirmation` vì các trang nêu cách tính khác nhau.
 - [Hướng dẫn DSpace](https://lic.ut.edu.vn/wp-content/uploads/2024/04/2024-Huong-dan-su-dung-Thu-vien-so-DSPACE.pdf) mô tả đăng ký ở trang 1–2, bộ sưu tập ở trang 3 và đăng nhập để xem tài liệu ở trang 7.
 
-Với SQLite độc lập, sao lưu và chạy `python -m app.cli import-knowledge ../data/faq/public-library-2026-12-16.json` từ backend. Với hai máy dùng chung PostgreSQL, chỉ nhập một lần qua kho chung. Không chạy CLI SQLite trên bản sao cục bộ của kho chung.
+Sao lưu rồi chạy `python -m app.cli import-knowledge ../data/faq/public-library-2026-12-16.json` từ backend. Lệnh ghi vào cơ sở dữ liệu trong `UTH_POSTGRES_URL`. Khi nhiều máy dùng chung một cơ sở dữ liệu, chỉ nhập một lần.
 
 ## Quy định và tiện ích từ LIC ngày 22/12/2026
 

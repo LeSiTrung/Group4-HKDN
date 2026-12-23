@@ -663,8 +663,8 @@ def test_due_reminders_and_quality(app_env):
     with app.state.db() as db:
         user_id = db.execute("SELECT id FROM users WHERE role='reader'").fetchone()[0]
         for delta in [-1, 0, 3, 4]:
-            key = db.execute("INSERT INTO books(title,source_url,checked_at) VALUES(?,?,?)",
-                             (str(delta), f'https://lic.ut.edu.vn/{delta}', today().isoformat())).lastrowid
+            key = db.execute("INSERT INTO books(title,source_url,checked_at) VALUES(?,?,?) RETURNING id",
+                             (str(delta), f'https://lic.ut.edu.vn/{delta}', today().isoformat())).fetchone()[0]
             db.execute("INSERT INTO catalog_loans(book_id,user_id,status,due_date) VALUES(?,?,'checked_out',?)",
                        (key, user_id, (today() + timedelta(days=delta)).isoformat()))
         summary = user_summary(db, user_id, app.state.settings)
@@ -754,7 +754,6 @@ def test_background_preview_isolated_cancel_and_no_commit(app_env, target):
     assert client.get(f'{path}/{key}').status_code == 200
 
 
-@pytest.mark.own_database
 def test_preview_survives_app_restart_until_owner_discards_it(tmp_path, monkeypatch):
     monkeypatch.setenv('COOKIE_SECURE', 'false')
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
@@ -779,7 +778,7 @@ def test_preview_survives_app_restart_until_owner_discards_it(tmp_path, monkeypa
         updated = second.get(f'{path}/{key}').json()
         assert updated['items'][0]['duplicate'] and updated['summary']['duplicates'] == 1
         assert second.delete(f'{path}/{key}').status_code == 200
-    assert not list((tmp_path / 'import-previews').iterdir())
+        assert second.get(path, params={'target': 'knowledge'}).json() == []
 
 
 def test_partial_text_scan_recovers_body_in_background(app_env, monkeypatch):

@@ -1,10 +1,8 @@
-"""Compare Smart OPAC before and after MARC in a temporary catalog-only database."""
+"""Compare Smart OPAC before and after MARC on a disposable copy (UTH_TEST_PG) of the catalogue in UTH_POSTGRES_URL."""
 import argparse
 import hashlib
 import json
-import sqlite3
 import sys
-import tempfile
 from contextlib import closing
 from pathlib import Path
 from statistics import mean
@@ -15,10 +13,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / 'backend') not in sys.path:
     sys.path.insert(0, str(ROOT / 'backend'))
 
-from app.database.connection import Store
+from app.database.postgres import PostgresStore, open_store
 from app.services.catalog import smart_catalog_search
 from app.services.opac_catalog import BASE, stage_pack
 
+from ._postgres_test import postgres_fixture
 from .enrich_opac_marc import apply_marc, stage_marc
 from .evaluate_vector_index import retrieval_metrics
 
@@ -42,22 +41,20 @@ def measure(state, cases):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('database',type=Path)
     parser.add_argument('collection',type=Path)
     parser.add_argument('--cases',type=Path,default=Path('tests/evaluation/opac-marc-pilot.json'))
     args=parser.parse_args()
     cases_raw=args.cases.read_bytes()
     cases=json.loads(cases_raw)
     fields='id,title,author,year,kind,subjects,description,source_url,checked_at,published'
-    with closing(sqlite3.connect(args.database.resolve().as_uri()+'?mode=ro',uri=True)) as source:
-        rows=source.execute(f'SELECT {fields} FROM books WHERE published=1 ORDER BY id').fetchall()
+    with closing(open_store()) as source, source.connect(read_only=True) as db:
+        rows=[tuple(row) for row in db.execute(f'SELECT {fields} FROM books WHERE published ORDER BY id')]
     available={row[7] for row in rows}
     if any(BASE+identifier not in available for case in cases for identifier in case['relevant_ids']):
         parser.error('Catalog is missing one or more pilot reference records.')
     books,pack=stage_pack(args.collection/'catalog-listings.jsonl',args.collection/'catalog-listings-manifest.json')
     records,report=stage_marc(args.collection/'records',{book.source_url for book in books})
-    with tempfile.TemporaryDirectory() as directory:
-        store=Store(Path(directory)/'catalog.sqlite3')
+    with postgres_fixture(samples=False) as dsn, closing(PostgresStore(dsn)) as store:
         with store.connect() as db:
             db.executemany(f'INSERT INTO books({fields}) VALUES (?,?,?,?,?,?,?,?,?,?)',rows)
         state=SimpleNamespace(db=store.connect,settings=SimpleNamespace(testing=True))

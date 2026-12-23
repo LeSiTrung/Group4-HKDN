@@ -108,7 +108,7 @@ def main():
         sample = Path(directory) / "trial.json"
         for _ in range(5):
             subprocess.run([sys.executable, str(Path(__file__).with_name("benchmark_isolated.py")),
-                            "--postgres", "--catalog-gate", "--output", str(sample)], check=True)
+                            "--catalog-gate", "--output", str(sample)], check=True)
             trials.append(json.loads(sample.read_text(encoding="utf-8")))
             args.output.write_text(json.dumps(trials, indent=2) + "\n", encoding="utf-8")
     return 0 if passed(trials) else 1

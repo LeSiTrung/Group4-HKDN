@@ -120,8 +120,6 @@ def measure_startup(app):
 async def run(master, name, delay_ms, startup):
     from app.main import create_app
 
-    from scripts.migrate_to_postgres import migrate
-
     port = int(conninfo_to_dict(master).get("port", 5432))
 
     async def proxy(reader, writer):
@@ -132,9 +130,7 @@ async def run(master, name, delay_ms, startup):
 
     with tempfile.TemporaryDirectory() as temp:
         dsn = make_conninfo(master, dbname=name, sslmode="disable")
-        path = Path(temp) / "seed.sqlite3"
-        seed(path)
-        migrate(dsn, sqlite_path=path)
+        seed(dsn)
         with psycopg.connect(dsn) as pg:
             if startup:
                 pg.execute("""

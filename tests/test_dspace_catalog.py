@@ -6,8 +6,9 @@ from pathlib import Path
 from runpy import run_path
 
 import pytest
-from app.database.connection import Store
 from app.services import dspace_catalog
+from conftest import database
+from database import Store
 
 ID='0009688f-12f3-4902-9b95-7a31e878ee77'
 OTHER='0028316f-de77-4ebc-80bb-eb1fb365d3f2'
@@ -98,11 +99,11 @@ def test_stage_reconciles_every_file_and_does_not_accept_misnamed_identity(tmp_p
 
 
 def test_import_is_idempotent_and_preserves_operator_edits(tmp_path):
-    store=Store(tmp_path/'library.sqlite3')
+    store=Store(tmp_path)
     row=dspace_catalog.normalize_snapshot(snapshot(),published=True)
     assert dspace_catalog.import_books(store.connect,[row])=={'imported':1,'skipped_existing':0}
     with store.connect() as db:
-        db.execute("UPDATE books SET title='Operator edit',published=0")
+        db.execute("UPDATE books SET title='Operator edit',published=FALSE")
     assert dspace_catalog.import_books(store.connect,[row])=={'imported':0,'skipped_existing':1}
     with store.connect() as db:
         result=db.execute('SELECT title,published FROM books').fetchall()
@@ -110,7 +111,7 @@ def test_import_is_idempotent_and_preserves_operator_edits(tmp_path):
 
 
 def test_import_rolls_back_all_rows_when_a_write_fails(tmp_path,monkeypatch):
-    store=Store(tmp_path/'library.sqlite3')
+    store=Store(tmp_path)
     rows=[dspace_catalog.normalize_snapshot(snapshot(identifier),published=True) for identifier in (ID,OTHER)]
     save=dspace_catalog.save_book
     def fail_second(db,body):
@@ -125,31 +126,31 @@ def test_import_rolls_back_all_rows_when_a_write_fails(tmp_path,monkeypatch):
         assert db.execute('SELECT count(*) FROM audit').fetchone()[0]==0
 
 
-def test_cli_dry_run_does_not_create_database(tmp_path,monkeypatch,capsys):
+def test_cli_dry_run_needs_no_database(tmp_path,monkeypatch,capsys):
     directory=tmp_path/'records'; directory.mkdir()
     (directory/(ID+'.json')).write_text(json.dumps(snapshot()),encoding='utf-8')
-    runtime=tmp_path/'unused-runtime'
-    monkeypatch.setenv('DATA_DIR',str(runtime))
+    monkeypatch.delenv('UTH_POSTGRES_URL',raising=False)
     monkeypatch.setattr(sys,'argv',['import_dspace.py',str(directory),'--publish'])
     script=run_path(str(Path(__file__).resolve().parents[1]/'scripts/import_dspace.py'))
     assert script['main']()==0
     report=json.loads(capsys.readouterr().out)
     assert report['accepted']==1 and report['applied'] is False
-    assert not runtime.exists()
 
 
-@pytest.mark.parametrize('suffix', ['', '-wal', '-shm', '-journal'])
-def test_cli_report_preserves_database_files(tmp_path, monkeypatch, suffix):
+def test_cli_imports_once_and_keeps_its_report_out_of_the_records(tmp_path, monkeypatch, capsys):
     records = tmp_path / 'records'
     records.mkdir()
-    runtime = tmp_path / 'runtime'
-    runtime.mkdir()
-    target = runtime / ('library.sqlite3' + suffix)
-    target.write_bytes(b'existing database data')
-    monkeypatch.setenv('DATA_DIR', str(runtime))
-    monkeypatch.setattr(sys, 'argv', ['import_dspace.py', str(records), '--report', str(target)])
+    (records / (ID + '.json')).write_text(json.dumps(snapshot()), encoding='utf-8')
+    store = Store(tmp_path)
+    monkeypatch.setenv('UTH_POSTGRES_URL', database(tmp_path, with_samples=False))
     script = run_path(str(Path(__file__).resolve().parents[1] / 'scripts/import_dspace.py'))
+    monkeypatch.setattr(sys, 'argv', ['import_dspace.py', str(records), '--apply', '--publish'])
+    assert script['main']() == script['main']() == 0
+    first, second = map(json.loads, capsys.readouterr().out.splitlines())
+    assert (first['imported'], second['imported'], second['skipped_existing']) == (1, 0, 1)
+    with store.connect() as db:
+        assert db.execute('SELECT count(*) FROM books WHERE published').fetchone()[0] == 1
+    monkeypatch.setattr(sys, 'argv', ['import_dspace.py', str(records), '--report', str(records / 'report.json')])
     with pytest.raises(SystemExit) as error:
         script['main']()
-    assert error.value.code == 2
-    assert target.read_bytes() == b'existing database data'
+    assert error.value.code == 2 and not (records / 'report.json').exists()

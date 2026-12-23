@@ -95,7 +95,7 @@ def test_expired_and_disabled_accounts_reject_existing_cookie(account_client):
     assert account_client.get('/api/auth/me').status_code == 401
     assert account_client.post('/api/auth/login', json={'email': 'reader@example.com', 'password': PASSWORD}).status_code == 200
     with account_client.app.state.db() as db:
-        db.execute('UPDATE users SET active=0 WHERE id=?', (user_id,))
+        db.execute('UPDATE users SET active=FALSE WHERE id=?', (user_id,))
     assert account_client.get('/api/auth/me').status_code == 401
     assert account_client.post('/api/auth/login', json={'email': 'reader@example.com', 'password': PASSWORD}).status_code == 401
 
@@ -110,9 +110,9 @@ def test_wrong_password_cannot_change_or_delete_account(account_client):
 def test_account_deletion_cascades_private_data_only(account_client):
     user_id = register(account_client).json()['user']['id']
     with account_client.app.state.db() as db:
-        cursor = db.execute('INSERT INTO conversations(user_id,title) VALUES (?,?)', (user_id, 'Private conversation'))
-        message = db.execute('INSERT INTO messages(conversation_id,role,content) VALUES (?,?,?)', (cursor.lastrowid, 'assistant', 'Private answer'))
-        db.execute('INSERT INTO feedback VALUES (?,?,?,?)', (user_id, message.lastrowid, 1, 'Private feedback'))
+        talk = db.execute('INSERT INTO conversations(user_id,title) VALUES (?,?) RETURNING id', (user_id, 'Private conversation')).fetchone()[0]
+        message = db.execute('INSERT INTO messages(conversation_id,role,content) VALUES (?,?,?) RETURNING id', (talk, 'assistant', 'Private answer')).fetchone()[0]
+        db.execute('INSERT INTO feedback VALUES (?,?,?,?)', (user_id, message, 1, 'Private feedback'))
         # Completed transactions can be erased; unresolved ones require reconciliation first.
         db.execute('INSERT INTO renewals VALUES (?,?,?,?,?)', ('test-key', user_id, 'loan', 'succeeded', None))
         db.execute('INSERT INTO users(email,name,password_hash) VALUES (?,?,?)', ('other@example.com', 'Other', 'synthetic-unused-hash'))

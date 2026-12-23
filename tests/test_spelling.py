@@ -141,10 +141,10 @@ def test_a_misspelled_service_question_gets_the_same_answer(client, typed, plain
 def test_a_title_is_right_as_it_stands(client, tmp_path):
     assert meant.meant_text(client.app.state, 'Sáhc kế taon').text == 'Sách kế toán'
     app = create_app(tmp_path / 'odd-title', testing=True)
-    with TestClient(app), app.state.db() as db:
-        save_book(db, BookInput(title='Sáhc kế taon', author='Trần Thị Lan', year='2020', kind='books', subjects='Tiếng Việt;', description='Dạng tài liệu: Sách truyền thống',
-                                checked_at=today(), published=True, source_url='https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=799'))
-        db.commit()
+    with TestClient(app):
+        with app.state.db() as db:
+            save_book(db, BookInput(title='Sáhc kế taon', author='Trần Thị Lan', year='2020', kind='books', subjects='Tiếng Việt;', description='Dạng tài liệu: Sách truyền thống',
+                                    checked_at=today(), published=True, source_url='https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId=799'))
         assert meant.meant_text(app.state, 'Sáhc kế taon').text == 'Sáhc kế taon'
 
 

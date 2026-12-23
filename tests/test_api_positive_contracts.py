@@ -1,7 +1,6 @@
 """Positive HTTP contracts against only a disposable app and provider stubs."""
 from datetime import timedelta
 
-import pytest
 from app.api import admin, library
 from app.main import create_app
 from app.services.knowledge import today
@@ -38,7 +37,6 @@ def test_reader_password_loans_and_renewal_roundtrip(tmp_path, monkeypatch):
         assert len(bridge_calls) == 1
 
 
-@pytest.mark.own_database
 def test_polled_admin_resources_and_schedule_lifecycle(tmp_path, monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "none")
     monkeypatch.setenv("ENABLE_VECTORS", "false")
@@ -83,8 +81,6 @@ def test_polled_admin_resources_and_schedule_lifecycle(tmp_path, monkeypatch):
         csv = client.get("/api/admin/audit/export")
         assert csv.status_code == 200 and "text/csv" in csv.headers["content-type"]
         assert "schedule." in csv.text
-        backup = client.post("/api/admin/backup")
-        assert backup.status_code == 200 and backup.content.startswith(b"SQLite format 3")
 
 
 def test_staff_reconciles_fixture_renewal_and_reads_attached_pdf(tmp_path, monkeypatch):

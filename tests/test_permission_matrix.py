@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 HEADERS={'X-Requested-With':'LibraryAssistant'}
 ADMIN_ONLY={
     ('POST','/api/admin/ai/check'),('GET','/api/admin/audit'),('GET','/api/admin/audit/export'),
-    ('POST','/api/admin/backup'),('POST','/api/admin/crawl'),('GET','/api/admin/jobs'),
+    ('POST','/api/admin/crawl'),('GET','/api/admin/jobs'),
     ('POST','/api/admin/outbox/process'),('POST','/api/admin/outbox/reconcile'),('POST','/api/admin/outbox/retry'),
     ('POST','/api/admin/reindex'),('POST','/api/admin/retrieval'),('GET','/api/admin/runtime'),
     ('GET','/api/admin/status'),('GET','/api/admin/sync'),('POST','/api/admin/sync/dspace/collect'),

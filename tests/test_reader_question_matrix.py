@@ -135,7 +135,7 @@ def test_missing_search_results_is_a_guidance_question_not_a_negated_command(cli
 @pytest.mark.parametrize('language',['C','C++','C#'])
 def test_missing_language_is_not_replaced_by_a_shared_programming_topic(client,language):
     with client.app.state.db() as db:
-        db.execute('UPDATE books SET published=0 WHERE title=?',(f'Giáo trình lập trình {language} căn bản',))
+        db.execute('UPDATE books SET published=FALSE WHERE title=?',(f'Giáo trình lập trình {language} căn bản',))
     response=client.post('/api/chat',json={'message':f'Tìm sách lập trình {language}'}).json()
     assert response['status']=='not_found' and not response['books'],response
 
@@ -143,7 +143,7 @@ def test_missing_language_is_not_replaced_by_a_shared_programming_topic(client,l
 def test_semantic_overlap_cannot_replace_an_explicit_language_symbol(client,monkeypatch):
     from app.services.catalog import search_books
     with client.app.state.db() as db:
-        db.execute("UPDATE books SET published=0 WHERE title LIKE '%C++%'")
+        db.execute("UPDATE books SET published=FALSE WHERE title LIKE '%C++%'")
     client.app.state.settings.testing=False
     monkeypatch.setenv('ENABLE_VECTORS','true')
     monkeypatch.setattr(client.app.state.vectors,'prepare_books',lambda load:'ready')

@@ -1,9 +1,8 @@
-"""Functional regression for paginated review totals on an isolated SQLite fixture."""
-from contextlib import contextmanager
+"""Functional regression for paginated review totals on an isolated library."""
 
 import pytest
-from app.api import feedback_review
 from app.main import create_app
+from database import watch
 from fastapi.testclient import TestClient
 
 
@@ -26,30 +25,17 @@ def staff(tmp_path, monkeypatch):
                 ('needs_confirmation', 'faq', None, 'resolved'),
                 ('answered', 'faq', 1, None),
             ]):
-                cid = db.execute('INSERT INTO conversations(user_id,title) VALUES (?,?)', (uid, f'fixture {ix}')).lastrowid
+                cid = db.execute('INSERT INTO conversations(user_id,title) VALUES (?,?) RETURNING id', (uid, f'fixture {ix}')).fetchone()[0]
                 db.execute("INSERT INTO messages(conversation_id,role,content) VALUES (?,'user',?)", (cid, f'Question {ix}'))
                 mid = db.execute(
-                    "INSERT INTO messages(conversation_id,role,content,status,mode,sources) VALUES (?,'assistant',?,?,?,'[]')",
+                    "INSERT INTO messages(conversation_id,role,content,status,mode,sources) VALUES (?,'assistant',?,?,?,'[]') RETURNING id",
                     (cid, f'Answer {ix}', status, mode)
-                ).lastrowid
+                ).fetchone()[0]
                 if rating is not None:
                     db.execute('INSERT INTO feedback(user_id,message_id,rating) VALUES (?,?,?)', (uid, mid, rating))
                 if resolution:
                     db.execute('INSERT INTO gap_resolutions(message_id,resolution,resolved_by) VALUES (?,?,?)', (mid, resolution, uid))
-        trace = []
-        original = feedback_review.staff_database
-
-        @contextmanager
-        def traced(*args, **kwargs):
-            with original(*args, **kwargs) as db:
-                db.set_trace_callback(trace.append)
-                try:
-                    yield db
-                finally:
-                    db.set_trace_callback(None)
-
-        monkeypatch.setattr(feedback_review, 'staff_database', traced)
-        yield client, trace
+        yield client, watch(monkeypatch)
 
 
 def page(staff, endpoint, params):

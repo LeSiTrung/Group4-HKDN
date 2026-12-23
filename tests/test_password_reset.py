@@ -156,15 +156,3 @@ def test_a_mail_failure_does_not_reach_the_reader(library, monkeypatch):
 
     monkeypatch.setattr(study_mail, 'send', broken)
     assert guest.post('/api/auth/password/forgot', json={'email': 'reader@example.test'}).status_code == 202
-
-
-@pytest.mark.own_database
-def test_backup_never_contains_reset_codes(library, tmp_path):
-    import sqlite3
-
-    _, _, admin, _, ids = library
-    _issue(admin, ids['reader'])
-    target = tmp_path / 'copy.sqlite3'
-    target.write_bytes(admin.post('/api/admin/backup').content)
-    with sqlite3.connect(target) as db:
-        assert db.execute('SELECT count(*) FROM password_resets').fetchone()[0] == 0

@@ -5,6 +5,7 @@ import json
 import math
 import os
 import sys
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from statistics import mean
@@ -32,23 +33,26 @@ def main():
     parser.add_argument('--output',type=Path,required=True)
     args=parser.parse_args()
     from app.config import Settings
-    from app.database.connection import Store
-    from app.services.catalog import book_documents, published_book_rows
-    from app.services.rag_service import VectorIndex, row_fingerprint
+    from app.database.postgres import open_store
 
     from training.prepare_data import load_frozen_dataset
     settings=Settings.load(args.data_dir.resolve() if args.data_dir else None)
     if os.getenv('QDRANT_URL','').strip():
         parser.error('This measured operator workflow uses local Qdrant only; stop its owning API first.')
-    if not (settings.data_dir/'library.sqlite3').is_file():
-        parser.error('Existing public catalog snapshot required')
     manifest,_,splits=load_frozen_dataset(args.dataset)
-    store=Store(settings.data_dir/'library.sqlite3')
+    with closing(open_store()) as store:
+        _measure(parser,args,settings,store,manifest,splits)
+
+
+def _measure(parser,args,settings,store,manifest,splits):
+    from app.services.catalog import book_documents, published_book_rows
+    from app.services.rag_service import VectorIndex, row_fingerprint
     books=published_book_rows(store.connect)
     corpus_hash=row_fingerprint(books)
     documents=book_documents(books)
     sources={row['id']:row['source_url'] for row in books}
     index=VectorIndex(settings)
+    index.store=store
     try:
         index._init(model=False)
         if not index.client.collection_exists(index._collection('books')):

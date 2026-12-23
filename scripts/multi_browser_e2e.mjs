@@ -201,56 +201,40 @@ async function removeDirWithRetry(dirPath, retries = 6) {
 
 function prepareIsolatedDatabase(dataDir) {
   fs.mkdirSync(dataDir, { recursive: true })
-  const targetDb = path.join(dataDir, 'library.sqlite3')
-  const sourceDb = path.join(REPO_ROOT, 'backend', 'runtime', 'library.sqlite3')
+  // A full catalogue is optional: the JSON lines that the demonstration uses, one published book each.
+  const catalog = process.env.E2E_CATALOG || path.join(REPO_ROOT, 'output', 'bao-ve', 'catalog-demo.jsonl.gz')
 
   const setupPy = `
-import os, sqlite3, sys
+import os, sys
+from contextlib import closing
 from pathlib import Path
-sys.path[:0] = [str(Path(${JSON.stringify(path.join(REPO_ROOT, 'backend'))})), str(Path(${JSON.stringify(REPO_ROOT)}))]
+root = Path(${JSON.stringify(REPO_ROOT)})
+sys.path[:0] = [str(root / 'backend'), str(root)]
 import psycopg
 from psycopg.conninfo import make_conninfo
-from scripts.migrate_to_postgres import migrate
-from app.database.connection import Store
 from app.api.auth import password_hash
-from app.services.knowledge import seed
+from app.database.postgres import PostgresStore
 from app.services.catalog import seed_books
-
-src = Path(${JSON.stringify(sourceDb)})
-dst = Path(${JSON.stringify(targetDb)})
-
-if src.is_file():
-    ro_uri = f'{src.resolve().as_uri()}?mode=ro'
-    with sqlite3.connect(ro_uri, uri=True, timeout=15) as source_conn, sqlite3.connect(str(dst), timeout=15) as dest_conn:
-        source_conn.backup(dest_conn)
-
-store = Store(dst)
-seed(store.connect, Path(${JSON.stringify(path.join(REPO_ROOT, 'data', 'faq', 'library.json'))}))
-seed_books(store.connect, Path(${JSON.stringify(path.join(REPO_ROOT, 'data', 'faq', 'catalog.json'))}))
-
-with store.connect() as db:
-    # Remove any copied private user/session/history/audit rows so E2E runs cleanly with zero PII.
-    for table in ('feedback', 'messages', 'conversations', 'sessions', 'renewals', 'demo_reservations', 'channel_tokens', 'channel_events', 'staff_tasks', 'audit', 'jobs', 'users'):
-        db.execute(f'DELETE FROM {table}')
-    db.execute(
-        "INSERT INTO users(email, name, password_hash, role, active) VALUES (?, ?, ?, 'admin', 1)",
-        (${JSON.stringify(ADMIN_EMAIL)}, 'Quản trị viên E2E', password_hash.hash(${JSON.stringify(ADMIN_PASS)})),
-    )
-    db.execute(
-        "INSERT INTO users(email, name, password_hash, role, active) VALUES (?, ?, ?, 'reader', 1)",
-        (${JSON.stringify(WORKER_A_EMAIL)}, 'Worker A Chrome', password_hash.hash(${JSON.stringify(WORKER_A_PASS)})),
-    )
-    db.execute(
-        "INSERT INTO users(email, name, password_hash, role, active) VALUES (?, ?, ?, 'reader', 1)",
-        (${JSON.stringify(WORKER_B_EMAIL)}, 'Worker B Edge', password_hash.hash(${JSON.stringify(WORKER_B_PASS)})),
-    )
-    books_count = db.execute('SELECT count(*) FROM books WHERE published=1').fetchone()[0]
-    knowledge_count = db.execute('SELECT count(*) FROM knowledge WHERE published=1').fetchone()[0]
+from scripts.defense import prepare
 
 master = os.environ['UTH_TEST_PG']
 with psycopg.connect(master, autocommit=True) as pg:
     pg.execute('CREATE DATABASE ${DATABASE}')
-migrate(make_conninfo(master, dbname='${DATABASE}'), sqlite_path=dst)
+dsn = make_conninfo(master, dbname='${DATABASE}')
+catalog = Path(${JSON.stringify(catalog)})
+prepare(dsn, catalog if catalog.is_file() else None)
+with closing(PostgresStore(dsn, min_size=1, max_size=1)) as store:
+    seed_books(store.connect, root / 'data/faq/catalog.json')
+    with store.connect() as db:
+        for email, name, password, role in (
+            (${JSON.stringify(ADMIN_EMAIL)}, 'Quản trị viên E2E', ${JSON.stringify(ADMIN_PASS)}, 'admin'),
+            (${JSON.stringify(WORKER_A_EMAIL)}, 'Worker A Chrome', ${JSON.stringify(WORKER_A_PASS)}, 'reader'),
+            (${JSON.stringify(WORKER_B_EMAIL)}, 'Worker B Edge', ${JSON.stringify(WORKER_B_PASS)}, 'reader'),
+        ):
+            db.execute('INSERT INTO users(email, name, password_hash, role) VALUES (?, ?, ?, ?)',
+                       (email, name, password_hash.hash(password), role))
+        books_count = db.execute('SELECT count(*) FROM books WHERE published').fetchone()[0]
+        knowledge_count = db.execute('SELECT count(*) FROM knowledge WHERE published').fetchone()[0]
 print(f'ISOLATED_DB_READY postgresql books={books_count} knowledge={knowledge_count}')
 `
   const res = runPython(setupPy, 180000)
@@ -271,7 +255,6 @@ async function startIsolatedServer(port, dataDir, logDir) {
     ...process.env,
     PYTHON_DOTENV_DISABLED: '1',
     COOKIE_SECURE: 'false',
-    UTH_DATABASE_URL: '',
     UTH_POSTGRES_URL: databaseUrl(),
     UTH_NODE: '',
     UTH_ORIGIN_SECRET: '',
@@ -1814,7 +1797,7 @@ async function runBrowser4EdgeDesktopAdmin(session, screenshotsDir) {
   // Verify dashboard KPIs & search index status
   const dashText = await session.eval(`() => document.querySelector('#main-content').innerText`)
   assert(dashText.includes('Sách trong danh mục'), 'Admin KPI missing books')
-  assert(dashText.includes('Tìm kiếm FTS & PostgreSQL'), 'Admin dashboard missing the PostgreSQL search panel')
+  assert(dashText.includes('Tìm kiếm & cơ sở dữ liệu'), 'Admin dashboard missing the PostgreSQL search panel')
 
   // Capture Screenshot 4 at top of Admin Dashboard (KPIs & analytics cards)!
   await session.eval(`() => { window.scrollTo(0, 0); document.querySelector('#main-content')?.scrollTo?.(0, 0); }`)

@@ -23,6 +23,16 @@ jobs:
       contents: read
       actions: read
       packages: write
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: test_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -37,10 +47,13 @@ jobs:
           node-version: '22'
       - run: npm ci --prefix frontend
       - name: Build production image and run isolated acceptance tests
+        env:
+          UTH_POSTGRES_URL: postgresql://postgres:test_only@127.0.0.1:5432/postgres
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_SHA"
           docker build -t "$image" .
-          docker run -d --name uth-stage -p 127.0.0.1:18091:8000 -e LLM_PROVIDER=none -e ENABLE_VECTORS=false -e ALLOWED_ORIGINS=http://127.0.0.1:18091 "$image"
+          docker run --rm --network host -e UTH_POSTGRES_URL "$image" python -m app.cli init-db
+          docker run -d --name uth-stage --network host -e UTH_POSTGRES_URL -e LLM_PROVIDER=none -e ENABLE_VECTORS=false -e ALLOWED_ORIGINS=http://127.0.0.1:18091 "$image" python -m uvicorn app.main:app --host 127.0.0.1 --port 18091 --no-access-log
           curl -fsS --retry 25 --retry-delay 3 --retry-all-errors --max-time 10 http://127.0.0.1:18091/ready
           node frontend/study-smoke.mjs
       - name: Publish tested image

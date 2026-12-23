@@ -276,7 +276,7 @@
         "forbidden_regexes": [
           "LLM_API_KEY\\s*=",
           "SECRET_KEY\\s*=",
-          "UTH_DATABASE_URL\\s*=",
+          "UTH_POSTGRES_URL\\s*=",
           "sqlite3?://",
           "postgres(?:ql)?://"
         ],

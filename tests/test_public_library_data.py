@@ -59,15 +59,15 @@ def test_verified_today_schedule_precedes_default_and_old_guides_can_be_withdraw
     result=client.post('/api/chat', json={'message':'Giờ mở cửa hôm nay cơ sở 1'}).json()
     assert result['status']=='answered' and '09:00' in result['answer'] and '07:30' not in result['answer']
     with client.app.state.db() as db:
-        db.execute("UPDATE knowledge SET published=0 WHERE category='hours_reference'")
+        db.execute("UPDATE knowledge SET published=FALSE WHERE category='hours_reference'")
     result=client.post('/api/chat', json={'message':'Giờ mở cửa mặc định của thư viện?'}).json()
     assert result['status']=='answered' and '07:30–18:30' in result['answer']
 
 
-@pytest.mark.own_database
 def test_import_is_idempotent_and_preserves_operator_changes(tmp_path, monkeypatch, capsys):
-    from app.database.connection import Store
-    monkeypatch.setenv('DATA_DIR',str(tmp_path/'runtime'))
+    from conftest import database
+    from database import Store
+    monkeypatch.setenv('UTH_POSTGRES_URL',database(tmp_path,with_samples=False))
     entry={'title':'Reviewed service','question':'Dịch vụ thử nghiệm','answer':'Published source summary',
         'category':'service','source_url':'https://lic.ut.edu.vn/service','source_title':'Service',
         'checked_at':str(today()),'status':'reviewed_public','published':True}
@@ -76,9 +76,9 @@ def test_import_is_idempotent_and_preserves_operator_changes(tmp_path, monkeypat
     monkeypatch.setattr(sys,'argv',['app.cli','import-knowledge',str(pack)])
     cli.main()
     assert json.loads(capsys.readouterr().out)['imported']==1
-    store=Store(tmp_path/'runtime/library.sqlite3')
+    store=Store(tmp_path)
     with store.connect() as db:
-        db.execute("UPDATE knowledge SET answer='Operator edit',published=0 WHERE source_url=?",(entry['source_url'],))
+        db.execute("UPDATE knowledge SET answer='Operator edit',published=FALSE WHERE source_url=?",(entry['source_url'],))
     cli.main()
     assert json.loads(capsys.readouterr().out)=={'imported':0,'skipped':1}
     with store.connect() as db:
@@ -87,7 +87,9 @@ def test_import_is_idempotent_and_preserves_operator_changes(tmp_path, monkeypat
 
 
 def test_invalid_import_pack_does_not_write_partial_content(tmp_path,monkeypatch):
-    monkeypatch.setenv('DATA_DIR',str(tmp_path/'runtime'))
+    from conftest import database
+    from database import Store
+    monkeypatch.setenv('UTH_POSTGRES_URL',database(tmp_path,with_samples=False))
     pack=tmp_path/'invalid.json'
     valid={'title':'Valid first row','question':'Question','answer':'Answer','category':'service',
         'source_url':'https://lic.ut.edu.vn/valid','source_title':'Source','checked_at':str(today()),'status':'reviewed_public'}
@@ -95,7 +97,8 @@ def test_invalid_import_pack_does_not_write_partial_content(tmp_path,monkeypatch
     monkeypatch.setattr(sys,'argv',['app.cli','import-knowledge',str(pack)])
     with pytest.raises(SystemExit):
         cli.main()
-    assert not (tmp_path/'runtime/library.sqlite3').exists()
+    with Store(tmp_path).connect() as db:
+        assert db.execute('SELECT count(*) FROM knowledge').fetchone()[0]==0
 
 
 def test_dated_public_pack_validates_and_preserves_hours_uncertainty():
@@ -139,7 +142,7 @@ def lic_update(client):
 
 def test_lic_contact_remains_available_without_reference_guides(lic_update):
     with lic_update.app.state.db() as db:
-        db.execute("UPDATE knowledge SET published=0 WHERE category='hours_reference'")
+        db.execute("UPDATE knowledge SET published=FALSE WHERE category='hours_reference'")
     question='Liên hệ ở đâu để xác nhận giờ mở cửa của thư viện UTH?'
     result=lic_update.post('/api/chat',json={'message':question}).json()
     assert result['status']=='answered' and '35.126.169' in result['answer'],result
@@ -308,7 +311,7 @@ def test_today_without_a_campus_mentions_a_dated_closure(client):
     day=today()
     with client.app.state.db() as db:
         db.execute('INSERT INTO schedules(branch,weekday,opens,closes,valid_from,valid_until,verified_by,source_url,source_title,checked_at,closed) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-            ('2',day.weekday(),'','',str(day),str(day),'Synthetic operator','https://lic.ut.edu.vn/current','Current',str(day),1))
+            ('2',day.weekday(),'','',str(day),str(day),'Synthetic operator','https://lic.ut.edu.vn/current','Current',str(day),True))
     result=client.post('/api/chat',json={'message':'Giờ mở cửa hôm nay của thư viện?'}).json()
     assert result['status']=='answered' and any(line.startswith('• Cơ sở 2 (') and 'nghỉ phục vụ' in line for line in result['answer'].splitlines()),result
     for campus in (1,3):

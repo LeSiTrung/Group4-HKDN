@@ -26,16 +26,16 @@ Nếu Instabox báo machine_cooldown, Worker trả 503 kèm Retry-After. Trang c
 
 ## Dùng laptop khi bảo vệ
 
-Bản demo dùng SQLite riêng, chỉ nghe trên 127.0.0.1. Mặc định dùng tìm kiếm cục bộ và FAQ, tắt LLM, vector, SMTP, đồng bộ mượn trả OPAC và lịch thu thập. Các liên kết ngoài vẫn cần Internet. Không nhập tài khoản thư viện thật. Dữ liệu thử không tự đồng bộ về Instabox.
+Bản demo dùng một container PostgreSQL riêng tên `uth-demo-db`, chỉ nghe trên 127.0.0.1. Mặc định dùng tìm kiếm cục bộ và FAQ, tắt LLM, vector, SMTP, đồng bộ mượn trả OPAC và lịch thu thập. Các liên kết ngoài vẫn cần Internet. Không nhập tài khoản thư viện thật. Dữ liệu thử không tự đồng bộ về Instabox.
 
 ### 1. Diễn tập không cần Internet
 
-Trên máy đã có môi trường Python của dự án và frontend đã build, mở `demo-uth.cmd` ở thư mục gốc rồi truy cập http://127.0.0.1:18091 sau khi thấy Uvicorn chạy. Giữ cửa sổ lệnh mở. Nhấn Ctrl+C để dừng. Lần chạy sau tái sử dụng dữ liệu trong `tmp/defense-local`. Trước ngày bảo vệ, giữ nguyên các thư mục dữ liệu demo và frontend/dist.
+Trên máy đã có Docker Desktop, môi trường Python của dự án và frontend đã build, mở `demo-uth.cmd` ở thư mục gốc rồi truy cập http://127.0.0.1:18091 sau khi thấy Uvicorn chạy. Giữ cửa sổ lệnh mở. Nhấn Ctrl+C để dừng. Lần đầu cần Internet để tải ảnh `postgres:16-alpine` và mất khoảng một phút để nạp danh mục. Lần sau dùng lại dữ liệu trong volume `uth-demo-db` và thư mục `tmp/defense-local`. Trước ngày bảo vệ, giữ nguyên volume, thư mục đó và frontend/dist.
 
-Để tạo lại từ một bản sao danh mục có sẵn trên máy này, chạy từ thư mục gốc trong PowerShell. Tùy chọn Catalog chỉ nhập một lần vào từng kho demo. Công cụ chỉ đọc các cột mô tả sách công khai. Nếu bỏ Catalog, trình khởi động PowerShell tìm bản sao riêng `output/bao-ve/catalog-demo.sqlite3`. Khi không có tệp đó trên máy mới, ứng dụng chỉ có danh mục mẫu.
+Để tạo lại từ một bản sao danh mục có sẵn trên máy này, chạy từ thư mục gốc trong PowerShell. Tùy chọn Catalog chỉ nhập một lần vào từng kho demo. Tệp là danh mục JSONL (có thể nén `.gz`) và công cụ chỉ đọc các cột mô tả sách công khai. Nếu bỏ Catalog, trình khởi động PowerShell tìm bản sao riêng `output/bao-ve/catalog-demo.jsonl.gz`. Khi không có tệp đó trên máy mới, ứng dụng chỉ có danh mục mẫu.
 
 ```powershell
-.\scripts\defense.ps1 -Catalog .\output\bao-ve\catalog-demo.sqlite3 -Build
+.\scripts\defense.ps1 -Catalog .\output\bao-ve\catalog-demo.jsonl.gz -Build
 ```
 
 Tạo quản trị viên riêng nếu cần trình diễn nghiệp vụ. Dừng máy chủ demo rồi chạy lệnh sau. Nhập mật khẩu thử mới trực tiếp tại terminal. Thêm -Tunnel khi tạo cho bản công khai.
@@ -46,10 +46,10 @@ Tạo quản trị viên riêng nếu cần trình diễn nghiệp vụ. Dừng 
 
 ### 2. Chuẩn bị đường truyền qua Cloudflare
 
-Chế độ Tunnel dùng kho riêng ở `tmp/defense-public`, cookie Secure và cho phép hai Origin https://junndung.tech và https://uth.junndung.tech. Chạy ở một cửa sổ khác. Có thể giữ bản cục bộ hoạt động cùng lúc.
+Chế độ Tunnel dùng cơ sở dữ liệu riêng `defense_public` và thư mục `tmp/defense-public`, cookie Secure và cho phép hai Origin https://junndung.tech và https://uth.junndung.tech. Chạy ở một cửa sổ khác. Có thể giữ bản cục bộ hoạt động cùng lúc.
 
 ```powershell
-.\scripts\defense.ps1 -Tunnel -Catalog .\output\bao-ve\catalog-demo.sqlite3
+.\scripts\defense.ps1 -Tunnel -Catalog .\output\bao-ve\catalog-demo.jsonl.gz
 ```
 
 Tại [Cloudflare One](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/get-started/create-remote-tunnel/), tạo tunnel quản lý từ dashboard, chọn Windows và làm theo lệnh cài connector do Cloudflare cấp cho máy này. Giữ kín token. Trong Routes, chọn Add route → Published application. Đặt hostname **uth.junndung.tech**, loại HTTP, đích **127.0.0.1:18092**. Không đổi bản ghi gốc và www. Không cần mở cổng router. Khi bật đường dẫn này, người biết hostname cũng có thể truy cập trực tiếp bản demo. Chỉ bật khi cần và xóa đường dẫn sau buổi trình diễn.

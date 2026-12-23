@@ -8,9 +8,10 @@ from runpy import run_path
 
 import httpx
 import pytest
-from app.database.connection import Store
 from app.services import dspace_catalog
 from app.services.catalog import BookInput, save_book
+from conftest import database
+from database import Store, contents
 
 COLLECT_SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/collect_dspace.py'
 RECONCILE_SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/reconcile_dspace.py'
@@ -197,27 +198,26 @@ def test_collector_lastmod_refresh_reuses_old_refetches_modified_and_verifies_mi
     assert not any(c.startswith('/server/api/core/items/') for c in calls)
 
 
-def test_reconcile_dry_run_never_mutates_or_creates_database(tmp_path):
+def test_reconcile_dry_run_never_changes_the_catalogue(tmp_path):
     collection = write_collection(tmp_path / 'col', [make_snapshot(ID_NEW, title='New Book')])
-    missing_db = tmp_path / 'nonexistent' / 'library.sqlite3'
-    plan = dspace_catalog.plan_reconciliation(collection, missing_db, publish_new=False)
+    store = Store(tmp_path / 'empty')
+    plan = dspace_catalog.plan_reconciliation(collection, store.connect, publish_new=False)
     assert plan['summary']['new'] == 1
     assert plan['summary']['withdrawn'] == 0
-    assert not missing_db.exists()
+    assert contents(store)[0][0] == 0
 
-    # Existing DB bytes stay byte-identical on dry-run.
-    store = Store(tmp_path / 'existing.sqlite3')
+    store = Store(tmp_path / 'existing')
     snap_keep = make_snapshot(ID_KEEP, title='Existing Book')
     book = dspace_catalog.normalize_snapshot(snap_keep, published=True)
     dspace_catalog.import_books(store.connect, [book], snapshot_hashes={book.source_url: snap_keep['sha256']})
-    before_bytes = (tmp_path / 'existing.sqlite3').read_bytes()
-    plan2 = dspace_catalog.plan_reconciliation(collection, tmp_path / 'existing.sqlite3')
+    before = contents(store)
+    plan2 = dspace_catalog.plan_reconciliation(collection, store.connect)
     assert plan2['summary']['withdrawn'] == 1 and plan2['summary']['new'] == 1
-    assert (tmp_path / 'existing.sqlite3').read_bytes() == before_bytes
+    assert contents(store) == before
 
 
 def test_reconcile_apply_withdrawn_changed_operator_edits_drafts_new_and_non_dspace(tmp_path):
-    store = Store(tmp_path / 'library.sqlite3')
+    store = Store(tmp_path)
 
     # Seed 1 non-DSpace OPAC book + 6 DSpace books covering every case.
     opac_book = BookInput(
@@ -253,10 +253,10 @@ def test_reconcile_apply_withdrawn_changed_operator_edits_drafts_new_and_non_dsp
     # Simulate an operator edit on ID_EDIT and a reservation history row on ID_WITHDRAW.
     with store.connect() as db:
         edit_id = db.execute('SELECT id FROM books WHERE source_url=?', (s_edit['source_url'],)).fetchone()['id']
-        db.execute("UPDATE books SET title='Curated Admin Title', published=1 WHERE id=?", (edit_id,))
+        db.execute("UPDATE books SET title='Curated Admin Title', published=TRUE WHERE id=?", (edit_id,))
         db.execute("INSERT INTO audit(action,target) VALUES ('book.update',?)", (str(edit_id),))
         withdraw_id = db.execute('SELECT id FROM books WHERE source_url=?', (s_withdraw['source_url'],)).fetchone()['id']
-        user_id = db.execute("INSERT INTO users(email,name,password_hash) VALUES ('r@example.test','Reader','hash')").lastrowid
+        user_id = db.execute("INSERT INTO users(email,name,password_hash) VALUES ('r@example.test','Reader','hash') RETURNING id").fetchone()[0]
         db.execute('INSERT INTO demo_reservations(book_id,user_id) VALUES (?,?)', (withdraw_id, user_id))
 
     # Build fresh collection:
@@ -282,7 +282,7 @@ def test_reconcile_apply_withdrawn_changed_operator_edits_drafts_new_and_non_dsp
         inventory_urls=[s_keep['source_url'], f_change['source_url'], f_edit['source_url'], f_draft['source_url'], f_reject['source_url'], f_hash_only['source_url'], f_new['source_url']],
     )
 
-    plan = dspace_catalog.plan_reconciliation(collection, store.path, publish_new=False)
+    plan = dspace_catalog.plan_reconciliation(collection, store.connect, publish_new=False)
     assert plan['summary']['withdrawn'] == 2
     assert {row['source_url'] for row in plan['withdrawn']} == {s_withdraw['source_url'], s_reject['source_url']}
     assert {row['reason'] for row in plan['withdrawn']} == {'missing_404', 'rejected:not_public_archived'}
@@ -333,7 +333,7 @@ def test_reconcile_apply_withdrawn_changed_operator_edits_drafts_new_and_non_dsp
         unavailable={ID_WITHDRAW: 'missing_404'},
         inventory_urls=[s_keep['source_url'], f_change['source_url'], f_edit_v3['source_url'], f_draft['source_url'], f_reject['source_url'], f_hash_only['source_url'], f_new['source_url']],
     )
-    plan_v3 = dspace_catalog.plan_reconciliation(collection_v3, store.path)
+    plan_v3 = dspace_catalog.plan_reconciliation(collection_v3, store.connect)
     assert plan_v3['summary']['withdrawn'] == 0
     assert plan_v3['summary']['already_draft_unavailable'] == 2
     assert plan_v3['summary']['changed'] == 1 and plan_v3['summary']['changed_operator_edited'] == 1
@@ -345,7 +345,7 @@ def test_reconcile_apply_withdrawn_changed_operator_edits_drafts_new_and_non_dsp
 
 
 def test_reconcile_legacy_db_with_baseline_records_preserves_unaudited_operator_edit(tmp_path):
-    store = Store(tmp_path / 'legacy.sqlite3')
+    store = Store(tmp_path / 'legacy')
     s_edit = make_snapshot(ID_EDIT, title='Legacy Title')
     s_change = make_snapshot(ID_CHANGE, title='Legacy Unedited')
     # Legacy import without snapshot_hashes (no book_dspace_sync rows).
@@ -366,7 +366,7 @@ def test_reconcile_legacy_db_with_baseline_records_preserves_unaudited_operator_
         tmp_path / 'fresh',
         [make_snapshot(ID_EDIT, title='Upstream V2'), make_snapshot(ID_CHANGE, title='Upstream Updated')],
     )
-    plan = dspace_catalog.plan_reconciliation(fresh, store.path, baseline_records=baseline_dir)
+    plan = dspace_catalog.plan_reconciliation(fresh, store.connect, baseline_records=baseline_dir)
     assert plan['summary']['changed'] == 2 and plan['summary']['changed_operator_edited'] == 1
     result = dspace_catalog.apply_reconciliation(store.connect, plan)
     assert result['summary']['applied_updated'] == 1 and result['summary']['applied_preserved_operator_edits'] == 1
@@ -376,7 +376,7 @@ def test_reconcile_legacy_db_with_baseline_records_preserves_unaudited_operator_
 
 
 def test_reconcile_rolls_back_all_changes_in_single_transaction_on_failure(tmp_path, monkeypatch):
-    store = Store(tmp_path / 'rollback.sqlite3')
+    store = Store(tmp_path / 'rollback')
     s_withdraw = make_snapshot(ID_WITHDRAW, title='Published Book')
     dspace_catalog.import_books(
         store.connect,
@@ -389,7 +389,7 @@ def test_reconcile_rolls_back_all_changes_in_single_transaction_on_failure(tmp_p
         unavailable={ID_WITHDRAW: 'missing_404'},
         inventory_urls=[dspace_catalog.DSPACE_URL_PREFIX + ID_NEW],
     )
-    plan = dspace_catalog.plan_reconciliation(collection, store.path, publish_new=True)
+    plan = dspace_catalog.plan_reconciliation(collection, store.connect, publish_new=True)
     assert plan['summary']['withdrawn'] == 1 and plan['summary']['new'] == 1
 
     def boom(db, body):
@@ -407,22 +407,23 @@ def test_reconcile_rolls_back_all_changes_in_single_transaction_on_failure(tmp_p
 
 
 def test_reconcile_refuses_incomplete_collection_and_suppresses_withdrawals_when_allowed(tmp_path):
-    store = Store(tmp_path / 'incomplete.sqlite3')
+    store = Store(tmp_path / 'incomplete')
     s_keep = make_snapshot(ID_KEEP, title='Existing Book')
     dspace_catalog.import_books(store.connect, [dspace_catalog.normalize_snapshot(s_keep, published=True)])
 
     incomplete = write_collection(tmp_path / 'partial', [make_snapshot(ID_NEW, title='Partial Item')], complete=False, failed=1)
     with pytest.raises(ValueError, match='incomplete_collection'):
-        dspace_catalog.plan_reconciliation(incomplete, store.path)
+        dspace_catalog.plan_reconciliation(incomplete, store.connect)
 
-    plan = dspace_catalog.plan_reconciliation(incomplete, store.path, allow_incomplete=True)
+    plan = dspace_catalog.plan_reconciliation(incomplete, store.connect, allow_incomplete=True)
     assert plan['summary']['withdrawn'] == 0 and plan['warnings']
     with pytest.raises(ValueError, match='incomplete_collection'):
         dspace_catalog.apply_reconciliation(store.connect, plan)
 
 
 def test_reconcile_cli_dry_run_then_apply_and_report_path_guards(tmp_path, monkeypatch, capsys):
-    store = Store(tmp_path / 'runtime' / 'library.sqlite3')
+    store = Store(tmp_path)
+    monkeypatch.setenv('UTH_POSTGRES_URL', database(tmp_path, with_samples=False))
     s_withdraw = make_snapshot(ID_WITHDRAW, title='To Withdraw')
     dspace_catalog.import_books(
         store.connect,
@@ -442,7 +443,7 @@ def test_reconcile_cli_dry_run_then_apply_and_report_path_guards(tmp_path, monke
     monkeypatch.setattr(
         sys,
         'argv',
-        ['reconcile_dspace.py', '--skip-collect', '--output', str(collection), '--database', str(store.path), '--report', str(report_file)],
+        ['reconcile_dspace.py', '--skip-collect', '--output', str(collection), '--report', str(report_file)],
     )
     assert script['main']() == 0
     dry_stdout = json.loads(capsys.readouterr().out)
@@ -456,7 +457,7 @@ def test_reconcile_cli_dry_run_then_apply_and_report_path_guards(tmp_path, monke
     monkeypatch.setattr(
         sys,
         'argv',
-        ['reconcile_dspace.py', '--skip-collect', '--output', str(collection), '--database', str(store.path), '--report', str(report_file), '--apply', '--publish'],
+        ['reconcile_dspace.py', '--skip-collect', '--output', str(collection), '--report', str(report_file), '--apply', '--publish'],
     )
     assert script['main']() == 0
     apply_stdout = json.loads(capsys.readouterr().out)
@@ -465,28 +466,21 @@ def test_reconcile_cli_dry_run_then_apply_and_report_path_guards(tmp_path, monke
     assert written_apply['withdrawn'][0]['decision'] == 'withdrawn_to_draft'
     assert written_apply['new'][0]['decision'] == 'imported_published'
 
-    # Reject report inside records/ or overwriting SQLite/WAL/SHM/journal.
-    for bad_target in (
-        collection / 'records' / 'report.json',
-        store.path,
-        Path(str(store.path) + '-wal'),
-        Path(str(store.path) + '-shm'),
-        Path(str(store.path) + '-journal'),
-    ):
-        monkeypatch.setattr(
-            sys,
-            'argv',
-            ['reconcile_dspace.py', '--skip-collect', '--output', str(collection), '--database', str(store.path), '--report', str(bad_target)],
-        )
-        with pytest.raises(SystemExit) as exc:
-            script['main']()
-        assert exc.value.code == 2
+    # Reject report inside records/.
+    monkeypatch.setattr(
+        sys,
+        'argv',
+        ['reconcile_dspace.py', '--skip-collect', '--output', str(collection), '--report', str(collection / 'records' / 'report.json')],
+    )
+    with pytest.raises(SystemExit) as exc:
+        script['main']()
+    assert exc.value.code == 2
 
     # Reject --limit combined with --apply.
     monkeypatch.setattr(
         sys,
         'argv',
-        ['reconcile_dspace.py', '--output', str(collection), '--database', str(store.path), '--limit', '5', '--apply'],
+        ['reconcile_dspace.py', '--output', str(collection), '--limit', '5', '--apply'],
     )
     with pytest.raises(SystemExit) as exc:
         script['main']()
@@ -494,7 +488,7 @@ def test_reconcile_cli_dry_run_then_apply_and_report_path_guards(tmp_path, monke
 
 
 def test_reconcile_reappearing_withdrawn_record_stays_draft(tmp_path):
-    store = Store(tmp_path / 'reappear.sqlite3')
+    store = Store(tmp_path / 'reappear')
     snap_v1 = make_snapshot(ID_WITHDRAW, title='Initially Published')
     dspace_catalog.import_books(
         store.connect,
@@ -508,7 +502,7 @@ def test_reconcile_reappearing_withdrawn_record_stays_draft(tmp_path):
         unavailable={ID_WITHDRAW: 'missing_404'},
         inventory_urls=[dspace_catalog.DSPACE_URL_PREFIX + ID_KEEP],
     )
-    res1 = dspace_catalog.apply_reconciliation(store.connect, dspace_catalog.plan_reconciliation(col_gone, store.path))
+    res1 = dspace_catalog.apply_reconciliation(store.connect, dspace_catalog.plan_reconciliation(col_gone, store.connect))
     assert res1['summary']['applied_withdrawn'] == 1
     with store.connect() as db:
         assert db.execute('SELECT published FROM books WHERE source_url=?', (snap_v1['source_url'],)).fetchone()['published'] == 0
@@ -516,7 +510,7 @@ def test_reconcile_reappearing_withdrawn_record_stays_draft(tmp_path):
     # Round 2: record reappears upstream with updated title -> updates metadata while staying draft (never auto-republished!).
     snap_v2 = make_snapshot(ID_WITHDRAW, title='Restored Upstream Title')
     col_back = write_collection(tmp_path / 'back', [make_snapshot(ID_KEEP, title='Other'), snap_v2])
-    res2 = dspace_catalog.apply_reconciliation(store.connect, dspace_catalog.plan_reconciliation(col_back, store.path, publish_new=True))
+    res2 = dspace_catalog.apply_reconciliation(store.connect, dspace_catalog.plan_reconciliation(col_back, store.connect, publish_new=True))
     assert res2['summary']['applied_updated'] == 1
     with store.connect() as db:
         row = db.execute('SELECT title, published FROM books WHERE source_url=?', (snap_v1['source_url'],)).fetchone()
@@ -524,7 +518,7 @@ def test_reconcile_reappearing_withdrawn_record_stays_draft(tmp_path):
 
 
 def test_reconcile_apply_catches_concurrent_operator_edit_after_plan(tmp_path):
-    store = Store(tmp_path / 'concurrent.sqlite3')
+    store = Store(tmp_path / 'concurrent')
     snap_v1 = make_snapshot(ID_CHANGE, title='Original Title')
     dspace_catalog.import_books(
         store.connect,
@@ -532,7 +526,7 @@ def test_reconcile_apply_catches_concurrent_operator_edit_after_plan(tmp_path):
         snapshot_hashes={snap_v1['source_url']: snap_v1['sha256']},
     )
     col = write_collection(tmp_path / 'fresh', [make_snapshot(ID_CHANGE, title='Upstream V2')])
-    plan = dspace_catalog.plan_reconciliation(col, store.path)
+    plan = dspace_catalog.plan_reconciliation(col, store.connect)
     assert plan['changed'][0]['operator_edited'] is False
 
     # Operator edits the row AFTER plan_reconciliation() but BEFORE apply_reconciliation().
@@ -548,7 +542,8 @@ def test_reconcile_apply_catches_concurrent_operator_edit_after_plan(tmp_path):
 
 
 def test_reconcile_cli_end_to_end_collect_and_reconcile(tmp_path, monkeypatch, capsys):
-    store = Store(tmp_path / 'runtime' / 'library.sqlite3')
+    store = Store(tmp_path)
+    monkeypatch.setenv('UTH_POSTGRES_URL', database(tmp_path, with_samples=False))
     s_withdraw = make_snapshot(ID_WITHDRAW, title='Vanished Upstream')
     dspace_catalog.import_books(
         store.connect,
@@ -589,7 +584,7 @@ def test_reconcile_cli_end_to_end_collect_and_reconcile(tmp_path, monkeypatch, c
     monkeypatch.setattr(
         sys,
         'argv',
-        ['reconcile_dspace.py', '--output', str(out_dir), '--database', str(store.path), '--report', str(report_file)],
+        ['reconcile_dspace.py', '--output', str(out_dir), '--report', str(report_file)],
     )
     assert script['main']() == 0
     dry = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
@@ -601,7 +596,7 @@ def test_reconcile_cli_end_to_end_collect_and_reconcile(tmp_path, monkeypatch, c
     monkeypatch.setattr(
         sys,
         'argv',
-        ['reconcile_dspace.py', '--skip-collect', '--output', str(out_dir), '--database', str(store.path), '--report', str(report_file), '--apply', '--publish'],
+        ['reconcile_dspace.py', '--skip-collect', '--output', str(out_dir), '--report', str(report_file), '--apply', '--publish'],
     )
     assert script['main']() == 0
     applied = json.loads(capsys.readouterr().out)

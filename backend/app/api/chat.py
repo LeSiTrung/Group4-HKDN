@@ -12,7 +12,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, PrivateAttr, field_validator
 
-from ..database.shared import Conflict, Unavailable
+from ..database.errors import Conflict, Unavailable
 from ..services import dialog_memory, llm_service
 from ..services.assistant import result as result_of
 from ..services.assistant import show_named_title, stage_callback
@@ -158,7 +158,6 @@ def _load_context(request: Request, payload: ChatRequest, user):
             payload._summary = payload.history[-1].summary
     if user:
         with read_database(request) as db:
-            db.execute('BEGIN')
             ensure_current_account(db, user, lock=False)
             snapshot = _quota_snapshot(db, user['id'], cid, require_existing=True)
             if snapshot is None:
@@ -199,7 +198,6 @@ def _persist_reply(request: Request, payload: ChatRequest, user, cid, last_messa
     mid = None
     if user:
         with request.app.state.db() as db:
-            db.execute('BEGIN IMMEDIATE')
             if cancelled is not None and cancelled.is_set():
                 raise _StreamCancelled
             ensure_current_account(db, user)
@@ -235,7 +233,7 @@ def _persist_reply(request: Request, payload: ChatRequest, user, cid, last_messa
                     json.dumps(result.get('list_book_ids', [])),
                 ),
             ).fetchone()[0]
-            db.execute("UPDATE conversations SET updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id=?", (cid,))
+            db.execute("UPDATE conversations SET updated_at=now() WHERE id=?", (cid,))
             db.execute('INSERT INTO conversation_summaries(conversation_id,summary) VALUES (?,?) '
                        'ON CONFLICT(conversation_id) DO UPDATE SET summary=excluded.summary',
                        (cid, payload._summary.model_dump_json()))
@@ -256,8 +254,7 @@ def _sse_event(name: str, data: dict) -> str:
 
 def _reader_profile(state, user):
     store = getattr(state, 'store', None)
-    if (getattr(store, 'postgres', False) and getattr(state.db, '__self__', None) is store
-            and '_session_token_hash' in user):
+    if store is not None and getattr(state.db, '__self__', None) is store and '_session_token_hash' in user:
         # Keep the post-context authorization check and the private profile in
         # one snapshot. A revoked session cannot join to reader_memory.
         row = store.query_one(

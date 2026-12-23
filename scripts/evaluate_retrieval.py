@@ -38,13 +38,14 @@ CASES = [
 def check_chat(expected_urls):
     os.environ.update(LLM_PROVIDER='none', ENABLE_VECTORS='false', CRAWL_INTERVAL_HOURS='0',
                       ENABLE_CIRCULATION_OPAC_SYNC='false')
+    from _postgres_test import postgres_fixture
     from app.main import create_app
     from evaluate_rag_quality import _seed_public_faq_packs
     from fastapi.testclient import TestClient
 
     hits = 0
-    with tempfile.TemporaryDirectory() as directory:
-        app = create_app(Path(directory), testing=True)
+    with tempfile.TemporaryDirectory() as directory, postgres_fixture() as dsn:
+        app = create_app(Path(directory), testing=True, postgres_url=dsn)
         with TestClient(app, headers={'X-Requested-With': 'LibraryAssistant'}) as client:
             _seed_public_faq_packs(app)
             for query, url in expected_urls:

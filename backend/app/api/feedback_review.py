@@ -173,7 +173,7 @@ def review_knowledge_gaps(
         params.append(kind)
     needle = q.strip()
     if needle:
-        clause, values = containing(needle, (_PRECEDING_USER_SQL, 'm.content'), postgres=getattr(request.app.state.store, 'postgres', False))
+        clause, values = containing(needle, (_PRECEDING_USER_SQL, 'm.content'))
         clauses.append(clause)
         params.extend(values)
     condition = ' AND '.join(clauses)

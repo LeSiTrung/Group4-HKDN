@@ -1,7 +1,7 @@
 import json
 
-from app.database.connection import Store
 from app.services.catalog import BookInput, public_book, save_book
+from database import Store
 
 from scripts.collect_opac import digest
 from scripts.enrich_opac_marc import apply_marc, stage_marc
@@ -28,7 +28,7 @@ def test_marc_import_validates_snapshot_and_preserves_catalog_edits(tmp_path):
         (records/f'{identifier}.json').write_text(json.dumps(snapshot),encoding='utf-8')
     staged,report=stage_marc(records,{base+identifier for identifier in ('1','2','3')})
     assert report=={'eligible':3,'staged':1,'invalid':2,'missing':0,'empty':0}
-    store=Store(tmp_path/'library.sqlite3')
+    store=Store(tmp_path)
     with store.connect() as db:
         book=save_book(db,BookInput(title='Nhan đề đã biên tập',source_url=base+'1',
                                    checked_at='2026-10-28',published=True))

@@ -44,7 +44,6 @@ def hardened_client(tmp_path, monkeypatch):
                     published=True,
                 ),
             )
-            db.commit()
         yield client
 
 
@@ -213,7 +212,6 @@ def test_v5_import_jobs_enforce_live_staff_privileges(hardened_client, change, e
     with app.state.db() as db:
         db.execute("UPDATE users SET role='admin' WHERE id=?", (user_id,))
         token_hash = db.execute('SELECT token_hash FROM sessions WHERE user_id=?', (user_id,)).fetchone()[0]
-        db.commit()
 
     # While still an active admin, malformed job_id is rejected with 422 before queue access.
     assert hardened_client.get('/api/admin/import-jobs/not-a-hex-id').status_code == 422
@@ -226,7 +224,6 @@ def test_v5_import_jobs_enforce_live_staff_privileges(hardened_client, change, e
                 db.execute('DELETE FROM sessions WHERE user_id=?', (user_id,))
             else:
                 db.execute("UPDATE users SET role='reader' WHERE id=?", (user_id,))
-            db.commit()
         return user
 
     app.dependency_overrides[optional_user] = mutate_after_auth

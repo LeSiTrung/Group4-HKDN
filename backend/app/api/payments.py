@@ -2,14 +2,13 @@
 
 import logging
 import re
-import sqlite3
 from typing import Annotated
 
 import psycopg
 from fastapi import APIRouter, Path, Query, Request
 from fastapi.responses import RedirectResponse
 
-from ..database.shared import Conflict, Unavailable
+from ..database.errors import Conflict, Unavailable
 from ..security import client_ip
 from ..services import vnpay
 from ..services.fee_payments import (
@@ -33,7 +32,6 @@ logger = logging.getLogger('app.payments')
 @router.post('/circulation/fees/pay', status_code=201)
 def pay_fees(request: Request, user: CurrentUser):
     with request.app.state.db() as db:
-        db.execute('BEGIN IMMEDIATE')
         ensure_current_account(db, user)
         payment = start_payment(db, user['id'])
     # Return to the address the reader is using, so the session cookie is still theirs.
@@ -53,7 +51,6 @@ def pay_fees(request: Request, user: CurrentUser):
 @router.get('/circulation/fees/payments/{ref}')
 def payment_status(ref: Annotated[str, Path(pattern=r'^[A-Z0-9]{10,40}$')], request: Request, user: CurrentUser):
     with read_database(request) as db:
-        db.execute('BEGIN')
         ensure_current_account(db, user, lock=False)
         return find_payment(db, user['id'], ref)
 
@@ -66,9 +63,8 @@ def vnpay_ipn(request: Request):
         return {'RspCode': '97', 'Message': 'Invalid signature'}
     try:
         with request.app.state.db() as db:
-            db.execute('BEGIN IMMEDIATE')
             code, message = settle_from_gateway(db, params)
-    except (sqlite3.Error, psycopg.Error, Conflict, Unavailable, OSError) as exc:
+    except (psycopg.Error, Conflict, Unavailable, OSError) as exc:
         logger.warning('vnpay_ipn_failed', extra={'error_type': type(exc).__name__})
         return {'RspCode': '99', 'Message': 'Unknown error'}
     return {'RspCode': code, 'Message': message}

@@ -18,7 +18,6 @@ def test_invalid_crawl_interval_fails_at_startup(tmp_path, monkeypatch, interval
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
     with pytest.raises(ValueError, match='CRAWL_INTERVAL_HOURS'), TestClient(create_app(tmp_path)):
         pytest.fail('Invalid crawl configuration reached a running server')
-    assert not (tmp_path / 'library.sqlite3').exists()
 
 
 @pytest.mark.parametrize('ready',[False,True])
@@ -51,7 +50,7 @@ def test_faq_only_service_does_not_require_a_model(tmp_path,monkeypatch):
 
 
 @pytest.mark.parametrize('withdrawal',[
-    'published=0',
+    'published=FALSE',
     "valid_from='9999-01-01'",
     "valid_until='2000-01-01'",
 ])
@@ -64,5 +63,5 @@ def test_readiness_requires_knowledge_that_can_be_served(tmp_path,monkeypatch,wi
         assert response.status_code==503,response.json()
         assert response.json()['checks']=={'database':False,'model':True}
         with client.app.state.db() as db:
-            db.execute('UPDATE knowledge SET published=1,valid_from=NULL,valid_until=NULL WHERE id=(SELECT MIN(id) FROM knowledge)')
+            db.execute('UPDATE knowledge SET published=TRUE,valid_from=NULL,valid_until=NULL WHERE id=(SELECT MIN(id) FROM knowledge)')
         assert client.get('/ready').status_code==200

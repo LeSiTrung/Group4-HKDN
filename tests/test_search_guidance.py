@@ -3,16 +3,16 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from app.database.connection import Store
 from app.services import assistant, catalog
 from app.services.knowledge import seed
+from database import Store
 
 
 @pytest.fixture
 def state(tmp_path, monkeypatch):
     monkeypatch.setenv('ENABLE_VECTORS', 'true')
     monkeypatch.setenv('LLM_PROVIDER', 'none')
-    store = Store(tmp_path/'library.sqlite3')
+    store = Store(tmp_path)
     seed(store.connect, Path(__file__).resolve().parents[1]/'data/faq/library.json')
     with store.connect() as db:
         for index, title in enumerate(('Hướng dẫn lập trình Python', 'Làm thế nào để kết bạn', 'Hướng dẫn viết luận văn', 'Python cơ bản', 'Học Python như thế nào?', 'Python và hướng dẫn tra cứu trên OPAC')):
@@ -147,7 +147,7 @@ def test_mixed_lookup_and_instructions_do_not_silently_drop_a_request(state, que
 
 def test_withdrawn_guide_does_not_fall_back_to_an_unrelated_faq(state):
     with state.db() as db:
-        db.execute("UPDATE knowledge SET published=0 WHERE source_url LIKE '%pdf#page=3'")
+        db.execute("UPDATE knowledge SET published=FALSE WHERE source_url LIKE '%pdf#page=3'")
     response = assistant.answer_question(state, 'Làm thế nào để tra cứu sách tại thư viện?')
     assert response['status'] == 'not_found'
     assert not response['sources'] and not response.get('books')

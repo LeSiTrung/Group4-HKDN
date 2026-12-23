@@ -214,7 +214,7 @@ def test_transposed_saturday_typo_keeps_the_requested_day(client):
 
 def test_withdrawn_contact_cannot_be_added_to_a_password_reply(client):
     with client.app.state.db() as db:
-        db.execute("UPDATE knowledge SET published=0 WHERE answer LIKE '%lic@ut.edu.vn%'")
+        db.execute("UPDATE knowledge SET published=FALSE WHERE answer LIKE '%lic@ut.edu.vn%'")
     result=ask(client,'Em quên mật khẩu OPAC, liên hệ bên nào hỗ trợ?')
     assert 'lic@ut.edu.vn' not in result['answer'] and 'https://support.ut.edu.vn/' not in result['answer']
 
@@ -281,7 +281,7 @@ def test_mixed_claims_do_not_invent_a_book_selection(client,case):
     elif case in ('withdrawn','wrong_role'):
         with client.app.state.db() as db:
             if case=='withdrawn':
-                db.execute('UPDATE books SET published=0 WHERE title=?',('Giáo trình lập trình Python',))
+                db.execute('UPDATE books SET published=FALSE WHERE title=?',('Giáo trình lập trình Python',))
             else:
                 db.execute('UPDATE books SET author=? WHERE title=?',('Trần Đăng Hưng (dịch giả)', 'Giáo trình lập trình Python'))
     elif case=='negated':

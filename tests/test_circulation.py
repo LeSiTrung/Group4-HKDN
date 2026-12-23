@@ -110,9 +110,9 @@ def test_admin_summary_counts_repeated_dates_and_history_across_filters(circ_env
             user_id = reader['id']
             if index:
                 user_id = db.execute(
-                    "INSERT INTO users(name,email,password_hash) VALUES ('Reader',?,'unused')",
+                    "INSERT INTO users(name,email,password_hash) VALUES ('Reader',?,'unused') RETURNING id",
                     (f'summary{index}@example.test',),
-                ).lastrowid
+                ).fetchone()[0]
             db.execute('INSERT INTO catalog_loans(book_id,user_id,status,due_date) VALUES(?,?,?,?)',
                        (books['print']['id'], user_id, status, due_date))
         db.execute("UPDATE users SET role='admin' WHERE id=?", (reader['id'],))

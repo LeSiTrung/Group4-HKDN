@@ -674,7 +674,6 @@ export default function ImportModal({
             <small>Có thể đóng cửa sổ và quay lại đây. Nếu máy chủ khởi động lại trong vòng 1 giờ từ lúc tải lên, lô bị gián đoạn sẽ được đọc lại từ đầu. Kết quả giữ trong 1 giờ sau khi xử lý xong.</small>
             {jobs.map(job => <div key={job.id} className="stack">
               <span>{job.files.join(', ')} · {({queued:'Đang chờ', running:'Đang đọc', ready:'Sẵn sàng', failed:'Lỗi'})[job.state]} ({job.completed}/{job.files.length})</span>
-              {job.temporary && <ErrorNotice>Kết quả chỉ còn trong bộ nhớ. Hãy mở và lưu trước khi máy chủ khởi động lại.</ErrorNotice>}
               {job.deadline && <small>{job.state === 'ready' || job.state === 'failed' ? 'Hết hạn' : 'Có thể khôi phục đến'} {new Date(job.deadline * 1000).toLocaleString('vi-VN')}</small>}
               {job.error && <ErrorNotice>{job.error}</ErrorNotice>}
               <div className="inline-actions">
@@ -806,7 +805,7 @@ export default function ImportModal({
                   type="url"
                   placeholder="https://lic.ut.edu.vn/…"
                   value={defaults.source_url}
-                  onChange={event => setDefaults(d => ({ ...d, source_url: event.target.value }))}
+                  onChange={({ target: { value } }) => setDefaults(d => ({ ...d, source_url: value }))}
                   maxLength={1000}
                 />
               </Field>
@@ -816,7 +815,7 @@ export default function ImportModal({
                     <input
                       value={defaults.source_title}
                       placeholder="VD: Quy định thư viện UTH 2026"
-                      onChange={event => setDefaults(d => ({ ...d, source_title: event.target.value }))}
+                      onChange={({ target: { value } }) => setDefaults(d => ({ ...d, source_title: value }))}
                       maxLength={200}
                     />
                   </Field>
@@ -824,7 +823,7 @@ export default function ImportModal({
                 </>
               ) : (
                 <Field label="Loại tài liệu mặc định">
-                  <select value={defaults.kind} onChange={event => setDefaults(d => ({ ...d, kind: event.target.value }))}>
+                  <select value={defaults.kind} onChange={({ target: { value } }) => setDefaults(d => ({ ...d, kind: value }))}>
                     <option value="books">Sách in / loại khác</option>
                     <option value="digital">Tài liệu số</option>
                   </select>
@@ -835,7 +834,7 @@ export default function ImportModal({
               <input
                 type="checkbox"
                 checked={defaults.published}
-                onChange={event => setDefaults(d => ({ ...d, published: event.target.checked }))}
+                onChange={({ target: { checked } }) => setDefaults(d => ({ ...d, published: checked }))}
               />
               <span>Cho phép xuất bản khi nhập. Nếu tắt, tất cả {isKnowledge ? 'mục tri thức' : 'tài liệu'} được lưu nháp kể cả khi tệp ghi “Có”.</span>
             </label>}
@@ -849,14 +848,14 @@ export default function ImportModal({
                 <input
                   type="date"
                   value={defaults.checked_at}
-                  onChange={event => setDefaults(d => ({ ...d, checked_at: event.target.value }))}
+                  onChange={({ target: { value } }) => setDefaults(d => ({ ...d, checked_at: value }))}
                   required
                 />
               </Field>
               {isKnowledge && (
                 <>
                   <Field label="Trạng thái kiểm duyệt mặc định">
-                    <select value={defaults.status} onChange={event => setDefaults(d => ({ ...d, status: event.target.value }))}>
+                    <select value={defaults.status} onChange={({ target: { value } }) => setDefaults(d => ({ ...d, status: value }))}>
                       <option value="needs_confirmation">Cần xác nhận</option>
                       <option value="reviewed_public">Đã duyệt nguồn công khai</option>
                       <option value="verified">Đã xác minh</option>
@@ -865,7 +864,7 @@ export default function ImportModal({
                   <Field label="Người / đơn vị xác minh (nếu có)">
                     <input
                       value={defaults.verified_by}
-                      onChange={event => setDefaults(d => ({ ...d, verified_by: event.target.value }))}
+                      onChange={({ target: { value } }) => setDefaults(d => ({ ...d, verified_by: value }))}
                       maxLength={100}
                     />
                   </Field>
@@ -972,8 +971,8 @@ export default function ImportModal({
               <div className="stack">
                 <strong>{withoutSource.length} mục chưa có nguồn. Điền một lần cho tất cả:</strong>
                 <div className="form-grid">
-                  {isKnowledge && <Field label="Tên nguồn chung"><input maxLength={200} value={missingSource.title} onChange={event => setMissingSource(held => ({ ...held, title: event.target.value }))} /></Field>}
-                  <Field label="Địa chỉ nguồn chung"><input type="url" maxLength={1000} placeholder="https://…" value={missingSource.url} onChange={event => setMissingSource(held => ({ ...held, url: event.target.value }))} /></Field>
+                  {isKnowledge && <Field label="Tên nguồn chung"><input maxLength={200} value={missingSource.title} onChange={({ target: { value } }) => setMissingSource(held => ({ ...held, title: value }))} /></Field>}
+                  <Field label="Địa chỉ nguồn chung"><input type="url" maxLength={1000} placeholder="https://…" value={missingSource.url} onChange={({ target: { value } }) => setMissingSource(held => ({ ...held, url: value }))} /></Field>
                 </div>
                 <button type="button" className="secondary fit" disabled={activeBusy || !missingSource.url.trim()} onClick={fillMissingSource}>Điền cho {withoutSource.length} mục</button>
               </div>

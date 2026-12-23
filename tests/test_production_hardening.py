@@ -2,22 +2,20 @@
 
 import asyncio
 import socket
-import sqlite3
 import sys
 import threading
 import time
 import types
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
 
 import httpx
-import pytest
 from app import main
 from app.api import channels, speech
 from app.config import Settings
 from app.main import create_app
 from app.security import RequestGate
-from app.services import integrations, opac_availability, opac_pacing
+from app.services import integrations, opac_availability
+from database import watch
 from fastapi import FastAPI
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from fastapi.testclient import TestClient
@@ -274,7 +272,6 @@ def test_request_id_gzip_error_handler_health_ready_and_admin_runtime(tmp_path, 
         assert runtime['errors_5xx'] >= 1
         assert runtime['uptime_seconds'] >= 0
         assert runtime['avg_latency_ms'] >= 0
-        assert isinstance(runtime['fts5_available'], bool)
 
         # Invalid reconcile_renewal key format rejected cleanly.
         bad_key = client.post('/api/admin/renewals/bad key$!/reconcile', json={'confirmation': True, 'state': 'failed', 'reference': 'ref-1'})
@@ -318,8 +315,7 @@ def test_delete_cookie_matches_secure_flags(tmp_path, monkeypatch):
         assert 'httponly' in expired_cookie and 'secure' in expired_cookie and 'samesite=strict' in expired_cookie
 
 
-@pytest.mark.own_database
-def test_read_endpoints_do_not_block_on_sqlite_write_lock_and_export_avoids_n_plus_1(tmp_path, monkeypatch):
+def test_read_endpoints_do_not_block_on_an_open_write_and_export_avoids_n_plus_1(tmp_path, monkeypatch):
     monkeypatch.setenv('ENABLE_DEMO_RESERVATIONS', 'true')
     monkeypatch.setenv('LLM_PROVIDER', 'none')
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
@@ -329,40 +325,24 @@ def test_read_endpoints_do_not_block_on_sqlite_write_lock_and_export_avoids_n_pl
         uid = reg.json()['user']['id']
         with client.app.state.db() as db:
             for i in range(6):
-                cid = db.execute('INSERT INTO conversations(user_id,title) VALUES (?,?)', (uid, f'Chat {i}')).lastrowid
+                cid = db.execute('INSERT INTO conversations(user_id,title) VALUES (?,?) RETURNING id', (uid, f'Chat {i}')).fetchone()[0]
                 db.execute("INSERT INTO messages(conversation_id,role,content) VALUES (?,'user',?)", (cid, f'Q{i}'))
-                mid = db.execute("INSERT INTO messages(conversation_id,role,content) VALUES (?,'assistant',?)", (cid, f'A{i}')).lastrowid
+                mid = db.execute("INSERT INTO messages(conversation_id,role,content) VALUES (?,'assistant',?) RETURNING id", (cid, f'A{i}')).fetchone()[0]
                 db.execute('INSERT INTO feedback VALUES (?,?,1,?)', (uid, mid, f'Good {i}'))
 
-        # Hold a write lock on another connection; read-only endpoints MUST still succeed immediately under WAL!
-        writer = sqlite3.connect(str(tmp_path / 'library.sqlite3'), timeout=5)
-        try:
-            writer.execute('BEGIN IMMEDIATE')
+        # Another connection is in the middle of a write; read-only endpoints must still succeed immediately.
+        with client.app.state.db() as writer:
             writer.execute("INSERT INTO audit(action,target) VALUES ('test.lock','1')")
+            writer.execute('UPDATE conversations SET title=title WHERE user_id=?', (uid,))
             assert client.get('/api/conversations').status_code == 200
             assert client.get('/api/demo/reservations').status_code == 200
             exported = client.get('/api/export')
             assert exported.status_code == 200
             assert len(exported.json()['conversations']) == 6
             assert exported.json()['conversations'][0]['messages'][1]['feedback_rating'] == 1
-        finally:
-            writer.rollback()
-            writer.close()
 
         # Verify /api/export executes constant queries (<= 5 statements on the export connection, not 1 + 6 N+1).
-        executed_sql = []
-        orig_connect = client.app.state.db
-
-        @contextmanager
-        def traced_db():
-            with orig_connect() as db:
-                db.set_trace_callback(executed_sql.append)
-                try:
-                    yield db
-                finally:
-                    db.set_trace_callback(None)
-
-        monkeypatch.setattr(client.app.state, 'db', traced_db)
+        executed_sql = watch(monkeypatch)
         res = client.get('/api/export')
         assert res.status_code == 200
         message_selects = [sql for sql in executed_sql if 'FROM messages' in sql]
@@ -497,7 +477,7 @@ def test_catalog_sort_and_year_filters(tmp_path, monkeypatch):
         with client.app.state.db() as db:
             for idx, (title, year) in enumerate([('Beta Python', '2020'), ('Alpha Python', '2024'), ('Gamma Python', '2018'), ('Delta Python', '')], start=1):
                 db.execute(
-                    "INSERT INTO books(title,author,year,kind,subjects,description,source_url,checked_at,published) VALUES (?,?,?,?,?,?,?,?,1)",
+                    "INSERT INTO books(title,author,year,kind,subjects,description,source_url,checked_at,published) VALUES (?,?,?,?,?,?,?,?,TRUE)",
                     (title, 'Author', year, 'books', 'Python', 'Desc', f'https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId={9900 + idx}', '2026-10-31'),
                 )
         desc = client.get('/api/catalog', params={'q': 'Python', 'source': 'local', 'sort': 'year_desc'}).json()['items']
@@ -509,12 +489,3 @@ def test_catalog_sort_and_year_filters(tmp_path, monkeypatch):
         ranged = client.get('/api/catalog', params={'q': 'Python', 'source': 'local', 'year_from': 2019, 'year_to': 2023}).json()
         assert [b['title'] for b in ranged['items']] == ['Beta Python']
         assert client.get('/api/catalog', params={'q': 'Python', 'source': 'local', 'year_from': 2025, 'year_to': 2020}).status_code == 422
-
-
-def test_opac_pacing_enables_wal_mode(tmp_path, monkeypatch):
-    monkeypatch.setenv('DATA_DIR', str(tmp_path))
-    opac_pacing._initialized_paths.clear()
-    opac_pacing.wait_for_turn(max_wait=0)
-    with sqlite3.connect(tmp_path / 'opac-pacing.sqlite3') as db:
-        mode = db.execute('PRAGMA journal_mode').fetchone()[0]
-    assert mode.lower() == 'wal'

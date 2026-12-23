@@ -1,16 +1,16 @@
 from types import SimpleNamespace
 
 import pytest
-from app.database.connection import Store
 from app.services import assistant, catalog, llm_service, recommendations
 from app.services.knowledge import today
+from database import Store
 
 
 @pytest.fixture
 def state(tmp_path, monkeypatch):
     monkeypatch.setenv('ENABLE_VECTORS', 'false')
     monkeypatch.setenv('LLM_PROVIDER', 'none')
-    store = Store(tmp_path/'library.sqlite3')
+    store = Store(tmp_path)
     with store.connect() as db:
         for title, subjects, description, published in [
             ('Luận văn ứng dụng CNTT trong quản lý', 'Công nghệ thông tin', '', True),
@@ -137,7 +137,7 @@ def test_recommendation_deduplicates_and_respects_withdrawals(state):
     response=assistant.answer_question(state,'Gợi ý sách Python cho người mới')
     assert len(response['books'])==1
     with state.db() as db:
-        db.execute("UPDATE books SET published=0 WHERE title='Giáo trình lập trình Python cơ bản'")
+        db.execute("UPDATE books SET published=FALSE WHERE title='Giáo trình lập trình Python cơ bản'")
     assert not assistant.answer_question(state,'Gợi ý sách Python cho người mới').get('books')
 
 

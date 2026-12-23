@@ -27,12 +27,12 @@ def promote_admin(client):
 def seed_turn(client, question, answer, *, status='answered', mode='faq', sources=None):
     with client.app.state.db() as db:
         user_id = db.execute('SELECT id FROM users').fetchone()[0]
-        cid = db.execute('INSERT INTO conversations(user_id,title) VALUES (?,?)', (user_id, 'Secret Student Title')).lastrowid
+        cid = db.execute('INSERT INTO conversations(user_id,title) VALUES (?,?) RETURNING id', (user_id, 'Secret Student Title')).fetchone()[0]
         db.execute("INSERT INTO messages(conversation_id,role,content) VALUES (?,'user',?)", (cid, question))
         mid = db.execute(
-            "INSERT INTO messages(conversation_id,role,content,sources,status,mode) VALUES (?,'assistant',?,?,?,?)",
+            "INSERT INTO messages(conversation_id,role,content,sources,status,mode) VALUES (?,'assistant',?,?,?,?) RETURNING id",
             (cid, answer, json.dumps(sources or []), status, mode),
-        ).lastrowid
+        ).fetchone()[0]
     return cid, mid
 
 
@@ -276,7 +276,7 @@ def test_admin_status_reports_circulation_and_exact_channel_readiness(client, mo
 @pytest.mark.parametrize('role', ['admin', 'librarian'])
 def test_review_matches_current_sources_and_rechecks_before_link(client, role):
     with client.app.state.db() as db:
-        kid, question = db.execute("SELECT id, question FROM knowledge WHERE category='opac' AND published=1 AND status!='needs_confirmation' LIMIT 1").fetchone()
+        kid, question = db.execute("SELECT id, question FROM knowledge WHERE category='opac' AND published=TRUE AND status!='needs_confirmation' LIMIT 1").fetchone()
     _, mid = seed_turn(client, question, 'Chưa biết', status='not_found')
     url = f'/api/admin/review/{mid}/matches'
     resolve = f'/api/admin/gaps/{mid}/resolve'
@@ -314,10 +314,10 @@ def test_review_requires_gap_or_feedback_and_excludes_unusable_items(client):
     with client.app.state.db() as db:
         db.execute('INSERT INTO feedback(user_id,message_id,rating) SELECT id,?,-1 FROM users', (mid,))
         ids = [r[0] for r in db.execute('SELECT id FROM knowledge LIMIT 4')]
-        db.execute('UPDATE knowledge SET published=0')
-        db.execute("UPDATE knowledge SET published=1,valid_until='2000-01-01' WHERE id=?", (ids[1],))
-        db.execute("UPDATE knowledge SET published=1,status='needs_confirmation' WHERE id=?", (ids[2],))
-        db.execute("UPDATE knowledge SET published=1,status='reviewed_public',category='fees' WHERE id=?", (ids[3],))
+        db.execute('UPDATE knowledge SET published=FALSE')
+        db.execute("UPDATE knowledge SET published=TRUE,valid_until='2000-01-01' WHERE id=?", (ids[1],))
+        db.execute("UPDATE knowledge SET published=TRUE,status='needs_confirmation' WHERE id=?", (ids[2],))
+        db.execute("UPDATE knowledge SET published=TRUE,status='reviewed_public',category='fees' WHERE id=?", (ids[3],))
     assert client.post(url).json()['matches'] == []
     for kid in ids:
         assert client.post(f'/api/admin/gaps/{gap}/resolve', json={'knowledge_id': kid}).status_code == 409
@@ -330,7 +330,7 @@ def test_review_semantic_results_are_filtered_and_can_degrade(client, monkeypatc
     monkeypatch.setenv('ENABLE_VECTORS', 'true')
     monkeypatch.setattr(client.app.state.settings, 'testing', False)
     with client.app.state.db() as db:
-        excluded = db.execute("SELECT id FROM knowledge WHERE published=1 LIMIT 1").fetchone()[0]
+        excluded = db.execute("SELECT id FROM knowledge WHERE published=TRUE LIMIT 1").fetchone()[0]
         db.execute("UPDATE knowledge SET status='needs_confirmation' WHERE id=?", (excluded,))
     calls = []
 
@@ -378,8 +378,7 @@ def test_title_code_prefilter_still_checks_whole_title(monkeypatch):
     from app.services import catalog
     calls = []
 
-    def fetch(factory, expression, kind, *, include_underscore):
-        assert include_underscore is False
+    def fetch(factory, expression, kind):
         calls.append(expression)
         return [{'id': 1, 'title': 'Other JAV0081'}, {'id': 2, 'title': 'Guide to Java JAV0081'}]
 

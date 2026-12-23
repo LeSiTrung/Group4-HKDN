@@ -1,18 +1,9 @@
 """Writing an entry: sources, duplicates, trying the answer, sending it for approval, and closing the questions it settles."""
-import os
-from contextlib import contextmanager
-from uuid import uuid4
-
-import psycopg
 import pytest
-from app.database.connection import Store
 from app.main import create_app
 from app.services.catalog import BookInput, save_book
 from app.services.knowledge import today
 from fastapi.testclient import TestClient
-from psycopg.conninfo import make_conninfo
-
-from scripts.migrate_to_postgres import migrate
 
 HEADERS = {'X-Requested-With': 'LibraryAssistant'}
 PASSWORD = 'faq-desk-password-123'
@@ -27,44 +18,22 @@ def entry(**changes):
             'status': 'reviewed_public', 'published': False, **changes}
 
 
-@contextmanager
-def database(engine, folder):
-    if engine == 'sqlite':
-        yield {}
-        return
-    master = os.getenv('UTH_TEST_PG')
-    if not master:
-        pytest.skip('Requires disposable PostgreSQL via UTH_TEST_PG')
-    name = 'desk_' + uuid4().hex
-    with psycopg.connect(master, autocommit=True) as admin:
-        admin.execute(f'CREATE DATABASE {name}')
-        try:
-            dsn = make_conninfo(master, dbname=name)
-            Store(folder / 'empty.sqlite3')
-            migrate(dsn, sqlite_path=folder / 'empty.sqlite3')
-            yield {'postgres_url': dsn}
-        finally:
-            admin.execute(f'DROP DATABASE {name} WITH (FORCE)')
-
-
-@pytest.fixture(scope='module', params=['sqlite', 'postgres'])
-def library(request, tmp_path_factory):
-    folder = tmp_path_factory.mktemp('desk')
+@pytest.fixture(scope='module')
+def library(tmp_path_factory):
     patch = pytest.MonkeyPatch()
     patch.setenv('LLM_PROVIDER', 'none')
     patch.setenv('ENABLE_VECTORS', 'false')
     try:
-        with database(request.param, folder) as options:
-            app = create_app(folder / 'app', testing=True, **options)
-            with TestClient(app, headers=HEADERS) as first:
-                people = {}
-                for name, role in PEOPLE.items():
-                    people[name] = first if not people else TestClient(app, headers=HEADERS)
-                    assert people[name].post('/api/auth/register', json={
-                        'email': f'{name}@example.test', 'name': f'Họ tên {name}', 'password': PASSWORD}).status_code == 201
-                    with app.state.db() as db:
-                        db.execute('UPDATE users SET role=? WHERE email=?', (role, f'{name}@example.test'))
-                yield people
+        app = create_app(tmp_path_factory.mktemp('desk'), testing=True)
+        with TestClient(app, headers=HEADERS) as first:
+            people = {}
+            for name, role in PEOPLE.items():
+                people[name] = first if not people else TestClient(app, headers=HEADERS)
+                assert people[name].post('/api/auth/register', json={
+                    'email': f'{name}@example.test', 'name': f'Họ tên {name}', 'password': PASSWORD}).status_code == 201
+                with app.state.db() as db:
+                    db.execute('UPDATE users SET role=? WHERE email=?', (role, f'{name}@example.test'))
+            yield people
     finally:
         patch.undo()
 

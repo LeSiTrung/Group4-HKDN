@@ -4,12 +4,11 @@ import hashlib
 import os
 import re
 import smtplib
-import sqlite3
 import ssl
 import time
 from email.message import EmailMessage
 
-from ..database.shared import Conflict
+from ..database.errors import Conflict, Unavailable
 from .catalog import normalize_catalog
 from .knowledge import today
 
@@ -61,11 +60,9 @@ def deliver(connect):
     for uid in ids:
         try:
             with connect() as db:
-                db.execute("BEGIN IMMEDIATE")
-                lock = " FOR UPDATE OF m SKIP LOCKED" if getattr(db, "postgres", False) else ""
                 row = db.execute(
                     """SELECT u.email,m.cursor FROM study_mail m JOIN users u ON u.id=m.user_id
-                    WHERE user_id=? AND enabled=TRUE AND sent_day<>? AND next_check<=? AND u.active=TRUE""" + lock,
+                    WHERE user_id=? AND enabled=TRUE AND sent_day<>? AND next_check<=? AND u.active=TRUE FOR UPDATE OF m SKIP LOCKED""",
                     (uid, day, now),
                 ).fetchone()
                 if not row:
@@ -74,19 +71,14 @@ def deliver(connect):
                     "SELECT coalesce(max(id),0) FROM books WHERE published=TRUE"
                 ).fetchone()[0]
                 titles = {}
-                if getattr(db, "postgres", False):
-                    contains = "strpos(fold_catalog(title),?)>0"
-                else:
-                    db.create_function("fold_title", 1, normalize_catalog)
-                    contains = "instr(fold_title(title),?)>0"
                 for topic, start in db.execute(
                     "SELECT topic,last_book FROM followed_topics WHERE user_id=?", (uid,)
                 ):
                     term = normalize_catalog(topic)
                     if term:
                         for bid, title in db.execute(
-                            f"""SELECT id,title FROM books WHERE published=TRUE AND id>?
-                            AND {contains} ORDER BY id DESC LIMIT 3""",
+                            """SELECT id,title FROM books WHERE published=TRUE AND id>?
+                            AND strpos(fold_catalog(title),?)>0 ORDER BY id DESC LIMIT 3""",
                             (max(start, row["cursor"]), term),
                         ):
                             titles[bid] = title[:200]
@@ -112,5 +104,5 @@ def deliver(connect):
                     "UPDATE study_mail SET sent_day=?,cursor=? WHERE user_id=? AND enabled=TRUE AND next_check=?",
                     (day, ceiling, uid, now + 3600),
                 )
-        except (sqlite3.Error, Conflict, OSError):
+        except (Conflict, Unavailable, OSError):
             continue

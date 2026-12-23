@@ -2,7 +2,7 @@ import ssl
 from pathlib import Path
 
 import pytest
-from app.database.shared import validate
+from app.database.dsn import validate
 from psycopg.conninfo import conninfo_to_dict
 
 

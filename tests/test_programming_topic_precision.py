@@ -64,7 +64,7 @@ def test_author_initial_search_keeps_its_explicit_field(client):
 
 def test_semantics_cannot_reintroduce_non_programming_c_matches(client,monkeypatch):
     with client.app.state.db() as db:
-        db.execute("UPDATE books SET published=0 WHERE title IN ('Lập trình C cơ bản','Nhập môn lập trình')")
+        db.execute("UPDATE books SET published=FALSE WHERE title IN ('Lập trình C cơ bản','Nhập môn lập trình')")
     client.app.state.settings.testing=False
     monkeypatch.setenv('ENABLE_VECTORS','true')
     monkeypatch.setattr(client.app.state.vectors,'prepare_books',lambda load:'ready')

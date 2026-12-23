@@ -65,7 +65,7 @@ def main():
     parser.add_argument('--embedding-export', type=Path, help='Also benchmark a verified local ONNX export')
     args = parser.parse_args()
     os.environ.update(
-        PYTHON_DOTENV_DISABLED='1', UTH_DATABASE_URL='', UTH_NODE='',
+        PYTHON_DOTENV_DISABLED='1', UTH_NODE='',
         LLM_PROVIDER='none', ENABLE_VECTORS='false', CRAWL_INTERVAL_HOURS='0',
         ENABLE_CIRCULATION_OPAC_SYNC='false', QDRANT_URL='', EMBEDDING_EXPORT='',
     )
@@ -74,6 +74,7 @@ def main():
     from app.services.retrieval import retrieve_knowledge
     from fastapi.testclient import TestClient
 
+    from scripts._postgres_test import postgres_fixture
     from scripts.compare_faq import corpus, labels, load_dataset
     from scripts.evaluate_rag_quality import _seed_public_faq_packs
 
@@ -85,8 +86,8 @@ def main():
         return [(row['id'], round(score, 7))
                 for row, score in retrieve_knowledge(query, rows)['ranked']]
 
-    with tempfile.TemporaryDirectory() as directory:
-        app = create_app(Path(directory), testing=True)
+    with tempfile.TemporaryDirectory() as directory, postgres_fixture() as dsn:
+        app = create_app(Path(directory), testing=True, postgres_url=dsn)
         with TestClient(app):
             _seed_public_faq_packs(app)
 

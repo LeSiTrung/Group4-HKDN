@@ -1,18 +1,15 @@
 """Reservations that nobody collects free the copy again; the fee ceiling is optional."""
 
-import sqlite3
 from datetime import date
 
 import pytest
 from app.config import Settings
-from app.database.connection import Store
 from app.services.circulation import release_expired_holds
 from test_late_fees import HEADERS, _borrow, desk  # noqa: F401
 
 
 def _sweep(app):
     with app.state.db() as db:
-        db.execute('BEGIN IMMEDIATE')
         return release_expired_holds(db, app.state.settings)
 
 
@@ -100,15 +97,3 @@ def test_limits_come_from_the_environment(monkeypatch, tmp_path, raw, expected):
     monkeypatch.setenv('CIRCULATION_LATE_FEE_MAX', raw)
     settings = Settings.load(tmp_path)
     assert (settings.circulation_hold_days, settings.circulation_late_fee_max) == expected
-
-
-@pytest.mark.own_database
-def test_existing_sqlite_database_gains_the_pickup_column(tmp_path):
-    path = tmp_path / 'library.sqlite3'
-    Store(path)
-    with sqlite3.connect(path) as db:
-        db.execute('ALTER TABLE catalog_loans DROP COLUMN hold_until')
-        db.execute('DROP TABLE password_resets')
-    with Store(path).connect() as db:
-        assert 'hold_until' in {row[1] for row in db.execute('PRAGMA table_info(catalog_loans)')}
-        assert db.execute('SELECT count(*) FROM password_resets').fetchone()[0] == 0

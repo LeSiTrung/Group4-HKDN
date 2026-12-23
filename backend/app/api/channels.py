@@ -8,7 +8,6 @@ import json
 import logging
 import os
 import re
-import sqlite3
 import threading
 import time
 import weakref
@@ -20,22 +19,17 @@ from urllib.parse import urlsplit
 
 import anyio
 import httpx
+import psycopg
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse
+from psycopg_pool import PoolTimeout
 
-from ..database.shared import Conflict, Unavailable
+from ..database.errors import Conflict, Unavailable
 from ..services import dialog_memory
 from ..services.http_client import ClientPool
 from ..services.meant import history_as_meant, reply_as_meant
 
-try:
-    import psycopg as _psycopg
-    from psycopg_pool import PoolTimeout as _PgPoolTimeout
-    _DB_ERRORS: tuple[type[BaseException], ...] = (
-        sqlite3.Error, Conflict, OSError, _psycopg.Error, _PgPoolTimeout,
-    )
-except ImportError:
-    _DB_ERRORS = (sqlite3.Error, Conflict, OSError)
+_DB_ERRORS = (Conflict, Unavailable, OSError, psycopg.Error, PoolTimeout)
 
 router = APIRouter(tags=['channels'])
 logger = logging.getLogger('app.api.channels')
@@ -173,7 +167,6 @@ class _ChannelRuntime:
         self._sender_locks_cond = threading.Condition(self._sender_locks_guard)
         self._active_sender_locks: dict[str, list] = {}
         self.answer_semaphore = threading.BoundedSemaphore(MAX_CONCURRENT_ANSWERS)
-        self.events_table_ready = False
         self.zalo_token_cache: tuple[float, dict | None] | None = None
         self.zalo_token_load_lock = threading.Lock()
         self.answer_sig_cache: tuple[object, bool] | None = None
@@ -187,7 +180,6 @@ class _ChannelRuntime:
             self.sender_hits.clear()
             self.global_hits.clear()
             self.sessions.clear()
-            self.events_table_ready = False
             self.zalo_token_cache = None
             self.answer_sig_cache = None
             executor = self._executor
@@ -412,25 +404,11 @@ def _safe_error_code(value) -> int | None:
     return None
 
 
-def _ensure_token_table(connection) -> None:
-    connection.execute(
-        'CREATE TABLE IF NOT EXISTS channel_tokens ('
-        'channel TEXT PRIMARY KEY, access_token TEXT NOT NULL, '
-        "refresh_token TEXT NOT NULL DEFAULT '', "
-        'expires_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)'
-    )
-
-
 def _read_stored_token(db_factory, channel: str) -> dict | None:
     if not callable(db_factory):
         return None
     try:
         with db_factory() as connection:
-            exists = getattr(connection, 'postgres', False) or connection.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='channel_tokens'"
-            ).fetchone()
-            if not exists:
-                return None
             row = connection.execute(
                 'SELECT access_token, refresh_token, expires_at, updated_at '
                 'FROM channel_tokens WHERE channel=?',
@@ -462,9 +440,6 @@ def _save_stored_token(
         return
     try:
         with db_factory() as connection:
-            if not getattr(connection, 'postgres', False):
-                _ensure_token_table(connection)
-            connection.execute('BEGIN IMMEDIATE')
             connection.execute(
                 'INSERT INTO channel_tokens(channel, access_token, refresh_token, expires_at, updated_at) '
                 'VALUES (?, ?, ?, ?, ?) '
@@ -540,11 +515,6 @@ def channel_event_stats(db_factory) -> dict:
         return stats
     try:
         with db_factory() as connection:
-            exists = getattr(connection, 'postgres', False) or connection.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='channel_events'"
-            ).fetchone()
-            if not exists:
-                return stats
             rows = connection.execute(
                 'SELECT channel, status, COUNT(*) FROM channel_events GROUP BY channel, status'
             ).fetchall()
@@ -683,18 +653,6 @@ def _sender_key(channel: str, recipient: str) -> str:
     return hashlib.sha256(canonical.encode('utf-8')).hexdigest()
 
 
-def _ensure_events_table(connection, runtime: _ChannelRuntime | None) -> None:
-    if runtime is not None and runtime.events_table_ready:
-        return
-    if not getattr(connection, 'postgres', False):
-        connection.execute(
-            'CREATE TABLE IF NOT EXISTS channel_events ('
-            'event_key TEXT PRIMARY KEY, channel TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL)'
-        )
-    if runtime is not None:
-        runtime.events_table_ready = True
-
-
 def _claim(state_or_request, channel, recipient, message_id, *, initial_status: str = 'uncertain'):
     state = _resolve_state(state_or_request)
     runtime = _get_runtime(state)
@@ -702,25 +660,10 @@ def _claim(state_or_request, channel, recipient, message_id, *, initial_status: 
     now_ts = int(time.time())
     try:
         with state.db() as connection:
-            is_pg = bool(getattr(connection, 'postgres', False))
-            try:
-                if not runtime.events_table_ready:
-                    _ensure_events_table(connection, runtime)
-                connection.execute('BEGIN IMMEDIATE')
-                cursor = connection.execute(
-                    'INSERT INTO channel_events(event_key,channel,status,created_at) VALUES (?,?,?,?) ON CONFLICT(event_key) DO NOTHING',
-                    (event_key, channel, initial_status, now_ts),
-                )
-            except sqlite3.OperationalError as op_exc:
-                if is_pg or isinstance(op_exc, Unavailable):
-                    raise
-                runtime.events_table_ready = False
-                _ensure_events_table(connection, runtime)
-                connection.execute('BEGIN IMMEDIATE')
-                cursor = connection.execute(
-                    'INSERT INTO channel_events(event_key,channel,status,created_at) VALUES (?,?,?,?) ON CONFLICT(event_key) DO NOTHING',
-                    (event_key, channel, initial_status, now_ts),
-                )
+            cursor = connection.execute(
+                'INSERT INTO channel_events(event_key,channel,status,created_at) VALUES (?,?,?,?) ON CONFLICT(event_key) DO NOTHING',
+                (event_key, channel, initial_status, now_ts),
+            )
             claimed = cursor.rowcount == 1
     except _DB_ERRORS as exc:
         logger.warning('channel_claim_failed', extra={'error_type': type(exc).__name__})
@@ -738,32 +681,13 @@ def _claim_batch(state, channel: str, items: list[tuple[str, str]]) -> set[str]:
     claimed: set[str] = set()
     try:
         with state.db() as connection:
-            is_pg = bool(getattr(connection, 'postgres', False))
-            try:
-                if not runtime.events_table_ready:
-                    _ensure_events_table(connection, runtime)
-                connection.execute('BEGIN IMMEDIATE')
-                for event_key, initial_status in items:
-                    cursor = connection.execute(
-                        'INSERT INTO channel_events(event_key,channel,status,created_at) VALUES (?,?,?,?) ON CONFLICT(event_key) DO NOTHING',
-                        (event_key, channel, initial_status, now_ts),
-                    )
-                    if cursor.rowcount == 1:
-                        claimed.add(event_key)
-            except sqlite3.OperationalError as op_exc:
-                if is_pg or isinstance(op_exc, Unavailable):
-                    raise
-                runtime.events_table_ready = False
-                _ensure_events_table(connection, runtime)
-                connection.execute('BEGIN IMMEDIATE')
-                claimed.clear()
-                for event_key, initial_status in items:
-                    cursor = connection.execute(
-                        'INSERT INTO channel_events(event_key,channel,status,created_at) VALUES (?,?,?,?) ON CONFLICT(event_key) DO NOTHING',
-                        (event_key, channel, initial_status, now_ts),
-                    )
-                    if cursor.rowcount == 1:
-                        claimed.add(event_key)
+            for event_key, initial_status in items:
+                cursor = connection.execute(
+                    'INSERT INTO channel_events(event_key,channel,status,created_at) VALUES (?,?,?,?) ON CONFLICT(event_key) DO NOTHING',
+                    (event_key, channel, initial_status, now_ts),
+                )
+                if cursor.rowcount == 1:
+                    claimed.add(event_key)
     except _DB_ERRORS as exc:
         logger.warning('channel_claim_failed', extra={'error_type': type(exc).__name__})
         return set()

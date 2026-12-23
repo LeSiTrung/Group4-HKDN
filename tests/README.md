@@ -5,15 +5,18 @@
 Chạy từ thư mục gốc dự án trên Windows (trên Linux thay `backend/.venv/Scripts/python.exe` bằng `backend/.venv/bin/python`). Quy trình CI đầy đủ nằm tại [Verify](../.github/workflows/verify.yml) và hướng dẫn phát triển nằm tại [Cài đặt và chạy dự án](../docs/getting-started.md#phát-triển-và-kiểm-thử).
 
 ```powershell
-# Kiểm thử đơn vị & tích hợp backend (dùng SQLite tạm, không gọi dịch vụ AI trả phí)
-backend/.venv/Scripts/python.exe -m pytest -q
+# Kiểm thử đơn vị & tích hợp backend (không gọi dịch vụ AI trả phí)
+# Mỗi ca dùng một cơ sở dữ liệu tạm trên máy chủ thử này. Không bao giờ trỏ vào máy chủ đang phục vụ.
+docker run --rm -d --name uth-test-pg -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=test --tmpfs /var/lib/postgresql/data postgres:16-alpine -c fsync=off
+$env:UTH_TEST_PG = 'postgresql://postgres:test@127.0.0.1:55432/postgres'
+backend/.venv/Scripts/python.exe -m pytest -q -n 4 --dist loadfile
 
 # Kiểm thử và dựng giao diện frontend
 Push-Location frontend; npm.cmd test; npm.cmd run build; Pop-Location
 
-# Kiểm tra lint lõi, khôi phục sao lưu và quy ước đóng góp
+# Kiểm tra lint lõi, diễn tập sao lưu và khôi phục (cần Docker) và quy ước đóng góp
 backend/.venv/Scripts/python.exe -m ruff check --select E9,F63,F7,F82 backend tests scripts
-backend/.venv/Scripts/python.exe scripts/restore.py --self-test
+backend/.venv/Scripts/python.exe scripts/rehearse_postgres.py --output tmp/restore-drill.json
 backend/.venv/Scripts/python.exe scripts/check_contributions.py
 
 # Đánh giá hội thoại ngoại tuyến (49 ca) và qua API cục bộ
@@ -80,7 +83,7 @@ Cả API và đánh giá ngoại tuyến chỉ dùng dữ liệu website. Thiế
 
 ### Bộ kiểm thử biên (03/11/2026)
 
-`test_assistant_edge_matrix.py`, `test_catalog_edge_matrix.py`, `test_auth_security_matrix.py` và `test_opac_transport_retry.py` tái hiện các lỗi định tuyến/thủ tục, mất từ trong nhan đề, chuyển chủ đề, số lượng, ID vượt giới hạn SQLite, Unicode không hợp lệ, phiên hết hạn, phân tách dữ liệu và phục hồi mạng tạm thời. Giao diện `failureFlows.test.jsx` kiểm tra gửi lại, kết quả trễ, đổi tài khoản/hội thoại, xuất dữ liệu, đổi/xóa tài khoản và đóng hộp đăng nhập khi yêu cầu đang chạy. Đây là ca hồi quy phát triển với dữ liệu tạm; không phải bằng chứng mọi câu tiếng Việt hoặc mọi tình huống truy cập đồng thời đều được bao phủ.
+`test_assistant_edge_matrix.py`, `test_catalog_edge_matrix.py`, `test_auth_security_matrix.py` và `test_opac_transport_retry.py` tái hiện các lỗi định tuyến/thủ tục, mất từ trong nhan đề, chuyển chủ đề, số lượng, ID vượt giới hạn số nguyên, Unicode không hợp lệ, phiên hết hạn, phân tách dữ liệu và phục hồi mạng tạm thời. Giao diện `failureFlows.test.jsx` kiểm tra gửi lại, kết quả trễ, đổi tài khoản/hội thoại, xuất dữ liệu, đổi/xóa tài khoản và đóng hộp đăng nhập khi yêu cầu đang chạy. Đây là ca hồi quy phát triển với dữ liệu tạm; không phải bằng chứng mọi câu tiếng Việt hoặc mọi tình huống truy cập đồng thời đều được bao phủ.
 
 Kiểm tra tải nhỏ được thực hiện trên container riêng: 16 lượt chào/FAQ, 4 luồng; chỉ đo luồng không sinh LLM. Các phép thử burst/rate-limit dùng dữ liệu và container riêng, không chạy trên bản triển khai đang phục vụ bạn đọc. Kết quả và giới hạn tại [bằng chứng](https://github.com/LeSiTrung/Group4-HKDN/blob/c70df9f13f28d3745452233402659aaa5206fd75/docs/validation/2026-11-03-edge-cases.json).
 

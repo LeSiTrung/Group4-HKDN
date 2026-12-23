@@ -14,7 +14,7 @@
 -->
 <Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>Daily off-hours UTH DSpace incremental metadata refresh (collect --refresh lastmod, dry-run guards, SQLite backup, atomic reconcile).</Description>
+    <Description>Daily off-hours UTH DSpace incremental metadata refresh (collect --refresh lastmod, dry-run guards, pg_dump archive, atomic reconcile).</Description>
     <URI>\UTH-Library-DSpace-Refresh</URI>
   </RegistrationInfo>
   <Triggers>

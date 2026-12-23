@@ -1,9 +1,9 @@
 from types import SimpleNamespace
 
 import pytest
-from app.database.connection import Store
 from app.services import assistant, catalog
 from app.services.knowledge import KnowledgeInput, insert_knowledge, today
+from database import Store
 
 QUESTIONS=[
     'Tôi cần chuẩn bị gì để mượn sách?',
@@ -20,7 +20,7 @@ QUESTIONS=[
 def test_borrowing_procedure_never_searches_book_titles(tmp_path,monkeypatch,question,with_history):
     monkeypatch.setenv('ENABLE_VECTORS','false')
     monkeypatch.setenv('LLM_PROVIDER','none')
-    store=Store(tmp_path/'library.sqlite3')
+    store=Store(tmp_path)
     with store.connect() as db:
         insert_knowledge(db,KnowledgeInput(title='Synthetic borrowing guide',question='Làm thủ tục mượn tài liệu tại quầy như thế nào?',
             aliases=QUESTIONS[:2],keywords=['thủ tục mượn','chuẩn bị','thẻ sinh viên'],

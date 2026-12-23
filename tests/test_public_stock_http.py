@@ -1,40 +1,38 @@
 """Public inventory checks on a test-owned catalogue, with ordered payload parity."""
-import sqlite3
 from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
 from app.api import catalog, library
 from app.services import advanced_search, circulation
+from database import Store, watch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 
 @pytest.fixture
-def inventory_api(monkeypatch):
-    db = sqlite3.connect(":memory:", check_same_thread=False)
-    db.row_factory = sqlite3.Row
-    db.executescript("""
-        CREATE TABLE catalog_stock(book_id INTEGER PRIMARY KEY, total_copies INTEGER NOT NULL);
-        CREATE TABLE catalog_loans(book_id INTEGER NOT NULL, status TEXT NOT NULL);
-    """)
+def inventory_api(tmp_path, monkeypatch):
     ids = [*range(1, 404), 3_000_000_000]
     rows = [
         {"id": i, "kind": "books", "title": f"Fixture {i}", "url": f"https://example.invalid/{i}"}
         for i in ids
     ] + [{"id": 405, "kind": "digital", "title": "Online", "url": "https://example.invalid/digital"}]
-    db.executemany("INSERT INTO catalog_stock VALUES (?,?)",
-                   [(i, 0 if i == 1 else 2) for i in ids if i not in (2, 3, 4)])
-    db.executemany("INSERT INTO catalog_loans VALUES (?,?)",
-                   [(2, "returned"), (4, "reserved"), (5, "checked_out"), (5, "reserved")])
-    db.commit()
-    reads, checkouts = [], []
-    db.set_trace_callback(reads.append)
+    store = Store(tmp_path)
+    with store.connect() as db:
+        db.execute("INSERT INTO users(email,name,password_hash) VALUES ('reader@example.test','Reader','x')")
+        db.executemany("INSERT INTO books(id,title,source_url,checked_at) VALUES (?,?,?,'2026-01-01')",
+                       [(row["id"], row["title"], row["url"]) for row in rows])
+        db.executemany("INSERT INTO catalog_stock VALUES (?,?)",
+                       [(i, 0 if i == 1 else 2) for i in ids if i not in (2, 3, 4)])
+        db.executemany("INSERT INTO catalog_loans(book_id,user_id,status) VALUES (?,1,?)",
+                       [(2, "returned"), (4, "reserved"), (5, "checked_out"), (5, "reserved")])
+    reads, checkouts = watch(monkeypatch), []
 
     @contextmanager
     def factory():
         checkouts.append(True)
-        yield db
+        with store.connect() as db:
+            yield db
 
     app = FastAPI()
     app.state.db = factory
@@ -45,8 +43,7 @@ def inventory_api(monkeypatch):
     monkeypatch.setattr(catalog, "public_book", lambda _, key: next((r for r in rows if r["id"] == key), None))
     monkeypatch.setattr(catalog, "find_related_books", lambda *_, **__: [{"id": 1, "title": "Related"}])
     with TestClient(app) as client:
-        yield client, app.state, db, rows, reads, checkouts
-    db.close()
+        yield client, app.state, store, rows, reads, checkouts
 
 
 def stock_queries(reads):
@@ -54,9 +51,11 @@ def stock_queries(reads):
 
 
 def test_filter_reuses_fresh_inventory_for_ordered_page(inventory_api):
-    client, state, db, rows, reads, checkouts = inventory_api
+    client, state, store, rows, reads, checkouts = inventory_api
+    with store.connect() as db:
+        listed = circulation.attach_circulation(db, rows, state.settings)
     expected = [
-        item for item in circulation.attach_circulation(db, rows, state.settings)
+        item for item in listed
         if item["kind"] == "books" and item["circulation"]["available"] and not item["circulation"]["stock_default"]
     ]
     reads.clear()
@@ -65,10 +64,11 @@ def test_filter_reuses_fresh_inventory_for_ordered_page(inventory_api):
     assert response.status_code == 200
     data = response.json()
     assert (data["total"], data["page"], data["items"]) == (len(expected), 2, expected[10:20])
-    assert (len(checkouts), len(stock_queries(reads))) == (1, 3)
+    assert (len(checkouts), len(stock_queries(reads))) == (1, 1)
     assert all("circulation" not in b for b in rows)
     changed = expected[0]["id"]
-    db.execute("INSERT OR REPLACE INTO catalog_stock VALUES (?,0)", (changed,))
+    with store.connect() as db:
+        db.execute("INSERT INTO catalog_stock VALUES (?,0) ON CONFLICT(book_id) DO UPDATE SET total_copies=0", (changed,))
     fresh = client.get("/api/catalog", params={**args, "page_size": 50, "page": 1}).json()
     assert fresh["total"] == len(expected) - 1
     assert changed not in [b["id"] for b in fresh["items"]]
@@ -90,9 +90,10 @@ def test_filter_no_inventory_reads_for_digital_or_disabled(inventory_api):
 
 @pytest.mark.parametrize("book_id, expected_queries", [(1, 2), (2, 2), (3, 2), (4, 2), (3_000_000_000, 2), (405, 0)])
 def test_detail_compacts_inventory_and_preserves_circulation_fields(inventory_api, book_id, expected_queries):
-    client, state, db, rows, reads, checkouts = inventory_api
+    client, state, store, rows, reads, checkouts = inventory_api
     row = next(r for r in rows if r["id"] == book_id)
-    legacy = circulation.build_book_circulation(db, row, state.settings)
+    with store.connect() as db:
+        legacy = circulation.build_book_circulation(db, row, state.settings)
     reads.clear()
     response = client.get(f"/api/catalog/{book_id}")
     assert response.status_code == 200

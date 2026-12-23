@@ -1,20 +1,13 @@
-"""Regression tests for calibrated _rerank accuracy and SQLite books_fts.isbn indexing/search."""
+"""Regression tests for calibrated _rerank accuracy and ISBN indexing/search."""
 from __future__ import annotations
 
 import json
-import sqlite3
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
-import pytest
-from app.database.connection import (
-    SCHEMA_VERSION,
-    Store,
-    _books_fts_missing_isbn,
-    rebuild_books_fts,
-)
 from app.services import catalog, retrieval
+from database import Store
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -155,57 +148,40 @@ def test_rerank_frozen_paraphrase_regression_on_44_faqs():
         assert top1_by_id[cid] in expected_map[cid], f'{cid}: got {top1_by_id[cid]}, expected {expected_map[cid]}'
 
 
-@pytest.mark.own_database
-def test_books_fts_populates_isbns_via_sql_only_triggers_and_marc(tmp_path):
-    path = tmp_path / 'isbn-triggers.sqlite3'
-    Store(path)
+def test_isbns_are_indexed_when_a_book_or_its_marc_record_is_saved(tmp_path):
+    store = Store(tmp_path)
+    samples = [
+        ('Sách CSDL', 'NXB GTVT. ISBN: 978-604-76-1234-5.'),
+        ('Lập trình Python', 'Tài liệu học tập. ISBN 0-13-110362-8 2024'),
+        ('Design Patterns', 'ISBN-10: 0-201-63361-X. ISBN-13: 978 0 201 63361 0'),
+        ('Sách bare 979', 'Mã 979-10-12345-67-8 và 9786047699999'),
+        ('Không có ISBN thật', 'Số sai: 19786047612345, 97860476123456, ISBN: 01311036289, ISBN: 0-13-110362-Xtrailing. Chưa có ISBN.'),
+        ('Sách MARC ISBN', 'Mô tả ngắn không có mã'),
+    ]
+    ids = [_add_book(store.connect, title, description=text)['id'] for title, text in samples]
+    with store.connect() as db:
+        def isbns(number):
+            return {row[0] for row in db.execute('SELECT unnest(isbns) FROM book_search WHERE book_id=?', (ids[number],))}
 
-    # Insert directly via plain sqlite3 (zero Python UDFs registered).
-    with sqlite3.connect(path) as raw:
-        samples = [
-            ('Sách CSDL', 'Cơ sở dữ liệu', 'NXB GTVT. ISBN: 978-604-76-1234-5.', 'https://opacthuvien.ut.edu.vn/1'),
-            ('Lập trình Python', 'Python', 'Tài liệu học tập. ISBN 0-13-110362-8 2024', 'https://opacthuvien.ut.edu.vn/2'),
-            ('Design Patterns', 'SE', 'ISBN-10: 0-201-63361-X. ISBN-13: 978 0 201 63361 0', 'https://opacthuvien.ut.edu.vn/3'),
-            ('Sách bare 979', 'Kỹ thuật', 'Mã 979-10-12345-67-8 và 9786047699999', 'https://opacthuvien.ut.edu.vn/4'),
-            ('Không có ISBN thật', 'CNTT', 'Số sai: 19786047612345, 97860476123456, ISBN: 01311036289, ISBN: 0-13-110362-Xtrailing. Chưa có ISBN.', 'https://opacthuvien.ut.edu.vn/5'),
-            ('Sách MARC ISBN', 'Hàng hải', 'Mô tả ngắn không có mã', 'https://opacthuvien.ut.edu.vn/6'),
-        ]
-        ids = []
-        for title, subj, desc, url in samples:
-            raw.execute(
-                'INSERT INTO books(title,author,year,kind,subjects,description,source_url,checked_at,published) '
-                'VALUES (?,?,?,?,?,?,?,?,?)',
-                (title, 'Tác giả', '2024', 'books', subj, desc, url, '2026-01-01', 1),
-            )
-            ids.append(raw.execute('SELECT last_insert_rowid()').fetchone()[0])
+        assert isbns(0) == {'9786047612345'}
+        assert isbns(1) == {'0131103628'}
+        assert isbns(2) == {'020163361x', '9780201633610'}
+        assert isbns(3) == {'9791012345678', '9786047699999'}
+        assert isbns(4) == isbns(5) == set()
 
-        by_id = dict(raw.execute('SELECT rowid, isbn FROM books_fts').fetchall())
-        assert by_id[ids[0]] == '9786047612345'
-        assert by_id[ids[1]] == '0131103628'
-        assert set(by_id[ids[2]].split()) == {'020163361x', '9780201633610'}
-        assert set(by_id[ids[3]].split()) == {'9791012345678', '9786047699999'}
-        assert by_id[ids[4]] == ''
-        assert by_id[ids[5]] == ''
-
-        # MARC insert populates books_fts.isbn when source_url matches.
-        raw.execute(
-            'INSERT INTO book_marc VALUES (?,?,?,?,?,?,?)',
-            (ids[5], 'https://opacthuvien.ut.edu.vn/6', '2026-01-01', 'a' * 64, 'ISBN: 978-604-99-0001-2', 'Tóm tắt ISBN 0-201-63361-X', ''),
-        )
-        marc_isbn = raw.execute('SELECT isbn FROM books_fts WHERE rowid=?', (ids[5],)).fetchone()[0]
-        assert set(marc_isbn.split()) == {'9786049900012', '020163361x'}
-
-        # Mismatched MARC source_url clears MARC ISBN from books_fts.
-        raw.execute("UPDATE book_marc SET source_url='https://opacthuvien.ut.edu.vn/other' WHERE book_id=?", (ids[5],))
-        assert raw.execute('SELECT isbn FROM books_fts WHERE rowid=?', (ids[5],)).fetchone()[0] == ''
-
-        # Book UPDATE refreshes books_fts.isbn.
-        raw.execute("UPDATE books SET description='ISBN: 978-604-11-2222-3' WHERE id=?", (ids[5],))
-        assert raw.execute('SELECT isbn FROM books_fts WHERE rowid=?', (ids[5],)).fetchone()[0] == '9786041122223'
+        # A MARC record adds its numbers only while it describes the same source page.
+        url = db.execute('SELECT source_url FROM books WHERE id=?', (ids[5],)).fetchone()[0]
+        db.execute('INSERT INTO book_marc VALUES (?,?,?,?,?,?,?)',
+                   (ids[5], url, '2026-01-01', 'a' * 64, 'ISBN: 978-604-99-0001-2', 'Tóm tắt ISBN 0-201-63361-X', ''))
+        assert isbns(5) == {'9786049900012', '020163361x'}
+        db.execute("UPDATE book_marc SET source_url='https://opacthuvien.ut.edu.vn/other' WHERE book_id=?", (ids[5],))
+        assert isbns(5) == set()
+        db.execute("UPDATE books SET description='ISBN: 978-604-11-2222-3' WHERE id=?", (ids[5],))
+        assert isbns(5) == {'9786041122223'}
 
 
 def test_isbn_search_local_and_search_books_across_all_formats(tmp_path):
-    store = Store(tmp_path / 'isbn-search.sqlite3')
+    store = Store(tmp_path / 'isbn-search')
     b_hyph13 = _add_book(store.connect, 'Giáo trình Cơ sở dữ liệu', description='NXB GTVT. ISBN: 978-604-76-1234-5.')
     b_raw13 = _add_book(store.connect, 'Hệ quản trị cơ sở dữ liệu', description='Mã xuất bản 9786047688888.')
     b_hyph10 = _add_book(store.connect, 'Lập trình Python thực hành', description='Tài liệu học tập. ISBN 0-13-110362-8')
@@ -239,56 +215,11 @@ def test_isbn_search_local_and_search_books_across_all_formats(tmp_path):
     assert catalog.search_local(store.connect, '9786047677777', fuzzy=True) == []
 
 
-@pytest.mark.own_database
-def test_legacy_v4_db_auto_upgrades_triggers_and_backfills_isbn_safely(tmp_path):
-    path = tmp_path / 'legacy-v4.sqlite3'
-    store = Store(path)
-    book = _add_book(store.connect, 'Kỹ thuật tàu thủy', description='ISBN: 978-604-76-5555-5')
-    _add_book(store.connect, 'Tài liệu nội bộ', description='Sách hiện chưa có mã ISBN chính thức.')
-
-    # Simulate pre-fix v4 DB: stale trigger inserting '' for isbn and empty books_fts.isbn.
-    with sqlite3.connect(path) as raw:
-        raw.execute('DROP TRIGGER books_fts_books_insert')
-        raw.execute(
-            "CREATE TRIGGER books_fts_books_insert AFTER INSERT ON books BEGIN "
-            "DELETE FROM books_fts WHERE rowid=NEW.id; "
-            "INSERT INTO books_fts(rowid,title,author,subjects,description,marc_subjects,marc_summary,isbn,year) "
-            "SELECT b.id,b.title,b.author,b.subjects,b.description,'','','',b.year FROM books b WHERE b.id=NEW.id; END"
-        )
-        raw.execute('DELETE FROM books_fts')
-        raw.execute(
-            "INSERT INTO books_fts(rowid,title,author,subjects,description,marc_subjects,marc_summary,isbn,year) "
-            "SELECT id,title,author,subjects,description,'','','',year FROM books"
-        )
-        raw.execute('PRAGMA user_version=4')
-        assert raw.execute("SELECT count(*) FROM books_fts WHERE isbn != ''").fetchone()[0] == 0
-
-    # Read-only open must NEVER mutate the file.
-    ro = sqlite3.connect(f'file:{path.as_posix()}?mode=ro', uri=True)
-    assert ro.execute("SELECT count(*) FROM books_fts WHERE isbn != ''").fetchone()[0] == 0
-    ro.close()
-
-    # Writable Store startup automatically upgrades triggers & backfills books_fts.isbn while keeping user_version=4.
-    upgraded = Store(path)
-    with upgraded.connect() as db:
-        assert db.execute('PRAGMA user_version').fetchone()[0] == SCHEMA_VERSION == 4
-        assert db.execute('SELECT isbn FROM books_fts WHERE rowid=?', (book['id'],)).fetchone()[0] == '9786047655555'
-        # Prose mentioning "ISBN" without digits must not falsely report missing ISBN backfill.
-        assert not _books_fts_missing_isbn(db)
-
-    assert [r['id'] for r in catalog.search_local(upgraded.connect, '9786047655555', fuzzy=False)] == [book['id']]
-
-    # Direct rebuild_books_fts also populates books_fts.isbn cleanly.
-    with upgraded.connect() as db:
-        rebuild_books_fts(db)
-        assert db.execute('SELECT isbn FROM books_fts WHERE rowid=?', (book['id'],)).fetchone()[0] == '9786047655555'
-
-
-def test_extract_query_isbns_and_postgres_expr_compatibility():
+def test_extract_query_isbns_from_text_and_expression():
     assert catalog._extract_query_isbns('9786047612345') == ['9786047612345']
     assert catalog._extract_query_isbns('ISBN-13: 978-604-76-1234-5') == ['9786047612345']
     assert catalog._extract_query_isbns('lập trình 2024 isbn 0 13 110362 8') == ['0131103628']
     assert catalog._extract_query_isbns('ISBN-10: 0-201-63361-X 2023') == ['020163361x']
 
-    _, _, _, _, isbns = catalog._fts_expr_to_postgres('"978" AND "604" AND "76" AND "1234" AND "5"')
+    _, _, _, _, isbns = catalog._tsquery('"978" AND "604" AND "76" AND "1234" AND "5"')
     assert isbns == ['9786047612345']

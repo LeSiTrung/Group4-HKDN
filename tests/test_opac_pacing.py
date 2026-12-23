@@ -1,4 +1,3 @@
-import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -46,10 +45,27 @@ def test_concurrent_claims_never_share_one_slot(clock):
         assert sum(workers.map(claim,range(4)))==1
 
 
-def test_database_failure_is_closed_instead_of_unpaced_request(clock,monkeypatch):
-    monkeypatch.setattr(pacing.sqlite3,'connect',lambda *args,**kwargs:(_ for _ in ()).throw(sqlite3.OperationalError('busy')))
-    with pytest.raises(sqlite3.Error):
+def test_unreadable_clock_is_closed_instead_of_unpaced_request(clock,tmp_path):
+    pacing.wait_for_turn()
+    (tmp_path/'opac-pacing.json').write_text('{',encoding='utf-8')
+    with pytest.raises(ValueError):
         pacing.wait_for_turn()
+
+
+def test_lock_left_by_a_dead_process_does_not_stop_later_requests(clock,tmp_path):
+    lock=tmp_path/'opac-pacing.lock'
+    lock.touch()
+    clock[0]=lock.stat().st_mtime+5
+    ticks=iter(range(99))
+    pacing.time.monotonic,real=lambda:next(ticks),pacing.time.monotonic
+    try:
+        with pytest.raises(OSError):
+            pacing.wait_for_turn()
+    finally:
+        pacing.time.monotonic=real
+    clock[0]+=60
+    pacing.wait_for_turn()
+    assert not lock.exists()
 
 
 def test_waiting_reader_gets_priority_over_background_collection(clock):
@@ -60,13 +76,3 @@ def test_waiting_reader_gets_priority_over_background_collection(clock):
     pacing.wait_for_turn(max_wait=None)
     assert clock[0]==1021
 
-
-def test_existing_three_column_clock_is_upgraded_without_losing_spacing(clock):
-    path=pacing.Settings.load().data_dir/'opac-pacing.sqlite3'
-    with sqlite3.connect(path) as db:
-        db.execute('CREATE TABLE request_clock(id INTEGER PRIMARY KEY,next_at REAL NOT NULL,minimum_gap REAL NOT NULL)')
-        db.execute('INSERT INTO request_clock VALUES(1,1010,10)')
-    with pytest.raises(TimeoutError):
-        pacing.wait_for_turn(max_wait=0)
-    clock[0]=1010
-    pacing.wait_for_turn(max_wait=0)

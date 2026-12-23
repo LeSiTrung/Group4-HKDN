@@ -52,10 +52,8 @@ async def main():
     require_disposable_postgres(os.getenv("UTH_TEST_PG"), os.environ)
     os.environ.update(
         PYTHON_DOTENV_DISABLED="1",
-        UTH_DATABASE_URL="",
         UTH_POSTGRES_URL="",
         UTH_NODE="",
-        UTH_DEFENSE_DEMO="0",
         UTH_ORIGIN_SECRET="",
         QDRANT_URL="",
         ENABLE_VECTORS="false",
@@ -100,7 +98,7 @@ async def main():
     try:
         with (
             tempfile.TemporaryDirectory() as directory,
-            postgres_fixture(directory) as dsn,
+            postgres_fixture() as dsn,
         ):
             with origin(directory, dsn, "instabox") as standby:
                 monitor(standby, "instabox")

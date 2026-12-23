@@ -33,14 +33,12 @@ def revision(row):
 
 
 def only_writer(db):
-    """Keeps two imports from adding the same page twice: on PostgreSQL neither sees what the other has not committed."""
-    if getattr(db, 'postgres', False):
-        db.execute('LOCK TABLE knowledge IN SHARE ROW EXCLUSIVE MODE')
+    """Keeps two imports from adding the same page twice: neither sees what the other has not committed."""
+    db.execute('LOCK TABLE knowledge IN SHARE ROW EXCLUSIVE MODE')
 
 
 def require_editable(db, user, row_id):
-    lock = ' FOR UPDATE' if getattr(db, 'postgres', False) else ''
-    row = db.execute('SELECT * FROM knowledge WHERE id=?' + lock, (row_id,)).fetchone()
+    row = db.execute('SELECT * FROM knowledge WHERE id=? FOR UPDATE', (row_id,)).fetchone()
     if not row:
         raise HTTPException(404, 'Không tìm thấy nội dung.')
     if db.execute("SELECT 1 FROM knowledge_review WHERE knowledge_id=? AND state='pending'", (row_id,)).fetchone():
@@ -120,8 +118,7 @@ def remember_batch(db, target, actor, before):
 
 
 def undo_batch(db, batch_id, user):
-    lock = ' FOR UPDATE' if getattr(db, 'postgres', False) else ''
-    batch = db.execute('SELECT * FROM import_batches WHERE id=?' + lock, (batch_id,)).fetchone()
+    batch = db.execute('SELECT * FROM import_batches WHERE id=? FOR UPDATE', (batch_id,)).fetchone()
     if not batch:
         raise HTTPException(404, 'Không tìm thấy lô nhập.')
     if user['role'] != 'admin' and batch['actor'] != user['id']:
@@ -133,7 +130,7 @@ def undo_batch(db, batch_id, user):
         raise HTTPException(409, 'Một mục trong lô đã bị xóa.')
     for old, current in json.loads(batch['changes']):
         key = current['id']
-        row = db.execute(f'SELECT * FROM {target} WHERE id=?' + lock, (key,)).fetchone()
+        row = db.execute(f'SELECT * FROM {target} WHERE id=? FOR UPDATE', (key,)).fetchone()
         if not row or dict(row) != current:
             raise HTTPException(409, f'Mục #{key} đã thay đổi. Không hoàn tác lô này.')
         if target == 'knowledge':
@@ -147,9 +144,8 @@ def undo_batch(db, batch_id, user):
         if old is None:
             db.execute(f'DELETE FROM {target} WHERE id=?', (key,))
         else:
-            if getattr(db, 'postgres', False):
-                # Batches created before migration stored a SQLite integer flag.
-                old['published'] = bool(old['published'])
+            # The oldest batches stored the flag as 0 or 1.
+            old['published'] = bool(old['published'])
             fields = [k for k in current if k != 'id']
             db.execute(f'UPDATE {target} SET ' + ','.join(f'{k}=?' for k in fields) + ' WHERE id=?',
                        (*[old[k] for k in fields], key))

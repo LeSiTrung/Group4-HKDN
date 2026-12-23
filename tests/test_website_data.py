@@ -1,11 +1,10 @@
-import sqlite3
-from contextlib import closing
 from datetime import timedelta
 
 from app.api.admin import faq_review, resource_snapshot
 from app.services.advanced_search import unique_topic_match
 from app.services.dialog_memory import Profile, Summary, resolve
-from app.services.knowledge import today
+from app.services.knowledge import KnowledgeInput, insert_knowledge, today
+from database import Store
 
 
 def test_ambiguous_research_topics_do_not_guess_an_edition():
@@ -28,18 +27,16 @@ def test_campus_survives_short_followups_but_not_a_topic_change():
     assert reply['status'] == 'clarify'
 
 
-def test_review_counts_only_published_and_preserves_accents():
-    rows = [
-        {'id': idx, 'question': q, 'source_url': url, 'checked_at': str(today()-timedelta(days=366)), 'valid_until': end}
-        for idx, q, url, end in [(1, ' Hỏi   đáp ', 'url', None), (2, 'hỏi đáp', '', '2020-01-01'),
-                                 (3, 'Hoi dap', 'url', None)]
-    ]
-
-    with closing(sqlite3.connect(':memory:')) as db:
-        db.row_factory = sqlite3.Row
-        db.execute('CREATE TABLE knowledge(id,question,source_url,checked_at,valid_until,published INTEGER)')
-        db.executemany('INSERT INTO knowledge VALUES(:id,:question,:source_url,:checked_at,:valid_until,1)', rows)
-        db.execute("INSERT INTO knowledge VALUES(4,'Hỏi đáp','',NULL,NULL,0)")
+def test_review_counts_only_published_and_preserves_accents(tmp_path):
+    entry = {'title': 'T', 'answer': 'Câu trả lời.', 'category': 'general', 'source_title': 'S', 'checked_at': '2026-01-01', 'status': 'reviewed_public'}
+    rows = [(1, ' Hỏi   đáp ', 'url', None, True), (2, 'hỏi đáp', '', '2020-01-01', True), (3, 'Hoi dap', 'url', None, True),
+            (4, 'Hỏi đáp', '', None, False)]
+    store = Store(tmp_path)
+    with store.connect() as db:
+        for idx, question, url, end, published in rows:
+            row = insert_knowledge(db, KnowledgeInput(**entry, question='Câu hỏi', source_url=f'https://example.org/{idx}'))
+            db.execute('UPDATE knowledge SET question=?,source_url=?,checked_at=?,valid_until=?,published=? WHERE id=?',
+                       (question, url, str(today()-timedelta(days=366)), end, published, row['id']))
         review = faq_review(db)
     assert review['duplicate'] == review['missing_source'] == review['expired'] == 1
     assert review['stale'] == 2

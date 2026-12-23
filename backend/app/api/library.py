@@ -124,8 +124,7 @@ def catalog(
     hinted_ids = ()
     if (field == 'all' and not advanced and sort == 'relevance'
             and year_from is None and year_to is None and kind != 'digital'
-            and state.settings.circulation and getattr(pg_store, 'postgres', False)
-            and hasattr(pg_store, 'transaction')):
+            and state.settings.circulation and hasattr(pg_store, 'transaction')):
         hint_key = hash((q, kind, page, page_size))
         hinted_ids = _lookup_page_hint(pg_store, hint_key)
         if hinted_ids:
@@ -195,11 +194,9 @@ class Renewal(LibraryAccess):
 @router.post('/library/loans')
 def loans(body: LibraryAccess, request: Request, user: CurrentUser):
     with read_database(request) as db:
-        db.execute('BEGIN')
         ensure_current_account(db, user, lock=False)
     result = library_loans(body.access_token)
     with read_database(request) as db:
-        db.execute('BEGIN')
         ensure_current_account(db, user, lock=False)
     return result
 

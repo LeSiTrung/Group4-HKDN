@@ -2,7 +2,6 @@ import hashlib
 import hmac
 import json
 import socket
-import sqlite3
 import sys
 import time
 from contextlib import contextmanager
@@ -15,7 +14,9 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
 from app.api import channels
+from app.database.errors import Unavailable
 from app.services import integrations as service
+from database import Store
 
 
 @pytest.fixture
@@ -319,20 +320,10 @@ def webhook(monkeypatch, tmp_path):
     monkeypatch.setenv('ZALO_OA_ID', 'oa')
     monkeypatch.setenv('ZALO_OA_SECRET_KEY', 'zalo-secret')
     monkeypatch.setenv('ZALO_ACCESS_TOKEN', 'test-token')
-    database = tmp_path / 'events.sqlite'
-    @contextmanager
-    def db():
-        connection = sqlite3.connect(database)
-        connection.row_factory = sqlite3.Row
-        try:
-            with connection:
-                yield connection
-        finally:
-            connection.close()
     app = FastAPI()
     app.include_router(channels.router, prefix='/api')
     answers, sends = [], []
-    app.state.db = db
+    app.state.db = Store(tmp_path).connect
     app.state.answer = lambda text: answers.append(text) or {'answer': 'Tra cứu tại OPAC'}
     def handler(request):
         sends.append(request)
@@ -1414,7 +1405,7 @@ def test_channel_session_memory_caps_ttl_and_sender_lock_cleanup(webhook, monkey
 def test_channel_error_sanitization_malformed_inputs_and_db_failures(webhook, monkeypatch, caplog):
     import logging
 
-    from app.database.shared import Conflict
+    from app.database.errors import Conflict
 
     client, _, sends = webhook
     secret_sentries = (
@@ -1525,9 +1516,9 @@ def test_channel_error_sanitization_malformed_inputs_and_db_failures(webhook, mo
         assert r_ans.status_code == 200
         http_responses.append(r_ans.text)
 
-        # 6. DB errors (sqlite3.OperationalError, Conflict, OSError) never leak DSN/messages.
+        # 6. DB errors (Unavailable, Conflict, OSError) never leak DSN/messages.
         for exc_obj in (
-            sqlite3.OperationalError(f'db error {secret_sentries[0]}'),
+            Unavailable(f'db error {secret_sentries[0]}'),
             Conflict(f'pg conflict {secret_sentries[1]}'),
             OSError(f'disk failure {secret_sentries[5]}'),
         ):
@@ -1783,64 +1774,14 @@ def test_channel_concurrent_multi_sender_bursts_parallel_and_race_free(webhook):
         assert len(rows) == 12 and all(r['status'] == 'sent' for r in rows)
 
 
-def test_channel_postgres_compatible_storage_paths(webhook, monkeypatch, tmp_path):
+def test_channel_storage_and_token_refresh(webhook, monkeypatch):
     client, _, sends = webhook
     monkeypatch.setenv('ZALO_APP_SECRET_KEY', 'pg-oauth-secret')
     monkeypatch.setenv('ZALO_REFRESH_TOKEN', 'pg-refresh-v1')
     monkeypatch.setenv('ZALO_ACCESS_TOKEN', 'pg-expired-access')
 
-    pg_db_path = tmp_path / 'pg_compat.sqlite'
-    # Pre-create tables matching Alembic 0001_library.sql (Postgres runtime must never run DDL or query sqlite_master).
-    init_conn = sqlite3.connect(pg_db_path)
-    with init_conn:
-        init_conn.execute(
-            'CREATE TABLE channel_events ('
-            'event_key TEXT PRIMARY KEY, channel TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL)'
-        )
-        init_conn.execute(
-            'CREATE TABLE channel_tokens ('
-            'channel TEXT PRIMARY KEY, access_token TEXT NOT NULL, '
-            "refresh_token TEXT NOT NULL DEFAULT '', expires_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)"
-        )
-    init_conn.close()
-
-    executed_sql: list[str] = []
-
-    class StrictPostgresProxy:
-        postgres = True
-
-        def __init__(self, conn: sqlite3.Connection):
-            self._conn = conn
-
-        def _validate_sql(self, query: str) -> None:
-            upper = ' '.join(query.upper().split())
-            executed_sql.append(upper)
-            assert 'SQLITE_MASTER' not in upper, f'Postgres path must not query sqlite_master: {query}'
-            assert 'CREATE TABLE' not in upper, f'Postgres path must not execute runtime DDL: {query}'
-            assert 'INSERT OR IGNORE' not in upper, f'Postgres path must use ON CONFLICT DO NOTHING, not INSERT OR IGNORE: {query}'
-
-        def execute(self, query: str, params=()):
-            if query in ('BEGIN', 'BEGIN IMMEDIATE'):
-                return None
-            self._validate_sql(query)
-            return self._conn.execute(query, params)
-
-        def executemany(self, query: str, rows):
-            self._validate_sql(query)
-            return self._conn.executemany(query, rows)
-
-    @contextmanager
-    def pg_db():
-        conn = sqlite3.connect(pg_db_path)
-        conn.row_factory = sqlite3.Row
-        try:
-            with conn:
-                yield StrictPostgresProxy(conn)
-        finally:
-            conn.close()
-
     channels.clear_sessions()
-    client.app.state.db = pg_db
+    pg_db = client.app.state.db
     now_ms = int(time.time() * 1000)
 
     def pg_handler(request):
@@ -1892,7 +1833,7 @@ def test_channel_postgres_compatible_storage_paths(webhook, monkeypatch, tmp_pat
     }).encode()
     assert client.post('/api/webhooks/zalo', content=raw_zalo, headers={'x-zevent-signature': _sign_zalo(raw_zalo, stamp)}).status_code == 200
 
-    # 5. Stats & readiness queries work cleanly on Postgres without sqlite_master.
+    # 5. Stats & readiness queries.
     stats = channels.channel_event_stats(pg_db)
     assert stats['total'] == 4 and stats['sent'] == 4
     assert stats['by_channel']['messenger']['sent'] == 3
@@ -1901,7 +1842,6 @@ def test_channel_postgres_compatible_storage_paths(webhook, monkeypatch, tmp_pat
     assert readiness['zalo'] is True and readiness['zalo_auto_refresh'] is True
     stored = channels._read_stored_token(pg_db, 'zalo')
     assert stored is not None and stored['access_token'] == 'pg-fresh-token'
-    assert any('ON CONFLICT' in sql for sql in executed_sql)
 
 
 def test_channel_security_headers_duplicate_zalo_sig_and_verify_params(webhook, monkeypatch):
@@ -1988,14 +1928,8 @@ def test_channel_dialog_memory_hardening_and_redos_bounds(tmp_path):
     assert len(compacted.shelves) <= dialog_memory.MAX_SHELVES
 
     # 4. profile_for tolerates corrupt / oversized DB JSON cleanly.
-    db_path = tmp_path / 'mem_corrupt.sqlite3'
-    conn = sqlite3.connect(db_path)
-    with conn:
-        conn.execute('CREATE TABLE reader_memory (user_id INTEGER PRIMARY KEY, profile TEXT NOT NULL)')
-        conn.execute('INSERT INTO reader_memory(user_id, profile) VALUES (1, ?)', ('{not-json',))
-        conn.execute('INSERT INTO reader_memory(user_id, profile) VALUES (2, ?)', ('{"major":"' + ('a' * 20_000) + '"}',))
-    try:
-        assert dialog_memory.profile_for(conn, 1) == dialog_memory.Profile()
-        assert dialog_memory.profile_for(conn, 2) == dialog_memory.Profile()
-    finally:
-        conn.close()
+    with Store(tmp_path).connect() as db:
+        for user, profile in enumerate(('{not-json', '{"major":"' + ('a' * 20_000) + '"}'), start=1):
+            db.execute("INSERT INTO users(email,name,password_hash) VALUES (?,'Reader','x')", (f'{user}@example.test',))
+            db.execute('INSERT INTO reader_memory(user_id, profile) VALUES (?, ?)', (user, profile))
+            assert dialog_memory.profile_for(db, user) == dialog_memory.Profile()

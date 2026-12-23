@@ -6,14 +6,13 @@ import logging
 import os
 import re
 import shutil
-import sqlite3
 import threading
 import unicodedata
 from bisect import bisect_left, bisect_right
 from collections import Counter, OrderedDict
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from difflib import SequenceMatcher
 from functools import lru_cache
 from pathlib import Path
@@ -305,7 +304,7 @@ def row_fingerprint(row):
 
 
 class VectorDocuments(Sequence):
-    """Catalog documents projected once per SQLite revision and treated as read-only."""
+    """Catalog documents projected once per revision and treated as read-only."""
 
     def __init__(self, rows, *, metadata_by_id=None):
         self._rows = tuple(rows)
@@ -482,132 +481,64 @@ class VectorIndex:
             return compact_book_chunks(row)
         return knowledge_chunks(row)
 
-    def _meta_db_path(self):
-        if getattr(self, 'shared', False):
-            return None
-        data_dir = getattr(self.settings, 'data_dir', None)
-        if not data_dir:
-            return None
-        path = data_dir / 'library.sqlite3'
-        return path if path.is_file() else None
-
-    def _read_catalog_revision(self, db):
-        try:
-            row = db.execute('SELECT value FROM catalog_revision WHERE id=1').fetchone()
-            return int(row[0]) if row is not None else None
-        except sqlite3.Error:
-            return None
-
-    def _pg_store(self):
-        store = getattr(self, 'store', None)
-        return store if getattr(store, 'postgres', False) else None
-
     def _read_persisted_sync(self, collection, namespace=None):
-        pg_store = self._pg_store()
-        if pg_store is not None:
-            try:
-                row = pg_store.query_one(
-                    'SELECT collection, corpus_hash, item_count, chunk_count, synced_revision '
-                    'FROM vector_sync_state WHERE collection=?',
-                    (collection,),
-                )
-                if row is None:
-                    return None
-                data = {
-                    'collection': row['collection'],
-                    'corpus_hash': row['corpus_hash'],
-                    'item_count': int(row['item_count']),
-                    'chunk_count': int(row['chunk_count']),
-                    'catalog_revision': int(row['synced_revision']) if namespace == 'books' else None,
-                }
-                if namespace == 'books':
-                    rev = pg_store.query_one('SELECT value FROM catalog_revision WHERE id=1')
-                    data['_current_catalog_revision'] = int(rev[0]) if rev is not None else None
-                return data
-            except Exception as exc:  # noqa: BLE001 - fall back to full scan if sync metadata unavailable
-                logger.warning('Could not read PostgreSQL vector sync state for %s: %s', collection, type(exc).__name__)
-                return None
-        db_path = self._meta_db_path()
-        if db_path is None:
+        if self.store is None:
             return None
         try:
-            with closing(sqlite3.connect(str(db_path), timeout=5)) as db:
-                row = db.execute('SELECT value FROM meta WHERE key=?', (f'vector_sync:{collection}',)).fetchone()
-                if row is None:
-                    return None
-                data = json.loads(row[0])
-                if not isinstance(data, dict):
-                    return None
-                data['_current_catalog_revision'] = self._read_catalog_revision(db)
-                return data
-        except (sqlite3.Error, ValueError, TypeError):
+            row = self.store.query_one(
+                'SELECT collection, corpus_hash, item_count, chunk_count, synced_revision '
+                'FROM vector_sync_state WHERE collection=?',
+                (collection,),
+            )
+            if row is None:
+                return None
+            data = {
+                'collection': row['collection'],
+                'corpus_hash': row['corpus_hash'],
+                'item_count': int(row['item_count']),
+                'chunk_count': int(row['chunk_count']),
+                'catalog_revision': int(row['synced_revision']) if namespace == 'books' else None,
+            }
+            if namespace == 'books':
+                rev = self.store.query_one('SELECT value FROM catalog_revision WHERE id=1')
+                data['_current_catalog_revision'] = int(rev[0]) if rev is not None else None
+            return data
+        except Exception as exc:  # noqa: BLE001 - fall back to full scan if sync metadata unavailable
+            logger.warning('Could not read vector sync state for %s: %s', collection, type(exc).__name__)
             return None
 
     def _write_persisted_sync(self, collection, fingerprint, item_count, chunk_count, namespace):
-        pg_store = self._pg_store()
-        if pg_store is not None:
-            try:
-                with pg_store.connect() as db:
-                    rev_row = db.execute(
-                        'SELECT value FROM catalog_revision WHERE id=1'
-                        if namespace == 'books'
-                        else 'SELECT value FROM knowledge_revision WHERE id=1'
-                    ).fetchone()
-                    synced_rev = int(rev_row[0]) if rev_row is not None else 0
-                    db.execute(
-                        'INSERT INTO vector_sync_state(namespace, collection, alias, corpus_hash, item_count, chunk_count, synced_revision, updated_at) '
-                        'VALUES (?, ?, ?, ?, ?, ?, ?, now()) '
-                        'ON CONFLICT (namespace) DO UPDATE SET '
-                        'collection=excluded.collection, alias=excluded.alias, corpus_hash=excluded.corpus_hash, '
-                        'item_count=excluded.item_count, chunk_count=excluded.chunk_count, '
-                        'synced_revision=excluded.synced_revision, updated_at=now()',
-                        (namespace, collection, self._alias(namespace), fingerprint, int(item_count), int(chunk_count), synced_rev),
-                    )
-            except Exception as exc:  # noqa: BLE001
-                logger.warning('Could not persist PostgreSQL vector sync state for %s: %s', collection, type(exc).__name__)
-            return
-        db_path = self._meta_db_path()
-        if db_path is None:
+        if self.store is None:
             return
         try:
-            with closing(sqlite3.connect(str(db_path), timeout=5)) as db:
-                db.execute('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
-                db.execute('BEGIN IMMEDIATE')
-                cat_rev = self._read_catalog_revision(db) if namespace == 'books' else None
-                payload = json.dumps({
-                    'collection': collection,
-                    'corpus_hash': fingerprint,
-                    'item_count': item_count,
-                    'chunk_count': chunk_count,
-                    'catalog_revision': cat_rev,
-                }, separators=(',', ':'))
-                db.execute('INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)', (f'vector_sync:{collection}', payload))
-                db.commit()
-        except sqlite3.Error as exc:
-            logger.warning('Could not persist vector sync metadata for %s: %s', collection, type(exc).__name__)
+            with self.store.connect() as db:
+                rev_row = db.execute(
+                    'SELECT value FROM catalog_revision WHERE id=1'
+                    if namespace == 'books'
+                    else 'SELECT value FROM knowledge_revision WHERE id=1'
+                ).fetchone()
+                synced_rev = int(rev_row[0]) if rev_row is not None else 0
+                db.execute(
+                    'INSERT INTO vector_sync_state(namespace, collection, alias, corpus_hash, item_count, chunk_count, synced_revision, updated_at) '
+                    'VALUES (?, ?, ?, ?, ?, ?, ?, now()) '
+                    'ON CONFLICT (namespace) DO UPDATE SET '
+                    'collection=excluded.collection, alias=excluded.alias, corpus_hash=excluded.corpus_hash, '
+                    'item_count=excluded.item_count, chunk_count=excluded.chunk_count, '
+                    'synced_revision=excluded.synced_revision, updated_at=now()',
+                    (namespace, collection, self._alias(namespace), fingerprint, int(item_count), int(chunk_count), synced_rev),
+                )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning('Could not persist vector sync state for %s: %s', collection, type(exc).__name__)
 
     def _clear_persisted_sync_collections(self, collections):
-        if not collections:
-            return
-        pg_store = self._pg_store()
-        if pg_store is not None:
-            try:
-                with pg_store.connect() as db:
-                    for col in collections:
-                        db.execute('DELETE FROM vector_sync_state WHERE collection=?', (col,))
-            except Exception as exc:  # noqa: BLE001 - best-effort sync metadata cleanup
-                logger.warning('Could not clear PostgreSQL vector sync state: %s', type(exc).__name__)
-            return
-        db_path = self._meta_db_path()
-        if db_path is None:
+        if not collections or self.store is None:
             return
         try:
-            with closing(sqlite3.connect(str(db_path), timeout=5)) as db:
+            with self.store.connect() as db:
                 for col in collections:
-                    db.execute('DELETE FROM meta WHERE key=?', (f'vector_sync:{col}',))
-                db.commit()
-        except sqlite3.Error:
-            pass
+                    db.execute('DELETE FROM vector_sync_state WHERE collection=?', (col,))
+        except Exception as exc:  # noqa: BLE001 - best-effort sync metadata cleanup
+            logger.warning('Could not clear vector sync state: %s', type(exc).__name__)
 
     def _clear_persisted_sync(self, namespace=None):
         targets = [self._collection(namespace)] if namespace else [self._collection('knowledge'), self._collection('books')]

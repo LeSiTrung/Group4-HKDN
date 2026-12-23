@@ -1,18 +1,17 @@
 import re
 import unicodedata
-from contextlib import contextmanager
 from difflib import SequenceMatcher
 from types import SimpleNamespace
 
 import pytest
-from app.database.connection import Store
 from app.services import catalog
 from app.services.knowledge import today
+from database import Store, watch
 
 
 @pytest.fixture
 def store(tmp_path):
-    return Store(tmp_path/'library.sqlite3')
+    return Store(tmp_path)
 
 
 @pytest.mark.parametrize('query', ['Python', 'Python handbook'])
@@ -114,7 +113,7 @@ def test_precise_fast_path_keeps_typo_fallback_and_publication_changes(store):
     assert [row['id'] for row in catalog.search_books(state,'Pythno')]==[exact['id']]
     assert [row['id'] for row in catalog.search_books(state,'Python')]==[exact['id']]
     with store.connect() as db:
-        db.execute('UPDATE books SET published=0 WHERE id=?',(exact['id'],))
+        db.execute('UPDATE books SET published=FALSE WHERE id=?',(exact['id'],))
     assert catalog.search_books(state,'Python')==[]
     current=add(store,'Python thực hành')
     assert [row['id'] for row in catalog.search_books(state,'Python')]==[current['id']]
@@ -179,22 +178,18 @@ def test_long_search_keeps_a_distinctive_topic_word_when_the_phrase_is_absent(st
     assert [row['id'] for row in rows]==[topical['id']]
 
 
-@pytest.mark.own_database
-def test_catalog_projection_is_reused_until_another_connection_changes_books(store):
+def test_catalog_answer_is_reused_until_another_connection_changes_books(store,monkeypatch):
     row=add(store,'Python cơ bản')
-    scans=[]
-    @contextmanager
-    def counted():
-        with store.connect() as db:
-            db.set_trace_callback(lambda sql:scans.append(sql) if sql.startswith('SELECT * FROM books_discovery') else None)
-            yield db
-    assert catalog.search_local(counted,'Python',field='title')
-    assert catalog.search_local(counted,'Python',field='title')
-    assert len(scans)==1
+    seen=watch(monkeypatch)
+    def scans():
+        return sum('books_discovery' in sql for sql in seen)
+    assert catalog.search_local(store.connect,'Python',field='title')
+    assert catalog.search_local(store.connect,'Python',field='title')
+    assert scans()==1
     with store.connect() as db:
-        db.execute('UPDATE books SET published=0 WHERE id=?',(row['id'],))
-    assert catalog.search_local(counted,'Python',field='title')==[]
-    assert len(scans)==2
+        db.execute('UPDATE books SET published=FALSE WHERE id=?',(row['id'],))
+    assert catalog.search_local(store.connect,'Python',field='title')==[]
+    assert scans()==2
 
 
 def test_catalog_projection_invalidates_marc_edits_and_rolled_back_writes(store):
@@ -243,7 +238,7 @@ def test_filters_and_withdrawals_remain_current_after_search(store):
     digital=add(store,'Olympic cơ học số',kind='digital')
     assert [r['id'] for r in catalog.search_local(store.connect,'olimpic','digital')]==[digital['id']]
     with store.connect() as db:
-        db.execute('UPDATE books SET published=0 WHERE id=?',(digital['id'],))
+        db.execute('UPDATE books SET published=FALSE WHERE id=?',(digital['id'],))
     assert catalog.search_local(store.connect,'olimpic','digital')==[]
     assert [r['id'] for r in catalog.search_local(store.connect,'olimpic','books')]==[printed['id']]
     with store.connect() as db:
@@ -304,7 +299,7 @@ def reference_search(store,query,kind='all'):
     if not words:
         return []
     with store.connect() as db:
-        rows=db.execute('SELECT * FROM books WHERE published=1').fetchall()
+        rows=db.execute('SELECT * FROM books WHERE published=TRUE').fetchall()
     ranked=[]
     for row in rows:
         if kind!='all' and row['kind']!=kind:
@@ -330,7 +325,7 @@ def test_metadata_cache_preserves_reference_ranking(store,query,kind):
     add(store,'Vận tải biển',description='Python cho người mới')
     draft=add(store,'Python cơ bản')
     with store.connect() as db:
-        db.execute('UPDATE books SET published=0 WHERE id=?',(draft['id'],))
+        db.execute('UPDATE books SET published=FALSE WHERE id=?',(draft['id'],))
     expected=reference_search(store,query,kind)
     for _ in range(2):
         assert [r['id'] for r in catalog.search_local(store.connect,query,kind)]==expected

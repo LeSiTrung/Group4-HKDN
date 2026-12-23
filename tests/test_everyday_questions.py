@@ -1,20 +1,12 @@
 """Questions the way students type them: bare words, slang, dates, short forms and unquoted titles."""
 
-import os
-from contextlib import contextmanager
 from datetime import date
-from uuid import uuid4
 
-import psycopg
 import pytest
-from app.database.connection import Store
 from app.main import create_app
 from app.services.catalog import BookInput, save_book
 from app.services.knowledge import today
 from fastapi.testclient import TestClient
-from psycopg.conninfo import make_conninfo
-
-from scripts.migrate_to_postgres import migrate
 
 HEADERS = {'X-Requested-With': 'LibraryAssistant'}
 PRINT = 'Dạng tài liệu: Sách truyền thống\nChỉ số Phân loại thập phân Dewey: 005.133'
@@ -73,42 +65,19 @@ BOOKS = (
 )
 
 
-@contextmanager
-def database(engine, folder):
-    """The live site runs on PostgreSQL, a development copy on SQLite. Both must give the same answers."""
-    if engine == 'sqlite':
-        yield {}
-        return
-    master = os.getenv('UTH_TEST_PG')
-    if not master:
-        pytest.skip('Requires disposable PostgreSQL via UTH_TEST_PG')
-    name = 'everyday_' + uuid4().hex
-    with psycopg.connect(master, autocommit=True) as admin:
-        admin.execute(f'CREATE DATABASE {name}')
-        try:
-            dsn = make_conninfo(master, dbname=name)
-            Store(folder / 'empty.sqlite3')
-            migrate(dsn, sqlite_path=folder / 'empty.sqlite3')
-            yield {'postgres_url': dsn}
-        finally:
-            admin.execute(f'DROP DATABASE {name} WITH (FORCE)')
+@pytest.fixture(scope='module')
+def client(tmp_path_factory):
+    yield from opened_library(tmp_path_factory.mktemp('everyday'))
 
 
-@pytest.fixture(scope='module', params=['sqlite', 'postgres'])
-def client(request, tmp_path_factory):
-    folder = tmp_path_factory.mktemp('everyday')
-    with database(request.param, folder) as options:
-        yield from opened_library(folder, options)
-
-
-def opened_library(folder, options):
+def opened_library(folder):
     patch = pytest.MonkeyPatch()
     patch.setenv('LLM_PROVIDER', 'none')
     patch.setenv('ENABLE_VECTORS', 'false')
     patch.setenv('ENABLE_CIRCULATION', 'true')
     for module in ('assistant', 'everyday'):
         patch.setattr(f'app.services.{module}.today', lambda: date(2026, 12, 22))
-    app = create_app(folder / 'app', testing=True, **options)
+    app = create_app(folder, testing=True)
     with TestClient(app, headers=HEADERS) as opened:
         with app.state.db() as db:
             for number, (title, author, year, kind, subjects, description) in enumerate(BOOKS):

@@ -8,7 +8,7 @@ from app.database.postgres import (
     _is_direct_session,
     _prepare_threshold,
 )
-from app.services.catalog import _postgres_candidates
+from app.services import catalog
 
 
 def test_direct_session_detection_and_prepared_statements(monkeypatch):
@@ -39,37 +39,23 @@ def test_direct_session_detection_and_prepared_statements(monkeypatch):
     assert _prepare_threshold(False) == 12
 
 
-def test_postgres_candidates_omits_ts_rank_sort_when_unbounded():
+def test_candidates_omit_ts_rank_sort_when_unbounded(monkeypatch):
     captured = []
-
-    class _FakeDB:
-        postgres = True
-
-        def execute(self, sql, params=()):
-            captured.append((sql, list(params)))
-
-            class _Res:
-                @staticmethod
-                def fetchall():
-                    return []
-
-            return _Res()
+    monkeypatch.setattr(catalog, "read_all", lambda connect, sql, params=(): captured.append(sql) or [])
 
     # Unbounded exact search skips SQL ts_rank + ORDER BY since Python re-ranks all rows.
-    _postgres_candidates(_FakeDB(), {"logistics"}, "all", limit=None)
-    assert len(captured) == 1
-    unbounded_sql = captured[0][0]
-    assert "ORDER BY" not in unbounded_sql
-    assert "ts_rank" not in unbounded_sql
-    assert "LIMIT" not in unbounded_sql
+    catalog._candidate_rows(None, {"logistics"}, "all", limit=None)
+    unbounded, = captured
+    assert "ORDER BY" not in unbounded
+    assert "ts_rank" not in unbounded
+    assert "LIMIT" not in unbounded
 
     # Bounded / fuzzy search retains SQL ts_rank + ORDER BY + LIMIT to pick best top-K.
-    captured.clear()
-    _postgres_candidates(_FakeDB(), {"logistics"}, "all", limit=200)
-    bounded_sql = captured[0][0]
-    assert "ORDER BY" in bounded_sql
-    assert "ts_rank" in bounded_sql
-    assert "LIMIT ?" in bounded_sql
+    catalog._candidate_rows(None, {"logistics"}, "all", limit=200)
+    bounded = captured[-1]
+    assert "ORDER BY" in bounded
+    assert "ts_rank" in bounded
+    assert "LIMIT ?" in bounded
 
 
 def test_migration_revision_chain_matches_expected():

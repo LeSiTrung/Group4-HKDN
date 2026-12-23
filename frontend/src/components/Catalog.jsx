@@ -101,7 +101,7 @@ export default function Catalog({ persistHash = false, onAskAssistant, user = nu
   const activeAdvanced = advancedValues(filters, sort)
   const filterCount = [kind !== 'all', field !== 'all'].filter(Boolean).length +
     ([yearFrom.trim(), yearTo.trim(), sort !== 'relevance'].filter(Boolean).length + Object.keys(activeAdvanced).length)
-  const changeFilter = key => event => setFilters(current => ({ ...current, [key]: event.target.type === 'checkbox' ? (event.target.checked ? 'true' : '') : event.target.value }))
+  const changeFilter = key => ({ target: { type, checked, value } }) => setFilters(current => ({ ...current, [key]: type === 'checkbox' ? (checked ? 'true' : '') : value }))
   const [submitted, setSubmitted] = useState(null)
   const [result, setResult] = useState(null)
   const [busy, setBusy] = useState(false)

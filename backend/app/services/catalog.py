@@ -4,7 +4,6 @@ import logging
 import math
 import os
 import re
-import sqlite3
 import unicodedata
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -16,6 +15,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from ..database.postgres import read_all, read_one
 from .catalog_tables import Table
 from .knowledge import KnowledgeInput, today
 from .rag_service import (
@@ -134,7 +134,6 @@ SPELLED_SYNONYMS = {
     'tuyen dung': 'tuyển dụng', 'tien dien tu': 'tiền điện tử',
 }
 
-_FTS_BM25_WEIGHTS = '5.0, 3.0, 2.5, 1.0, 2.5, 1.5, 4.0, 1.0'
 _GENERIC_SUBJECT_TAGS = {
     'tieng viet', 'tieng anh', 'khoa luan', 'khoa luan tot nghiep', 'luan van',
     'luan van thac sy', 'luan van thac si', 'luan van tot nghiep', 'luan an',
@@ -421,13 +420,7 @@ def _get_catalog_revision(db_factory):
     pinned = _REQUEST_CATALOG_REVISION.get()
     if pinned is not None and pinned[0] is db_factory:
         return pinned[1]
-    store = getattr(db_factory, '__self__', None)
-    if getattr(store, 'postgres', False) and hasattr(store, 'query_one'):
-        rev = store.query_one('SELECT value FROM catalog_revision WHERE id=1')[0]
-    else:
-        with db_factory() as db:
-            rev = db.execute('SELECT value FROM catalog_revision WHERE id=1').fetchone()[0]
-    return rev
+    return read_one(db_factory, 'SELECT value FROM catalog_revision WHERE id=1')[0]
 
 
 def _extract_query_isbns(text):
@@ -451,8 +444,8 @@ def _extract_query_isbns(text):
     return found
 
 
-def _fts_expr_to_postgres(match_expr):
-    """Translate catalog FTS5 expressions into selective weighted PostgreSQL tsquery."""
+def _tsquery(match_expr):
+    """Translate a search expression, such as {title subjects} : "kinh te" AND ("may" OR "tinh"), into a weighted tsquery."""
     body = match_expr.strip()
     weights = None
     col_match = _FTS_COL_PREFIX.match(body)
@@ -530,7 +523,7 @@ def _fts_expr_to_postgres(match_expr):
     return tsquery, weights, set(terms), ([] if has_or else special), isbns
 
 
-def _postgres_candidates(db, terms, kind, limit=None, *, tsquery=None, weights=None, special=(), isbns=()):
+def _candidate_rows(db_factory, terms, kind, limit=None, *, tsquery=None, weights=None, special=(), isbns=()):
     # Only alphanumeric lexemes enter tsquery. Python still verifies C++/C#,
     # required words, phrase boundaries and the requested field.
     lexemes = sorted(set(re.findall('[a-z0-9]+', ' '.join(terms))))
@@ -588,76 +581,18 @@ def _postgres_candidates(db, terms, kind, limit=None, *, tsquery=None, weights=N
         query += f" ORDER BY ({rank_expr}) DESC, bs.book_id LIMIT ?"
         final_params.extend(score_params)
         final_params.append(int(limit))
-    return db.execute(query, final_params).fetchall()
+    return read_all(db_factory, query, final_params)
 
 
-def _fts_fetch(db_factory, match_expr, kind='all', *, limit=None, order_bm25=False, include_underscore=False, extra_isbns=()):
+def _fts_fetch(db_factory, match_expr, kind='all', *, limit=None, extra_isbns=()):
+    """Published records for a search expression. With `limit`, the best ones by PostgreSQL's weighted rank."""
     if not match_expr and not extra_isbns:
         return []
-    store = getattr(db_factory, '__self__', None)
-    if getattr(store, 'postgres', False) and hasattr(store, 'query_all'):
-        tsquery, weights, terms, special, isbns = _fts_expr_to_postgres(match_expr)
-        merged_isbns = list(dict.fromkeys((*extra_isbns, *isbns)))
-        class _SingleRead:
-            postgres = True
-            @staticmethod
-            def execute(query, params=()):
-                rows = store.query_all(query, params)
-                class _Result:
-                    @staticmethod
-                    def fetchall():
-                        return rows
-                return _Result()
-        return _postgres_candidates(
-            _SingleRead(), terms, kind, limit,
-            tsquery=tsquery, weights=weights, special=special, isbns=merged_isbns,
-        )
-    sqlite_match = match_expr
-    if extra_isbns:
-        isbn_group = _fts_group(extra_isbns)
-        if isbn_group:
-            isbn_clause = f'isbn : {isbn_group}'
-            sqlite_match = f'({match_expr}) OR ({isbn_clause})' if match_expr else isbn_clause
-    sub = (
-        'SELECT books_fts.rowid AS id FROM books_fts '
-        'JOIN books b ON b.id = books_fts.rowid '
-        'WHERE books_fts MATCH ? AND b.published = 1'
+    tsquery, weights, terms, special, isbns = _tsquery(match_expr)
+    return _candidate_rows(
+        db_factory, terms, kind, limit,
+        tsquery=tsquery, weights=weights, special=special, isbns=list(dict.fromkeys((*extra_isbns, *isbns))),
     )
-    params = [sqlite_match]
-    if kind != 'all':
-        sub += ' AND b.kind = ?'
-        params.append(kind)
-    if limit is not None:
-        if order_bm25:
-            sub += f' ORDER BY bm25(books_fts, {_FTS_BM25_WEIGHTS}) LIMIT ?'
-        else:
-            sub += ' LIMIT ?'
-        params.append(limit)
-    if include_underscore:
-        # Match idx_books_underscore predicate without competing with idx_books_pub_kind_id;
-        # the outer query already enforces published=TRUE.
-        under = "SELECT id FROM books WHERE (instr(title,'_') OR instr(subjects,'_'))"
-        if kind != 'all':
-            under += ' AND kind = ?'
-            params.append(kind)
-        sql = f'SELECT * FROM books_discovery WHERE published=TRUE AND id IN (SELECT id FROM ({sub}) UNION {under})'
-    else:
-        sql = f'SELECT * FROM books_discovery WHERE published=TRUE AND id IN ({sub})'
-    with db_factory() as db:
-        if getattr(db, 'postgres', False):
-            tsquery, weights, terms, special, isbns = _fts_expr_to_postgres(match_expr)
-            merged_isbns = list(dict.fromkeys((*extra_isbns, *isbns)))
-            return _postgres_candidates(
-                db, terms, kind, limit, tsquery=tsquery, weights=weights, special=special, isbns=merged_isbns,
-            )
-        return db.execute(sql, tuple(params)).fetchall()
-
-
-@lru_cache(maxsize=4)
-def _discovery_rows(db_factory,kind,revision):
-    # Revision keys invalidate this public-only projection after committed edits.
-    with db_factory() as db:
-        return db.execute('SELECT * FROM books_discovery WHERE published=TRUE'+(' AND kind=?' if kind!='all' else ''),(() if kind=='all' else (kind,))).fetchall()
 
 
 def _char_counts(text):
@@ -670,22 +605,13 @@ def _char_counts(text):
 def _read_words(db_factory, steps):
     """The words of the published records by length: what a misspelled word may stand for."""
     by_len = {}
-    try:
-        with db_factory() as db:
-            if getattr(db, 'postgres', False):
-                rows = db.execute("SELECT word FROM ts_stat('SELECT search_vector FROM book_search WHERE published') "
-                                  'WHERE length(word)>=4').fetchall()
-            else:
-                rows = db.execute('SELECT term FROM books_fts_vocab').fetchall()
-    except sqlite3.OperationalError:
-        return None
+    rows = read_all(db_factory, "SELECT word FROM ts_stat('SELECT search_vector FROM book_search WHERE published') WHERE length(word)>=4")
     for (term,) in steps(rows):
-        if len(term) >= 4:
-            by_len.setdefault(len(term), []).append((term, _char_counts(term)))
+        by_len.setdefault(len(term), []).append((term, _char_counts(term)))
     return {length: tuple(items) for length, items in by_len.items()}
 
 
-_WORDS = Table('words', _read_words, large=lambda words: bool(words) and sum(map(len, words.values())) > 3000, pause=5)
+_WORDS = Table('words', _read_words, large=lambda words: sum(map(len, words.values())) > 3000, pause=5)
 
 
 def catalog_words(db_factory):
@@ -722,8 +648,8 @@ def _expand_fuzzy_word(word, vocab_by_len):
     return tuple(found)
 
 
-def _fts_search_rows(db_factory, revision, normalized, words, languages, kind, field, fuzzy, *, include_underscore=False):
-    fetch = partial(_fts_fetch, include_underscore=include_underscore)
+def _fts_search_rows(db_factory, revision, normalized, words, languages, kind, field, fuzzy):
+    fetch = _fts_fetch
     if field != 'all':
         col = 'title' if field == 'title' else 'author'
         tokens = normalized.split()
@@ -797,9 +723,6 @@ def _fts_search_rows(db_factory, revision, normalized, words, languages, kind, f
     # Fuzzy mode: replace each word by the catalogue words it may stand for, then fetch minimal candidates.
     required = _required_terms(words)
     vocab_by_len = _WORDS.get(db_factory, revision)
-    if vocab_by_len is None:
-        return tuple(_rank_keyword_rows(_discovery_rows(db_factory, kind, revision), normalized, words, languages, fuzzy=True))
-
     term_groups = {}
     for word in sorted(words):
         group = {word}
@@ -810,28 +733,26 @@ def _fts_search_rows(db_factory, revision, normalized, words, languages, kind, f
     group_exprs = [_fts_group(term_groups[w]) for w in sorted(words)]
     min_hits = max(1, math.ceil(len(words) * 0.6 - 1e-9))
     req_prefix = ' AND '.join(_fts_quote(w) for w in sorted(required))
-    # PostgreSQL sends whole records over the network, so it ranks and cuts the long lists itself.
-    cut = {'limit': 1500, 'order_bm25': True} if getattr(getattr(db_factory, '__self__', None), 'postgres', False) else {}
-
+    # Whole records come over the network, so the database ranks and cuts the long lists.
     if len(words) == 1:
         match_expr = group_exprs[0]
-        rows = fetch(db_factory, match_expr, kind, extra_isbns=query_isbns, **cut)
+        rows = fetch(db_factory, match_expr, kind, limit=1500, extra_isbns=query_isbns)
     elif min_hits == len(words):
         match_expr = ' AND '.join(group_exprs)
-        rows = fetch(db_factory, match_expr, kind, extra_isbns=query_isbns, **cut)
+        rows = fetch(db_factory, match_expr, kind, limit=1500, extra_isbns=query_isbns)
     elif len(words) <= 4:
         combos = ['(' + ' AND '.join(combo) + ')' for combo in combinations(group_exprs, min_hits)]
         match_expr = ' OR '.join(combos)
         if req_prefix:
             match_expr = f'{req_prefix} AND ({match_expr})'
-        rows = fetch(db_factory, match_expr, kind, limit=1500, order_bm25=True, extra_isbns=query_isbns)
+        rows = fetch(db_factory, match_expr, kind, limit=1500, extra_isbns=query_isbns)
     else:
         exact_expr = ' AND '.join(_fts_quote(w) for w in sorted(words))
         exact_rows = fetch(db_factory, exact_expr, kind, extra_isbns=query_isbns)
         or_expr = ' OR '.join(group_exprs)
         if req_prefix:
             or_expr = f'{req_prefix} AND ({or_expr})'
-        broad_rows = fetch(db_factory, or_expr, kind, limit=800, order_bm25=True, extra_isbns=query_isbns)
+        broad_rows = fetch(db_factory, or_expr, kind, limit=800, extra_isbns=query_isbns)
         seen_ids = set()
         rows = []
         for row in (*exact_rows, *broad_rows):
@@ -842,11 +763,10 @@ def _fts_search_rows(db_factory, revision, normalized, words, languages, kind, f
 
 
 @lru_cache(maxsize=256)
-def _search_local_cached(db_factory, revision, normalized, kind, field, fuzzy, languages, include_underscore, prefer_phrase):
+def _search_local_cached(db_factory, revision, normalized, kind, field, fuzzy, languages, prefer_phrase):
     words = (set(normalized.split()) - STOP) - _SEARCH_NOISE
     rows = _fts_search_rows(
         db_factory, revision, normalized, words, languages, kind, field, fuzzy,
-        include_underscore=include_underscore,
     )
     if prefer_phrase and rows:
         phrase = re.compile(r'(?<![\w+#])' + re.escape(normalized) + r'(?![\w+#])')
@@ -870,7 +790,7 @@ def search_local(db_factory,query,kind='all',field='all',*,fuzzy=True):
 @lru_cache(maxsize=256)
 def _titles_with_words_cached(db_factory, revision, words, kind, limit):
     match_expr = 'title : (' + ' AND '.join(map(_fts_quote, words)) + ')'
-    rows = _fts_fetch(db_factory, match_expr, kind, limit=limit, order_bm25=True)
+    rows = _fts_fetch(db_factory, match_expr, kind, limit=limit)
     wanted = set(words)
     return tuple(item(row) for row in rows if wanted <= set(_normalized_metadata(row['title']).split()))
 
@@ -889,13 +809,12 @@ def _local_matches(db_factory, query, kind, field, *, fuzzy, prefer_phrase=False
     if field not in ('all','title','author'):
         raise ValueError('Unsupported catalog field')
     query=repair_search_spacing(query)
-    include_underscore='_' in query
     normalized=normalize_catalog(query)
     if not normalized:
         return [], False
     languages = frozenset(_programming_languages(query)) if field != 'author' else frozenset()
     revision = _get_catalog_revision(db_factory)
-    args = (db_factory, revision, normalized, kind, field, bool(fuzzy), languages, include_underscore, prefer_phrase)
+    args = (db_factory, revision, normalized, kind, field, bool(fuzzy), languages, prefer_phrase)
     try:
         hash(args)
     except TypeError:
@@ -909,7 +828,6 @@ def _rank_keyword_rows(rows,normalized,words,languages,*,fuzzy):
     required=_required_terms(words)
     exact_needles=tuple(f' {word} ' for word in words) if not fuzzy else ()
     fuzzy_matchers={word:partial(_similar_words,word) for word in words if len(word)>=4} if fuzzy else {}
-    postgres = bool(rows) and getattr(rows[0], 'postgres', False)
     query_isbns = set(_extract_query_isbns(normalized))
     ranked=[]
     complete=[]
@@ -946,9 +864,8 @@ def _rank_keyword_rows(rows,normalized,words,languages,*,fuzzy):
         if coverage==1:
             complete.append(ranked[-1])
     ranked=complete or ranked
-    # Preserve PostgreSQL's weighted rank for ties. SQLite retains its ID ordering.
-    ranked.sort(key=lambda pair:(_normalized_metadata(pair[0]['title'])!=normalized,-pair[1],
-                                 0 if postgres else pair[0]['id']))
+    # Ties keep the weighted rank of the database.
+    ranked.sort(key=lambda pair:(_normalized_metadata(pair[0]['title'])!=normalized,-pair[1]))
     return [r for r,_ in ranked]
 
 
@@ -959,7 +876,7 @@ def public_book(db_factory,row_id):
 
 
 def public_books_by_ids(db_factory, row_ids):
-    """Batch-fetch published discovery rows by IDs to avoid N+1 SQLite queries."""
+    """Batch-fetch published discovery rows by IDs in one query."""
     unique_ids = list(dict.fromkeys(int(row_id) for row_id in row_ids if row_id is not None))
     if not unique_ids:
         return {}
@@ -1102,14 +1019,14 @@ def find_related_books(db_factory, row, limit=3):
         fts_rows = []
         if phrase_exprs:
             match_expr = '{subjects marc_subjects} : (' + ' OR '.join(f'({e})' for e in phrase_exprs) + ')'
-            fts_rows = _fts_fetch(db_factory, match_expr, 'all', limit=80, order_bm25=True)
+            fts_rows = _fts_fetch(db_factory, match_expr, 'all', limit=80)
         # Also pull direct title-keyword neighbors inside the same subject space when specific subjects exist.
         if specific and title_toks:
             spec_title_toks = [t for t in sorted(title_toks) if any(t in s.split() for s in specific)]
             if spec_title_toks:
                 t_expr = '{title subjects marc_subjects} : (' + ' OR '.join(_fts_quote(t) for t in spec_title_toks[:4]) + ')'
                 seen_r = {r['id'] for r in fts_rows}
-                for r in _fts_fetch(db_factory, t_expr, 'all', limit=40, order_bm25=True):
+                for r in _fts_fetch(db_factory, t_expr, 'all', limit=40):
                     if r['id'] not in seen_r:
                         seen_r.add(r['id'])
                         fts_rows.append(r)
@@ -1154,7 +1071,7 @@ def find_related_books(db_factory, row, limit=3):
     # 3. Title fallback ONLY when neither subjects nor author produced any related book.
     if not candidates and title_toks:
         match_expr = 'title : (' + ' OR '.join(_fts_quote(t) for t in sorted(title_toks)[:8]) + ')'
-        for rank, raw_cand in enumerate(_fts_fetch(db_factory, match_expr, 'all', limit=15, order_bm25=True)):
+        for rank, raw_cand in enumerate(_fts_fetch(db_factory, match_expr, 'all', limit=15)):
             if raw_cand['id'] == row_id:
                 continue
             cand = item(raw_cand)

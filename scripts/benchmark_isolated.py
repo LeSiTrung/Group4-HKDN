@@ -37,23 +37,19 @@ def require_disposable_postgres(dsn, environ):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--postgres', action='store_true', help='Use disposable PostgreSQL via UTH_TEST_PG')
     parser.add_argument('--catalog-gate', action='store_true', help='Run one default and historical catalog trial')
     args = parser.parse_args()
-    if args.catalog_gate and not args.postgres:
-        parser.error('--catalog-gate requires --postgres')
-    if args.postgres:
-        try:
-            require_disposable_postgres(os.getenv('UTH_TEST_PG'), os.environ)
-        except ValueError as exc:
-            parser.error(str(exc))
+    try:
+        require_disposable_postgres(os.getenv('UTH_TEST_PG'), os.environ)
+    except ValueError as exc:
+        parser.error(str(exc))
     os.environ.update(
-        PYTHON_DOTENV_DISABLED='1', UTH_DATABASE_URL='', UTH_POSTGRES_URL='', UTH_NODE='', ENABLE_VECTORS='false',
+        PYTHON_DOTENV_DISABLED='1', UTH_POSTGRES_URL='', UTH_NODE='', ENABLE_VECTORS='false',
         LLM_PROVIDER='none', CRAWL_INTERVAL_HOURS='0', ENABLE_CIRCULATION_OPAC_SYNC='false',
-        QDRANT_URL='', UTH_ORIGIN_SECRET='', UTH_DEFENSE_DEMO='0',
+        QDRANT_URL='', UTH_ORIGIN_SECRET='',
     )
-    sys.path.insert(0, str(ROOT / 'backend'))
     import uvicorn
+    from _postgres_test import postgres_fixture
     from app.main import create_app
     from app.services.catalog import BookInput, save_book
 
@@ -62,11 +58,7 @@ def main():
         port = sock.getsockname()[1]
         url = f'http://127.0.0.1:{port}'
         os.environ['ALLOWED_ORIGINS'] = url
-        dsn = None
-        if args.postgres:
-            from _postgres_test import postgres_fixture
-            dsn = stack.enter_context(postgres_fixture(directory))
-        app = create_app(directory, testing=True, postgres_url=dsn)
+        app = create_app(directory, testing=True, postgres_url=stack.enter_context(postgres_fixture()))
         server = uvicorn.Server(uvicorn.Config(app, host='127.0.0.1', port=port, access_log=False))
         worker = threading.Thread(target=server.run, kwargs={'sockets': [sock]})
         worker.start()

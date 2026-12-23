@@ -25,8 +25,8 @@ def reader(tmp_path, monkeypatch):
         assert response.status_code == 201
         uid = response.json()['user']['id']
         with client.app.state.db() as db:
-            cid = db.execute('INSERT INTO conversations(user_id,title) VALUES (?,?)', (uid, 'Private history')).lastrowid
-            mid = db.execute("INSERT INTO messages(conversation_id,role,content) VALUES (?,'assistant','Private answer marker')", (cid,)).lastrowid
+            cid = db.execute('INSERT INTO conversations(user_id,title) VALUES (?,?) RETURNING id', (uid, 'Private history')).fetchone()[0]
+            mid = db.execute("INSERT INTO messages(conversation_id,role,content) VALUES (?,'assistant','Private answer marker') RETURNING id", (cid,)).fetchone()[0]
             # Another valid login must not keep the revoked login authorized.
             db.execute('INSERT INTO sessions VALUES (?,?,?)', ('other-synthetic-session-hash', uid, int(time.time()) + 3600))
         yield client, uid, cid, mid

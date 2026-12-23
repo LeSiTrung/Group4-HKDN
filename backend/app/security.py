@@ -5,7 +5,6 @@ import ipaddress
 import json
 import os
 import re
-import sqlite3
 import time
 from collections import OrderedDict, deque
 from threading import Lock
@@ -16,7 +15,8 @@ import psycopg
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 
-from .database.shared import Conflict
+from .database.errors import Conflict, Unavailable
+from .database.postgres import read_one
 
 MAX_TRACKED_KEYS = 10000
 MAX_VERIFIED_SESSIONS = 4096
@@ -212,14 +212,9 @@ class RequestGate:
         )
         params = (token_hash, int(time.time()))
         try:
-            store = getattr(db_factory, '__self__', None)
-            if getattr(store, 'postgres', False) and hasattr(store, 'query_one'):
-                row = store.query_one(query, params)
-            else:
-                with db_factory() as db:
-                    row = db.execute(query, params).fetchone()
+            row = read_one(db_factory, query, params)
             return int(row[0]) if row is not None else None
-        except (sqlite3.Error, psycopg.Error, Conflict, OSError):
+        except (psycopg.Error, Conflict, Unavailable, OSError):
             return None
 
     async def _verified_session_bucket(self, scope, headers: Headers, now: float) -> str | None:

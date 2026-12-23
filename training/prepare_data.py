@@ -1,11 +1,12 @@
-"""Freeze weakly supervised query/document pairs from public DSpace or full SQLite catalog metadata."""
+"""Freeze weakly supervised query/document pairs from public DSpace or the full library catalogue."""
 import argparse
 import hashlib
 import json
 import re
-import sqlite3
+import sys
 import unicodedata
 from collections import Counter
+from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlparse
 from uuid import UUID
@@ -338,7 +339,7 @@ def prepare_catalog_records(
     max_author_group_degree=25,
     seed=SEED,
 ):
-    """Build source-group-disjoint full-catalog retrieval records from public SQLite rows."""
+    """Build source-group-disjoint full-catalog retrieval records from public library rows."""
     pinned_urls=set(pinned_test_urls or ())
     documents={}
     rejected=[]
@@ -552,47 +553,18 @@ def prepare_catalog_records(
     }
 
 
-def load_sqlite_catalog(sqlite_path,*,include_marc=True,include_faq=True):
+def load_library_catalog(connect,*,include_marc=True,include_faq=True):
     """Read published books (with optional MARC) and FAQs strictly READ-ONLY."""
-    path=Path(sqlite_path).resolve()
-    if not path.is_file():
-        raise FileNotFoundError(f'SQLite database not found: {path}')
-    con=sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)
-    con.row_factory=sqlite3.Row
-    try:
-        tables={row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        has_marc=include_marc and 'book_marc' in tables
-        if has_marc:
-            book_rows=con.execute('''
-                SELECT b.id, b.title, b.author, b.year, b.kind, b.subjects, b.description,
-                       b.source_url, b.published,
-                       COALESCE(m.subjects, '') AS marc_subjects,
-                       COALESCE(m.summary, '') AS marc_summary
-                FROM books b
-                LEFT JOIN book_marc m ON m.book_id=b.id AND m.source_url=b.source_url
-                WHERE b.published=1
-                ORDER BY b.id
-            ''').fetchall()
-        else:
-            book_rows=con.execute('''
-                SELECT id, title, author, year, kind, subjects, description, source_url, published
-                FROM books
-                WHERE published=1
-                ORDER BY id
-            ''').fetchall()
-        books=[dict(r) for r in book_rows]
-        faqs=[]
-        if include_faq and 'knowledge' in tables:
-            faq_rows=con.execute('''
-                SELECT id, question, aliases, answer, category, source_url, published
-                FROM knowledge
-                WHERE published=1
-                ORDER BY id
-            ''').fetchall()
-            faqs=[dict(r) for r in faq_rows]
-        return books,faqs
-    finally:
-        con.close()
+    marc=""", COALESCE(m.subjects, '') AS marc_subjects, COALESCE(m.summary, '') AS marc_summary
+        FROM books b LEFT JOIN book_marc m ON m.book_id=b.id AND m.source_url=b.source_url"""
+    with connect(read_only=True) as db:
+        books=[dict(row) for row in db.execute(f'''
+            SELECT b.id, b.title, b.author, b.year, b.kind, b.subjects, b.description, b.source_url, b.published
+            {marc if include_marc else 'FROM books b'} WHERE b.published ORDER BY b.id''')]
+        faqs=[dict(row) for row in db.execute('''
+            SELECT id, question, aliases, answer, category, source_url, published
+            FROM knowledge WHERE published ORDER BY id''')] if include_faq else []
+    return books,faqs
 
 
 def _holdout_urls(dataset_path):
@@ -642,7 +614,7 @@ def build_dataset(source,output):
 
 
 def build_catalog_dataset(
-    sqlite_path,
+    connect,
     output,
     *,
     include_marc=True,
@@ -650,13 +622,13 @@ def build_catalog_dataset(
     include_faq=True,
     holdout_dataset=None,
 ):
-    """Freeze a full-catalog (OPAC+DSpace+MARC+bilingual+FAQ) dataset from read-only SQLite."""
+    """Freeze a full-catalog (OPAC+DSpace+MARC+bilingual+FAQ) dataset, reading the library only."""
     output=Path(output)
     if (output/'manifest.json').exists():
         raise FileExistsError('Dataset already frozen; use a new output directory instead of replacing test data.')
-    books,faqs=load_sqlite_catalog(sqlite_path,include_marc=include_marc,include_faq=include_faq)
+    books,faqs=load_library_catalog(connect,include_marc=include_marc,include_faq=include_faq)
     if not books:
-        raise ValueError('No published books found in SQLite catalog')
+        raise ValueError('No published books found in the library')
     pinned_urls=_holdout_urls(holdout_dataset) if holdout_dataset else set()
     data=prepare_catalog_records(
         books,
@@ -734,22 +706,25 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     group=parser.add_mutually_exclusive_group(required=True)
     group.add_argument('--source',type=Path,help='Directory of DSpace JSON snapshots')
-    group.add_argument('--sqlite',type=Path,help='Read-only SQLite library catalog database')
+    group.add_argument('--library',action='store_true',help='Read the library in UTH_POSTGRES_URL')
     parser.add_argument('--output',type=Path,required=True)
-    parser.add_argument('--include-marc',action='store_true',help='Include book_marc subjects and summaries (SQLite mode)')
-    parser.add_argument('--include-bilingual',action='store_true',help='Generate Vietnamese<->English academic queries (SQLite mode)')
-    parser.add_argument('--include-faq',action='store_true',help='Include published knowledge FAQs (SQLite mode)')
+    parser.add_argument('--include-marc',action='store_true',help='Include book_marc subjects and summaries (with --library)')
+    parser.add_argument('--include-bilingual',action='store_true',help='Generate Vietnamese<->English academic queries (with --library)')
+    parser.add_argument('--include-faq',action='store_true',help='Include published knowledge FAQs (with --library)')
     parser.add_argument('--holdout-dataset',type=Path,help='Optional frozen dataset whose dev/test URLs are pinned out of train')
     args=parser.parse_args()
-    if args.sqlite:
-        result=build_catalog_dataset(
-            args.sqlite,
-            args.output,
-            include_marc=args.include_marc,
-            include_bilingual=args.include_bilingual,
-            include_faq=args.include_faq,
-            holdout_dataset=args.holdout_dataset,
-        )
+    if args.library:
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'backend'))
+        from app.database.postgres import open_store
+        with closing(open_store()) as store:
+            result=build_catalog_dataset(
+                store.connect,
+                args.output,
+                include_marc=args.include_marc,
+                include_bilingual=args.include_bilingual,
+                include_faq=args.include_faq,
+                holdout_dataset=args.holdout_dataset,
+            )
     else:
         result=build_dataset(args.source,args.output)
     print(json.dumps(result,ensure_ascii=False,indent=2))
