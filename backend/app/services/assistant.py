@@ -85,7 +85,7 @@ from .faq_replies import (
     reviewed_reply,
     service_detail,
 )
-from .field_of_study import field_named
+from .field_of_study import closest_books, field_named
 from .followup import (
     READ_ONLINE,
     WHICH_BOOK,
@@ -1426,12 +1426,13 @@ def _book_search_reply(
     if not attributes and not recommendation:
         books=without_strays(typed_query(original_question,query),books)
     total=len(books)
-    books=books[:int(quantity[1]) if quantity else 5]
+    limit=int(quantity[1]) if quantity else 5
+    books=books[:limit]
     if books:
         answer=listing_answer(books,total)
         topic=typed_query(original_question,query)
         if not attributes and not recommendation and len(topic.split())<=12 and not names_topic(topic,books):
-            books=with_a_shared_word(topic,books)
+            books=with_a_shared_word(topic,closest_books(state,topic,books,limit))
             if not books:
                 return nothing_found(original_question, question)
             answer=nearest_answer(topic,books)
@@ -1440,7 +1441,7 @@ def _book_search_reply(
         status='answered'
         answer_sources=[]
         if recommendation and not recommendation['named']:
-            books=with_a_shared_word(recommendation['asked'],books)
+            books=with_a_shared_word(recommendation['asked'],closest_books(state,recommendation['asked'],books,limit))
             if not books:
                 return nothing_found(original_question, question)
             answer=nearest_answer(recommendation['asked'],books)
