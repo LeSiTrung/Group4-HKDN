@@ -38,12 +38,15 @@ def topics_compared(question):
     text = unicodedata.normalize('NFC', question or '').strip()
     if len(text) > 160 or '\n' in text or worded_as(text):
         return None
+    # The purpose of choosing a subject is not part of the second subject.
+    if re.search(r'(?i)\b(?:nên học|nen hoc|nên chọn|nen chon)\b', text):
+        text = re.sub(r'(?i)\s+(?:trước|truoc)\s+(?:nếu muốn|neu muon|để|de)\s+[\w -]{2,55}[?.!]*$', '', text)
     for pattern in _COMPARED:
         asked = pattern.match(text)
         if not asked:
             continue
         asked = asked.groupdict()
-        topics = tuple(bare_subject(asked[side]) for side in ('one', 'two'))
+        topics = tuple('lập trình C' if asked[side] == 'C' else bare_subject(asked[side]) for side in ('one', 'two'))
         if all(topic and len(topic.split()) <= 7 and not any(rule.search(topic) for rule in (_POINTS_AT_A_BOOK, _KIND_OF_BOOK, _SEVERAL, _ABOUT_LIBRARY, _OTHER_OFFICE)) for topic in topics):
             return topics, bool(asked.get('new'))
     return None

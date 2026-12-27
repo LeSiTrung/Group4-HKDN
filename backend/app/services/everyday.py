@@ -302,7 +302,19 @@ def tidy(question):
         question = changed['rest']
     # "Học khoa CNTT năm 3": the faculty and the year say who is asking. "Khoa học" is one word.
     question = _MY_YEAR.sub(r'\g<field>', _MY_FACULTY.sub(r'\1 ngành ', question))
+    if re.search(r'\b(?:sach|giao trinh|tai lieu|cuon|books?)\b', q) and not re.search(r'["“”«»]', question):
+        # Keep the level out of the subject, and let the recommendation rules verify it.
+        question = re.sub(r'(?i)\s+(?:for beginners|cho (?:sinh viên|người|bạn) mới (?:nhập môn|bắt đầu học))(?=\s*(?:(?:không|ko|k|ạ)\s*)*[?.!]*$)',
+                          ' cho người mới bắt đầu', question)
+        question = re.sub(r'(?i),?\s+(?:ưu tiên|uu tien)\s+(?=(?:bản mới nhất|ban moi nhat|mới nhất|moi nhat)\b)', ' ', question)
     question = _KNOWS_NOTHING.sub('cho nguoi moi bat dau' if question.isascii() else 'cho người mới bắt đầu', question)
+    if len(question) <= 160 and not re.search(r'["“”«»\n]', question):
+        # An uncertain recollection is still an explicit field, not part of a name.
+        author = re.fullmatch(rf'(?i)(?:tác giả|tac gia) (?:hình như là|hinh nhu la|có lẽ là|co le la) ((?:{_FAMILY})(?: [^\W\d_]+){{1,4}}),? (?:có sách nào|co sach nao)(?: không| khong)?[?.!]*', question)
+        if author:
+            return f'Tìm sách của tác giả {author[1]}'
+        question = re.sub(r'(?i)^(?:(?:em|mình|tôi) (?:chỉ )?nhớ )?(?:tên sách|nhan đề|tựa sách) (?:có|chứa) (?:chữ|từ|cụm từ) ', 'Tìm sách ', question)
+        question = re.sub(r'(?i)^(?:tìm |cho em )?(?:cuốn|sách|tài liệu) có nội dung (?:về )?', 'Tìm sách về ', question)
     in_title = _WORD_IN_TITLE.match(question)
     if in_title:
         question = f"Tìm sách {in_title['word'].strip()}"
@@ -415,7 +427,7 @@ def _open_question(question):
 _HOW = r'(?:sao|the nao|nhu the nao|nhu nao|kieu gi|ra sao|(?:thi )?(?:phai |can )?lam (?:gi|sao|the nao)|o dau|cho nao)'
 _FULL_TEXT = 'Vì sao thư viện số chỉ hiện thông tin mà không đọc được toàn văn?'
 _BORROW_WEB = 'Mượn sách trên website thế nào?'
-_EN_BOOK = r'(?:books?|textbooks?|documents?|materials?|ebooks?)'
+_EN_BOOK = r'(?:library )?(?:books?|textbooks?|documents?|materials?|ebooks?)'
 _SAME_AS = tuple((re.compile(rf'^(?:{pattern})$'), plain) for pattern, plain in (
     (r'(?:sach|cuon|quyen|tai lieu)(?: sach)? con (?:hang |sach |ban )?(?:khong|ko|k|hok)(?: (?:shop|ad|a|ban|em|vay|the|nhi))*', 'Sách còn không?'),
     (rf'(?:(?:{_WHO}|bi|lo|da|vua|moi|sach|cuon nay|quen|roi) )*(?:lo han|tre han|qua han|het han|quen han|qua ngay)(?: (?:tra|muon|sach|tai lieu|mat|roi|bay gio|gio|thi|cua|{_WHO}))*(?: (?:sao|lam sao|phai lam sao|lam gi|phai lam gi|co sao khong|the nao|bi gi|bi gi khong|tinh sao))?(?: a)?', 'Trả sách trễ thì sao?'),
@@ -575,6 +587,7 @@ _SAME_AS = tuple((re.compile(rf'^(?:{pattern})$'), plain) for pattern, plain in 
      'Thư viện mở cửa lúc mấy giờ hôm nay?'),
     (r'(?:is|are) (?:you|the library) open (?:on )?(?:the )?(?:weekends?|saturdays?)', 'Thứ Bảy thư viện mở cửa mấy giờ?'),
     (r'(?:is|are) (?:you|the library) open (?:on )?sundays?', 'Chủ nhật thư viện có mở cửa không?'),
+    (rf'(?:can|may) (?:visitors?|guests?|outsiders?|non students?|alumni) (?:borrow|check out) (?:a |some )?{_EN_BOOK}(?: (?:at|from) (?:the )?(?:uth|library|uth library))?', 'Người ngoài trường có được mượn sách không?'),
     (rf'how (?:can|do|to|could|should) ?(?:i |we |students? )?(?:borrow|check out|loan) (?:a |an |some |the )?{_EN_BOOK}(?: (?:from|at|in) the library)?', _BORROW_WEB),
     (rf'(?:how|where) (?:can|do|to|should) ?(?:i |we )?return (?:a |an |the |my |some )?{_EN_BOOK}(?: to the library)?', 'Trả sách ở đâu?'),
     (rf'how (?:can|do|to|could) ?(?:i |we )?(?:renew|extend) (?:a |an |the |my )?(?:{_EN_BOOK}|loans?|borrowed {_EN_BOOK})', 'Gia hạn sách thế nào?'),
@@ -674,6 +687,14 @@ _ADVICE = re.compile(r'\b(?:goi y|nen|de xuat|gioi thieu|sach|tai lieu|giao trin
 
 def without_introduction(question):
     """Drop "mình là Minh An," when the rest is a full question that does not depend on it."""
+    # A self-contained request after a story. Do not discard another request, a
+    # reader role, a date, or constraints supplied before it.
+    if ',' in question and len(question) <= 300 and not re.search(r'["“”«»\n;?].*\S|://', question):
+        before, comma, last = question.rpartition(',')
+        if comma and re.match(r'(?i)\s*(?:cho em hỏi|cho mình hỏi|em muốn hỏi|(?:thư viện )?có|em cần tìm|mình cần tìm|tìm giúp em)\s+(?:sách|tài liệu|giáo trình)\s+về\s+\S', last):
+            intro = normalize(before)
+            if not _ROLE.search(intro) and not re.search(r'\b(?:sach|tai lieu|giao trinh|thu vien|tac gia|\d{4}|tieng|pdf|ebook|khong lay|va cho|muon hoi|cho em hoi)\b', intro):
+                return last.strip()
     match = _INTRO.match(question)
     if not match:
         return None

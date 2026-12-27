@@ -359,6 +359,11 @@ _THING = rf'(?:(?:{_NOUN})\s+(?:bằng\s+|bang\s+)?)?(?P<kinds>(?:{_KIND_WORDS})
 _OUT_LAST = re.compile(rf'^(?P<rest>\S.*?)\s*,?\s*(?:(?:nhưng|nhung|mà|ma|và|va|thôi|thoi)\s*,?\s+)?{_NEVER}\s+{_THING}(?:\s+(?:ra|nhé|nhe|nha|ạ|a|thôi|thoi|không|khong|đâu|dau))*\s*[?.!]*$', re.IGNORECASE)
 _OUT_FIRST = re.compile(rf'^(?:(?:{_YOU}|cho|xin|tìm|tim|dạ|da)\s+)*?{_NEVER}\s+{_THING}(?:\s+(?:ra|đâu|dau|nhé|nhe))*\s*,?\s*(?:(?:mà|ma|nhưng|nhung|thì|thi)\s+)?(?P<rest>\S.*)$', re.IGNORECASE)
 _OUT_MIDDLE = re.compile(rf'^(?P<noun>(?:(?:{_LEAD})\s+)*?{_NOUN})\s+{_NEVER}\s+{_THING}\s+(?P<rest>{_ABOUT}\s+\S.*)$', re.IGNORECASE)
+# Only explicit contrasts. A bare "ngoài" or "bỏ" can be part of a title.
+_OTHER_LAST = re.compile(
+    rf'^(?P<rest>[^,;?!]+?)\s*,?\s+(?:(?:nhưng|nhung|mà|ma)\s+)?'
+    rf'(?:không phải|khong phai|không lấy|khong lay|loại trừ|loai tru|ngoại trừ|ngoai tru|trừ)\s+'
+    rf'(?:(?:{_NOUN}|{_COPY})\s+)?(?:{_ABOUT}\s+)?(?P<other>[\w+# -]{{2,60}}?)(?:\s+(?:nhé|nhe|ạ|a))?[?.!]*$', re.IGNORECASE)
 _OTHER_FIRST = re.compile(
     rf'^(?:(?:{_YOU}|cho|xin|dạ|da)\s+)*?{_NEVER}\s+(?:(?:{_NOUN}|{_COPY})\s+)?(?:{_ABOUT}\s+)?(?P<other>[^,;?!]{{2,60}}?)(?:\s+(?:ra|đâu|dau))?(?:\s*,\s*(?:(?:mà|ma|nhưng|nhung)\s+)?|\s+(?=(?:còn|con|có|co)\s+(?:\w+\s+)?(?:{_NOUN}|{_COPY}|{_any("gì")})))(?P<rest>\S.*)$', re.IGNORECASE)
 _ONLY = re.compile(rf'^(?:(?:{_YOU}|{_any("chỉ cần muốn lấy tìm còn có thôi cho xem đang thì đọc")})\s+)+', re.IGNORECASE)
@@ -418,6 +423,10 @@ def left_out(question):
     if wanted:
         return (*wanted, _kinds(match['kinds']), '')
     match = _OTHER_FIRST.match(text)
+    # A topic filter cannot rule out an author, edition, language or service.
+    if (not match and (match := _OTHER_LAST.match(text))
+            and re.search(r'\b(?:tac gia|cua|nxb|nha xuat ban|nam|ban|tieng|va|hoac|phi|phat|gia han|\d+)\b', normalize_catalog(match['other']))):
+        return None
     wanted = _wanted_topic(match['rest']) if match else None
     if wanted and not _ABOUT_LIBRARY.search(match['other']):
         return (*wanted, (), match['other'].strip())
