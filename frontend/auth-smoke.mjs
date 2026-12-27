@@ -46,6 +46,14 @@ try {
       for (const view of ['catalog', 'study', 'loans', 'chat']) {
         await nav.locator(`a[href="#${view}"]`).click()
         await nav.locator(`a[href="#${view}"][aria-current]`).waitFor()
+        if (view === 'loans') {
+          const history = page.getByRole('tab', { name: 'Lịch sử mượn trả' })
+          await history.waitFor()
+          assert.ok(await history.evaluate(el => el.parentElement.scrollWidth <= el.parentElement.clientWidth),
+            'All loan filters should fit without horizontal scrolling')
+          await page.getByRole('tab', { name: 'Đang hoạt động' }).press('End')
+          assert.equal(await history.getAttribute('aria-selected'), 'true')
+        }
         if (view === 'catalog') {
           const filters = page.locator('#catalog-filters')
           const toggle = page.locator('.catalog-filter-toggle')

@@ -1342,9 +1342,9 @@ table code { background: var(--code-bg); color: var(--ink); border: 1px solid va
   .reader-kpi-grid > .kpi-card { padding: 11px 9px; text-align: center; }
   .reader-kpi-grid .kpi-value { font-size: 20px; }
   .reader-kpi-grid small { display: none; }
-  .loan-tabs { flex-wrap: nowrap; overflow-x: auto; margin-inline: -16px; padding: 3px 16px; scrollbar-width: none; }
-  .loan-tabs::-webkit-scrollbar { display: none; }
-  .loan-tabs > button { flex: none; }
+  .loan-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .loan-tabs > button { height: 100%; padding-inline: 6px; }
+  .loan-tabs > button:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .fee-alert > button { width: 100%; }
   .loan-steps { grid-template-columns: 1fr; gap: 14px; }
   .loan-steps > li { grid-template-columns: auto minmax(0, 1fr); gap: 12px; }
