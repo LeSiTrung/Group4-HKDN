@@ -1,0 +1,192 @@
+{
+  "model": "local/uth-e5small-66ad8a6a9e5bdc88bceaedebb3ea74ec26c88e77ca55cc2e9bda242e6ca1a40d",
+  "rows": 64,
+  "corpus": "7d81d54c76dca81b26137ee049f587309c7d055ab51ae7fc315a2a4505baee7d",
+  "dataset_commit": "8dce9545c934963fd721b4ebca64a2fe956d949a",
+  "selected": "baseline",
+  "baseline": {
+    "rrf_k": 60,
+    "old72": {
+      "n": 72,
+      "metrics": {
+        "hybrid": {"recall5": 0.9166666666666666, "hit1": 0.8888888888888888},
+        "keyword_plus": {"recall5": 0.8634259259259259, "hit1": 0.8611111111111112, "hybrid_vs": {"better": 6, "worse": 0, "same": 66}},
+        "vector": {"recall5": 0.7175925925925926, "hit1": 0.6666666666666666, "hybrid_vs": {"better": 20, "worse": 0, "same": 52}},
+        "keyword": {"recall5": 0.3888888888888889, "hit1": 0.3888888888888889, "hybrid_vs": {"better": 42, "worse": 0, "same": 30}}
+      },
+      "worse": [],
+      "misses": [
+        {"id": "ind-lib-01", "query": "Em lần đầu vào phòng đọc, có mang laptop với vở theo được không? Nếu tìm được sách trên kệ rồi muốn đem về thì em phải làm những gì?", "expected": [19, 21], "channels": {"lexical": 2, "semantic": 2}, "top5": {"hybrid": [37, 19, 47], "keyword_plus": [37, 19], "vector": [37, 47], "keyword": []}, "worse_than": []},
+        {"id": "ind-lib-10", "query": "Em đang giữ sách, trong PDF lại thấy nút Đăng ký mượn. Bấm nút đó có kéo dài hạn trả không? Nếu không thì gia hạn hộ em luôn được không?", "expected": [8, 14], "channels": {"lexical": 2, "semantic": 3}, "top5": {"hybrid": [8, 34, 50, 13], "keyword_plus": [8, 34], "vector": [8, 50, 13], "keyword": []}, "worse_than": []},
+        {"id": "nat-online-how", "query": "Làm thế nào để mượn sách trên OPAC?", "expected": [8], "channels": {"lexical": 3, "semantic": 2}, "top5": {"hybrid": [2, 47, 1, 34, 21], "keyword_plus": [2, 1, 47], "vector": [34, 21], "keyword": [2, 47, 1]}, "worse_than": []},
+        {"id": "nat-online-no-accent", "query": "Lam sao de muon sach qua OPAC?", "expected": [8], "channels": {"lexical": 2, "semantic": 3}, "top5": {"hybrid": [1, 6, 34, 21, 13], "keyword_plus": [6, 1], "vector": [34, 21, 13], "keyword": [1, 6]}, "worse_than": []},
+        {"id": "hv2-11", "query": "Vào khu vực ngồi đọc em có được xách theo ly trà sữa với hộp bánh ăn nhẹ không? Với lại lúc cầm sách ra quầy mượn mà thấy sẵn vài trang bị sứt gáy và viết bậy thì em cần báo trước hay kệ luôn?", "expected": [37, 39], "channels": {"lexical": 5, "semantic": 3}, "top5": {"hybrid": [39, 38, 21, 40, 19], "keyword_plus": [39, 21, 38, 40, 19], "vector": [38, 39, 48], "keyword": []}, "worse_than": []},
+        {"id": "hv2-12", "query": "Em muốn tự tra xem mình đang cầm những cuốn sách nào của trường và ngày nào phải trả, rồi nếu sắp tới hạn mà chưa đọc kịp thì bấm gia hạn thêm thời gian ở chỗ nào?", "expected": [9, 14], "channels": {"lexical": 1, "semantic": 3}, "top5": {"hybrid": [34, 13, 14, 8], "keyword_plus": [34], "vector": [13, 14, 8], "keyword": []}, "worse_than": []},
+        {"id": "hv2-13", "query": "Trên hệ thống tra cứu của trường, nếu em chỉ muốn lọc riêng sách in bản giấy để ra kho lấy thì chọn mục gì, còn khi cần đọc bản mềm PDF online trên máy thì đổi sang loại nào?", "expected": [2, 3], "channels": {"lexical": 5, "semantic": 0}, "top5": {"hybrid": [2, 21, 19, 20, 6], "keyword_plus": [2, 21, 19, 20, 6], "vector": [], "keyword": []}, "worse_than": []},
+        {"id": "hv2-15", "query": "Chiều nay tụi em định tụ tập khoảng 5 bạn lên thư viện thảo luận bài tập lớn, không biết có đặt trước phòng riêng cho nhóm được không và sinh viên mặc áo thun thường không phải đồng phục trường có bị chặn ở cửa không?", "expected": [26, 29], "channels": {"lexical": 1, "semantic": 0}, "top5": {"hybrid": [29], "keyword_plus": [29], "vector": [], "keyword": []}, "worse_than": []},
+        {"id": "hv2-17", "query": "Em là tân sinh viên năm nhất chưa đi thư viện bao giờ, khi tới cổng cần trình giấy tờ gì để vào và nhà trường có mở buổi tập huấn chỉ cách khai thác tài nguyên cho khóa mới không ạ?", "expected": [35, 31], "channels": {"lexical": 1, "semantic": 1}, "top5": {"hybrid": [31, 63], "keyword_plus": [31], "vector": [63], "keyword": []}, "worse_than": []},
+        {"id": "hv2-18", "query": "Không rõ hôm nay lễ lộc thế này thì thư viện ở cơ sở em có mở cửa đón sinh viên không, nếu muốn gọi điện thoại hay gửi mail hỏi trực tiếp ban quản lý cho chắc lịch thì liên lạc qua số nào?", "expected": [11, 32], "channels": {"lexical": 5, "semantic": 3}, "top5": {"hybrid": [15, 36, 11, 34, 28], "keyword_plus": [15, 11, 34, 36, 28], "vector": [32, 18, 42], "keyword": []}, "worse_than": []}
+      ]
+    },
+    "dev": {
+      "n": 40,
+      "metrics": {
+        "hybrid": {"recall5": 0.6708333333333333, "hit1": 0.625},
+        "keyword_plus": {"recall5": 0.4375, "hit1": 0.55, "hybrid_vs": {"better": 13, "worse": 0, "same": 27}},
+        "vector": {"recall5": 0.5541666666666667, "hit1": 0.575, "hybrid_vs": {"better": 8, "worse": 1, "same": 31}},
+        "keyword": {"recall5": 0.1, "hit1": 0.125, "hybrid_vs": {"better": 29, "worse": 0, "same": 11}}
+      },
+      "worse": [
+        "dev-10"
+      ],
+      "misses": [
+        {"id": "dev-01", "query": "Em định đem đĩa CD của thư viện về nghe cuối tuần được chứ ạ?", "expected": [45], "channels": {"lexical": 0, "semantic": 0}, "top5": {"hybrid": [], "keyword_plus": [], "vector": [], "keyword": []}, "worse_than": []},
+        {"id": "dev-02", "query": "Ngồi đọc thì lấy tối đa mấy quyển một lượt, còn luận án cho đem về ko?", "expected": [46, 45], "channels": {"lexical": 4, "semantic": 1}, "top5": {"hybrid": [34, 23, 37, 43, 46], "keyword_plus": [23, 34, 37, 43], "vector": [46], "keyword": []}, "worse_than": []},
+        {"id": "dev-03", "query": "tu di lua sach trong kho thi nhin bang nao de biet day ke", "expected": [47, 19, 21], "channels": {"lexical": 4, "semantic": 1}, "top5": {"hybrid": [21, 3, 27, 10, 47], "keyword_plus": [21, 3, 27, 10], "vector": [47], "keyword": []}, "worse_than": []},
+        {"id": "dev-07", "query": "hoc thac si thi tien coc sach tinh kieu gi", "expected": [52], "channels": {"lexical": 5, "semantic": 0}, "top5": {"hybrid": [40, 12, 23, 37, 19], "keyword_plus": [40, 12, 23, 37, 19], "vector": [], "keyword": []}, "worse_than": []},
+        {"id": "dev-09", "query": "Cho xin sức chứa phòng đọc bên Bình Thạnh và bên Thủ Đức để lớp em chọn chỗ.", "expected": [54, 55], "channels": {"lexical": 3, "semantic": 1}, "top5": {"hybrid": [31, 38, 33, 26], "keyword_plus": [31, 38, 33], "vector": [26], "keyword": []}, "worse_than": []},
+        {"id": "dev-10", "query": "CS3 nằm khu nào vậy, phòng đọc chứa nổi 300 người không?", "expected": [56, 33], "channels": {"lexical": 5, "semantic": 3}, "top5": {"hybrid": [33, 37, 19, 26, 38], "keyword_plus": [33, 37, 19, 26, 38], "vector": [56, 33, 54], "keyword": []}, "worse_than": ["vector"]},
+        {"id": "dev-12", "query": "STINET thu tiền không và từ nhà mở ProQuest cần kết nối gì?", "expected": [58, 59], "channels": {"lexical": 2, "semantic": 2}, "top5": {"hybrid": [25, 16, 58], "keyword_plus": [16, 25], "vector": [25, 58], "keyword": []}, "worse_than": []},
+        {"id": "dev-14", "query": "Cho mình link đọc bộ tiêu chuẩn của NXB Xây dựng với ạ.", "expected": [61], "channels": {"lexical": 3, "semantic": 0}, "top5": {"hybrid": [21, 34, 19], "keyword_plus": [21, 34, 19], "vector": [], "keyword": []}, "worse_than": []},
+        {"id": "dev-18", "query": "Mới dùng OPAC, gõ xong bấm nút nào và nếu danh sách trống trơn thì thử gì tiếp?", "expected": [1, 6], "channels": {"lexical": 5, "semantic": 0}, "top5": {"hybrid": [10, 6, 3, 38, 24], "keyword_plus": [10, 6, 3, 38, 24], "vector": [], "keyword": []}, "worse_than": []},
+        {"id": "dev-20", "query": "opac hien nut tai la chac chan lay dc file ha", "expected": [3], "channels": {"lexical": 0, "semantic": 0}, "top5": {"hybrid": [], "keyword_plus": [], "vector": [], "keyword": []}, "worse_than": []},
+        {"id": "dev-21", "query": "Em cần lọc đúng tên người viết rồi loại trừ một từ nữa, chọn trường và toán tử nào?", "expected": [4, 5], "channels": {"lexical": 2, "semantic": 0}, "top5": {"hybrid": [5, 42], "keyword_plus": [5, 42], "vector": [], "keyword": []}, "worse_than": []},
+        {"id": "dev-23", "query": "Hạn mượn thường là mấy ngày và vào trang nào trong OPAC coi hạn của từng cuốn em đang giữ?", "expected": [9, 13], "channels": {"lexical": 4, "semantic": 3}, "top5": {"hybrid": [13, 8, 34, 18, 50], "keyword_plus": [13, 34, 8, 18], "vector": [13, 8, 50], "keyword": []}, "worse_than": []},
+        {"id": "dev-25", "query": "Chiều nay còn phục vụ không, cho xin số gọi hỏi giờ cho chắc.", "expected": [11, 32], "channels": {"lexical": 4, "semantic": 2}, "top5": {"hybrid": [18, 11, 28, 29], "keyword_plus": [11, 18, 28, 29], "vector": [18, 11], "keyword": []}, "worse_than": []},
+        {"id": "dev-26", "query": "tre hen nop sach thi moi ngay ton may dong", "expected": [12, 21], "channels": {"lexical": 1, "semantic": 1}, "top5": {"hybrid": [11, 50], "keyword_plus": [11], "vector": [50], "keyword": []}, "worse_than": []},
+        {"id": "dev-27", "query": "Em cần xin giữ thêm một tuần, chatbot gia han giùm được chứ?", "expected": [14, 21], "channels": {"lexical": 2, "semantic": 0}, "top5": {"hybrid": [34, 30], "keyword_plus": [34, 30], "vector": [], "keyword": []}, "worse_than": []},
+        {"id": "dev-32", "query": "Có cho đem máy cá nhân vô ngồi đọc và có bắt bận áo trường không ạ?", "expected": [19, 37, 29], "channels": {"lexical": 2, "semantic": 1}, "top5": {"hybrid": [37, 29], "keyword_plus": [37, 29], "vector": [37], "keyword": []}, "worse_than": []},
+        {"id": "dev-35", "query": "proquest central dung wifi truong hay 4g cung vao dc", "expected": [25, 59], "channels": {"lexical": 1, "semantic": 2}, "top5": {"hybrid": [25, 16], "keyword_plus": [25], "vector": [25, 16], "keyword": []}, "worse_than": []},
+        {"id": "dev-36", "query": "Bot giữ giùm nhóm mình phòng thảo luận 6 người chiều mai được chứ?", "expected": [26], "channels": {"lexical": 0, "semantic": 0}, "top5": {"hybrid": [], "keyword_plus": [], "vector": [], "keyword": []}, "worse_than": []},
+        {"id": "dev-40", "query": "Sắp nhận sách mà thấy mất vài tờ từ trước thì nên xử lý sao tại quầy?", "expected": [39, 21], "channels": {"lexical": 1, "semantic": 2}, "top5": {"hybrid": [39, 50], "keyword_plus": [39], "vector": [39, 50], "keyword": []}, "worse_than": []}
+      ]
+    },
+    "blind": {
+      "n": 40,
+      "metrics": {
+        "hybrid": {"recall5": 0.6541666666666667, "hit1": 0.725},
+        "keyword_plus": {"recall5": 0.5125, "hit1": 0.625, "hybrid_vs": {"better": 8, "worse": 0, "same": 32}},
+        "vector": {"recall5": 0.4666666666666667, "hit1": 0.65, "hybrid_vs": {"better": 13, "worse": 2, "same": 25}},
+        "keyword": {"recall5": 0.0625, "hit1": 0.1, "hybrid_vs": {"better": 30, "worse": 0, "same": 10}}
+      },
+      "worse": [
+        "blind-15",
+        "blind-35"
+      ],
+      "misses": [
+        {"id": "blind-01", "query": "Em để quên sách trên xe buýt mất rồi, mua bản khác đền luôn hay hỏi trước, gửi yêu cầu qua cổng nào?", "expected": [40, 15], "channels": {"lexical": 5, "semantic": 1}, "top5": {"hybrid": [40, 36, 30, 10, 34], "keyword_plus": [36, 40, 30, 10, 34], "vector": [40], "keyword": []}, "worse_than": []},
+        {"id": "blind-03", "query": "Em muốn tạo nick thư viện số, nếu vào rồi vẫn chỉ thấy tóm tắt thì nhờ ai kiểm tra quyền?", "expected": [43, 42], "channels": {"lexical": 4, "semantic": 2}, "top5": {"hybrid": [43, 40, 39, 6, 44], "keyword_plus": [43, 40, 39, 6], "vector": [43, 44], "keyword": []}, "worse_than": []},
+        {"id": "blind-05", "query": "Vào phòng đọc cần trình giấy tờ gì và có được mang bánh mì theo ko?", "expected": [35, 19, 37], "channels": {"lexical": 2, "semantic": 2}, "top5": {"hybrid": [37, 19], "keyword_plus": [37, 19], "vector": [19, 37], "keyword": []}, "worse_than": []},
+        {"id": "blind-06", "query": "mat the sinh vien muon tam the dua cung phong lay sach co sao k", "expected": [36, 49], "channels": {"lexical": 2, "semantic": 0}, "top5": {"hybrid": [36, 19], "keyword_plus": [36, 19], "vector": [], "keyword": []}, "worse_than": []},
+        {"id": "blind-08", "query": "Phòng thư viện ở Thủ Đức số mấy, có tổng cộng bao nhiêu máy nối mạng?", "expected": [33, 55], "channels": {"lexical": 2, "semantic": 3}, "top5": {"hybrid": [19, 18, 55, 54, 56], "keyword_plus": [19, 18], "vector": [55, 54, 56], "keyword": []}, "worse_than": []},
+        {"id": "blind-09", "query": "Muốn hỏi lại giờ qua điện thoại thì gọi số mấy, lịch thường thứ bảy ở Bình Thạnh ra sao?", "expected": [32, 18], "channels": {"lexical": 1, "semantic": 0}, "top5": {"hybrid": [18], "keyword_plus": [18], "vector": [], "keyword": []}, "worse_than": []},
+        {"id": "blind-12", "query": "Ngoài buổi hướng dẫn đầu khoá, em tìm tài liệu chỉ cách dùng Giant ebook chỗ nào?", "expected": [31, 22], "channels": {"lexical": 2, "semantic": 1}, "top5": {"hybrid": [22, 24], "keyword_plus": [22, 24], "vector": [22], "keyword": [22]}, "worse_than": []},
+        {"id": "blind-15", "query": "Xin một trang đọc tạp chí open access quốc tế và một trang tìm bài khoa học tiếng Việt.", "expected": [24, 60], "channels": {"lexical": 5, "semantic": 2}, "top5": {"hybrid": [24, 23, 22, 19, 31], "keyword_plus": [23, 24, 22, 19, 31], "vector": [60, 24], "keyword": []}, "worse_than": ["vector"]},
+        {"id": "blind-19", "query": "Lần đầu đi mượn, em tự kiếm trong kho rồi đem tới đâu để được cầm ra ngoài?", "expected": [21, 19, 47], "channels": {"lexical": 1, "semantic": 1}, "top5": {"hybrid": [21, 47], "keyword_plus": [21], "vector": [47], "keyword": []}, "worse_than": []},
+        {"id": "blind-20", "query": "Cho em địa chỉ web thư viện số, sao thấy tên sách trên đó mà không mở hết nội dung ra được?", "expected": [17, 43], "channels": {"lexical": 5, "semantic": 1}, "top5": {"hybrid": [43, 40, 6, 19, 1], "keyword_plus": [43, 6, 40, 19, 1], "vector": [43], "keyword": []}, "worse_than": []},
+        {"id": "blind-21", "query": "DSpace có cách nào xem theo khoa thay vì nhập từ khoá từng bài ko?", "expected": [44, 17], "channels": {"lexical": 3, "semantic": 4}, "top5": {"hybrid": [44, 43, 34, 45, 60], "keyword_plus": [44, 43, 34], "vector": [44, 43, 45, 60], "keyword": []}, "worse_than": []},
+        {"id": "blind-22", "query": "mail lic la gi vay ad", "expected": [15, 32], "channels": {"lexical": 2, "semantic": 0}, "top5": {"hybrid": [19, 29], "keyword_plus": [19, 29], "vector": [], "keyword": []}, "worse_than": []},
+        {"id": "blind-23", "query": "Đang tính xin lùi hạn trả, có thể làm ngay ở đây không và lỡ trễ thì phạt nhiêu?", "expected": [14, 21, 12], "channels": {"lexical": 1, "semantic": 0}, "top5": {"hybrid": [12], "keyword_plus": [12], "vector": [], "keyword": []}, "worse_than": []},
+        {"id": "blind-24", "query": "Sách mượn về nhà có ấn định số ngày chung cho mọi người ko vậy?", "expected": [13, 21], "channels": {"lexical": 1, "semantic": 2}, "top5": {"hybrid": [34, 51, 46], "keyword_plus": [34], "vector": [51, 46], "keyword": []}, "worse_than": []},
+        {"id": "blind-26", "query": "Mình chưa cầm sách, muốn đăng kí giữ trước trên OPAC thì thao tác ở nút nào?", "expected": [8], "channels": {"lexical": 4, "semantic": 1}, "top5": {"hybrid": [7, 13, 9, 34, 39], "keyword_plus": [7, 13, 9, 34], "vector": [39], "keyword": []}, "worse_than": []},
+        {"id": "blind-28", "query": "Tra OPAC theo tên tác giả mà báo 0, làm sao chọn đúng ô để khỏi tìm lẫn sang tên sách?", "expected": [6, 4], "channels": {"lexical": 2, "semantic": 1}, "top5": {"hybrid": [4, 1], "keyword_plus": [4, 1], "vector": [4], "keyword": []}, "worse_than": []},
+        {"id": "blind-31", "query": "Hồi trường còn là phân hiệu đã có thư viện chưa, giờ có nhận độc giả tự do ko?", "expected": [64, 63], "channels": {"lexical": 1, "semantic": 1}, "top5": {"hybrid": [7, 45], "keyword_plus": [7], "vector": [45], "keyword": []}, "worse_than": []},
+        {"id": "blind-33", "query": "Đọc ebook Xây dựng ở nhà thì vào web nào và đăng nhập bằng gì?", "expected": [61, 59], "channels": {"lexical": 1, "semantic": 2}, "top5": {"hybrid": [61, 43], "keyword_plus": [61], "vector": [61, 43], "keyword": [61]}, "worse_than": []},
+        {"id": "blind-35", "query": "Em hệ vừa học vừa làm, mượn phải ký quỹ bao nhiêu, còn muốn mua giáo trình thì qua đâu?", "expected": [57, 52], "channels": {"lexical": 5, "semantic": 1}, "top5": {"hybrid": [40, 7, 13, 30, 8], "keyword_plus": [30, 7, 13, 40, 8], "vector": [52], "keyword": []}, "worse_than": ["vector"]},
+        {"id": "blind-37", "query": "Phòng đọc cơ sở một có điều hòa chứ, có bao nhiêu chỗ ngồi tất cả?", "expected": [54, 53], "channels": {"lexical": 3, "semantic": 3}, "top5": {"hybrid": [54, 55, 56], "keyword_plus": [54, 55, 56], "vector": [54, 56, 55], "keyword": [54, 55, 56]}, "worse_than": []},
+        {"id": "blind-39", "query": "tra roi cho bao lau moi lay lai dung quyen do dc", "expected": [50], "channels": {"lexical": 3, "semantic": 1}, "top5": {"hybrid": [13, 24, 5, 46], "keyword_plus": [13, 24, 5], "vector": [46], "keyword": []}, "worse_than": []},
+        {"id": "blind-40", "query": "Lỡ viết đáp án vô sách thì đền sao, hư sách lần hai có bị khoá thẻ không?", "expected": [48, 49], "channels": {"lexical": 3, "semantic": 2}, "top5": {"hybrid": [39, 40, 37, 48], "keyword_plus": [40, 39, 37], "vector": [48, 39], "keyword": []}, "worse_than": []}
+      ]
+    }
+  },
+  "candidate": {
+    "rrf_k": 6,
+    "old72": {
+      "n": 72,
+      "metrics": {
+        "hybrid": {"recall5": 0.9236111111111112, "hit1": 0.8888888888888888},
+        "keyword_plus": {"recall5": 0.8634259259259259, "hit1": 0.8611111111111112, "hybrid_vs": {"better": 7, "worse": 0, "same": 65}},
+        "vector": {"recall5": 0.7175925925925926, "hit1": 0.6666666666666666, "hybrid_vs": {"better": 21, "worse": 0, "same": 51}},
+        "keyword": {"recall5": 0.3888888888888889, "hit1": 0.3888888888888889, "hybrid_vs": {"better": 42, "worse": 0, "same": 30}}
+      },
+      "worse": [],
+      "misses": [
+        {"id": "ind-lib-01", "query": "Em lần đầu vào phòng đọc, có mang laptop với vở theo được không? Nếu tìm được sách trên kệ rồi muốn đem về thì em phải làm những gì?", "expected": [19, 21], "channels": {"lexical": 2, "semantic": 2}, "top5": {"hybrid": [37, 19, 47], "keyword_plus": [37, 19], "vector": [37, 47], "keyword": []}, "worse_than": []},
+        {"id": "ind-lib-10", "query": "Em đang giữ sách, trong PDF lại thấy nút Đăng ký mượn. Bấm nút đó có kéo dài hạn trả không? Nếu không thì gia hạn hộ em luôn được không?", "expected": [8, 14], "channels": {"lexical": 2, "semantic": 3}, "top5": {"hybrid": [8, 34, 50, 13], "keyword_plus": [8, 34], "vector": [8, 50, 13], "keyword": []}, "worse_than": []},
+        {"id": "nat-online-how", "query": "Làm thế nào để mượn sách trên OPAC?", "expected": [8], "channels": {"lexical": 3, "semantic": 2}, "top5": {"hybrid": [2, 47, 34, 1, 21], "keyword_plus": [2, 1, 47], "vector": [34, 21], "keyword": [2, 47, 1]}, "worse_than": []},
+        {"id": "nat-online-no-accent", "query": "Lam sao de muon sach qua OPAC?", "expected": [8], "channels": {"lexical": 2, "semantic": 3}, "top5": {"hybrid": [1, 6, 34, 21, 13], "keyword_plus": [6, 1], "vector": [34, 21, 13], "keyword": [1, 6]}, "worse_than": []},
+        {"id": "hv2-11", "query": "Vào khu vực ngồi đọc em có được xách theo ly trà sữa với hộp bánh ăn nhẹ không? Với lại lúc cầm sách ra quầy mượn mà thấy sẵn vài trang bị sứt gáy và viết bậy thì em cần báo trước hay kệ luôn?", "expected": [37, 39], "channels": {"lexical": 5, "semantic": 3}, "top5": {"hybrid": [39, 38, 21, 40, 48], "keyword_plus": [39, 21, 38, 40, 19], "vector": [38, 39, 48], "keyword": []}, "worse_than": []},
+        {"id": "hv2-12", "query": "Em muốn tự tra xem mình đang cầm những cuốn sách nào của trường và ngày nào phải trả, rồi nếu sắp tới hạn mà chưa đọc kịp thì bấm gia hạn thêm thời gian ở chỗ nào?", "expected": [9, 14], "channels": {"lexical": 1, "semantic": 3}, "top5": {"hybrid": [34, 13, 14, 8], "keyword_plus": [34], "vector": [13, 14, 8], "keyword": []}, "worse_than": []},
+        {"id": "hv2-13", "query": "Trên hệ thống tra cứu của trường, nếu em chỉ muốn lọc riêng sách in bản giấy để ra kho lấy thì chọn mục gì, còn khi cần đọc bản mềm PDF online trên máy thì đổi sang loại nào?", "expected": [2, 3], "channels": {"lexical": 5, "semantic": 0}, "top5": {"hybrid": [2, 21, 19, 20, 6], "keyword_plus": [2, 21, 19, 20, 6], "vector": [], "keyword": []}, "worse_than": []},
+        {"id": "hv2-15", "query": "Chiều nay tụi em định tụ tập khoảng 5 bạn lên thư viện thảo luận bài tập lớn, không biết có đặt trước phòng riêng cho nhóm được không và sinh viên mặc áo thun thường không phải đồng phục trường có bị chặn ở cửa không?", "expected": [26, 29], "channels": {"lexical": 1, "semantic": 0}, "top5": {"hybrid": [29], "keyword_plus": [29], "vector": [], "keyword": []}, "worse_than": []},
+        {"id": "hv2-17", "query": "Em là tân sinh viên năm nhất chưa đi thư viện bao giờ, khi tới cổng cần trình giấy tờ gì để vào và nhà trường có mở buổi tập huấn chỉ cách khai thác tài nguyên cho khóa mới không ạ?", "expected": [35, 31], "channels": {"lexical": 1, "semantic": 1}, "top5": {"hybrid": [31, 63], "keyword_plus": [31], "vector": [63], "keyword": []}, "worse_than": []}
+      ]
+    },
+    "dev": {
+      "n": 40,
+      "metrics": {
+        "hybrid": {"recall5": 0.6833333333333333, "hit1": 0.625},
+        "keyword_plus": {"recall5": 0.4375, "hit1": 0.55, "hybrid_vs": {"better": 14, "worse": 0, "same": 26}},
+        "vector": {"recall5": 0.5541666666666667, "hit1": 0.575, "hybrid_vs": {"better": 8, "worse": 0, "same": 32}},
+        "keyword": {"recall5": 0.1, "hit1": 0.125, "hybrid_vs": {"better": 29, "worse": 0, "same": 11}}
+      },
+      "worse": [],
+      "misses": [
+        {"id": "dev-01", "query": "Em định đem đĩa CD của thư viện về nghe cuối tuần được chứ ạ?", "expected": [45], "channels": {"lexical": 0, "semantic": 0}, "top5": {"hybrid": [], "keyword_plus": [], "vector": [], "keyword": []}, "worse_than": []},
+        {"id": "dev-02", "query": "Ngồi đọc thì lấy tối đa mấy quyển một lượt, còn luận án cho đem về ko?", "expected": [46, 45], "channels": {"lexical": 4, "semantic": 1}, "top5": {"hybrid": [34, 23, 46, 37, 43], "keyword_plus": [23, 34, 37, 43], "vector": [46], "keyword": []}, "worse_than": []},
+        {"id": "dev-03", "query": "tu di lua sach trong kho thi nhin bang nao de biet day ke", "expected": [47, 19, 21], "channels": {"lexical": 4, "semantic": 1}, "top5": {"hybrid": [21, 3, 47, 27, 10], "keyword_plus": [21, 3, 27, 10], "vector": [47], "keyword": []}, "worse_than": []},
+        {"id": "dev-07", "query": "hoc thac si thi tien coc sach tinh kieu gi", "expected": [52], "channels": {"lexical": 5, "semantic": 0}, "top5": {"hybrid": [40, 12, 23, 37, 19], "keyword_plus": [40, 12, 23, 37, 19], "vector": [], "keyword": []}, "worse_than": []},
+        {"id": "dev-09", "query": "Cho xin sức chứa phòng đọc bên Bình Thạnh và bên Thủ Đức để lớp em chọn chỗ.", "expected": [54, 55], "channels": {"lexical": 3, "semantic": 1}, "top5": {"hybrid": [31, 38, 26, 33], "keyword_plus": [31, 38, 33], "vector": [26], "keyword": []}, "worse_than": []},
+        {"id": "dev-12", "query": "STINET thu tiền không và từ nhà mở ProQuest cần kết nối gì?", "expected": [58, 59], "channels": {"lexical": 2, "semantic": 2}, "top5": {"hybrid": [25, 16, 58], "keyword_plus": [16, 25], "vector": [25, 58], "keyword": []}, "worse_than": []},
+        {"id": "dev-14", "query": "Cho mình link đọc bộ tiêu chuẩn của NXB Xây dựng với ạ.", "expected": [61], "channels": {"lexical": 3, "semantic": 0}, "top5": {"hybrid": [21, 34, 19], "keyword_plus": [21, 34, 19], "vector": [], "keyword": []}, "worse_than": []},
+        {"id": "dev-18", "query": "Mới dùng OPAC, gõ xong bấm nút nào và nếu danh sách trống trơn thì thử gì tiếp?", "expected": [1, 6], "channels": {"lexical": 5, "semantic": 0}, "top5": {"hybrid": [10, 6, 3, 38, 24], "keyword_plus": [10, 6, 3, 38, 24], "vector": [], "keyword": []}, "worse_than": []},
+        {"id": "dev-20", "query": "opac hien nut tai la chac chan lay dc file ha", "expected": [3], "channels": {"lexical": 0, "semantic": 0}, "top5": {"hybrid": [], "keyword_plus": [], "vector": [], "keyword": []}, "worse_than": []},
+        {"id": "dev-21", "query": "Em cần lọc đúng tên người viết rồi loại trừ một từ nữa, chọn trường và toán tử nào?", "expected": [4, 5], "channels": {"lexical": 2, "semantic": 0}, "top5": {"hybrid": [5, 42], "keyword_plus": [5, 42], "vector": [], "keyword": []}, "worse_than": []},
+        {"id": "dev-23", "query": "Hạn mượn thường là mấy ngày và vào trang nào trong OPAC coi hạn của từng cuốn em đang giữ?", "expected": [9, 13], "channels": {"lexical": 4, "semantic": 3}, "top5": {"hybrid": [13, 8, 34, 18, 50], "keyword_plus": [13, 34, 8, 18], "vector": [13, 8, 50], "keyword": []}, "worse_than": []},
+        {"id": "dev-25", "query": "Chiều nay còn phục vụ không, cho xin số gọi hỏi giờ cho chắc.", "expected": [11, 32], "channels": {"lexical": 4, "semantic": 2}, "top5": {"hybrid": [18, 11, 28, 29], "keyword_plus": [11, 18, 28, 29], "vector": [18, 11], "keyword": []}, "worse_than": []},
+        {"id": "dev-26", "query": "tre hen nop sach thi moi ngay ton may dong", "expected": [12, 21], "channels": {"lexical": 1, "semantic": 1}, "top5": {"hybrid": [11, 50], "keyword_plus": [11], "vector": [50], "keyword": []}, "worse_than": []},
+        {"id": "dev-27", "query": "Em cần xin giữ thêm một tuần, chatbot gia han giùm được chứ?", "expected": [14, 21], "channels": {"lexical": 2, "semantic": 0}, "top5": {"hybrid": [34, 30], "keyword_plus": [34, 30], "vector": [], "keyword": []}, "worse_than": []},
+        {"id": "dev-32", "query": "Có cho đem máy cá nhân vô ngồi đọc và có bắt bận áo trường không ạ?", "expected": [19, 37, 29], "channels": {"lexical": 2, "semantic": 1}, "top5": {"hybrid": [37, 29], "keyword_plus": [37, 29], "vector": [37], "keyword": []}, "worse_than": []},
+        {"id": "dev-35", "query": "proquest central dung wifi truong hay 4g cung vao dc", "expected": [25, 59], "channels": {"lexical": 1, "semantic": 2}, "top5": {"hybrid": [25, 16], "keyword_plus": [25], "vector": [25, 16], "keyword": []}, "worse_than": []},
+        {"id": "dev-36", "query": "Bot giữ giùm nhóm mình phòng thảo luận 6 người chiều mai được chứ?", "expected": [26], "channels": {"lexical": 0, "semantic": 0}, "top5": {"hybrid": [], "keyword_plus": [], "vector": [], "keyword": []}, "worse_than": []},
+        {"id": "dev-40", "query": "Sắp nhận sách mà thấy mất vài tờ từ trước thì nên xử lý sao tại quầy?", "expected": [39, 21], "channels": {"lexical": 1, "semantic": 2}, "top5": {"hybrid": [39, 50], "keyword_plus": [39], "vector": [39, 50], "keyword": []}, "worse_than": []}
+      ]
+    },
+    "blind": {
+      "n": 40,
+      "metrics": {
+        "hybrid": {"recall5": 0.6666666666666666, "hit1": 0.725},
+        "keyword_plus": {"recall5": 0.5125, "hit1": 0.625, "hybrid_vs": {"better": 10, "worse": 1, "same": 29}},
+        "vector": {"recall5": 0.4666666666666667, "hit1": 0.65, "hybrid_vs": {"better": 12, "worse": 0, "same": 28}},
+        "keyword": {"recall5": 0.0625, "hit1": 0.1, "hybrid_vs": {"better": 31, "worse": 0, "same": 9}}
+      },
+      "worse": [
+        "blind-30"
+      ],
+      "misses": [
+        {"id": "blind-01", "query": "Em để quên sách trên xe buýt mất rồi, mua bản khác đền luôn hay hỏi trước, gửi yêu cầu qua cổng nào?", "expected": [40, 15], "channels": {"lexical": 5, "semantic": 1}, "top5": {"hybrid": [40, 36, 30, 10, 34], "keyword_plus": [36, 40, 30, 10, 34], "vector": [40], "keyword": []}, "worse_than": []},
+        {"id": "blind-03", "query": "Em muốn tạo nick thư viện số, nếu vào rồi vẫn chỉ thấy tóm tắt thì nhờ ai kiểm tra quyền?", "expected": [43, 42], "channels": {"lexical": 4, "semantic": 2}, "top5": {"hybrid": [43, 40, 39, 44, 6], "keyword_plus": [43, 40, 39, 6], "vector": [43, 44], "keyword": []}, "worse_than": []},
+        {"id": "blind-05", "query": "Vào phòng đọc cần trình giấy tờ gì và có được mang bánh mì theo ko?", "expected": [35, 19, 37], "channels": {"lexical": 2, "semantic": 2}, "top5": {"hybrid": [37, 19], "keyword_plus": [37, 19], "vector": [19, 37], "keyword": []}, "worse_than": []},
+        {"id": "blind-06", "query": "mat the sinh vien muon tam the dua cung phong lay sach co sao k", "expected": [36, 49], "channels": {"lexical": 2, "semantic": 0}, "top5": {"hybrid": [36, 19], "keyword_plus": [36, 19], "vector": [], "keyword": []}, "worse_than": []},
+        {"id": "blind-08", "query": "Phòng thư viện ở Thủ Đức số mấy, có tổng cộng bao nhiêu máy nối mạng?", "expected": [33, 55], "channels": {"lexical": 2, "semantic": 3}, "top5": {"hybrid": [19, 18, 55, 54, 56], "keyword_plus": [19, 18], "vector": [55, 54, 56], "keyword": []}, "worse_than": []},
+        {"id": "blind-09", "query": "Muốn hỏi lại giờ qua điện thoại thì gọi số mấy, lịch thường thứ bảy ở Bình Thạnh ra sao?", "expected": [32, 18], "channels": {"lexical": 1, "semantic": 0}, "top5": {"hybrid": [18], "keyword_plus": [18], "vector": [], "keyword": []}, "worse_than": []},
+        {"id": "blind-12", "query": "Ngoài buổi hướng dẫn đầu khoá, em tìm tài liệu chỉ cách dùng Giant ebook chỗ nào?", "expected": [31, 22], "channels": {"lexical": 2, "semantic": 1}, "top5": {"hybrid": [22, 24], "keyword_plus": [22, 24], "vector": [22], "keyword": [22]}, "worse_than": []},
+        {"id": "blind-19", "query": "Lần đầu đi mượn, em tự kiếm trong kho rồi đem tới đâu để được cầm ra ngoài?", "expected": [21, 19, 47], "channels": {"lexical": 1, "semantic": 1}, "top5": {"hybrid": [21, 47], "keyword_plus": [21], "vector": [47], "keyword": []}, "worse_than": []},
+        {"id": "blind-20", "query": "Cho em địa chỉ web thư viện số, sao thấy tên sách trên đó mà không mở hết nội dung ra được?", "expected": [17, 43], "channels": {"lexical": 5, "semantic": 1}, "top5": {"hybrid": [43, 40, 6, 19, 1], "keyword_plus": [43, 6, 40, 19, 1], "vector": [43], "keyword": []}, "worse_than": []},
+        {"id": "blind-21", "query": "DSpace có cách nào xem theo khoa thay vì nhập từ khoá từng bài ko?", "expected": [44, 17], "channels": {"lexical": 3, "semantic": 4}, "top5": {"hybrid": [44, 43, 34, 45, 60], "keyword_plus": [44, 43, 34], "vector": [44, 43, 45, 60], "keyword": []}, "worse_than": []},
+        {"id": "blind-22", "query": "mail lic la gi vay ad", "expected": [15, 32], "channels": {"lexical": 2, "semantic": 0}, "top5": {"hybrid": [19, 29], "keyword_plus": [19, 29], "vector": [], "keyword": []}, "worse_than": []},
+        {"id": "blind-23", "query": "Đang tính xin lùi hạn trả, có thể làm ngay ở đây không và lỡ trễ thì phạt nhiêu?", "expected": [14, 21, 12], "channels": {"lexical": 1, "semantic": 0}, "top5": {"hybrid": [12], "keyword_plus": [12], "vector": [], "keyword": []}, "worse_than": []},
+        {"id": "blind-24", "query": "Sách mượn về nhà có ấn định số ngày chung cho mọi người ko vậy?", "expected": [13, 21], "channels": {"lexical": 1, "semantic": 2}, "top5": {"hybrid": [34, 51, 46], "keyword_plus": [34], "vector": [51, 46], "keyword": []}, "worse_than": []},
+        {"id": "blind-26", "query": "Mình chưa cầm sách, muốn đăng kí giữ trước trên OPAC thì thao tác ở nút nào?", "expected": [8], "channels": {"lexical": 4, "semantic": 1}, "top5": {"hybrid": [7, 13, 39, 9, 34], "keyword_plus": [7, 13, 9, 34], "vector": [39], "keyword": []}, "worse_than": []},
+        {"id": "blind-28", "query": "Tra OPAC theo tên tác giả mà báo 0, làm sao chọn đúng ô để khỏi tìm lẫn sang tên sách?", "expected": [6, 4], "channels": {"lexical": 2, "semantic": 1}, "top5": {"hybrid": [4, 1], "keyword_plus": [4, 1], "vector": [4], "keyword": []}, "worse_than": []},
+        {"id": "blind-30", "query": "Cùng trên OPAC thì chuyển giữa tìm sách in và tìm bản toàn văn bằng cách nào?", "expected": [2, 3], "channels": {"lexical": 5, "semantic": 4}, "top5": {"hybrid": [2, 43, 6, 34, 4], "keyword_plus": [2, 43, 6, 34, 3], "vector": [2, 43, 4, 44], "keyword": []}, "worse_than": ["keyword_plus"]},
+        {"id": "blind-31", "query": "Hồi trường còn là phân hiệu đã có thư viện chưa, giờ có nhận độc giả tự do ko?", "expected": [64, 63], "channels": {"lexical": 1, "semantic": 1}, "top5": {"hybrid": [7, 45], "keyword_plus": [7], "vector": [45], "keyword": []}, "worse_than": []},
+        {"id": "blind-33", "query": "Đọc ebook Xây dựng ở nhà thì vào web nào và đăng nhập bằng gì?", "expected": [61, 59], "channels": {"lexical": 1, "semantic": 2}, "top5": {"hybrid": [61, 43], "keyword_plus": [61], "vector": [61, 43], "keyword": [61]}, "worse_than": []},
+        {"id": "blind-35", "query": "Em hệ vừa học vừa làm, mượn phải ký quỹ bao nhiêu, còn muốn mua giáo trình thì qua đâu?", "expected": [57, 52], "channels": {"lexical": 5, "semantic": 1}, "top5": {"hybrid": [40, 7, 52, 13, 30], "keyword_plus": [30, 7, 13, 40, 8], "vector": [52], "keyword": []}, "worse_than": []},
+        {"id": "blind-37", "query": "Phòng đọc cơ sở một có điều hòa chứ, có bao nhiêu chỗ ngồi tất cả?", "expected": [54, 53], "channels": {"lexical": 3, "semantic": 3}, "top5": {"hybrid": [54, 55, 56], "keyword_plus": [54, 55, 56], "vector": [54, 56, 55], "keyword": [54, 55, 56]}, "worse_than": []},
+        {"id": "blind-39", "query": "tra roi cho bao lau moi lay lai dung quyen do dc", "expected": [50], "channels": {"lexical": 3, "semantic": 1}, "top5": {"hybrid": [13, 24, 46, 5], "keyword_plus": [13, 24, 5], "vector": [46], "keyword": []}, "worse_than": []},
+        {"id": "blind-40", "query": "Lỡ viết đáp án vô sách thì đền sao, hư sách lần hai có bị khoá thẻ không?", "expected": [48, 49], "channels": {"lexical": 3, "semantic": 2}, "top5": {"hybrid": [39, 40, 48, 37], "keyword_plus": [40, 39, 37], "vector": [48, 39], "keyword": []}, "worse_than": []}
+      ]
+    }
+  }
+}
