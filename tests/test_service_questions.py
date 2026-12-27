@@ -402,3 +402,22 @@ def test_uncertain_due_date_keeps_the_relevant_published_policy():
         'status': 'clarify', 'suggestions': ['Mượn sách được bao lâu?', 'Giờ mở cửa?'],
     })
     assert reply['suggestions'][0] == 'Mượn sách được bao lâu?' and 'Giờ mở cửa?' not in reply['suggestions']
+
+
+@pytest.mark.parametrize('question', [
+    'Mình muốn mượn cuốn Python tối đa được mấy ngày?',
+    'sv dc muon sach giay dem ve nha giu toi da bnhieu ngay z, voi co tinh luon may ngay dat giu cho k?',
+    'Hạn trả của sinh viên năm nhất là khi nào?',
+])
+def test_loan_length_uses_reviewed_term_before_fallback(client, question):
+    reply = ask(client, question)
+    assert '14 ngày' in reply['answer'] and reply['sources']
+
+
+def test_campus_number_is_not_an_opening_time(client):
+    reply = ask(client, 'Cho em địa chỉ thư viện cơ sở 1, giờ mở cửa thứ Bảy và có phòng học nhóm không?')
+    assert '01:00' not in reply['answer'] and '08:30' in reply['answer']
+
+
+def test_cooking_redirect_has_a_catalogue_button(client):
+    assert 'Tìm sách về nấu ăn' in ask(client, 'Hướng dẫn cách nấu phở bò Hà Nội ngon tại nhà')['suggestions']

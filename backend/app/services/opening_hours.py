@@ -197,7 +197,8 @@ def extract_clock_matches(question):
     tagged = re.sub(r'(?<=\d):\s*(?=\d)', 'h', nfc)
     # Mark accented "tối" before folding so "tôi" (I) and "tới" (arrive) never shift morning hours.
     tagged = _ACCENTED_EVENING_RE.sub(' eveningcue ', tagged)
-    folded = normalize(tagged)
+    # The number in "cơ sở 1, giờ mở cửa" belongs to the campus.
+    folded = re.sub(r'\b(?:co so|cs) ?[123]\b', 'campus', normalize(tagged))
     folded = re.sub(r'\bbuoi toi\b', 'buoi eveningcue', folded)
     folded = re.sub(r'\btoi (nay|qua|mai)\b', r'eveningcue \1', folded)
     return _HOURS_CLOCK_PARSE.findall(folded)

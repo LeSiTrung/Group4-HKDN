@@ -183,8 +183,14 @@ def _unconfirmed(message, reply):
     # A due date and a loan period can be about the same rule without sharing words.
     if re.search(r'\b(?:muon (?:sach|cuon)|han tra|ngay tra)\b', q) and 'Mượn sách được bao lâu?' in reply.get('suggestions', []):
         nearby.insert(0, 'Mượn sách được bao lâu?')
+    if 'ngay tra' in q:
+        subject = 'việc thay đổi ngày trả'
+    elif device := re.search(r'(?i)(?:đọc|xem|mở) (?:ebook|tài liệu số) (?:trên|bằng) (?:máy )?(\w+)', text):
+        subject = 'việc đọc trên ' + device[1]
+    elif subject == text or len(subject.split()) > 12 or re.search(r'\b(?:thi|neu|em|toi|minh|sao|nao|hay)\b', normalize_catalog(subject)):
+        subject = 'việc này'
     return {**reply, 'status': 'needs_confirmation', 'mode': 'faq', 'unsure': None, 'sources': sources,
-            'answer': f'Mình chưa có thông tin đã xác nhận về nội dung bạn hỏi “{subject}”.{tip}\n\nBạn liên hệ thư viện để kiểm tra:\n{CONTACT_LINES}',
+            'answer': f'Mình chưa có thông tin đã xác nhận về {subject}.{tip}\n\nBạn liên hệ thư viện để kiểm tra:\n{CONTACT_LINES}',
             'suggestions': list(dict.fromkeys([*nearby[:2], 'Tôi muốn gặp thủ thư', 'Thư viện ở đâu?']))[:3]}
 
 
@@ -198,6 +204,8 @@ def reply_as_meant(state, message, answer, history=None):
         return {**reply, 'answer': reply['answer'] + '\n\n' + CONTACT_LINES,
                 'sources': [*reply.get('sources', []), {'title': _CONTACT_PAGE[0], 'url': _CONTACT_PAGE[1], 'checked_at': None}]}
     if reply.get('unsure') in ('message', 'service', 'policy') or MANY_CLOSE in reply['answer'] or NOT_SURE_WHICH in reply['answer']:
+        if nearest_question.choices(nearest_question.nearest(state, message)):
+            return reply
         missing = _unconfirmed(message, reply)
         if missing:
             return missing
