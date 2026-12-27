@@ -321,6 +321,7 @@ def _positions(q):
 
 
 def advanced_answer(state, text, history, summary):
+    from .everyday import asks_copies_left
     from .replies import result
     from .study import study_answer
     plan = study_answer(state, text)
@@ -328,6 +329,8 @@ def advanced_answer(state, text, history, summary):
         return plan
     if extract_opac_item_id(text) or worded_as(text):
         # "Tìm sách theo nhà xuất bản được không" asks how to search, not for the books of a publisher.
+        return None
+    if asks_copies_left(text):
         return None
     if left_out(text):
         # "Không cần sách tiếng Anh, chỉ cần tiếng Việt" names both languages and wants one.

@@ -67,6 +67,7 @@ from .catalog import (
 )
 from .circulation import build_book_circulation, locally_managed_book_ids, reads_on_site
 from .everyday import (
+    asks_copies_left,
     everyday_reply,
     level_reply,
     plain_words,
@@ -364,6 +365,8 @@ def _books_and_services_reply(state, question, user, depth):
         return None
     request = wanted[0] if is_book_request(wanted[0]) else f'Tìm {wanted[0]}'
     listing = answer_question(state, request, user=user, _depth=1)
+    if not listing.get('books') and request.endswith(' còn không'):
+        listing = answer_question(state, request.removesuffix(' còn không'), user=user, _depth=1)
     if not listing.get('books'):
         return None
     answers, sources, suggestions, status = [], list(listing['sources']), [], 'answered'
@@ -2208,7 +2211,7 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
 
     if len(question)>MAX_MODEL_MESSAGE_CHARS:
         return result('Mình đã nhận đầy đủ tin nhắn, nhưng nội dung vượt khả năng đọc trong một lượt của mô hình đang dùng. Bạn hãy chia thành các phần nhỏ hơn hoặc gửi riêng câu hỏi và đoạn cần hỗ trợ. Mình không âm thầm cắt nội dung để trả lời như đã đọc hết.', 'clarify')
-    limits=read_limits(state,plain_words(question)) if book_id is None else None
+    limits=read_limits(state,plain_words(question)) if book_id is None and not asks_copies_left(question) else None
     typed=question
     # A question the library has reviewed keeps its words: "STINET có tài liệu gì" is about STINET, not a search for books.
     _known_rows=[None]

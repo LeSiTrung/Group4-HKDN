@@ -205,6 +205,10 @@ def without_courtesy(question):
 _STILL_THERE = re.compile(
     r'^\s*(?:(?:tìm|cho|em|mình|tôi|cần|muốn|có|xem|những|các)\s+)*(?P<what>(?:sách|giáo trình|tài liệu|cuốn|quyển)\s+\S.*?)\s+còn\s+(?:nhiều\s+)?(?:bản|sách|hàng|cuốn)'
     r'(?:\s+(?:giấy|in|để|cho|mượn|được|về|nhà|đăng ký))*\s*[.!?]*$', re.IGNORECASE)
+# "Em tìm sách Python. Còn bản in không?" asks it in two sentences.
+_PRINT_LEFT = re.compile(
+    r'^\s*(?:(?:tìm|cho|em|mình|tôi|cần|muốn|có|xem)\s+)*(?P<what>(?:sách|giáo trình|tài liệu)\s+[^\s,.?!;][^,.?!;"“”«»]*?)\s*[,.?!]?\s+còn\s+(?:(?:bản(?:\s+(?:in|giấy))?|sách(?:\s+giấy)?)\s+)?'
+    r'(?:(?:(?:để|cho)\s+)?mượn\s+)?(?:không|ko|k)(?:\s+(?:ạ|vậy|nhỉ))*\s*[?.!]*$', re.IGNORECASE)
 _WRITTEN = re.compile(r'\b(?P<noun>sách|sach|giáo trình|giao trinh|tài liệu|tai lieu|cuốn|quyển)\s+(?:nào\s+)?do\s+(?:(?:tác giả|tac gia|thầy|thay|cô)\s+)?(?P<name>[^\W\d_]+(?:\s+[^\W\d_]+){1,5}?)\s+(?:viết|viet|biên soạn|bien soan|sáng tác|chủ biên|chu bien)(?:\s+(?:không|khong|ạ))*\s*[?.!]*$', re.IGNORECASE)
 # Somebody else has the book: the reader asks how to wait for it, not who has it.
 # "Cuốn “Giải tích 1”" is a search for that title.
@@ -275,6 +279,11 @@ def _with_no(question):
     return _SHORT_NO.sub(' khong' if question.isascii() else ' không', question) if len(question.split()) <= 12 and _ASKS_YES_NO.search(normalize(question)) else question
 
 
+def asks_copies_left(question):
+    """"Sách X còn bản in không" asks about stock. "Bản in" is no limit on the search."""
+    return bool(_PRINT_LEFT.match(question))
+
+
 def tidy(question):
     """"Giờ mở cửaaaa" is "giờ mở cửa"."""
     if '://' in question:
@@ -330,7 +339,7 @@ def tidy(question):
         return 'Sách hết bản thì làm sao?'
     # "Có bản sách nào của X không" is no question about a damaged book.
     question = re.sub(r'(?i)\bcó bản (?=(?:sách|giáo trình|tài liệu)\b)', 'có ', question)
-    left, written = _STILL_THERE.match(question), _WRITTEN.search(question)
+    left, written = _STILL_THERE.match(question) or _PRINT_LEFT.match(question), _WRITTEN.search(question)
     if left:
         question = f"{left['what']} còn không"
     elif written and len(question.split()) <= 14:
