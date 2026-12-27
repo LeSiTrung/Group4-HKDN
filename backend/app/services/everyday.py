@@ -280,6 +280,8 @@ def tidy(question):
     if '://' in question:
         return question
     question = _with_no(plain_words(question))
+    if re.match(r'(?i)^(?:tim|cho|kiem|goi y) (?:sach|tai lieu|giao trinh) ', question):
+        question = re.sub(r'\s+(?:ik|nhaaa|nhaa|nheee)[?.!]*$', '', question)
     quoted = _ONLY_QUOTED.match(question)
     if quoted:
         return f'Tìm sách “{quoted["title"].strip()}”'
@@ -587,6 +589,9 @@ _SAME_AS = tuple((re.compile(rf'^(?:{pattern})$'), plain) for pattern, plain in 
      'Thư viện mở cửa lúc mấy giờ hôm nay?'),
     (r'(?:is|are) (?:you|the library) open (?:on )?(?:the )?(?:weekends?|saturdays?)', 'Thứ Bảy thư viện mở cửa mấy giờ?'),
     (r'(?:is|are) (?:you|the library) open (?:on )?sundays?', 'Chủ nhật thư viện có mở cửa không?'),
+    (r'(?:i |we )?(?:lost|forgot|misplaced) (?:my |our |a )?(?:student |library )?(?:card|id)(?: card)? (?:can|may|could) (?:i|we) (?:still )?(?:enter|use|visit) (?:the |uth )*library', 'Quên mang thẻ thì có vào thư viện được không?'),
+    (r'(?:(?:where|how) (?:can|do) i (?:find|see|check|view)|show me|list) my (?:overdue |current |active )?(?:loans|borrowed books)', 'Tôi đang mượn những sách nào?'),
+    (r'(?:can|may|could) i (?:read|download|access) (?:a |an |the )?(?:pdf|ebooks?|e books?|digital books?) without (?:logging in|signing in|an account)', _FULL_TEXT),
     (rf'(?:can|may) (?:visitors?|guests?|outsiders?|non students?|alumni) (?:borrow|check out) (?:a |some )?{_EN_BOOK}(?: (?:at|from) (?:the )?(?:uth|library|uth library))?', 'Người ngoài trường có được mượn sách không?'),
     (rf'how (?:can|do|to|could|should) ?(?:i |we |students? )?(?:borrow|check out|loan) (?:a |an |some |the )?{_EN_BOOK}(?: (?:from|at|in) the library)?', _BORROW_WEB),
     (rf'(?:how|where) (?:can|do|to|should) ?(?:i |we )?return (?:a |an |the |my |some )?{_EN_BOOK}(?: to the library)?', 'Trả sách ở đâu?'),
@@ -606,6 +611,7 @@ _SAME_AS = tuple((re.compile(rf'^(?:{pattern})$'), plain) for pattern, plain in 
     (rf'(?:(?:la )?(?:tan )?sinh vien(?: (?:nam (?:nhat|hai|ba|tu|cuoi|\d)|moi|k\d+))? |{_WHO} )*(?:muon )?muon (?:sach|tai lieu) (?:ntn|nhu nao|kieu gi|{_HOW})', _BORROW_WEB),
     (rf'(?:{_WHO} )?(?:chua )?(?:muon sach|di thu vien) (?:bao gio|lan nao)(?: ca)?(?: (?:thi )?{_HOW})?|lan dau (?:{_WHO} )?(?:di )?muon sach(?: (?:thi )?{_HOW})?', _BORROW_WEB),
     # Digital documents
+    (r'(?:doc|xem|tai|down|download) (?:ban |file )?(?:toan van|pdf) (?:luan van|khoa luan|luan an|do an)(?: o dau| cho nao| the nao| lam sao)', 'Bạn đọc luận văn, khóa luận ở đâu?'),
     ((rf'(?:{_WHO} )?(?:sao|vi sao|tai sao|lam sao ma)?(?: {_WHO})? ?(?:lai )?(?:khong|ko|k|chua) (?:the )?(?:tai|mo|doc|xem|down|download)(?: (?:duoc|dc|xuong|ve|noi))*'
      r'(?: (?:file|tep|ban|tai lieu|toan van|pdf|luan van|ebook))+(?: (?:duoc|dc|ve|so|day du))*'), _FULL_TEXT),
     ((r'(?:doc|xem|tai|down|download) (?:luan van|khoa luan|do an|luan an|toan van|tai lieu so)(?: tot nghiep| thac si)? (?:online|truc tuyen|toan van|ve may|tren mang)?'

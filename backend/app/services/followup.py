@@ -7,7 +7,13 @@ import re
 import unicodedata
 from dataclasses import replace
 
-from .asked_subject import asked_subject, english_subject, is_no_subject
+from .asked_subject import (
+    _ABOUT_LIBRARY,
+    _OTHER_OFFICE,
+    asked_subject,
+    english_subject,
+    is_no_subject,
+)
 from .book_wording import (
     parse_exact_topic,
     parse_language_request,
@@ -206,6 +212,9 @@ _KIND_NAMES = {'giao trinh': ('giáo trình', ('giáo trình',)), 'bai giang': (
 _KIND = re.compile(rf'{_ASK_LEAD}{_THING}(?:(?:co|la|kem|dang|kieu) )*(?P<kind>{"|".join(_KIND_NAMES)})(?: (?:tot nghiep|thac si|tien si|khoa hoc|kem theo|loi giai|dap an))*{_END}')
 _GRADE = re.compile(r'(?:(?:the|vay|con|co|len|xuong|trinh do|cap do|muc) )*(?P<grade>n[1-5]|[abc][12]|hsk ?\d|topik(?: (?:\d|i|ii))?|toeic|ielts|toefl|vstep)(?: (?:thi sao|khong|nua|a|nhe|co khong|di))*')
 _ABOUT = re.compile(rf'^(?:(?:the|vay|con|roi|a|thi|{_WHO}|muon|tim|y) )*(?:ve|mon|chu de|nganh|de tai) (?P<topic>.+?)(?: (?:thi sao|nua|thi the nao|nhe|a|di|voi|co khong))*$')
+_SWITCH = re.compile(r'^(?:doi|chuyen) sang (?:chu de |mon )?(?P<topic>.+?)(?: di| nhe| a)?$')
+_RETURN_TOPIC = re.compile(r'^(?:quay|tro) lai (?:chu de |mon |sach ve )?(?P<topic>.+?)(?: di| nhe| a)?$')
+_CLEAR_FILTER = re.compile(r'^(?:bo|go|xoa) (?:dieu kien|bo loc|loc) (?:ve )?(ngon ngu|tieng anh|tieng viet|nam|nam xuat ban|dinh dang|trinh do)(?: di| nhe| a)?$')
 _ALSO = re.compile(r'^(?:(?:the|vay|con) )+(?P<topic>.+?) (?:thi sao|thi the nao)$')
 _OPEN_SEARCH = re.compile(rf'^(?:(?:{_WHO}|can|muon|tim|cho|xin|giup|kiem|voi|goi y|mua|co|mot|vai|cuon|quyen) )*(?:sach|tai lieu|giao trinh|cuon sach|sach nao)(?: (?:gi|nao|voi|a|di|duoc khong|tham khao|hay))*$')
 
@@ -287,6 +296,15 @@ def combined_search(text):
 def _read_filter(text, wanted):
     """Add the filter typed in one message to `wanted`, or return None when it is not one."""
     q = normalize(text)
+    if clear := _CLEAR_FILTER.fullmatch(q):
+        field = clear[1]
+        if field.startswith('nam'):
+            return replace(wanted, since=0, until=0)
+        if field == 'dinh dang':
+            return replace(wanted, kind='all')
+        if field == 'trinh do':
+            return replace(wanted, level='')
+        return replace(wanted, language='')
     without = only_left_out(text)
     if without:
         return replace(wanted, without=without)
@@ -347,6 +365,10 @@ _PICKS_ONE = re.compile(r'^(?:(?:con|co|vay|the|thi|cho|quay lai|xem) )*(?:cuon|
 
 def _search_topic(text, found):
     """The subject of an ordinary search message, spelled as typed, with the filters it already held."""
+    if found and (switch := _SWITCH.fullmatch(normalize(text))):
+        start = len(normalize(text)[:switch.start('topic')].split())
+        words = text.strip(' .?!').split()
+        return Refinement(' '.join(words[start:start + len(switch['topic'].split())]))
     if combined := combined_search(text):
         return combined
     if _PICKS_ONE.search(normalize(text)) and not re.match(r'^(?:(?:tim|cho|co|can|toi|minh|em|muon) )*(?:cuon |quyen )?sach (?!(?:nao|so|thu|nay|do)\b)', normalize(text)):
@@ -466,11 +488,29 @@ def read_refinement(question, history):
         return None
     pairs = _pairs(history)
     wanted, last = None, _read_filter(question, Refinement())
-    if last is None:
+    back = _RETURN_TOPIC.fullmatch(normalize(question))
+    if last is None and not back:
         return None
     filters, shown = [], []
+    after_return = 0
     for text, turn in reversed(pairs[-10:]):
         ids = turn.get('list_book_ids') or turn.get('book_ids') or []
+        # Replay only the requested search and its contiguous refinements.
+        # A switch to a different subject starts a separate set of filters.
+        if back:
+            if _read_filter(text, Refinement()) is not None and ids:
+                filters.append(text)
+                continue
+            previous = _search_topic(text, True) if ids else None
+            if previous and normalize(previous.topic) == back['topic']:
+                wanted = previous
+                break
+            del filters[after_return:]
+            continue
+        if ids and (back := _RETURN_TOPIC.fullmatch(normalize(text))):
+            after_return = len(filters)
+            shown += ids
+            continue
         step = _read_filter(text, Refinement())
         if step is not None:
             # A filter that left nothing is dropped, so the next one starts from books again.
@@ -492,6 +532,8 @@ def read_refinement(question, history):
             break
         if not _PICKS_ONE.search(normalize(text)) and not _THANKS.match(normalize(text)) and not _ASIDE.fullmatch(normalize(text)):
             return None
+    if back and not wanted:
+        return None
     if not wanted:
         # "Sách tiếng Anh" filters an earlier list. With no earlier list it is the search itself, and so is "tiếng anh".
         opening = next((text for text in reversed(filters) if re.match(r'(?:\w+ ){0,3}(?:sach|giao trinh|tai lieu) tieng (?:anh|viet)', normalize(text))), None)
@@ -507,7 +549,9 @@ def read_refinement(question, history):
         if not named:
             return None
         wanted = Refinement(named)
-    for text in [*reversed(filters), question]:
+    if not _RETURN_TOPIC.fullmatch(normalize(question)):
+        filters.insert(0, question)
+    for text in reversed(filters):
         wanted = _read_filter(text, replace(wanted, more=False))
     return replace(wanted, shown=tuple(dict.fromkeys(shown)))
 
@@ -672,6 +716,10 @@ def continued_search(question, history):
     q = normalize(question)
     match = _ABOUT.match(q) if opened or last_turn.get('book_ids') else None
     match = match or (_ALSO.match(q) if last_turn.get('book_ids') else None)
+    if not match and last_turn.get('book_ids') and not _ABOUT_LIBRARY.search(question) and not _OTHER_OFFICE.search(question):
+        match = _SWITCH.fullmatch(q)
+        if match and re.search(r'\b(?:ban|tap|nam|tieng|tac gia|mau|giao dien|che do|co so|\d+)\b', match['topic']):
+            return None
     if match:
         topic = match['topic']
     elif opened and len(q.split()) <= 6 and not _OPEN_SEARCH.fullmatch(q) and not re.search(r'\b(?:khong|gi|nao|sao|dau|may|bao nhieu|cam on|thoi)\b', q):

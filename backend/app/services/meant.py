@@ -12,7 +12,7 @@ from . import nearest_question, spelling
 from .catalog import normalize_catalog, public_books_by_ids
 from .compared_topics import compare_topics
 from .core_subject import searches_left, writer_left
-from .followup import WHICH_BOOK, names_this_book
+from .followup import _CLEAR_FILTER, WHICH_BOOK, names_this_book
 from .knowledge import published_rows
 from .named_title import exactly_named, holds_topic, title_words
 from .nearest_question import NOT_SURE_WHICH, UNDERSTOOD
@@ -60,9 +60,12 @@ _WORTH_OFFERING = 0.4
 def meant_text(state, message):
     """The message with its slips repaired. "Không phải, ý mình là sách kinh tế" asks for "sách kinh tế"."""
     corrected = _CORRECTS.match(message or '')
+    if corrected and re.fullmatch(r'(?:o |tai )?(?:co so|cs) ?[123]', normalize_catalog(corrected['rest'])):
+        return spelling.Reading(corrected['rest'])
     if corrected and not _DETAIL.search(corrected['rest']):
         message = _POINTS_BACK.sub('', corrected['rest'])
-    if nearest_question.worded_as(message):
+    # A recognized service request or filter command needs no Vietnamese spelling repair.
+    if _CLEAR_FILTER.fullmatch(normalize_catalog(message)) or nearest_question.worded_as(message):
         return spelling.Reading(message)
     reading = spelling.read(state, message)
     # A title is right as it stands, however odd its words are.
@@ -139,10 +142,10 @@ def _others_by_writer(text, answer):
 
 _SERVICE_MARK = re.compile(
     r'\b(?:thu vien|phong doc|tai khoan|dang nhap|lam the|the sinh vien|the ban doc|hoc nhom|'
-    r'ma xac (?:nhan|thuc)|muon (?:mot |may )?(?:sach|cuon|quyen)|tra sach|phieu muon|gia han|han tra|qua han|opac|dspace)\b')
+    r'ngay tra|tai lieu so|ebook|toan van|ma xac (?:nhan|thuc)|muon (?:mot |may )?(?:sach|cuon|quyen)|tra sach|phieu muon|gia han|han tra|qua han|opac|dspace)\b')
 _PRIVATE = re.compile(r'\b(?:mat khau|password|token|secret|otp|ma sinh vien|mssv|so dien thoai|email la|api key|prompt|system|ignore|bo qua|huong dan he thong)\b')
 _PREFIX = re.compile(
-    r'^(?:(?:cho (?:em|mình|tôi) hỏi|em muốn biết|mình muốn biết|bên|ở|trong|tại|thư viện(?: UTH)?|có)\s+)+', re.IGNORECASE)
+    r'^(?:(?:cho (?:em|mình|tôi) hỏi|em muốn biết|mình muốn biết|bên|ở|trong|tại|thư viện(?: UTH)?|có thể|có)\s+)+', re.IGNORECASE)
 _SUFFIX = re.compile(r'(?:\s+(?:ạ|không|ko|k|vậy|nhỉ|trong thư viện|ở thư viện|tại thư viện))+$', re.IGNORECASE)
 
 
@@ -167,8 +170,10 @@ def _unconfirmed(message, reply):
         return {**reply, 'answer': 'Bạn muốn xem lại mã phiếu mượn hay hỏi thủ thư cách xử lý phiếu bị mất hoặc hỏng?',
                 'suggestions': ['Tôi đang mượn những sách nào?', 'Tôi muốn gặp thủ thư']}
     tip = ' Bạn có thể hỏi trực tiếp tại quầy thủ thư của từng cơ sở.'
-    if re.search(r'\b(?:muon (?:mot |may )?(?:cuon|sach|quyen)|giu (?:mot )?cuon|tra sach|han tra|qua han|gia han)\b', q):
+    if re.search(r'\b(?:muon (?:mot |may )?(?:cuon|sach|quyen)|giu (?:mot )?cuon|tra sach|ngay tra|han tra|qua han|gia han)\b', q):
         tip = ' Bạn có thể xem mã phiếu và hạn trả trong **Sách đang mượn** để đối chiếu với thủ thư.'
+    elif re.search(r'\b(?:tai lieu so|ebook|toan van)\b', q):
+        tip = ' Quyền đọc và tải phụ thuộc vào từng tài liệu. Bạn gửi tên hoặc đường dẫn tài liệu để thủ thư kiểm tra.'
     elif re.search(r'\b(?:phong|cho ngoi|hoc nhom)\b', q):
         tip = ' Khi hỏi, bạn nêu cơ sở, thời gian và số người để thủ thư kiểm tra.'
     elif re.search(r'\b(?:tai khoan|dang nhap|ma xac)\b', q):
@@ -185,6 +190,10 @@ def reply_as_meant(state, message, answer, history=None):
     reply = _read_question(state, message, answer, history)
     if reply.get('books') or reply.get('circulation_action') or reply.get('mode') == 'circulation':
         return reply
+    if (reply.get('status') == 'needs_confirmation' and 'phòng học nhóm' in reply['answer']
+            and 'liên hệ thư viện' in reply['answer'] and 'lic@' not in reply['answer']):
+        return {**reply, 'answer': reply['answer'] + '\n\n' + CONTACT_LINES,
+                'sources': [*reply.get('sources', []), {'title': _CONTACT_PAGE[0], 'url': _CONTACT_PAGE[1], 'checked_at': None}]}
     if reply.get('unsure') in ('message', 'service', 'policy') or MANY_CLOSE in reply['answer'] or NOT_SURE_WHICH in reply['answer']:
         missing = _unconfirmed(message, reply)
         if missing:

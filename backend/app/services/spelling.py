@@ -595,6 +595,8 @@ def read(state, message):
     """The message as meant. Quoted words, addresses and long texts stay as they are."""
     if not message or len(message) > 300 or _LEAVE.search(message):
         return Reading(message)
+    if message.isascii() and re.match(r'(?i)^(?:i |we |where can i |how (?:do|can) i |can i )', message) and re.search(r'(?i)\b(?:library|student card|loans|ebooks?|pdf)\b', message):
+        return Reading(message)
     known = speller(state)
     if not known.enough:
         return Reading(message)

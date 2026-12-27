@@ -415,7 +415,7 @@ _ENTRIES = (
         'Các môn chung thường cần giáo trình là toán cao cấp, triết học và tiếng Anh.',
         ['Tìm giáo trình toán cao cấp', 'Tìm giáo trình triết học', 'Sách học tiếng Anh'], 'clarify', topics=()),
     _entry(
-        r'\b(?:de|bo) quen\b(?!.*\b(?:mat khau|tra sach|tra tai lieu|gia han)\b)(?=.*\b(?:thu vien|phong doc|phong tu hoc|quay|truong|do|ao|dien thoai|vi|laptop|may tinh|tai nghe|balo|ba lo|tui|chia khoa|binh nuoc|sac|kinh|non|mu|o|du|sach|vo|the)\b)'
+        r'\b(?:de|bo) quen\b(?!.*\b(?:mat (?:luon )?the|mat khau|tra sach|tra tai lieu|gia han)\b)(?=.*\b(?:thu vien|phong doc|phong tu hoc|quay|truong|do|ao|dien thoai|vi|laptop|may tinh|tai nghe|balo|ba lo|tui|chia khoa|binh nuoc|sac|kinh|non|mu|o|du|sach|vo|the)\b)'
         r'|\bquen (?:(?:mot|cai|cuon|chiec) )?(?:do|ao|dien thoai|vi|laptop|may tinh|tai nghe|balo|ba lo|tui|chia khoa|binh nuoc|sac|kinh|non|mu|du|sach|vo|the)(?: \w+)? (?:o|tai|trong|tren) (?:thu vien|phong|quay|truong|ban|ghe|lop)\b'
         r'|\b(?:mat|roi|that lac|lam roi|danh roi) (?:do|dien thoai|vi|laptop|tai nghe|balo|ba lo|tui|chia khoa|ao khoac|binh nuoc|cuc sac|kinh)\b|^(?:nhat duoc|do that lac|tim do that lac)\b',
         '**Bạn báo thủ thư ở đúng phòng bạn đã ngồi, càng sớm càng tốt.** Cho biết món đồ, chỗ ngồi và khoảng giờ để quên.\n\n'
@@ -521,7 +521,7 @@ _ENTRIES = (
     _entry(
         r'\b(?:huy|khoa|ngung|dong|tra lai) the (?:thu vien|ban doc)\b|\bthe (?:thu vien|ban doc)\b.*\b(?:dung (?:duoc|den|toi)|co (?:thoi )?han|co (?:gia tri|hieu luc)|het han)\b.*\b(?:bao lau|may (?:nam|thang)|bao nhieu (?:nam|thang)|khi nao|bao gio)\b'
         r'|\b(?:chuyen truong|nghi hoc|bao luu|thoi hoc)\b.*\b(?:the|sach|thu vien)\b',
-        f'Mình chưa có quy định đã xác nhận về thời hạn dùng thẻ, hủy thẻ hay chuyển trường. Trước khi làm thủ tục, bạn trả hết sách và đóng phí còn nợ.\n\n{_ASK}',
+        f'Mình chưa có quy định đã xác nhận về thời hạn dùng thẻ, hủy thẻ hoặc quyền mượn khi bảo lưu, nghỉ học hay chuyển trường. Trước khi làm thủ tục, bạn trả hết sách và đóng phí còn nợ.\n\n{_ASK}',
         ['Vào thư viện UTH cần thẻ gì?', _LOANS], 'needs_confirmation'),
     _entry(
         rf'^(?:(?:{_WHO}|lo|lam|da|vua|bi|dang ky) )*(?:muon|dang ky|dat|lay)(?: muon)? nham(?: (?:\d|hai|sach|cuon|quyen|roi|khac|giong nhau|trung nhau))*(?: (?:thi )?{_HOW})?$',

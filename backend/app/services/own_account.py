@@ -57,6 +57,10 @@ def own_question(question):
     # These two are the questions the others are turned into.
     if len(question) > 120 or '\n' in question.strip() or q in ('toi dang muon nhung sach nao', 'toi dang no bao nhieu phi'):
         return None
+    if re.fullmatch(rf'(?:{_WHO} )?(?:xem )?lich su muon(?: tra)?(?: sach)?(?: hoi| trong)? (?:tuan|thang|nam) (?:truoc|nay)', core):
+        return 'history'
+    if re.fullmatch(rf'(?:quay lai|tro lai|xem lai) (?:danh sach )?(?:sach|cuon|tai lieu) (?:{_WHO} )?dang muon(?: cua {_WHO})?', core):
+        return 'slips'
     if re.fullmatch(rf'(?:{_WHO} )?(?:muon )?(?:xem )?(?:danh sach )?sach dang muon va (?:cac )?(?:khoan )?(?:phi|phat|tien phat|phi tre han)(?: cua {_WHO})?', core):
         return 'slips_and_fees'
     return next((name for name, pattern in (
