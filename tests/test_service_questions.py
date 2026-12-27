@@ -369,3 +369,36 @@ def test_print_and_digital_have_different_access_steps(client):
 def test_loan_term_and_catalogue_size_come_from_the_existing_services(client):
     assert '14 ngày' in ask(client, 'Mượn sách bao giờ phải trả?')['answer']
     assert 'Danh mục trên website' in ask(client, 'Danh mục thư viện có bao nhiêu biểu ghi?')['answer']
+
+
+@pytest.mark.parametrize('message, expected', [
+    ('I lost my student card, can I still enter the library?', 'thẻ'),
+    ('Where can I see my current loans?', 'đăng nhập'),
+    ('Can I download a PDF without logging in?', 'quyền'),
+    ('Tải toàn văn luận văn ở đâu?', 'thuvienso.ut.edu.vn'),
+    ('Cho em số điện thoại để hỏi lại', 'lic@ut.edu.vn'),
+    ('Bỏ quên balo trên xe, mất luôn thẻ thì có vào thư viện được không?', 'thẻ'),
+    ('Quay lại danh sách sách đang mượn', 'đăng nhập'),
+    ('Cho em xem lịch sử mượn hồi tháng trước', 'đăng nhập'),
+    ('Thời gian bảo lưu có mượn sách được không?', 'bảo lưu'),
+    ('Em muốn đọc ebook trên Kindle', 'Kindle'),
+    ('Nếu ngày trả trùng lễ thì có được dời không?', 'ngày trả'),
+    ('Cho hỏi cách đặt phòng thảo luận với ạ', 'lic@ut.edu.vn'),
+])
+def test_service_question_keeps_the_actual_request(client, message, expected):
+    reply = ask(client, message)
+    assert expected in reply['answer'] and not reply['books'], reply
+
+
+def test_campus_correction_keeps_the_day(client):
+    question = 'Chủ nhật thư viện mở cửa mấy giờ?'
+    history = [{'role': 'user', 'content': question}, {'role': 'assistant', 'content': ask(client, question)['answer']}]
+    reply = ask(client, 'Không phải, ý em là ở cơ sở 3', history)
+    assert 'Chủ nhật' in reply['answer'] and 'cơ sở 3' in reply['answer'] and 'cơ sở 1' not in reply['answer']
+
+
+def test_uncertain_due_date_keeps_the_relevant_published_policy():
+    reply = meant._unconfirmed('Hạn trả của sinh viên năm nhất là khi nào?', {
+        'status': 'clarify', 'suggestions': ['Mượn sách được bao lâu?', 'Giờ mở cửa?'],
+    })
+    assert reply['suggestions'][0] == 'Mượn sách được bao lâu?' and 'Giờ mở cửa?' not in reply['suggestions']

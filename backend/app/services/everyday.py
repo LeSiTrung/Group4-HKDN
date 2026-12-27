@@ -304,7 +304,7 @@ def tidy(question):
         question = changed['rest']
     # "Học khoa CNTT năm 3": the faculty and the year say who is asking. "Khoa học" is one word.
     question = _MY_YEAR.sub(r'\g<field>', _MY_FACULTY.sub(r'\1 ngành ', question))
-    if re.search(r'\b(?:sach|giao trinh|tai lieu|cuon|books?)\b', q) and not re.search(r'["“”«»]', question):
+    if re.search(r'\b(?:sach|giao trinh|tai lieu|cuon)\b', q) and not re.search(r'["“”«»]', question):
         # Keep the level out of the subject, and let the recommendation rules verify it.
         question = re.sub(r'(?i)\s+(?:for beginners|cho (?:sinh viên|người|bạn) mới (?:nhập môn|bắt đầu học))(?=\s*(?:(?:không|ko|k|ạ)\s*)*[?.!]*$)',
                           ' cho người mới bắt đầu', question)

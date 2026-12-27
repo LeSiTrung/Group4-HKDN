@@ -60,7 +60,7 @@ _WORTH_OFFERING = 0.4
 def meant_text(state, message):
     """The message with its slips repaired. "Không phải, ý mình là sách kinh tế" asks for "sách kinh tế"."""
     corrected = _CORRECTS.match(message or '')
-    if corrected and re.fullmatch(r'(?:o |tai )?(?:co so|cs) ?[123]', normalize_catalog(corrected['rest'])):
+    if corrected and re.fullmatch(r'(?:o |tai )(?:co so|cs) ?[123]', normalize_catalog(corrected['rest'])):
         return spelling.Reading(corrected['rest'])
     if corrected and not _DETAIL.search(corrected['rest']):
         message = _POINTS_BACK.sub('', corrected['rest'])
@@ -180,6 +180,9 @@ def _unconfirmed(message, reply):
         tip = ' Bạn cho thủ thư biết đang dùng website này, OPAC hay thư viện số. Đừng gửi mật khẩu hoặc mã xác thực.'
     asked = set(_asked_words(text)) - _TIME_AND_ASKING
     nearby = [choice for choice in reply.get('suggestions') or [] if len(asked.intersection(_asked_words(choice))) >= 2]
+    # A due date and a loan period can be about the same rule without sharing words.
+    if re.search(r'\b(?:muon (?:sach|cuon)|han tra|ngay tra)\b', q) and 'Mượn sách được bao lâu?' in reply.get('suggestions', []):
+        nearby.insert(0, 'Mượn sách được bao lâu?')
     return {**reply, 'status': 'needs_confirmation', 'mode': 'faq', 'unsure': None, 'sources': sources,
             'answer': f'Mình chưa có thông tin đã xác nhận về nội dung bạn hỏi “{subject}”.{tip}\n\nBạn liên hệ thư viện để kiểm tra:\n{CONTACT_LINES}',
             'suggestions': list(dict.fromkeys([*nearby[:2], 'Tôi muốn gặp thủ thư', 'Thư viện ở đâu?']))[:3]}
@@ -215,6 +218,12 @@ def _read_question(state, message, answer, history):
     # A guide saying "thư viện hỗ trợ ..." can rank first on those words
     # alone. Check that it mentions what the reader wants help with.
     if reply.get('mode') == 'faq' and reply['status'] == 'answered' and not reply.get('books'):
+        # General sign-in instructions do not establish device compatibility.
+        device = re.search(r'\b(?:doc|mo|xem) (?:ebook|tai lieu so) (?:tren|bang) (?:may )?(\w+)(?: duoc khong)?$', normalize_catalog(message))
+        if device and device[1] not in normalize_catalog(reply['answer']).split() and 'đăng nhập' in reply['answer']:
+            missing = _unconfirmed(message, reply)
+            if missing:
+                return missing
         request = re.fullmatch(r'(?:bên |ở )?thư viện (?:có )?(?:hỗ trợ|cung cấp|tổ chức) (.{4,70}?) (?:không|ko)(?: ạ)?[?.!]*', message, re.IGNORECASE)
         if request:
             # Keep the accents: "ký hiệu" and "kỷ yếu" have no word in common.

@@ -95,3 +95,17 @@ def test_an_ordinal_survives_a_loan_question(client):
     first = talk(client, 'Tìm sách kinh tế vi mô')['books'][0]
     reply = talk(client, 'Tìm sách kinh tế vi mô', 'Cuốn thứ hai còn không?', 'Mượn được bao lâu?', 'Còn cuốn đầu thì sao?')
     assert reply['books'][0]['id'] == first['id']
+
+
+def test_switch_and_return_preserve_only_the_requested_topics_filters(client):
+    reply = talk(client, 'Tìm sách về kinh tế vi mô', 'Chỉ tiếng Việt thôi', 'Đổi sang Python', 'Quay lại kinh tế vi mô đi')
+    assert 'tiếng Việt' in reply['answer'] and reply['books']
+    assert all('vi mô' in b['title'] for b in reply['books'])
+    clear = talk(client, 'Tìm sách về kinh tế vi mô', 'Chỉ tiếng Việt thôi', 'Bỏ điều kiện ngôn ngữ đi')
+    assert 'tiếng Việt' not in clear['answer'] and clear['books']
+    assert all('vi mô' in b['title'] for b in clear['books'])
+
+
+def test_switch_sets_the_subject_for_the_next_turn(client):
+    reply = talk(client, 'Tìm sách về kinh tế vi mô', 'Chuyển sang Python', 'Có sách mới hơn không?')
+    assert reply['books'] and all('Python' in b['title'] for b in reply['books'])

@@ -652,3 +652,11 @@ def test_how_to_is_not_a_book_subject():
 
     assert plain_request('Em muốn đọc về cách quản lý kho hàng') == 'Tìm sách về quản lý kho hàng'
     assert not plain_request('Em muốn đọc về cách gia hạn sách')
+
+
+def test_ascii_request_ignores_informal_ending():
+    assert tidy('tim sach ve co khi oto ik') == tidy('tim sach ve co khi oto')
+
+
+def test_english_search_stays_in_english_for_the_subject_parser():
+    assert 'cho người mới' not in tidy('Are there any books on navigation for beginners?')
