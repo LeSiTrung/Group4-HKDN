@@ -53,7 +53,7 @@ class Registration(Login):
         if not v.strip():
             raise ValueError('Vui lòng nhập tên.')
         if re.search(r'[<>\x00-\x1f\x7f]', v.strip()):
-            raise ValueError('Tên không được chứa ký tự < hoặc >.')
+            raise ValueError('Tên không hợp lệ. Hãy bỏ ký tự < và > nếu có.')
         return v.strip()
 
     @field_validator('email')
