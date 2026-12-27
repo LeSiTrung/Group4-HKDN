@@ -92,3 +92,18 @@ def test_the_address_from_the_worker_wins_and_ipv6_neighbours_share(site):
     assert [ask(**{'X-UTH-Client-IP': f'2001:db8:1:2::{n:x}', 'CF-Connecting-IP': '2a06:98c0:3600::103'}) for n in range(1, 61)] == [200] * 60
     assert ask(**{'X-UTH-Client-IP': '2001:db8:1:2::ffff'}) == 429
     assert ask(**{'X-UTH-Client-IP': '2001:db8:1:3::1'}) == 200
+
+
+@pytest.mark.parametrize('field, value', [
+    ('name', '<img src=x onerror=alert(1)>'), ('name', 'An\nBcc: x@example.org'),
+    ('email', '<script>alert(1)</script>@x.com'), ('email', 'a"b@example.org'), ('email', 'an,binh@example.org'),
+])
+def test_markup_is_refused_at_sign_up(site, field, value):
+    body = {'email': 'an@example.org', 'name': 'An', 'password': PASSWORD, field: value}
+    assert site.post('/api/auth/register', json=body).status_code == 422
+
+
+@pytest.mark.parametrize('name, email', [('Nguyễn Thị Ánh', 'anh.nguyen+lib@ut.edu.vn'), ("D'Arcy O'Neil (GV)", 'o_neil-2@sub.ut.edu.vn')])
+def test_ordinary_names_and_emails_still_sign_up(site, name, email):
+    reply = site.post('/api/auth/register', json={'email': email, 'name': name, 'password': PASSWORD})
+    assert reply.status_code == 201 and reply.json()['user']['name'] == name
