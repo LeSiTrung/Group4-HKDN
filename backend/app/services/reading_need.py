@@ -428,6 +428,11 @@ def left_out(question):
             and re.search(r'\b(?:tac gia|cua|nxb|nha xuat ban|nam|ban|tieng|va|hoac|phi|phat|gia han|\d+)\b', normalize_catalog(match['other']))):
         return None
     wanted = _wanted_topic(match['rest']) if match else None
+    # What is left out after the subject has to be a part of it ("kế toán" and "kế toán ngân hàng"), or a name in capitals such as
+    # TOEIC. Anything else may be an author or a level, which a title does not show.
+    if wanted and match.re is _OTHER_LAST and not match['other'].isupper() and not (
+            set(normalize_catalog(match['other']).split()) & set(normalize_catalog(wanted[0]).split())):
+        return None
     if wanted and not _ABOUT_LIBRARY.search(match['other']):
         return (*wanted, (), match['other'].strip())
     return None

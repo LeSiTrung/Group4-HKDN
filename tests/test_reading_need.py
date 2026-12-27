@@ -336,3 +336,8 @@ def test_a_negated_author_is_not_a_subject_filter(client):
 def test_story_before_a_complete_catalogue_request(client):
     reply = ask(client, 'Em đang làm báo cáo ở công ty, trên mạng không thấy, thư viện có sách về an toàn lao động không?')
     assert reply['books'][0]['title'] == 'An toàn lao động'
+
+
+@pytest.mark.parametrize('rest', ['không phải Trần An', 'nhưng không phải sách nâng cao'])
+def test_an_author_or_level_left_out_is_not_silently_ignored(client, rest):
+    assert not ask(client, f'Tìm sách về kế toán {rest}').get('books')

@@ -137,12 +137,12 @@ def test_generic_or_unmentioned_subject_never_searches(client, model, subject):
     model[1]['chu_de'] = subject
     message = 'book library gia hạn sách tài khoản năm trường thực tập'
     reply = {'answer': meant.NOT_SURE_WHICH, 'status': 'clarify', 'suggestions': []}
-    assert meant._rescue(client.app.state, message, pytest.fail, [], reply, None) == reply
+    assert meant._rescue(client.app.state, message, pytest.fail, [], reply) == reply
 
 
 def test_generic_with_sources_is_not_reinterpreted(client, model):
     reply = {'answer': meant.NOT_SURE_WHICH, 'status': 'clarify', 'sources': [{'title': 'LIC'}]}
-    assert meant._rescue(client.app.state, QUESTION, pytest.fail, [], reply, None) == reply
+    assert meant._rescue(client.app.state, QUESTION, pytest.fail, [], reply) == reply
     assert not model[0]
 
 

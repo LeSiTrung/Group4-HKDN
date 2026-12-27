@@ -10,6 +10,7 @@ from math import log
 
 from . import llm_service, nearest_question, spelling
 from .asked_subject import is_no_subject
+from .assistant import _STAGE_CALLBACK
 from .catalog import CONTENT_NOISE, normalize_catalog, public_books_by_ids, search_local
 from .compared_topics import compare_topics
 from .core_subject import searches_left, writer_left
@@ -146,8 +147,8 @@ _SERVICE_MARK = re.compile(
     r'ngay tra|tai lieu so|ebook|toan van|ma xac (?:nhan|thuc)|muon (?:mot |may )?(?:sach|cuon|quyen)|tra sach|phieu muon|gia han|han tra|qua han|opac|dspace)\b')
 _PRIVATE = re.compile(r'\b(?:mat khau|password|token|secret|otp|ma sinh vien|mssv|so dien thoai|email la|api key|prompt|system|ignore|bo qua|huong dan he thong)\b')
 _PREFIX = re.compile(
-    r'^(?:(?:cho (?:em|mình|tôi) hỏi|em muốn biết|mình muốn biết|bên|ở|trong|tại|thư viện(?: UTH)?|có thể|có)\s+)+', re.IGNORECASE)
-_SUFFIX = re.compile(r'(?:\s+(?:ạ|không|ko|k|vậy|nhỉ|trong thư viện|ở thư viện|tại thư viện))+$', re.IGNORECASE)
+    r'^(?:(?:cho (?:em|mình|tôi) hỏi|em muốn biết|mình muốn biết|bên|ở|trong|tại|thư viện(?: UTH)?|có thể|có|thu vien(?: uth)?|co the|co)\s+)+', re.IGNORECASE)
+_SUFFIX = re.compile(r'(?:\s+(?:ạ|không|khong|ko|k|vậy|vay|nhỉ|trong thư viện|ở thư viện|tại thư viện))+$', re.IGNORECASE)
 
 
 def _unconfirmed(message, reply):
@@ -190,8 +191,9 @@ def _unconfirmed(message, reply):
         subject = 'việc đọc trên ' + device[1]
     elif subject == text or len(subject.split()) > 12 or re.search(r'\b(?:thi|neu|em|toi|minh|sao|nao|hay)\b', normalize_catalog(subject)):
         subject = 'việc này'
+    named = subject if subject == 'việc này' else f'**{subject}**'
     return {**reply, 'status': 'needs_confirmation', 'mode': 'faq', 'unsure': None, 'sources': sources,
-            'answer': f'Mình chưa có thông tin đã xác nhận về {subject}.{tip}\n\nBạn liên hệ thư viện để kiểm tra:\n{CONTACT_LINES}',
+            'answer': f'Mình chưa có thông tin đã xác nhận về {named}.{tip}\n\nBạn liên hệ thư viện để kiểm tra:\n{CONTACT_LINES}',
             'suggestions': list(dict.fromkeys([*nearby[:2], 'Tôi muốn gặp thủ thư', 'Thư viện ở đâu?']))[:3]}
 
 
@@ -226,13 +228,13 @@ def _held_subject(state, message, topic):
     return ''
 
 
-def _rescue(state, message, answer, history, reply, on_stage):
+def _rescue(state, message, answer, history, reply):
     if (reply.get('sources') or reply.get('status') not in ('clarify', 'not_found')
             or not (NOT_SURE_WHICH in reply['answer'] or 'chưa hiểu chắc ý bạn' in reply['answer']
                     or 'Mình chưa thấy tài liệu nào khớp với **' in reply['answer'])
             or '://' in message or _PRIVATE.search(normalize_catalog(message)) or llm_service.provider_name() != 'ollama' or llm_service._has_prompt_injection(message)):
         return reply
-    if on_stage:
+    if on_stage := _STAGE_CALLBACK.get():
         on_stage('generating', 'Đang xử lý câu hỏi...')
     previous = next((t['content'] for t in reversed(history or []) if t.get('role') == 'user'), '')
     if _PRIVATE.search(normalize_catalog(previous)):
@@ -256,7 +258,7 @@ def _rescue(state, message, answer, history, reply, on_stage):
     return reply
 
 
-def reply_as_meant(state, message, answer, history=None, *, on_stage=None):
+def reply_as_meant(state, message, answer, history=None):
     """Apply the last fallback only after all readings and reviewed answers have had their turn."""
     reply = _read_question(state, message, answer, history)
     if reply.get('books') or reply.get('circulation_action') or reply.get('mode') == 'circulation':
@@ -276,7 +278,7 @@ def reply_as_meant(state, message, answer, history=None, *, on_stage=None):
         missing = _unconfirmed(message, reply)
         if missing:
             return missing
-    return _rescue(state, message, answer, history, reply, on_stage)
+    return _rescue(state, message, answer, history, reply)
 
 
 def _read_question(state, message, answer, history):
