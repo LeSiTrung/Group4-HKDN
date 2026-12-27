@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { downloadApiFile } from '../services/chatApi.js'
-import { AUDIT_ACTION_LABELS } from '../utils/auditLabels.js'
+import AuditCells from './AuditCells.jsx'
+import { auditActor } from '../utils/auditLabels.js'
 import { localTodayIso } from '../utils/download.js'
 import { displayDate, displayTime, Empty, ErrorNotice, Field, Icon } from './UI.jsx'
 
@@ -171,18 +172,14 @@ export default function AuditAdmin({ rows, loading = false, query, onQuery }) {
                 <tr key={entry.id}>
                   <td>{entry.created_at ? `${displayDate(entry.created_at)} ${displayTime(entry.created_at)}`.trim() : '—'}</td>
                   <td>
-                    <strong>{entry.actor_name || `#${entry.actor_id ?? 'Hệ thống'}`}</strong>
+                    <strong>{auditActor(entry)}</strong>
                     {entry.actor_role && (
                       <span className={`badge block-badge ${entry.actor_role === 'admin' ? 'info' : entry.actor_role === 'librarian' ? 'success' : ''}`}>
                         {ROLE_LABELS[entry.actor_role] || entry.actor_role}
                       </span>
                     )}
                   </td>
-                  <td>
-                    {AUDIT_ACTION_LABELS[entry.action] && <span className="block">{AUDIT_ACTION_LABELS[entry.action]}</span>}
-                    <code>{entry.action}</code>
-                  </td>
-                  <td className="break-all">{entry.target}</td>
+                  <AuditCells entry={entry} />
                 </tr>
               ))}
             </tbody>
