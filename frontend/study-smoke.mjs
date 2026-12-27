@@ -83,6 +83,17 @@ try {
         }))
         assert.ok(fits, 'Book actions must stay inside their own card at ' + size)
       }
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.route('**/api/chat/stream', route => route.fulfill({
+        status: 503, json: { detail: 'Dịch vụ tạm thời gián đoạn.' },
+      }))
+      await page.getByRole('button', { name: 'Đăng ký mượn' }).first().click()
+      await page.getByRole('button', { name: 'Bỏ ngữ cảnh tài liệu' }).waitFor()
+      assert.match(await page.locator('#chat-question').inputValue(), /Giáo trình 1/)
+      assert.ok(await page.locator('.composer').evaluate(form => {
+        const input = form.querySelector('textarea')
+        return input.clientWidth > form.clientWidth / 2 && form.scrollWidth <= form.clientWidth
+      }), 'A restored book question and its send button must fit on mobile')
     }
     assert.deepEqual(errors, [])
     console.log('PASS Chrome', width)
