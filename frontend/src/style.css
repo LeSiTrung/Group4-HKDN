@@ -1116,6 +1116,14 @@ table code { background: var(--code-bg); color: var(--ink); border: 1px solid va
   .starter-icon { width: 30px; height: 30px; border-radius: 8px; }
   .starter-copy strong { font-size: 13px; margin: 0; line-height: 1.5; }
   .starter-copy > span, .starter-card .card-arrow { display: none; }
+  .starter-card:nth-child(-n+2) .starter-copy strong { display: none; }
+  .starter-card:nth-child(-n+2) .starter-copy > span {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+    text-wrap: balance;
+  }
   .composer { padding: 10px 11px 8px 13px; border-radius: 15px; }
   .composer-bottom { flex-wrap: wrap; margin-top: 6px; padding-top: 6px; }
   .composer .icon-button, .send-button { min-height: 44px; }
