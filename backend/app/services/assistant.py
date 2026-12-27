@@ -224,7 +224,13 @@ from .replies import (
     result,
     source,
 )
-from .retrieval import expand_library_terms, retrieve_knowledge
+from .retrieval import (
+    closest_guide,
+    expand_library_terms,
+    hybrid_search_enabled,
+    retrieve_knowledge,
+    supported_guide,
+)
 from .topic_request import (
     NOTHING_NAMED,
     book_year,
@@ -1161,13 +1167,14 @@ def _reply_about_named_book(ctx, criteria, group_room_info):
                 subject = None if any(criteria.get(name) for name in ('year', 'exclude_terms', 'quoted_title')) else _subject_with_an_owner(state, original_question, criteria['authors'], user, depth)
                 if subject:
                     return subject
-                return result(
+                fallback = result(
                     'Chưa có biểu ghi khớp đồng thời các tiêu chí bạn nêu trong danh mục đã rà soát của chatbot. '
                     f'Điều này không chứng minh thư viện không có sách. Bạn có thể kiểm tra trực tiếp trên {markdown_link("OPAC Thư viện UTH", OPAC_HOME_URL)} hoặc gửi kèm mã OPAC.',
                     'not_found',
                     sources=[{'title': 'Mở OPAC thư viện', 'url': OPAC_HOME_URL, 'checked_at': None}],
                     mode='catalog',
                 )
+                return _suggest_guide(ctx, fallback)
     return None
 
 
@@ -1552,7 +1559,40 @@ def _book_search_reply(
         return {**result('Chưa thấy kết quả theo từ khóa. '+notice+' Bạn có thể thử lại hoặc đổi từ khóa.',
                          'needs_confirmation',
                          suggestions=[original_question],mode='catalog'),'books':[],'context_query':question}
-    return nothing_found(original_question, question)
+    return _suggest_guide(ctx, nothing_found(original_question, question))
+
+
+def _campus_capacity(ctx, location):
+    """Resolve totals from branch-specific facilities, never live availability."""
+    q = ctx.intent_q
+    if (ctx.history or ctx.question != ctx.unquoted or ctx.book_id or ctx.raw_opac_id
+            or (location and location['status'] != 'answered')
+            or not re.search(r'\b(?:suc chua|chua (?:\w+ )?(?:\d+|bao nhieu) nguoi|'
+                             r'(?:bao nhieu|bn|tong(?: cong)?|so luong|may) (?:\w+ )?'
+                             r'(?:ghe(?: ngoi)?$|cho ngoi|may tinh|may noi mang))\b', q)
+            or re.search(r'\b(?:trong|con|dat|giu|gio|phat|phi|gia han|muon|tai khoan|mat khau)\b', q)
+            or OUTSIDE_TASK.search(q) or NON_LIBRARY_SERVICE.search(q) or presses_for_a_figure(q)):
+        return None
+    branches = requested_campuses(q)
+    if not branches:
+        return None
+    rows = ctx.published_rows()
+    selected = []
+    equipment = bool(re.search(r'\bmay (?:tinh|noi mang)\b', q))
+    for branch in sorted(branches):
+        matches = [row for row in rows if row['category'] == 'facilities'
+                   and requested_campuses(normalize(row['question'])) == {branch}
+                   and re.search(r'\b(?:cho ngoi|may tinh)\b', normalize(row['question']))]
+        if (len(matches) != 1 or not matches[0].get('source_url')
+                or (equipment and 'may tinh' not in normalize(matches[0]['answer']))
+                or matches[0]['status'] not in ('needs_confirmation', 'verified', 'reviewed_public')):
+            return None
+        selected.append(matches[0])
+    reply = reviewed_reply(selected)
+    if location:
+        return result(location['answer'] + '\n\n' + reply['answer'], reply['status'],
+                      location['sources'] + reply['sources'])
+    return reply
 
 
 def _service_rules_reply(ctx, index_rows, q):
@@ -1577,6 +1617,14 @@ def _service_rules_reply(ctx, index_rows, q):
             'needs_confirmation', [source(r) for r in policies[:2]])
     if (re.search(r'\b(?:bai bao|tap chi) (?:khoa hoc|hoc thuat|nghien cuu)\b', intent_q)
             and re.search(r'\b(?:nguon nao|o dau|co so du lieu nao|trang nao)\b', intent_q)):
+        language = re.search(r'\btieng \w+\b', intent_q)
+        if language:
+            specific = [r for r in index_rows if r['category'] in ('resources', 'web_resources')
+                        and language[0] in normalize(r['question'])
+                        and re.search(r'\b(?:tap chi|bai bao)\b', normalize(r['question']))]
+            if (len(specific) == 1 and specific[0].get('source_url')
+                    and specific[0]['status'] in ('verified', 'reviewed_public')):
+                return reviewed_reply(specific)
         guides = [r for r in index_rows if r['category'] == 'resources'
                   and r['status'] in ('verified','reviewed_public')
                   and re.search(r'\b(?:doaj|proquest)\b', normalize(r['answer']))
@@ -1620,6 +1668,15 @@ def _service_rules_reply(ctx, index_rows, q):
     lost_book=re.search(r'\b(?:lam |danh )?mat '+loan_item+r'\b',intent_q)
     damaged_book=re.search(r'\b(?:lam )?hong '+loan_item+r'\b',intent_q)
     return_book=re.search(r'\btra '+loan_item+r'\b',intent_q)
+    # In OPAC instructions, unaccented "tra" can mean "tra cứu" (look up).
+    if (return_book and not ctx.history and not depth and not book_id and not raw_opac_id and question == unquoted
+            and re.search(r'\bopac\b', intent_q)
+            and re.search(r'\b(?:cach|huong dan) tra (?:sach|tai lieu)\b', intent_q)
+            and not re.search(r'\btrả\b', question, re.IGNORECASE)
+            and not re.search(r'\b(?:quay|muon|tre|han|phi|phat|mat|hong|da tra)\b', intent_q)):
+        lookup = re.sub(r'\btra(?=\s+(?:sách|sach|tài liệu|tai lieu)\b)', 'tra cứu', question, count=1, flags=re.IGNORECASE)
+        if lookup != question:
+            return answer_question(state, lookup, on_stage=callback, user=user, _depth=depth + 1)
     late_return=return_book and re.search(r'\b(?:tre|muon|qua han)\b',intent_q[return_book.end():])
     return_procedure=return_book and re.search(r'\b(?:quay|can lam gi|lam the nao|lam sao|thu tuc|quy trinh|cach tra|tra o dau|co so khac)\b',intent_q)
     return_fee=return_procedure and re.search(r'\b(?:phi|'+PENALTY_WORD+r'|bao nhieu tien)\b',intent_q)
@@ -1739,6 +1796,10 @@ def _named_resource_reply(rows, ranked, intent_q):
                                 and term in normalize(' '.join([r['question'], *r['keywords']]))),None)
             if access_notice:
                 selected_resources.append(access_notice)
+            elif len(_NAMED_LIBRARY_RESOURCE.findall(intent_q)) == 1:
+                specific = supported_guide(intent_q, rows)
+                if specific and specific['category'] == 'web_resources' and term in normalize(specific['question']):
+                    return reviewed_reply([specific])
             guide_row=next((r for r in resource_rows if r['status'] in ('reviewed_public','verified')
                             and 'huong dan' in normalize(r['title']+' '+r['question'])
                             and r not in selected_resources),None)
@@ -1799,6 +1860,61 @@ _ASKS_LOAN_TERM = re.compile(
 )
 
 
+def _can_offer_guide(ctx):
+    q = ctx.intent_q
+    return not (ctx.history or ctx.book_id or ctx.raw_opac_id or ctx.question != ctx.unquoted or ctx.depth
+            or len(ctx.question) > 300 or '://' in ctx.question or presses_for_a_figure(q)
+            or _ASKS_FEE.search(q) or _ASKS_LOAN_TERM.search(q) or asks_library_hours(q)
+            or re.search(r'\b(?:gia han|mat khau|tai khoan|quy dinh|dat cho|gia ca)\b', q)
+            or re.search(r'\b(?:tiền|tien)\b', ctx.question, re.IGNORECASE)
+            or NON_LIBRARY_SERVICE.search(q) or OUTSIDE_TASK.search(q))
+
+
+CLOSEST_GUIDE = 'Mình chưa chắc đây là điều bạn hỏi. Hướng dẫn gần nhất: '
+
+
+def _suggest_guide(ctx, fallback, retrieval=None):
+    """Only replace generic dead ends, never a search result, action or follow-up."""
+    state, q = ctx.state, ctx.intent_q
+    if (state.settings.testing or os.getenv('ENABLE_VECTORS', 'true').lower() != 'true'
+            or not hybrid_search_enabled() or is_preview() or not _can_offer_guide(ctx)
+            or len(guide_parts(ctx.question)) != 1 or outside_definition(ctx.question)
+            or re.search(r'\b(?:dat|giu|dang k[iy]) (?:cho|truoc|muon|sach|giu)\b', q)
+            or not (library_subject(q) or re.search(r'\b(?:hoc lieu|muc luc|tim nang cao|tap chi|bai bao)\b', q))):
+        return fallback
+    if fallback['mode'] == 'catalog' and (
+            fallback['status'] != 'not_found' or not re.search(r'\b(?:dich vu|thu tuc|mua|khi nhan)\b', q)
+            or re.search(r'\b(?:tim|tra cuu|goi y|tac gia|nhan de|isbn|sach ve|tai lieu ve)\b', q)):
+        return fallback
+    rows = ctx.published_rows()
+    if retrieval is None:
+        retrieval = retrieve_knowledge(ctx.question, rows, state.vectors)
+    row = closest_guide(ctx.question, rows, retrieval)
+    if not row or published_rows(state.db, ids=[row['id']]) != [row]:
+        return fallback
+    notice = '\n\nBạn hãy xác nhận với thủ thư trước khi áp dụng.' if row['status'] == 'needs_confirmation' else ''
+    answer = f'{CLOSEST_GUIDE}**{row["question"]}**\n\n{reader_guide(row)}{notice}'
+    return result(answer, 'needs_confirmation', [source(row)],
+                  suggestions=[s for s in fallback['suggestions'] if s != row['question']])
+
+
+def _specific_guides(ctx, rows, anchor=None):
+    """Use a specific published guide only when each clause has its own support."""
+    q = ctx.intent_q
+    if not _can_offer_guide(ctx):
+        return None
+    if not (library_subject(q) or re.search(r'\b(?:tap chi|bai bao|muc luc)\b', q)):
+        return None
+    parts = [s for s in re.split(r'[,;?!\n]+|\s+(?:và|va|với lại|voi lai)\s+',
+                                 ctx.question, flags=re.IGNORECASE) if s.strip()]
+    if len(parts) != (2 if anchor else 1):
+        return None
+    guides = [supported_guide(part, rows) for part in parts]
+    if None in guides or (anchor and (anchor not in guides or guides[0] == guides[1])):
+        return None
+    return guide_reply(guides)
+
+
 def _knowledge_reply(
     ctx, *, asks_return_date, computer_service, guidance, index_rows, procedure, q, retrieval_question, rows,
 ):
@@ -1847,7 +1963,7 @@ def _knowledge_reply(
     if not ranked and not procedure and not english_policy_subject and not library_question(question,history):
         # Nothing else reads the message, so a longer one may be a subject as well: "excel nâng cao cho kế toán".
         listing = None if book_id is not None or raw_opac_id or guidance or question != unquoted else _as_book_search(state, original_question, user, depth, longest=12)
-        return listing or library_redirect(question)
+        return listing or _specific_guides(ctx, rows) or _suggest_guide(ctx, library_redirect(question))
     if not ranked and not procedure and not english_policy_subject and (
         not library_subject(question) or HOURS_CAMPUS_DAY_FOLLOWUP.fullmatch(normalized_clock_query(question))
     ):
@@ -1939,14 +2055,20 @@ def _knowledge_reply(
         combined=[row for row,_ in ranked[:2]]
         if multipart and all(row['status'] in ('reviewed_public','verified') and row['category'] not in ('hours','hours_reference','fees','policy','renewal') for row in combined):
             return result('\n\n'.join(row['answer'] for row in combined),sources=[source(row) for row in combined])
+        if not sensitive and not lexical_ranked and top['status'] != 'needs_confirmation':
+            guide = _specific_guides(ctx, rows)
+            if guide:
+                return guide
         offered = [*nearest_question.choices(close), *(r['question'] for r,_ in evidence_ranked[:3])]
-        return result('Có nhiều nội dung có thể liên quan. Bạn chọn câu hỏi gần nhất hoặc hỏi riêng từng ý nhé.', 'clarify', suggestions=list(dict.fromkeys(offered))[:4])
+        fallback = result('Có nhiều nội dung có thể liên quan. Bạn chọn câu hỏi gần nhất hoặc hỏi riêng từng ý nhé.', 'clarify', suggestions=list(dict.fromkeys(offered))[:4])
+        return fallback if sensitive else _suggest_guide(ctx, fallback, retrieval)
     if not sensitive and nearest_question.off_the_mark(state, original_question, (top['question'], *top['aliases']), close):
         # The best guide entry is about something else. Asking beats a sure answer to the wrong question.
         offered = nearest_question.choices(close)
         if not offered or bare_subject(original_question) and not library_subject(question):
-            return library_redirect(question)
-        return result(NOT_SURE_WHICH, 'clarify', suggestions=list(dict.fromkeys([*offered, 'Tôi muốn gặp thủ thư']))[:4])
+            return _suggest_guide(ctx, library_redirect(question), retrieval)
+        fallback = result(NOT_SURE_WHICH, 'clarify', suggestions=list(dict.fromkeys([*offered, 'Tôi muốn gặp thủ thư']))[:4])
+        return _suggest_guide(ctx, fallback, retrieval)
     if multipart and top['status'] in ('reviewed_public','verified') and top['category'] not in ('hours','hours_reference','fees','policy','renewal'):
         companion=next(
             (row for row, cand_score in ranked[1:3]
@@ -2033,13 +2155,14 @@ def _knowledge_reply(
         elif (generate_answer is llm_service.generate_answer
               and llm_service.last_generation_outcome() == 'abstained'
               and not (lexical_ranked and lexical_ranked[0][1] >= 0.70)):
-            return result(
+            fallback = result(
                 'Mình chưa tìm thấy thông tin trả lời trực tiếp câu hỏi này trong tài liệu thư viện hiện có. '
                 'Bạn có thể chọn chủ đề gần nhất bên dưới hoặc nêu rõ hơn dịch vụ cần hỗ trợ.',
                 'clarify',
                 suggestions=[r['question'] for r,_ in evidence_ranked[:3]],
                 mode='rag',
             )
+            return _suggest_guide(ctx, fallback, retrieval)
         elif provider_name()!='none':
             mode = 'fallback'
     if procedure:
@@ -2131,6 +2254,10 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         guides = service_guides(intent_q, turn_published_rows, catalog_query=criteria['has_concrete'] or asks_bibliography)
         # The two OPAC guides cover fields, Boolean operators and filters.
         advanced_search = len(guides) == 2 and all(g['category'] == 'opac' for g in guides)
+        if len(guides) == 1 and guides[0]['status'] in ('reviewed_public', 'verified'):
+            combined = _specific_guides(ctx, turn_published_rows(), guides[0])
+            if combined:
+                return combined
         if guides and len(guide_parts(question)) <= (3 if advanced_search else len(guides)):
             return guide_reply(guides)
     if not book_id and not raw_opac_id and not criteria['has_concrete'] and not group_room_info and question == unquoted:
@@ -2342,6 +2469,9 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
                           hours_answer['sources']+([source(room)] if room else []))
         return hours_answer
     campus_answer = answer_campus_info(state, intent_q, history, get_published_rows=turn_published_rows)
+    capacity = _campus_capacity(ctx, campus_answer)
+    if capacity:
+        return capacity
     if campus_answer is not None:
         return campus_answer
     group_room_answer = answer_group_room(intent_q, history, turn_published_rows)
