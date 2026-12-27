@@ -1,4 +1,4 @@
-# Kịch bản bảo vệ HKDN trong 10 phút (13 slide chính, 4 slide phụ)
+# Kịch bản bảo vệ HKDN trong 10 phút (14 slide chính, 5 slide phụ)
 
 ## 1. Chuẩn bị
 
@@ -8,14 +8,14 @@ Muốn tự tay trình diễn từng tính năng trên web, dùng [kịch bản 
 
 Chuẩn bị ba phần trình diễn:
 
-1. **Trên trang web thật**, hỏi, tra cứu và đóng phí. Slide 10 có mã QR để Hội đồng tự hỏi trên điện thoại. Ba tài khoản bạn đọc đã có sẵn phiếu mượn, phí trễ hạn, tủ sách và lịch sử trò chuyện. Địa chỉ và mật khẩu nằm trong `output/bao-ve/tai-khoan-demo-live.txt`.
+1. **Trên trang web thật**, hỏi, tra cứu và đóng phí. Slide 11 có mã QR để Hội đồng tự hỏi trên điện thoại. Ba tài khoản bạn đọc đã có sẵn phiếu mượn, phí trễ hạn, tủ sách và lịch sử trò chuyện. Địa chỉ và mật khẩu nằm trong `output/bao-ve/tai-khoan-demo-live.txt`.
 2. **Trên bản chạy ở máy trình chiếu** `http://127.0.0.1:18091`, dùng cho thao tác của thủ thư, quản trị và khi mất mạng.
    - Mở Docker Desktop trước, vì bản này dùng PostgreSQL trong một container riêng. Chạy `./scripts/defense.ps1 -Build -Demo`. Lần đầu mất hơn một phút để nạp danh mục. Lệnh này đặt lại năm tài khoản mẫu rồi mở trang. Mật khẩu và mã phiếu nằm trong `output/bao-ve/tai-khoan-demo.txt`.
    - Mở ba cửa sổ trình duyệt tách biệt và đăng nhập sẵn: Nguyễn Minh An (bạn đọc), Phạm Thu Hà (thủ thư), Võ Hoàng Nam (quản trị).
    - Tập xong, chạy `./scripts/defense.ps1 -Reset` để đưa dữ liệu về trạng thái đầu rồi đăng nhập lại.
    - Tệp cho phần nhập liệu là `output/real-import-test/uth-sample-new-and-existing.csv`.
    - Bản này dùng dữ liệu riêng, tắt mô hình AI và tìm theo nghĩa để thao tác ổn định. Nói rõ điều này với Hội đồng.
-3. **Video dự phòng** `output/bao-ve/video-demo.mp4`, dài khoảng hai phút, quay đúng các thao tác ở slide 10, 11 và 12. Mở thử trên máy trình chiếu trước giờ bảo vệ. Muốn quay lại, xem dòng đầu của `scripts/record_demo.mjs`.
+3. **Video dự phòng** `output/bao-ve/video-demo.mp4`, dài khoảng hai phút, quay đúng các thao tác ở slide 11, 12 và 13. Mở thử trên máy trình chiếu trước giờ bảo vệ. Muốn quay lại, xem dòng đầu của `scripts/record_demo.mjs`.
 
 Các tài khoản trên trang thật là dữ liệu nhóm tạo để trình diễn. Không cộng các phiếu mượn, câu hỏi và lượt đánh giá này vào số người dùng thật khi trả lời Hội đồng.
 
@@ -24,18 +24,21 @@ Các tài khoản trên trang thật là dữ liệu nhóm tạo để trình di
 | Thời gian | Slide | Nội dung cần nói |
 |---|---|---|
 | 0:00–0:20 | 1 | Giới thiệu nhóm. Slide dùng hình tuyến đường: mỗi câu hỏi đi qua đủ các trạm kiểm tra rồi mới tới người đọc. |
-| 0:20–1:10 | 2 | Một câu hỏi cần ba loại thông tin: danh mục, tình trạng mượn và quy định. Mỗi loại có độ tin cậy khác nhau. |
-| 1:10–1:50 | 3 | Một website cho sinh viên, thủ thư và quản trị viên. |
-| 1:50–2:50 | 4 | Mô hình AI chỉ chọn số thứ tự câu trong nguồn, máy chủ kiểm tra rồi mới gửi. Đây là slide quan trọng nhất. |
-| 2:50–3:30 | 5 | Điểm riêng: hỏi xong tìm và mượn được sách ngay. Nói rõ nhóm đối chiếu theo tài liệu công khai, chưa thử các hệ thống khác trên cùng bộ câu hỏi. |
-| 3:30–4:10 | 6 | PostgreSQL giữ dữ liệu gốc. AI hoặc Qdrant dừng thì vẫn trả trích đoạn có nguồn. |
-| 4:10–4:50 | 7 | Huấn luyện lại mô hình tìm kiếm trên dữ liệu UTH đưa Hit@5 từ 40,5% lên 87,5%. |
-| 4:50–5:30 | 8 | Kết hợp hai cách tìm đạt 92,4% trên 72 câu. Hơn hẳn tìm theo nghĩa, còn so với từ khóa thì mới là xu hướng vì p sau hiệu chỉnh khoảng 0,15. |
-| 5:30–6:10 | 9 | Bộ kiểm thử đạt hết, nhưng câu hỏi mới vẫn còn sai. Nêu tỷ lệ và cách nhóm sửa. |
-| 6:10–7:10 | 10 | Mời Hội đồng quét mã. Hỏi “Gợi ý giáo trình logistics”, “17h còn mở không?”, “Mượn luận văn về nhà được không?”. Mở nguồn của một câu trả lời. |
-| 7:10–8:20 | 11 | Trên máy trình chiếu: Minh An đăng ký mượn, đọc mã phiếu. Thu Hà tìm mã phiếu, xác nhận giao. Tìm “binh”, nhận lại cuốn quá hạn, website chốt phí, bấm **Xác nhận đã thu**. Còn thời gian thì đóng 12.000 đồng qua VNPAY thử nghiệm trên trang thật. |
-| 8:20–9:10 | 12 | Đăng nhập Hoàng Nam. Mở câu chatbot chưa trả lời được, soạn câu trả lời và hỏi thử. |
-| 9:10–10:00 | 13 | Kết quả, phần chưa làm được và ba bước tiếp theo. Mời Hội đồng đặt câu hỏi. |
+| 0:20–1:00 | 2 | Một câu hỏi cần ba loại thông tin: danh mục, tình trạng mượn và quy định. Mỗi loại có độ tin cậy khác nhau. |
+| 1:00–1:40 | 3 | Một website cho sinh viên, thủ thư và quản trị viên. |
+| 1:40–2:40 | 4 | Mô hình AI chỉ chọn số thứ tự câu trong nguồn, máy chủ kiểm tra rồi mới gửi. Đây là slide quan trọng nhất. |
+| 2:40–3:20 | 5 | Điểm riêng: hỏi xong tìm và mượn được sách ngay. Nói rõ nhóm đối chiếu theo tài liệu công khai, chưa thử các hệ thống khác trên cùng bộ câu hỏi. |
+| 3:20–4:00 | 6 | Hai điểm cần nhớ. “Mai em ghé lấy sách được không?” được trả lời từ phiếu của chính người hỏi, hạn giữ sách và giờ mở cửa ngày mai. Mỗi câu trả lời cho xem nó được tạo thế nào. |
+| 4:00–4:30 | 7 | PostgreSQL giữ dữ liệu gốc. AI hoặc Qdrant dừng thì vẫn trả trích đoạn có nguồn. |
+| 4:30–5:10 | 8 | Cùng một mô hình, 36 câu: trả lời theo trí nhớ đúng 1/24 và bịa 12 câu. Đọc tài liệu rồi tự viết đúng 10/24. Chọn câu có kiểm tra đúng 17/24, không bịa. Không suy ra cho ChatGPT. |
+| 5:10–5:45 | 9 | Kết hợp hai cách tìm đạt 92,4% trên 72 câu. Hơn hẳn tìm theo nghĩa, còn so với từ khóa thì mới là xu hướng vì p sau hiệu chỉnh khoảng 0,15. |
+| 5:45–6:20 | 10 | Bộ kiểm thử đạt hết, nhưng câu hỏi mới vẫn còn sai. Nêu tỷ lệ và cách nhóm sửa. |
+| 6:20–7:20 | 11 | Mời Hội đồng quét mã. Hỏi “Sách logistics tiếng Việt sau 2020”, “17h còn mở không?”, “Mượn luận văn về nhà được không?”. Mở nguồn của một câu trả lời. |
+| 7:20–8:30 | 12 | Trên máy trình chiếu: Minh An đăng ký mượn, đọc mã phiếu. Thu Hà tìm mã phiếu, xác nhận giao. Tìm “binh”, nhận lại cuốn quá hạn, website chốt phí, bấm **Xác nhận đã thu**. Còn thời gian thì đóng 12.000 đồng qua VNPAY thử nghiệm trên trang thật. |
+| 8:30–9:15 | 13 | Đăng nhập Hoàng Nam. Mở câu chatbot chưa trả lời được, soạn câu trả lời và hỏi thử. |
+| 9:15–10:00 | 14 | Kết quả, phần chưa làm được và ba bước tiếp theo. Mời Hội đồng đặt câu hỏi. |
+
+Năm slide phụ (15 đến 19) để trả lời câu hỏi: huấn luyện mô hình tìm kiếm, tốc độ, kiểm định, bảo mật, phân công.
 
 Lời nói đầy đủ của từng slide nằm trong phần ghi chú của tệp PowerPoint, mở bằng **Presenter View**.
 
@@ -44,7 +47,7 @@ Sau buổi trình bày, đăng xuất các phiên và dừng bản ở máy trì
 ## 3. Khi có sự cố
 
 - **Mất mạng**: bỏ phần quét mã, chuyển sang `http://127.0.0.1:18091`. Danh mục và câu hỏi dịch vụ vẫn hoạt động.
-- **Bản ở máy trình chiếu không mở được sau 30 giây**: mở `video-demo.mp4`. Nếu máy không phát được video thì dùng ảnh ở slide 3, 10, 11 và 12.
+- **Bản ở máy trình chiếu không mở được sau 30 giây**: mở `video-demo.mp4`. Nếu máy không phát được video thì dùng ảnh ở slide 3, 11, 12 và 13.
 - **Mất kết nối ngay sau khi bấm đăng ký mượn**: tải lại **Sách đang mượn** để xem phiếu đã có chưa, rồi mới bấm lại.
 - **Câu trả lời chậm**: mô hình AI chạy trên CPU nên câu cần tổng hợp có thể mất vài giây. Hỏi câu về giờ mở cửa hoặc tra sách trong lúc chờ.
 
@@ -70,7 +73,7 @@ Sau buổi trình bày, đăng xuất các phiên và dừng bản ở máy trì
 11. **Tìm kết hợp có thật sự hơn từ khóa không?** Recall@5 cao hơn 6,02 điểm, 8 câu tốt hơn và 1 câu kém hơn. p = 0,034, nhưng sau hiệu chỉnh Holm cho tám phép so sánh thì khoảng 0,15. Nhóm coi là xu hướng và cần thêm câu hỏi *(slide 15)*.
 12. **Vì sao trên 24 câu bổ sung, Hit@1 lại giảm?** Giảm từ 83,3% xuống 75,0%, tức hai câu. Chênh lệch này không có ý nghĩa thống kê (p = 0,635), trong khi Recall@5 tăng từ 83,3% lên 89,6%.
 13. **Ai soạn bộ câu hỏi kiểm chứng?** Bộ 20 câu đóng băng được soạn với sự hỗ trợ của AI từ tài liệu công khai, trước khi xem câu trả lời của hệ thống. Bộ này chưa được thủ thư thẩm định.
-14. **Vì sao chọn mô hình 1,7B chạy tại chỗ?** Không tốn phí theo lượt, câu hỏi của sinh viên không gửi ra ngoài. Mô hình chỉ chọn câu nên không cần quá lớn *(slide 5)*.
+14. **Vì sao chọn mô hình 1,7B chạy tại chỗ?** Không tốn phí theo lượt, câu hỏi của sinh viên không gửi ra ngoài. Mô hình chỉ chọn câu nên không cần quá lớn *(slide 5 và 6)*.
 
 **Về hệ thống**
 
@@ -85,7 +88,7 @@ Sau buổi trình bày, đăng xuất các phiên và dừng bản ở máy trì
 
 **So với chatbot khác**
 
-23. **Dự án hơn gì chatbot khác?** Nhóm nối việc hỏi với việc làm tại thư viện. Bạn đọc tìm sách của UTH, đăng ký mượn, thủ thư giao sách, website theo dõi hạn trả và phí. Trợ lý trả lời theo phiếu của chính người hỏi, ví dụ “Mai em ghé lấy sách được không?”. Mỗi câu trả lời cho xem nó được tạo thế nào. Câu chưa trả lời được thành việc để thủ thư bổ sung *(slide 5)*.
+23. **Dự án hơn gì chatbot khác?** Nhóm nối việc hỏi với việc làm tại thư viện. Bạn đọc tìm sách của UTH, đăng ký mượn, thủ thư giao sách, website theo dõi hạn trả và phí. Trợ lý trả lời theo phiếu của chính người hỏi, ví dụ “Mai em ghé lấy sách được không?”. Mỗi câu trả lời cho xem nó được tạo thế nào. Câu chưa trả lời được thành việc để thủ thư bổ sung *(slide 5 và 6)*.
 24. **ChatGPT cũng dẫn nguồn, vậy khác gì?** ChatGPT khi tìm trên web cũng có thể kèm liên kết. Ở đây, mô hình chỉ gửi số thứ tự câu, máy chủ lấy đúng câu đó trong kho kiến thức và kiểm tra trước khi gửi. Kho này do nhóm soạn theo trang của thư viện, có liên kết và ngày đối chiếu. Chọn đúng câu vẫn có thể lệch ý hỏi, nên nhóm không nói là luôn đúng.
 25. **Trường đã có chatbot chưa?** Nhóm tìm thấy kho mã Bot-UTH về học vụ, chưa xác minh được đó là dịch vụ chính thức. Trước buổi bảo vệ nên hỏi lại thư viện hoặc giảng viên.
 26. **Có chứng minh được là tốt hơn không?** Với chatbot khác thì chưa, nhóm chỉ đối chiếu theo tài liệu công khai. Nhóm đã so ba cách trả lời trên cùng mô hình, 36 câu hỏi. Mô hình trả lời theo trí nhớ đúng 1/24 câu có đáp án và bịa ở 12/36 câu. Ứng dụng đúng 17/24 và không bịa câu nào. Bộ câu nhỏ, nhóm tự soạn, công cụ AI chấm theo đáp án.
