@@ -2,6 +2,7 @@ import { memo, Suspense, useEffect, useId, useMemo, useRef, useState } from 'rea
 import { api, pickSafeUrl, quoteBookTitle } from '../services/chatApi.js'
 import { cleanBookDescription, displayDate, displayTime, ErrorNotice, ExternalLink, formatCirculationBadge, Icon, Status } from './UI.jsx'
 import { CirculationActionCard, GuideImage } from '@views'
+import AnswerOrigin from './AnswerOrigin.jsx'
 import PinBook from './PinBook.jsx'
 import { renderSafeMarkdown } from '../utils/safeMarkdown.jsx'
 import { getBookmarks, isBookmarked, subscribeBookmarks, toggleBookmark } from '../utils/bookmarks.js'
@@ -325,6 +326,7 @@ const ChatMessage = memo(function ChatMessage({
             </ul>
           </div>
         )}
+        {assistant && <AnswerOrigin item={item} />}
         {assistant && (
           <div className="message-actions">
             <button className={`text-button ${isSpeaking ? 'is-active' : ''}`} type="button" onClick={() => onSpeak(item)}>

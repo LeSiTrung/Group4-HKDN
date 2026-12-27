@@ -67,6 +67,7 @@ function sanitizeGuestMessage(item) {
       .map(src => ({
         ...(typeof src.title === 'string' ? { title: src.title } : {}),
         ...(safeUrl(src.url) ? { url: safeUrl(src.url) } : {}),
+        ...(typeof src.checked_at === 'string' ? { checked_at: src.checked_at } : {}),
       }))
       .filter(src => src.title || src.url)
   }

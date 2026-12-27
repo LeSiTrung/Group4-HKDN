@@ -528,6 +528,12 @@ input:focus, textarea:focus, select:focus { border-color: var(--primary); }
 .badge.info { color: var(--primary); background: var(--soft); border: 1px solid var(--soft-border); }
 
 
+.answer-origin { margin-top: 10px; max-width: 68ch; color: var(--muted); font-size: 13px; }
+.answer-origin summary { display: inline-flex; align-items: center; min-height: 32px; cursor: pointer; color: var(--primary); font-weight: 600; }
+.answer-origin summary::before { content: '▸'; margin-right: 6px; }
+.answer-origin[open] summary::before { content: '▾'; }
+.answer-origin ol { margin: 4px 0 0; padding-left: 22px; line-height: 1.6; }
+@media (pointer: coarse) { .answer-origin summary { min-height: 44px; } }
 .chat-source-group { margin-top: 12px; max-width: 68ch; }
 .chat-source-group > p { margin: 0; color: var(--muted); font-size: 12px; font-weight: 600; }
 .chat-source-group ul { margin: 2px 0 0; padding-left: 20px; }
