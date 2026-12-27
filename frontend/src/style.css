@@ -714,7 +714,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--primary); }
 .admin-search-actions > button { white-space: nowrap; }
 .admin-pills { margin-bottom: 16px; }
 
-.chat-books { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+.chat-books { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 12px; margin-top: 14px; }
 .chat-books--single { grid-template-columns: minmax(0, 560px); }
 .chat-books-note { grid-column: 1 / -1; font-size: 12px; color: var(--muted); margin-bottom: 0; }
 .chat-book-card {
@@ -749,7 +749,6 @@ a.chat-book-title:hover { color: var(--primary); text-decoration: underline; }
 .chat-book-link:hover { background: var(--soft); text-decoration: none; }
 .chat-book-link[aria-pressed='true'] { background: var(--soft); color: var(--primary); font-weight: 600; }
 .chat-book-followups { gap: 6px; }
-.chat-books:not(.chat-books--single) :is(.chat-book-actions, .chat-book-followups) { flex-wrap: nowrap; }
 .chat-books:not(.chat-books--single) .chat-book-save { margin-left: auto; min-width: 36px; padding: 5px; justify-content: center; }
 
 .book-details > h2 { font-family: var(--display); font-weight: 700; font-size: 22px; letter-spacing: -0.02em; margin-top: 12px; }
