@@ -682,9 +682,9 @@ def create_app(data_dir=None, testing=False, *, node=None, postgres_url=None):
     register_verifier_route(app)
 
     dist = ROOT.parent / 'frontend' / 'dist'
+    mimetypes.add_type('image/webp', '.webp')
+    mimetypes.add_type('font/woff2', '.woff2')
     if dist.is_dir():
-        mimetypes.add_type('image/webp', '.webp')
-        mimetypes.add_type('font/woff2', '.woff2')
         app.mount('/', StaticFiles(directory=dist, html=True), name='frontend')
 
     return app
