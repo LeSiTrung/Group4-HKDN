@@ -1,16 +1,64 @@
 # Truy xuất FAQ ngày 28/12/2026
 
-**Bản hiện tại phủ từng ý của câu hỏi ngay trong ba kết quả đầu.** Trên 100 câu cuối chưa dùng khi
+**Trên 200 câu mới, bản hiện tại đạt Recall@5 90,83%, so với 63,58% của từ khóa nâng cao và 66,83% của
+tìm theo nghĩa.** Nguồn đúng đứng đầu ở 151 câu. Khi chưa chắc, trợ lý đưa hướng dẫn gần nhất kèm nguồn
+thay cho lời hỏi lại chung.
+
+## Thay đổi
+
+- Mục được cả vector và BM25 toàn văn xếp đầu thì đứng đầu danh sách nguồn. Tập nguồn trong top 3 và top 5 không đổi.
+- Khi sắp trả lời "chưa hiểu" hoặc "chưa tìm thấy", trợ lý đưa một hướng dẫn nếu vector (từ 0,5) và BM25 cùng
+  chọn nó, hoặc vector từ 0,65 và hơn mục thứ hai 0,1. Câu trả lời ghi rõ "Mình chưa chắc đây là điều bạn hỏi"
+  và giữ trạng thái `needs_confirmation`. Câu hỏi về phí, giờ, gia hạn, đặt chỗ và dữ liệu cá nhân không dùng cách này.
+
+## Truy xuất trên câu mới
+
+E5-small INT8, 64 FAQ. Các cột so sánh ghi số câu tốt hơn/kém hơn/như nhau theo Recall@5.
+
+| Bộ | Số câu | Recall@3 (%) | Recall@5 (%) | Hit@1 (%) | Từ khóa nâng cao | Vector | Từ khóa cơ bản |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| final | 100 | 85,17 | 89,00 | 71,00 | 34/1/65 | 30/0/70 | 77/0/23 |
+| answer_final_2 | 100 | 88,33 | 92,67 | 80,00 | 35/1/64 | 33/1/66 | 74/0/26 |
+| **Gộp** | 200 | 86,75 | 90,83 | 75,50 | 69/2/129 | 63/1/136 | 151/0/49 |
+
+Hit@1 gộp của từ khóa nâng cao là 63,00%, của vector là 67,00%. Theo Recall@5,
+`final-067` và `answer2-037` kém từ khóa nâng cao, `answer2-015` kém vector. Theo Recall@3, so với từ khóa
+nâng cao là 64/7/129, so với vector là 55/2/143.
+
+## Câu trả lời trên bộ answer_final_2
+
+Bật E5, tắt LLM. 100 câu có FAQ trả lời, 50 câu không có. "Trước" là bản phủ từng ý.
+
+| | Trước | Sau |
+|---|---:|---:|
+| Câu có trích đúng nguồn | 37 | 46 |
+| Câu đủ mọi nguồn | 25 | 32 |
+| Trả lời chắc chắn nhưng sai nguồn | 10 | 10 |
+| Câu không có FAQ nhưng vẫn trả lời chắc chắn | 7 | 6 |
+
+Không câu nào mất nguồn đúng, 12 câu có nguồn đúng lên vị trí đầu và không câu nào tụt. Trong 14 câu trả lời
+thay đổi, một câu tệ hơn: `answer2-111` hỏi tặng sách cũ nhưng được gợi ý hướng dẫn xuất bản giáo trình,
+có ghi chưa chắc.
+
+- **Cách kiểm tra:** mã chốt ở `67f871c`. Bộ answer_final_2 được viết ở một phiên riêng chỉ đọc 64 FAQ và đo một lần
+  sau khi chốt mã. Bộ final chưa từng được dùng để chỉnh, đây là lần đo thứ hai của nó, sau khi mã đổi.
+- **Còn yếu:** khi tắt LLM, hơn một nửa câu có FAQ vẫn chưa nhận được nguồn đúng trong câu trả lời, dù nguồn đã
+  nằm trong năm kết quả đầu ở phần lớn trường hợp.
+- Tất cả câu mới do nhóm soạn với AI hỗ trợ, không phải câu hỏi thực của bạn đọc.
+
+## Bản trước: phủ từng ý của câu hỏi
+
+**Bản này phủ từng ý của câu hỏi ngay trong ba kết quả đầu.** Trên 100 câu cuối chưa dùng khi
 phát triển, Recall@3 tăng từ 73,17% lên 85,17%, Recall@5 từ 81,00% lên 89,00%. Đổi lại, 3 câu kém đi ở
 ba vị trí đầu và 1 câu kém đi ở năm vị trí đầu.
 
-## Thay đổi
+### Thay đổi
 
 Giữ nguồn đứng đầu. Các vị trí sau lấy thêm từ kết quả tìm theo nghĩa, từng vế của câu hỏi (tối đa ba vế)
 và BM25 toàn văn, chỉ khi có đủ từ khớp trong tiêu đề, cách hỏi hoặc từ khóa của mục đó.
 Thứ hạng và điểm dùng để quyết định trả lời, hỏi lại hay từ chối được giữ riêng, không đổi.
 
-## Kết quả của bản hiện tại
+### Kết quả của bản phủ từng ý
 
 E5-small INT8, 64 FAQ. Các cột so sánh ghi số câu tốt hơn/kém hơn/như nhau theo Recall@5.
 
@@ -36,7 +84,7 @@ Theo Recall@3, so với từ khóa nâng cao là 31/3/66, vector 28/1/71, bản 
 - **Độ trễ truy xuất** trên 100 câu blind và confirm × 3 lượt, không cache: p50 từ 15,8 lên 17,2 ms, p95 từ 24,1 lên 29,5 ms.
 - Tất cả câu mới do nhóm soạn với AI hỗ trợ, không phải câu hỏi thực của bạn đọc.
 
-## Kiểm tra
+### Kiểm tra của bản phủ từng ý
 
 RAG public-faqs 90/92 và evaluate 48/49 khi bật vector và tắt LLM, giống hệt trước khi sửa. Khi tắt vector,
 bản sau khi sửa đạt 92/92 và 49/49, bộ OWASP offline đều đạt. Pytest đầy đủ chạy trên Linux trong CI của PR.
