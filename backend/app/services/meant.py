@@ -8,7 +8,8 @@ from collections import Counter
 from functools import lru_cache
 from math import log
 
-from . import nearest_question, spelling
+from . import llm_service, nearest_question, spelling
+from .asked_subject import is_no_subject
 from .catalog import normalize_catalog, public_books_by_ids
 from .compared_topics import compare_topics
 from .core_subject import searches_left, writer_left
@@ -194,7 +195,53 @@ def _unconfirmed(message, reply):
             'suggestions': list(dict.fromkeys([*nearby[:2], 'Tôi muốn gặp thủ thư', 'Thư viện ở đâu?']))[:3]}
 
 
-def reply_as_meant(state, message, answer, history=None):
+_SERVICE_BUTTON = {
+    'gio_mo_cua': 'Thư viện mở cửa mấy giờ?', 'dia_chi': 'Thư viện ở đâu?',
+    'cach_muon': 'Mượn sách thế nào?', 'tra_sach': 'Trả sách ở đâu?', 'gia_han': 'Gia hạn sách thế nào?',
+    'phi_phat': 'Phí trễ hạn là bao nhiêu?', 'mat_hong': 'Làm mất sách thì sao?',
+    'the': 'Vào thư viện UTH cần thẻ gì?', 'tai_khoan': 'Quên mật khẩu thì làm sao?',
+    'doc_so': 'Tìm tài liệu số và tải ebook thế nào?', 'phong_doc': 'Đặt phòng học nhóm thế nào?',
+    'in_an': 'Thư viện có dịch vụ photocopy không?', 'loi_web': 'Website bị lỗi thì làm sao?',
+    'sach_cua_toi': 'Tôi đang mượn những sách nào?', 'nguoi_moi': 'Bạn làm được gì?',
+}
+
+
+def _rescue(state, message, answer, history, reply, on_stage):
+    if (reply.get('sources') or reply.get('status') not in ('clarify', 'not_found')
+            or not (NOT_SURE_WHICH in reply['answer'] or 'chưa hiểu chắc ý bạn' in reply['answer']
+                    or 'Mình chưa thấy tài liệu nào khớp với **' in reply['answer'])
+            or _PRIVATE.search(normalize_catalog(message)) or llm_service.provider_name() != 'ollama' or llm_service._has_prompt_injection(message)):
+        return reply
+    if on_stage:
+        on_stage('generating', 'Đang xử lý câu hỏi...')
+    previous = next((t['content'] for t in reversed(history or []) if t.get('role') == 'user'), '')
+    if _PRIVATE.search(normalize_catalog(previous)):
+        previous = ''
+    hint = llm_service.suggest_subject(message, previous, state.settings)
+    if not hint or not isinstance(hint.get('loai'), str) or not isinstance(hint.get('chu_de'), str):
+        return reply
+    button = _SERVICE_BUTTON.get(hint['loai'])
+    if button:
+        return {**reply, 'suggestions': list(dict.fromkeys([button, *reply.get('suggestions', [])]))[:4]}
+    topic = hint['chu_de'].strip()
+    key = normalize_catalog(topic)
+    if (hint['loai'] != 'tim_sach' or not re.fullmatch(r'[\w+# -]{2,60}', topic) or '_' in topic
+            or not any(c.isalpha() for c in topic) or is_no_subject(topic) or _SERVICE_MARK.search(key)
+            or key in {'sach', 'tai lieu', 'giao trinh', 'mon hoc', 'sach giao khoa', 'ebook', 'pdf', 'book', 'books', 'library', 'textbook'}
+            or f' {key} ' not in f' {normalize_catalog(message)} '):
+        return reply
+    search = f'Tìm sách về {topic}'
+    found = answer(search)
+    if found.get('mode') != 'catalog' or not found.get('books') or not found.get('sources'):
+        return reply
+    for book in found['books']:
+        fields = (book['title'], book.get('subjects'), (book.get('marc') or {}).get('subjects'))
+        if any(f' {key} ' in f' {normalize_catalog(field)} ' for field in fields if field):
+            return _with_lead(found, f'{UNDERSTOOD}**{search}**')
+    return reply
+
+
+def reply_as_meant(state, message, answer, history=None, *, on_stage=None):
     """Apply the last fallback only after all readings and reviewed answers have had their turn."""
     reply = _read_question(state, message, answer, history)
     if reply.get('books') or reply.get('circulation_action') or reply.get('mode') == 'circulation':
@@ -203,13 +250,12 @@ def reply_as_meant(state, message, answer, history=None):
             and 'liên hệ thư viện' in reply['answer'] and 'lic@' not in reply['answer']):
         return {**reply, 'answer': reply['answer'] + '\n\n' + CONTACT_LINES,
                 'sources': [*reply.get('sources', []), {'title': _CONTACT_PAGE[0], 'url': _CONTACT_PAGE[1], 'checked_at': None}]}
-    if reply.get('unsure') in ('message', 'service', 'policy') or MANY_CLOSE in reply['answer'] or NOT_SURE_WHICH in reply['answer']:
-        if nearest_question.choices(nearest_question.nearest(state, message)):
-            return reply
+    unresolved = reply.get('unsure') in ('message', 'service', 'policy') or MANY_CLOSE in reply['answer'] or NOT_SURE_WHICH in reply['answer']
+    if unresolved and not nearest_question.choices(nearest_question.nearest(state, message)):
         missing = _unconfirmed(message, reply)
         if missing:
             return missing
-    return reply
+    return _rescue(state, message, answer, history, reply, on_stage)
 
 
 def _read_question(state, message, answer, history):

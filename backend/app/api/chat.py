@@ -281,7 +281,7 @@ _BROKEN_RULE = (LookupError, TypeError, ValueError, AttributeError, StopIteratio
 _COULD_NOT_READ = 'Mình chưa đọc được câu này do lỗi phía mình, và lỗi đã được ghi lại. Bạn thử viết lại bằng câu khác, hoặc chọn một câu bên dưới nhé.'
 
 
-def _run_answer(request: Request, payload: ChatRequest, history, user=None):
+def _run_answer(request: Request, payload: ChatRequest, history, user=None, on_stage=None):
     answer_fn = request.app.state.answer
     params = inspect.signature(answer_fn).parameters
     kwargs = {}
@@ -317,7 +317,7 @@ def _run_answer(request: Request, payload: ChatRequest, history, user=None):
         result = reply_to(payload.message)
     else:
         history = history_as_meant(state, history)
-        result = reply_as_meant(state, payload.message, reply_to, history)
+        result = reply_as_meant(state, payload.message, reply_to, history, on_stage=on_stage)
     result.pop('unsure', None)
     summary_question = result.pop('_summary_question')
     if not is_injected:
@@ -382,7 +382,7 @@ async def chat_stream(payload: ChatRequest, request: Request, user: OptionalUser
         def run_turn():
             try:
                 with stage_callback(on_stage):
-                    result = _run_answer(request, payload, history, user)
+                    result = _run_answer(request, payload, history, user, on_stage)
                 if cancelled.is_set():
                     return
                 saved_cid, mid = _persist_reply(

@@ -539,6 +539,8 @@ def _default_generate(messages, schema):
         model = os.getenv('LLM_MODEL', 'qwen3:1.7b')
         endpoint = os.getenv('OLLAMA_URL', 'http://127.0.0.1:11434').rstrip('/')
         keep_alive, ollama_options = _resolve_ollama_options(opts)
+        if schema is _SUBJECT_SCHEMA:
+            ollama_options['num_predict'] = 48
 
     cache_ttl = _cache_ttl_seconds(opts)
     cache_key = _cache_key(provider, model, endpoint, messages, schema, ollama_options['num_ctx'], ollama_options['num_predict']) if cache_ttl > 0 else None
@@ -556,7 +558,7 @@ def _default_generate(messages, schema):
             active = _PENDING.setdefault(flight, done)
         if active is not done:
             try:
-                outcome = active.result(timeout=_timeout_seconds())
+                outcome = active.result(timeout=opts.get('request_timeout', _timeout_seconds()))
             except TimeoutError:
                 return None
             if outcome == 'abstained':
@@ -601,6 +603,7 @@ def _request_generation(provider, endpoint, model, messages, schema, keep_alive,
             if provider == 'ollama':
                 response = http.post(
                     endpoint + '/api/chat',
+                    **({'timeout': opts['request_timeout']} if 'request_timeout' in opts else {}),
                     json={
                         'model': model,
                         'messages': messages,
@@ -631,6 +634,14 @@ def _request_generation(provider, endpoint, model, messages, schema, keep_alive,
         if not isinstance(result, dict):
             logger.warning('LLM returned non-object JSON payload')
             return None
+        if schema is _SUBJECT_SCHEMA:
+            if (set(result) != {'loai', 'chu_de'} or not isinstance(result['loai'], str)
+                    or result['loai'] not in _KINDS or not isinstance(result['chu_de'], str) or len(result['chu_de']) > 60):
+                return None
+            _clear_unreachable(provider, endpoint, model or '')
+            if cache_key is not None:
+                _cache_put(cache_key, result, cache_ttl)
+            return result
         if schema.get('required') == ['question']:
             result = {'answer': result.get('question')}
         answer = result.get('answer')
@@ -661,6 +672,64 @@ def _request_generation(provider, endpoint, model, messages, schema, keep_alive,
 
 
 _generate = _default_generate
+
+
+_KINDS = {
+    'tim_sach': 'cần sách, giáo trình, tài liệu, nguồn tham khảo về một môn hay chủ đề (kể cả sắp thi, làm đồ án, bí ý tưởng)',
+    'gio_mo_cua': 'giờ mở cửa, ngày nghỉ, lễ Tết',
+    'dia_chi': 'thư viện ở đâu, cơ sở nào',
+    'cach_muon': 'cách mượn, đăng ký, nhận sách',
+    'tra_sach': 'trả sách',
+    'gia_han': 'gia hạn, chưa đọc xong',
+    'phi_phat': 'trễ hạn, phí, tiền phạt',
+    'mat_hong': 'làm mất, làm hỏng, ướt, rách sách',
+    'the': 'thẻ thư viện, thẻ sinh viên',
+    'tai_khoan': 'đăng nhập, mật khẩu, mã xác minh',
+    'doc_so': 'đọc, tải luận văn, ebook, PDF trên mạng',
+    'phong_doc': 'chỗ ngồi, học nhóm, phòng đọc',
+    'in_an': 'in, photo, scan',
+    'loi_web': 'trang web lỗi, bấm không được',
+    'sach_cua_toi': 'sách mình đang mượn, đang giữ, phiếu của mình',
+    'nguoi_moi': 'người mới chưa biết dùng thư viện',
+    'khac': 'không thuộc thư viện',
+}
+_EXAMPLES = (
+    ('', 'mai thi triết mà chưa có gì trong tay', 'tim_sach', 'triết'),
+    ('Sách kế toán có không?', 'thôi cho mình xem kinh tế lượng', 'tim_sach', 'kinh tế lượng'),
+    ('Thứ hai cơ sở 2 mở mấy giờ?', 'thế còn chủ nhật', 'gio_mo_cua', ''),
+    ('', 'nhấn gia hạn mà trang cứ đứng im, chán ghê', 'loi_web', ''),
+    ('', 'em ghé quầy photo vài trang được hông', 'in_an', ''),
+    ('', 'đang viết khóa luận về giá vé máy bay mà bế tắc', 'tim_sach', 'giá vé máy bay'),
+    ('', 'thời tiết Đà Lạt hôm nay', 'khac', ''),
+    ('', 'cuốn em cầm về bị cún cắn', 'mat_hong', ''),
+    ('', 'giải giúp bài toán này', 'khac', ''),
+)
+_SUBJECT_SCHEMA = {
+    'type': 'object', 'additionalProperties': False, 'required': ['loai', 'chu_de'],
+    'properties': {'loai': {'type': 'string', 'enum': list(_KINDS)}, 'chu_de': {'type': 'string', 'maxLength': 60}},
+}
+
+
+def suggest_subject(question, previous='', settings=None):
+    # Only the local model may propose a topic. No facts or actions.
+    if provider_name() != 'ollama' or len(question) > MAX_MODEL_MESSAGE_CHARS or _has_prompt_injection(question):
+        return None
+
+    def user(before, text):
+        prefix = f'Câu trước: {before}\n' if before else ''
+        return {'role': 'user', 'content': prefix + 'Tin nhắn: ' + text}
+
+    prompt = ('Phân loại tin nhắn sinh viên gửi thư viện trường đại học. Chọn đúng một loại:\n'
+              + '\n'.join(f'- {k}: {v}' for k, v in _KINDS.items())
+              + '\nchu_de: chép nguyên cụm môn học hoặc chủ đề sách từ tin nhắn, bỏ mọi từ khác. Không phải tìm sách thì để trống.')
+    messages = [{'role': 'system', 'content': prompt}]
+    for before, text, kind, topic in _EXAMPLES:
+        messages.extend([user(before, text), {'role': 'assistant', 'content': json.dumps({'loai': kind, 'chu_de': topic}, ensure_ascii=False)}])
+    if len(previous) > 160 or _has_prompt_injection(previous):
+        previous = ''
+    messages.append(user(_neutralize_prompt_tags(previous), _neutralize_prompt_tags(question)))
+    with runtime_options(settings, num_predict=48, queue_timeout=0, request_timeout=min(4.0, _timeout_seconds())):
+        return _generate(messages, _SUBJECT_SCHEMA)
 
 
 def extract_book_topic(question):
