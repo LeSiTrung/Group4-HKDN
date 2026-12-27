@@ -1,5 +1,6 @@
 """Hybrid retrieval over current library sources; excerpts remain source substrings."""
 import hashlib
+import itertools
 import logging
 import math
 import os
@@ -256,6 +257,38 @@ class RetrievalMetrics:
 
 
 _CLAUSE_BREAK = re.compile(r'[,;?!\n]+|\s+(?:và|va|với|voi|còn|con)\s+', re.IGNORECASE)
+
+
+def supported_guide(text, rows):
+    """Check the best full-text match against both the topic and the actual passage."""
+    terms = tokens(text) - _RERANK_FUNCTION_WORDS - _SUPPLEMENT_GENERIC
+    if len(terms) < 4:
+        return None
+    hits = _bm25_rank(text, rows)
+    if not hits:
+        return None
+    row = next(r for r in rows if r['id'] == hits[0])
+    if (row['category'] not in ('opac', 'web_resources', 'about', 'publishing')
+            or row['status'] not in ('verified', 'reviewed_public') or not row.get('source_url')):
+        return None
+    metadata = terms.intersection(_words(row))
+    shared = metadata | terms.intersection(_answer_terms(row['answer']))
+    if len(metadata) < 2 or len(shared) < max(4, len(terms) * 0.5):
+        return None
+
+    def pairs(value):
+        words = normalize(value).split()
+        return {(a, b) for a, b in itertools.pairwise(words) if a in terms or b in terms}
+
+    # A lone phrase repeated in the answer and aliases is still a single clue.
+    asked = pairs(text)
+    topics = set().union(*(pairs(s) for s in (row['question'], *row['aliases'], *row['keywords'])))
+    body = asked & pairs(row['answer'])
+    if not any(set(a).isdisjoint(b) for a in asked & topics for b in body):
+        return None
+    if any(r['id'] != row['id'] and normalize(r['question']) == normalize(row['question']) for r in rows):
+        return None
+    return row
 
 
 def _clause_sources(question, rows, by_id):

@@ -224,7 +224,7 @@ from .replies import (
     result,
     source,
 )
-from .retrieval import expand_library_terms, retrieve_knowledge
+from .retrieval import expand_library_terms, retrieve_knowledge, supported_guide
 from .topic_request import (
     NOTHING_NAMED,
     book_year,
@@ -1561,7 +1561,8 @@ def _campus_capacity(ctx, location):
     if (ctx.history or ctx.question != ctx.unquoted or ctx.book_id or ctx.raw_opac_id
             or (location and location['status'] != 'answered')
             or not re.search(r'\b(?:suc chua|chua (?:\w+ )?(?:\d+|bao nhieu) nguoi|'
-                             r'(?:bao nhieu|bn|tong|so luong|may) (?:\w+ )?(?:ghe|cho ngoi|may tinh|may noi mang))\b', q)
+                             r'(?:bao nhieu|bn|tong(?: cong)?|so luong|may) (?:\w+ )?'
+                             r'(?:ghe(?: ngoi)?$|cho ngoi|may tinh|may noi mang))\b', q)
             or re.search(r'\b(?:trong|con|dat|giu|gio|phat|phi|gia han|muon|tai khoan|mat khau)\b', q)
             or OUTSIDE_TASK.search(q) or NON_LIBRARY_SERVICE.search(q) or presses_for_a_figure(q)):
         return None
@@ -1609,6 +1610,14 @@ def _service_rules_reply(ctx, index_rows, q):
             'needs_confirmation', [source(r) for r in policies[:2]])
     if (re.search(r'\b(?:bai bao|tap chi) (?:khoa hoc|hoc thuat|nghien cuu)\b', intent_q)
             and re.search(r'\b(?:nguon nao|o dau|co so du lieu nao|trang nao)\b', intent_q)):
+        language = re.search(r'\btieng \w+\b', intent_q)
+        if language:
+            specific = [r for r in index_rows if r['category'] in ('resources', 'web_resources')
+                        and language[0] in normalize(r['question'])
+                        and re.search(r'\b(?:tap chi|bai bao)\b', normalize(r['question']))]
+            if (len(specific) == 1 and specific[0].get('source_url')
+                    and specific[0]['status'] in ('verified', 'reviewed_public')):
+                return reviewed_reply(specific)
         guides = [r for r in index_rows if r['category'] == 'resources'
                   and r['status'] in ('verified','reviewed_public')
                   and re.search(r'\b(?:doaj|proquest)\b', normalize(r['answer']))
@@ -1771,6 +1780,10 @@ def _named_resource_reply(rows, ranked, intent_q):
                                 and term in normalize(' '.join([r['question'], *r['keywords']]))),None)
             if access_notice:
                 selected_resources.append(access_notice)
+            elif len(_NAMED_LIBRARY_RESOURCE.findall(intent_q)) == 1:
+                specific = supported_guide(intent_q, rows)
+                if specific and specific['category'] == 'web_resources' and term in normalize(specific['question']):
+                    return reviewed_reply([specific])
             guide_row=next((r for r in resource_rows if r['status'] in ('reviewed_public','verified')
                             and 'huong dan' in normalize(r['title']+' '+r['question'])
                             and r not in selected_resources),None)
@@ -1831,6 +1844,28 @@ _ASKS_LOAN_TERM = re.compile(
 )
 
 
+def _specific_guides(ctx, rows, anchor=None):
+    """Use a specific published guide only when each clause has its own support."""
+    q = ctx.intent_q
+    if (ctx.history or ctx.book_id or ctx.raw_opac_id or ctx.question != ctx.unquoted or ctx.depth
+            or len(ctx.question) > 300 or '://' in ctx.question or presses_for_a_figure(q)
+            or _ASKS_FEE.search(q) or _ASKS_LOAN_TERM.search(q) or asks_library_hours(q)
+            or re.search(r'\b(?:gia han|mat khau|tai khoan|quy dinh|dat cho|gia ca)\b', q)
+            or re.search(r'\b(?:tiền|tien)\b', ctx.question, re.IGNORECASE)
+            or NON_LIBRARY_SERVICE.search(q) or OUTSIDE_TASK.search(q)):
+        return None
+    if not (library_subject(q) or re.search(r'\b(?:tap chi|bai bao|muc luc)\b', q)):
+        return None
+    parts = [s for s in re.split(r'[,;?!\n]+|\s+(?:và|va|với lại|voi lai)\s+',
+                                 ctx.question, flags=re.IGNORECASE) if s.strip()]
+    if len(parts) != (2 if anchor else 1):
+        return None
+    guides = [supported_guide(part, rows) for part in parts]
+    if None in guides or (anchor and (anchor not in guides or guides[0] == guides[1])):
+        return None
+    return guide_reply(guides)
+
+
 def _knowledge_reply(
     ctx, *, asks_return_date, computer_service, guidance, index_rows, procedure, q, retrieval_question, rows,
 ):
@@ -1879,7 +1914,7 @@ def _knowledge_reply(
     if not ranked and not procedure and not english_policy_subject and not library_question(question,history):
         # Nothing else reads the message, so a longer one may be a subject as well: "excel nâng cao cho kế toán".
         listing = None if book_id is not None or raw_opac_id or guidance or question != unquoted else _as_book_search(state, original_question, user, depth, longest=12)
-        return listing or library_redirect(question)
+        return listing or _specific_guides(ctx, rows) or library_redirect(question)
     if not ranked and not procedure and not english_policy_subject and (
         not library_subject(question) or HOURS_CAMPUS_DAY_FOLLOWUP.fullmatch(normalized_clock_query(question))
     ):
@@ -1971,6 +2006,10 @@ def _knowledge_reply(
         combined=[row for row,_ in ranked[:2]]
         if multipart and all(row['status'] in ('reviewed_public','verified') and row['category'] not in ('hours','hours_reference','fees','policy','renewal') for row in combined):
             return result('\n\n'.join(row['answer'] for row in combined),sources=[source(row) for row in combined])
+        if not sensitive and not lexical_ranked and top['status'] != 'needs_confirmation':
+            guide = _specific_guides(ctx, rows)
+            if guide:
+                return guide
         offered = [*nearest_question.choices(close), *(r['question'] for r,_ in evidence_ranked[:3])]
         return result('Có nhiều nội dung có thể liên quan. Bạn chọn câu hỏi gần nhất hoặc hỏi riêng từng ý nhé.', 'clarify', suggestions=list(dict.fromkeys(offered))[:4])
     if not sensitive and nearest_question.off_the_mark(state, original_question, (top['question'], *top['aliases']), close):
@@ -2163,6 +2202,10 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         guides = service_guides(intent_q, turn_published_rows, catalog_query=criteria['has_concrete'] or asks_bibliography)
         # The two OPAC guides cover fields, Boolean operators and filters.
         advanced_search = len(guides) == 2 and all(g['category'] == 'opac' for g in guides)
+        if len(guides) == 1 and guides[0]['status'] in ('reviewed_public', 'verified'):
+            combined = _specific_guides(ctx, turn_published_rows(), guides[0])
+            if combined:
+                return combined
         if guides and len(guide_parts(question)) <= (3 if advanced_search else len(guides)):
             return guide_reply(guides)
     if not book_id and not raw_opac_id and not criteria['has_concrete'] and not group_room_info and question == unquoted:
