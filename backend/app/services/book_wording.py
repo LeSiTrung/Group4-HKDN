@@ -80,6 +80,13 @@ def plain_book_request(question):
         return None
     pairs = _typed_words(question)
     text = _folded(pairs)
+    # Only a subject slot may turn "ai" (who) or "ml" (volume) into a field of study.
+    short = re.fullmatch(
+        rf'{_LEAD}{_NOUN}(?: (?:ve|mon|nganh|hoc|chu de))* (?P<topic>ai|ml)'
+        rf'(?P<level> cho nguoi moi(?: bat dau)?| co ban| nhap mon)?{_TAIL}', text)
+    if short and _spelled(pairs, text, short).isascii():
+        subject = {'ai': 'trí tuệ nhân tạo', 'ml': 'học máy'}[short['topic']]
+        return 'Tìm sách về ' + subject + (' cho người mới bắt đầu' if short['level'] else '')
     if (_BOOK_CUE.search(text) or len(pairs) <= 2) and any(folded in _SHORT for _, folded in pairs):
         spelled = ' '.join(_SHORT.get(folded, word) for word, folded in pairs)
         if normalize_catalog(spelled) != text:

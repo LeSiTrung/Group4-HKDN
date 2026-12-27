@@ -825,22 +825,30 @@ def _local_matches(db_factory, query, kind, field, *, fuzzy, prefer_phrase=False
     return ([_copy_book(row) for row in rows] if copy_rows else rows), precise
 
 
-def _rank_keyword_rows(rows,normalized,words,languages,*,fuzzy):
+def _rank_keyword_rows(rows,normalized,words,languages,*,fuzzy,phrase_matched=False):
     required=_required_terms(words)
     exact_needles=tuple(f' {word} ' for word in words) if not fuzzy else ()
     fuzzy_matchers={word:partial(_similar_words,word) for word in words if len(word)>=4} if fuzzy else {}
     query_isbns = set(_extract_query_isbns(normalized))
+    # A verified phrase already contains every exact word. Adding author,
+    # year and description can only change token boundaries for C ++ / C #.
+    check_text = (fuzzy or not phrase_matched or query_isbns or 'c' in words
+                  or '+' in normalized or '#' in normalized)
     ranked=[]
     complete=[]
     for row in rows:
-        text=_normalized_metadata(' '.join(row[k] or '' for k in
-                                           ('title','author','year','subjects','description','marc_subjects','marc_summary')))
-        isbn_hit = bool(query_isbns and query_isbns.intersection(_extract_query_isbns(text)))
-        if exact_needles and not isbn_hit:
-            padded=f' {text} '
-            if not all(needle in padded for needle in exact_needles):
-                continue
-        corpus=set(text.split()) if fuzzy else words
+        isbn_hit = False
+        corpus = words
+        if check_text:
+            text=_normalized_metadata(' '.join(row[k] or '' for k in
+                                               ('title','author','year','subjects','description','marc_subjects','marc_summary')))
+            isbn_hit = bool(query_isbns and query_isbns.intersection(_extract_query_isbns(text)))
+            if exact_needles and not isbn_hit:
+                padded=f' {text} '
+                if not all(needle in padded for needle in exact_needles):
+                    continue
+            if fuzzy:
+                corpus=set(text.split())
         if not required<=corpus and not isbn_hit:
             continue
         if not _matches_programming_topic(row,languages):
@@ -1234,7 +1242,7 @@ def _search_phrase_cached(db_factory, revision, normalized, kind, languages):
     ]
     if not filtered:
         return ()
-    return tuple(_rank_keyword_rows(filtered, normalized, words, languages, fuzzy=False))
+    return tuple(_rank_keyword_rows(filtered, normalized, words, languages, fuzzy=False, phrase_matched=True))
 
 
 def _search_phrase_fast(db_factory, normalized, kind, languages, copy_rows=True):

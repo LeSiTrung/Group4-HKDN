@@ -65,7 +65,7 @@ from .topic_request import (
 
 _LIST_NEWEST = re.compile(
     r'(?:(?:vay|the|con|trong (?:do|so do|danh sach(?: nay)?)|thi) )*(?:(?:sach|cuon|quyen|tai lieu|ban)(?: nao)? )?'
-    r'(?:(?:la|xuat ban|co nam) )*(?P<order>moi|cu|gan day) nhat(?: (?:la )?(?:cuon|quyen|sach)(?: nao)?| vay| the| a)*'
+    r'(?:(?:la|ra|xuat ban|co nam) )*(?P<order>moi|cu|gan day) nhat(?: (?:la )?(?:cuon|quyen|sach)(?: nao)?| vay| the| a)*'
 )
 _LIST_AVAILABLE = re.compile(
     r'(?:(?:vay|the|con|trong (?:do|so do|danh sach(?: nay)?)|may|nhung|cac|thi) )*(?:(?:sach|cuon|quyen|tai lieu)(?: (?:nao|nay|do|tren))* )?'
@@ -73,19 +73,62 @@ _LIST_AVAILABLE = re.compile(
 )
 
 
-def list_overview(state, q, shown, attributes, user):
+def author_matches(name, books):
+    # Viết and Việt share an index key. Credits strengthen a match but do not prove identity.
+    if name.isascii() or len(name.split()) < 2:
+        return books
+    spelled = re.compile(r'(?<!\w)' + r'\s+'.join(map(re.escape, name.split())) + r'(?!\w)', re.IGNORECASE)
+    ranked = []
+    for book in books:
+        author = book['author'] or ''
+        match = spelled.search(author)
+        if not match:
+            continue
+        editor = re.match(r'\s*\(?chủ biên\b', author[match.end():], re.IGNORECASE)
+        academic = re.search(r'\b(?:PGS|GS|TS|ThS|GVC)[. ]+$', author[:match.start()], re.IGNORECASE)
+        ranked.append(((not editor, not academic), book))
+    if not ranked:
+        return books
+    # Let different works precede repeated copies or editions of the same title.
+    first, rest = {}, []
+    for _, book in sorted(ranked, key=lambda pair: pair[0]):
+        title = normalize_catalog(book['title'])
+        if title in first:
+            rest.append(book)
+        else:
+            first[title] = book
+    return [*first.values(), *rest]
+
+
+def just_named(books, previous):
+    """The books "cuốn nào mới nhất" pointed at, while the screen still shows the entire list. Keeps ties."""
+    order = _LIST_NEWEST.fullmatch(previous)
+    years = [book_year(b) for b in books if book_year(b)]
+    if not order or not years:
+        return books
+    target = (min if order['order'] == 'cu' else max)(years)
+    return [b for b in books if book_year(b) == target]
+
+
+def list_overview(state, q, shown, attributes, user, previous=""):
     """Answer a question about the whole list on screen instead of asking which book was meant."""
     newest = _LIST_NEWEST.fullmatch(q)
-    available = (getattr(state.settings, 'circulation', False) and set(attributes) == {'availability'}
-                 and _LIST_AVAILABLE.fullmatch(q))
-    if not newest and not available:
+    authors = re.fullmatch(r'(?:(?:cua |ten )?tac gia(?: la ai| nao| ten gi)?|(?:cua|do) ai|ai (?:viet|bien soan))(?: vay| a| the)?', q)
+    copies = re.fullmatch(r'(?:hien |vay |the )*con (?:may|bao nhieu) (?:ban|cuon|quyen)(?: sach| de muon| vay| a)*', q)
+    available = getattr(state.settings, 'circulation', False) and (copies or set(attributes) == {'availability'} and _LIST_AVAILABLE.fullmatch(q))
+    if not newest and not available and not authors:
         return None
     by_id = public_books_by_ids(state.db, shown)
     books = [by_id[row_id] for row_id in shown if row_id in by_id]
     if len(books) < 2:
         return None
+    if copies or authors:
+        books = just_named(books, previous)
     common = {'books': books, 'list_book_ids': [book['id'] for book in books]}
     cite = [{'title': b['title'], 'url': b['url'], 'checked_at': b['checked_at']} for b in books]
+    if authors:
+        lines = [f'{n}. **{b["title"]}** — {b["author"] or "chưa ghi tác giả"}' for n, b in enumerate(books, 1)]
+        return {**result('\n'.join(lines), sources=cite, mode='catalog'), **common}
     if newest:
         years = [(int(match[0]), number, book) for number, book in enumerate(books, 1)
                  if (match := re.search(r'\b(?:19|20)\d{2}\b', book['year'] or ''))]
@@ -373,6 +416,9 @@ def refined_reply(state, wanted):
         found = fitting or found
     # A shelf label such as "TV Logistics" also covers statistics and securities. Books naming the topic go first.
     titled = {book['id'] for book in found if names_topic(wanted.topic, [{'title': book['title']}])}
+    if wanted.language and titled:
+        # A broad shelf tag alone is not evidence for a language edition of the requested subject.
+        found = [book for book in found if book['id'] in titled]
     if wanted.newest:
         found = sorted(found, key=book_year, reverse=True)
     if strict or wanted.newest:

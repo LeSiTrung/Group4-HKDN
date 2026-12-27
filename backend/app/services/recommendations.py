@@ -81,7 +81,7 @@ def recommendation_topic(question):
     ).strip()
     q=re.sub(r'^(?:(?:toi|minh|em) )?(?:muon|can) (?=(?:tim|kiem|tra cuu|goi y|de xuat|tu van)\b)','',q).strip()
     q=book_query(q)
-    q=re.sub(r'^hoc\b',' ',q)
+    q=re.sub(r'^hoc\b(?! may\b| sau\b)',' ',q)
     q=re.sub(r'\b(?:tot hon|de lam do an|cho de hieu|nen doc|nen hoc|bat dau|mot so|tim hieu|kien thuc|giup (?=cai thien|nang cao|ren luyen|phat trien)|cai thien|truoc (?:dam dong|nhieu nguoi|cong chung))\b',' ',q)
     # "Kỹ năng mềm" without its first words is only "mềm", as in "phần mềm".
     q=re.sub(r'\bky nang\b(?! +(?:mem|song|ban|day|noi|viet|doc|nghe)\b)',' ',q)
@@ -138,8 +138,12 @@ def recommend_books(state,question):
     books,named=closest_first(asked,books)[:300],True
     if not names_topic(asked,books[:5]):
         books,named=nearest(asked,books,meaning_ids()),False
+    introductory = [book for book in books if re.search(r'\b(?:'+BEGINNER+r')\b', normalize(book['title']))
+                    and names_topic(asked, [{'title': book['title']}])] if level == 'beginner' else []
     books=[book for book in books if holds_topic(asked,{'title':book['title'],'subjects':book.get('subjects') or (book.get('marc') or {}).get('subjects')})] or [book for book in books if holds_topic(asked,book)] or books
-    if level:
+    if introductory:
+        books = introductory
+    elif level:
         # Some records carry a dozen tags. "Fundamentals of Wireless Communication" is tagged "Lập trình Web" and is no first book on it.
         books=[book for book in books if holds_topic(asked,{'title':book['title']})] or books
     preferred=[]

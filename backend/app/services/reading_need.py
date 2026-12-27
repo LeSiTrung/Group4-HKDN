@@ -240,6 +240,8 @@ def plain_need(question):
         return plain_need(lost_search['rest']) or plain_request(lost_search['rest'])
     for_students = _FOR_STUDENTS.match(text)
     if for_students and not _NO_SUBJECT.search(for_students['topic']) and (topic := _subject(for_students['topic'])):
+        if re.search(r'\bnguoi moi\b', _fold(text.lower())):
+            return f'{say("Tìm sách về")} {_full_name(topic)} {say("cho người mới bắt đầu")}'
         return say('Tìm sách về ') + topic
     trade = _TRADE_TONGUE.match(text)
     if trade and (_fold(trade['tongue'].lower()) == 'anh van' or trade['tongue'].split()[1].lower() in _TONGUES) and (topic := _subject(trade['topic'])):

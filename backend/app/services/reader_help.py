@@ -390,6 +390,11 @@ def _renewal(q, rules):
 
 def _return_book(q, rules):
     lead = '**Bạn trả sách tại quầy mượn–trả của thư viện.**'
+    from .opening_hours import DEFAULT_CAMPUS_ADDRESSES, requested_campuses
+    campuses = requested_campuses(q)
+    if campuses and len(campuses) == 1:
+        campus = next(iter(campuses))
+        lead += f' Cơ sở {campus} ở {DEFAULT_CAMPUS_ADDRESSES[campus]}.'
     elsewhere = ''
     if re.search(r'\b(?:mang|can|trinh|dem|kem)(?: (?:theo|xuat trinh))? the\b(?! nao)', q):
         lead = '**Có. Bạn mang theo thẻ bạn đọc của mình khi trả sách** tại quầy mượn–trả của thư viện.'
@@ -702,6 +707,7 @@ def _site_account(q, rules):
             f'{first}'
             '3. Nhập email, mã và mật khẩu mới ít nhất 12 ký tự. Mã hết hạn sau 30 phút.\n\n'
             'Nếu còn đăng nhập được, bạn đổi mật khẩu trong mục **Tài khoản**. OPAC và Thư viện số dùng tài khoản riêng. '
+            'Nếu quên mật khẩu OPAC, bạn liên hệ thủ thư. Với Thư viện số, bạn chọn quên mật khẩu trên trang đó. '
             'Đừng gửi mật khẩu hay mã cho mình hoặc cho bất kỳ ai.\n\n'
             f'Cần hỗ trợ, bạn liên hệ thư viện:\n{CONTACT_LINES}',
             'answered', (_CONTACT_PAGE,), ('hours_contact',), ['Quên mật khẩu OPAC thì làm sao?'],
@@ -1018,7 +1024,8 @@ _TOPICS = (
                           r'\b(?:biet|nhac|thong bao)\b.*\b(?:sap (?:den |toi |het )?han|den han|toi han)\b')),
     (_late_return, _asks(rf'\b{_LATE}\b(?!.*\b(?:phi|phat|tien|bao nhieu|nhieu)\b).*\b(?:lam gi|lam sao|phai sao|thi sao|the nao|xu ly|co sao)\b',
                          rf'\b{_NOT_RETURNED}\b(?!.*\b(?:phi|phat|tien|bao nhieu|nhieu)\b).*\b(?:lam gi|lam sao|phai sao|thi sao|the nao|xu ly|co sao|bi gi|bi sao)\b')),
-    (_late_fee, _asks(rf'\b{_NOT_RETURNED}\b.*\b(?:phi|phat|tien)\b',
+    (_late_fee, _asks(rf'\b{_LATE} {_NUMBER} (?:cuon|quyen|sach) moi (?:cuon|quyen) {_NUMBER} ngay\b',
+                     rf'\b{_NOT_RETURNED}\b.*\b(?:phi|phat|tien)\b',
                       rf'\b{_LATE}\b.*\b{_MONEY}\b', rf'\b{_MONEY}\b.*\b{_LATE}\b',
                       r'\b(?:phi|tien|muc) (?:phat|tre han|tra tre|qua han|tra cham|tre)\b.*\b(?:bao nhieu|the nao|nhieu|may|tinh)\b',
                       rf'\b(?:phi|tien phat)\b.*\btre {_NUMBER} (?:ngay|tuan|thang)\b',
@@ -1060,7 +1067,8 @@ _TOPICS = (
                            r'\b(?:web|website|trang nay)\b.*\bmuon (?:sach|tai lieu)\b',
                            rf'^(?:(?:{_SELF}|cach|huong dan|lam sao|de|co the|muon|can|cho|xin|hoi) )*(?:dang k[iy] )?muon (?:sach|tai lieu) (?:online|truc tuyen|qua mang)(?: (?:the nao|nhu the nao|lam sao|ra sao|duoc khong|o dau|a))*$',
                            rf'^(?:(?:{_SELF}|muon|can|cho|xin|hoi) )*muon (?:muon|dang k[iy] muon) sach(?: (?:thoi|nhe|a|thu vien))*$')),
-    (_return_book, _asks(rf'^(?:{_SELF} )?(?:muon|can) tra (?:sach|tai lieu)(?: (?:thoi|nhe|a))*$',
+    (_return_book, _asks(rf'\b(?:quay nao|o dau|cho nao) (?:de )?tra {_ITEM}\b',
+                        rf'^(?:{_SELF} )?(?:muon|can) tra (?:sach|tai lieu)(?: (?:thoi|nhe|a))*$',
                         rf'\btra (?:{_ITEM}|lai sach)\b(?!.*\b(?:{_LATE}|muon lai|phi|phat|tien|khi nao|bao gio|han|cham|bao lau|may ngay)\b).*\b(?:{_HOW}|mang|can|co so|khong|ho|giup)\b')),
     (_contact, _asks(r'\b(?:gap|noi chuyen (?:voi|cung)|lien he|goi|nhan tin (?:cho|voi)|chat voi|hoi)(?: truc tiep)? (?:voi )?(?:thu thu|nhan vien|can bo thu vien|nguoi that|nguoi phu trach|(?<!hoi )thu vien)\b(?!.*\b(?:mo cua|gio|sach)\b)',
                      # "Cho mình hỏi thư viện có cuốn…" asks the library something else.

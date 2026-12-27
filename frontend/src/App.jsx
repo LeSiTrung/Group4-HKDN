@@ -427,14 +427,15 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (isStaff || typeof window.requestIdleCallback !== 'function') return
+    if (sessionLoading || isStaff || typeof window.requestIdleCallback !== 'function') return
     const handle = window.requestIdleCallback(() => {
       void Catalog.preload()
       void Study.preload()
       void Loans.preload()
+      if (!user) void AuthModal.preload()
     }, { timeout: 2500 })
     return () => window.cancelIdleCallback?.(handle)
-  }, [isStaff])
+  }, [sessionLoading, isStaff, user])
 
   const circulationEnabled = Boolean(health?.capabilities?.circulation)
   const [reminder, setReminder] = useState(null)

@@ -71,7 +71,7 @@ _HELPS = r'(?:giúp|giup)\s+(?:(?:em|mình|minh|tôi|toi|bạn|ban)\s+)?(?:hiể
 # "Tham khảo cho ngành X" is read one way only: as "tham khảo cho", then "ngành".
 _FIELD = rf'(?:{_any("bộ_môn cho_môn của_môn môn ngành chuyên_ngành thuộc_ngành cho_ngành tham_khảo_cho học_tập")}|{_any("tham_khảo")}(?!\s+cho\s))'
 _TAIL = re.compile(
-    r'\s+(?:(?<!hàng )(?<!chân )(?<!hang )(?:không|khong|ko|k|hông|hong|hok)|ạ|a|nhé|nhe|nha|nhỉ|(?<!thiếu )(?<!thieu )(?<!hài )(?<!bệnh )(?<!benh )nhi|vậy|(?<!nợ )(?<!cho )(?<!vốn )vay|(?<!đường )(?<!duong )(?:đi|di)|với|(?<!con )(?<!loài )(?<!loai )voi|(?:thì|thi) (?:sao|thế nào|the nao)|có không|co khong|'
+    r'\s+(?:(?:thư viện|thu vien|bên mình|ben minh|trường|truong) (?:có|co) (?:không|khong|ko|k)|(?<!hàng )(?<!chân )(?<!hang )(?:không|khong|ko|k|hông|hong|hok)|ạ|a|nhé|nhe|nha|nhỉ|(?<!thiếu )(?<!thieu )(?<!hài )(?<!bệnh )(?<!benh )nhi|vậy|(?<!nợ )(?<!cho )(?<!vốn )vay|(?<!đường )(?<!duong )(?:đi|di)|với|(?<!con )(?<!loài )(?<!loai )voi|(?:thì|thi) (?:sao|thế nào|the nao)|có không|co khong|'
     r'(?:để|de) (?:tham khảo|tham khao|đọc|doc|học|hoc|ôn thi|on thi|ôn tập|on tap|làm bài|lam bai|nghiên cứu|nghien cuu|tự học|tu hoc|làm đồ án|lam do an|viết bài|viet bai)(?: thêm| them)?|'
     r'(?:(?:cho |dành cho )?(?:sinh viên |sinh vien |sv )?(?:năm|nam) (?:nhất|nhat|cuối|cuoi)|(?:cho |dành cho )?(?:sinh viên|sinh vien|sv) (?:năm|nam) (?:hai|ba|tư|tu|[1-5]))|(?:giúp|giup|hộ|ho|giùm|gium|dùm|dum|cho)(?: (?:em|mình|minh|tôi|toi|e))?(?: (?:với|voi))?|(?:được|duoc)(?=$)|(?:tốt |tot |giỏi |gioi |kỹ |ky |sâu |sau )?(?:hơn|hon)|(?:cho |thật )?(?:dễ hiểu|de hieu)|ad|(?:bạn|ban|ad|admin|bot|shop|thư viện|thu vien) (?:ơi|oi)|(?:ad|admin|bạn|ban|bot|nhờ ad|nho ad) (?:gợi ý|goi y|giới thiệu|gioi thieu|tư vấn|tu van|tìm|tim)|please)$', re.IGNORECASE)
 # These describe the copy, point at a list or start another kind of question.
@@ -85,7 +85,7 @@ _ASKED = re.compile(
 _PAPER = _any('đồ_án khóa_luận khoá_luận luận_văn luận_án tiểu_luận đề_tài bài_tập_lớn báo_cáo nghiên_cứu_khoa_học nckh')
 _STUDYING = re.compile(
     rf'^\s*(?:{_run_of(_LEAD_WORDS + " mai ngày_mai tuần_sau sắp định cũng")}\s+)*?(?:(?P<new>{_any("mới bắt_đầu mới_bắt_đầu")})\s+)?'
-    rf'(?P<verb>{_STUDY}|{_any("môn ngành")}|{_any("thi ôn_thi ôn_tập tìm_hiểu nghiên_cứu tìm_hiểu_thêm")}(?:\s+{_any("cuối_kỳ giữa_kỳ cuối_kì giữa_kì hết_môn kết_thúc_môn lại")})*|{_any("làm viết")}\s+{_PAPER}(?:\s+{_any("tốt_nghiệp thực_tập môn_học môn")})?)'
+    rf'(?P<verb>{_STUDY}|{_any("môn ngành")}|{_any("thi ôn_thi ôn_tập tìm_hiểu nghiên_cứu tìm_hiểu_thêm đọc_về")}(?:\s+{_any("cuối_kỳ giữa_kỳ cuối_kì giữa_kì hết_môn kết_thúc_môn lại")})*|{_any("làm viết")}\s+{_PAPER}(?:\s+{_any("tốt_nghiệp thực_tập môn_học môn")})?)'
     rf'(?:\s+(?:{_ABOUT}|{_FIELD}|{_STUDY}|{_any("đề_tài thêm")}))*\s+(?P<topic>\S.*?)'
     rf'(?P<ask>(?:\s*,\s*|\s+(?={_any("thì nên cần có muốn phải mà để xin cho gợi_ý giới_thiệu tìm đọc")}\s))(?:(?:{_any("thì nên cần có muốn phải mà để xin cho em mình tôi tìm đọc mua xem ôn ôn_tập học luyện tham_khảo gợi_ý giới_thiệu giúp với vài một mấy số ít những cuốn quyển ad thư_viện dùng")})\s+)*'
     rf'(?:{_NOUN}|{_COPY}|{_any("đọc_gì xem_gì đọc_cái_gì bắt_đầu_từ_đâu bắt_đầu_thế_nào")})(?:\s+{_any("gì nào tham_khảo liên_quan phù_hợp hay để học đọc không ạ nhé với giúp em mình cho tốt được vậy")})*)?\s*$', re.IGNORECASE)

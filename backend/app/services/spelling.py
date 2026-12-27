@@ -5,7 +5,7 @@ hold. A word changes only when its neighbours prove the new one: "nuôi mèo" st
 """
 import re
 import unicodedata
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from functools import lru_cache, partial
 from itertools import pairwise
@@ -32,7 +32,7 @@ luận văn, luận văn thạc sĩ, luận án tiến sĩ, khóa luận tốt n
 cộng tác viên, tình nguyện viên, cổng tra cứu, cổng thông tin, tư vấn sách, giới thiệu sách, đề xuất sách, chọn sách, so sánh sách, tóm tắt sách, đặt sách, giữ sách, nhận sách, đánh giá sách, dùng thẻ, dùng được bao lâu, sử dụng máy tính, thư viện đông quá, đông người, dán lại sách, tự dán sách rách, làm bẩn sách, sách bị bẩn, làm rách sách, sách bị rách, làm ướt sách, sách bị ướt, làm hỏng sách, thư viện nằm ở đâu, cơ sở nằm ở đâu, trường nằm ở đâu, nằm ở tầng mấy, lao động, an toàn lao động
 đọc sách online, tải ebook, tài liệu số, tài liệu điện tử, thư viện số, bản mềm, tra cứu OPAC, trích dẫn sách, trích dẫn tài liệu, trích dẫn APA
 đề nghị mua sách, bổ sung sách, mất sách, làm mất sách, hỏng sách, sách mới, sách hay, sách nào hay, gợi ý sách, tìm sách, chủ đề
-mang đồ ăn vào thư viện, đồ ăn nước uống, ăn uống trong phòng đọc, nấu ăn, dạy nấu ăn, món ăn, cựu sinh viên, sinh viên năm nhất, sinh viên năm cuối, sinh viên năm hai, giảng viên, cán bộ
+mang đồ ăn vào thư viện, đồ ăn nước uống, ăn uống trong phòng đọc, nấu ăn, dạy nấu ăn, món ăn, cựu sinh viên, sinh viên năm nhất, sinh viên năm cuối, sinh viên năm hai, giảng viên, cán bộ, thầy dặn đọc, cô dặn đọc, thầy cô yêu cầu đọc
 nghỉ hè, mùa hè, hè thư viện có mở không, nghỉ tết, tết nguyên đán, nghỉ lễ, cuối tuần, thứ hai, thứ bảy, chủ nhật, thứ mấy, buổi sáng, buổi chiều, buổi tối, ngày mai, hôm nay, tuần sau, ngoài giờ hành chính, trời mưa, trời nắng, trời mưa to
 gọi điện thoại, nói chuyện, giữ trật tự, mặc quần áo, mặc đồ, ngủ trong thư viện, đặt chỗ, đặt phòng, phòng họp nhóm, sạc điện thoại, mang laptop, mang nước, để quên đồ, tủ gửi đồ, thang máy, nhà vệ sinh, bãi giữ xe
 ôn thi, sắp thi, mai em thi, thi cuối kỳ, đề thi, bài tập, mất gốc, học mãi không vào, học mãi không hiểu, học không vô, tự học, học nhóm, làm đồ án, làm khóa luận, viết luận văn, viết báo cáo, thuyết trình, thực tập, xin việc, đi làm, người mới bắt đầu, dễ hiểu, nâng cao, cơ bản
@@ -171,14 +171,14 @@ class Speller:
                 for pair in pairwise(keys):
                     self._added_pairs[pair] += weight
         self._headings = {tuple(map(_cached_key, _WORD.findall(heading.lower()))) for heading in headings}
-        self.words, self.pairs, forms, runs = Counter(), Counter(), {}, Counter()
+        self.words, self.pairs, forms, runs = Counter(), Counter(), defaultdict(Counter), Counter()
         for text, weight in steps(texts.items()):
             for part in _PARTS.split(unicodedata.normalize('NFC', text)):
                 found = _WORD.findall(part.lower())
                 keys = [_cached_key(word) for word in found]
                 for key, word in zip(keys, found, strict=True):
                     self.words[key] += weight
-                    forms.setdefault(key, Counter())[word] += weight
+                    forms[key][word] += weight
                 for pair in pairwise(keys):
                     self.pairs[pair] += weight
                 for run in zip(keys, keys[1:], keys[2:], strict=False):
@@ -203,11 +203,14 @@ class Speller:
 
     def _fixed_phrases(self, runs, steps):
         """The word two others nearly always lead to, and the word they nearly always follow: "trí tuệ nhân" leads to "tạo"."""
-        after, before = {}, {}
+        after, before = defaultdict(Counter), defaultdict(Counter)
         for (first, second, third), count in steps(runs.items()):
             one, two, three = self.plain_of[first], self.plain_of[second], self.plain_of[third]
-            after.setdefault((one, two), Counter())[three] += count
-            before.setdefault((two, three), Counter())[one] += count
+            # A triple cannot occur more often than either adjacent pair.
+            if self.plain_pairs[one, two] >= 15:
+                after[one, two][three] += count
+            if self.plain_pairs[two, three] >= 15:
+                before[two, three][one] += count
         return tuple({pair: word for pair, found in steps(table.items()) for word, count in found.most_common(1) if count >= 15 and count >= 0.5 * found.total()} for table in (after, before))
 
     def near(self, plain):

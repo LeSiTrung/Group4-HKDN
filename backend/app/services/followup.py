@@ -56,7 +56,7 @@ READ_ONLINE = 'Cuốn này đọc online được không?'
 # (the short form, the full question the book page can answer)
 _ASKS = tuple((re.compile(rf'^(?:{_POINTER} )?(?:thi |co |la |duoc |hien |dang |cho (?:toi|minh|em) )*(?:{pattern})(?: (?:cua |cho |ve )?{_POINTER}(?: (?:la gi|la ai|the nao|nhu the nao|ra sao|o dau|gom gi))?)?(?: khong)?$'), full) for pattern, full in (
     (r'tom tat(?: (?:noi dung|so luoc|ngan gon))?|noi dung(?: chinh)?(?: (?:la gi|the nao|noi ve gi|gom gi|ra sao))?|(?:noi|viet) ve (?:cai )?gi|co (?:noi dung )?gi|ket luan(?: la gi)?|muc luc(?: (?:the nao|gom gi|co gi))?|co (?:may|bao nhieu) (?:chuong|trang)', 'Tóm tắt cuốn này'),
-    (r'(?:ten )?tac gia(?: (?:la ai|ten gi|nao))?|(?:(?:do|cua) )?ai (?:viet|bien soan|la tac gia)|cua ai', 'Tác giả cuốn này là ai?'),
+    (r'(?:cua )?(?:ten )?tac gia(?: (?:la ai|ten gi|nao))?|(?:(?:do|cua) )?ai (?:viet|bien soan|la tac gia)|cua ai', 'Tác giả cuốn này là ai?'),
     (r'(?:xuat ban|in|ra)(?: (?:tu|vao|hoi))? (?:nam nao|nam may|khi nao|bao gio)|nam (?:nao|may|xuat ban)(?: (?:nao|la gi))?', 'Cuốn này xuất bản năm nào?'),
     (r'(?:nha xuat ban|nxb)(?: (?:nao|gi|la gi|ten gi))?', 'Nhà xuất bản cuốn này là gì?'),
     (r'(?:nam |de |xep )?(?:o )?(?:ke|khu|tang|kho|vi tri|cho) nao|(?:nam |de |lay )?o dau|vi tri(?: ke)?|(?:ma|ky hieu) xep gia', 'Cuốn này nằm ở kệ nào?'),
@@ -115,11 +115,12 @@ _SERVICE_FOLLOWUPS = (
     (_RENEWALS, re.compile(r'(?:duoc )?(?:toi da )?(?:may|bao nhieu) lan(?: (?:lan|vay))?'), 'Gia hạn được mấy lần?'),
     (_RENEWALS, re.compile(r'(?:them |duoc |them duoc |duoc them )?(?:bao lau|may ngay|bao nhieu ngay)(?: nua)?'), 'Gia hạn thêm được mấy ngày?'),
     (_LOANS, re.compile(r'(?:duoc )?(?:muon )?(?:toi da |duoc )*(?:may|bao nhieu) (?:cuon|quyen|sach)(?: (?:mot|moi) lan| cung luc)?'), 'Mượn được tối đa mấy cuốn?'),
+    (_LOANS, re.compile(r'(?:phai |can |lam thu tuc )*(?:mat|ton|doi|cho)(?: doi)? (?:bao lau|may phut|bao nhieu phut|lau khong)'), 'Thủ tục mượn sách mất bao lâu?'),
     (_LOANS, re.compile(r'(?:trong |duoc |giu |muon |toi da )*(?:bao lau|may ngay|bao nhieu ngay|may tuan)'), 'Mượn sách được bao lâu?'),
     (_LOANS, re.compile(r'(?:duoc )?(?:gia han )?(?:may|bao nhieu) lan'), 'Gia hạn được mấy lần?'),
     (_LOANS, re.compile(r'(?:co )?(?:mat|ton|tinh|thu) (?:phi|tien)(?: gi)? khong|(?:co )?mien phi khong|bao nhieu tien|gia (?:bao nhieu|sao)'), 'Mượn sách có mất phí không?'),
     (_LOANS, re.compile(r'(?:lo |lam )*(?:mat|hong|rach|uot)(?: (?:sach|cuon do))?(?: (?:thi sao|thi lam sao|phai lam gi|co den khong|den bao nhieu))?'), 'Làm mất sách thì đền thế nào?'),
-    (_LOANS, re.compile(r'(?:can |phai )*(?:mang|dem|chuan bi|co) (?:theo )?(?:gi|giay to gi|the gi|nhung gi)'), 'Mượn sách cần mang gì?'),
+    (_LOANS, re.compile(r'(?:can |phai )*(?:mang|dem|chuan bi|co) (?:theo )?(?:gi|giay to gi|the gi|nhung gi)(?: theo)?'), 'Mượn sách cần mang gì?'),
     (_LOANS, re.compile(r'(?:den|toi|ra|qua)? ?(?:nhan|lay)(?: sach)? (?:o dau|cho nao)|(?:den|toi) (?:dau|cho nao) (?:nhan|lay)'), 'Đăng ký mượn xong thì làm gì?'),
     (_LOANS, re.compile(r'tra (?:o dau|cho nao|the nao)|tra lai (?:o dau|the nao)'), 'Trả sách ở đâu?'),
     (_LOANS, re.compile(r'(?:tra )?tre (?:han )?(?:thi sao|co sao khong|bi gi)|(?:qua han|tre han) (?:thi sao|bi gi)'), 'Trả sách trễ thì sao?'),
