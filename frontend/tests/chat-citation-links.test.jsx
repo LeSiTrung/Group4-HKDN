@@ -72,3 +72,12 @@ it('does not attribute evidence to an incomplete message', () => {
   render(<ChatMessage item={{ ...base, incomplete: true, sources: [{ title: 'Guide', url: lic }] }} />)
   expect(screen.queryByRole('group', { name: sectionLabel })).toBeNull()
 })
+
+it('keeps quoted links in the origin panel and other links in the supplemental group', () => {
+  const { container } = render(<ChatMessage item={{ ...base, mode: 'faq', sources: [
+    { title: 'Trùng', url: lic }, { title: 'Gốc', url: lic, excerpt: 'Câu gốc.' }, { title: 'Khác', url: opac },
+  ] }} />)
+  expect(container.querySelectorAll(`a[href="${lic}"]`)).toHaveLength(1)
+  expect(container.querySelector('blockquote').textContent).toBe('Câu gốc.')
+  expect(within(screen.getByRole('group', { name: sectionLabel })).getByRole('link').href).toBe(opac)
+})

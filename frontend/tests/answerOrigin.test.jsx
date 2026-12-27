@@ -27,3 +27,24 @@ it.each([
 ])('stays silent when there is nothing to explain: %o', item => {
   expect(render(<AnswerOrigin item={item} />).container.innerHTML).toBe('')
 })
+
+it.each([
+  ['verified', 'Thư viện đã xác nhận.'],
+  ['reviewed_public', 'Nhóm đã đối chiếu với trang công khai.'],
+])('quotes exact text and attributes only the supplied review (%s)', (review, label) => {
+  const excerpt = 'Câu 1.\nCâu **2**.'
+  const { container } = render(<AnswerOrigin item={{ mode: 'rag', status: 'answered', sources: [{ ...source, excerpt, review }] }} />)
+  expect(container.querySelector('details').open).toBe(false)
+  expect(container.querySelector('blockquote').textContent).toBe(excerpt)
+  expect(screen.getByText(label)).toBeTruthy()
+  expect(screen.getByText(source.title).getAttribute('href')).toBe(source.url)
+  expect(container.querySelector('time').textContent).toBe('2/11/2026')
+})
+
+it('does not infer a review, date or safe URL from the answer status', () => {
+  const { container } = render(<AnswerOrigin item={{ mode: 'faq', status: 'reviewed_public',
+    sources: [{ excerpt: 'Câu gốc.', review: 'other', checked_at: '2026-02-30', url: 'javascript:void(0)' }] }} />)
+  expect(container.querySelector('blockquote').textContent).toBe('Câu gốc.')
+  expect(container.querySelector('a, time')).toBeNull()
+  expect(container.textContent).not.toMatch(/đã xác nhận|đối chiếu/i)
+})

@@ -1,4 +1,4 @@
-import { displayDate } from './UI.jsx'
+import { displayDate, ExternalLink } from './UI.jsx'
 
 // What the server did for each way of answering. Keep these in step with `mode` in backend/app/services/assistant.py.
 const STEPS = {
@@ -14,20 +14,50 @@ const STEPS = {
   fallback: ['AI chưa phản hồi kịp.', 'Máy chủ gửi thẳng đoạn hướng dẫn tìm được từ nguồn.'],
 }
 
+export function quotedSources(item) {
+  if (!Object.hasOwn(STEPS, item.mode) || !Array.isArray(item.sources)) return []
+  return item.sources.filter(source => typeof source?.excerpt === 'string' && source.excerpt.trim())
+}
+
+function checkedDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}(?:T.*)?$/.test(value)) return false
+  const day = new Date(value.slice(0, 10))
+  return Number.isFinite(Date.parse(value)) && day.toISOString().slice(0, 10) === value.slice(0, 10)
+}
+
+function SourceQuote({ source }) {
+  const title = typeof source.title === 'string' && source.title.trim() || 'Nguồn trích dẫn'
+  return (
+    <figure className="source-quote">
+      <blockquote>{source.excerpt}</blockquote>
+      <figcaption>
+        <ExternalLink href={source.url}>{title}</ExternalLink>
+        {source.review === 'reviewed_public' && <span>Nhóm đã đối chiếu với trang công khai.</span>}
+        {source.review === 'verified' && <span>Thư viện đã xác nhận.</span>}
+        {checkedDate(source.checked_at) && <span>Ngày đối chiếu: <time dateTime={source.checked_at}>{displayDate(source.checked_at)}</time></span>}
+      </figcaption>
+    </figure>
+  )
+}
+
 export default function AnswerOrigin({ item }) {
   const steps = STEPS[item.mode]
   const sources = Array.isArray(item.sources) ? item.sources : []
-  if (!steps || item.incomplete || !['answered', 'reviewed_public', 'needs_confirmation'].includes(item.status)) return null
+  if (!Array.isArray(steps) || item.incomplete || !['answered', 'reviewed_public', 'needs_confirmation'].includes(item.status)) return null
   if (item.mode !== 'circulation' && !sources.length) return null
-  const checked = sources.map(source => source?.checked_at).filter(value => typeof value === 'string' && value).sort().at(-1)
+  const quotes = quotedSources(item)
+  const checked = !quotes.length && sources.map(source => source?.checked_at).filter(checkedDate).sort().at(-1)
   return (
-    <details className="answer-origin">
+    <details className="answer-origin" onToggle={event => {
+      if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: 'nearest' })
+    }}>
       <summary>Câu trả lời này được tạo thế nào?</summary>
       <ol>
         {steps.map(step => <li key={step}>{step}</li>)}
         {checked && <li>Nguồn được đối chiếu gần nhất ngày {displayDate(checked)}.</li>}
         {item.status === 'needs_confirmation' && <li>Có phần thư viện chưa xác nhận. Bạn nên hỏi lại thủ thư.</li>}
       </ol>
+      {quotes.map((source, index) => <SourceQuote key={index} source={source} />)}
     </details>
   )
 }

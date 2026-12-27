@@ -224,6 +224,17 @@ describe('SSE streaming, fallback, user abort, and guest persistence', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it('restores bounded guest quotations with their review', () => {
+    sessionStorage.setItem(GUEST_CHAT_STORAGE_KEY, JSON.stringify({ messages: [{
+      role: 'assistant', content: 'Trả lời', mode: 'faq', status: 'answered',
+      sources: [{ title: 'Trang gốc', excerpt: 'a'.repeat(1100), review: 'reviewed_public' }],
+    }] }))
+    const { container } = render(<ChatWindow user={null} persistGuest />)
+    expect(container.querySelector('blockquote').textContent).toBe('a'.repeat(1000))
+    expect(screen.getByText('Nhóm đã đối chiếu với trang công khai.')).toBeTruthy()
+    clearGuestSession()
+  })
+
   it('persists guest chat messages in sessionStorage across reload when persistGuest is enabled', async () => {
     fetch.mockResolvedValueOnce(jsonResponse({ answer: 'Đã lưu tạm phiên khách.', status: 'answered', mode: 'faq', sources: [], books: [], suggestions: [] }))
     const { unmount } = render(<ChatWindow user={null} persistGuest />)
