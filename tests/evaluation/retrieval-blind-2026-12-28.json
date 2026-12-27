@@ -1,0 +1,776 @@
+[
+  {
+    "id": "dev-01",
+    "split": "dev",
+    "query": "Em định đem đĩa CD của thư viện về nghe cuối tuần được chứ ạ?",
+    "expected_question_prefixes": [
+      "Tài liệu nào của thư viện chỉ được đọc tại chỗ?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "dev-02",
+    "split": "dev",
+    "query": "Ngồi đọc thì lấy tối đa mấy quyển một lượt, còn luận án cho đem về ko?",
+    "expected_question_prefixes": [
+      "Mỗi lần được lấy mấy cuốn để đọc tại chỗ?",
+      "Tài liệu nào của thư viện chỉ được đọc tại chỗ?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "dev-03",
+    "split": "dev",
+    "query": "tu di lua sach trong kho thi nhin bang nao de biet day ke",
+    "expected_question_prefixes": [
+      "Có được tự vào kho sách để tìm sách không?",
+      "Cần làm gì khi sử dụng phòng đọc của thư viện?",
+      "Làm thủ tục mượn tài liệu tại quầy như thế nào?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "dev-04",
+    "split": "dev",
+    "query": "Trót dùng bút nhớ dòng đánh dấu ba trang thì tính phạt theo trang hả anh?",
+    "expected_question_prefixes": [
+      "Viết hoặc vẽ vào sách thư viện thì bị xử lý thế nào?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "dev-05",
+    "split": "dev",
+    "query": "Em cầm thẻ bạn cùng lớp đi mượn hộ, có bị khoá thẻ luôn ko?",
+    "expected_question_prefixes": [
+      "Khi nào thẻ thư viện bị khóa?",
+      "Có được dùng thẻ của bạn để mượn sách không?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "dev-06",
+    "split": "dev",
+    "query": "Vừa nộp cuốn cũ sáng nay chiều mượn lại được chưa, với em lấy hai bản cùng tựa được không?",
+    "expected_question_prefixes": [
+      "Vừa trả sách xong có được mượn lại ngay cuốn đó không?",
+      "Có được mượn hai cuốn giống nhau cùng lúc không?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "dev-07",
+    "split": "dev",
+    "query": "hoc thac si thi tien coc sach tinh kieu gi",
+    "expected_question_prefixes": [
+      "Học viên cao học mượn sách về nhà có phải đặt cọc không?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "dev-08",
+    "split": "dev",
+    "query": "Sạc laptop gần hết pin, trong thư viện có chỗ cắm dây với điều hoà chứ?",
+    "expected_question_prefixes": [
+      "Thư viện có máy lạnh và ổ cắm điện không?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "dev-09",
+    "split": "dev",
+    "query": "Cho xin sức chứa phòng đọc bên Bình Thạnh và bên Thủ Đức để lớp em chọn chỗ.",
+    "expected_question_prefixes": [
+      "Phòng đọc cơ sở 1 Bình Thạnh có bao nhiêu chỗ ngồi?",
+      "Phòng đọc cơ sở 2 Thủ Đức có bao nhiêu chỗ ngồi?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "dev-10",
+    "split": "dev",
+    "query": "CS3 nằm khu nào vậy, phòng đọc chứa nổi 300 người không?",
+    "expected_question_prefixes": [
+      "Phòng đọc cơ sở 3 Quận 12 có bao nhiêu chỗ ngồi?",
+      "Thư viện UTH ở đâu?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "dev-11",
+    "split": "dev",
+    "query": "Em cần mua hẳn cuốn giáo trinh để ghi chú, trong trường có chỗ bán chứ?",
+    "expected_question_prefixes": [
+      "Mua giáo trình của trường ở đâu?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "dev-12",
+    "split": "dev",
+    "query": "STINET thu tiền không và từ nhà mở ProQuest cần kết nối gì?",
+    "expected_question_prefixes": [
+      "STINET là gì và dùng có mất phí không?",
+      "Ở nhà truy cập cơ sở dữ liệu của thư viện được không?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "dev-13",
+    "split": "dev",
+    "query": "Bài nghiên cứu bằng tiếng mẹ đẻ thì nên vào tạp chí trực tuyến nào của Việt Nam?",
+    "expected_question_prefixes": [
+      "Tìm bài báo khoa học tiếng Việt ở đâu?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "dev-14",
+    "split": "dev",
+    "query": "Cho mình link đọc bộ tiêu chuẩn của NXB Xây dựng với ạ.",
+    "expected_question_prefixes": [
+      "Đọc sách điện tử của Nhà xuất bản Xây dựng ở đâu?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "dev-15",
+    "split": "dev",
+    "query": "Khoa cần làm kỷ yếu thì LIC hỗ trợ xin phép in không, tiện cho em xin form bìa thực tập tốt nghiệp.",
+    "expected_question_prefixes": [
+      "Tải mẫu bìa báo cáo thực tập tốt nghiệp ở đâu?",
+      "Thư viện hỗ trợ xuất bản giáo trình và kỷ yếu hội thảo không?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "dev-16",
+    "split": "dev",
+    "query": "ban hoc truong khac vao day dung dich vu dc ko",
+    "expected_question_prefixes": [
+      "Người ngoài trường có dùng dịch vụ của thư viện được không?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "dev-17",
+    "split": "dev",
+    "query": "Trung tâm LIC sáp nhập từ hồi nào thế?",
+    "expected_question_prefixes": [
+      "Thư viện UTH thành lập năm nào?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "dev-18",
+    "split": "dev",
+    "query": "Mới dùng OPAC, gõ xong bấm nút nào và nếu danh sách trống trơn thì thử gì tiếp?",
+    "expected_question_prefixes": [
+      "Hướng dẫn tra cứu OPAC",
+      "OPAC không có kết quả thì làm sao?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "dev-19",
+    "split": "dev",
+    "query": "Muốn lọc riêng bản giấy trên OPAC rồi coi còn mấy bản chưa ai mượn thì coi mục nào?",
+    "expected_question_prefixes": [
+      "Tìm sách truyền thống trên OPAC thế nào?",
+      "Xem sách còn bản rỗi và ký hiệu xếp giá ở đâu?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "dev-20",
+    "split": "dev",
+    "query": "opac hien nut tai la chac chan lay dc file ha",
+    "expected_question_prefixes": [
+      "Tìm tài liệu số và tải ebook thế nào?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "dev-21",
+    "split": "dev",
+    "query": "Em cần lọc đúng tên người viết rồi loại trừ một từ nữa, chọn trường và toán tử nào?",
+    "expected_question_prefixes": [
+      "Tìm theo tác giả hoặc nhan đề như thế nào?",
+      "Dùng tìm kiếm nâng cao AND OR NOT thế nào?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "dev-22",
+    "split": "dev",
+    "query": "Bấm đăng ký mượn thì có làm dời ngày trả cuốn đang cầm không?",
+    "expected_question_prefixes": [
+      "Đặt chỗ mượn sách khác gia hạn thế nào?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "dev-23",
+    "split": "dev",
+    "query": "Hạn mượn thường là mấy ngày và vào trang nào trong OPAC coi hạn của từng cuốn em đang giữ?",
+    "expected_question_prefixes": [
+      "Xem những sách tôi đang mượn ở đâu?",
+      "Có thể mượn sách trong bao lâu?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "dev-24",
+    "split": "dev",
+    "query": "Mất pass OPAC rồi, thử mật khẩu mặc định trong file hướng dẫn cũ có ổn ko?",
+    "expected_question_prefixes": [
+      "Quên mật khẩu OPAC thì làm sao?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "dev-25",
+    "split": "dev",
+    "query": "Chiều nay còn phục vụ không, cho xin số gọi hỏi giờ cho chắc.",
+    "expected_question_prefixes": [
+      "Thư viện mở cửa lúc mấy giờ hôm nay?",
+      "Liên hệ ở đâu để xác nhận giờ mở cửa của thư viện UTH?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "dev-26",
+    "split": "dev",
+    "query": "tre hen nop sach thi moi ngay ton may dong",
+    "expected_question_prefixes": [
+      "Phí quá hạn là bao nhiêu?",
+      "Làm thủ tục mượn tài liệu tại quầy như thế nào?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "dev-27",
+    "split": "dev",
+    "query": "Em cần xin giữ thêm một tuần, chatbot gia han giùm được chứ?",
+    "expected_question_prefixes": [
+      "Tôi muốn gia hạn sách",
+      "Làm thủ tục mượn tài liệu tại quầy như thế nào?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "dev-28",
+    "split": "dev",
+    "query": "Gửi yêu cầu hỗ trợ tài khoản qua cổng nào của trường vậy?",
+    "expected_question_prefixes": [
+      "Liên hệ thư viện để được hỗ trợ ở đâu?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "dev-29",
+    "split": "dev",
+    "query": "LIC có các kho dữ liệu online nào và gom hướng dẫn từng kho ở mục nào?",
+    "expected_question_prefixes": [
+      "Thư viện có những cơ sở dữ liệu điện tử nào?",
+      "Tìm hướng dẫn sử dụng từng cơ sở dữ liệu thư viện ở đâu?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "dev-30",
+    "split": "dev",
+    "query": "Em muốn duyệt cả tập khóa luận theo đơn vị trên thư viện số, bắt đầu từ trang nào?",
+    "expected_question_prefixes": [
+      "Tra cứu thư viện số UTH ở đâu?",
+      "Tìm tài liệu theo bộ sưu tập trên DSpace thế nào?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "dev-31",
+    "split": "dev",
+    "query": "Lịch bình thường ở cs1 có nghỉ giữa trưa ngày thứ tư ko?",
+    "expected_question_prefixes": [
+      "Giờ mở cửa thường lệ của thư viện UTH là bao nhiêu?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "dev-32",
+    "split": "dev",
+    "query": "Có cho đem máy cá nhân vô ngồi đọc và có bắt bận áo trường không ạ?",
+    "expected_question_prefixes": [
+      "Cần làm gì khi sử dụng phòng đọc của thư viện?",
+      "Có được mang laptop vào phòng đọc không?",
+      "Sinh viên đến thư viện có cần mặc đồng phục không?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "dev-33",
+    "split": "dev",
+    "query": "May tinh cong cong bi loi ban phim, tu doi sang cai ben canh duoc ko?",
+    "expected_question_prefixes": [
+      "Tôi có thể sử dụng máy tính và Internet tại thư viện thế nào?",
+      "Máy tính thư viện bị hỏng thì báo ai?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "dev-34",
+    "split": "dev",
+    "query": "Cần danh sách kho học liệu mở trong nước lẫn chỗ đọc sách mở nước ngoài.",
+    "expected_question_prefixes": [
+      "Thư viện giới thiệu những nguồn học liệu mở tiếng Việt nào?",
+      "Có nguồn sách và tạp chí mở ngoại văn nào do thư viện giới thiệu?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "dev-35",
+    "split": "dev",
+    "query": "proquest central dung wifi truong hay 4g cung vao dc",
+    "expected_question_prefixes": [
+      "Vì sao tôi có thể cần dùng mạng của trường để truy cập ProQuest?",
+      "Ở nhà truy cập cơ sở dữ liệu của thư viện được không?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "dev-36",
+    "split": "dev",
+    "query": "Bot giữ giùm nhóm mình phòng thảo luận 6 người chiều mai được chứ?",
+    "expected_question_prefixes": [
+      "Có thể đặt phòng học nhóm trong thư viện qua chatbot không?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "dev-37",
+    "split": "dev",
+    "query": "Bên mình có hợp tác cho mượn sách với Bách Khoa chưa và ai chịu tiền ship?",
+    "expected_question_prefixes": [
+      "UTH có thông tin về dịch vụ mượn liên thư viện với Đại học Bách khoa không?",
+      "Mượn liên thư viện giữa UTH và Đại học Bách khoa được thực hiện thế nào?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "dev-38",
+    "split": "dev",
+    "query": "Trong bản hướng dẫn 2024 của LIC thì thứ bảy đóng lúc mấy giờ ấy nhỉ?",
+    "expected_question_prefixes": [
+      "Tài liệu hướng dẫn LIC năm 2024 ghi giờ phục vụ thế nào?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "dev-39",
+    "split": "dev",
+    "query": "Tân sinh viên được tập huấn tra dữ liệu ở đâu, có lịch lớp chưa?",
+    "expected_question_prefixes": [
+      "Thư viện có lớp hướng dẫn khai thác cơ sở dữ liệu cho sinh viên mới không?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "dev-40",
+    "split": "dev",
+    "query": "Sắp nhận sách mà thấy mất vài tờ từ trước thì nên xử lý sao tại quầy?",
+    "expected_question_prefixes": [
+      "Phát hiện sách bị rách trước khi mượn thì làm gì?",
+      "Làm thủ tục mượn tài liệu tại quầy như thế nào?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "blind-01",
+    "split": "blind",
+    "query": "Em để quên sách trên xe buýt mất rồi, mua bản khác đền luôn hay hỏi trước, gửi yêu cầu qua cổng nào?",
+    "expected_question_prefixes": [
+      "Làm mất sách thư viện thì phải làm sao?",
+      "Liên hệ thư viện để được hỗ trợ ở đâu?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "blind-02",
+    "split": "blind",
+    "query": "dang ki thu vien so bang gmail ca nhan dc hem",
+    "expected_question_prefixes": [
+      "Đăng ký tài khoản thư viện số UTH thế nào?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "blind-03",
+    "split": "blind",
+    "query": "Em muốn tạo nick thư viện số, nếu vào rồi vẫn chỉ thấy tóm tắt thì nhờ ai kiểm tra quyền?",
+    "expected_question_prefixes": [
+      "Vì sao thư viện số chỉ hiện thông tin mà không đọc được toàn văn?",
+      "Đăng ký tài khoản thư viện số UTH thế nào?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "blind-04",
+    "split": "blind",
+    "query": "Đọc tại phòng xong em để nguyên sách với ghế vậy rồi về được chứ?",
+    "expected_question_prefixes": [
+      "Cần làm gì khi sử dụng phòng đọc của thư viện?",
+      "Đọc sách tại chỗ xong để sách ở đâu?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "blind-05",
+    "split": "blind",
+    "query": "Vào phòng đọc cần trình giấy tờ gì và có được mang bánh mì theo ko?",
+    "expected_question_prefixes": [
+      "Vào thư viện UTH cần thẻ gì?",
+      "Cần làm gì khi sử dụng phòng đọc của thư viện?",
+      "Có được mang laptop vào phòng đọc không?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "blind-06",
+    "split": "blind",
+    "query": "mat the sinh vien muon tam the dua cung phong lay sach co sao k",
+    "expected_question_prefixes": [
+      "Có được dùng thẻ của bạn để mượn sách không?",
+      "Khi nào thẻ thư viện bị khóa?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "blind-07",
+    "split": "blind",
+    "query": "Nếu sách bên Bách khoa chỉ còn đúng một bản duy nhất thì bên UTH xin mượn về được chứ?",
+    "expected_question_prefixes": [
+      "Mượn liên thư viện giữa UTH và Đại học Bách khoa được thực hiện thế nào?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "blind-08",
+    "split": "blind",
+    "query": "Phòng thư viện ở Thủ Đức số mấy, có tổng cộng bao nhiêu máy nối mạng?",
+    "expected_question_prefixes": [
+      "Thư viện UTH ở đâu?",
+      "Phòng đọc cơ sở 2 Thủ Đức có bao nhiêu chỗ ngồi?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "blind-09",
+    "split": "blind",
+    "query": "Muốn hỏi lại giờ qua điện thoại thì gọi số mấy, lịch thường thứ bảy ở Bình Thạnh ra sao?",
+    "expected_question_prefixes": [
+      "Liên hệ ở đâu để xác nhận giờ mở cửa của thư viện UTH?",
+      "Giờ mở cửa thường lệ của thư viện UTH là bao nhiêu?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "blind-10",
+    "split": "blind",
+    "query": "ao thun co logo dong phuc truong mac vo thu vien ok khong",
+    "expected_question_prefixes": [
+      "Sinh viên đến thư viện có cần mặc đồng phục không?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "blind-11",
+    "split": "blind",
+    "query": "Giáo trình đã nghiệm thu rồi, tác giả muốn LIC lo giấy phép xuất bản có được ko?",
+    "expected_question_prefixes": [
+      "Thư viện hỗ trợ xuất bản giáo trình và kỷ yếu hội thảo không?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "blind-12",
+    "split": "blind",
+    "query": "Ngoài buổi hướng dẫn đầu khoá, em tìm tài liệu chỉ cách dùng Giant ebook chỗ nào?",
+    "expected_question_prefixes": [
+      "Thư viện có lớp hướng dẫn khai thác cơ sở dữ liệu cho sinh viên mới không?",
+      "Tìm hướng dẫn sử dụng từng cơ sở dữ liệu thư viện ở đâu?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "blind-13",
+    "split": "blind",
+    "query": "Hướng dẫn LIC năm 2024 nói gì về chủ nhật, có chắc hôm nay cũng theo lịch đó không?",
+    "expected_question_prefixes": [
+      "Tài liệu hướng dẫn LIC năm 2024 ghi giờ phục vụ thế nào?",
+      "Thư viện mở cửa lúc mấy giờ hôm nay?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "blind-14",
+    "split": "blind",
+    "query": "nhom em muon check phong trong de hop qua bot dc k",
+    "expected_question_prefixes": [
+      "Có thể đặt phòng học nhóm trong thư viện qua chatbot không?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "blind-15",
+    "split": "blind",
+    "query": "Xin một trang đọc tạp chí open access quốc tế và một trang tìm bài khoa học tiếng Việt.",
+    "expected_question_prefixes": [
+      "Có nguồn sách và tạp chí mở ngoại văn nào do thư viện giới thiệu?",
+      "Tìm bài báo khoa học tiếng Việt ở đâu?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "blind-16",
+    "split": "blind",
+    "query": "Em tìm kho luận án tiến sĩ của Việt Nam miễn phí, LIC gợi ý trang nào?",
+    "expected_question_prefixes": [
+      "Thư viện giới thiệu những nguồn học liệu mở tiếng Việt nào?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "blind-17",
+    "split": "blind",
+    "query": "Dung xong may tinh cua thu vien co can tat nguon luon ko",
+    "expected_question_prefixes": [
+      "Tôi có thể sử dụng máy tính và Internet tại thư viện thế nào?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "blind-18",
+    "split": "blind",
+    "query": "Có ổ điện sạc máy riêng không với lại máy bàn trong thư viện hư chuột thì báo cho ai?",
+    "expected_question_prefixes": [
+      "Máy tính thư viện bị hỏng thì báo ai?",
+      "Tôi có thể sử dụng máy tính và Internet tại thư viện thế nào?",
+      "Thư viện có máy lạnh và ổ cắm điện không?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "blind-19",
+    "split": "blind",
+    "query": "Lần đầu đi mượn, em tự kiếm trong kho rồi đem tới đâu để được cầm ra ngoài?",
+    "expected_question_prefixes": [
+      "Làm thủ tục mượn tài liệu tại quầy như thế nào?",
+      "Cần làm gì khi sử dụng phòng đọc của thư viện?",
+      "Có được tự vào kho sách để tìm sách không?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "blind-20",
+    "split": "blind",
+    "query": "Cho em địa chỉ web thư viện số, sao thấy tên sách trên đó mà không mở hết nội dung ra được?",
+    "expected_question_prefixes": [
+      "Tra cứu thư viện số UTH ở đâu?",
+      "Vì sao thư viện số chỉ hiện thông tin mà không đọc được toàn văn?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "blind-21",
+    "split": "blind",
+    "query": "DSpace có cách nào xem theo khoa thay vì nhập từ khoá từng bài ko?",
+    "expected_question_prefixes": [
+      "Tìm tài liệu theo bộ sưu tập trên DSpace thế nào?",
+      "Tra cứu thư viện số UTH ở đâu?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "blind-22",
+    "split": "blind",
+    "query": "mail lic la gi vay ad",
+    "expected_question_prefixes": [
+      "Liên hệ thư viện để được hỗ trợ ở đâu?",
+      "Liên hệ ở đâu để xác nhận giờ mở cửa của thư viện UTH?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "blind-23",
+    "split": "blind",
+    "query": "Đang tính xin lùi hạn trả, có thể làm ngay ở đây không và lỡ trễ thì phạt nhiêu?",
+    "expected_question_prefixes": [
+      "Tôi muốn gia hạn sách",
+      "Làm thủ tục mượn tài liệu tại quầy như thế nào?",
+      "Phí quá hạn là bao nhiêu?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "blind-24",
+    "split": "blind",
+    "query": "Sách mượn về nhà có ấn định số ngày chung cho mọi người ko vậy?",
+    "expected_question_prefixes": [
+      "Có thể mượn sách trong bao lâu?",
+      "Làm thủ tục mượn tài liệu tại quầy như thế nào?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "blind-25",
+    "split": "blind",
+    "query": "Quên mật khâu vào OPAC, lấy lại kiểu gì để kiểm tra danh sách đang mượn trong trang cá nhân?",
+    "expected_question_prefixes": [
+      "Quên mật khẩu OPAC thì làm sao?",
+      "Xem những sách tôi đang mượn ở đâu?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "blind-26",
+    "split": "blind",
+    "query": "Mình chưa cầm sách, muốn đăng kí giữ trước trên OPAC thì thao tác ở nút nào?",
+    "expected_question_prefixes": [
+      "Đặt chỗ mượn sách khác gia hạn thế nào?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "blind-27",
+    "split": "blind",
+    "query": "ky hieu dang ky ca biet xem cho nao tren muc luc",
+    "expected_question_prefixes": [
+      "Xem sách còn bản rỗi và ký hiệu xếp giá ở đâu?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "blind-28",
+    "split": "blind",
+    "query": "Tra OPAC theo tên tác giả mà báo 0, làm sao chọn đúng ô để khỏi tìm lẫn sang tên sách?",
+    "expected_question_prefixes": [
+      "OPAC không có kết quả thì làm sao?",
+      "Tìm theo tác giả hoặc nhan đề như thế nào?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "blind-29",
+    "split": "blind",
+    "query": "Gộp hai điều kiện mà chỉ cần một cái đúng thôi thì chọn AND hay OR ạ?",
+    "expected_question_prefixes": [
+      "Dùng tìm kiếm nâng cao AND OR NOT thế nào?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "blind-30",
+    "split": "blind",
+    "query": "Cùng trên OPAC thì chuyển giữa tìm sách in và tìm bản toàn văn bằng cách nào?",
+    "expected_question_prefixes": [
+      "Tìm sách truyền thống trên OPAC thế nào?",
+      "Tìm tài liệu số và tải ebook thế nào?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "blind-31",
+    "split": "blind",
+    "query": "Hồi trường còn là phân hiệu đã có thư viện chưa, giờ có nhận độc giả tự do ko?",
+    "expected_question_prefixes": [
+      "Thư viện UTH thành lập năm nào?",
+      "Người ngoài trường có dùng dịch vụ của thư viện được không?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "blind-32",
+    "split": "blind",
+    "query": "sap nop bao cao thuc tap tot nghiep kiem file trang bia o dau",
+    "expected_question_prefixes": [
+      "Tải mẫu bìa báo cáo thực tập tốt nghiệp ở đâu?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "blind-33",
+    "split": "blind",
+    "query": "Đọc ebook Xây dựng ở nhà thì vào web nào và đăng nhập bằng gì?",
+    "expected_question_prefixes": [
+      "Đọc sách điện tử của Nhà xuất bản Xây dựng ở đâu?",
+      "Ở nhà truy cập cơ sở dữ liệu của thư viện được không?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "blind-34",
+    "split": "blind",
+    "query": "Mạng STINET liên kết cỡ bao nhiêu đơn vị vậy anh?",
+    "expected_question_prefixes": [
+      "STINET là gì và dùng có mất phí không?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "blind-35",
+    "split": "blind",
+    "query": "Em hệ vừa học vừa làm, mượn phải ký quỹ bao nhiêu, còn muốn mua giáo trình thì qua đâu?",
+    "expected_question_prefixes": [
+      "Mua giáo trình của trường ở đâu?",
+      "Học viên cao học mượn sách về nhà có phải đặt cọc không?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "blind-36",
+    "split": "blind",
+    "query": "cs quan 12 co may may tinh noi mang vay",
+    "expected_question_prefixes": [
+      "Phòng đọc cơ sở 3 Quận 12 có bao nhiêu chỗ ngồi?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "blind-37",
+    "split": "blind",
+    "query": "Phòng đọc cơ sở một có điều hòa chứ, có bao nhiêu chỗ ngồi tất cả?",
+    "expected_question_prefixes": [
+      "Phòng đọc cơ sở 1 Bình Thạnh có bao nhiêu chỗ ngồi?",
+      "Thư viện có máy lạnh và ổ cắm điện không?"
+    ],
+    "sub_type": "multi_source"
+  },
+  {
+    "id": "blind-38",
+    "split": "blind",
+    "query": "Một mình em đứng tên mượn hai bản in y chang nhau cho nhóm xài được chứ?",
+    "expected_question_prefixes": [
+      "Có được mượn hai cuốn giống nhau cùng lúc không?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "blind-39",
+    "split": "blind",
+    "query": "tra roi cho bao lau moi lay lai dung quyen do dc",
+    "expected_question_prefixes": [
+      "Vừa trả sách xong có được mượn lại ngay cuốn đó không?"
+    ],
+    "sub_type": "single_source"
+  },
+  {
+    "id": "blind-40",
+    "split": "blind",
+    "query": "Lỡ viết đáp án vô sách thì đền sao, hư sách lần hai có bị khoá thẻ không?",
+    "expected_question_prefixes": [
+      "Viết hoặc vẽ vào sách thư viện thì bị xử lý thế nào?",
+      "Khi nào thẻ thư viện bị khóa?"
+    ],
+    "sub_type": "multi_source"
+  }
+]
