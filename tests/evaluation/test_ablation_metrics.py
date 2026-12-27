@@ -20,6 +20,28 @@ from app.services.rag_service import normalize
 
 from scripts import evaluate_ablation as ab
 
+
+def test_vector_labels_follow_the_loaded_model():
+    export = {"source": "verified_local_onnx_export", "model_name": "uth-e5small-abc", "quantization": "int8"}
+    assert ab._vector_label(export) == "fine-tuned uth-e5small-abc INT8"
+    base = {"source": "base_fastembed_default", "model_name": "custom/model"}
+    assert ab._vector_label(base) == "base FastEmbed custom/model"
+
+
+def test_ablation_prefers_current_export_and_keeps_legacy_fallback(tmp_path, monkeypatch):
+    monkeypatch.setattr(ab, "ROOT", tmp_path)
+    monkeypatch.delenv("EMBEDDING_EXPORT", raising=False)
+    selected = []
+    monkeypatch.setattr(ab, "run_ablation", lambda **kw: selected.append(kw["embedding_export"]))
+    monkeypatch.setattr(ab, "format_console_summary", lambda report: "")
+    for model in ("uth-minilm-2026-11-26", "uth-e5small-2026-12-22-faq"):
+        export = tmp_path / "training/runtime" / model / "onnx-int8-parity.json"
+        export.parent.mkdir(parents=True)
+        export.touch()
+        ab.main(["--output", str(tmp_path / "report.json")])
+        assert selected[-1] == export
+
+
 # ---------------------------------------------------------------------------
 # 1. Exact Mathematical Correctness of IR Metrics
 # ---------------------------------------------------------------------------
