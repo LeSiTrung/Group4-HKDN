@@ -10,7 +10,7 @@ from math import log
 
 from . import llm_service, nearest_question, spelling
 from .asked_subject import is_no_subject
-from .catalog import normalize_catalog, public_books_by_ids
+from .catalog import CONTENT_NOISE, normalize_catalog, public_books_by_ids, search_local
 from .compared_topics import compare_topics
 from .core_subject import searches_left, writer_left
 from .followup import _CLEAR_FILTER, WHICH_BOOK, names_this_book
@@ -206,6 +206,15 @@ _SERVICE_BUTTON = {
 }
 
 
+def _catalogue_mentions(topic, key, books):
+    for book in books:
+        fields = (book['title'], book.get('subjects'), (book.get('marc') or {}).get('subjects'))
+        if (any(f' {key} ' in f' {normalize_catalog(field)} ' for field in fields if field)
+                and holds_topic(topic, book, share=1)):
+            return True
+    return False
+
+
 def _rescue(state, message, answer, history, reply, on_stage):
     if (reply.get('sources') or reply.get('status') not in ('clarify', 'not_found')
             or not (NOT_SURE_WHICH in reply['answer'] or 'chưa hiểu chắc ý bạn' in reply['answer']
@@ -218,7 +227,7 @@ def _rescue(state, message, answer, history, reply, on_stage):
     if _PRIVATE.search(normalize_catalog(previous)):
         previous = ''
     hint = llm_service.suggest_subject(message, previous, state.settings)
-    if not hint or not isinstance(hint.get('loai'), str) or not isinstance(hint.get('chu_de'), str):
+    if not isinstance(hint, dict) or not isinstance(hint.get('loai'), str) or not isinstance(hint.get('chu_de'), str):
         return reply
     button = _SERVICE_BUTTON.get(hint['loai'])
     if button:
@@ -228,16 +237,15 @@ def _rescue(state, message, answer, history, reply, on_stage):
     if (hint['loai'] != 'tim_sach' or not re.fullmatch(r'[\w+# -]{2,60}', topic) or '_' in topic
             or not any(c.isalpha() for c in topic) or is_no_subject(topic) or _SERVICE_MARK.search(key)
             or key in {'sach', 'tai lieu', 'giao trinh', 'mon hoc', 'sach giao khoa', 'ebook', 'pdf', 'book', 'books', 'library', 'textbook'}
-            or f' {key} ' not in f' {normalize_catalog(message)} '):
+            or not set(key.split()) - CONTENT_NOISE or f' {key} ' not in f' {normalize_catalog(message)} '
+            or not _catalogue_mentions(topic, key, search_local(state.db, topic, fuzzy=False))):
         return reply
     search = f'Tìm sách về {topic}'
     found = answer(search)
     if found.get('mode') != 'catalog' or not found.get('books') or not found.get('sources'):
         return reply
-    for book in found['books']:
-        fields = (book['title'], book.get('subjects'), (book.get('marc') or {}).get('subjects'))
-        if any(f' {key} ' in f' {normalize_catalog(field)} ' for field in fields if field):
-            return _with_lead(found, f'{UNDERSTOOD}**{search}**')
+    if _catalogue_mentions(topic, key, found['books']):
+        return _with_lead(found, f'{UNDERSTOOD}**{search}**')
     return reply
 
 
@@ -251,7 +259,12 @@ def reply_as_meant(state, message, answer, history=None, *, on_stage=None):
         return {**reply, 'answer': reply['answer'] + '\n\n' + CONTACT_LINES,
                 'sources': [*reply.get('sources', []), {'title': _CONTACT_PAGE[0], 'url': _CONTACT_PAGE[1], 'checked_at': None}]}
     unresolved = reply.get('unsure') in ('message', 'service', 'policy') or MANY_CLOSE in reply['answer'] or NOT_SURE_WHICH in reply['answer']
-    if unresolved and not nearest_question.choices(nearest_question.nearest(state, message)):
+    nearby = nearest_question.choices(nearest_question.nearest(state, message)) if unresolved else []
+    if nearby and reply.get('unsure') == 'policy' and reply['status'] == 'needs_confirmation' and not reply.get('suggestions'):
+        return {**reply, 'answer': reply['answer'] + '\n\n' + CONTACT_LINES,
+                'sources': [*reply.get('sources', []), {'title': _CONTACT_PAGE[0], 'url': _CONTACT_PAGE[1], 'checked_at': None}],
+                'suggestions': [*nearby, 'Tôi muốn gặp thủ thư']}
+    if unresolved and not nearby:
         missing = _unconfirmed(message, reply)
         if missing:
             return missing
