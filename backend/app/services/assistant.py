@@ -1555,6 +1555,38 @@ def _book_search_reply(
     return nothing_found(original_question, question)
 
 
+def _campus_capacity(ctx, location):
+    """Resolve totals from branch-specific facilities, never live availability."""
+    q = ctx.intent_q
+    if (ctx.history or ctx.question != ctx.unquoted or ctx.book_id or ctx.raw_opac_id
+            or (location and location['status'] != 'answered')
+            or not re.search(r'\b(?:suc chua|chua (?:\w+ )?(?:\d+|bao nhieu) nguoi|'
+                             r'(?:bao nhieu|bn|tong|so luong|may) (?:\w+ )?(?:ghe|cho ngoi|may tinh|may noi mang))\b', q)
+            or re.search(r'\b(?:trong|con|dat|giu|gio|phat|phi|gia han|muon|tai khoan|mat khau)\b', q)
+            or OUTSIDE_TASK.search(q) or NON_LIBRARY_SERVICE.search(q) or presses_for_a_figure(q)):
+        return None
+    branches = requested_campuses(q)
+    if not branches:
+        return None
+    rows = ctx.published_rows()
+    selected = []
+    equipment = bool(re.search(r'\bmay (?:tinh|noi mang)\b', q))
+    for branch in sorted(branches):
+        matches = [row for row in rows if row['category'] == 'facilities'
+                   and requested_campuses(normalize(row['question'])) == {branch}
+                   and re.search(r'\b(?:cho ngoi|may tinh)\b', normalize(row['question']))]
+        if (len(matches) != 1 or not matches[0].get('source_url')
+                or (equipment and 'may tinh' not in normalize(matches[0]['answer']))
+                or matches[0]['status'] not in ('needs_confirmation', 'verified', 'reviewed_public')):
+            return None
+        selected.append(matches[0])
+    reply = reviewed_reply(selected)
+    if location:
+        return result(location['answer'] + '\n\n' + reply['answer'], reply['status'],
+                      location['sources'] + reply['sources'])
+    return reply
+
+
 def _service_rules_reply(ctx, index_rows, q):
     """Answer service questions that must point at one particular guide."""
     depth = ctx.depth
@@ -2342,6 +2374,9 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
                           hours_answer['sources']+([source(room)] if room else []))
         return hours_answer
     campus_answer = answer_campus_info(state, intent_q, history, get_published_rows=turn_published_rows)
+    capacity = _campus_capacity(ctx, campus_answer)
+    if capacity:
+        return capacity
     if campus_answer is not None:
         return campus_answer
     group_room_answer = answer_group_room(intent_q, history, turn_published_rows)
