@@ -741,7 +741,7 @@ def _catalog_size(q, rules, state, user):
 
 _FACILITIES = (
     (r'(?:wifi|wi fi|mang khong day)', 'wifi'),
-    (r'(?:may in|in an|in (?:photo )?tai lieu|photocopy|may photo|in photo|photo(?: (?:sach|tai lieu|bai|1|mot|mau))?|in (?:mau|den trang|a4|bai|slide|1 (?:to|trang))|may scan|scan tai lieu)', 'máy in, photocopy và giá mỗi trang'),
+    (r'(?:may in|in an|in (?:photo )?tai lieu|photocopy|may photo|in photo|photo(?: (?:sach|tai lieu|bai|1|mot|mau))?|in (?:mau|den trang|a4|bai|slide|1 (?:to|trang)|(?:mot|hai|1|2) mat)|may scan|scan tai lieu)', 'máy in, photocopy và giá mỗi trang'),
     (r'(?:(?:muon|quen)(?: (?:mang|dem|cuc|day|bo|cu|cap))* sac(?: (?:laptop|dien thoai|may tinh|pin))?|(?:cuc|day|bo|cu) sac(?= .*muon))', 'việc mượn sạc'),
     (r'(?:may chieu|bang trang|man hinh lon|loa keo|micro)', 'máy chiếu và thiết bị họp nhóm'),
     (r'(?:ban|mua) (?:do dung hoc tap|van phong pham|giay a4|but vo|vo viet|but bi)', 'chỗ bán đồ dùng học tập'),
@@ -1095,7 +1095,7 @@ _TOPICS = (
     (_tet, _asks(r'\btet\b.*\bnghi\b.*\b(?:ngay nao|khi nao|bao gio|may ngay|bao lau|tu ngay)\b',
                  r'\b(?:nghi|lich) tet\b.*\b(?:ngay nao|khi nao|bao gio|may ngay|bao lau|the nao)\b')),
     (_facility, _asks(rf'^(?!.*\b(?:qua dem|rua xe|thue xe|xe om|proquest|stinet|co so du lieu)\b).*\b(?:thu vien|co|con|cho|cho nao|o dau|duoc)\b.*\b(?:{"|".join(p for p, _ in _FACILITIES)})\b.*',
-                      rf'^(?!.*\b(?:qua dem|rua xe|thue xe|xe om|proquest|stinet|co so du lieu)\b).*\b(?:{"|".join(p for p, _ in _FACILITIES)})\b.*\b(?:thu vien|khong|o dau)\b',
+                      rf'^(?!.*\b(?:qua dem|rua xe|thue xe|xe om|proquest|stinet|co so du lieu)\b).*\b(?:{"|".join(p for p, _ in _FACILITIES)})\b.*\b(?:thu vien|phong doc|khong|o dau)\b',
                       r'^(?:(?:gia|phi|tien|cho|hoi|o|thu vien|dich vu) )*(?:photo|photocopy|in|scan)(?: (?:tai lieu|sach|mau|den trang|bai|slide|a4|mot|1|to|trang|o|thu vien|gia|het|thi|la|ton|mat))* (?:bao nhieu|may)(?: (?:tien|mot|1|dong|trang|to|mat|a4|k|nghin|vay|a))*$')),
 )
 _UNCONFIRMED = {topic: pattern for topic, pattern in _TOPICS
@@ -1228,7 +1228,8 @@ def _library_has_answered(topic, q, rows):
     category = _POLICY_CATEGORY.get(topic)
     pattern = _UNCONFIRMED.get(topic)
     if topic is _facility:
-        pattern = re.compile(_facility_in(q)[0])
+        # "Mượn sạc" must not defer to a guide about "mượn sách".
+        pattern = re.compile(rf'\b{_facility_in(q)[0]}\b')
     for row in rows:
         if row['status'] == 'verified' and row['category'] == category:
             return True

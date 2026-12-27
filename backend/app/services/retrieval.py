@@ -1,5 +1,6 @@
 """Hybrid retrieval over current library sources; excerpts remain source substrings."""
 import hashlib
+import itertools
 import logging
 import math
 import os
@@ -255,6 +256,146 @@ class RetrievalMetrics:
             }
 
 
+_CLAUSE_BREAK = re.compile(r'[,;?!\n]+|\s+(?:và|va|với|voi|còn|con)\s+', re.IGNORECASE)
+
+
+def supported_guide(text, rows):
+    """Check the best full-text match against both the topic and the actual passage."""
+    terms = tokens(text) - _RERANK_FUNCTION_WORDS - _SUPPLEMENT_GENERIC
+    if len(terms) < 4:
+        return None
+    hits = _bm25_rank(text, rows)
+    if not hits:
+        return None
+    row = next(r for r in rows if r['id'] == hits[0])
+    if (row['category'] not in ('opac', 'web_resources', 'about', 'publishing')
+            or row['status'] not in ('verified', 'reviewed_public') or not row.get('source_url')):
+        return None
+    metadata = terms.intersection(_words(row))
+    shared = metadata | terms.intersection(_answer_terms(row['answer']))
+    if len(metadata) < 2 or len(shared) < max(4, len(terms) * 0.5):
+        return None
+
+    def pairs(value):
+        words = normalize(value).split()
+        return {(a, b) for a, b in itertools.pairwise(words) if a in terms or b in terms}
+
+    # A lone phrase repeated in the answer and aliases is still a single clue.
+    asked = pairs(text)
+    topics = set().union(*(pairs(s) for s in (row['question'], *row['aliases'], *row['keywords'])))
+    body = asked & pairs(row['answer'])
+    if not any(set(a).isdisjoint(b) for a in asked & topics for b in body):
+        return None
+    if any(r['id'] != row['id'] and normalize(r['question']) == normalize(row['question']) for r in rows):
+        return None
+    return row
+
+
+def closest_guide(question, rows, retrieval):
+    """Suggest a passage after abstention. Fused scores are not semantic margins."""
+    if retrieval['degraded'] or not retrieval['ranked']:
+        return None
+    full_text = _bm25_rank(question, rows)
+    if not full_text:
+        return None
+    semantic = retrieval.get('semantic_leads', ())
+    row = retrieval['ranked'][0][0]
+    terms = tokens(question) - _RERANK_FUNCTION_WORDS - _SUPPLEMENT_GENERIC
+    supported = False
+    if semantic:
+        lead, score = semantic[0]
+        agree = score >= 0.5 and lead['id'] == full_text[0]
+        clear = score >= 0.65 and (len(semantic) == 1 or score - semantic[1][1] >= 0.1)
+        if agree or clear:
+            row, supported = lead, True
+    metadata = terms.intersection(_words(row))
+    matched = metadata | terms.intersection(_answer_terms(row['answer']))
+    if len(matched) < 2:
+        return None
+    if not supported:
+        # Weak or missing vector evidence: require agreement with full text,
+        # substantial overlap and an actual phrase in the passage.
+        if row['id'] != full_text[0]:
+            return None
+        if len(matched) < 4 or (len(metadata) < 4 and len(matched) < len(terms) * 0.5):
+            return None
+        pairs = set(itertools.pairwise(normalize(row['answer']).split()))
+        if not any(a in matched and b in matched and (a, b) in pairs
+                   for a, b in itertools.pairwise(normalize(question).split())):
+            return None
+    if (row['category'] not in ('opac', 'resources', 'web_resources', 'digital_library', 'orientation',
+                                'about', 'support', 'library_rules', 'desk_rules', 'reading_room', 'computers', 'publishing')
+            or row['status'] not in ('verified', 'reviewed_public', 'needs_confirmation') or not row.get('source_url')
+            or any(r['id'] != row['id'] and normalize(r['question']) == normalize(row['question']) for r in rows)):
+        return None
+    return row
+
+
+def _clause_sources(question, rows, by_id):
+    """Consider only a clause's best hit, with two specific terms in its metadata."""
+    clauses = []
+    for part in _CLAUSE_BREAK.split(question):
+        words = tokens(part) - _RERANK_FUNCTION_WORDS
+        if len(words) >= 2:
+            clauses.append((part, words))
+    if len(clauses) > 1:
+        for part, words in clauses[:3]:
+            hits = _bm25_rank(part, rows)
+            if hits and len(words.intersection(_words(by_id[hits[0]]))) >= 2:
+                yield hits[0]
+
+
+def _rank_evidence(question, current, terms, ranked, semantic, lexical, guide):
+    """Keep the answer anchor in the shortlist and cover independent sources."""
+    terms = terms - _RERANK_FUNCTION_WORDS
+    if not ranked or len(terms) < 2:
+        return ranked
+    rows = list(current.values())
+    order = [ranked[0][0]['id']]
+    if guide:
+        order.append(guide['id'])
+    # Only reserve space for a semantic channel with a supported lead.
+    if semantic and next(iter(semantic.values()))[1] >= 0.5:
+        order.extend(list(semantic)[:2])
+    order.extend(_clause_sources(question, rows, current))
+    if semantic:
+        lexical = _rerank(question, lexical, rows)
+    order.extend(row['id'] for row, score in lexical[:2] if score >= 0.5)
+    full_text = _bm25_rank(question, rows)[:3]
+    for key in full_text:
+        row = current[key]
+        meta = terms.intersection(_words(row))
+        if meta and len(meta | terms.intersection(_answer_terms(row['answer']))) >= 2:
+            order.append(key)
+    scores = {row['id']: score for row, score in ranked}
+    order = list(dict.fromkeys([*order, *scores]))
+    # Preserve the original runner-up if it still made the shortlist. Swapping
+    # it with a different category can introduce a spurious near tie.
+    if len(ranked) > 1 and len(order) > 2 and order[2] == ranked[1][0]['id']:
+        order[1], order[2] = order[2], order[1]
+    if semantic:
+        lead = next(iter(semantic))
+        if order.index(lead) > 4:
+            order.remove(lead)
+            order.insert(4, lead)
+        # RRF can put lexical-only supplements above a source that both
+        # full-text and vector search rank first. Reorder within the same
+        # shortlist, never changing the separate confidence ranking.
+        if (order[0] not in semantic and semantic[lead][1] >= 0.5 and (not guide or guide['id'] != lead)
+                and full_text and full_text[0] == lead and lead in order[:3]):
+            order.remove(lead)
+            order.insert(0, lead)
+
+    # BM25 has no confidence scale. Never increase an existing source's score.
+    ceiling = ranked[0][1]
+    supplemental = min(0.4, ceiling * 0.5)
+    result = []
+    for key in order:
+        ceiling = min(ceiling, scores.get(key, supplemental))
+        result.append((current[key], ceiling))
+    return result
+
+
 def retrieve_knowledge(question, rows, vectors=None, *, index_rows=None):
     question = expand_library_terms(question)
     ranked = keyword_search(question, rows)
@@ -333,8 +474,10 @@ def retrieve_knowledge(question, rows, vectors=None, *, index_rows=None):
         if hit['text'] in row['answer']:
             semantic_excerpts.setdefault(row['id'], []).append(hit['text'])
     lexical_count = len(ranked)
+    lexical_ranked = ranked
     semantic_count = len(semantic_rows)
     method = 'hybrid' if ranked and semantic_rows else 'semantic' if semantic_rows else 'keyword' if ranked else 'none'
+    w_lex = 1.0
     if semantic_rows:
         w_lex = _rrf_float('RRF_WEIGHT_LEXICAL', 1.0)
         if w_lex == 0:
@@ -354,13 +497,25 @@ def retrieve_knowledge(question, rows, vectors=None, *, index_rows=None):
         ]
     if not strong and not semantic_rows:
         ranked = _rerank(question, ranked, rows)
+        lexical_ranked = ranked
     # A reviewed troubleshooting guide can supplement the first two matches,
     # but must never become the primary answer or create a confidence tie.
+    guide = None
     if ranked and len(query_tokens) >= 6 and all('category' in row and 'status' in row for row in rows):
         guide = related_guide(question, rows, [row for row, _ in ranked[:2]])
         if guide and guide['id'] not in {row['id'] for row, _ in ranked}:
             score = ranked[2][1] if len(ranked) > 2 else min(0.4, ranked[-1][1] * 0.5)
             ranked.insert(2, (guide, score))
+    # Five keyword matches can push the best semantic match out of the first five.
+    # Keep the fifth place for it; the first four places do not change.
+    if semantic_rows and w_sem > 0:
+        lead = next(iter(semantic_rows))
+        place = next(i for i, (row, _) in enumerate(ranked) if row['id'] == lead)
+        if place > 4:
+            ranked.insert(4, (ranked.pop(place)[0], ranked[4][1]))
+    decision_ranked = ranked
+    if not strong and query_fits and w_lex > 0:
+        ranked = _rank_evidence(question, current, query_tokens, ranked, semantic_rows, lexical_ranked, guide)
     evidence = []
     chunker = chunk_text if chunk_text is not _DEFAULT_CHUNK_TEXT else sentence_aware_chunks
     for row, _ in ranked[:3]:
@@ -383,6 +538,8 @@ def retrieve_knowledge(question, rows, vectors=None, *, index_rows=None):
                 break
     return {
         'ranked': ranked,
+        'decision_ranked': decision_ranked,
+        'semantic_leads': tuple(itertools.islice(semantic_rows.values(), 2)),
         'evidence': evidence,
         'method': method,
         'degraded': degraded,
