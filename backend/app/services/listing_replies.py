@@ -262,7 +262,7 @@ def filtered_topic_reply(state, question):
                              [{'title': 'Mở OPAC thư viện', 'url': OPAC_HOME_URL, 'checked_at': None}], [f'Tìm sách {topic}'], 'catalog'), 'books': []}
         if not books:
             books = periodicals_last(question, close)[:5]
-            return {**result(f'Mình chưa thấy tài liệu {name} nào về **{topic}** trong danh mục của website. Dưới đây là tài liệu về {topic} bằng ngôn ngữ khác.',
+            return {**result(f'Mình chưa thấy tài liệu {name} nào về **{topic}** trong danh mục của website. Dưới đây là tài liệu về {topic} khi bỏ điều kiện ngôn ngữ. Một số biểu ghi chưa ghi rõ ngôn ngữ.',
                              sources=[{'title': b['title'], 'url': b['url'], 'checked_at': b['checked_at']} for b in books],
                              suggestions=borrow_suggestions(state, books), mode='catalog'), 'books': books, 'context_query': f'Tìm sách {topic}'}
         lead = listing_answer(books, len(found)).replace('tài liệu phù hợp', f'tài liệu {name} phù hợp', 1)
@@ -293,27 +293,61 @@ def filtered_topic_reply(state, question):
 LISTED = 5
 
 
+_AVAILABLE_LABEL = 'còn bản cho mượn theo kho website'
+
+
+def _matching(rows, wanted, stock):
+    """Keep the topic fixed. A fallback must still satisfy every other condition."""
+    from .advanced_search import field
+
+    checks = []
+    if wanted.available:
+        checks.append((_AVAILABLE_LABEL, lambda b: b['id'] in stock))
+    if wanted.language:
+        checks.append((LANGUAGES[wanted.language], lambda b: in_language(b, wanted.language)))
+    if wanted.words:
+        checks.append((wanted.label, lambda b: is_kind(b, wanted.label, wanted.words)
+                       or normalize_catalog(wanted.label) in normalize_catalog(field(b, 'Loại tài liệu|Dạng tài liệu'))))
+    if wanted.since or wanted.until:
+        checks.append((period_label(wanted.since, wanted.until),
+                       lambda b: (wanted.since or 1) <= book_year(b) <= (wanted.until or 9999)))
+    if wanted.kind in ('digital', 'books'):
+        checks.append(('tài liệu số' if wanted.kind == 'digital' else 'sách giấy', lambda b: b['kind'] == wanted.kind))
+    limits = [label for label, _ in checks]
+    if wanted.kind in ('books', 'digital'):
+        limits.insert(0, limits.pop())
+    if wanted.newest:
+        limits.append('mới nhất trước')
+    alternatives = {}
+    exact = []
+    for book in rows:
+        missed = [label for label, fits in checks if not fits(book)]
+        if not missed:
+            exact.append(book)
+        elif len(missed) == 1:
+            alternatives.setdefault(missed[0], []).append(book)
+    if not exact and not wanted.more and (len(checks) >= 2 or wanted.available or wanted.words):
+        for label, _ in checks:
+            if label in alternatives:
+                limits.remove(label)
+                return alternatives[label], limits, label
+    return exact, limits, ''
+
+
 def refined_reply(state, wanted):
     """Run the last search again with every filter typed since: "chỉ sách giấy", "từ năm 2020", "còn cuốn nào khác"."""
-    if wanted.kind == 'all' and not (wanted.since or wanted.until or wanted.language or wanted.newest or wanted.words or wanted.without or wanted.within):
+    if wanted.kind == 'all' and not (wanted.available or wanted.since or wanted.until or wanted.language or wanted.newest or wanted.words or wanted.without or wanted.within):
         study = _language_reply(state, f'sách {wanted.topic} {wanted.level}'.strip(), wanted.shown if wanted.more else ())
         if study:
             return study
-    found, status, _ = search_topic(state, wanted.topic, 'digital' if wanted.kind == 'digital' else 'all')
+    found, status, _ = search_topic(state, wanted.topic)
     close = [book for book in found if names_topic(wanted.topic, [book])]
-    # Books found by meaning alone are kept when no record names the topic, as in the first search.
-    found = periodicals_last(wanted.topic, subject_first(wanted.topic, close or found[:20]))
-    limits, name = [], wanted.label or 'tài liệu'
-    if wanted.words:
-        found = [book for book in found if is_kind(book, wanted.label, wanted.words)] or found
-        none_of_kind = not any(is_kind(book, wanted.label, wanted.words) for book in found)
-        name = 'tài liệu' if none_of_kind else wanted.label
-    if wanted.kind in ('books', 'loan'):
-        found = [book for book in found if book['kind'] != 'digital' and not (wanted.kind == 'loan' and reads_on_site(book))]
-        limits.append('sách giấy' if wanted.kind == 'books' else 'mượn về nhà được')
-    elif wanted.kind == 'digital':
-        found = [book for book in found if book['kind'] == 'digital']
-        limits.append('tài liệu số')
+    strict = wanted.available or wanted.language or wanted.since or wanted.until or wanted.kind != 'all'
+    found = periodicals_last(wanted.topic, subject_first(wanted.topic, close if strict else close or found[:20]))
+    limits = []
+    if wanted.kind == 'loan':
+        found = [book for book in found if book['kind'] == 'books' and not reads_on_site(book)]
+        limits.append('mượn về nhà được')
     if wanted.within:
         found = [book for book in found if book['id'] in wanted.within]
         limits.append(f'NXB {wanted.publisher}')
@@ -322,12 +356,13 @@ def refined_reply(state, wanted):
         limits += [LEFT_OUT_NAMES[kind] for kind in wanted.without if kind in LEFT_OUT_NAMES and not wanted.language]
     if wanted.other:
         found = [book for book in found if not names_topic(wanted.other, [{'title': book['title']}])]
-    if wanted.since or wanted.until:
-        found = [book for book in found if (wanted.since or 1) <= book_year(book) <= (wanted.until or 9999)]
-        limits.append(period_label(wanted.since, wanted.until))
-    if wanted.language:
-        found = [book for book in found if in_language(book, wanted.language)]
-        limits.append(LANGUAGES[wanted.language])
+    from .circulation import public_available_stock
+    stock = public_available_stock(state.db, found, state.settings) if wanted.available and state.settings.circulation else {}
+    found, applied, dropped = _matching(found, wanted, stock)
+    limits.extend(applied)
+    name = wanted.label if wanted.label and dropped != wanted.label else 'tài liệu'
+    if name in limits:
+        limits.remove(name)
     if wanted.level:
         easy = re.compile(r'\b(?:nhap mon|can ban|co ban|dai cuong|can thiet|(?:nguoi|moi|hoc) (?:moi )?bat dau|bat dau (?:hoc|voi|tu)|gioi thieu|introduction|beginners?|basics?|fundamentals?|essentials?|first|starting out)\b')
         hard = re.compile(r'\b(?:nang cao|chuyen sau|advanced|expert|professional)\b')
@@ -337,7 +372,10 @@ def refined_reply(state, wanted):
         fitting = [book for book in fitting if names_topic(wanted.topic, [{'title': book['title']}])] or fitting
         found = fitting or found
     if wanted.newest:
-        found = sorted(found, key=book_year, reverse=True)
+        # Do not rank a recent record by a loose subject match ahead of books naming the topic.
+        phrase = normalize_catalog(wanted.topic)
+        named = [b for b in found if f' {phrase} ' in f" {normalize_catalog(b['title'])} "]
+        found = sorted(named if len(named) >= LISTED else found, key=book_year, reverse=True)
     distinct, titles = [], set()
     for book in found:
         key = (normalize_catalog(book['title']), book['kind'])
@@ -345,7 +383,7 @@ def refined_reply(state, wanted):
             titles.add(key)
             distinct.append(book)
     left = [book for book in distinct if book['id'] not in wanted.shown] if wanted.more else distinct
-    books, context = left[:LISTED], {'context_query': f'Tìm sách {wanted.topic}'}
+    books, context = left[:LISTED], {'context_query': f'Tìm sách {wanted.topic}', '_filtered_topic': wanted.topic}
     limit = f' ({", ".join(limits)})' if limits else ''
     if not books:
         opening = (f'Bạn đã xem hết tài liệu về **{wanted.topic}**{limit} trong danh mục của website.' if wanted.more and distinct else
@@ -353,17 +391,23 @@ def refined_reply(state, wanted):
         return {**result(f'{opening} Bạn thử bỏ bớt điều kiện, đổi từ khóa, hoặc tìm trực tiếp trên OPAC.',
                          'needs_confirmation' if status else 'not_found',
                          [{'title': 'Mở OPAC thư viện', 'url': OPAC_HOME_URL, 'checked_at': None}], [f'Tìm sách {wanted.topic}'], 'catalog'), 'books': [], **context}
-    order = ' khác' if wanted.more else ' mới nhất' if wanted.newest else ''
+    order = ' khác' if wanted.more else ' mới nhất' if wanted.newest and wanted.label else ''
     level = f' {wanted.level}' if wanted.level else ''
     if wanted.level and not fitting:
         lead = (f'Mình chưa thấy cuốn nào về **{wanted.topic}** ghi rõ là {wanted.level}. Dưới đây là {len(books)} {name} cùng chủ đề{limit}. '
                 'Bạn xem mục lục, hoặc hỏi giảng viên cuốn hợp với môn học.')
-    elif wanted.words and none_of_kind:
-        lead = f'Mình chưa thấy biểu ghi nào về **{wanted.topic}** ghi là {wanted.label}. Dưới đây là {len(books)} tài liệu cùng chủ đề{limit}.'
     else:
         lead = f'Đây là {len(books)} {name}{order} về **{wanted.topic}**{level}{limit}.'
+    if wanted.available and dropped != _AVAILABLE_LABEL and stock:
+        lead += ' ' + ', '.join(f"Cuốn {i}: {stock[b['id']][0] - stock[b['id']][1]} bản" for i, b in enumerate(books, 1)) + '.'
+    if dropped:
+        reason = ('Kho website chưa xác nhận có bản rỗi phù hợp.' if dropped == _AVAILABLE_LABEL else
+                  f'Mình chưa thấy biểu ghi nào về **{wanted.topic}** ghi là {dropped} theo các điều kiện này.'
+                  if dropped == wanted.label else 'Chưa thấy đủ điều kiện.')
+        lead = f'{reason} Mình bỏ bộ lọc **{dropped}**. {lead}'
     hint = listing_answer(books, len(left)).split('. ', 1)[1]
-    return {**result(f'{lead} {hint}', sources=[{'title': b['title'], 'url': b['url'], 'checked_at': b['checked_at']} for b in books],
+    return {**result(f'{lead} {hint}', 'needs_confirmation' if dropped == _AVAILABLE_LABEL else 'answered',
+                     sources=[{'title': b['title'], 'url': b['url'], 'checked_at': b['checked_at']} for b in books],
                      suggestions=[*borrow_suggestions(state, books), *(['Còn cuốn nào khác không?'] if len(left) > LISTED else [])], mode='catalog'),
             'books': books, 'list_book_ids': [book['id'] for book in books], **context}
 

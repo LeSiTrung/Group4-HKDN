@@ -97,6 +97,11 @@ def field_named(state, question, published_rows):
         return None
     if not known.enough or read(state, field).changed:
         return None
+    # A compound term may consist entirely of familiar service words.
+    # Require a catalogue heading after the device and the whole phrase in a title.
+    if (words[:2] in (['máy', 'tính'], ['máy', 'in']) and known.is_heading(words[2:])
+            and any(field.lower() in b['title'].lower() for b in search_topic(state, field)[0])):
+        return field
     said, together = _service_wording()
     pairs = {pair for pair in pairwise(words) if pair not in together and known.count_as_typed(*pair) >= _SEEN}
     alone = {word for word in words if word not in said and known.count_as_typed(word) >= _SEEN}

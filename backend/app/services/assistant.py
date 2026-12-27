@@ -274,6 +274,9 @@ def show_named_title(state, question, reply, user):
     if reply.get('books') and wanted_file(question) and all(book['kind'] == 'digital' for book in reply['books']):
         # "Ebook kinh tế vi mô" wants the documents to read online, not the printed book of that name.
         return reply
+    if reply.get('_filtered_topic') and normalize(typed.title) != normalize(question):
+        # An exact title inside a filtered search may itself fail the filters.
+        return reply
     books = typed.books
     numbers = {book['id'] for book in books}
     if numbers & {book['id'] for book in reply.get('books') or []}:
@@ -1624,6 +1627,11 @@ def _service_rules_reply(ctx, index_rows, q):
         guide=next((row for row in rows if row['category']=='borrowing_guide'),None)
         contact=next((row for row in rows if row['category']=='support' and 'lien he' in normalize(row['question'])),None)
         refs=[source(r) for r in (guide,contact) if r]
+        if re.search(r'\bmat the\b', intent_q):
+            from .reader_help import CONTACT_LINES
+            return result('**Bạn báo ngay cho thủ thư LIC UTH** để nhờ kiểm tra và hướng dẫn khóa quyền mượn. '
+                          'Mình không thể khóa thẻ qua chat. Khi mượn sách, bạn cần xuất trình thẻ bạn đọc. Với thẻ sinh viên, bạn hỏi thêm trường về thủ tục khóa và cấp lại thẻ.\n\n'
+                          + CONTACT_LINES, 'needs_confirmation', refs)
         return result('Khi mượn sách và sử dụng dịch vụ thư viện, thư viện yêu cầu xuất trình thẻ bạn đọc. Nếu bạn mất hoặc quên thẻ, hãy hỏi thủ thư trước khi đến xem có thể dùng giấy tờ thay thế hay cần cấp lại thẻ.',
                       'needs_confirmation',refs)
     if re.search(r'\b(?:lam|cap|dang ky) the (?:thu vien|ban doc)\b',intent_q):

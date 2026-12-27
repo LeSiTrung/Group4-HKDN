@@ -365,6 +365,11 @@ def advanced_answer(state, text, history, summary):
             pool,
             beginner=beginner,
         )
+    from .followup import combined_search
+    from .listing_replies import refined_reply
+
+    if wanted := combined_search(text):
+        return refined_reply(state, wanted)
     warehouse = warehouse_description(q)
     match = re.search(
         r"\b(?:tim|goi y|de xuat|can) (?:giup (?:toi|minh|em) )?(?:(\d{1,2}) )?(?:cuon |quyen )?(sach|tai lieu|giao trinh|luan van|khoa luan|ebook)\b(.*)",
@@ -541,7 +546,12 @@ def advanced_answer(state, text, history, summary):
             "not_found",
             mode="catalog",
         )
-    intro = f"Hiển thị {len(rows)} tài liệu đáp ứng các điều kiện đã nêu. Chỉ tính các trường có dữ liệu đối chiếu."
+    labels = [{"viet": "tiếng Việt", "anh": "tiếng Anh"}.get(language),
+              f"từ năm {low}" if low else "", f"đến năm {high}" if high else "",
+              "còn bản theo kho website" if filters["available"] else "",
+              {"digital": "tài liệu số", "books": "bản in"}.get(kind)]
+    applied = ", ".join(filter(None, labels))
+    intro = f"Hiển thị {len(rows)} tài liệu đáp ứng các điều kiện đã nêu" + (f" ({applied})." if applied else ".")
     if warehouse:
         intro = "Các biểu ghi sau đề cập cả bố trí kho (warehouse layout) và soạn hàng (order picking)."
     return _present(state, rows, intro, [b["id"] for b in rows], beginner=beginner)

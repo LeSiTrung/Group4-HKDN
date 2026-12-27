@@ -155,14 +155,10 @@ def parse_language_request(question):
 
 
 def in_language(book, language):
-    subjects = normalize_catalog(book.get('subjects') or '')
-    if language not in ('anh', 'viet'):
-        return f'tieng {language}' in normalize_catalog(f"{book['title']} {book.get('subjects') or ''}")
-    named = {'anh': 'tieng anh', 'viet': 'tieng viet'}
-    other = named['viet' if language == 'anh' else 'anh']
-    if named[language] in subjects:
-        return True
-    return other not in subjects and book['title'].isascii() == (language == 'anh')
+    if language in ('anh', 'viet'):
+        from .advanced_search import _language
+        return ('en' if language == 'anh' else 'vi') in _language(book)
+    return f'tieng {language}' in normalize_catalog(book.get('subjects') or '')
 
 
 # --- "Sách học tiếng Anh", "sách tiếng Nhật cho người mới bắt đầu" ---
