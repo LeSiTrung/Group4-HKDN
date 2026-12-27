@@ -2011,8 +2011,10 @@ def _knowledge_reply(
             answer, mode = generated['answer'], 'rag'
             selected = [r for r in candidates if r['id'] in generated['source_ids']]
             if not grounded_answer(answer, selected, question):
-                return result('Chưa đối chiếu được đầy đủ nội dung với nguồn đã duyệt. Bạn hãy xác nhận với thư viện.',
-                              'needs_confirmation')
+                # The model strayed from its sources. The reviewed text itself is still true, so give that
+                # and say which question it answers.
+                answer = f'Mình hiểu bạn muốn hỏi: **{top["question"]}**\n\n{reader_guide(top)}'
+                selected, mode = [top], 'fallback'
         elif (generate_answer is llm_service.generate_answer
               and llm_service.last_generation_outcome() == 'abstained'
               and not (lexical_ranked and lexical_ranked[0][1] >= 0.70)):
