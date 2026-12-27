@@ -143,3 +143,12 @@ def test_generic_with_sources_is_not_reinterpreted(client, model):
     reply = {'answer': meant.NOT_SURE_WHICH, 'status': 'clarify', 'sources': [{'title': 'LIC'}]}
     assert meant._rescue(client.app.state, QUESTION, pytest.fail, [], reply, None) == reply
     assert not model[0]
+
+
+def test_links_do_not_trigger_a_model_call_or_policy_rewrite(client, model, monkeypatch):
+    for uncertainty, status, text in [('policy', 'needs_confirmation', 'Chưa rõ'), ('message', 'clarify', meant.NOT_SURE_WHICH)]:
+        reply = {'unsure': uncertainty, 'status': status, 'answer': text, 'suggestions': []}
+        monkeypatch.setattr(meant, '_read_question', lambda *args, value=reply: value)
+        monkeypatch.setattr(meant.nearest_question, 'choices', lambda *args: ['Phí trễ hạn là bao nhiêu?'])
+        assert meant.reply_as_meant(client.app.state, 'Theo https://example.org phí là bao nhiêu?', None) == reply
+    assert not model[0]

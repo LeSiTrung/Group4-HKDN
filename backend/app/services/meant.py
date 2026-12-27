@@ -219,7 +219,7 @@ def _rescue(state, message, answer, history, reply, on_stage):
     if (reply.get('sources') or reply.get('status') not in ('clarify', 'not_found')
             or not (NOT_SURE_WHICH in reply['answer'] or 'chưa hiểu chắc ý bạn' in reply['answer']
                     or 'Mình chưa thấy tài liệu nào khớp với **' in reply['answer'])
-            or _PRIVATE.search(normalize_catalog(message)) or llm_service.provider_name() != 'ollama' or llm_service._has_prompt_injection(message)):
+            or '://' in message or _PRIVATE.search(normalize_catalog(message)) or llm_service.provider_name() != 'ollama' or llm_service._has_prompt_injection(message)):
         return reply
     if on_stage:
         on_stage('generating', 'Đang xử lý câu hỏi...')
@@ -260,7 +260,8 @@ def reply_as_meant(state, message, answer, history=None, *, on_stage=None):
                 'sources': [*reply.get('sources', []), {'title': _CONTACT_PAGE[0], 'url': _CONTACT_PAGE[1], 'checked_at': None}]}
     unresolved = reply.get('unsure') in ('message', 'service', 'policy') or MANY_CLOSE in reply['answer'] or NOT_SURE_WHICH in reply['answer']
     nearby = nearest_question.choices(nearest_question.nearest(state, message)) if unresolved else []
-    if nearby and reply.get('unsure') == 'policy' and reply['status'] == 'needs_confirmation' and not reply.get('suggestions'):
+    if (nearby and reply.get('unsure') == 'policy' and reply['status'] == 'needs_confirmation'
+            and not reply.get('suggestions') and '://' not in message and not _PRIVATE.search(normalize_catalog(message))):
         return {**reply, 'answer': reply['answer'] + '\n\n' + CONTACT_LINES,
                 'sources': [*reply.get('sources', []), {'title': _CONTACT_PAGE[0], 'url': _CONTACT_PAGE[1], 'checked_at': None}],
                 'suggestions': [*nearby, 'Tôi muốn gặp thủ thư']}
