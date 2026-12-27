@@ -361,6 +361,13 @@ def retrieve_knowledge(question, rows, vectors=None, *, index_rows=None):
         if guide and guide['id'] not in {row['id'] for row, _ in ranked}:
             score = ranked[2][1] if len(ranked) > 2 else min(0.4, ranked[-1][1] * 0.5)
             ranked.insert(2, (guide, score))
+    # Five keyword matches can push the best semantic match out of the first five.
+    # Keep the fifth place for it; the first four places do not change.
+    if semantic_rows and w_sem > 0:
+        lead = next(iter(semantic_rows))
+        place = next(i for i, (row, _) in enumerate(ranked) if row['id'] == lead)
+        if place > 4:
+            ranked.insert(4, (ranked.pop(place)[0], ranked[4][1]))
     evidence = []
     chunker = chunk_text if chunk_text is not _DEFAULT_CHUNK_TEXT else sentence_aware_chunks
     for row, _ in ranked[:3]:

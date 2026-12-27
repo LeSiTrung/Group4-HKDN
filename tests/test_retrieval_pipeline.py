@@ -65,6 +65,24 @@ def test_hybrid_fuses_both_channels_and_deduplicates_sources():
     assert all(x['source_id'] in (1,2) for x in found['evidence'])
 
 
+def test_best_semantic_match_keeps_fifth_place_behind_five_keyword_matches(monkeypatch):
+    from app.services import retrieval
+
+    rows = [document(i) for i in range(1, 8)]
+    monkeypatch.setattr(retrieval, 'keyword_search', lambda *_: [(r, .55) for r in rows[:6]])
+
+    def ranking(*found):
+        hits = [{'row': r, 'text': r['answer'], 'score': .7} for r in found]
+        vectors = SimpleNamespace(search_chunks=lambda *_: hits)
+        return retrieval.retrieve_knowledge('zebra', rows, vectors)['ranked']
+
+    promoted = ranking(rows[6])
+    assert [r['id'] for r, _ in promoted] == [1, 2, 3, 4, 7, 5, 6]
+    scores = [score for _, score in promoted]
+    assert scores == sorted(scores, reverse=True)
+    assert [r['id'] for r, _ in ranking(rows[2])] == [3, 1, 2, 4, 5, 6]
+
+
 @pytest.mark.parametrize('weight', ['0', '5e-324'])
 def test_disabled_semantic_only_channel_cannot_raise_or_supply_evidence(monkeypatch, weight):
     from app.services.retrieval import retrieve_knowledge
