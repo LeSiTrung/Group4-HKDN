@@ -313,3 +313,28 @@ def test_similar_books_accepts_every_way_to_name_a_position(guest, place):
     second = titles(guest.say('sách python'))[1]
     reply = guest.say(f'có cuốn nào tương tự {place} không')
     assert f'liên quan đến “{second}”' in reply['answer'] and titles(reply), reply['answer']
+
+def test_combined_conditions_and_followups(guest):
+    first = guest.say('sach python tieng viet sau 2018 moi nhat truoc')
+    assert [b['year'] for b in first['books']] == ['2024', '2021', '2019']
+    assert 'tiếng Việt' in first['answer']
+    assert titles(guest.say('chỉ lấy bản in')) == titles(first)
+    assert [b['year'] for b in guest.say('sau 2020 thôi')['books']] == ['2024', '2021']
+    reply = guest.say('mới nhất trước')
+    assert [b['year'] for b in reply['books']] == ['2024', '2021']
+    assert all(word in reply['answer'] for word in ('tiếng Việt', 'sách giấy', '2021', 'mới nhất trước'))
+
+
+def test_combined_range_and_language_evidence(guest):
+    reply = guest.say('tài liệu số tiếng Anh về python từ 2022 đến 2023')
+    assert set(titles(reply)) == {'Python Crash Course', 'Fluent Python'}
+    assert len(reply['sources']) == 2
+    reply = guest.say('sách kế toán tiếng Việt bản in trước 2011')
+    assert titles(reply) == ['Kế toán quản trị']
+    assert 'bỏ bộ lọc **tiếng Việt**' in reply['answer']
+
+
+def test_combined_stock_is_never_inferred_from_default_copies(guest):
+    reply = guest.say('sách python bản in tiếng Việt còn mượn được sau 2020')
+    assert 'bỏ bộ lọc **còn bản cho mượn theo kho website**' in reply['answer']
+    assert {b['year'] for b in reply['books']} == {'2021', '2024'}

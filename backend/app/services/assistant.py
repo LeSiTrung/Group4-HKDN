@@ -273,6 +273,9 @@ def show_named_title(state, question, reply, user):
     if reply.get('books') and wanted_file(question) and all(book['kind'] == 'digital' for book in reply['books']):
         # "Ebook kinh tế vi mô" wants the documents to read online, not the printed book of that name.
         return reply
+    if reply.get('_filtered_topic') and normalize(typed.title) != normalize(question):
+        # An exact title inside a filtered search may itself fail the filters.
+        return reply
     books = typed.books
     numbers = {book['id'] for book in books}
     if numbers & {book['id'] for book in reply.get('books') or []}:
