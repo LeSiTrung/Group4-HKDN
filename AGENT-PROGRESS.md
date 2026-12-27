@@ -1,3 +1,15 @@
+# Kế hoạch ghé thư viện, nguồn của câu trả lời, tìm nhiều điều kiện · 27/12/2026
+
+Nhánh `feat/final-submission` từ `2f8afef` (`main`). Không đổi lược đồ, không đổi dữ liệu.
+
+- **Trả lời theo phiếu của người hỏi (`visit_plan.py`):** “mai em ghé lấy sách được không”, “hôm nay em cần làm gì”. Câu trả lời ghép phiếu, hạn giữ, hạn trả và lịch phục vụ của ngày đó, không gọi mô hình.
+- **“Câu trả lời này được tạo thế nào?” (`AnswerOrigin.jsx`):** từng bước, có dùng AI không, trang nguồn, ngày đối chiếu. Đoạn trích là nội dung nhóm soạn trong kho kiến thức nên giao diện ghi “Biên soạn từ”, không ghi là nguyên văn của trang nguồn.
+- **Tìm nhiều điều kiện (`followup.py`, `listing_replies.py`):** ngôn ngữ, năm, bản in, loại tài liệu, còn bản, mới nhất trong một câu hoặc qua nhiều lượt.
+- **So ba cách trả lời trên cùng mô hình:** [kết quả](docs/validation/2026-12-27-answer-styles.md).
+- **Tài liệu bảo vệ:** `Bao-ve-HKDN-Nhom4-UTH.pptx` thay cho slide LaTeX. Kịch bản có phần “khác gì chatbot khác”.
+- **Kiểm thử:** 3.957 ca máy chủ đạt, 3 ca bỏ qua. 467/467 ca giao diện. 92/92 kịch bản RAG, 56/56 trích dẫn. So 402 câu trả lời với bản trước: không câu nào tệ đi.
+- **Bài học:** 12.334 trên 27.969 biểu ghi không có nhãn ngôn ngữ, và nhãn chuyên ngành như “TV Logistics” gồm cả sách thống kê. Bộ lọc chỉ dựa vào nhãn sẽ bỏ sót hoặc nhận nhầm.
+
 # Sách gần nhất khi danh mục không có chủ đề · 24/12/2026
 
 Nhánh `fix/words-from-different-parts` từ `9c661e0` (`main`). Không đổi lược đồ, không đổi dữ liệu.

@@ -37,6 +37,9 @@ _RETURN_SOME = 'Trả từng cuốn được không?'
 _RETURN_BY_FRIEND, _RETURN_ELSEWHERE = 'Nhờ bạn trả sách hộ được không?', 'Trả sách ở cơ sở khác được không?'
 
 _REQUESTS = tuple((re.compile(rf'^{_BEFORE}(?:{pattern})(?: (?:a|ad|vay|the|nhi|nhe|ha|day))*$'), question) for pattern, question in (
+    # "Sách điện tử" is an e-book, "điện tử công suất" is a subject.
+    (r'(?:(?:tim|co|goi y|cho|can) )*(?:sach|tai lieu|giao trinh) dien tu cong suat(?: (?:khong|nao))*', 'Tìm sách về điện tử công suất'),
+    (r'(?:(?:tim|co|goi y|cho|can) )*(?:sach|tai lieu|giao trinh) dien tu vien thong(?: (?:khong|nao))*', 'Tìm sách về điện tử viễn thông'),
     (rf'(?:muon|lay|nhan|dang ky muon) (?:sach|giao trinh|tai lieu)(?: (?:da dang ky|dang ky|da dat|da dang ky muon|ve nha|ve|tai quay))* {_BRING}', 'Mượn sách cần mang gì?'),
     (rf'(?:dang ky )?muon (?:sach|giao trinh|tai lieu|mot cuon sach|cuon sach)(?: (?:ve nha|ve|tren web|tren website|qua web|online|tren mang|o thu vien|cua thu vien|o truong))* (?:{_HOW}|{_WHERE})',
      'Mượn sách trên website thế nào?'),
@@ -191,10 +194,10 @@ _REQUESTS = tuple((re.compile(rf'^{_BEFORE}(?:{pattern})(?: (?:a|ad|vay|the|nhi|
 # "Muộn" and "mượn" fold to the same letters.
 _LATE = re.compile(rf'^{_BEFORE}(?:tra(?: sach)? (?:tre|cham|muon|qua han)(?: han)?|(?:(?:giu |cam )?sach (?:bi )?)?(?:tre han|qua han)(?: tra sach)?)(?: (?:\d{{1,3}}|mot|vai|may) (?:ngay|hom|bua|tuan|thang))? (?:thi )?(?:(?:co )?bi (?:gi|sao|phat the nao|phat ra sao)(?: {_NO})?|co sao {_NO}|{_HOW}|tinh phi (?:the nao|ra sao|sao))$')
 _SOME_LATE = re.compile(
-    rf'^{_BEFORE}(?:(?:tra(?: sach)? )?(?:tre|cham|muon|qua han|tre han)(?: han)? (?:(?P<books>\d{{1,2}}|mot|hai|ba|bon) (?:cuon|quyen)(?: sach)? )?(?P<days>\d{{1,3}}) (?:ngay|hom|bua)|(?P<days2>\d{{1,3}}) (?:ngay|hom|bua) tre(?: han)?(?: (?P<books2>\d{{1,2}}) (?:cuon|quyen))?)'
-    r'(?: (?:thi|la|het|bi|phai|mat|phat|dong|tra|tien|phi|tong))* (?:bao nhieu|nhieu|bn)(?: (?:tien|vay|a|the|do))*$')
+    rf'^{_BEFORE}(?:(?:tra(?: sach)? |(?:muon|giu) sach bi )?(?:tre|cham|muon|qua han|tre han)(?: han)? (?:(?P<books>\d{{1,2}}|mot|hai|ba|bon) (?:cuon|quyen)(?: sach)? )?(?P<days>\d{{1,3}}) (?:ngay|hom|bua)|(?P<days2>\d{{1,3}}) (?:ngay|hom|bua) tre(?: han)?(?: (?P<books2>\d{{1,2}}) (?:cuon|quyen))?)'
+    r'(?:(?: (?:thi|la|het|bi|phai|mat|phat|dong|tra|tien|phi|tong))* (?:bao nhieu|nhieu|bn)(?: (?:tien|vay|a|the|do))*)?$')
 _NUMBER = r'\d{1,2}|mot|hai|ba|bon'
-_COPIES_LATE = re.compile(rf'^{_BEFORE}(?:(?:co|con|dang|giu|muon|no) )*(?P<books>{_NUMBER}) (?:cuon|quyen)(?: sach)? (?:(?:bi|da|dang|tra) )*(?:tre|cham|qua han|tre han)(?: han)?(?: (?P<days>{_NUMBER}|\d{{3}}) (?P<unit>ngay|hom|bua|tuan))?'
+_COPIES_LATE = re.compile(rf'^{_BEFORE}(?:(?:co|con|dang|giu|muon|no) )*(?P<books>{_NUMBER}) (?:cuon|quyen)(?: sach)?(?: in| giay)? (?:(?:bi|da|dang|tra) )*(?:tre|cham|qua han|tre han)(?: han)?(?: (?P<days>{_NUMBER}|\d{{3}}) (?P<unit>ngay|hom|bua|tuan))?'
                           r'(?: (?:thi|la|het|bi|phai|mat|phat|dong|nop|tra|tien|phi|tong|sao|the nao|roi|bao nhieu|nhieu|vay|a|the))*$')
 _SOME_HOME = re.compile(rf'^{_BEFORE}(?:dang ky )?(?:muon|lay|dem|mang) (?P<books>\d{{1,2}}|hai|ba|bon) (?:cuon|quyen)(?: sach)?(?P<home>(?: (?:mang|dem))? ve(?: nha)?)?(?: (?:cung luc|mot lan|1 lan|mot luc|thi|co|doc|hoc))*'
                         rf'(?: (?:(?P<days>(?:duoc |dc )?{_TIME}(?: (?:phai )?tra)?)|(?P<may>(?:duoc|dc)(?: {_NO})?)))?(?: (?:a|ad|vay|the|nhi|nhe|ha))*$')
@@ -206,7 +209,7 @@ _LATE_FEE = re.compile(rf'^{_BEFORE}(?:tra(?: sach)? (?:tre|cham|muon|qua han)(?
 
 def _means_late(q, question):
     """"Trả muộn", and not "trả, mượn". Without accents, a fine settles it."""
-    return 'muon' not in q or bool(re.search(r'\b(?:qua han|tre han|tra (?:sach )?(?:tre|cham))\b', q)) or bool(re.search(r'(?i)muộn|mụôn', question)) or question.isascii() and bool(re.search(r'\b(?:phat|phi)\b', q))
+    return 'muon' not in q or bool(re.search(r'\b(?:qua han|(?:tre|cham) han|bi (?:tre|cham)|tra (?:sach )?(?:tre|cham))\b', q)) or bool(re.search(r'(?i)muộn|mụôn', question)) or question.isascii() and bool(re.search(r'\b(?:phat|phi)\b', q))
 
 
 def core_request(q, question):

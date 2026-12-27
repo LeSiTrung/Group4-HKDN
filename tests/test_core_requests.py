@@ -204,3 +204,13 @@ def test_facts_the_library_publishes_are_found_in_other_words(state, question, e
 def test_similar_words_keep_their_own_reply(state, question):
     answer = answer_question(state, question, [])['answer']
     assert not any(fact in answer for fact in ('10.000đ mỗi trang', '322 chỗ', '1991'))
+
+
+@pytest.mark.parametrize(('question', 'meant'), [
+    ('em mượn 2 cuốn sách in bị trễ 3 ngày', 'Trả sách trễ 2 cuốn 3 ngày phạt bao nhiêu?'),
+    ('em trả trễ 2 cuốn 3 ngày', 'Trả sách trễ 2 cuốn 3 ngày phạt bao nhiêu?'),
+    ('mượn sách bị trễ 3 ngày', 'Trả sách trễ 3 ngày phạt bao nhiêu?'),
+    ('sách điện tử công suất', 'Tìm sách về điện tử công suất'),
+])
+def test_late_copies_and_power_electronics(question, meant):
+    assert core_request(normalize(question), question) == meant

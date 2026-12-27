@@ -371,11 +371,12 @@ def refined_reply(state, wanted):
         # A summary that mentions the topic is not enough here: "cơ bản" may describe another subject.
         fitting = [book for book in fitting if names_topic(wanted.topic, [{'title': book['title']}])] or fitting
         found = fitting or found
+    # A shelf label such as "TV Logistics" also covers statistics and securities. Books naming the topic go first.
+    titled = {book['id'] for book in found if names_topic(wanted.topic, [{'title': book['title']}])}
     if wanted.newest:
-        # Do not rank a recent record by a loose subject match ahead of books naming the topic.
-        phrase = normalize_catalog(wanted.topic)
-        named = [b for b in found if f' {phrase} ' in f" {normalize_catalog(b['title'])} "]
-        found = sorted(named if len(named) >= LISTED else found, key=book_year, reverse=True)
+        found = sorted(found, key=book_year, reverse=True)
+    if strict or wanted.newest:
+        found = sorted(found, key=lambda book: book['id'] not in titled)
     distinct, titles = [], set()
     for book in found:
         key = (normalize_catalog(book['title']), book['kind'])
@@ -383,7 +384,7 @@ def refined_reply(state, wanted):
             titles.add(key)
             distinct.append(book)
     left = [book for book in distinct if book['id'] not in wanted.shown] if wanted.more else distinct
-    books, context = left[:LISTED], {'context_query': f'Tìm sách {wanted.topic}', '_filtered_topic': wanted.topic}
+    books, context = left[:min(wanted.count, LISTED) or LISTED], {'context_query': f'Tìm sách {wanted.topic}', '_filtered_topic': wanted.topic}
     limit = f' ({", ".join(limits)})' if limits else ''
     if not books:
         opening = (f'Bạn đã xem hết tài liệu về **{wanted.topic}**{limit} trong danh mục của website.' if wanted.more and distinct else
@@ -400,6 +401,10 @@ def refined_reply(state, wanted):
         lead = f'Đây là {len(books)} {name}{order} về **{wanted.topic}**{level}{limit}.'
     if wanted.available and dropped != _AVAILABLE_LABEL and stock:
         lead += ' ' + ', '.join(f"Cuốn {i}: {stock[b['id']][0] - stock[b['id']][1]} bản" for i, b in enumerate(books, 1)) + '.'
+    named = sum(book['id'] in titled for book in books)
+    if (strict or wanted.newest) and not wanted.level and named < len(books):
+        lead += (f' {named} cuốn đầu có chủ đề trong nhan đề, các cuốn sau chỉ cùng chuyên ngành.' if named else
+                 ' Nhan đề không nêu chủ đề này, thư viện xếp sách vào chuyên ngành đó.')
     if dropped:
         reason = ('Kho website chưa xác nhận có bản rỗi phù hợp.' if dropped == _AVAILABLE_LABEL else
                   f'Mình chưa thấy biểu ghi nào về **{wanted.topic}** ghi là {dropped} theo các điều kiện này.'

@@ -44,6 +44,7 @@ Dùng khi bạn tự tay thao tác trên `https://junndung.tech` cho Hội đồ
 |---|---|---|---|
 | A1 ★ | Mở trang chủ. Bấm biểu tượng màn hình ở góc phải để đổi nền sáng, tối. | Lời chào, sáu câu hỏi gợi ý. | "Sinh viên hỏi được ngay, không cần tài khoản." |
 | A2 ★ | `Gợi ý giáo trình logistics` | Năm thẻ sách, mỗi thẻ có tác giả, năm và liên kết nguồn. | "Sách lấy từ danh mục thư viện, không phải do AI nghĩ ra." |
+| A2b ★ | `Sách logistics tiếng Việt sau 2020`, rồi `Đổi sang sách giấy` | Câu mở đầu ghi các điều kiện đã áp dụng. Câu sau giữ chủ đề, ngôn ngữ và năm, chỉ thêm điều kiện mới. | "Nói như với thủ thư, không cần mở bộ lọc." |
 | A3 ★ | `Cuốn số 1 còn không?` rồi `Trích dẫn cuốn số 1` | Trợ lý hiểu "cuốn số 1" là cuốn vừa liệt kê, sau đó đưa trích dẫn APA 7 và IEEE. | "Trợ lý nhớ ngữ cảnh nên không phải gõ lại tên sách. Trích dẫn sao chép thẳng vào tiểu luận." |
 | A4 | `Sách cùng tác giả cuốn số 2` | Các tài liệu khác có tên tác giả đó. | |
 | A5 | `Tìm tài liệu cho đồ án học máy`, rồi `Tóm tắt cuốn số 1` và `So sánh cuốn số 1 và cuốn số 2` | Từ khóa nên tra, bốn tài liệu, phần tóm tắt lấy từ biểu ghi và bảng đối chiếu hai tài liệu. | "Phần tóm tắt lấy nguyên từ biểu ghi. Cuốn nào chưa có thì trợ lý nói chưa có." |

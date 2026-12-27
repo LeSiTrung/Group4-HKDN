@@ -3,6 +3,7 @@
 Everything here only reads the question. The catalogue search stays in `catalog` and `topic_request`.
 """
 import re
+import unicodedata
 
 from .catalog import normalize_catalog
 from .topic_request import _SERVICE, _TAIL, _cut, _folded, _typed_words
@@ -154,11 +155,20 @@ def parse_language_request(question):
     return _spelled(pairs, text, match), next(filter(None, asked.groups()))
 
 
+_VIETNAMESE = re.compile(r'[ăâđêôơưàảãáạằẳẵắặầẩẫấậèẻẽéẹềểễếệìỉĩíịòỏõóọồổỗốộờởỡớợùủũúụừửữứựỳỷỹýỵ]', re.IGNORECASE)
+
+
 def in_language(book, language):
-    if language in ('anh', 'viet'):
-        from .advanced_search import _language
-        return ('en' if language == 'anh' else 'vi') in _language(book)
-    return f'tieng {language}' in normalize_catalog(book.get('subjects') or '')
+    subjects = normalize_catalog(book.get('subjects') or '')
+    if language not in ('anh', 'viet'):
+        return f'tieng {language}' in subjects
+    from .advanced_search import _language
+    labelled, spelled = _language(book), len(_VIETNAMESE.findall(unicodedata.normalize('NFC', book['title']))) >= 2
+    if labelled == 'en' and spelled and 'tieng anh' not in subjects:
+        # "TA Công nghệ thông tin" is a shelf. A Vietnamese title on it is a Vietnamese book.
+        labelled = 'vi'
+    # Four records in ten carry no language label. Their title tells.
+    return ('en' if language == 'anh' else 'vi') in (labelled or ('vi' if spelled else 'en'))
 
 
 # --- "Sách học tiếng Anh", "sách tiếng Nhật cho người mới bắt đầu" ---

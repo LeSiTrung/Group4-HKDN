@@ -45,6 +45,7 @@ class Refinement:
     publisher: str = ''
     within: frozenset = frozenset()  # the records of that publisher
     available: bool = False
+    count: int = 0  # how many titles were asked for
 
     @property
     def filtered(self):

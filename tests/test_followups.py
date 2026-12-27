@@ -388,8 +388,8 @@ def test_combined_range_and_language_evidence(guest):
     assert set(titles(reply)) == {'Python Crash Course', 'Fluent Python'}
     assert len(reply['sources']) == 2
     reply = guest.say('sách kế toán tiếng Việt bản in trước 2011')
-    assert titles(reply) == ['Kế toán quản trị']
-    assert 'bỏ bộ lọc **tiếng Việt**' in reply['answer']
+    # The record has no language label, the title is Vietnamese.
+    assert titles(reply) == ['Kế toán quản trị'] and 'bỏ bộ lọc' not in reply['answer']
 
 
 def test_combined_stock_is_never_inferred_from_default_copies(guest):
@@ -397,3 +397,39 @@ def test_combined_stock_is_never_inferred_from_default_copies(guest):
     assert reply['status'] == 'needs_confirmation'
     assert 'bỏ bộ lọc **còn bản cho mượn theo kho website**' in reply['answer']
     assert {b['year'] for b in reply['books']} == {'2021', '2024'}
+
+
+@pytest.mark.parametrize(('question', 'topic', 'kept'), [
+    ('em cần 3 cuốn marketing tiếng việt từ 2019', 'marketing', {'count': 3, 'language': 'viet', 'since': 2019}),
+    ('giáo trình toán cao cấp cho sinh viên năm nhất, mới nhất trước', 'toán cao cấp', {'label': 'giáo trình', 'newest': True}),
+    ('tìm luận văn thạc sĩ về cảng biển mới nhất', 'cảng biển', {'label': 'luận văn', 'newest': True}),
+    ('sách còn mượn được mà mới nhất về kế toán', 'kế toán', {'available': True, 'newest': True}),
+    ('sách trước năm 2000 về thủy lợi', 'thủy lợi', {'until': 1999}),
+    ('em cần giáo trình xác suất thống kê bản mới nhất', 'xác suất thống kê', {'label': 'giáo trình', 'newest': True}),
+    ('tim sach logistics tieng anh giup minh nha', 'logistics', {'language': 'anh'}),
+    ('sách cơ sở dữ liệu tiếng anh', 'cơ sở dữ liệu', {'language': 'anh'}),
+    ('sách từ 2015 về mã hóa tiếng anh', 'mã hóa', {'since': 2015, 'language': 'anh'}),
+])
+def test_conditions_are_kept_wherever_they_stand(question, topic, kept):
+    from app.services.followup import combined_search
+    wanted = combined_search(question)
+    assert wanted.topic == topic and {name: getattr(wanted, name) for name in kept} == kept
+
+
+@pytest.mark.parametrize('question', ['em mượn 2 cuốn sách in bị trễ 3 ngày', 'sách ngữ pháp tiếng anh', 'sách tiếng anh', 'sách in quá hạn thì sao', 'năm 2020 thư viện mở cửa mấy giờ'])
+def test_service_and_language_study_questions_are_not_filtered_searches(question):
+    from app.services.followup import combined_search
+    assert combined_search(question) is None
+
+
+def test_switch_to_print_keeps_the_topic(guest):
+    guest.say('sách python')
+    assert '**python** (sách giấy)' in guest.say('đổi sang sách giấy')['answer']
+
+
+def test_vietnamese_title_on_an_english_shelf_is_not_an_english_book():
+    from app.services.book_wording import in_language
+    shelf = {'title': 'Lập trình ứng dụng cơ sở dữ liệu', 'subjects': 'TA Công nghệ thông tin;', 'description': ''}
+    assert in_language(shelf, 'viet') and not in_language(shelf, 'anh')
+    taught = {'title': 'Từ điển cách dùng Tiếng Anh', 'subjects': 'TA Ngoại ngữ; Tiếng Anh;', 'description': ''}
+    assert in_language(taught, 'anh')

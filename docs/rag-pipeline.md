@@ -26,6 +26,7 @@ Các bước dưới đây chạy trước truy xuất, không gọi mô hình n
 | Cách nói thường gặp | `service_questions.py` | Danh sách cách nói, mỗi cách nói dẫn tới một câu hỏi mẫu. |
 | Việc thường ngày | `core_requests.py` | Mỗi việc (hủy phiếu, gia hạn, quên mật khẩu…) viết một lần, ghép với mọi cách hỏi “ở đâu”, “thế nào”, “khi nào”, “được không”. |
 | Yêu cầu sách | `asked_subject.py`, `book_wording.py`, `reading_need.py` | Đưa mọi cách nói về dạng “Tìm sách về X”. Số cuốn (“cho em 2 cuốn về X”) là số thẻ cần hiện, không phải từ trong nhan đề. |
+| Tìm sách nhiều điều kiện | `followup.py` (`combined_search`), `listing_replies.py` | Tách ngôn ngữ, năm, bản in hoặc bản số, loại tài liệu, còn bản và mới nhất ra khỏi chủ đề, ở vị trí nào trong câu cũng được. Câu sau (“đổi sang sách giấy”) giữ các điều kiện trước. Không đủ kết quả thì bỏ đúng một điều kiện và nói rõ. Sách có chủ đề trong nhan đề đứng trước sách chỉ cùng nhãn chuyên ngành. Biểu ghi thiếu nhãn ngôn ngữ được xét theo nhan đề. |
 | Chỉ nêu chủ đề | `topic_menu.py` | “Em muốn hỏi về thẻ” nhận lại câu hỏi “Bạn cần biết gì về thẻ thư viện?” cùng bốn lựa chọn. |
 | Câu hỏi gần nhất | `nearest_question.py` | Điểm là cosine đã trừ trung bình cộng 0,5 lần độ trùng từ TF-IDF. Từ 0,8 trở lên và hơn câu kế tiếp 0,25 thì trả lời, kèm dòng “Mình hiểu bạn muốn hỏi: …”. Thấp hơn thì đưa các câu gần nhất để bạn đọc chọn. |
 | Hai chủ đề | `compared_topics.py` | “So sánh sách java và python”, “vi mô khác vĩ mô thế nào” nhận sách của từng chủ đề trong một danh sách đánh số, kèm nút so sánh hai cuốn. |

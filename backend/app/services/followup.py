@@ -171,7 +171,7 @@ def standalone(question, history):
 
 
 # --- Filters on the last search ---
-_ASK_LEAD = rf'(?:(?:chi|loc|lay|tim|xem|hien|liet ke|goi y|cho|{_WHO}|muon|can|co|con|nhung|cac|giup|them|loai|uu tien|thich|dang|co the) )*'
+_ASK_LEAD = rf'(?:(?:chi|loc|lay|tim|xem|hien|liet ke|goi y|cho|{_WHO}|muon|can|co|con|nhung|cac|giup|them|loai|uu tien|thich|dang|co the|doi sang|chuyen sang) )*'
 _THING = r'(?:(?:cuon|quyen|sach|tai lieu|ket qua|loai|ban|cai|quyen sach)(?: (?:nao|gi))? )?'
 _END = r'(?: (?:thoi|khong|ko|nao|a|nua|di|duoc khong|co khong|thi sao|la duoc|nhe|nha|ad|vay|voi|hon))*'
 _PRINT = re.compile(rf'{_ASK_LEAD}{_THING}(?:giay|ban giay|ban in|sach in|in){_END}')
@@ -227,18 +227,20 @@ _AVAILABLE = r'(?:(?:co|hien) )?con (?:co the muon|muon (?:duoc|dc)|ban de muon|
 _ORDER = r'(?:(?:sap xep|xep|uu tien|cho) )?(?:cuon |sach )?moi nhat(?: len)? truoc'
 _FORMAT = r'(?P<digital>tai lieu so|sach so|(?:sach|tai lieu|ban) dien tu|ban so|ebook)|(?P<printed>ban in|ban giay|sach giay|sach in)'
 _CONDITION = re.compile(
-    rf'\b(?:{_FORMAT}|(?P<language>(?:bang |ban )?tieng (?:viet|anh))|(?P<available>{_AVAILABLE})|(?P<newest>{_ORDER}|moi nhat))\b')
+    rf'\b(?:{_FORMAT}|(?P<language>(?:bang |ban )?tieng (?:viet|anh))|(?P<available>{_AVAILABLE})|(?P<newest>{_ORDER}|(?:ban )?moi nhat))\b')
 _OPENING = re.compile(
-    rf'^(?:co (?=(?:sach|tai lieu|giao trinh|ebook) ))?(?:(?:{_WHO}|tim|kiem|cho|xin|goi y|muon|can|giup|vai|nhung|cac|cuon|quyen|lay|xem|loc|sach|tai lieu|nao|ve|chu de) )*'
-    r'(?:(?P<material>giao trinh|luan van|khoa luan) (?:ve )?)?')
+    rf'^(?:co (?=(?:sach|tai lieu|giao trinh|ebook) ))?(?:(?:{_WHO}|tim|kiem|cho|xin|goi y|muon|can|giup|vai|nhung|cac|cuon|quyen|lay|xem|loc|sach|tai lieu|nao|ve|chu de|\d{{1,2}}(?= (?:cuon|quyen) )) )*'
+    r'(?:(?P<material>giao trinh|luan van|khoa luan) (?:(?:thac si|tien si|tot nghiep) )?(?:ve )?)?')
+# "Sách trước năm 2000 về thủy lợi": the years stand in front of the topic.
+_YEARS_FIRST = re.compile(r'\b(?:19|20)\d\d(?: tro (?:di|lai|len|ve sau|ve truoc))? ve \w')
 
 
 def combined_search(text):
     """Take independent filters out before parsing the topic. Remove 'bản in' before 'in từ năm ...'."""
     q = normalize(text)
     if (len(text) > 180 or re.search(r'["“”;\n]|://', text)
-            or not _CONDITION.search(q)
-            or re.search(r'\b(?:khong lay|khong can|khong phai|ngoai tru|loai tru|tac gia|nha xuat ban|nxb|co so [123]|hoc tieng|luyen tieng|cho biet|uu tien sach moi tu|so sanh|thu vien so|dang nhap|tai ve|\d+ (?:cuon|sach|tai lieu))\b', q)):
+            or not (_CONDITION.search(q) or _YEARS_FIRST.search(q))
+            or re.search(r'\b(?:khong lay|khong can|khong phai|ngoai tru|loai tru|tac gia|nha xuat ban|nxb|co so [123]|hoc tieng|luyen tieng|cho biet|uu tien sach moi tu|so sanh|thu vien so|dang nhap|tai ve|\d+ (?:sach|tai lieu)|tre (?:\d|han)|qua han|(?:bi|da|dang) (?:tre|phat|muon)|muon roi)\b', q)):
         return None
     if _read_filter(text, Refinement()) is not None:
         return None
@@ -260,7 +262,8 @@ def combined_search(text):
     start = _OPENING.match(normalize(rest) + ' ')
     material = start['material']
     if len(flags) + bool(period) + bool(material) < 2 and not (
-            'available' in flags or 'printed' in flags or re.search(rf'\b{_ORDER}\b', q)):
+            'available' in flags or 'printed' in flags or re.search(rf'\b{_ORDER}\b', q) or (period and _YEARS_FIRST.search(q))
+            or ('language' in flags and re.match(r'(?:tim |co |cho em |can |goi y )?(?:sach|tai lieu) (?!tieng|hoc|day|luyen|on |ngu phap|van pham|giao tiep|tu vung|tu hoc|phat am|nghe |noi |doc |viet |thi |bai tap)', q) and not parse_language_request(text))):
         return None
     if flags.keys() == {'available'} and not period and not material and re.search(r'\b(?:khong|ko|k)$', q):
         # Asking whether a particular title is available calls for each edition's status.
@@ -268,14 +271,16 @@ def combined_search(text):
     if 'printed' in flags and 'digital' in flags:
         return None
     topic = ' '.join(rest.split()[start[0].count(' '):])
-    topic = re.sub(r'(?i)(?:\s+(?:và|va|thôi|thoi|nhé|nhe|nha|ạ|không|khong|ko|giúp em|giup em|với|voi))+$', '', topic)
+    topic = re.sub(r'(?i)(?:\s+(?:và|va|thôi|thoi|nhé|nhe|nha|ạ|không|khong|ko|(?:giúp|giup|cho)(?: (?:em|mình|minh|tôi|toi))?|với|voi|ad))+$', '', topic)
+    topic = re.sub(r'(?i)^(?:mà|và)\s+(?:về\s+)?|[\s,]+(?:(?:dành\s+)?cho\s+(?:sinh viên|sinh vien|sv)(?:\s+(?:năm|nam)\s+\w+)?)?[\s,]*$', '', topic)
     if not topic or normalize(topic) in ('khong', 'ko', 'k', 'thoi', 'co phai') or len(topic) > 90 or is_no_subject(topic) or parse_language_study(text):
         return None
     label, words = _KIND_NAMES[material] if material else ('', ())
     return Refinement(topic, kind='digital' if 'digital' in flags else 'books' if 'printed' in flags else 'all',
                       since=period.since if period else 0, until=period.until if period else 0,
                       language=flags['language'].split()[-1] if 'language' in flags else '',
-                      newest='newest' in flags, available='available' in flags, label=label, words=words)
+                      newest='newest' in flags, available='available' in flags, label=label, words=words,
+                      count=int(count[1]) if (count := re.search(r'\b(\d{1,2}) (?:cuon|quyen)\b', q)) else 0)
 
 
 def _read_filter(text, wanted):
