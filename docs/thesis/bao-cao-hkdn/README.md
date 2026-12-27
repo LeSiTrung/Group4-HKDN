@@ -3,7 +3,7 @@
 | Tài liệu | Bản trình bày | Nguồn chỉnh sửa |
 |---|---|---|
 | **Báo cáo hiện hành** | [Word khổ A4](Bao-cao-HKDN-Nhom4-UTH.docx) | Chính tệp Word |
-| Slide | [PDF 16:9, 13 slide chính và 4 slide phụ](bao-ve.pdf) | [PowerPoint](Bao-ve-HKDN-Nhom4-UTH.pptx), có lời nói trong phần ghi chú |
+| Slide | [PDF 16:9, 14 slide chính và 5 slide phụ](bao-ve.pdf) | [PowerPoint](Bao-ve-HKDN-Nhom4-UTH.pptx), có lời nói trong phần ghi chú |
 | Kịch bản | [Lời dẫn 10 phút, sự cố, 26 câu hỏi phản biện](kich-ban.md) | Markdown |
 | Trình diễn trực tiếp | [Kịch bản từng bước cho mọi tính năng, bản ngắn và bản đầy đủ](demo-truc-tiep.md) | Markdown |
 | Dữ liệu và video trình diễn | `./scripts/defense.ps1 -Demo`, `output/bao-ve/video-demo.mp4` (không đưa vào Git) | [Hướng dẫn](../../getting-started.md#bộ-trình-diễn-có-sẵn-dữ-liệu) |
