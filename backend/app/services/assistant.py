@@ -236,6 +236,7 @@ from .topic_request import (
     topic_share,
     typed_query,
 )
+from .visit_plan import visit_reply
 
 _STAGE_CALLBACK: ContextVar = ContextVar('_assistant_stage_callback', default=None)
 _EXPLICIT_RECOMMENDATION = re.compile(
@@ -795,6 +796,9 @@ def _reply_as_worded(ctx, limits, reviewed_as_asked, typed):
     unquoted = ctx.unquoted
     user = ctx.user
     if not book_id and not raw_opac_id:
+        visit = visit_reply(state, original_question, user)
+        if visit:
+            return visit
         worded = depth < 2 and (worded_as(typed) or worded_as(original_question))
         if worded and reviewed_as_asked() and normalize(worded) not in {normalize(row['question']) for row in reviewed_as_asked()}:
             worded = None

@@ -38,7 +38,7 @@ def app(tmp_path_factory):
     patch.setenv('LLM_PROVIDER', 'none')
     patch.setenv('ENABLE_VECTORS', 'false')
     patch.setenv('ENABLE_CIRCULATION', 'true')
-    for module in ('opening_hours', 'everyday', 'followup', 'circulation'):
+    for module in ('opening_hours', 'everyday', 'followup', 'circulation', 'visit_plan'):
         patch.setattr(f'app.services.{module}.today', lambda: NOW)
     application = create_app(tmp_path_factory.mktemp('followups'), testing=True)
     with TestClient(application, headers=HEADERS) as opened:
@@ -313,3 +313,59 @@ def test_similar_books_accepts_every_way_to_name_a_position(guest, place):
     second = titles(guest.say('sách python'))[1]
     reply = guest.say(f'có cuốn nào tương tự {place} không')
     assert f'liên quan đến “{second}”' in reply['answer'] and titles(reply), reply['answer']
+
+
+def ask(app, question, who=None):
+    return Talk(app, who).say(question)
+
+
+@pytest.mark.parametrize(('question', 'lead'), [
+    ('mai em ghé lấy sách được không', 'Được. Ngày mai'),
+    ('hôm nay 18h em qua lấy sách kịp không', 'Được. Hôm nay'),
+    ('hôm nay 20h em qua lấy sách kịp không', 'Chưa được. Hôm nay'),
+    ('chủ nhật em lên cs2 lấy sách', 'Không kịp.'),
+])
+def test_visit_answers_with_a_verdict_for_that_day(app, monkeypatch, question, lead):
+    monkeypatch.setattr('app.services.visit_plan._now_clock', lambda: '09:00')
+    reply = ask(app, question, 'an')
+    assert reply['answer'].startswith(f'**{lead}'), reply['answer']
+    assert 'Kinh tế vi mô' in reply['answer'] and 'Nguyên lý kế toán' not in reply['answer']
+    assert 'thẻ bạn đọc' in reply['answer'] and 'giữ đến hết 25/12/2026' in reply['answer']
+
+
+def test_closed_or_late_day_offers_the_nearest_open_one(app, monkeypatch):
+    monkeypatch.setattr('app.services.visit_plan._now_clock', lambda: '09:00')
+    assert '**Thứ Sáu 25/12/2026**' in ask(app, 'chủ nhật em lên cs2 lấy sách', 'an')['answer']
+    with app.state.db() as db:
+        db.execute("INSERT INTO schedules(branch,weekday,opens,closes,valid_from,valid_until,closed,note,source_title,source_url,checked_at,verified_by) "
+                   "VALUES ('2',2,'','','2026-12-23','2026-12-23',TRUE,'Bảo trì','Thông báo','https://lic.ut.edu.vn/bao-tri','2026-12-20',(SELECT min(id) FROM users))")
+    try:
+        closed = ask(app, 'mai em ghé cơ sở 2 lấy sách được không', 'an')
+        assert closed['answer'].startswith('**Chưa được. Ngày mai') and '**Hôm nay (Thứ Ba 22/12/2026)**' in closed['answer'], closed['answer']
+        # Only that campus is closed.
+        assert ask(app, 'mai em ghé cơ sở 1 lấy sách được không', 'an')['answer'].startswith('**Được.')
+    finally:
+        with app.state.db() as db:
+            db.execute("DELETE FROM schedules WHERE note='Bảo trì'")
+
+
+def test_visit_to_return_counts_the_fee_up_to_that_day(app):
+    reply = ask(app, 'mai em ghé trả sách được không', 'binh')
+    assert 'Kế toán quản trị' in reply['answer'] and 'trễ 6 ngày, phí tạm tính 6.000đ' in reply['answer'], reply['answer']
+    assert '6.000đ phí trễ hạn' in reply['answer'] and 'Kinh tế vi mô' not in reply['answer']
+
+
+def test_briefing_puts_the_urgent_things_first(app):
+    late = ask(app, 'hôm nay em cần làm gì', 'binh')['answer']
+    assert '1. **Trả ngay Kế toán quản trị**' in late and 'trễ 5 ngày' in late
+    busy = ask(app, 'em có việc gì với thư viện không', 'an')['answer']
+    assert busy.startswith('**Bạn có 2 việc') and busy.index('Kinh tế vi mô') < busy.index('Nguyên lý kế toán')
+    assert ask(app, 'tóm tắt tình hình mượn của em', 'chi')['answer'].startswith('**Hôm nay bạn không có việc gì gấp')
+
+
+def test_guest_and_other_questions_do_not_get_a_plan(app):
+    guest = ask(app, 'mai em ghé lấy sách được không')
+    assert guest['circulation_action']['type'] == 'login_required' and 'Kinh tế vi mô' not in guest['answer']
+    for question in ('trả sách trễ 3 ngày phạt bao nhiêu', 'mai thư viện mở cửa không', 'tìm sách lấy nét chụp ảnh', 'sách mượn cs3 mang qua cs1 trả được không'):
+        reply = ask(app, question, 'an')
+        assert 'Mang theo' not in reply['answer'], (question, reply['answer'])
