@@ -273,7 +273,7 @@ def _clause_sources(question, rows, by_id):
 
 
 def _rank_evidence(question, current, terms, ranked, semantic, lexical, guide):
-    """Keep the answer anchor. Use the other slots to cover independent sources."""
+    """Keep the answer anchor in the shortlist and cover independent sources."""
     terms = terms - _RERANK_FUNCTION_WORDS
     if not ranked or len(terms) < 2:
         return ranked
@@ -288,7 +288,8 @@ def _rank_evidence(question, current, terms, ranked, semantic, lexical, guide):
     if semantic:
         lexical = _rerank(question, lexical, rows)
     order.extend(row['id'] for row, score in lexical[:2] if score >= 0.5)
-    for key in _bm25_rank(question, rows)[:3]:
+    full_text = _bm25_rank(question, rows)[:3]
+    for key in full_text:
         row = current[key]
         meta = terms.intersection(_words(row))
         if meta and len(meta | terms.intersection(_answer_terms(row['answer']))) >= 2:
@@ -304,6 +305,13 @@ def _rank_evidence(question, current, terms, ranked, semantic, lexical, guide):
         if order.index(lead) > 4:
             order.remove(lead)
             order.insert(4, lead)
+        # RRF can put lexical-only supplements above a source that both
+        # full-text and vector search rank first. Reorder within the same
+        # shortlist, never changing the separate confidence ranking.
+        if (order[0] not in semantic and semantic[lead][1] >= 0.5 and (not guide or guide['id'] != lead)
+                and full_text and full_text[0] == lead and lead in order[:3]):
+            order.remove(lead)
+            order.insert(0, lead)
 
     # BM25 has no confidence scale. Never increase an existing source's score.
     ceiling = ranked[0][1]
