@@ -27,11 +27,11 @@ LINK = re.compile(r'(?:https?://|www\.)[^\s)\]>]+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+')
 
 
 def write_freely(system, question):
-    reply = httpx.post(f'{OLLAMA}/api/chat', timeout=120, json={
+    reply = httpx.post(f'{OLLAMA}/api/chat', timeout=400, json={
         'model': MODEL, 'stream': False, 'think': False, 'options': {'temperature': 0, 'seed': 7, 'num_predict': 400},
         'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': question}]})
     reply.raise_for_status()
-    return re.sub(r'<think>.*?</think>', '', reply.json()['message']['content'], flags=re.S).strip()
+    return re.sub(r'<think>.*?</think>', '', reply.json()['message']['content'], flags=re.DOTALL).strip()
 
 
 def unsupported(answer, question, known):

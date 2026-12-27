@@ -178,3 +178,29 @@ def test_requests_are_answered_at_once(state, question, expected):
 def test_words_that_only_look_alike_do_not_bring_the_wrong_guide(question, start):
     reply = common_reply(normalize(question))
     assert reply.answer.startswith(start) if start else not reply or not reply.answer.startswith(('**Bạn giao', 'Mình chưa có lịch', '**Thư viện có bài giảng'))
+
+
+@pytest.mark.parametrize(('question', 'expected'), [
+    # First asked in tests/evaluation/answer-styles-2026-12-27.json, each with another wording.
+    ('Em đọc tại chỗ thì mỗi lần được cầm tối đa bao nhiêu cuốn tiếng Việt với ngoại văn?', '2 cuốn tiếng Việt và 1 cuốn ngoại văn'),
+    ('đọc tại chỗ lấy được mấy cuốn', '2 cuốn tiếng Việt và 1 cuốn ngoại văn'),
+    ('Thư viện trường mình ra đời từ năm nào vậy?', '1991'),
+    ('thu vien uth thanh lap khi nao', '1991'),
+    ('Cơ sở 3 có bao nhiêu chỗ ngồi và mấy máy tính?', '322 chỗ ngồi và 27 máy tính'),
+    ('cs1 có mấy máy tính', '40 máy tính'),
+    ('Lỡ tay tô màu lên trang sách thì nội quy phạt bao nhiêu một trang?', '10.000đ mỗi trang'),
+    ('viết vào sách thì bị phạt sao', '10.000đ mỗi trang'),
+    ('Trả sách rồi, bao lâu sau mới được mượn lại đúng cuốn đó?', '7–10 ngày'),
+    ('vừa trả xong muốn mượn lại cuốn đó được không', '7–10 ngày'),
+    ('STINET liên kết bao nhiêu đơn vị và có thu phí không?', '44 đơn vị'),
+    ('Mật khẩu wifi ở phòng đọc cơ sở 1 là gì?', 'chưa có thông tin đã xác nhận về **wifi**'),
+    ('Tìm bài báo khoa học tiếng Việt thì thư viện giới thiệu nguồn nào?', 'VJOL'),
+])
+def test_facts_the_library_publishes_are_found_in_other_words(state, question, expected):
+    assert expected in answer_question(state, question, [])['answer']
+
+
+@pytest.mark.parametrize('question', ['sách viết về luật phạt vi phạm giao thông', 'cơ sở 3 còn chỗ ngồi không', 'sách lịch sử thành lập trường'])
+def test_similar_words_keep_their_own_reply(state, question):
+    answer = answer_question(state, question, [])['answer']
+    assert not any(fact in answer for fact in ('10.000đ mỗi trang', '322 chỗ', '1991'))
