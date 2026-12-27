@@ -1,10 +1,53 @@
 # Truy xuất FAQ ngày 28/12/2026
 
-**Bản hiện tại giữ kết quả tìm theo nghĩa tốt nhất trong năm vị trí đầu.** Trước đó, năm kết quả
+**Bản hiện tại phủ từng ý của câu hỏi ngay trong ba kết quả đầu.** Trên 100 câu cuối chưa dùng khi
+phát triển, Recall@3 tăng từ 73,17% lên 85,17%, Recall@5 từ 81,00% lên 89,00%. Đổi lại, 3 câu kém đi ở
+ba vị trí đầu và 1 câu kém đi ở năm vị trí đầu.
+
+## Thay đổi
+
+Giữ nguồn đứng đầu. Các vị trí sau lấy thêm từ kết quả tìm theo nghĩa, từng vế của câu hỏi (tối đa ba vế)
+và BM25 toàn văn, chỉ khi có đủ từ khớp trong tiêu đề, cách hỏi hoặc từ khóa của mục đó.
+Thứ hạng và điểm dùng để quyết định trả lời, hỏi lại hay từ chối được giữ riêng, không đổi.
+
+## Kết quả của bản hiện tại
+
+E5-small INT8, 64 FAQ. Các cột so sánh ghi số câu tốt hơn/kém hơn/như nhau theo Recall@5.
+
+| Bộ | Vai trò | Số câu | Recall@3 (%) | Recall@5 (%) | Hit@1 (%) | Từ khóa nâng cao | Vector | Từ khóa cơ bản |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| old72 | Phát triển | 72 | 93,06 | 93,75 | 88,89 | 9/0/63 | 22/0/50 | 42/0/30 |
+| dev | Phát triển | 40 | 79,58 | 80,83 | 62,50 | 20/0/20 | 15/0/25 | 33/0/7 |
+| blind | Phát triển | 40 | 79,17 | 81,67 | 72,50 | 18/0/22 | 22/0/18 | 36/0/4 |
+| confirm | Phát triển (từ bản này) | 60 | 98,33 | 98,33 | 65,00 | 27/0/33 | 18/0/42 | 52/0/8 |
+| final | **Kiểm tra cuối** | 100 | 85,17 | 89,00 | 64,00 | 34/1/65 | 30/0/70 | 77/0/23 |
+
+Trên 100 câu cuối, từ khóa nâng cao đạt Recall@5 61,33%, vector 65,00%, từ khóa cơ bản 16,50%.
+Theo Recall@3, so với từ khóa nâng cao là 31/3/66, vector 28/1/71, bản trước 16/3/81.
+“Từ khóa nâng cao” là chế độ không dùng vector của bản `bffe977`, giữ cố định để so sánh công bằng.
+
+- **Cách kiểm tra cuối:** mã chốt ở `0853fc2`. Bộ 100 câu được viết ở một phiên riêng chỉ đọc 64 FAQ,
+  không đọc mã và không chạy tìm kiếm. Đo một lần, sau đó không chỉnh tiếp.
+- **Câu kém hơn ở Recall@5:** `final-067` hỏi xem trên mạng còn bao nhiêu bản rảnh (kém từ khóa nâng cao).
+  Ở Recall@3 còn có `final-009`, `final-066` và `final-100`.
+- **Hit@1** là 64,00%, không đổi so với bản trước và thấp hơn 67,00% của vector. Nguồn đứng đầu chưa được cải thiện.
+- **Mức câu trả lời:** trên 40 câu dev, bật E5 và tắt LLM, không câu nào đổi trạng thái hay nội dung trả lời,
+  ba câu có gợi ý khác. Cải thiện này chủ yếu bổ sung nguồn cho bước chọn câu bằng LLM và danh sách gợi ý.
+- **Độ trễ truy xuất** trên 100 câu blind và confirm × 3 lượt, không cache: p50 từ 15,8 lên 17,2 ms, p95 từ 24,1 lên 29,5 ms.
+- Tất cả câu mới do nhóm soạn với AI hỗ trợ, không phải câu hỏi thực của bạn đọc.
+
+## Kiểm tra
+
+RAG public-faqs 90/92 và evaluate 48/49 khi bật vector và tắt LLM, giống hệt trước khi sửa. Khi tắt vector,
+bản sau khi sửa đạt 92/92 và 49/49, bộ OWASP offline đều đạt. Pytest đầy đủ chạy trên Linux trong CI của PR.
+
+## Bản trước: giữ vị trí thứ năm cho kết quả tìm theo nghĩa
+
+**Bản này giữ kết quả tìm theo nghĩa tốt nhất trong năm vị trí đầu.** Trước đó, năm kết quả
 từ khóa có thể đẩy nó ra ngoài. Bốn vị trí đầu không đổi. Trên 60 câu xác nhận viết sau khi chốt mã,
 số câu kém tìm theo nghĩa giảm từ 3 xuống 1, Recall@5 tăng từ 83,61% lên 86,94%.
 
-## Kết quả của bản hiện tại
+### Kết quả của bản này
 
 E5-small INT8, 64 FAQ. Ba cột cuối ghi số câu tốt hơn/kém hơn/như nhau theo Recall@5.
 
@@ -26,7 +69,7 @@ Trước khi sửa, bộ confirm đạt Recall@5 83,61%, so với vector là 10/
 - **Tác động với bạn đọc còn nhỏ.** Trích dẫn lấy từ ba vị trí đầu, cách sửa chỉ đổi từ vị trí thứ năm.
 - Tất cả câu mới do nhóm soạn với AI hỗ trợ, không phải câu hỏi thực của bạn đọc.
 
-## Phép thử trước: đổi tham số RRF, không dùng
+## Phép thử đầu tiên: đổi tham số RRF, không dùng
 
 **Giữ RRF k=60.** Giảm k xuống 6 giúp hai câu blind và làm một câu kém đi.
 Recall@5 trung bình tăng 1,25 điểm phần trăm trên blind, nhưng câu bị mất nguồn

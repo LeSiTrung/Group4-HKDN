@@ -31,7 +31,7 @@ Các tài khoản trên trang thật là dữ liệu nhóm tạo để trình di
 | 3:20–4:00 | 6 | “Mai em ghé lấy sách được không?” và “Câu trả lời này ở đâu ra?”. |
 | 4:00–4:30 | 7 | AI ngừng thì trợ lý vẫn trả lời bằng tìm từ khóa. Câu hỏi không gửi ra dịch vụ AI bên ngoài. |
 | 4:30–5:10 | 8 | Cùng một AI, 36 câu, ba cách giao việc: đúng 1, 10 và 17 câu trên 24. Bịa 12, 1 và 0 câu. Kể ví dụ năm 1968. |
-| 5:10–5:45 | 9 | Chốt thuật toán rồi mới thử 60 câu mới. Cách kết hợp tìm được 87% nguồn cần thiết, từ khóa 59%, tìm theo nghĩa 74%. Hơn từ khóa ở 19 câu, không kém câu nào. Hơn tìm theo nghĩa ở 10 câu, kém 1. |
+| 5:10–5:45 | 9 | Chốt thuật toán rồi mới thử 100 câu mới, đo một lần. Cách kết hợp tìm được 89% nguồn cần thiết, từ khóa 61%, tìm theo nghĩa 65%. Hơn từ khóa ở 34 câu, kém 1. Hơn tìm theo nghĩa ở 30 câu, không kém câu nào. |
 | 5:45–6:20 | 10 | Kiểm thử đạt hết, nhưng câu mới vẫn còn 14–55% yếu hoặc sai ở lần hỏi đầu. Nói về cách sửa. Mời Hội đồng tự hỏi thử. |
 | 6:20–7:20 | 11 | Mời Hội đồng quét mã. Hỏi “Sách logistics tiếng Việt sau 2020”, “17h còn mở không?”, “Mượn luận văn về nhà được không?”. Mở nguồn của một câu trả lời. |
 | 7:20–8:30 | 12 | Trên máy trình chiếu: Minh An đăng ký mượn, đọc mã phiếu. Thu Hà tìm mã phiếu, xác nhận giao. Tìm “binh”, nhận lại cuốn quá hạn, website chốt phí, bấm **Xác nhận đã thu**. Còn thời gian thì đóng 12.000 đồng qua VNPAY thử nghiệm trên trang thật. |
@@ -43,7 +43,7 @@ Các tài khoản trên trang thật là dữ liệu nhóm tạo để trình di
 - Kể theo một nhân vật là Minh An từ slide 2 đến slide 14.
 - Mỗi slide chỉ nói một ý, đúng ý ở tiêu đề. Không đọc lại chữ trên slide.
 - Dừng khoảng hai giây sau slide 4 và sau con số “12 câu bịa, 0 câu bịa” ở slide 8.
-- Nói “trong 60 câu mới, 19 câu tốt hơn” thay cho tên chỉ số. Chỉ nói thuật ngữ khi được hỏi.
+- Nói “trong 100 câu mới, 34 câu tốt hơn” thay cho tên chỉ số. Chỉ nói thuật ngữ khi được hỏi.
 
 Năm slide phụ (15 đến 19) để trả lời câu hỏi: huấn luyện mô hình tìm kiếm, tốc độ, so sánh từng câu, bảo mật, phân công.
 
@@ -77,8 +77,8 @@ Sau buổi trình bày, đăng xuất các phiên và dừng bản ở máy trì
 8. **Chatbot có bao giờ trả lời sai không?** Có thể. Hệ thống giảm rủi ro bằng cách chỉ dùng câu có trong nguồn, kiểm tra con số và liên kết, từ chối khi thiếu căn cứ. Trên 17 bộ câu hỏi mới, lượt hỏi đầu còn 14–55% câu yếu hoặc sai. Sau mỗi bộ, nhóm sửa nguyên nhân chung và thêm vào kiểm thử.
 9. **Chèn lệnh vào câu hỏi để lừa chatbot thì sao?** Câu hỏi và nguồn được tách khỏi chỉ thị, mô hình chỉ trả về số thứ tự câu. Bộ OWASP có 62 ca, đều đạt. Mục tri thức có câu ra lệnh cho AI cũng bị từ chối xuất bản.
 10. **Vì sao từng đạt 26/30 rồi mới lên 62/62?** Vòng đầu lộ bốn lỗi định tuyến. Nhóm giữ nguyên đề, sửa hệ thống và thêm 32 ca mới.
-11. **Tìm kết hợp có thật sự hơn từ khóa không?** Có. Trên 60 câu mới, 19 câu tốt hơn, 0 câu kém hơn, 41 câu như nhau. So với chỉ tìm theo nghĩa: 10 câu tốt hơn, 1 câu kém hơn *(slide 17)*. Trên 72 câu đã dùng khi phát triển, mức hơn từ khóa nhỏ hơn, 7 câu, vì từ khóa đã tìm tốt phần lớn các câu này. Nếu hỏi về thống kê: theo kiểm định dấu trên 60 câu mới, p nhỏ hơn 0,001 khi so với từ khóa và khoảng 0,012 khi so với tìm theo nghĩa. Câu do nhóm soạn, chưa phải câu của bạn đọc thật.
-12. **Có chỗ nào kết hợp lại kém đi không?** Có một câu trong 60 câu mới, hỏi cách tìm riêng theo tác giả trên OPAC. Bốn kết quả từ khóa chiếm các vị trí đầu nên nguồn đúng bị đẩy xuống. Nhóm giữ nguyên kết quả này, không sửa riêng cho khớp bài kiểm tra. Với 80 câu khó hơn, phần lớn hỏi nhiều ý, cách kết hợp chỉ tìm được khoảng 68% nguồn. Nhóm ghi rõ ở mục 5.3.5.
+11. **Tìm kết hợp có thật sự hơn từ khóa không?** Có. Trên 100 câu mới, 34 câu tốt hơn, 1 câu kém hơn, 65 câu như nhau. So với chỉ tìm theo nghĩa: 30 câu tốt hơn, không câu nào kém hơn *(slide 17)*. Các câu này được viết riêng, nhóm chốt thuật toán rồi mới đo và chỉ đo một lần. Nếu hỏi về thống kê: theo kiểm định dấu, p nhỏ hơn 0,001 ở cả hai phép so sánh. Câu do nhóm soạn, chưa phải câu của bạn đọc thật.
+12. **Có chỗ nào kết hợp lại kém đi không?** Có một câu trong 100 câu mới, hỏi cách xem trên mạng còn bao nhiêu bản sách chưa có người mượn. Nhóm giữ nguyên kết quả này, không sửa riêng cho khớp bài kiểm tra. Ngoài ra, nguồn đúng đứng ngay vị trí đầu ở 64 câu, còn tìm theo nghĩa là 67 câu, nên thứ tự ở vị trí đầu vẫn cần cải thiện. Nhóm ghi rõ ở mục 5.3.5.
 13. **Ai soạn bộ câu hỏi kiểm chứng?** Nhóm soạn với sự hỗ trợ của AI từ tài liệu công khai của thư viện và chốt đáp án trước khi xem câu trả lời của hệ thống. Giai đoạn sau sẽ dùng câu hỏi thực tế của sinh viên.
 14. **Vì sao chọn mô hình 1,7B chạy tại chỗ?** Không tốn phí theo lượt, câu hỏi của sinh viên không gửi ra ngoài. Mô hình chỉ chọn câu nên không cần quá lớn *(slide 4 và 7)*.
 
