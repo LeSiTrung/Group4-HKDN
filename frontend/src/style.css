@@ -888,8 +888,8 @@ html:has(dialog[open]), html:has(.sidebar.is-open) { overflow: hidden; }
 .loan-connect { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
 .loan-connect .field { flex: 1; min-width: min(100%, 240px); }
 .loan-connect-actions { display: flex; align-items: center; gap: 8px; margin-bottom: 24px; flex-wrap: wrap; }
-.loan-card { display: flex; align-items: center; gap: 18px; }
-.loan-card > div:nth-child(2) { flex: 1; min-width: 0; }
+.loan-card { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; }
+.loan-card > div:nth-child(2) { flex: 1 1 min(260px, calc(100% - 72px)); min-width: 0; }
 .loan-card p, .loan-card small { color: var(--muted); font-size: 13px; }
 .book-spine { width: 54px; height: 70px; border-radius: 4px 9px 9px 4px; background: var(--soft); color: var(--primary); display: grid; place-items: center; flex-shrink: 0; }
 .status-json { white-space: pre-wrap; word-break: break-word; font-size: 12px; line-height: 1.7; background: var(--code-bg); color: var(--ink); border: 1px solid var(--line); border-radius: 9px; padding: 14px; overflow: auto; }
@@ -1130,7 +1130,7 @@ table code { background: var(--code-bg); color: var(--ink); border: 1px solid va
   .message-actions .text-button { min-height: 44px; }
   .message-feedback-group .icon-button { width: 44px; height: 44px; }
   .source-link { gap: 8px; }
-  .loan-card { flex-wrap: wrap; gap: 14px; }
+  .loan-card { gap: 14px; }
   .loan-card > .secondary { margin-left: 68px; }
   .loan-card > .loan-slip { order: 3; width: 100%; }
   .loan-card > .loan-card-actions { order: 4; }
