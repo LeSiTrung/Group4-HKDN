@@ -529,6 +529,20 @@ input:focus, textarea:focus, select:focus { border-color: var(--primary); }
 
 
 .answer-origin { margin-top: 10px; max-width: 68ch; color: var(--muted); font-size: 13px; }
+.answer-origin summary:focus-visible, .source-quote a:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.source-quote {
+  margin: 10px 0 0;
+  padding: 12px 14px;
+  background: var(--soft);
+  border-left: 3px solid var(--primary);
+  border-radius: 0 10px 10px 0;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.source-quote blockquote { margin: 0 0 8px; white-space: pre-wrap; font-size: 14px; color: var(--ink); }
+.source-quote figcaption { display: grid; gap: 2px; }
+.source-quote figcaption > :first-child { color: var(--ink); font-weight: 600; }
+.source-quote figcaption a:first-child { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
 .answer-origin summary { display: inline-flex; align-items: center; min-height: 32px; cursor: pointer; color: var(--primary); font-weight: 600; }
 .answer-origin summary::before { content: '▸'; margin-right: 6px; }
 .answer-origin[open] summary::before { content: '▾'; }

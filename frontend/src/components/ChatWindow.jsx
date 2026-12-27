@@ -67,9 +67,11 @@ function sanitizeGuestMessage(item) {
       .map(src => ({
         ...(typeof src.title === 'string' ? { title: src.title } : {}),
         ...(safeUrl(src.url) ? { url: safeUrl(src.url) } : {}),
+        ...(typeof src.excerpt === 'string' ? { excerpt: Array.from(src.excerpt.slice(0, 2000)).slice(0, 1000).join('') } : {}),
+        ...(['verified', 'reviewed_public'].includes(src.review) ? { review: src.review } : {}),
         ...(typeof src.checked_at === 'string' ? { checked_at: src.checked_at } : {}),
       }))
-      .filter(src => src.title || src.url)
+      .filter(src => src.title || src.url || src.excerpt)
   }
   if (Array.isArray(item.books)) {
     const books = item.books.map(sanitizeGuestBook).filter(Boolean)
@@ -350,7 +352,7 @@ export default function ChatWindow({
     if (!persistGuest || user || conversationId) return
     try {
       if (messages.length === 0) window.sessionStorage.removeItem(GUEST_CHAT_STORAGE_KEY)
-      else window.sessionStorage.setItem(GUEST_CHAT_STORAGE_KEY, JSON.stringify({ messages: messages.slice(-40), suggestions }))
+      else window.sessionStorage.setItem(GUEST_CHAT_STORAGE_KEY, JSON.stringify({ messages: messages.slice(-40).map(sanitizeGuestMessage), suggestions }))
     } catch {
       // Ignore storage quota/privacy failures.
     }
