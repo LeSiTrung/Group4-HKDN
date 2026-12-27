@@ -25,6 +25,23 @@ _REPORT = f'Muốn góp ý thêm, bạn gửi qua:\n{CONTACT_LINES}'
 
 # The first match decides. `^…$` patterns cover the whole question; the others look for words nothing else uses.
 _ENTRIES = (
+    _entry(
+        r'^(?=.*\b(?:dat truoc|giu cho|dat cho)\b)(?=.*\bgia han\b)(?=.*\b(?:ban|nguoi|ai|sinh vien)\b)',
+        '**Trên website này, người khác đặt một bản cùng đầu sách không chặn bạn gia hạn.** '
+        'Bạn có thể gia hạn một lần nếu đang mượn, chưa quá hạn và không còn sách quá hạn hay phí chưa thanh toán. '
+        'Mở **Sách đang mượn** để kiểm tra nút **Gia hạn** trên phiếu của bạn.',
+        [_LOANS, _STAFF], topics=()),
+    _entry(
+        r'^(?=.*\b(?:dat truoc|dat cho|giu cho|sach ve|den luot|co lai sach)\b)(?=.*\b(?:mail|email|thong bao|bao qua|nhan tin)\b)(?!.*\b(?:phong|cho ngoi)\b)',
+        '**Website chưa gửi email báo sách có lại.** Khi hết bản, website chưa có danh sách chờ. '
+        'Bạn có thể **Lưu** sách rồi mở lại để kiểm tra. Nếu đã đăng ký mượn thành công, xem phiếu trong **Sách đang mượn**.',
+        [_LOANS, _BORROW], topics=()),
+    _entry(
+        r'^(?=.*\b(?:dat truoc|dat cho|giu cho|dang ky muon)\b)(?=.*\b(?:khong|ko|k|chua) (?:bam|nhan|an|thay|chon)\b)(?!.*\b(?:phong|cho ngoi)\b)',
+        'Bạn đăng nhập rồi tìm nút **Đăng ký mượn** trên thẻ sách. Website chỉ nhận đăng ký khi còn bản giấy cho mượn về nhà. '
+        'Tài liệu số, sách chỉ đọc tại chỗ và sách hết bản không đăng ký được.\n\n'
+        'Nếu vẫn bị chặn, kiểm tra **Sách đang mượn** xem bạn đã giữ cuốn này, đạt hạn mức, có sách quá hạn hay còn nợ phí không.',
+        [_LOANS, _STAFF], topics=()),
     # What the website itself does. Describe permissions without looking up an account.
     _entry(
         r'^(?:(?:admin|quan tri vien|thu thu|toi|em|minh|muon|can|cach) )*(?:them|tao) (?:tai khoan )?(?:ban doc|nguoi dung)(?: moi)?(?: (?:o dau|the nao|lam sao|tren web))*$',
@@ -56,8 +73,8 @@ _ENTRIES = (
         [_STAFF], 'needs_confirmation'),
     _entry(
         r'^(?=.*\b(?:dspace|thu vien so)\b)(?=.*\b(?:o nha|tai nha|tu xa|ngoai truong|wifi truong|mang truong)\b)(?=.*\b(?:vao|truy cap|dung|doc|dang nhap)\b)(?!.*\b(?:proquest|ebook|opac|csdl|sach ve)\b)',
-        '**Bạn thử mở https://thuvienso.ut.edu.vn/home và đăng nhập bằng tài khoản thư viện số.** '
-        'Mình chưa có xác nhận rằng mọi tài liệu đều cần mạng trường. Nếu chỉ thấy tóm tắt hoặc không mở được toàn văn, gửi đường dẫn tài liệu cho thủ thư kiểm tra quyền truy cập.\n\n'
+        '**Mình chưa có xác nhận Wi-Fi trường là bắt buộc cho mọi tài liệu.** Bạn thử mở https://thuvienso.ut.edu.vn/home bằng mạng đang dùng và đăng nhập bằng tài khoản thư viện số. '
+        'Nếu chỉ thấy tóm tắt hoặc không mở được toàn văn, gửi đường dẫn tài liệu cho thủ thư kiểm tra quyền truy cập.\n\n'
         + CONTACT_LINES, ['Đăng ký tài khoản thư viện số UTH thế nào?', _STAFF], 'needs_confirmation'),
     _entry(
         r'\b(?:coi|cot|thao|mang|di|xo|de)(?: \w+){0,2} (?:giay|giay dep|dep)\b.*\b(?:thu vien|phong doc|ben ngoai|vao|khong|dau)\b(?<!an toan)',

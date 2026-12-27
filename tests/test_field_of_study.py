@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 # Title -> subject headings.
 BOOKS = {
+    'Ứng dụng máy tính điện tử': 'Điện tử',
     'Pháp luật về hợp đồng lao động': 'Luật kinh tế',
     'Nền kinh tế Việt Nam thời kỳ mở cửa': 'Kinh tế',
     'Nhập môn máy tính lượng tử': 'Tin học',
@@ -64,6 +65,7 @@ def ask(client, question):
 
 
 @pytest.mark.parametrize(('question', 'title'), [
+    ('may tinh dien tu', 'Ứng dụng máy tính điện tử'),
     ('may tinh luong tu', 'Nhập môn máy tính lượng tử'),
     ('gia han hop dong', 'Pháp luật về hợp đồng lao động'),
     ('mo cua nen kinh te', 'Nền kinh tế Việt Nam thời kỳ mở cửa'),

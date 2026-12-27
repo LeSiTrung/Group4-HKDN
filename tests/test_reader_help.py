@@ -411,3 +411,16 @@ def test_shared_hours_are_said_once(ask):
     for question in ('Mấy giờ mở cửa?', '17h còn mở không?'):
         answer = ask(question)['answer']
         assert answer.count('08:30–16:30') == 1 and answer.count('Cơ sở 3') == 1, answer
+
+
+@pytest.mark.parametrize(('question', 'expected'), [
+    ('đã có bạn đặt trước thì em gia hạn được không', 'không chặn bạn gia hạn'),
+    ('khi có sách đặt trước thì báo qua mail hay sao', 'chưa gửi email'),
+    ('sao em không bấm được đặt trước sách này', 'hết bản'),
+    ('wifi trường có bắt buộc khi dùng thư viện số không', 'chưa có xác nhận Wi-Fi'),
+    ('mất thẻ sinh viên thì báo ai khóa thẻ', 'thủ thư LIC UTH'),
+])
+def test_specific_reader_questions(ask, question, expected):
+    reply = ask(question)
+    assert expected in reply['answer']
+    assert not reply['books']
