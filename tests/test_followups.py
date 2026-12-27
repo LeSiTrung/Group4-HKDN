@@ -366,6 +366,7 @@ def test_briefing_puts_the_urgent_things_first(app):
 def test_guest_and_other_questions_do_not_get_a_plan(app):
     guest = ask(app, 'mai em ghé lấy sách được không')
     assert guest['circulation_action']['type'] == 'login_required' and 'Kinh tế vi mô' not in guest['answer']
-    for question in ('trả sách trễ 3 ngày phạt bao nhiêu', 'mai thư viện mở cửa không', 'tìm sách lấy nét chụp ảnh', 'sách mượn cs3 mang qua cs1 trả được không'):
+    for question in ('trả sách trễ 3 ngày phạt bao nhiêu', 'mai thư viện mở cửa không', 'tìm sách lấy nét chụp ảnh', 'sách mượn cs3 mang qua cs1 trả được không',
+                     'hôm nay em quên thẻ nên nhờ bạn ra quầy lấy sách'):
         reply = ask(app, question, 'an')
         assert 'Mang theo' not in reply['answer'], (question, reply['answer'])

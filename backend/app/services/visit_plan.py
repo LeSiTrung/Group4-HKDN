@@ -28,7 +28,7 @@ _RETURN = re.compile(rf'\btra(?: (?:luon|lai|may|cac|mot|hai|\d+|cai))* {_BOOKS}
 _GOING = re.compile(r'\b(?:ghe|qua|len|den|toi|tat|chay|di|ra|kip|mang gi|mang theo gi|dem gi|dem theo gi|chuan bi gi)\b')
 _BRING = re.compile(r'\b(?:mang|dem|chuan bi|can)(?: (?:theo|nhung|giay to))* gi\b')
 # Fees, rules and places have their own replies. "Trả ở cơ sở khác" is a rule, not a trip.
-_OTHER = re.compile(r'\b(?:phat|phi|bao nhieu|tre|o dau|cho nao|co so khac|the nao|lam sao|quy dinh|ho|dum|gium|thay|online|thu vien so)\b')
+_OTHER = re.compile(r'\b(?:phat|phi|bao nhieu|tre|o dau|cho nao|co so khac|the nao|lam sao|quy dinh|ho|dum|gium|thay|nho|quen|online|thu vien so)\b')
 _BRIEF = re.compile(
     r'^(?:(?:hom nay|bay gio|gio|tuan nay|hien tai|cho|xem|giup|nhac) )*(?:(?:toi|minh|em|e) )?(?:'
     r'(?:co )?(?:can|phai|nen) (?:lam|chu y|luu y|xu ly) (?:gi|nhung gi|viec gi)(?: (?:voi|o|cho) thu vien)?'
