@@ -1,3 +1,12 @@
+export function auditActor(entry, showId = false) {
+  if (entry.actor_id == null) {
+    // Removing an account also clears its id in the log.
+    return entry.actor_name || (entry.action === 'circulation.hold.expired' ? 'Hệ thống' : 'Không rõ người thực hiện')
+  }
+  if (!entry.actor_name) return `#${entry.actor_id}`
+  return showId ? `${entry.actor_name} (#${entry.actor_id})` : entry.actor_name
+}
+
 // What each entry of the audit log means, for the audit page and the overview.
 export const AUDIT_ACTION_LABELS = {
   'knowledge.submit': 'Gửi duyệt tri thức',

@@ -96,6 +96,17 @@ describe('pickup deadline', () => {
 })
 
 describe('late fees for readers', () => {
+  it('distinguishes payable fees from the running estimate in the total', async () => {
+    fetch.mockResolvedValue(json({
+      items: [overdue], total: 1, page: 1, page_size: 20,
+      summary: { ...summary, unpaid_fees: 12000, pay_online: true },
+    }))
+    render(<Loans user={user} circulationEnabled />)
+    expect(await screen.findByText('Phí trễ hạn: 15.000đ')).toBeTruthy()
+    expect(screen.getByText('Đã chốt 12.000đ cho sách đã trả. Tạm tính 3.000đ cho sách chưa trả.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Đóng 12.000đ qua VNPAY' })).toBeTruthy()
+  })
+
   it('explains the running fee, blocks borrowing and never offers an online return', async () => {
     fetch.mockImplementation(async () => json({ items: [overdue], total: 1, page: 1, page_size: 20, summary }))
     render(<Loans user={user} circulationEnabled />)

@@ -93,6 +93,9 @@
   .chat-bottom { padding: 5px 12px 8px; }
   .chat-scroll { padding-inline: 12px; overscroll-behavior: contain; }
   .composer { display: flex; align-items: flex-end; padding: 5px 5px 5px 13px; gap: 4px; border-radius: 19px; }
+  .composer:has(.composer-context-chip) { flex-wrap: wrap; }
+  .composer .composer-context-chip { flex-basis: 100%; min-width: 0; margin-bottom: 0; }
+  .composer .composer-context-chip .icon-button { flex: none; width: 44px; height: 44px; }
   .composer textarea { flex: 1; min-height: 44px; padding: 10px 0; max-height: min(120px, 30dvh); }
   .composer .composer-bottom { flex: none; border: 0; margin: 0; padding: 0; }
   .composer .composer-bottom .inline-actions { gap: 2px; }

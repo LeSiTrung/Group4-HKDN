@@ -64,6 +64,37 @@ try {
     await page.locator('#chat-question').fill('Bản nháp chưa gửi')
     await page.reload({ waitUntil: 'domcontentloaded' })
     await page.waitForFunction(() => document.querySelector('#chat-question')?.value === 'Bản nháp chưa gửi')
+    if (width === 1440) {
+      await page.route('**/api/chat/stream', route => route.fulfill({ json: {
+        status: 'answered', answer: 'Tài liệu tham khảo',
+        books: [1, 2].map(id => ({ id, title: 'Giáo trình ' + id, kind: 'books' })),
+      } }))
+      await page.locator('#chat-question').press('Enter')
+      await page.locator('.chat-book-card').nth(1).waitFor()
+      await page.getByRole('button', { name: 'Đăng ký mượn' }).first().waitFor()
+      for (const size of [768, 390, 320, 1366]) {
+        await page.setViewportSize({ width: size, height: 850 })
+        const fits = await page.locator('.chat-book-card').evaluateAll(cards => cards.every(card => {
+          const bounds = card.getBoundingClientRect()
+          return [...card.querySelectorAll('button')].every(button => {
+            const rect = button.getBoundingClientRect()
+            return rect.left >= bounds.left && rect.right <= bounds.right
+          })
+        }))
+        assert.ok(fits, 'Book actions must stay inside their own card at ' + size)
+      }
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.route('**/api/chat/stream', route => route.fulfill({
+        status: 503, json: { detail: 'Dịch vụ tạm thời gián đoạn.' },
+      }))
+      await page.getByRole('button', { name: 'Đăng ký mượn' }).first().click()
+      await page.getByRole('button', { name: 'Bỏ ngữ cảnh tài liệu' }).waitFor()
+      assert.match(await page.locator('#chat-question').inputValue(), /Giáo trình 1/)
+      assert.ok(await page.locator('.composer').evaluate(form => {
+        const input = form.querySelector('textarea')
+        return input.clientWidth > form.clientWidth / 2 && form.scrollWidth <= form.clientWidth
+      }), 'A restored book question and its send button must fit on mobile')
+    }
     assert.deepEqual(errors, [])
     console.log('PASS Chrome', width)
     await page.close()
