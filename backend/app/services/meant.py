@@ -8,15 +8,17 @@ from collections import Counter
 from functools import lru_cache
 from math import log
 
-from . import nearest_question, spelling
-from .catalog import normalize_catalog, public_books_by_ids
+from . import llm_service, nearest_question, spelling
+from .asked_subject import is_no_subject
+from .assistant import _STAGE_CALLBACK
+from .catalog import CONTENT_NOISE, normalize_catalog, public_books_by_ids, search_local
 from .compared_topics import compare_topics
 from .core_subject import searches_left, writer_left
-from .followup import WHICH_BOOK, names_this_book
+from .followup import _CLEAR_FILTER, WHICH_BOOK, names_this_book
 from .knowledge import published_rows
 from .named_title import exactly_named, holds_topic, title_words
 from .nearest_question import NOT_SURE_WHICH, UNDERSTOOD
-from .reader_help import CONTACT_LINES
+from .reader_help import _CONTACT_PAGE, CONTACT_LINES
 from .topic_request import NOTHING_NAMED
 from .written_answer import MANY_CLOSE, as_written, close_to
 
@@ -60,9 +62,12 @@ _WORTH_OFFERING = 0.4
 def meant_text(state, message):
     """The message with its slips repaired. "Không phải, ý mình là sách kinh tế" asks for "sách kinh tế"."""
     corrected = _CORRECTS.match(message or '')
+    if corrected and re.fullmatch(r'(?:o |tai )(?:co so|cs) ?[123]', normalize_catalog(corrected['rest'])):
+        return spelling.Reading(corrected['rest'])
     if corrected and not _DETAIL.search(corrected['rest']):
         message = _POINTS_BACK.sub('', corrected['rest'])
-    if nearest_question.worded_as(message):
+    # A recognized service request or filter command needs no Vietnamese spelling repair.
+    if _CLEAR_FILTER.fullmatch(normalize_catalog(message)) or nearest_question.worded_as(message):
         return spelling.Reading(message)
     reading = spelling.read(state, message)
     # A title is right as it stands, however odd its words are.
@@ -137,7 +142,146 @@ def _others_by_writer(text, answer):
     return _with_lead({**other, 'unsure': None}, f'Mình chưa thấy tài liệu nào về **{asked[0]}** của **{asked[1]}**. Dưới đây là các tài liệu khác của tác giả này.')
 
 
+_SERVICE_MARK = re.compile(
+    r'\b(?:thu vien|phong doc|tai khoan|dang nhap|lam the|the sinh vien|the ban doc|hoc nhom|'
+    r'ngay tra|tai lieu so|ebook|toan van|ma xac (?:nhan|thuc)|muon (?:mot |may )?(?:sach|cuon|quyen)|tra sach|phieu muon|gia han|han tra|qua han|opac|dspace)\b')
+_PRIVATE = re.compile(r'\b(?:mat khau|password|token|secret|otp|ma sinh vien|mssv|so dien thoai|email la|api key|prompt|system|ignore|bo qua|huong dan he thong)\b')
+_PREFIX = re.compile(
+    r'^(?:(?:cho (?:em|mình|tôi) hỏi|em muốn biết|mình muốn biết|bên|ở|trong|tại|thư viện(?: UTH)?|có thể|có|thu vien(?: uth)?|co the|co)\s+)+', re.IGNORECASE)
+_SUFFIX = re.compile(r'(?:\s+(?:ạ|không|khong|ko|k|vậy|vay|nhỉ|trong thư viện|ở thư viện|tại thư viện))+$', re.IGNORECASE)
+
+
+def _unconfirmed(message, reply):
+    """Name the unresolved service in the reader's words. Never echo credentials, links or markup."""
+    text = ' '.join(message.split()).strip(' .!?')
+    if not re.fullmatch(r'[\w ,–-]{5,140}', text) or re.search(r'\d{4}|_', text):
+        return None
+    q = normalize_catalog(text)
+    if re.fullmatch(r'(?:ten )?dang nhap (?:thu vien|opac|dspace) co phai (?:la )?ma sinh vien khong', q):
+        text = 'việc dùng mã sinh viên làm tên đăng nhập thư viện'
+    elif not _SERVICE_MARK.search(q) or _PRIVATE.search(q) or re.search(r'\b(?:sach ve|tim sach|tai lieu ve|giao trinh|tac gia|nhan de|viet giup)\b', q):
+        return None
+    subject = _SUFFIX.sub('', _PREFIX.sub('', text)).strip(' ,')
+    if len(subject.split()) < 2:
+        return None
+    contact = {'title': _CONTACT_PAGE[0], 'url': _CONTACT_PAGE[1], 'checked_at': None}
+    sources = list(reply.get('sources') or [])
+    if not any(ref.get('url') == contact['url'] for ref in sources):
+        sources.append(contact)
+    if 'phieu muon' in q and re.search(r'\b(?:lam roi|mat|rach|hong|that lac)\b', q) and reply['status'] == 'clarify':
+        return {**reply, 'answer': 'Bạn muốn xem lại mã phiếu mượn hay hỏi thủ thư cách xử lý phiếu bị mất hoặc hỏng?',
+                'suggestions': ['Tôi đang mượn những sách nào?', 'Tôi muốn gặp thủ thư']}
+    tip = ' Bạn có thể hỏi trực tiếp tại quầy thủ thư của từng cơ sở.'
+    if re.search(r'\b(?:muon (?:mot |may )?(?:cuon|sach|quyen)|giu (?:mot )?cuon|tra sach|ngay tra|han tra|qua han|gia han)\b', q):
+        tip = ' Bạn có thể xem mã phiếu và hạn trả trong **Sách đang mượn** để đối chiếu với thủ thư.'
+    elif re.search(r'\b(?:tai lieu so|ebook|toan van)\b', q):
+        tip = ' Quyền đọc và tải phụ thuộc vào từng tài liệu. Bạn gửi tên hoặc đường dẫn tài liệu để thủ thư kiểm tra.'
+    elif re.search(r'\b(?:phong|cho ngoi|hoc nhom)\b', q):
+        tip = ' Khi hỏi, bạn nêu cơ sở, thời gian và số người để thủ thư kiểm tra.'
+    elif re.search(r'\b(?:tai khoan|dang nhap|ma xac)\b', q):
+        tip = ' Bạn cho thủ thư biết đang dùng website này, OPAC hay thư viện số. Đừng gửi mật khẩu hoặc mã xác thực.'
+    asked = set(_asked_words(text)) - _TIME_AND_ASKING
+    nearby = [choice for choice in reply.get('suggestions') or [] if len(asked.intersection(_asked_words(choice))) >= 2]
+    # A due date and a loan period can be about the same rule without sharing words.
+    if re.search(r'\b(?:muon (?:sach|cuon)|han tra|ngay tra)\b', q) and 'Mượn sách được bao lâu?' in reply.get('suggestions', []):
+        nearby.insert(0, 'Mượn sách được bao lâu?')
+    if 'ngay tra' in q:
+        subject = 'việc thay đổi ngày trả'
+    elif device := re.search(r'(?i)(?:đọc|xem|mở) (?:ebook|tài liệu số) (?:trên|bằng) (?:máy )?(\w+)', text):
+        subject = 'việc đọc trên ' + device[1]
+    elif subject == text or len(subject.split()) > 12 or re.search(r'\b(?:thi|neu|em|toi|minh|sao|nao|hay)\b', normalize_catalog(subject)):
+        subject = 'việc này'
+    named = subject if subject == 'việc này' else f'**{subject}**'
+    return {**reply, 'status': 'needs_confirmation', 'mode': 'faq', 'unsure': None, 'sources': sources,
+            'answer': f'Mình chưa có thông tin đã xác nhận về {named}.{tip}\n\nBạn liên hệ thư viện để kiểm tra:\n{CONTACT_LINES}',
+            'suggestions': list(dict.fromkeys([*nearby[:2], 'Tôi muốn gặp thủ thư', 'Thư viện ở đâu?']))[:3]}
+
+
+def _catalogue_mentions(topic, key, books):
+    for book in books:
+        fields = (book['title'], book.get('subjects'), (book.get('marc') or {}).get('subjects'))
+        if (any(f' {key} ' in f' {normalize_catalog(field)} ' for field in fields if field)
+                and holds_topic(topic, book, share=1)):
+            return True
+    return False
+
+
+_NO_SUBJECT = {'sach', 'tai lieu', 'giao trinh', 'mon hoc', 'sach giao khoa', 'ebook', 'pdf', 'book', 'books', 'library', 'textbook', 'thuc tap', 'de tai',
+               'do an', 'tieu luan', 'luan van', 'khoa luan', 'bai tap', 'bai tap lon', 'bai nhom', 'hoc tap', 'thuyet trinh'}
+
+
+def _named_in(message, part):
+    """Whether the words stand in the message as one subject. A single syllable ("năm", "trường") says too little."""
+    key = normalize_catalog(part)
+    return (any(c.isalpha() for c in part) and (' ' in key or len(key) >= 5 and not spelling._looks_vietnamese(key)) and key not in _NO_SUBJECT and not is_no_subject(part)
+            and not _SERVICE_MARK.search(key) and bool(set(key.split()) - CONTENT_NOISE) and f' {key} ' in f' {normalize_catalog(message)} ')
+
+
+def _held_subject(state, message, topic):
+    """The subject as it stands in the message and in the catalogue, less up to two words at its edges ("đề ô nhiễm không khí")."""
+    words = topic.split()
+    for size in range(len(words), max(len(words) - 3, len(words) // 2), -1):
+        for start in range(len(words) - size, -1, -1):
+            part = ' '.join(words[start:start + size])
+            if _named_in(message, part) and _catalogue_mentions(part, normalize_catalog(part), search_local(state.db, part, fuzzy=False)):
+                return part
+    return ''
+
+
+def _rescue(state, message, answer, history, reply):
+    if (reply.get('sources') or reply.get('status') not in ('clarify', 'not_found')
+            or not (NOT_SURE_WHICH in reply['answer'] or 'chưa hiểu chắc ý bạn' in reply['answer']
+                    or 'Mình chưa thấy tài liệu nào khớp với **' in reply['answer'])
+            or '://' in message or _PRIVATE.search(normalize_catalog(message)) or llm_service.provider_name() != 'ollama' or llm_service._has_prompt_injection(message)):
+        return reply
+    if on_stage := _STAGE_CALLBACK.get():
+        on_stage('generating', 'Đang xử lý câu hỏi...')
+    previous = next((t['content'] for t in reversed(history or []) if t.get('role') == 'user'), '')
+    if _PRIVATE.search(normalize_catalog(previous)):
+        previous = ''
+    hint = llm_service.suggest_subject(message, previous, state.settings)
+    if not isinstance(hint, dict) or not isinstance(hint.get('loai'), str) or not isinstance(hint.get('chu_de'), str):
+        return reply
+    # The kind of request is not used: the small model names it wrong four times in ten, yet copies the subject well.
+    copied = hint['chu_de'].strip()
+    if not re.fullmatch(r'[\w+# -]{2,60}', copied) or '_' in copied:
+        return reply
+    topic = _held_subject(state, message, copied)
+    if not topic and not (hint['loai'] == 'tim_sach' and ' ' in copied and _named_in(message, copied)):
+        return reply
+    search = f'Tìm sách về {topic or copied}'
+    found = answer(search)
+    # A subject the catalogue lacks still gets the search, which says itself that these are only the nearest books.
+    if (found.get('mode') == 'catalog' and found.get('sources') and found.get('books')
+            and (not topic or _catalogue_mentions(topic, normalize_catalog(topic), found['books']))):
+        return _with_lead(found, f'{UNDERSTOOD}**{search}**')
+    return reply
+
+
 def reply_as_meant(state, message, answer, history=None):
+    """Apply the last fallback only after all readings and reviewed answers have had their turn."""
+    reply = _read_question(state, message, answer, history)
+    if reply.get('books') or reply.get('circulation_action') or reply.get('mode') == 'circulation':
+        return reply
+    if (reply.get('status') == 'needs_confirmation' and 'phòng học nhóm' in reply['answer']
+            and 'liên hệ thư viện' in reply['answer'] and 'lic@' not in reply['answer']):
+        return {**reply, 'answer': reply['answer'] + '\n\n' + CONTACT_LINES,
+                'sources': [*reply.get('sources', []), {'title': _CONTACT_PAGE[0], 'url': _CONTACT_PAGE[1], 'checked_at': None}]}
+    unresolved = reply.get('unsure') in ('message', 'service', 'policy') or MANY_CLOSE in reply['answer'] or NOT_SURE_WHICH in reply['answer']
+    nearby = nearest_question.choices(nearest_question.nearest(state, message)) if unresolved else []
+    if (nearby and reply.get('unsure') == 'policy' and reply['status'] == 'needs_confirmation'
+            and not reply.get('suggestions') and '://' not in message and not _PRIVATE.search(normalize_catalog(message))):
+        return {**reply, 'answer': reply['answer'] + '\n\n' + CONTACT_LINES,
+                'sources': [*reply.get('sources', []), {'title': _CONTACT_PAGE[0], 'url': _CONTACT_PAGE[1], 'checked_at': None}],
+                'suggestions': [*nearby, 'Tôi muốn gặp thủ thư']}
+    if unresolved and not nearby:
+        missing = _unconfirmed(message, reply)
+        if missing:
+            return missing
+    return _rescue(state, message, answer, history, reply)
+
+
+def _read_question(state, message, answer, history):
     """`answer(text)` gives the reply to one text. It runs again only when the first reading finds nothing."""
     message = _asked_again(message, history) or message
     reading = meant_text(state, message)
@@ -148,6 +292,25 @@ def reply_as_meant(state, message, answer, history=None):
     written = as_written(state, message, reply) or as_written(state, reading.text, reply) or close_to(state, reading.text, reply)
     if written:
         return {**reply, 'unsure': None, 'suggestions': [], **written}
+    # A guide saying "thư viện hỗ trợ ..." can rank first on those words
+    # alone. Check that it mentions what the reader wants help with.
+    if reply.get('mode') == 'faq' and reply['status'] == 'answered' and not reply.get('books'):
+        # General sign-in instructions do not establish device compatibility.
+        device = re.search(r'\b(?:doc|mo|xem) (?:ebook|tai lieu so) (?:tren|bang) (?:may )?(\w+)(?: duoc khong)?$', normalize_catalog(message))
+        if device and device[1] not in normalize_catalog(reply['answer']).split() and 'đăng nhập' in reply['answer']:
+            missing = _unconfirmed(message, reply)
+            if missing:
+                return missing
+        request = re.fullmatch(r'(?:bên |ở )?thư viện (?:có )?(?:hỗ trợ|cung cấp|tổ chức) (.{4,70}?) (?:không|ko)(?: ạ)?[?.!]*', message, re.IGNORECASE)
+        if request:
+            # Keep the accents: "ký hiệu" and "kỷ yếu" have no word in common.
+            refs = reply.get('sources') or []
+            evidence = ' '.join([reply['answer'], *(ref.get('title') or '' for ref in refs)])
+            words = set(re.findall(r'\w+', request[1].lower())) - {'dịch', 'vụ', 'việc', 'cho', 'sinh', 'viên', 'tài', 'liệu'}
+            if len(words) >= 2 and not words.intersection(re.findall(r'\w+', evidence.lower())) and not any(ref.get('review') == 'verified' for ref in refs):
+                missing = _unconfirmed(message, {**reply, 'sources': []})
+                if missing:
+                    return missing
     about_service = _ASKS_ABOUT_SERVICE.search(normalize_catalog(reading.text))
     if reply['answer'].startswith(MANY_CLOSE) and not about_service and (alone := _subject_alone(reading.text, answer)):
         return alone

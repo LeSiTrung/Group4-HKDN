@@ -318,3 +318,26 @@ def test_books_to_borrow_start_with_the_subject(tmp_path, monkeypatch):
                                         source_url=f'https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId={700 + number}'))
         shown = [book['title'] for book in built.post('/api/chat', json={'message': 'em muốn mượn sách về logistics'}).json()['books']]
     assert set(shown[:2]) == {'Logistics căn bản', 'Giáo trình logistics'}
+
+
+@pytest.mark.parametrize('without', ['nhưng không phải', 'loại trừ', 'trừ'])
+def test_excluded_subject_after_the_requested_one(client, without):
+    reply = ask(client, f'Tìm sách về cảng biển {without} khai thác cảng biển')
+    assert 'Kinh tế cảng biển' in [b['title'] for b in reply['books']]
+    assert all('Khai thác' not in b['title'] for b in reply['books'])
+    assert 'không gồm khai thác cảng biển' in reply['answer']
+
+
+def test_a_negated_author_is_not_a_subject_filter(client):
+    reply = ask(client, 'Tìm sách kế toán không phải tác giả Nguyễn Văn Nam')
+    assert not reply['books'] and reply['status'] == 'clarify'
+
+
+def test_story_before_a_complete_catalogue_request(client):
+    reply = ask(client, 'Em đang làm báo cáo ở công ty, trên mạng không thấy, thư viện có sách về an toàn lao động không?')
+    assert reply['books'][0]['title'] == 'An toàn lao động'
+
+
+@pytest.mark.parametrize('rest', ['không phải Trần An', 'nhưng không phải sách nâng cao'])
+def test_an_author_or_level_left_out_is_not_silently_ignored(client, rest):
+    assert not ask(client, f'Tìm sách về kế toán {rest}').get('books')

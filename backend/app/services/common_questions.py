@@ -313,6 +313,7 @@ _ENTRIES = (
         '**Bạn xem thông báo mới ở trang của thư viện: https://lic.ut.edu.vn/**, mục tin tức. Lịch phục vụ và ngày nghỉ, bạn hỏi thẳng mình, ví dụ “hôm nay thư viện mở cửa không”.',
         ['Hôm nay thư viện mở cửa không?', 'Sách mới nhất trong thư viện']),
     _entry(
+        r'^so sanh (?:(?:sach giay|sach in) (?:va|voi) (?:tai lieu so|ebook)|(?:tai lieu so|ebook) (?:va|voi) (?:sach giay|sach in)) ve (?:cach|viec) (?:muon|doc|su dung)$|'
         rf'^(?:(?:{_WHO}|muon|can|co the|co|cach|lam sao|de|xin|cho|huong dan|website|web|thu vien) )*(?:doc|xem|tai|down|download|mo|lay|luu)(?: (?:ve|xuong|duoc|file|ban|cac|tai lieu|sach|giao trinh|dang|cuon|ebook|e book|so|dien tu|toan van|full))*'
         rf' (?:online|truc tuyen|tren web|tren mang|pdf|file|ban mem|ebook|e book|ban so|tai lieu so|ve may|ve)(?: (?:cua|giao trinh|sach|tai lieu|co|thi|ve|tren|dien thoai|may tinh|laptop|may|de doc|offline))*(?: (?:co )?(?:duoc|dc))?(?: (?:{_NO}|{_HOW}|a))*$',
         '**Tài liệu số đọc được trên mạng, còn sách in thì bạn đăng ký mượn.**\n\n'
@@ -414,7 +415,7 @@ _ENTRIES = (
         'Các môn chung thường cần giáo trình là toán cao cấp, triết học và tiếng Anh.',
         ['Tìm giáo trình toán cao cấp', 'Tìm giáo trình triết học', 'Sách học tiếng Anh'], 'clarify', topics=()),
     _entry(
-        r'\b(?:de|bo) quen\b(?!.*\b(?:mat khau|tra sach|tra tai lieu|gia han)\b)(?=.*\b(?:thu vien|phong doc|phong tu hoc|quay|truong|do|ao|dien thoai|vi|laptop|may tinh|tai nghe|balo|ba lo|tui|chia khoa|binh nuoc|sac|kinh|non|mu|o|du|sach|vo|the)\b)'
+        r'\b(?:de|bo) quen\b(?!.*\b(?:mat (?:luon )?the|mat khau|tra sach|tra tai lieu|gia han)\b)(?=.*\b(?:thu vien|phong doc|phong tu hoc|quay|truong|do|ao|dien thoai|vi|laptop|may tinh|tai nghe|balo|ba lo|tui|chia khoa|binh nuoc|sac|kinh|non|mu|o|du|sach|vo|the)\b)'
         r'|\bquen (?:(?:mot|cai|cuon|chiec) )?(?:do|ao|dien thoai|vi|laptop|may tinh|tai nghe|balo|ba lo|tui|chia khoa|binh nuoc|sac|kinh|non|mu|du|sach|vo|the)(?: \w+)? (?:o|tai|trong|tren) (?:thu vien|phong|quay|truong|ban|ghe|lop)\b'
         r'|\b(?:mat|roi|that lac|lam roi|danh roi) (?:do|dien thoai|vi|laptop|tai nghe|balo|ba lo|tui|chia khoa|ao khoac|binh nuoc|cuc sac|kinh)\b|^(?:nhat duoc|do that lac|tim do that lac)\b',
         '**Bạn báo thủ thư ở đúng phòng bạn đã ngồi, càng sớm càng tốt.** Cho biết món đồ, chỗ ngồi và khoảng giờ để quên.\n\n'
@@ -486,7 +487,7 @@ _ENTRIES = (
         f'Liên hệ thư viện:\n{CONTACT_LINES}',
         ['Quên mật khẩu tài khoản web thì làm sao?']),
     _entry(
-        rf'^(?:(?:{_WHO}|cuu|muon|can|co|the|lam sao|cach|de|hoi) )*(?:tang|quyen gop|hien tang|quyen tang|bieu|cho lai|ban lai|thanh ly|pass lai) (?:(?:lai|mot|it|vai|may|so) )*'
+        rf'^(?:(?:{_WHO}|cuu|muon|can|co|the|lam sao|cach|de|hoi) )*(?:tang|quyen gop|hien tang|quyen tang|bieu|cho lai|ban lai|thanh ly|pass lai) (?:(?:lai|mot|it|vai|may|so|cuon|quyen) )*'
         rf'(?:sach|giao trinh|tai lieu)(?: (?:cu|cho|thu vien|truong|cua|{_WHO}|o dau|duoc|the nao|khong|thi|lam sao|da|qua|su dung|dung|roi))*$',
         'Cảm ơn bạn đã nghĩ đến thư viện. Mình chưa có quy định đã xác nhận về việc nhận sách tặng hoặc mua lại sách cũ.\n\n'
         f'Bạn hỏi thư viện trước khi mang sách đến, kèm tên sách, năm xuất bản và tình trạng:\n{CONTACT_LINES}',
@@ -520,7 +521,7 @@ _ENTRIES = (
     _entry(
         r'\b(?:huy|khoa|ngung|dong|tra lai) the (?:thu vien|ban doc)\b|\bthe (?:thu vien|ban doc)\b.*\b(?:dung (?:duoc|den|toi)|co (?:thoi )?han|co (?:gia tri|hieu luc)|het han)\b.*\b(?:bao lau|may (?:nam|thang)|bao nhieu (?:nam|thang)|khi nao|bao gio)\b'
         r'|\b(?:chuyen truong|nghi hoc|bao luu|thoi hoc)\b.*\b(?:the|sach|thu vien)\b',
-        f'Mình chưa có quy định đã xác nhận về thời hạn dùng thẻ, hủy thẻ hay chuyển trường. Trước khi làm thủ tục, bạn trả hết sách và đóng phí còn nợ.\n\n{_ASK}',
+        f'Mình chưa có quy định đã xác nhận về thời hạn dùng thẻ, hủy thẻ hoặc quyền mượn khi bảo lưu, nghỉ học hay chuyển trường. Trước khi làm thủ tục, bạn trả hết sách và đóng phí còn nợ.\n\n{_ASK}',
         ['Vào thư viện UTH cần thẻ gì?', _LOANS], 'needs_confirmation'),
     _entry(
         rf'^(?:(?:{_WHO}|lo|lam|da|vua|bi|dang ky) )*(?:muon|dang ky|dat|lay)(?: muon)? nham(?: (?:\d|hai|sach|cuon|quyen|roi|khac|giong nhau|trung nhau))*(?: (?:thi )?{_HOW})?$',
@@ -575,7 +576,7 @@ _ENTRIES = (
         f'Cần số lượng lớn cho cả lớp, bạn hỏi thư viện trước:\n{CONTACT_LINES}',
         ['Mượn tối đa mấy cuốn?', _BORROW, 'Có thể đặt phòng học nhóm trong thư viện qua chatbot không?'], 'needs_confirmation'),
     _entry(
-        r'^cuu sinh vien\b.*\b(?:thu vien|muon|doc)\b.*\bkhong$',
+        r'^cuu sinh vien\b.*\b(?:thu vien|muon|doc)\b.*\b(?:khong|ko|chu|duoc khong)$',
         '**Bạn hỏi thư viện trước khi đến.** Nội quy ghi thư viện phục vụ người đang học tập, làm việc tại trường. Trang Thư viện điện tử ghi thư viện phục vụ cả cá nhân ngoài trường có nhu cầu.\n\n'
         f'Mình chưa có quy định riêng cho cựu sinh viên về việc vào đọc hay mượn về.\n{CONTACT_LINES}',
         ['Người ngoài trường có dùng dịch vụ của thư viện được không?', 'Đọc sách online ở đâu?'], 'needs_confirmation'),

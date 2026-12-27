@@ -50,6 +50,8 @@ it('warms guest login at idle without starting another session request', async (
   vi.stubGlobal('requestIdleCallback', idle)
   render(<App />)
   await screen.findByLabelText('Câu hỏi của bạn')
+  // The composer shows before the session answer, and only then is the idle work scheduled.
+  await waitFor(() => expect(idle).toHaveBeenCalled())
   expect(load).not.toHaveBeenCalled()
   const calls = fetch.mock.calls.length
   await act(async () => { idle.mock.calls[0][0]() })

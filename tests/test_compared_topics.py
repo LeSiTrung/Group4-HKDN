@@ -85,3 +85,27 @@ def test_a_borrowed_book_is_still_kept_fourteen_days(client):
 def test_naming_what_was_meant_asks_the_question_before_again(client):
     assert 'giữ sách cho bạn 3 ngày' in talk(client, 'được mượn mấy cuốn vậy', 'thế giữ được bao lâu', 'ý mình là sách đặt trước ấy')['answer']
     assert [book['title'] for book in talk(client, 'giờ mở cửa', 'ý mình là sách java ấy')['books']] == ['Java lập trình mạng']
+
+
+def test_a_purpose_after_a_choice_is_not_a_third_subject():
+    assert topics_compared('Nên học C hay Java trước nếu muốn làm ứng dụng?') == (('lập trình C', 'Java'), False)
+
+
+def test_an_ordinal_survives_a_loan_question(client):
+    first = talk(client, 'Tìm sách kinh tế vi mô')['books'][0]
+    reply = talk(client, 'Tìm sách kinh tế vi mô', 'Cuốn thứ hai còn không?', 'Mượn được bao lâu?', 'Còn cuốn đầu thì sao?')
+    assert reply['books'][0]['id'] == first['id']
+
+
+def test_switch_and_return_preserve_only_the_requested_topics_filters(client):
+    reply = talk(client, 'Tìm sách về kinh tế vi mô', 'Chỉ tiếng Việt thôi', 'Đổi sang Python', 'Quay lại kinh tế vi mô đi')
+    assert 'tiếng Việt' in reply['answer'] and reply['books']
+    assert all('vi mô' in b['title'] for b in reply['books'])
+    clear = talk(client, 'Tìm sách về kinh tế vi mô', 'Chỉ tiếng Việt thôi', 'Bỏ điều kiện ngôn ngữ đi')
+    assert 'tiếng Việt' not in clear['answer'] and clear['books']
+    assert all('vi mô' in b['title'] for b in clear['books'])
+
+
+def test_switch_sets_the_subject_for_the_next_turn(client):
+    reply = talk(client, 'Tìm sách về kinh tế vi mô', 'Chuyển sang Python', 'Có sách mới hơn không?')
+    assert reply['books'] and all('Python' in b['title'] for b in reply['books'])

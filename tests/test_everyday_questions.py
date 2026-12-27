@@ -632,3 +632,46 @@ def test_a_book_that_is_out_has_an_answer(client, question):
 def test_who_has_the_book_stays_private(client):
     reply = ask(client, 'ai đang mượn cuốn Nguyên lý máy')
     assert 'chưa có danh sách chờ' not in reply['answer'] and 'người khác' in reply['answer']
+
+
+@pytest.mark.parametrize(('question', 'words'), [
+    ('Sách về Python for beginners', 'cho người mới bắt đầu'),
+    ('Tìm sách kế toán cho sinh viên mới nhập môn', 'cho người mới bắt đầu'),
+    ('Tìm sách về kinh tế, ưu tiên bản mới nhất', 'kinh tế bản mới nhất'),
+    ('Cô giao tìm ba tài liệu khác nhau về kế toán', '3 cuốn tài liệu về kế toán'),
+    ('Tác giả hình như là Nguyễn Văn An, có sách nào không?', 'của tác giả Nguyễn Văn An'),
+    ('Em nhớ tên sách có chữ cảng biển', 'Tìm sách cảng biển'),
+    ('Cuốn có nội dung về máy tính', 'Tìm sách về máy tính'),
+])
+def test_request_words_do_not_become_catalogue_terms(question, words):
+    assert words in tidy(question)
+
+
+def test_how_to_is_not_a_book_subject():
+    from app.services.asked_subject import plain_request
+
+    assert plain_request('Em muốn đọc về cách quản lý kho hàng') == 'Tìm sách về quản lý kho hàng'
+    assert not plain_request('Em muốn đọc về cách gia hạn sách')
+
+
+def test_ascii_request_ignores_informal_ending():
+    assert tidy('tim sach ve co khi oto ik') == tidy('tim sach ve co khi oto')
+
+
+def test_english_search_stays_in_english_for_the_subject_parser():
+    assert 'cho người mới' not in tidy('Are there any books on navigation for beginners?')
+
+
+@pytest.mark.parametrize('question', ['Em bị trầm cảm', 'em đang kiệt sức', 'Buồn quá không muốn học nữa'])
+def test_a_reader_in_low_spirits_is_not_sent_the_menu(question):
+    from app.services.everyday import _DISTRESS
+    from app.services.rag_service import normalize
+    assert _DISTRESS.search(normalize(question))
+    assert not _DISTRESS.search(normalize('Tìm sách về trầm cảm'))
+
+
+def test_telling_the_topic_is_not_asking_for_the_profile():
+    from app.services.dialog_memory import _ASK_PERSONAL_CUE
+    from app.services.rag_service import normalize
+    assert not _ASK_PERSONAL_CUE.search(normalize('tụi em làm đề tài giao thông công cộng, chưa có gì'))
+    assert _ASK_PERSONAL_CUE.search(normalize('đề tài của mình là gì'))

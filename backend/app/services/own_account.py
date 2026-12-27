@@ -10,9 +10,10 @@ _TAIL = re.compile(r'(?: (?:a|ah|nhe|nha|vay|the|ad|nhi|ha|voi|oi|di))+$')
 
 # Each of these is answered by the list of slips, which carries the due dates, slip numbers and buttons.
 _SLIPS = re.compile(
-    rf'^(?:(?:{_WHO} )?(?:co )?(?:dang )(?:muon|giu)(?: (?:nhung|cac|cua thu vien))* (?:gi|sach gi|cuon nao|sach nao|cuon gi|quyen nao)(?: (?:khong|ko|the|roi))*'
+    rf'^(?:(?:hom nay |ngay mai )?(?:{_WHO} )?(?:can|phai|den han) tra (?:nhung |cac )?(?:sach|cuon|quyen) nao(?: hom nay| ngay mai)?'
+    rf'|(?:{_WHO} )?(?:co )?(?:dang )(?:muon|giu)(?: (?:nhung|cac|cua thu vien))* (?:gi|sach gi|cuon nao|sach nao|cuon gi|quyen nao)(?: (?:khong|ko|the|roi))*'
     rf'|(?:cuon|sach|quyen|tai lieu)(?: sach)? (?:nao|gi)(?: (?:cua )?{_WHO})?(?: (?:dang muon|muon))? (?:sap|gan|sap sua) (?:den|toi|het|qua) han(?: (?:tra|chua|roi))*'
-    rf'|(?:{_WHO} )?co (?:sach|cuon|quyen)(?: sach)? (?:nao )?(?:sap |gan )?(?:den|toi|het|bi qua|qua|bi tre|tre) han(?: (?:khong|chua))?'
+    rf'|(?:{_WHO} )?co (?:sach|cuon|quyen)(?: sach)? (?:nao )?(?:cua {_WHO} )?(?:da |sap |gan )?(?:den|toi|het|bi qua|qua|bi tre|tre) han(?: (?:khong|chua))?'
     rf'|(?:sach|cuon|quyen) nao (?:cua )?{_WHO} (?:bi |da |dang )?(?:qua|tre|het|sap het|sap den) han(?: (?:roi|chua))?'
     rf'|(?:nhung )?(?:sach|cuon) (?:nao )?(?:bi |dang |da )?(?:qua|tre) han(?: cua {_WHO})(?: (?:la gi|la cuon nao))?'
     rf'|(?:{_WHO} )?(?:bi )?(?:qua|tre) han (?:may|bao nhieu) ngay(?: roi)?'
@@ -24,7 +25,8 @@ _SLIPS = re.compile(
 _WHY = re.compile(rf'^(?:tai sao|vi sao|sao|li do|ly do)(?: ma)?(?: {_WHO})?(?: (?:lai|dang|bi))* ?(?:khong|ko|k|chua)(?: (?:the|cho|duoc|{_WHO}))* (?:muon|dang k[iy](?: muon)?|gia han)(?: (?:them|tiep|sach|cuon (?:nay|do|khac)|no|duoc|dc|gi|nao|nua|vay|the|tren web))*$')
 _WHY_RENEW = re.compile(r'^(?=.*\bgia han\b)' + _WHY.pattern.lstrip('^'))
 _FINED = re.compile(
-    rf'^(?:tai sao|vi sao|sao|li do|ly do)(?: ma)? (?:{_WHO} )?(?:lai |bi |phai )*(?:phat|tinh phi|dong phi|dong phat|no phi|no tien|co phi|tru tien|dong tien|nop phat)$'
+    rf'^(?:{_WHO} )?(?:con |dang )*no (?:thu vien |phi |tien phat )bao nhieu(?: tien| phi)?$'
+    rf'|^(?:tai sao|vi sao|sao|li do|ly do)(?: ma)? (?:{_WHO} )?(?:lai |bi |phai )*(?:phat|tinh phi|dong phi|dong phat|no phi|no tien|co phi|tru tien|dong tien|nop phat)$'
     rf'|^(?:{_WHO} )?(?:bi )?(?:phat|no)(?: phi| tien)? (?:vi|do) (?:sao|dau|gi|cuon nao|sach nao)$')
 _HISTORY = re.compile(
     rf'^(?:(?:lich su|danh sach|nhat ky)(?: (?:cac|nhung))?(?: (?:sach|cuon))?(?: da)? (?:muon|muon tra|giao dich)(?: (?:sach|tra|tra sach))?(?: (?:cua )?{_WHO})?(?: (?:o dau|dau|the nao))?'
@@ -55,6 +57,12 @@ def own_question(question):
     # These two are the questions the others are turned into.
     if len(question) > 120 or '\n' in question.strip() or q in ('toi dang muon nhung sach nao', 'toi dang no bao nhieu phi'):
         return None
+    if re.fullmatch(rf'(?:{_WHO} )?(?:xem )?lich su muon(?: tra)?(?: sach)?(?: hoi| trong)? (?:tuan|thang|nam) (?:truoc|nay)', core):
+        return 'history'
+    if re.fullmatch(rf'(?:quay lai|tro lai|xem lai) (?:danh sach )?(?:sach|cuon|tai lieu) (?:{_WHO} )?dang muon(?: cua {_WHO})?', core):
+        return 'slips'
+    if re.fullmatch(rf'(?:{_WHO} )?(?:muon )?(?:xem )?(?:danh sach )?sach dang muon va (?:cac )?(?:khoan )?(?:phi|phat|tien phat|phi tre han)(?: cua {_WHO})?', core):
+        return 'slips_and_fees'
     return next((name for name, pattern in (
         ('slips', _SLIPS), ('fees', _FINED), ('history', _HISTORY), ('quota', _QUOTA), ('more', _MORE),
         ('why_renew', _WHY_RENEW), ('why', _WHY), ('still', _STILL), ('shelf', _SHELF), ('account', _ACCOUNT), ('rename', _RENAME),

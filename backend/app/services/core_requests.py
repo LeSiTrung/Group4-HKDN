@@ -151,6 +151,7 @@ _REQUESTS = tuple((re.compile(rf'^{_BEFORE}(?:{pattern})(?: (?:a|ad|vay|the|nhi|
     (rf'{_PASSWORD} (?:wifi|wi fi)(?: (?:o|cua|tai|phong doc|thu vien|truong))*(?: (?:co so|cs) ?[123])?(?: la gi)?', 'Thư viện có wifi không?'),
     (r'(?:mat|roi|that lac) the (?:sinh vien|thu vien|ban doc) (?:thi )?(?:bao|lien he|nho) (?:ai|o dau)(?: (?:de|khoa|the|lai))*', 'Mất thẻ thư viện thì làm sao?'),
     (rf'giu sach (?:giup|gium|ho|cho|dum) {_WHO} {_TIME}', 'Đăng ký mượn rồi không đến lấy thì sao?'),
+    (rf'(?:con |chi con )?(?:\d+|mot|hai|ba|vai) (?:ngay|hom|tuan)(?: nua)? (?:phai tra sach|den han tra|het han)(?: ma| nhung)?(?: {_WHO})? chua doc xong(?: {_HOW})?', 'Gia hạn sách thế nào?'),
     (rf'(?:sach|cuon|quyen)(?: dang muon)? sap (?:den|toi|het) han(?: tra)?(?: ma)?(?: {_WHO})? chua doc xong(?: {_HOW})?', 'Gia hạn sách thế nào?'),
     (rf'nop (?:ban mem |ban cung |file )?{_THESIS}(?: cho thu vien)? (?:{_WHERE}|{_HOW})', 'Nộp khóa luận cho thư viện thế nào?'),
     (rf'(?:file |ban mem ){_THESIS} (?:phai |can )?(?:la |dinh dang )?(?:pdf hay word|word hay pdf|gi)', 'Nộp khóa luận cho thư viện thế nào?'),

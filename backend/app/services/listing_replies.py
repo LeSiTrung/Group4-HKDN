@@ -398,6 +398,7 @@ def refined_reply(state, wanted):
         found = [book for book in found if not is_left_out(book, wanted.without)]
         limits += [LEFT_OUT_NAMES[kind] for kind in wanted.without if kind in LEFT_OUT_NAMES and not wanted.language]
     if wanted.other:
+        limits.append(f'không gồm {wanted.other}')
         found = [book for book in found if not names_topic(wanted.other, [{'title': book['title']}])]
     from .circulation import public_available_stock
     stock = public_available_stock(state.db, found, state.settings) if wanted.available and state.settings.circulation else {}
@@ -416,7 +417,7 @@ def refined_reply(state, wanted):
         found = fitting or found
     # A shelf label such as "TV Logistics" also covers statistics and securities. Books naming the topic go first.
     titled = {book['id'] for book in found if names_topic(wanted.topic, [{'title': book['title']}])}
-    if wanted.language and titled:
+    if (wanted.language or wanted.other) and titled:
         # A broad shelf tag alone is not evidence for a language edition of the requested subject.
         found = [book for book in found if book['id'] in titled]
     if wanted.newest:

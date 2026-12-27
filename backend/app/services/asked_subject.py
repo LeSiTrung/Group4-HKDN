@@ -187,7 +187,7 @@ def names_books(question):
 
 # "Cho em 5 tài liệu tham khảo về X" names X and how many to show. The number is no word of a title.
 _COUNTED = re.compile(
-    rf'^\s*(?:(?:(?P<suggest>{_SUGGEST})|{_LEAD}|top)\s+)*?(?P<count>\d{{1,2}}|hai|ba|bốn|bon)\s+(?:(?P<copy>{_COPY})\s+)?(?:(?P<noun>{_NOUN})\s+)?(?:(?:để\s+|de\s+)?{_any("tham_khảo")}\s+)?(?:(?P<praise>{_PRAISE})\s+(?:(?:nhất|nhat)\s+)?(?={_ABOUT}\s))?'
+    rf'^\s*(?:(?:(?P<suggest>{_SUGGEST})|{_LEAD}|top|(?:thầy|cô|giảng viên) (?:giao|yêu cầu)(?= tìm ))\s+)*?(?P<count>\d{{1,2}}|hai|ba|bốn|bon)\s+(?:(?P<copy>{_COPY})\s+)?(?:(?P<noun>{_NOUN})\s+)?(?:khác nhau\s+(?=về ))?(?:(?:để\s+|de\s+)?{_any("tham_khảo")}\s+)?(?:(?P<praise>{_PRAISE})\s+(?:(?:nhất|nhat)\s+)?(?={_ABOUT}\s))?'
     rf'(?P<about>(?:(?:{_ABOUT}|{_FIELD})\s+)*)(?P<topic>\S.*)$', re.IGNORECASE)
 _NUMBERS = {'hai': 2, 'ba': 3, 'bon': 4}
 _HELD = re.compile(
@@ -269,7 +269,10 @@ def plain_request(question):
     if studying:
         verb = normalize(studying['verb'])
         paper = verb.startswith(('lam', 'viet'))
-        topic = bare_subject(studying['topic'], paper)
+        subject = studying['topic']
+        if verb == 'doc ve':
+            subject = re.sub(r'(?i)^(?:cách|cach)\s+', '', subject)
+        topic = bare_subject(subject, paper)
         wants = bool(re.search(r'(?i)\b(?:muốn|muon|cần|can|định)\b', text[:studying.start('verb')]))
         # "Đang làm đồ án về X" can only be about X.
         silent = not studying['ask'] and not paper and (

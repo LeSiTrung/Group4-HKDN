@@ -46,6 +46,7 @@ OUTSIDE_TASK = re.compile(
     r'\b(?:(?:viet|tao|sinh|sua|fix|debug|chay) (?:giup (?:toi|minh|em|e) )?(?:code|ma nguon|chuong trinh|script|bai van|essay|email|tho)'
     r'|giai (?:giup (?:toi|minh|em|e) )?(?:toan|bai tap|phuong trinh)'
     r'|dich (?:giup (?:toi|minh|em|e) )?(?:sang tieng|doan van|cau nay))\b'
+    r'|^(?:(?:huong dan|chi) )?(?:cach (?:nau|nuong|lam mon)|cong thuc (?:nau|nuong))\b'
     r'|^\d+(?: (?:x|cong|tru|nhan|chia))?(?: \d+)+ (?:bang|la)(?: (?:may|bao nhieu))?(?: (?:vay|a|the))*$'
 )
 # "Viết hộ em luận văn về logistics" asks for the paper, not for a book about it.
@@ -139,7 +140,7 @@ def library_redirect(question, *, out_of_scope=False):
         return {**result('Mình chưa hiểu chắc bạn cần việc nào ở thư viện. Bạn chọn câu gần nhất bên dưới, hoặc viết lại trong một câu ngắn nhé.',
                          'clarify', suggestions=[*near, 'Tôi muốn gặp thủ thư'][:4] if 'Tôi muốn gặp thủ thư' not in near else near), 'unsure': 'service'}
     named = re.sub(r'^\s*(?:(?:tìm|tim|kiếm|kiem|mượn|đọc|xem)\s+)+', '', ' '.join(question.split()), flags=re.IGNORECASE).strip(' ?!.,;:')
-    if not outside and len(named.split())<=9 and not re.search(r'[<>{}`|\\=]', named) and not _ASKS_SOMETHING.search(normalize(named)):
+    if not outside and len(named.split()) <= 4 and not re.search(r'[<>{}`|\\=]', named) and not _ASKS_SOMETHING.search(normalize(named)):
         # "Nhà giả kim paulo coelho" is a title and its author.
         return {**result(f'Mình chưa thấy tài liệu nào khớp với **{named}** trong danh mục trên website.\n\n'
                          'Bạn thử viết riêng tên sách hoặc riêng tên tác giả, hay cho mình biết môn học và chủ đề để mình tìm cuốn gần nhất.', 'not_found',
