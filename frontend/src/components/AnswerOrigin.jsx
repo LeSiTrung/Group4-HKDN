@@ -48,7 +48,9 @@ export default function AnswerOrigin({ item }) {
   const quotes = quotedSources(item)
   const checked = !quotes.length && sources.map(source => source?.checked_at).filter(checkedDate).sort().at(-1)
   return (
-    <details className="answer-origin">
+    <details className="answer-origin" onToggle={event => {
+      if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: 'nearest' })
+    }}>
       <summary>Câu trả lời này được tạo thế nào?</summary>
       <ol>
         {steps.map(step => <li key={step}>{step}</li>)}

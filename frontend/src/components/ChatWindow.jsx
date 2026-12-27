@@ -370,6 +370,8 @@ export default function ChatWindow({
   const follow = useCallback(() => {
     const node = scrollRef.current
     if (!node || !nearBottom.current) return
+    // Expanding a citation grows the last reply. Keep the reader at the quotation.
+    if (node.querySelector('.message:last-of-type .answer-origin[open]')) return
     followLatest(node)
     followedTo.current = node.scrollTop
   }, [])

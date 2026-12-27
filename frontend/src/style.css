@@ -528,7 +528,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--primary); }
 .badge.info { color: var(--primary); background: var(--soft); border: 1px solid var(--soft-border); }
 
 
-.answer-origin { margin-top: 10px; max-width: 68ch; color: var(--muted); font-size: 13px; }
+.answer-origin { scroll-margin-block: 22px; margin-top: 10px; max-width: 68ch; color: var(--muted); font-size: 13px; }
 .answer-origin summary:focus-visible, .source-quote a:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .source-quote {
   margin: 10px 0 0;
