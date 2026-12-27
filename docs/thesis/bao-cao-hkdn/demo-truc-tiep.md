@@ -44,10 +44,12 @@ Dùng khi bạn tự tay thao tác trên `https://junndung.tech` cho Hội đồ
 |---|---|---|---|
 | A1 ★ | Mở trang chủ. Bấm biểu tượng màn hình ở góc phải để đổi nền sáng, tối. | Lời chào, sáu câu hỏi gợi ý. | "Sinh viên hỏi được ngay, không cần tài khoản." |
 | A2 ★ | `Gợi ý giáo trình logistics` | Năm thẻ sách, mỗi thẻ có tác giả, năm và liên kết nguồn. | "Sách lấy từ danh mục thư viện, không phải do AI nghĩ ra." |
+| A2b ★ | `Sách logistics tiếng Việt sau 2020`, rồi `Đổi sang sách giấy` | Câu mở đầu ghi các điều kiện đã áp dụng. Câu sau giữ chủ đề, ngôn ngữ và năm, chỉ thêm điều kiện mới. | "Nói như với thủ thư, không cần mở bộ lọc." |
 | A3 ★ | `Cuốn số 1 còn không?` rồi `Trích dẫn cuốn số 1` | Trợ lý hiểu "cuốn số 1" là cuốn vừa liệt kê, sau đó đưa trích dẫn APA 7 và IEEE. | "Trợ lý nhớ ngữ cảnh nên không phải gõ lại tên sách. Trích dẫn sao chép thẳng vào tiểu luận." |
 | A4 | `Sách cùng tác giả cuốn số 2` | Các tài liệu khác có tên tác giả đó. | |
 | A5 | `Tìm tài liệu cho đồ án học máy`, rồi `Tóm tắt cuốn số 1` và `So sánh cuốn số 1 và cuốn số 2` | Từ khóa nên tra, bốn tài liệu, phần tóm tắt lấy từ biểu ghi và bảng đối chiếu hai tài liệu. | "Phần tóm tắt lấy nguyên từ biểu ghi. Cuốn nào chưa có thì trợ lý nói chưa có." |
 | A6 ★ | `17h còn mở không?` | Trả lời theo ngày hôm nay, kèm lịch, địa chỉ, ảnh hướng dẫn và nguồn. Vào Chủ nhật, trợ lý báo nghỉ. | "Quy định lấy từ tài liệu của thư viện, có nguồn để mở ra đối chiếu." |
+| A6b ★ | `Có được mang laptop vào phòng đọc không?`, rồi bấm **Câu trả lời này được tạo thế nào?** | Từng bước tạo câu trả lời, có dùng AI hay không, trang nguồn và ngày đối chiếu. | "Mỗi câu trả lời tự cho biết nó đến từ đâu." |
 | A7 | `Quên mật khẩu OPAC thì làm sao? Tìm tài liệu số và tải ebook thế nào?` | Hai phần trả lời riêng, có ảnh từng bước. | "Một câu có hai ý thì trả lời đủ hai ý." |
 | A8 | `Có 2 cuốn trễ 3 ngày thì đóng bao nhiêu?` | 6.000 đồng, có cách tính. | "Phép tính do máy chủ làm, không giao cho mô hình AI." |
 | A9 ★ | Gõ lần lượt `thu vien o dau`, `gia han sahc the nao`, `sách lậptrình python`. | Địa chỉ ba cơ sở. Cách gia hạn sách. Sách lập trình Python. Câu đã sửa có dòng "Mình hiểu bạn muốn hỏi…". | "Gõ không dấu hoặc gõ sai vẫn hiểu." |
@@ -67,13 +69,14 @@ Dùng khi bạn tự tay thao tác trên `https://junndung.tech` cho Hội đồ
 | A17 | Bấm **Xem chi tiết** ở một cuốn. | Thông tin đầy đủ, trích dẫn APA 7, IEEE, RIS, BibTeX, sách liên quan và **Hỏi trợ lý về tài liệu này**. | "RIS và BibTeX nhập được vào Zotero." |
 | A18 | Đổi **Tìm theo** thành **Câu hỏi tự nhiên**, gõ `tài liệu về ô nhiễm môi trường do tàu biển`. | Tài liệu về ô nhiễm dầu, khí thải tàu, dù tên không trùng từng chữ. | "Đây là tìm theo nghĩa, dùng mô hình nhúng nhóm tinh chỉnh." |
 | A19 | Nhấn `Ctrl+K`. | Ô **Tìm nhanh**. | |
-| A20 | Mời Hội đồng quét mã ở slide 9. | Trang tự co theo điện thoại. | "Mời thầy cô hỏi thử một câu bất kỳ." |
+| A20 | Mời Hội đồng quét mã ở slide 10. | Trang tự co theo điện thoại. | "Mời thầy cô hỏi thử một câu bất kỳ." |
 
 ## 3. Phần B: Bạn đọc Nguyễn Minh An
 
 | Bước | Thao tác | Màn hình hiện | Lời nói |
 |---|---|---|---|
 | B1 | `Mình đang mượn sách nào?` | Các phiếu của Minh An, hạn trả và mã phiếu. | "Chỉ chủ tài khoản thấy phiếu của mình." |
+| B1b ★ | `Hôm nay em cần làm gì?`, rồi `Mai em ghé lấy sách được không?` | Danh sách việc theo thứ tự gấp. Câu thứ hai trả lời được hay chưa theo hạn giữ sách và giờ mở cửa ngày mai, kèm những thứ cần mang. | "Câu này chatbot thông thường không trả lời được, vì phải biết phiếu của đúng người hỏi." |
 | B2 ★ | `Mượn giúp mình cuốn "Giáo trình lập trình python"`, bấm **Xác nhận đăng ký mượn** ngay trong khung chat. Ghi lại mã phiếu. | Mã phiếu dạng `#123`, hạn đến lấy sách. | "Trợ lý không tự mượn. Người dùng luôn là người bấm xác nhận." |
 | B3 | `Gia hạn sách giúp mình` | Cuốn gia hạn được và lý do những cuốn còn lại chưa gia hạn được. | |
 | B4 | Mở **Sách đang mượn**, bấm **Gia hạn**, xem hạn mới rồi đóng hộp thoại. Mở **Lịch sử mượn trả**. | Hạn trả mới hiện trước khi xác nhận. | "Mỗi cuốn gia hạn một lần, khi chưa quá hạn." |
@@ -175,6 +178,7 @@ Ba tài khoản bạn đọc trên web là dữ liệu nhóm tạo để trình 
 | Nhóm tính năng | Bước |
 |---|---|
 | Hỏi đáp có nguồn, ảnh hướng dẫn, nhiều ý trong một câu | A2, A6, A7 |
+| Cách tạo câu trả lời, kế hoạch ghé thư viện | A6b, B1b |
 | Nhớ ngữ cảnh, trích dẫn, sách cùng tác giả, tóm tắt, so sánh | A3, A4, A5 |
 | Từ chối câu ngoài phạm vi và câu chèn lệnh | A11, A12, A13 |
 | Đọc thành tiếng, nhập bằng giọng nói, chữ lớn, tương phản cao | A14, B9 |

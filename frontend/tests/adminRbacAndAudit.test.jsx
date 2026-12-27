@@ -126,6 +126,23 @@ describe('RBAC Portal (Admin vs Librarian), User Management & Audit Explorer', (
     })
   })
 
+  it('explains desk activity while preserving audit identifiers and unfamiliar events', () => {
+    render(<AuditAdmin query={{ page: 1 }} rows={{ total: 4, items: [
+      { id: 1, action: 'circulation.hold.expired', target: 'loan:9:book:123' },
+      { id: 2, actor_id: 8, action: 'circulation.fee.paid', target: 'loan:9:amount:5000' },
+      { id: 3, actor_id: 8, action: 'circulation.stock.update', target: 'book:123:copies:0' },
+      { id: 4, actor_id: null, action: 'custom.event', target: 'loan:1:book:2' },
+    ] }} />)
+    expect(screen.getByText('Hệ thống')).toBeTruthy()
+    expect(screen.getByText('Không rõ người thực hiện')).toBeTruthy()
+    expect(screen.getByText('Phiếu #9 · Sách #123')).toBeTruthy()
+    expect(screen.getByText('Phiếu #9 · 5.000đ').title).toBe('loan:9:amount:5000')
+    expect(screen.getByText('Thu phí trễ hạn').title).toBe('circulation.fee.paid')
+    expect(screen.getByText('Sách #123 · 0 bản')).toBeTruthy()
+    expect(screen.getByText('custom.event')).toBeTruthy()
+    expect(screen.getByText('loan:1:book:2')).toBeTruthy()
+  })
+
   it('filters audit log entries and renders expiring banner in AdminOverview', async () => {
     const onQuery = vi.fn()
     render(

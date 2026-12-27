@@ -1,10 +1,10 @@
-# Hồ sơ bảo vệ HKDN: Trợ lý Thư viện UTH (Nhóm 4, cập nhật 22/12/2026)
+# Hồ sơ bảo vệ HKDN: Trợ lý Thư viện UTH (Nhóm 4, cập nhật 27/12/2026)
 
 | Tài liệu | Bản trình bày | Nguồn chỉnh sửa |
 |---|---|---|
 | **Báo cáo hiện hành** | [Word khổ A4](Bao-cao-HKDN-Nhom4-UTH.docx) | Chính tệp Word |
-| Slide | [PDF 16:9, 12 slide chính và 4 slide phụ](bao-ve.pdf) | [LaTeX](bao-ve.tex) |
-| Kịch bản | [Lời dẫn 10 phút, sự cố, 22 câu hỏi phản biện](kich-ban.md) | Markdown |
+| Slide | [PDF 16:9, 13 slide chính và 4 slide phụ](bao-ve.pdf) | [PowerPoint](Bao-ve-HKDN-Nhom4-UTH.pptx), có lời nói trong phần ghi chú |
+| Kịch bản | [Lời dẫn 10 phút, sự cố, 26 câu hỏi phản biện](kich-ban.md) | Markdown |
 | Trình diễn trực tiếp | [Kịch bản từng bước cho mọi tính năng, bản ngắn và bản đầy đủ](demo-truc-tiep.md) | Markdown |
 | Dữ liệu và video trình diễn | `./scripts/defense.ps1 -Demo`, `output/bao-ve/video-demo.mp4` (không đưa vào Git) | [Hướng dẫn](../../getting-started.md#bộ-trình-diễn-có-sẵn-dữ-liệu) |
 | Ảnh giao diện | [Bạn đọc](images/ui-reader-workspace.png), [Mượn trả và phí trễ hạn](images/ui-loans-late-fees.png), [Quản trị](images/ui-admin-portal.png), [Nhập tệp và di động](images/ui-admin-import-mobile.png), [Mã QR](images/qr-junndung-tech.png) | |
@@ -20,11 +20,7 @@
 
 ## Dựng lại
 
-Từ thư mục `docs/thesis/bao-cao-hkdn`, biên dịch bằng Tectonic (khuyến nghị trên Windows có phông Times New Roman, Consolas và Arial):
-
-```powershell
-tectonic -X compile bao-ve.tex --keep-logs
-```
+Sửa slide trong PowerPoint rồi xuất lại `bao-ve.pdf`.
 
 Khi cập nhật sơ đồ `diagrams/08-postgres.mmd`, dựng lại PNG:
 

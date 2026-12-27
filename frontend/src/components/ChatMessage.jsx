@@ -2,6 +2,7 @@ import { memo, Suspense, useEffect, useId, useMemo, useRef, useState } from 'rea
 import { api, pickSafeUrl, quoteBookTitle } from '../services/chatApi.js'
 import { cleanBookDescription, displayDate, displayTime, ErrorNotice, ExternalLink, formatCirculationBadge, Icon, Status } from './UI.jsx'
 import { CirculationActionCard, GuideImage } from '@views'
+import AnswerOrigin, { quotedSources } from './AnswerOrigin.jsx'
 import PinBook from './PinBook.jsx'
 import { renderSafeMarkdown } from '../utils/safeMarkdown.jsx'
 import { getBookmarks, isBookmarked, subscribeBookmarks, toggleBookmark } from '../utils/bookmarks.js'
@@ -152,7 +153,7 @@ const ChatMessage = memo(function ChatMessage({
     if (!assistant) return { content: item.content, sourceLinks: [] }
     const showSources = !item.incomplete && SUPPORTING_STATUSES.has(item.status) &&
       Array.isArray(item.sources) && item.sources.length > 0
-    const linkedUrls = showSources ? new Set() : undefined
+    const linkedUrls = showSources ? new Set(quotedSources(item).map(source => pickSafeUrl(source.url))) : undefined
     // The live loan card lists the same books with their buttons; reopened history has no card and keeps the text list.
     const text = item.circulation_action?.type === 'my_loans' && item.circulation_action.loans?.length
       ? item.content.replace(/^\d+\. .*\n?/gm, '') : item.mode === 'faq' ? readableAnswer(item.content) : item.content
@@ -325,6 +326,7 @@ const ChatMessage = memo(function ChatMessage({
             </ul>
           </div>
         )}
+        {assistant && <AnswerOrigin item={item} />}
         {assistant && (
           <div className="message-actions">
             <button className={`text-button ${isSpeaking ? 'is-active' : ''}`} type="button" onClick={() => onSpeak(item)}>

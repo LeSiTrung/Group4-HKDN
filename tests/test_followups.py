@@ -38,7 +38,7 @@ def app(tmp_path_factory):
     patch.setenv('LLM_PROVIDER', 'none')
     patch.setenv('ENABLE_VECTORS', 'false')
     patch.setenv('ENABLE_CIRCULATION', 'true')
-    for module in ('opening_hours', 'everyday', 'followup', 'circulation'):
+    for module in ('opening_hours', 'everyday', 'followup', 'circulation', 'visit_plan'):
         patch.setattr(f'app.services.{module}.today', lambda: NOW)
     application = create_app(tmp_path_factory.mktemp('followups'), testing=True)
     with TestClient(application, headers=HEADERS) as opened:
@@ -292,3 +292,144 @@ def test_numbers_after_the_loan_list_mean_those_loans(app):
     assert (renew['type'], renew['suggested_action'], renew['title']) == ('manage_loan', 'renew', 'Nguyên lý kế toán')
     cancel = talk.say('hủy cuốn 2')['circulation_action']
     assert (cancel['suggested_action'], cancel['title']) == ('cancel', 'Kinh tế vi mô')
+
+def test_courtesy_preserves_language_and_more_filters(guest):
+    guest.say('sách python')
+    english = titles(guest.say('có bản tiếng anh không vậy'))
+    assert set(english) == {'Python for Everybody', 'Python Crash Course', 'Python Cookbook', 'Fluent Python'}
+    more = guest.say('thêm vài cuốn nữa nha ad')
+    assert 'nữa**' not in more['answer']
+    assert all('Python' in title for title in titles(more))
+
+
+def test_spelled_ordinal_with_availability_question(guest):
+    listed = titles(guest.say('sách python'))
+    assert titles(guest.say('quyển thứ ba còn bản nào ko')) == [listed[2]]
+
+
+
+@pytest.mark.parametrize('place', ['cuốn thứ hai', 'quyển thứ 2', 'cuốn 2', 'cuốn số 2'])
+def test_similar_books_accepts_every_way_to_name_a_position(guest, place):
+    second = titles(guest.say('sách python'))[1]
+    reply = guest.say(f'có cuốn nào tương tự {place} không')
+    assert f'liên quan đến “{second}”' in reply['answer'] and titles(reply), reply['answer']
+
+
+def ask(app, question, who=None):
+    return Talk(app, who).say(question)
+
+
+@pytest.mark.parametrize(('question', 'lead'), [
+    ('mai em ghé lấy sách được không', 'Được. Ngày mai'),
+    ('hôm nay 18h em qua lấy sách kịp không', 'Được. Hôm nay'),
+    ('hôm nay 20h em qua lấy sách kịp không', 'Chưa được. Hôm nay'),
+    ('chủ nhật em lên cs2 lấy sách', 'Không kịp.'),
+])
+def test_visit_answers_with_a_verdict_for_that_day(app, monkeypatch, question, lead):
+    monkeypatch.setattr('app.services.visit_plan._now_clock', lambda: '09:00')
+    reply = ask(app, question, 'an')
+    assert reply['answer'].startswith(f'**{lead}'), reply['answer']
+    assert 'Kinh tế vi mô' in reply['answer'] and 'Nguyên lý kế toán' not in reply['answer']
+    assert 'thẻ bạn đọc' in reply['answer'] and 'giữ đến hết 25/12/2026' in reply['answer']
+
+
+def test_closed_or_late_day_offers_the_nearest_open_one(app, monkeypatch):
+    monkeypatch.setattr('app.services.visit_plan._now_clock', lambda: '09:00')
+    assert '**Thứ Sáu 25/12/2026**' in ask(app, 'chủ nhật em lên cs2 lấy sách', 'an')['answer']
+    with app.state.db() as db:
+        db.execute("INSERT INTO schedules(branch,weekday,opens,closes,valid_from,valid_until,closed,note,source_title,source_url,checked_at,verified_by) "
+                   "VALUES ('2',2,'','','2026-12-23','2026-12-23',TRUE,'Bảo trì','Thông báo','https://lic.ut.edu.vn/bao-tri','2026-12-20',(SELECT min(id) FROM users))")
+    try:
+        closed = ask(app, 'mai em ghé cơ sở 2 lấy sách được không', 'an')
+        assert closed['answer'].startswith('**Chưa được. Ngày mai') and '**Hôm nay (Thứ Ba 22/12/2026)**' in closed['answer'], closed['answer']
+        # Only that campus is closed.
+        assert ask(app, 'mai em ghé cơ sở 1 lấy sách được không', 'an')['answer'].startswith('**Được.')
+    finally:
+        with app.state.db() as db:
+            db.execute("DELETE FROM schedules WHERE note='Bảo trì'")
+
+
+def test_visit_to_return_counts_the_fee_up_to_that_day(app):
+    reply = ask(app, 'mai em ghé trả sách được không', 'binh')
+    assert 'Kế toán quản trị' in reply['answer'] and 'trễ 6 ngày, phí tạm tính 6.000đ' in reply['answer'], reply['answer']
+    assert '6.000đ phí trễ hạn' in reply['answer'] and 'Kinh tế vi mô' not in reply['answer']
+
+
+def test_briefing_puts_the_urgent_things_first(app):
+    late = ask(app, 'hôm nay em cần làm gì', 'binh')['answer']
+    assert '1. **Trả ngay Kế toán quản trị**' in late and 'trễ 5 ngày' in late
+    busy = ask(app, 'em có việc gì với thư viện không', 'an')['answer']
+    assert busy.startswith('**Bạn có 2 việc') and busy.index('Kinh tế vi mô') < busy.index('Nguyên lý kế toán')
+    assert ask(app, 'tóm tắt tình hình mượn của em', 'chi')['answer'].startswith('**Hôm nay bạn không có việc gì gấp')
+
+
+def test_guest_and_other_questions_do_not_get_a_plan(app):
+    guest = ask(app, 'mai em ghé lấy sách được không')
+    assert guest['circulation_action']['type'] == 'login_required' and 'Kinh tế vi mô' not in guest['answer']
+    for question in ('trả sách trễ 3 ngày phạt bao nhiêu', 'mai thư viện mở cửa không', 'tìm sách lấy nét chụp ảnh', 'sách mượn cs3 mang qua cs1 trả được không',
+                     'hôm nay em quên thẻ nên nhờ bạn ra quầy lấy sách'):
+        reply = ask(app, question, 'an')
+        assert 'Mang theo' not in reply['answer'], (question, reply['answer'])
+
+
+def test_combined_conditions_and_followups(guest):
+    first = guest.say('sach python tieng viet sau 2018 moi nhat truoc')
+    assert [b['year'] for b in first['books']] == ['2024', '2021', '2019']
+    assert 'tiếng Việt' in first['answer']
+    assert titles(guest.say('chỉ lấy bản in')) == titles(first)
+    assert [b['year'] for b in guest.say('sau 2020 thôi')['books']] == ['2024', '2021']
+    reply = guest.say('mới nhất trước')
+    assert [b['year'] for b in reply['books']] == ['2024', '2021']
+    assert all(word in reply['answer'] for word in ('tiếng Việt', 'sách giấy', '2021', 'mới nhất trước'))
+
+
+def test_combined_range_and_language_evidence(guest):
+    reply = guest.say('tài liệu số tiếng Anh về python từ 2022 đến 2023')
+    assert set(titles(reply)) == {'Python Crash Course', 'Fluent Python'}
+    assert len(reply['sources']) == 2
+    reply = guest.say('sách kế toán tiếng Việt bản in trước 2011')
+    # The record has no language label, the title is Vietnamese.
+    assert titles(reply) == ['Kế toán quản trị'] and 'bỏ bộ lọc' not in reply['answer']
+
+
+def test_combined_stock_is_never_inferred_from_default_copies(guest):
+    reply = guest.say('sách python bản in tiếng Việt còn mượn được sau 2020')
+    assert reply['status'] == 'needs_confirmation'
+    assert 'bỏ bộ lọc **còn bản cho mượn theo kho website**' in reply['answer']
+    assert {b['year'] for b in reply['books']} == {'2021', '2024'}
+
+
+@pytest.mark.parametrize(('question', 'topic', 'kept'), [
+    ('em cần 3 cuốn marketing tiếng việt từ 2019', 'marketing', {'count': 3, 'language': 'viet', 'since': 2019}),
+    ('giáo trình toán cao cấp cho sinh viên năm nhất, mới nhất trước', 'toán cao cấp', {'label': 'giáo trình', 'newest': True}),
+    ('tìm luận văn thạc sĩ về cảng biển mới nhất', 'cảng biển', {'label': 'luận văn', 'newest': True}),
+    ('sách còn mượn được mà mới nhất về kế toán', 'kế toán', {'available': True, 'newest': True}),
+    ('sách trước năm 2000 về thủy lợi', 'thủy lợi', {'until': 1999}),
+    ('em cần giáo trình xác suất thống kê bản mới nhất', 'xác suất thống kê', {'label': 'giáo trình', 'newest': True}),
+    ('tim sach logistics tieng anh giup minh nha', 'logistics', {'language': 'anh'}),
+    ('sách cơ sở dữ liệu tiếng anh', 'cơ sở dữ liệu', {'language': 'anh'}),
+    ('sách từ 2015 về mã hóa tiếng anh', 'mã hóa', {'since': 2015, 'language': 'anh'}),
+])
+def test_conditions_are_kept_wherever_they_stand(question, topic, kept):
+    from app.services.followup import combined_search
+    wanted = combined_search(question)
+    assert wanted.topic == topic and {name: getattr(wanted, name) for name in kept} == kept
+
+
+@pytest.mark.parametrize('question', ['em mượn 2 cuốn sách in bị trễ 3 ngày', 'sách ngữ pháp tiếng anh', 'sách tiếng anh', 'sách in quá hạn thì sao', 'năm 2020 thư viện mở cửa mấy giờ'])
+def test_service_and_language_study_questions_are_not_filtered_searches(question):
+    from app.services.followup import combined_search
+    assert combined_search(question) is None
+
+
+def test_switch_to_print_keeps_the_topic(guest):
+    guest.say('sách python')
+    assert '**python** (sách giấy)' in guest.say('đổi sang sách giấy')['answer']
+
+
+def test_vietnamese_title_on_an_english_shelf_is_not_an_english_book():
+    from app.services.book_wording import in_language
+    shelf = {'title': 'Lập trình ứng dụng cơ sở dữ liệu', 'subjects': 'TA Công nghệ thông tin;', 'description': ''}
+    assert in_language(shelf, 'viet') and not in_language(shelf, 'anh')
+    taught = {'title': 'Từ điển cách dùng Tiếng Anh', 'subjects': 'TA Ngoại ngữ; Tiếng Anh;', 'description': ''}
+    assert in_language(taught, 'anh')

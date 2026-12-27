@@ -267,6 +267,9 @@ function IntegratedCirculation({ user, onLogin }) {
             <span className="fee-alert-icon" aria-hidden="true"><Icon name="info" size={20} /></span>
             <div>
               <strong>{owed > 0 ? `Phí trễ hạn: ${formatVnd(owed)}` : 'Bạn chưa thể mượn thêm sách'}</strong>
+              {summary.unpaid_fees > 0 && summary.accruing_fees > 0 && (
+                <p>Đã chốt {formatVnd(summary.unpaid_fees)} cho sách đã trả. Tạm tính {formatVnd(summary.accruing_fees)} cho sách chưa trả.</p>
+              )}
               <p>{summary.borrow_block}</p>
               {summary.accruing_fees > 0 && <small>Phí tăng {formatVnd(summary.late_fee_per_day)} mỗi cuốn, mỗi ngày cho đến khi bạn trả sách{summary.late_fee_max ? `, tối đa ${formatVnd(summary.late_fee_max)} mỗi cuốn` : ''}.</small>}
               {summary.pay_online && <small>Cổng VNPAY đang ở chế độ thử nghiệm, không trừ tiền thật.</small>}
@@ -337,7 +340,7 @@ function IntegratedCirculation({ user, onLogin }) {
           <ErrorNotice>{error}</ErrorNotice>
           {notice && <div className="notice success-notice" role="status"><Icon name="check" /><span>{notice}</span></div>}
           <div id="loans-tabpanel" role="tabpanel" aria-labelledby={`loans-tab-${filter}`}>
-          {!data && !error && <div className="loading-state" role="status">Đang tải danh sách sách của bạn…</div>}
+          {!data && !error && <div className="loading-state" role="status">Đang tải phiếu mượn của bạn…</div>}
           {data && tabLoading && <p className="subtle inline-loading" role="status">Đang cập nhật danh sách…</p>}
 
           {data && (

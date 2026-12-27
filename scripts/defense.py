@@ -17,6 +17,8 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 
 COLUMNS = "title,author,year,kind,subjects,description,source_url,checked_at,published"
+# Each insert also refreshes the search index under the store's 12-second timeout.
+CATALOG_BATCH_SIZE = 500
 
 
 def own_database(name):
@@ -49,12 +51,11 @@ def prepare(dsn, catalog):
             if catalog and not db.execute("SELECT 1 FROM meta WHERE key='demo_books'").fetchone():
                 with gzip.open(catalog, "rt", encoding="utf8") as lines:
                     books = [json.loads(line) for line in lines]
-                # A few large statements: the search index is brought up to date once for each.
-                for start in range(0, len(books), 5000):
+                for start in range(0, len(books), CATALOG_BATCH_SIZE):
                     db.execute(
                         f"INSERT INTO books({COLUMNS}) SELECT {COLUMNS} FROM jsonb_populate_recordset(NULL::books, ?::jsonb) "
                         "WHERE published ON CONFLICT(source_url) DO NOTHING",
-                        (json.dumps(books[start:start + 5000], ensure_ascii=False),),
+                        (json.dumps(books[start:start + CATALOG_BATCH_SIZE], ensure_ascii=False),),
                     )
                 db.execute("INSERT INTO meta VALUES('demo_books','1')")
 

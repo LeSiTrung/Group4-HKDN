@@ -236,6 +236,7 @@ from .topic_request import (
     topic_share,
     typed_query,
 )
+from .visit_plan import visit_reply
 
 _STAGE_CALLBACK: ContextVar = ContextVar('_assistant_stage_callback', default=None)
 _EXPLICIT_RECOMMENDATION = re.compile(
@@ -272,6 +273,9 @@ def show_named_title(state, question, reply, user):
         return _books_on_field(state, question, reply, user)
     if reply.get('books') and wanted_file(question) and all(book['kind'] == 'digital' for book in reply['books']):
         # "Ebook kinh tế vi mô" wants the documents to read online, not the printed book of that name.
+        return reply
+    if reply.get('_filtered_topic') and normalize(typed.title) != normalize(question):
+        # An exact title inside a filtered search may itself fail the filters.
         return reply
     books = typed.books
     numbers = {book['id'] for book in books}
@@ -795,6 +799,9 @@ def _reply_as_worded(ctx, limits, reviewed_as_asked, typed):
     unquoted = ctx.unquoted
     user = ctx.user
     if not book_id and not raw_opac_id:
+        visit = visit_reply(state, original_question, user)
+        if visit:
+            return visit
         worded = depth < 2 and (worded_as(typed) or worded_as(original_question))
         if worded and reviewed_as_asked() and normalize(worded) not in {normalize(row['question']) for row in reviewed_as_asked()}:
             worded = None
@@ -1207,7 +1214,7 @@ def _similar_books_reply(ctx, ids, list_book_ids):
     """List books close to the one the reader is looking at."""
     book_id, intent_q, question, state = ctx.book_id, ctx.intent_q, ctx.question, ctx.state
     if re.fullmatch(r'(?:(?:co|tim|goi y|cho (?:em|toi|minh)) )?(?:(?:cuon|sach|quyen|tai lieu) (?:nao )?)?'
-                    r'(?:tuong tu|cung chu de|giong)(?: (?:voi )?(?:cuon|quyen|sach|tai lieu) (?:nay|do|ay|thu (?:nhat|hai|ba|tu|nam|[1-5])))?'
+                    r'(?:tuong tu|cung chu de|giong)(?: (?:voi )?(?:cuon|quyen|sach|tai lieu) (?:nay|do|ay|thu (?:nhat|hai|ba|tu|nam|[1-5])|so \d{1,2}))?'
                     r'(?: (?:nhung )?(?:bang )?tieng (?:viet|anh))?(?: (?:khong|nua|nhe|a))*', intent_q):
         number = book_position(question)
         choices = (list_book_ids or ids) if number else ids
@@ -1620,6 +1627,11 @@ def _service_rules_reply(ctx, index_rows, q):
         guide=next((row for row in rows if row['category']=='borrowing_guide'),None)
         contact=next((row for row in rows if row['category']=='support' and 'lien he' in normalize(row['question'])),None)
         refs=[source(r) for r in (guide,contact) if r]
+        if re.search(r'\bmat the\b', intent_q):
+            from .reader_help import CONTACT_LINES
+            return result('**Bạn báo ngay cho thủ thư LIC UTH** để nhờ kiểm tra và hướng dẫn khóa quyền mượn. '
+                          'Mình không thể khóa thẻ qua chat. Khi mượn sách, bạn cần xuất trình thẻ bạn đọc. Với thẻ sinh viên, bạn hỏi thêm trường về thủ tục khóa và cấp lại thẻ.\n\n'
+                          + CONTACT_LINES, 'needs_confirmation', refs)
         return result('Khi mượn sách và sử dụng dịch vụ thư viện, thư viện yêu cầu xuất trình thẻ bạn đọc. Nếu bạn mất hoặc quên thẻ, hãy hỏi thủ thư trước khi đến xem có thể dùng giấy tờ thay thế hay cần cấp lại thẻ.',
                       'needs_confirmation',refs)
     if re.search(r'\b(?:lam|cap|dang ky) the (?:thu vien|ban doc)\b',intent_q):

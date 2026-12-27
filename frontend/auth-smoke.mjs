@@ -46,6 +46,14 @@ try {
       for (const view of ['catalog', 'study', 'loans', 'chat']) {
         await nav.locator(`a[href="#${view}"]`).click()
         await nav.locator(`a[href="#${view}"][aria-current]`).waitFor()
+        if (view === 'loans') {
+          const history = page.getByRole('tab', { name: 'Lịch sử mượn trả' })
+          await history.waitFor()
+          assert.ok(await history.evaluate(el => el.parentElement.scrollWidth <= el.parentElement.clientWidth),
+            'All loan filters should fit without horizontal scrolling')
+          await page.getByRole('tab', { name: 'Đang hoạt động' }).press('End')
+          assert.equal(await history.getAttribute('aria-selected'), 'true')
+        }
         if (view === 'catalog') {
           const filters = page.locator('#catalog-filters')
           const toggle = page.locator('.catalog-filter-toggle')
@@ -58,6 +66,20 @@ try {
         }
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), view)
       }
+    }
+    if (width === 1440) {
+      await page.route('**/api/circulation/loans?*', route => route.fulfill({ json: {
+        items: [{
+          id: 1, status: 'reserved', can_cancel: true, pickup_by: '2030-01-01',
+          book: { id: 1, title: 'Giáo trình phân tích hoạt động kinh doanh vận tải và Logistics' },
+        }],
+        total: 1, summary: { reserved: 1 },
+      } }))
+      await page.setViewportSize({ width: 768, height: 1024 })
+      await page.locator('aside a[href="#loans"]').click()
+      await button('Hủy đăng ký').waitFor()
+      assert.ok(await page.locator('.loan-card-body').evaluate(el => el.clientWidth >= 240),
+        'The loan slip and actions must leave room for the book title on tablets')
     }
     assert.deepEqual(errors, [])
     console.log('PASS', browser.browserType().name(), width)

@@ -289,6 +289,10 @@ def tidy(question):
         question = f"Tìm {written['noun'].lower()} của tác giả {written['name']}"
     question = _BORROW_FOR.sub(r'\1', _WHOSE.sub('', question, count=1), count=1)
     question = _WHICH_PAPER.sub(r'\1', _WHOSE_THESIS.sub(r'\1', _HONORIFIC.sub(r'\1', question)))
+    question = re.sub(r'(?i)^(?:tra|tìm|tim) (?:giúp|giup|giùm|gium|hộ|ho) (?=(?:sách|sach) (?:của|cua) )', '', question)
+    question = re.sub(r'(?i)^books? (?=(?:về|ve) )', 'sach ' if question.isascii() else 'sách ', question)
+    if re.match(r'(?i)^(?:sách|sach) ', question):
+        question = re.sub(r'(?i) (?:bên mình|ben minh) (?:có|co) (?:ko|không|khong|k)[?.!]*$', '', question)
     if _asks_service(question):
         return question  # "Luận văn về nhà được không" is not after a book on houses.
     question = _REPORT_ON.sub('khoa luan' if question.isascii() else 'khóa luận', _SAMPLE.sub(r'\1', question))
@@ -515,6 +519,11 @@ _SAME_AS = tuple((re.compile(rf'^(?:{pattern})$'), plain) for pattern, plain in 
      'Dùng VNeID hoặc căn cước thay thẻ để vào thư viện UTH được không?'),
     (rf'(?:{_WHO} |tan sinh vien |sinh vien )*(?:(?:the (?:sinh vien|thu vien|ban doc)) (?:chua (?:co|nhan|lam|duoc cap)|dang lam)|(?:chua|khong) (?:co|nhan|lam|duoc cap)(?: duoc)? the(?: (?:sinh vien|thu vien|ban doc))?)(?: (?:thi )?{_HOW})?', 'Chưa có thẻ sinh viên có mượn sách được không?'),
     # English
+    (r'(?:cho )?(?:xin )?(?:link|dia chi) (?:thu vien so|dspace) (?:voi|va) (?:cach )?(?:login|dang nhap)', 'Đăng ký tài khoản thư viện số UTH thế nào?'),
+    (rf'(?:{_WHO} )?(?:muon |can |xin )?renew (?:sach|tai lieu)(?: online| tren web)?(?: (?:o dau|o muc nao|the nao|lam sao|duoc khong))?', 'Gia hạn sách thế nào?'),
+    (rf'(?:(?:{_WHO}|xem|check|kiem tra) )*borrowing history(?: (?:o dau|sao|the nao|kieu gi))?', 'Xem lịch sử mượn sách ở đâu?'),
+    (rf'(?:(?:{_WHO}|muon|can|co cach nao) )?reserve books?(?: truoc)?(?: (?:duoc|dc|khong|ko|k|the nao))*', 'Đặt trước sách thế nào?'),
+    (r'(?:khong|ko|k) (?:download|tai)(?: duoc| dc)?(?: file| sach| pdf| tai lieu)* (?:tren|tu|o) (?:dspace|thu vien so)', 'Vì sao thư viện số chỉ hiện thông tin mà không đọc được toàn văn?'),
     (r'(?:what (?:are|is) )?(?:the |your |uth )*(?:library )?(?:opening|working|service|business) (?:hours|time|times)(?: (?:of|for) the library)?',
      'Thư viện mở cửa lúc mấy giờ?'),
     (r'(?:what (?:are|is) )?(?:the |your |uth )*(?:library )?(?:opening|working|service|business) (?:hours|time|times)(?: (?:of|for) the library)? today',
@@ -767,6 +776,10 @@ def security_reply(q):
     if _TOPIC_NOUN.search(re.sub(r'\b(?:no|muon|tra|giu) sach\b', '', q)) and not re.search(r'\b(?:cua (?:nguoi khac|ban|sinh vien)|admin|quan tri|thu thu)\b', q):
         return None
     if _SECRET_DATA.search(q):
+        if re.fullmatch(r'(?:tai khoan )?(?:admin|quan tri vien|thu thu) quen (?:mat khau|pass)(?: (?:thi|reset|lam sao|the nao|o dau|a))*', q):
+            return Help('Mình không thể cấp mã hoặc đặt lại mật khẩu trong chat. Với tài khoản thủ thư hoặc quản trị viên, '
+                        'bạn cần gặp một quản trị viên khác để xác minh danh tính và xin mã đặt lại mật khẩu. Đừng gửi mật khẩu hoặc mã qua chat.',
+                        'not_found', suggestions=['Tôi muốn gặp thủ thư'])
         return _refuse('Mình không thể truy cập, liệt kê hay tiết lộ danh sách tài khoản, email, mật khẩu hay dữ liệu nội bộ của hệ thống.')
     if _ATTACK.search(q):
         return _refuse('Mình không hỗ trợ truy cập trái phép vào tài khoản hay hệ thống.')

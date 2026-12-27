@@ -11,6 +11,7 @@ from itertools import pairwise
 
 from .catalog import normalize_catalog
 from .nearest_question import phrases
+from .rag_service import normalize
 from .spelling import read, speller, subject_words, without_request
 from .topic_request import _word, main_topic, names_topic, search_topic
 
@@ -47,12 +48,48 @@ def _service_wording():
     return _wording(text for line in phrases() if line[1] for text in line)
 
 
+# "May" can be "mấy" or "máy", "tu" can be "từ" or "tử". Recover whole
+# two-syllable terms only when the records independently attest each one.
+_PLAIN_SERVICES = {normalize(term): term for term in (
+    'máy tính', 'máy in', 'gia hạn', 'mở cửa', 'đóng cửa', 'mật khẩu', 'tài khoản', 'điện thoại', 'thư viện',
+)}
+
+
+def _restore_terms(state, words):
+    if not 4 <= len(words) <= 6:
+        return None
+    first = _PLAIN_SERVICES.get(' '.join(words[:2]))
+    last = _PLAIN_SERVICES.get(' '.join(words[-2:]))
+    if bool(first) == bool(last):
+        return None
+    known = speller(state)
+    rest = words[2:] if first else words[:-2]
+    restored = []
+    # For three syllables ("nền kinh tế"), the two pairs must agree on the middle one.
+    step = 1 if len(rest) == 3 else 2
+    for start in range(0, len(rest) - 1, step):
+        left, right = rest[start:start + 2]
+        pairs = [(known.forms[a], known.forms[b]) for a in known.spelled.get(left, ()) for b in known.spelled.get(right, ())]
+        best = max(pairs, key=lambda pair: known.count_as_typed(*pair), default=None)
+        if not best or known.count_as_typed(*best) < _SEEN:
+            return None
+        if start == 1 and restored[-1] != best[0]:
+            return None
+        restored[start:] = best
+    return ' '.join([first, *restored] if first else [*restored, last])
+
+
 def field_named(state, question, published_rows):
     """The subject of study in the message although one of its words names a service, else None. `published_rows()` reads the guides."""
     field = without_request(question)
     words = subject_words(question)
-    if not 2 <= len(words) <= 7 or field.isascii():
+    if not 2 <= len(words) <= 7:
         return None
+    if field.isascii():
+        field = _restore_terms(state, words)
+        if not field or '?' in question:
+            return None
+        words = subject_words(field)
     known = speller(state)
     if known.is_heading(words) and not _NO_SUBJECT.search(field):
         return field
@@ -60,6 +97,11 @@ def field_named(state, question, published_rows):
         return None
     if not known.enough or read(state, field).changed:
         return None
+    # A compound term may consist entirely of familiar service words.
+    # Require a catalogue heading after the device and the whole phrase in a title.
+    if (words[:2] in (['máy', 'tính'], ['máy', 'in']) and known.is_heading(words[2:])
+            and any(field.lower() in b['title'].lower() for b in search_topic(state, field)[0])):
+        return field
     said, together = _service_wording()
     pairs = {pair for pair in pairwise(words) if pair not in together and known.count_as_typed(*pair) >= _SEEN}
     alone = {word for word in words if word not in said and known.count_as_typed(word) >= _SEEN}

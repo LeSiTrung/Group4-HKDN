@@ -109,6 +109,20 @@ it('introduces library assistance and invites library questions in the composer'
   expect(fetch).not.toHaveBeenCalled()
 })
 
+it.each([
+  [null, 'Sách logistics tiếng Việt sau 2020', 'Lịch nhận sách'],
+  [null, 'Có được mang laptop vào phòng đọc không?', 'Việc hôm nay'],
+  [{ id: 1, role: 'reader' }, 'Mai em ghé lấy sách được không?', 'Lọc sách Logistics'],
+  [{ id: 1, role: 'reader' }, 'Hôm nay em cần làm gì?', 'Nội quy phòng đọc'],
+])('offers six starters for %o and submits %s', async (user, message, excluded) => {
+  const { container } = render(<ChatWindow user={user} />)
+  expect(container.querySelectorAll('.starter-card')).toHaveLength(6)
+  expect(screen.queryByText(excluded)).toBeNull()
+  fireEvent.click(screen.getByText(message))
+  await screen.findByText(answer.answer)
+  expect(JSON.parse(fetch.mock.calls[0][1].body).message).toBe(message)
+})
+
 it('offers a digital-library starter that submits a library question', async () => {
   render(<ChatWindow user={null} />)
   fireEvent.click(screen.getByRole('button', { name: /Thư viện số/ }))

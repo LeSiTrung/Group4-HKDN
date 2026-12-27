@@ -11,13 +11,21 @@ import readingRoom from '../assets/reading-room.webp'
 
 export const GUEST_CHAT_STORAGE_KEY = 'uth_guest_chat_v1'
 
-const starters = [
+const guestStarters = [
+  { icon: 'parcel', title: 'Lọc sách Logistics', text: 'Sách logistics tiếng Việt sau 2020' },
+  { icon: 'book', title: 'Nội quy phòng đọc', text: 'Có được mang laptop vào phòng đọc không?' },
+]
+
+const readerStarters = [
+  { icon: 'book', title: 'Lịch nhận sách', text: 'Mai em ghé lấy sách được không?' },
+  { icon: 'clock', title: 'Việc hôm nay', text: 'Hôm nay em cần làm gì?' },
+]
+
+const commonStarters = [
   { icon: 'search', title: 'Cách tra cứu tài liệu', text: 'Làm thế nào để tra cứu sách tại thư viện?' },
   { icon: 'book', title: 'Mượn & trả sách', text: 'Mượn sách trên website thế nào?' },
   { icon: 'clock', title: 'Giờ phục vụ', text: 'Tôi có thể kiểm tra giờ mở cửa ở đâu?' },
   { icon: 'globe', title: 'Thư viện số', text: 'Làm thế nào để truy cập tài liệu điện tử?' },
-  { icon: 'code', title: 'Gợi ý sách Python', text: 'Gợi ý sách tự học lập trình Python cho người mới bắt đầu' },
-  { icon: 'parcel', title: 'Tài liệu Logistics', text: 'Tìm giáo trình quản trị chuỗi cung ứng và logistics' },
 ]
 
 const contextExcerptMarker = '\n[Trích đoạn ngữ cảnh; phần còn lại không được gửi.]'
@@ -67,8 +75,11 @@ function sanitizeGuestMessage(item) {
       .map(src => ({
         ...(typeof src.title === 'string' ? { title: src.title } : {}),
         ...(safeUrl(src.url) ? { url: safeUrl(src.url) } : {}),
+        ...(typeof src.excerpt === 'string' ? { excerpt: Array.from(src.excerpt.slice(0, 2000)).slice(0, 1000).join('') } : {}),
+        ...(['verified', 'reviewed_public'].includes(src.review) ? { review: src.review } : {}),
+        ...(typeof src.checked_at === 'string' ? { checked_at: src.checked_at } : {}),
       }))
-      .filter(src => src.title || src.url)
+      .filter(src => src.title || src.url || src.excerpt)
   }
   if (Array.isArray(item.books)) {
     const books = item.books.map(sanitizeGuestBook).filter(Boolean)
@@ -226,6 +237,7 @@ export default function ChatWindow({
   pendingPrompt = null,
   onConsumePrompt,
 }) {
+  const starters = [...(user?.role === 'reader' ? readerStarters : guestStarters), ...commonStarters]
   const draftKey = user || persistGuest ? 'uth-draft:' + (user?.id || 'guest') + ':' + (conversationId || 'new') : null
   const savedDraft = useMemo(() => {
     try { return draftKey ? sessionStorage.getItem(draftKey) : null } catch { return null }
@@ -349,7 +361,7 @@ export default function ChatWindow({
     if (!persistGuest || user || conversationId) return
     try {
       if (messages.length === 0) window.sessionStorage.removeItem(GUEST_CHAT_STORAGE_KEY)
-      else window.sessionStorage.setItem(GUEST_CHAT_STORAGE_KEY, JSON.stringify({ messages: messages.slice(-40), suggestions }))
+      else window.sessionStorage.setItem(GUEST_CHAT_STORAGE_KEY, JSON.stringify({ messages: messages.slice(-40).map(sanitizeGuestMessage), suggestions }))
     } catch {
       // Ignore storage quota/privacy failures.
     }
@@ -358,6 +370,8 @@ export default function ChatWindow({
   const follow = useCallback(() => {
     const node = scrollRef.current
     if (!node || !nearBottom.current) return
+    // Expanding a citation grows the last reply. Keep the reader at the quotation.
+    if (node.querySelector('.message:last-of-type .answer-origin[open]')) return
     followLatest(node)
     followedTo.current = node.scrollTop
   }, [])

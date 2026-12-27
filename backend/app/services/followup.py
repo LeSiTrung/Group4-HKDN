@@ -21,7 +21,7 @@ from .named_title import parse_count_question
 from .publication_year import read_period
 from .rag_service import normalize
 from .reading_need import Refinement, only_left_out
-from .topic_request import parse_topic_request, typed_query
+from .topic_request import _cut, _folded, _typed_words, parse_topic_request, typed_query
 
 _WHO = r'(?:toi|minh|em|e|to|tui)'
 _LEAD = re.compile(rf'^(?:(?:vay|the|con|roi|a|ah|ok|uh|u|da|ma|nhung|neu|thi|ad|oi|ban|{_WHO}|muon hoi|hoi|cho hoi) )*')
@@ -171,9 +171,9 @@ def standalone(question, history):
 
 
 # --- Filters on the last search ---
-_ASK_LEAD = rf'(?:(?:chi|loc|lay|tim|xem|hien|liet ke|goi y|cho|{_WHO}|muon|can|co|con|nhung|cac|giup|them|loai|uu tien|thich|dang|co the) )*'
+_ASK_LEAD = rf'(?:(?:chi|loc|lay|tim|xem|hien|liet ke|goi y|cho|{_WHO}|muon|can|co|con|nhung|cac|giup|them|loai|uu tien|thich|dang|co the|doi sang|chuyen sang) )*'
 _THING = r'(?:(?:cuon|quyen|sach|tai lieu|ket qua|loai|ban|cai|quyen sach)(?: (?:nao|gi))? )?'
-_END = r'(?: (?:thoi|khong|ko|nao|a|nua|di|duoc khong|co khong|thi sao|la duoc|nhe|voi|hon))*'
+_END = r'(?: (?:thoi|khong|ko|nao|a|nua|di|duoc khong|co khong|thi sao|la duoc|nhe|nha|ad|vay|voi|hon))*'
 _PRINT = re.compile(rf'{_ASK_LEAD}{_THING}(?:giay|ban giay|ban in|sach in|in){_END}')
 _DIGITAL = re.compile(rf'{_ASK_LEAD}{_THING}(?:ban so|tai lieu so|so|online|pdf|ebook|e book|dien tu|doc online|doc duoc online|doc truc tuyen|truc tuyen|tai duoc|toan van){_END}')
 _LANGUAGE = re.compile(rf'{_ASK_LEAD}{_THING}(?:bang |ban |viet bang )?tieng (?P<language>anh|viet){_END}')
@@ -223,6 +223,66 @@ def sets_level(text):
     return bool(wanted and wanted.level)
 
 
+_AVAILABLE = r'(?:(?:co|hien) )?con (?:co the muon|muon (?:duoc|dc)|ban de muon|san de muon)'
+_ORDER = r'(?:(?:sap xep|xep|uu tien|cho) )?(?:cuon |sach )?moi nhat(?: len)? truoc'
+_FORMAT = r'(?P<digital>tai lieu so|sach so|(?:sach|tai lieu|ban) dien tu|ban so|ebook)|(?P<printed>ban in|ban giay|sach giay|sach in)'
+_CONDITION = re.compile(
+    rf'\b(?:{_FORMAT}|(?P<language>(?:bang |ban )?tieng (?:viet|anh))|(?P<available>{_AVAILABLE})|(?P<newest>{_ORDER}|(?:ban )?moi nhat))\b')
+_OPENING = re.compile(
+    rf'^(?:co (?=(?:sach|tai lieu|giao trinh|ebook) ))?(?:(?:{_WHO}|tim|kiem|cho|xin|goi y|muon|can|giup|vai|nhung|cac|cuon|quyen|lay|xem|loc|sach|tai lieu|nao|ve|chu de|\d{{1,2}}(?= (?:cuon|quyen) )) )*'
+    r'(?:(?P<material>giao trinh|luan van|khoa luan) (?:(?:thac si|tien si|tot nghiep) )?(?:ve )?)?')
+# "Sách trước năm 2000 về thủy lợi": the years stand in front of the topic.
+_YEARS_FIRST = re.compile(r'\b(?:19|20)\d\d(?: tro (?:di|lai|len|ve sau|ve truoc))? ve \w')
+
+
+def combined_search(text):
+    """Take independent filters out before parsing the topic. Remove 'bản in' before 'in từ năm ...'."""
+    q = normalize(text)
+    if (len(text) > 180 or re.search(r'["“”;\n]|://', text)
+            or not (_CONDITION.search(q) or _YEARS_FIRST.search(q))
+            or re.search(r'\b(?:khong lay|khong can|khong phai|ngoai tru|loai tru|tac gia|nha xuat ban|nxb|co so [123]|hoc tieng|luyen tieng|cho biet|uu tien sach moi tu|so sanh|thu vien so|dang nhap|tai ve|\d+ (?:sach|tai lieu)|tre (?:\d|han)|qua han|(?:bi|da|dang) (?:tre|phat|muon)|muon roi)\b', q)):
+        return None
+    if _read_filter(text, Refinement()) is not None:
+        return None
+    pairs = _typed_words(text)
+    folded = _folded(pairs)
+    flags = {}
+    for match in reversed(list(_CONDITION.finditer(folded))):
+        flags[match.lastgroup] = match[0]
+        pairs = _cut(pairs, folded, match.span())
+    rest = ' '.join(word for word, _ in pairs)
+    rest = re.sub(r'(?i)^(?:có|co) (?=(?:về|ve|nào|nao) )', '', rest)
+    period = read_period(rest)
+    if period and not period.bare:
+        rest = period.rest
+    else:
+        period = None
+    if period and period.since > today().year:
+        return None
+    start = _OPENING.match(normalize(rest) + ' ')
+    material = start['material']
+    if len(flags) + bool(period) + bool(material) < 2 and not (
+            'available' in flags or 'printed' in flags or re.search(rf'\b{_ORDER}\b', q) or (period and _YEARS_FIRST.search(q))
+            or ('language' in flags and re.match(r'(?:tim |co |cho em |can |goi y )?(?:sach|tai lieu) (?!tieng|hoc|day|luyen|on |ngu phap|van pham|giao tiep|tu vung|tu hoc|phat am|nghe |noi |doc |viet |thi |bai tap)', q) and not parse_language_request(text))):
+        return None
+    if flags.keys() == {'available'} and not period and not material and re.search(r'\b(?:khong|ko|k)$', q):
+        # Asking whether a particular title is available calls for each edition's status.
+        return None
+    if 'printed' in flags and 'digital' in flags:
+        return None
+    topic = ' '.join(rest.split()[start[0].count(' '):])
+    topic = re.sub(r'(?i)(?:\s+(?:và|va|thôi|thoi|nhé|nhe|nha|ạ|không|khong|ko|(?:giúp|giup|cho)(?: (?:em|mình|minh|tôi|toi))?|với|voi|ad))+$', '', topic)
+    topic = re.sub(r'(?i)^(?:mà|và)\s+(?:về\s+)?|[\s,]+(?:(?:dành\s+)?cho\s+(?:sinh viên|sinh vien|sv)(?:\s+(?:năm|nam)\s+\w+)?)?[\s,]*$', '', topic)
+    if not topic or normalize(topic) in ('khong', 'ko', 'k', 'thoi', 'co phai') or len(topic) > 90 or is_no_subject(topic) or parse_language_study(text):
+        return None
+    label, words = _KIND_NAMES[material] if material else ('', ())
+    return Refinement(topic, kind='digital' if 'digital' in flags else 'books' if 'printed' in flags else 'all',
+                      since=period.since if period else 0, until=period.until if period else 0,
+                      language=flags['language'].split()[-1] if 'language' in flags else '',
+                      newest='newest' in flags, available='available' in flags, label=label, words=words,
+                      count=int(count[1]) if (count := re.search(r'\b(\d{1,2}) (?:cuon|quyen)\b', q)) else 0)
+
+
 def _read_filter(text, wanted):
     """Add the filter typed in one message to `wanted`, or return None when it is not one."""
     q = normalize(text)
@@ -232,7 +292,15 @@ def _read_filter(text, wanted):
     # "Khó quá, có cuốn nào dễ hơn không": the remark in front says why.
     q = _ASIDE_FIRST.sub('', q, count=1) or q
     core = _LEAD.sub('', q, count=1) or q
+    if len(re.findall(r'\b(?:19|20)\d\d\b', core)) == 2:
+        period = read_period(core)
+        if period and period.since and period.until and re.fullmatch(_END, ' ' + period.rest if period.rest else ''):
+            return replace(wanted, since=period.since, until=period.until)
     for form in dict.fromkeys((q, core)):
+        if re.fullmatch(rf'{_ASK_LEAD}{_THING}{_AVAILABLE}{_END}', form):
+            return replace(wanted, available=True)
+        if re.fullmatch(rf'{_ORDER}{_END}', form):
+            return replace(wanted, newest=True)
         if _MORE.fullmatch(form):
             return replace(wanted, more=True)
         if _PRINT.fullmatch(form):
@@ -251,10 +319,11 @@ def _read_filter(text, wanted):
         if match := _SINCE.fullmatch(form):
             year, way = int(match['year']), match['way']
             if way in ('truoc', 'cu hon'):
-                return replace(wanted, until=year - 1, since=0)
+                return replace(wanted, until=year - 1, since=wanted.since if wanted.since < year else 0)
             after = way in ('sau', 'moi hon')
             open_ended = after or way == 'tu' or re.search(r'\b(?:tro|den nay|ve sau|do lai|den gio)\b', form)
-            return replace(wanted, since=year + after, until=0 if open_ended else year)
+            upper = wanted.until if wanted.until >= year + after else 0
+            return replace(wanted, since=year + after, until=upper if open_ended else year)
         if match := _KIND.fullmatch(form):
             label, words = _KIND_NAMES[match['kind']]
             return replace(wanted, label=label, words=words)
@@ -277,6 +346,8 @@ _PICKS_ONE = re.compile(r'^(?:(?:con|co|vay|the|thi|cho|quay lai|xem) )*(?:cuon|
 
 def _search_topic(text, found):
     """The subject of an ordinary search message, spelled as typed, with the filters it already held."""
+    if combined := combined_search(text):
+        return combined
     if _PICKS_ONE.search(normalize(text)) and not re.match(r'^(?:(?:tim|cho|co|can|toi|minh|em|muon) )*(?:cuon |quyen )?sach (?!(?:nao|so|thu|nay|do)\b)', normalize(text)):
         return None
     period = read_period(text)
@@ -468,11 +539,14 @@ def opens_search(question):
 _ORDINALS = {'dau': 1, 'dau tien': 1, 'thu nhat': 1, 'thu hai': 2, 'thu ba': 3, 'thu tu': 4, 'thu nam': 5}
 _THIS_ONE = re.compile(rf'(?:(?:con|the|vay|xem|chon|lay|cho|{_WHO}|muon xem|muon chon) )*(?:(?:cai|cuon|quyen|ban|sach) )?(?P<place>{"|".join(sorted(_ORDINALS, key=len, reverse=True))})(?: (?:thi sao|di|nhe|a|nha|giup|thoi))*')
 _BARE_NUMBER = re.compile(r'\b(?P<noun>cuốn|cuon|quyển|quyen) (?P<number>\d{1,2})\b(?! (?:năm|nam|ngày|ngay|tháng|thang|tuần|tuan)\b)', re.IGNORECASE)
+_ORDINAL_BOOK = re.compile(r'\b(cuốn|cuon|quyển|quyen) ((?:thứ|thu) (?:nhất|nhat|hai|ba|tư|tu|năm|nam))\b', re.IGNORECASE)
 _LAST = re.compile(r'\b(?P<noun>cuốn|cuon|quyển|quyen) (?:cuối cùng|cuoi cung|cuối|cuoi|chót|chot)\b', re.IGNORECASE)
 
 
 def spell_position(question, size):
     """"Tóm tắt cuốn 1" as "Tóm tắt cuốn số 1", and "cuốn cuối" as its number in a list of `size` books."""
+    if match := _ORDINAL_BOOK.search(question):
+        return _ORDINAL_BOOK.sub(f'{match[1]} số {_ORDINALS[normalize(match[2])]}', question, count=1)
     if _LAST.search(question):
         return _LAST.sub(rf'\g<noun> số {size}', question)
     return _BARE_NUMBER.sub(r'\g<noun> số \g<number>', question)

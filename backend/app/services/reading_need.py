@@ -44,10 +44,12 @@ class Refinement:
     other: str = ''  # a topic left out
     publisher: str = ''
     within: frozenset = frozenset()  # the records of that publisher
+    available: bool = False
+    count: int = 0  # how many titles were asked for
 
     @property
     def filtered(self):
-        return bool(self.kind != 'all' or self.since or self.until or self.language or self.newest or self.level or self.more or self.without or self.other or self.within)
+        return bool(self.available or self.kind != 'all' or self.since or self.until or self.language or self.newest or self.level or self.more or self.without or self.other or self.within)
 
 
 _YOU = _any('em e mình tôi tớ bạn')

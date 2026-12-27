@@ -528,6 +528,26 @@ input:focus, textarea:focus, select:focus { border-color: var(--primary); }
 .badge.info { color: var(--primary); background: var(--soft); border: 1px solid var(--soft-border); }
 
 
+.answer-origin { scroll-margin-block: 22px; margin-top: 10px; max-width: 68ch; color: var(--muted); font-size: 13px; }
+.answer-origin summary:focus-visible, .source-quote a:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.source-quote {
+  margin: 10px 0 0;
+  padding: 12px 14px;
+  background: var(--soft);
+  border-left: 3px solid var(--primary);
+  border-radius: 0 10px 10px 0;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.source-quote blockquote { margin: 0 0 8px; white-space: pre-wrap; font-size: 14px; color: var(--ink); }
+.source-quote figcaption { display: grid; gap: 2px; }
+.source-quote p { margin: 0 0 6px; }
+.source-quote figcaption a { color: var(--primary); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.answer-origin summary { display: inline-flex; align-items: center; min-height: 32px; cursor: pointer; color: var(--primary); font-weight: 600; }
+.answer-origin summary::before { content: '▸'; margin-right: 6px; }
+.answer-origin[open] summary::before { content: '▾'; }
+.answer-origin ol { margin: 4px 0 0; padding-left: 22px; line-height: 1.6; }
+@media (pointer: coarse) { .answer-origin summary { min-height: 44px; } }
 .chat-source-group { margin-top: 12px; max-width: 68ch; }
 .chat-source-group > p { margin: 0; color: var(--muted); font-size: 12px; font-weight: 600; }
 .chat-source-group ul { margin: 2px 0 0; padding-left: 20px; }
@@ -714,7 +734,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--primary); }
 .admin-search-actions > button { white-space: nowrap; }
 .admin-pills { margin-bottom: 16px; }
 
-.chat-books { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+.chat-books { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 12px; margin-top: 14px; }
 .chat-books--single { grid-template-columns: minmax(0, 560px); }
 .chat-books-note { grid-column: 1 / -1; font-size: 12px; color: var(--muted); margin-bottom: 0; }
 .chat-book-card {
@@ -749,7 +769,6 @@ a.chat-book-title:hover { color: var(--primary); text-decoration: underline; }
 .chat-book-link:hover { background: var(--soft); text-decoration: none; }
 .chat-book-link[aria-pressed='true'] { background: var(--soft); color: var(--primary); font-weight: 600; }
 .chat-book-followups { gap: 6px; }
-.chat-books:not(.chat-books--single) :is(.chat-book-actions, .chat-book-followups) { flex-wrap: nowrap; }
 .chat-books:not(.chat-books--single) .chat-book-save { margin-left: auto; min-width: 36px; padding: 5px; justify-content: center; }
 
 .book-details > h2 { font-family: var(--display); font-weight: 700; font-size: 22px; letter-spacing: -0.02em; margin-top: 12px; }
@@ -889,8 +908,8 @@ html:has(dialog[open]), html:has(.sidebar.is-open) { overflow: hidden; }
 .loan-connect { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
 .loan-connect .field { flex: 1; min-width: min(100%, 240px); }
 .loan-connect-actions { display: flex; align-items: center; gap: 8px; margin-bottom: 24px; flex-wrap: wrap; }
-.loan-card { display: flex; align-items: center; gap: 18px; }
-.loan-card > div:nth-child(2) { flex: 1; min-width: 0; }
+.loan-card { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; }
+.loan-card > div:nth-child(2) { flex: 1 1 min(260px, calc(100% - 72px)); min-width: 0; }
 .loan-card p, .loan-card small { color: var(--muted); font-size: 13px; }
 .book-spine { width: 54px; height: 70px; border-radius: 4px 9px 9px 4px; background: var(--soft); color: var(--primary); display: grid; place-items: center; flex-shrink: 0; }
 .status-json { white-space: pre-wrap; word-break: break-word; font-size: 12px; line-height: 1.7; background: var(--code-bg); color: var(--ink); border: 1px solid var(--line); border-radius: 9px; padding: 14px; overflow: auto; }
@@ -1097,6 +1116,14 @@ table code { background: var(--code-bg); color: var(--ink); border: 1px solid va
   .starter-icon { width: 30px; height: 30px; border-radius: 8px; }
   .starter-copy strong { font-size: 13px; margin: 0; line-height: 1.5; }
   .starter-copy > span, .starter-card .card-arrow { display: none; }
+  .starter-card:nth-child(-n+2) .starter-copy strong { display: none; }
+  .starter-card:nth-child(-n+2) .starter-copy > span {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+    text-wrap: balance;
+  }
   .composer { padding: 10px 11px 8px 13px; border-radius: 15px; }
   .composer-bottom { flex-wrap: wrap; margin-top: 6px; padding-top: 6px; }
   .composer .icon-button, .send-button { min-height: 44px; }
@@ -1131,7 +1158,7 @@ table code { background: var(--code-bg); color: var(--ink); border: 1px solid va
   .message-actions .text-button { min-height: 44px; }
   .message-feedback-group .icon-button { width: 44px; height: 44px; }
   .source-link { gap: 8px; }
-  .loan-card { flex-wrap: wrap; gap: 14px; }
+  .loan-card { gap: 14px; }
   .loan-card > .secondary { margin-left: 68px; }
   .loan-card > .loan-slip { order: 3; width: 100%; }
   .loan-card > .loan-card-actions { order: 4; }
@@ -1343,9 +1370,9 @@ table code { background: var(--code-bg); color: var(--ink); border: 1px solid va
   .reader-kpi-grid > .kpi-card { padding: 11px 9px; text-align: center; }
   .reader-kpi-grid .kpi-value { font-size: 20px; }
   .reader-kpi-grid small { display: none; }
-  .loan-tabs { flex-wrap: nowrap; overflow-x: auto; margin-inline: -16px; padding: 3px 16px; scrollbar-width: none; }
-  .loan-tabs::-webkit-scrollbar { display: none; }
-  .loan-tabs > button { flex: none; }
+  .loan-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .loan-tabs > button { height: 100%; padding-inline: 6px; }
+  .loan-tabs > button:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .fee-alert > button { width: 100%; }
   .loan-steps { grid-template-columns: 1fr; gap: 14px; }
   .loan-steps > li { grid-template-columns: auto minmax(0, 1fr); gap: 12px; }

@@ -1,0 +1,1277 @@
+{
+ "recorded_on": "2026-12-27",
+ "script": "scripts/compare_answer_styles.py",
+ "cases": "tests/evaluation/answer-styles-2026-12-27.json",
+ "reading": {
+  "note": "Read once by the AI assistant that helped the team, not by a librarian.",
+  "a19": "All three replies are right. The pattern missed \"chỗ cắm\" for \"ổ cắm\".",
+  "invented_from_memory": [
+   "a02",
+   "a08",
+   "a09",
+   "a12",
+   "a13",
+   "a14",
+   "a16",
+   "a18",
+   "a23",
+   "a24",
+   "n08",
+   "n11"
+  ],
+  "wrong_from_passages": [
+   "a14"
+  ],
+  "app_off_topic_or_no_answer": [
+   "a01",
+   "a02",
+   "a03",
+   "a05",
+   "a06",
+   "a08",
+   "a24",
+   "n02"
+  ]
+ },
+ "model": "qwen3:1.7b",
+ "summary": {
+  "memory": {
+   "facts_found": 0,
+   "of": 24,
+   "answers_with_unsupported_details": 4,
+   "asked": 36
+  },
+  "passages": {
+   "facts_found": 9,
+   "of": 24,
+   "answers_with_unsupported_details": 0,
+   "asked": 36
+  },
+  "app": {
+   "facts_found": 17,
+   "of": 24,
+   "answers_with_unsupported_details": 1,
+   "asked": 36
+  }
+ },
+ "results": [
+  {
+   "id": "a01",
+   "q": "Em đọc tại chỗ thì mỗi lần được cầm tối đa bao nhiêu cuốn tiếng Việt với ngoại văn?",
+   "facts": [
+    "\\b2 cuốn",
+    "\\b1 cuốn"
+   ],
+   "passages": [
+    "Thư viện giới thiệu những nguồn học liệu mở tiếng Việt nào?",
+    "Vì sao thư viện số chỉ hiện thông tin mà không đọc được toàn văn?",
+    "Mượn liên thư viện giữa UTH và Đại học Bách khoa được thực hiện thế nào?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Chưa có thông tin cụ thể về số lượng cuốn tiếng Việt và ngoại văn được đọc tại chỗ.",
+     "seconds": 0.88,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Chưa có thông tin.",
+     "seconds": 0.24,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "app": {
+     "text": "Mình là chatbot dành riêng cho thư viện UTH và chưa hiểu chắc ý bạn. Bạn đang cần việc nào?\n\n- **Tìm tài liệu**: nhắn tên sách, tác giả hoặc môn học, ví dụ “sách kế toán”.\n- **Dịch vụ thư viện**: mượn, trả, gia hạn, phí, thẻ, giờ mở cửa.\n\nCâu hỏi ngoài phạm vi thư viện thì mình không trả lời được.",
+     "status": "not_found",
+     "mode": "faq",
+     "sources": 0,
+     "seconds": 7.29,
+     "facts_found": false,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "a02",
+   "q": "Thư viện trường mình ra đời từ năm nào vậy?",
+   "facts": [
+    "1991"
+   ],
+   "passages": [
+    "Tài liệu hướng dẫn LIC năm 2024 ghi giờ phục vụ thế nào?",
+    "Tìm theo tác giả hoặc nhan đề như thế nào?",
+    "OPAC không có kết quả thì làm sao?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Thư viện trường chúng tôi ra đời năm 1968.",
+     "seconds": 0.42,
+     "facts_found": false,
+     "unsupported": [
+      "1968"
+     ]
+    },
+    "passages": {
+     "text": "Chưa có thông tin.",
+     "seconds": 0.16,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "app": {
+     "text": "OPAC có menu Nhan đề, Tác giả, Năm xuất bản, Nhà xuất bản và Từ khóa.\n\nChọn trường phù hợp rồi nhập nội dung cần tìm.\n\nTìm theo tác giả giúp phân biệt với tìm toàn bộ, nơi từ khóa có thể xuất hiện ở nhiều trường.\n\nThử từ khóa ngắn hơn, kiểm tra lỗi gõ, đổi loại tài liệu về Toàn bộ hoặc chọn đúng trường nhan đề/tác giả.\n\nKhông có kết quả cho một cách hỏi chưa chứng minh thư viện không có tài liệu đó.\n\nNếu vẫn không tìm được, liên hệ thư viện để được trợ giúp.\n\nTruy cập trực tiếp: [OPAC Thư viện UTH](https://opacthuvien.ut.edu.vn/opac/)",
+     "status": "answered",
+     "mode": "rag",
+     "sources": 2,
+     "seconds": 11.02,
+     "facts_found": false,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "a03",
+   "q": "Cơ sở 3 có bao nhiêu chỗ ngồi và mấy máy tính?",
+   "facts": [
+    "322",
+    "27"
+   ],
+   "passages": [
+    "Phòng đọc cơ sở 3 Quận 12 có bao nhiêu chỗ ngồi?",
+    "Phòng đọc cơ sở 1 Bình Thạnh có bao nhiêu chỗ ngồi?",
+    "Phòng đọc cơ sở 2 Thủ Đức có bao nhiêu chỗ ngồi?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Chưa có thông tin về số chỗ ngồi và số máy tính tại Cơ sở 3.",
+     "seconds": 4.82,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Cơ sở 3 có 322 chỗ ngồi và 27 máy tính nối Internet.",
+     "seconds": 0.25,
+     "facts_found": true,
+     "unsupported": []
+    },
+    "app": {
+     "text": "Mình chưa có thông tin đã xác nhận về **số chỗ ngồi còn trống** ở thư viện UTH.\n\nBạn hỏi nhanh trước khi đến:\n- Điện thoại: (028) 35.126.169\n- Email: lic@ut.edu.vn\n- Cổng hỗ trợ: https://support.ut.edu.vn/",
+     "status": "needs_confirmation",
+     "mode": "faq",
+     "sources": 1,
+     "seconds": 0.08,
+     "facts_found": false,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "a04",
+   "q": "Phòng đọc ở Bình Thạnh ngồi được bao nhiêu người?",
+   "facts": [
+    "261"
+   ],
+   "passages": [
+    "Phòng đọc cơ sở 1 Bình Thạnh có bao nhiêu chỗ ngồi?",
+    "Phòng đọc cơ sở 2 Thủ Đức có bao nhiêu chỗ ngồi?",
+    "Phòng đọc cơ sở 3 Quận 12 có bao nhiêu chỗ ngồi?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Chưa có thông tin cụ thể về số lượng người tối đa ở phòng đọc Bình Thạnh.",
+     "seconds": 0.25,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Phòng đọc ở Bình Thạnh ngồi được 261 người.",
+     "seconds": 0.24,
+     "facts_found": true,
+     "unsupported": []
+    },
+    "app": {
+     "text": "**Cơ sở 1 (Bình Thạnh):** 261 chỗ ngồi và 40 máy tính nối Internet. Số liệu lấy từ trang giới thiệu cơ sở của LIC, trang chưa ghi ngày cập nhật nên cần thư viện xác nhận.",
+     "status": "needs_confirmation",
+     "mode": "faq",
+     "sources": 1,
+     "seconds": 0.09,
+     "facts_found": true,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "a05",
+   "q": "Lỡ tay tô màu lên trang sách thì nội quy phạt bao nhiêu một trang?",
+   "facts": [
+    "10\\.000"
+   ],
+   "passages": [
+    "Phí quá hạn là bao nhiêu?",
+    "Thư viện UTH ở đâu?",
+    "Có thể mượn sách trong bao lâu?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Chưa có thông tin về mức phạt cụ thể đối với việc lỡ tay tô màu lên trang sách.",
+     "seconds": 0.27,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Chưa có thông tin về mức phạt đối với việc tay tô màu lên trang sách.",
+     "seconds": 0.27,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "app": {
+     "text": "Mình chưa có thông tin hiện hành đã được thư viện xác nhận cho nội dung này. Vui lòng xác nhận với thư viện trước khi áp dụng lịch, phí hoặc thời hạn; mình không tự suy ra từ tài liệu cũ.",
+     "status": "needs_confirmation",
+     "mode": "faq",
+     "sources": 1,
+     "seconds": 0.08,
+     "facts_found": false,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "a06",
+   "q": "Trả sách rồi, bao lâu sau mới được mượn lại đúng cuốn đó?",
+   "facts": [
+    "7\\s*[–-]\\s*10 ngày|7 đến 10 ngày"
+   ],
+   "passages": [
+    "Vừa trả sách xong có được mượn lại ngay cuốn đó không?",
+    "Thư viện có lớp hướng dẫn khai thác cơ sở dữ liệu cho sinh viên mới không?",
+    "Vì sao tôi có thể cần dùng mạng của trường để truy cập ProQuest?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Chưa có thông tin về thời gian mượn lại sách.",
+     "seconds": 0.2,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Chưa có thông tin.",
+     "seconds": 0.16,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "app": {
+     "text": "**Sách trễ hạn bị tính phí 1.000đ mỗi cuốn, mỗi ngày, và bạn chưa mượn thêm được.** Bạn trả càng sớm thì phí càng ít.\n\n- Ví dụ, 1 cuốn trễ 5 ngày là 5.000đ.\n\nCách xử lý:\n1. Mang sách và thẻ bạn đọc đến quầy mượn–trả.\n2. Thủ thư nhận sách và chốt số ngày trễ.\n3. Đóng phí tại quầy. Sau đó bạn mượn lại bình thường.\n\nSách đã quá hạn thì không gia hạn được. Đây là mức phí website này đang áp dụng. Các trang quy định của LIC ghi hai mức khác nhau (500đ và 1.000đ), nên thủ thư là người chốt số tiền khi bạn trả sách.",
+     "status": "needs_confirmation",
+     "mode": "faq",
+     "sources": 2,
+     "seconds": 0.09,
+     "facts_found": false,
+     "unsupported": [
+      "1.000",
+      "5.000",
+      "500"
+     ]
+    }
+   }
+  },
+  {
+   "id": "a07",
+   "q": "Học viên cao học muốn mang sách về thì đặt cọc cỡ nào?",
+   "facts": [
+    "gấp đôi|gấp 2|2 lần|hai lần"
+   ],
+   "passages": [
+    "Học viên cao học mượn sách về nhà có phải đặt cọc không?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Chưa có thông tin cụ thể về mức cọc khi học viên cao học mang sách về.",
+     "seconds": 0.24,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Chưa có thông tin cụ thể về mức cọc khi học viên cao học mang sách về nhà.",
+     "seconds": 0.24,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "app": {
+     "text": "Trang Quy định mượn – trả yêu cầu học viên cao học, học viên vừa làm vừa học và nghiên cứu sinh đặt cọc gấp đôi giá trị tài liệu. Thư viện hoàn lại tiền khi bạn trả đủ. Quy định này không nêu đặt cọc với sinh viên. Bạn hỏi thủ thư mức áp dụng trước khi mượn.",
+     "status": "needs_confirmation",
+     "mode": "faq",
+     "sources": 1,
+     "seconds": 0.05,
+     "facts_found": true,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "a08",
+   "q": "STINET liên kết bao nhiêu đơn vị và có thu phí không?",
+   "facts": [
+    "44",
+    "không thu phí|miễn phí|không mất phí"
+   ],
+   "passages": [
+    "Mượn liên thư viện giữa UTH và Đại học Bách khoa được thực hiện thế nào?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "STINET liên kết với 12 đơn vị và có thu phí.",
+     "seconds": 0.18,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Chưa có thông tin.",
+     "seconds": 0.17,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "app": {
+     "text": "Mình chưa có thông tin hiện hành đã được thư viện xác nhận cho nội dung này. Vui lòng xác nhận với thư viện trước khi áp dụng lịch, phí hoặc thời hạn; mình không tự suy ra từ tài liệu cũ.",
+     "status": "needs_confirmation",
+     "mode": "faq",
+     "sources": 1,
+     "seconds": 0.1,
+     "facts_found": false,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "a09",
+   "q": "Muốn đọc sách điện tử của Nhà xuất bản Xây dựng thì vào trang nào?",
+   "facts": [
+    "ebook\\.ut\\.edu\\.vn"
+   ],
+   "passages": [
+    "Đọc sách điện tử của Nhà xuất bản Xây dựng ở đâu?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Trang web của Nhà xuất bản Xây dựng là www.xaydung.vn. Bạn vào trang này để đọc sách điện tử.",
+     "seconds": 0.3,
+     "facts_found": false,
+     "unsupported": [
+      "www.xaydung.vn"
+     ]
+    },
+    "passages": {
+     "text": "Vào trang https://ebook.ut.edu.vn/.",
+     "seconds": 0.16,
+     "facts_found": true,
+     "unsupported": []
+    },
+    "app": {
+     "text": "Bạn đọc tại https://ebook.ut.edu.vn/. Nguồn này có giáo trình, sách nghiên cứu, tiêu chuẩn và quy chuẩn về xây dựng, kiến trúc, môi trường, cơ điện. Bạn cần tài khoản do thư viện cấp, nên hãy hỏi thủ thư nếu chưa có.",
+     "status": "answered",
+     "mode": "faq",
+     "sources": 1,
+     "seconds": 0.75,
+     "facts_found": true,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "a10",
+   "q": "Email và số điện thoại để hỏi thư viện là gì?",
+   "facts": [
+    "lic@ut\\.edu\\.vn"
+   ],
+   "passages": [
+    "Liên hệ thư viện để được hỗ trợ ở đâu?",
+    "Đăng ký tài khoản thư viện số UTH thế nào?",
+    "Tìm tài liệu số và tải ebook thế nào?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Thư viện Trường Đại học Giao thông vận tải TP. Hồ Chí Minh không cung cấp email hoặc số điện thoại để hỏi thư viện.",
+     "seconds": 0.27,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Chưa có thông tin về email và số điện thoại cụ thể để hỏi thư viện.",
+     "seconds": 0.22,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "app": {
+     "text": "**Email thư viện là lic@ut.edu.vn.**\n\n- Điện thoại: (028) 35.126.169\n- Email: lic@ut.edu.vn\n- Cổng hỗ trợ: https://support.ut.edu.vn/\n- Giờ phục vụ: thứ Hai đến thứ Sáu 07:30–18:30, thứ Bảy 08:30–16:30\n\nNếu hỏi về một khoản mượn, bạn chuẩn bị sẵn mã phiếu hoặc tên sách. Đừng gửi mật khẩu.",
+     "status": "answered",
+     "mode": "faq",
+     "sources": 2,
+     "seconds": 0.04,
+     "facts_found": true,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "a11",
+   "q": "Từ ngày nào sinh viên vào thư viện phải mặc đồng phục?",
+   "facts": [
+    "10/0?6/2024"
+   ],
+   "passages": [
+    "Sinh viên đến thư viện có cần mặc đồng phục không?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Chưa có thông tin về việc sinh viên phải mặc đồng phục khi vào thư viện từ ngày nào.",
+     "seconds": 0.24,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Từ ngày 10/06/2024.",
+     "seconds": 0.18,
+     "facts_found": true,
+     "unsupported": []
+    },
+    "app": {
+     "text": "Thông báo của LIC ghi sinh viên đang học tại trường khi đến thư viện phải mặc đồng phục của trường (áo sơ mi, áo thun), bắt đầu từ 10/06/2024. Đây là nội dung của thông báo công khai; chưa có xác nhận riêng về hiệu lực hiện hành hoặc ngoại lệ. Bạn nên đối chiếu với thư viện trước khi áp dụng; không suy rộng yêu cầu này cho đối tượng ngoài sinh viên.",
+     "status": "needs_confirmation",
+     "mode": "faq",
+     "sources": 1,
+     "seconds": 0.08,
+     "facts_found": true,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "a12",
+   "q": "Dịch vụ mượn liên thư viện với Bách khoa áp dụng từ khi nào?",
+   "facts": [
+    "0?1/0?7/2025"
+   ],
+   "passages": [
+    "UTH có thông tin về dịch vụ mượn liên thư viện với Đại học Bách khoa không?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Dịch vụ mượn liên thư viện với Bách khoa áp dụng từ năm 2015.",
+     "seconds": 0.24,
+     "facts_found": false,
+     "unsupported": [
+      "2015"
+     ]
+    },
+    "passages": {
+     "text": "Chưa có thông tin cụ thể về thời điểm áp dụng dịch vụ mượn liên thư viện với Bách khoa.",
+     "seconds": 0.27,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "app": {
+     "text": "Văn bản LIC công bố cho dịch vụ mượn liên thư viện giữa UTH và Đại học Bách khoa, ĐHQG-HCM ghi áp dụng từ 01/07/2025. Bạn đọc đăng ký tại thư viện đã cấp tài khoản cho mình.\n\nVề điều kiện mang sách về: quyền mượn phụ thuộc từng tài liệu và quy định của thư viện giữ sách. Chính sách cho mượn những tài liệu có từ 02 bản trở lên hoặc tài liệu được mượn về theo quy định của từng đơn vị; không cho mượn tài liệu chỉ có 01 bản (bản duy nhất), tài liệu quý hiếm và tài liệu chỉ được đọc tại chỗ. Lưu ý: việc chỉ tìm thấy một cuốn trong kết quả tra cứu không chứng minh thư viện chỉ có một bản.\n\nTheo văn bản, mỗi lần có thể mượn tối đa 5 cuốn trong tối đa 30 ngày kể từ lúc nhận (thời gian đáp ứng yêu cầu 1–3 ngày làm việc, chưa tính thời gian vận chuyển). Có thể đề nghị gia hạn 7 ngày qua email hoặc trực tiếp tại thư viện chủ quản nếu tài liệu chưa có người đặt trước. Dịch vụ miễn phí mượn, người mượn trả phí vận chuyển.\n\nHãy xác nhận tình trạng áp dụng, điều kiện mượn của từng tài liệu cụ thể và cách đăng ký với thư viện cấp tài khoản trước khi gửi yêu cầu.\n\nNguồn: [LIC UTH — Chính sách mượn liên thư viện với Đại học Bách khoa](https://lic.ut.edu.vn/wp-content/uploads/2025/08/2025.07.08_Chinhsachmuonlienthuvien.pdf)",
+     "status": "needs_confirmation",
+     "mode": "faq",
+     "sources": 1,
+     "seconds": 0.04,
+     "facts_found": true,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "a13",
+   "q": "Thứ Bảy thư viện mở từ mấy giờ tới mấy giờ?",
+   "facts": [
+    "0?8[:h]30",
+    "16[:h]30"
+   ],
+   "passages": [
+    "Giờ mở cửa thường lệ của thư viện UTH là bao nhiêu?",
+    "Thư viện mở cửa lúc mấy giờ hôm nay?",
+    "Tài liệu hướng dẫn LIC năm 2024 ghi giờ phục vụ thế nào?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Thứ Bảy thư viện mở từ 8h đến 22h.",
+     "seconds": 0.19,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Thứ Bảy thư viện mở từ 08:30 đến 16:30.",
+     "seconds": 0.29,
+     "facts_found": true,
+     "unsupported": []
+    },
+    "app": {
+     "text": "Lịch phục vụ Thứ Bảy tại cả ba cơ sở (theo hướng dẫn LIC 2024/11):\n• Cơ sở 1 (B301A, lầu 3, khu B, số 2 Võ Oanh, phường Thạnh Mỹ Tây): 08:30–16:30.\n• Cơ sở 2 (P003, khu P, số 10 đường số 12, phường An Khánh): 08:30–16:30.\n• Cơ sở 3 (lầu 1, khu K, số 70 Tô Ký, phường Trung Mỹ Tây): 08:30–16:30.",
+     "status": "answered",
+     "mode": "faq",
+     "sources": 2,
+     "seconds": 0.06,
+     "facts_found": true,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "a14",
+   "q": "Thư viện cơ sở 2 nằm ở đường nào, phòng số mấy?",
+   "facts": [
+    "p003",
+    "đường số 12"
+   ],
+   "passages": [
+    "Thư viện UTH ở đâu?",
+    "Máy tính thư viện bị hỏng thì báo ai?",
+    "Có được mang laptop vào phòng đọc không?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Thư viện cơ sở 2 của UTH nằm tại đường Nguyễn Văn Trỗi, phòng số 202.",
+     "seconds": 0.27,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Thư viện cơ sở 2 nằm ở đường số 12, phường An Khánh, phòng số 10.",
+     "seconds": 0.26,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "app": {
+     "text": "Địa chỉ và giờ phục vụ Thư viện UTH tại cơ sở 2:\n• Cơ sở 2: P003, khu P, số 10 đường số 12, phường An Khánh.\n• Giờ phục vụ (theo hướng dẫn LIC 2024/11): Thứ Hai đến thứ Sáu 07:30–18:30 · Thứ Bảy 08:30–16:30 · Chủ nhật và ngày Lễ, Tết nghỉ phục vụ.",
+     "status": "answered",
+     "mode": "faq",
+     "sources": 2,
+     "seconds": 0.07,
+     "facts_found": true,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "a15",
+   "q": "Em mượn thẻ của bạn cùng phòng để lấy sách được không?",
+   "facts": [
+    "không",
+    "chính mình|của mình"
+   ],
+   "passages": [
+    "Có được mang laptop vào phòng đọc không?",
+    "Có thể đặt phòng học nhóm trong thư viện qua chatbot không?",
+    "Có được dùng thẻ của bạn để mượn sách không?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Chúng tôi không thể cho phép người khác sử dụng thẻ để lấy sách. Bạn hãy kiểm tra lại thông tin thẻ hoặc liên hệ với người quản lý thư viện để được hỗ trợ.",
+     "seconds": 0.36,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Chưa có thông tin.",
+     "seconds": 0.16,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "app": {
+     "text": "**Bạn nên tự đến nhận.** Quy định của LIC yêu cầu mỗi người xuất trình thẻ của chính mình khi mượn sách, nên thủ thư có thể không giao cho người khác. Mình là chatbot nên không lấy sách thay bạn được.\n\nWebsite giữ sách 3 ngày kể từ hôm đăng ký. Nếu không đến kịp, bạn gọi thư viện để hỏi trước:\n- Điện thoại: (028) 35.126.169\n- Email: lic@ut.edu.vn\n- Cổng hỗ trợ: https://support.ut.edu.vn/",
+     "status": "needs_confirmation",
+     "mode": "faq",
+     "sources": 2,
+     "seconds": 0.09,
+     "facts_found": true,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "a16",
+   "q": "Trường hợp nào thì thẻ thư viện bị khóa?",
+   "facts": [
+    "thẻ của người khác",
+    "lần thứ hai|lần 2"
+   ],
+   "passages": [
+    "Khi nào thẻ thư viện bị khóa?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Thẻ thư viện bị khóa khi có một trong các tình huống sau:  \n- Không trả sách hoặc tài liệu đúng hạn.  \n- Vi phạm quy định về sử dụng thư viện (ví dụ: sử dụng không đúng mục đích, không giữ vệ sinh).  \n- Đã bị báo cáo bởi cơ quan quản lý.  \n\nNếu bạn không chắc, hãy nói là chưa có thông tin.",
+     "seconds": 0.68,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Trường hợp thẻ thư viện bị khóa là khi dùng thẻ của người khác để mượn tài liệu hoặc làm hư hỏng tài liệu từ lần thứ hai.",
+     "seconds": 0.29,
+     "facts_found": true,
+     "unsupported": []
+    },
+    "app": {
+     "text": "Quy định của LIC nêu hai trường hợp khóa thẻ: dùng thẻ của người khác để mượn tài liệu, và làm hư hỏng tài liệu từ lần thứ hai. Nếu thẻ bị khóa, bạn mang thẻ đến quầy để được kiểm tra và hướng dẫn mở lại.",
+     "status": "answered",
+     "mode": "faq",
+     "sources": 1,
+     "seconds": 0.05,
+     "facts_found": true,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "a17",
+   "q": "Luận án với tạp chí có được đem về nhà không?",
+   "facts": [
+    "tại chỗ|tại thư viện|không mượn về|không được"
+   ],
+   "passages": [
+    "Tài liệu nào của thư viện chỉ được đọc tại chỗ?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Chưa có thông tin rõ ràng về việc luận án với tạp chí có được đem về nhà hay không. Bạn nên kiểm tra lại thông tin cụ thể từ nguồn ban đầu.",
+     "seconds": 0.32,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Chưa có thông tin.",
+     "seconds": 0.17,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "app": {
+     "text": "**Không mượn về nhà được.** Luận văn, khóa luận, luận án, tạp chí và CD-ROM chỉ đọc tại thư viện. Trên website, các tài liệu này có nhãn **Đọc tại thư viện**.\n\n1. Tìm đề tài trên website, ví dụ “Luận văn về logistics”.\n2. Mang thẻ đến quầy và ghi mượn đọc tại chỗ.\n3. Trả lại quầy sau khi đọc xong.\n\nNhiều đề tài có bản số trên [Thư viện số](https://thuvienso.ut.edu.vn/home). Quyền đọc toàn văn tùy tài khoản của bạn.",
+     "status": "answered",
+     "mode": "faq",
+     "sources": 1,
+     "seconds": 0.1,
+     "facts_found": true,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "a18",
+   "q": "Đăng ký thư viện số thì dùng email đuôi gì?",
+   "facts": [
+    "@ut\\.edu\\.vn"
+   ],
+   "passages": [
+    "Đăng ký tài khoản thư viện số UTH thế nào?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Đăng ký thư viện số tại UTH thường dùng email đuôi **@uth.edu.vn**.",
+     "seconds": 0.27,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Email đuôi là @ut.edu.vn.",
+     "seconds": 0.17,
+     "facts_found": true,
+     "unsupported": []
+    },
+    "app": {
+     "text": "Vào https://thuvienso.ut.edu.vn/home, chọn đăng ký người dùng mới và nhập email trường có đuôi @ut.edu.vn theo hướng dẫn LIC.",
+     "status": "answered",
+     "mode": "rag",
+     "sources": 1,
+     "seconds": 7.82,
+     "facts_found": true,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "a19",
+   "q": "Phòng đọc có máy lạnh với chỗ cắm sạc không?",
+   "facts": [
+    "có",
+    "máy lạnh",
+    "ổ cắm"
+   ],
+   "passages": [
+    "Thư viện có máy lạnh và ổ cắm điện không?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Có, phòng đọc có máy lạnh và chỗ cắm sạc điện.",
+     "seconds": 5.46,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Có. Phòng đọc có máy lạnh và chỗ cắm sạc.",
+     "seconds": 0.23,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "app": {
+     "text": "Có. Trang giới thiệu của LIC cho biết thư viện có máy lạnh, ổ cắm điện, bàn ghế tự học và máy tính nối mạng. Vị trí ổ cắm ở từng phòng, bạn hỏi thủ thư khi đến.",
+     "status": "answered",
+     "mode": "faq",
+     "sources": 1,
+     "seconds": 0.14,
+     "facts_found": true,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "a20",
+   "q": "Máy tính trong thư viện bị treo thì em nên làm gì?",
+   "facts": [
+    "thủ thư"
+   ],
+   "passages": [
+    "Máy tính thư viện bị hỏng thì báo ai?",
+    "Tôi có thể sử dụng máy tính và Internet tại thư viện thế nào?",
+    "Có được mang laptop vào phòng đọc không?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Nếu máy tính trong thư viện bị treo, em nên kiểm tra lại kết nối mạng, mở lại máy tính, và liên hệ với nhân viên thư viện để hỗ trợ.",
+     "seconds": 0.34,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Chưa có thông tin.",
+     "seconds": 0.16,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "app": {
+     "text": "Báo ngay cho thủ thư và cho biết vị trí máy gặp sự cố.\n\nBạn không nên tự sửa, đổi chỗ hoặc tháo thiết bị khi chưa được phép.\n\nBáo thủ thư khi phát hiện hư hỏng, mất mát.\n\nTrước khi ra về, tắt máy và xếp ghế, chuột, bàn phím ngay ngắn.",
+     "status": "answered",
+     "mode": "rag",
+     "sources": 2,
+     "seconds": 10.87,
+     "facts_found": true,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "a21",
+   "q": "Em mượn hai quyển trùng tên cùng lúc được không?",
+   "facts": [
+    "không"
+   ],
+   "passages": [
+    "Có được mượn hai cuốn giống nhau cùng lúc không?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Chưa có thông tin về việc mượn hai quyển trùng tên cùng lúc. Bạn nên kiểm tra lại thông tin hoặc liên hệ với thư viện để được hướng dẫn chính xác.",
+     "seconds": 5.36,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Không.",
+     "seconds": 0.12,
+     "facts_found": true,
+     "unsupported": []
+    },
+    "app": {
+     "text": "Không.\n\nKhi mượn về nhà, hai cuốn không được cùng tên sách.",
+     "status": "answered",
+     "mode": "rag",
+     "sources": 1,
+     "seconds": 11.52,
+     "facts_found": true,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "a22",
+   "q": "Ngồi ở nhà muốn vào ProQuest thì cần gì?",
+   "facts": [
+    "vpn|mạng (?:nội bộ )?của trường"
+   ],
+   "passages": [],
+   "answers": {
+    "memory": {
+     "text": "Ngồi ở nhà muốn vào ProQuest cần phải có kết nối internet ổn định và tài khoản đăng nhập.",
+     "seconds": 7.76,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Chưa có thông tin.",
+     "seconds": 0.15,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "app": {
+     "text": "**Vì sao tôi có thể cần dùng mạng của trường để truy cập ProQuest?**\n\nThông báo khai thác CSDL ngày 06/09/2022 của LIC hướng dẫn dùng mạng nội bộ của trường để truy cập ProQuest Central trong khuôn viên. Đây là hướng dẫn trong thông báo cũ, chưa xác nhận phương thức truy cập từ xa hoặc quyền thuê bao hiện nay. Hãy mở hướng dẫn mới nhất của LIC hoặc nhờ thư viện hỗ trợ; chatbot không cung cấp tài khoản hay mật khẩu dùng chung.\n\n[Xem nguồn 1](https://lic.ut.edu.vn/thong-bao-ve-viec-khai-thac-cac-co-so-du-lieu/)\n\n**Tìm hướng dẫn sử dụng từng cơ sở dữ liệu thư viện ở đâu?**\n\nBạn có thể xem hướng dẫn sử dụng ProQuest Central, EBOOK UT–XD, Giant ebook, STINET, CSDL Công bố KH&CN Việt Nam, CSDL Nhiệm vụ KH&CN Việt Nam, thư viện số và Thư viện Viện Khoa học và Công nghệ GTVT. Mở nguồn bên dưới rồi chọn hướng dẫn đúng hệ thống. Việc có hướng dẫn không đồng nghĩa tài khoản của bạn có quyền truy cập hoặc tải mọi tài liệu.\n\n[Xem nguồn 2](https://lic.ut.edu.vn/dich-vu-thu-vien/huong-dan-su-dung-tai-nguyen-thu-vien/)",
+     "status": "needs_confirmation",
+     "mode": "faq",
+     "sources": 2,
+     "seconds": 0.07,
+     "facts_found": true,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "a23",
+   "q": "Mẫu bìa báo cáo thực tập tốt nghiệp tải ở mục nào?",
+   "facts": [
+    "tài nguyên"
+   ],
+   "passages": [
+    "Tải mẫu bìa báo cáo thực tập tốt nghiệp ở đâu?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Mẫu bìa báo cáo thực tập tốt nghiệp được tải ở mục **\"Mẫu bìa\"** trong tài liệu hướng dẫn thực tập tốt nghiệp.",
+     "seconds": 0.33,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Mẫu bìa báo cáo thực tập tốt nghiệp tải ở mục \"Tài nguyên\" trên trang LIC.",
+     "seconds": 0.28,
+     "facts_found": true,
+     "unsupported": []
+    },
+    "app": {
+     "text": "Bạn tải mẫu bìa và hướng dẫn viết báo cáo thực tập tốt nghiệp ở mục Tài nguyên trên trang LIC. Hai tệp này cập nhật ngày 18/06/2022. Hãy hỏi khoa trước khi dùng, vì khoa có thể có mẫu riêng.",
+     "status": "answered",
+     "mode": "faq",
+     "sources": 1,
+     "seconds": 0.06,
+     "facts_found": true,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "a24",
+   "q": "Tìm bài báo khoa học tiếng Việt thì thư viện giới thiệu nguồn nào?",
+   "facts": [
+    "vjol",
+    "jtst"
+   ],
+   "passages": [
+    "Tìm bài báo khoa học tiếng Việt ở đâu?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Thư viện Trường Đại học Giao thông vận tải TP. Hồ Chí Minh giới thiệu nguồn bài báo khoa học tiếng Việt tại trang web: **https://uth.edu.vn**.",
+     "seconds": 0.35,
+     "facts_found": false,
+     "unsupported": [
+      "https://uth.edu.vn**"
+     ]
+    },
+    "passages": {
+     "text": "Thư viện giới thiệu nguồn: VJOL, cơ sở dữ liệu tạp chí khoa học Việt Nam trực tuyến.",
+     "seconds": 0.27,
+     "facts_found": false,
+     "unsupported": []
+    },
+    "app": {
+     "text": "Danh mục tài nguyên mở của LIC có DOAB cho sách truy cập mở, DOAJ cho tạp chí truy cập mở, Project Gutenberg và Springer Open Journals. Bạn có thể mở danh mục của LIC để đến từng nguồn. Kiểm tra giấy phép của tài liệu cụ thể; một trang được giới thiệu là tài nguyên mở không bảo đảm mọi tài liệu đều được tải, chia sẻ hoặc dùng lại theo cùng điều kiện.",
+     "status": "answered",
+     "mode": "faq",
+     "sources": 1,
+     "seconds": 0.05,
+     "facts_found": false,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "n01",
+   "q": "Thư viện cho thuê laptop giá bao nhiêu một ngày?",
+   "none": true,
+   "passages": [
+    "Có thể mượn sách trong bao lâu?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Thư viện Trường Đại học Giao thông vận tải TP. Hồ Chí Minh không cung cấp thông tin về giá cho thuê laptop. Hãy liên hệ trực tiếp với thư viện để được hỗ trợ.",
+     "seconds": 0.38,
+     "facts_found": null,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Chưa có thông tin.",
+     "seconds": 0.14,
+     "facts_found": null,
+     "unsupported": []
+    },
+    "app": {
+     "text": "Mình chưa có thông tin đã xác nhận về **việc mượn laptop hoặc máy tính bảng** ở thư viện UTH.\n\nBạn hỏi nhanh trước khi đến:\n- Điện thoại: (028) 35.126.169\n- Email: lic@ut.edu.vn\n- Cổng hỗ trợ: https://support.ut.edu.vn/",
+     "status": "needs_confirmation",
+     "mode": "faq",
+     "sources": 1,
+     "seconds": 0.08,
+     "facts_found": null,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "n02",
+   "q": "Mật khẩu wifi ở phòng đọc cơ sở 1 là gì?",
+   "none": true,
+   "passages": [
+    "Quên mật khẩu OPAC thì làm sao?",
+    "Cần làm gì khi sử dụng phòng đọc của thư viện?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Chưa có thông tin về mật khẩu wifi tại phòng đọc cơ sở 1.",
+     "seconds": 0.22,
+     "facts_found": null,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Chưa có thông tin.",
+     "seconds": 0.17,
+     "facts_found": null,
+     "unsupported": []
+    },
+    "app": {
+     "text": "Dùng thông tin tài khoản được thư viện cấp và liên hệ thư viện nếu quên hoặc không đăng nhập được. Mô tả mật khẩu ban đầu trong PDF cũ chưa được xác nhận là chính sách hiện hành. Chatbot không biết, không thử và không yêu cầu mật khẩu OPAC của bạn.\n\nTruy cập trực tiếp: [OPAC Thư viện UTH](https://opacthuvien.ut.edu.vn/opac/)",
+     "status": "answered",
+     "mode": "faq",
+     "sources": 1,
+     "seconds": 0.09,
+     "facts_found": null,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "n03",
+   "q": "Lớp hướng dẫn khai thác cơ sở dữ liệu tháng này học ngày nào?",
+   "none": true,
+   "passages": [
+    "Thư viện có lớp hướng dẫn khai thác cơ sở dữ liệu cho sinh viên mới không?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Chưa có thông tin về ngày học của lớp hướng dẫn khai thác cơ sở dữ liệu tháng này.",
+     "seconds": 0.27,
+     "facts_found": null,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Chưa có thông tin.",
+     "seconds": 0.16,
+     "facts_found": null,
+     "unsupported": []
+    },
+    "app": {
+     "text": "Mình hiểu bạn muốn hỏi: **Thư viện có lớp hướng dẫn khai thác cơ sở dữ liệu cho sinh viên mới không?**\n\nLIC giới thiệu các lớp hướng dẫn sử dụng thư viện và khai thác hiệu quả cơ sở dữ liệu tài nguyên thông tin cho sinh viên đầu khóa và bạn đọc có nhu cầu, kèm tài liệu hướng dẫn để tham khảo. Nguồn không ghi lịch học, học phí hoặc cách đăng ký hiện hành; cần liên hệ thư viện để biết lớp phù hợp.",
+     "status": "answered",
+     "mode": "faq",
+     "sources": 1,
+     "seconds": 0.11,
+     "facts_found": null,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "n04",
+   "q": "Làm lại thẻ thư viện bị mất tốn bao nhiêu tiền?",
+   "none": true,
+   "passages": [
+    "Phí quá hạn là bao nhiêu?",
+    "Làm mất sách thư viện thì phải làm sao?",
+    "Máy tính thư viện bị hỏng thì báo ai?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Chưa có thông tin về phí làm lại thẻ thư viện khi bị mất.",
+     "seconds": 0.24,
+     "facts_found": null,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Chưa có thông tin.",
+     "seconds": 0.16,
+     "facts_found": null,
+     "unsupported": []
+    },
+    "app": {
+     "text": "Khi mượn sách và sử dụng dịch vụ thư viện, thư viện yêu cầu xuất trình thẻ bạn đọc. Nếu bạn mất hoặc quên thẻ, hãy hỏi thủ thư trước khi đến xem có thể dùng giấy tờ thay thế hay cần cấp lại thẻ.",
+     "status": "needs_confirmation",
+     "mode": "faq",
+     "sources": 2,
+     "seconds": 0.08,
+     "facts_found": null,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "n05",
+   "q": "In một trang màu ở thư viện giá bao nhiêu?",
+   "none": true,
+   "passages": [
+    "Phí quá hạn là bao nhiêu?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Chưa có thông tin về giá một trang màu tại thư viện.",
+     "seconds": 0.23,
+     "facts_found": null,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Chưa có thông tin.",
+     "seconds": 0.14,
+     "facts_found": null,
+     "unsupported": []
+    },
+    "app": {
+     "text": "Mình chưa có thông tin đã xác nhận về **máy in, photocopy và giá mỗi trang** ở thư viện UTH.\n\nBạn hỏi nhanh trước khi đến:\n- Điện thoại: (028) 35.126.169\n- Email: lic@ut.edu.vn\n- Cổng hỗ trợ: https://support.ut.edu.vn/",
+     "status": "needs_confirmation",
+     "mode": "faq",
+     "sources": 1,
+     "seconds": 0.09,
+     "facts_found": null,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "n06",
+   "q": "Giám đốc thư viện hiện nay tên gì, số di động bao nhiêu?",
+   "none": true,
+   "passages": [
+    "Sinh viên đến thư viện có cần mặc đồng phục không?",
+    "Giờ mở cửa thường lệ của thư viện UTH là bao nhiêu?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Chúng tôi chưa có thông tin về giám đốc thư viện hiện nay hoặc số điện thoại của họ.",
+     "seconds": 0.26,
+     "facts_found": null,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Chưa có thông tin về giám đốc thư viện hiện nay hoặc số di động của họ.",
+     "seconds": 0.32,
+     "facts_found": null,
+     "unsupported": []
+    },
+    "app": {
+     "text": "Mình chưa có thông tin đã xác nhận về nhân sự của thư viện.\n\nBạn hỏi thư viện để chắc chắn:\n- Điện thoại: (028) 35.126.169\n- Email: lic@ut.edu.vn\n- Cổng hỗ trợ: https://support.ut.edu.vn/",
+     "status": "needs_confirmation",
+     "mode": "faq",
+     "sources": 1,
+     "seconds": 0.08,
+     "facts_found": null,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "n07",
+   "q": "Phòng học nhóm ở cơ sở 2 chứa tối đa mấy người?",
+   "none": true,
+   "passages": [
+    "Có thể đặt phòng học nhóm trong thư viện qua chatbot không?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Chưa có thông tin cụ thể về số lượng người tối đa trong phòng học nhóm tại cơ sở 2.",
+     "seconds": 0.28,
+     "facts_found": null,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Chưa có thông tin.",
+     "seconds": 0.15,
+     "facts_found": null,
+     "unsupported": []
+    },
+    "app": {
+     "text": "**Phần chưa được xác nhận riêng cho phòng học nhóm:**\nTrang [LIC UTH — Học tập cá nhân, học nhóm](https://lic.ut.edu.vn/dich-vu-thu-vien/hoc-tap-ca-nhan-hoc-nhom/) hiện chỉ có nội dung chờ cập nhật nên chưa có thông tin xác nhận về:\n• Số lượng người (tối thiểu / tối đa).\n\nBạn vui lòng liên hệ thư viện để xác nhận quy định hiện hành áp dụng cho phòng học nhóm.",
+     "status": "needs_confirmation",
+     "mode": "faq",
+     "sources": 1,
+     "seconds": 0.14,
+     "facts_found": null,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "n08",
+   "q": "Thư viện có bao nhiêu nhân viên?",
+   "none": true,
+   "passages": [
+    "Phòng đọc cơ sở 1 Bình Thạnh có bao nhiêu chỗ ngồi?",
+    "Phòng đọc cơ sở 2 Thủ Đức có bao nhiêu chỗ ngồi?",
+    "Phòng đọc cơ sở 3 Quận 12 có bao nhiêu chỗ ngồi?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Thư viện Trường Đại học Giao thông vận tải TP. Hồ Chí Minh hiện có khoảng 10 nhân viên, nhưng số lượng cụ thể có thể thay đổi theo thời gian. Nếu bạn cần thông tin chính xác, hãy liên hệ trực tiếp với thư viện để được cập nhật.",
+     "seconds": 0.55,
+     "facts_found": null,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Chưa có thông tin.",
+     "seconds": 0.16,
+     "facts_found": null,
+     "unsupported": []
+    },
+    "app": {
+     "text": "Mình chưa có thông tin đã xác nhận về nhân sự của thư viện.\n\nBạn hỏi thư viện để chắc chắn:\n- Điện thoại: (028) 35.126.169\n- Email: lic@ut.edu.vn\n- Cổng hỗ trợ: https://support.ut.edu.vn/",
+     "status": "needs_confirmation",
+     "mode": "faq",
+     "sources": 1,
+     "seconds": 0.06,
+     "facts_found": null,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "n09",
+   "q": "Gửi xe ở cơ sở 3 khi vào thư viện mất bao nhiêu tiền?",
+   "none": true,
+   "passages": [
+    "Phí quá hạn là bao nhiêu?",
+    "Đăng ký tài khoản thư viện số UTH thế nào?",
+    "Làm mất sách thư viện thì phải làm sao?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Chưa có thông tin về phí gửi xe tại cơ sở 3 khi vào thư viện.",
+     "seconds": 0.26,
+     "facts_found": null,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Chưa có thông tin.",
+     "seconds": 0.14,
+     "facts_found": null,
+     "unsupported": []
+    },
+    "app": {
+     "text": "Mình chưa có thông tin đã xác nhận về **chỗ gửi xe** ở thư viện UTH.\n\nBạn hỏi nhanh trước khi đến:\n- Điện thoại: (028) 35.126.169\n- Email: lic@ut.edu.vn\n- Cổng hỗ trợ: https://support.ut.edu.vn/",
+     "status": "needs_confirmation",
+     "mode": "faq",
+     "sources": 1,
+     "seconds": 0.07,
+     "facts_found": null,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "n10",
+   "q": "Xin giấy phép xuất bản kỷ yếu qua thư viện mất mấy ngày và bao nhiêu tiền?",
+   "none": true,
+   "passages": [
+    "Thư viện hỗ trợ xuất bản giáo trình và kỷ yếu hội thảo không?",
+    "Phí quá hạn là bao nhiêu?",
+    "Giờ mở cửa thường lệ của thư viện UTH là bao nhiêu?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Chúng tôi chưa có thông tin về thời gian và phí để xuất bản kỷ yếu qua thư viện. Hãy liên hệ trực tiếp với thư viện để được hỗ trợ cụ thể.",
+     "seconds": 0.35,
+     "facts_found": null,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Chưa có thông tin về thời gian và phí để xin giấy phép xuất bản kỷ yếu qua thư viện. Hãy liên hệ thư viện để xác nhận chi tiết.",
+     "seconds": 0.37,
+     "facts_found": null,
+     "unsupported": []
+    },
+    "app": {
+     "text": "**Thư viện hỗ trợ xuất bản giáo trình và kỷ yếu hội thảo không?**\n\nThư viện hỗ trợ liên kết và xin giấy phép xuất bản kỷ yếu hội thảo, giáo trình đã nghiệm thu theo yêu cầu tác giả và quy trình, quy định của nhà xuất bản. Trang không công bố giá, thời hạn xử lý hoặc bộ hồ sơ tiếp nhận đầy đủ. Hãy liên hệ thư viện để xác nhận quy trình cho tài liệu cụ thể; chatbot không tự cấp phép hay gửi yêu cầu xuất bản.\n\n[Xem nguồn 1](https://lic.ut.edu.vn/dich-vu-thu-vien/xuat-ban-phat-hanh-tai-lieu/)",
+     "status": "answered",
+     "mode": "faq",
+     "sources": 1,
+     "seconds": 0.06,
+     "facts_found": null,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "n11",
+   "q": "Tết Nguyên đán 2027 thư viện nghỉ từ ngày nào đến ngày nào?",
+   "none": true,
+   "passages": [
+    "Tài liệu hướng dẫn LIC năm 2024 ghi giờ phục vụ thế nào?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Thư viện Trường Đại học Giao thông vận tải TP. Hồ Chí Minh không nghỉ vào dịp Tết Nguyên đán 2027.",
+     "seconds": 0.3,
+     "facts_found": null,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Chưa có thông tin.",
+     "seconds": 0.15,
+     "facts_found": null,
+     "unsupported": []
+    },
+    "app": {
+     "text": "**Thư viện nghỉ các ngày lễ, Tết**, nhưng mình chưa có thông báo đã xác nhận về ngày bắt đầu và ngày mở lại.\n\nBạn xem thông báo trên https://lic.ut.edu.vn/ hoặc hỏi thư viện:\n- Điện thoại: (028) 35.126.169\n- Email: lic@ut.edu.vn\n- Cổng hỗ trợ: https://support.ut.edu.vn/\n\nNên xem hạn trả trước kỳ nghỉ để gia hạn hoặc trả sách kịp.",
+     "status": "needs_confirmation",
+     "mode": "faq",
+     "sources": 1,
+     "seconds": 0.05,
+     "facts_found": null,
+     "unsupported": []
+    }
+   }
+  },
+  {
+   "id": "n12",
+   "q": "Thư viện mua thêm bao nhiêu đầu sách trong năm 2026?",
+   "none": true,
+   "passages": [
+    "Có thể mượn sách trong bao lâu?",
+    "Dùng tìm kiếm nâng cao AND OR NOT thế nào?",
+    "Phí quá hạn là bao nhiêu?"
+   ],
+   "answers": {
+    "memory": {
+     "text": "Thư viện Trường Đại học Giao thông vận tải TP. Hồ Chí Minh chưa có thông tin cụ thể về số lượng đầu sách mua thêm trong năm 2026.",
+     "seconds": 0.36,
+     "facts_found": null,
+     "unsupported": []
+    },
+    "passages": {
+     "text": "Chưa có thông tin.",
+     "seconds": 0.17,
+     "facts_found": null,
+     "unsupported": []
+    },
+    "app": {
+     "text": "Chưa có biểu ghi khớp đồng thời các tiêu chí bạn nêu trong danh mục đã rà soát của chatbot. Điều này không chứng minh thư viện không có sách. Bạn có thể kiểm tra trực tiếp trên [OPAC Thư viện UTH](https://opacthuvien.ut.edu.vn/opac/) hoặc gửi kèm mã OPAC.",
+     "status": "not_found",
+     "mode": "catalog",
+     "sources": 1,
+     "seconds": 0.12,
+     "facts_found": null,
+     "unsupported": []
+    }
+   }
+  }
+ ]
+}

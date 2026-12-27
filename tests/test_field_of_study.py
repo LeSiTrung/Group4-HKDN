@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 # Title -> subject headings.
 BOOKS = {
+    'Ứng dụng máy tính điện tử': 'Điện tử',
     'Pháp luật về hợp đồng lao động': 'Luật kinh tế',
     'Nền kinh tế Việt Nam thời kỳ mở cửa': 'Kinh tế',
     'Nhập môn máy tính lượng tử': 'Tin học',
@@ -64,6 +65,10 @@ def ask(client, question):
 
 
 @pytest.mark.parametrize(('question', 'title'), [
+    ('may tinh dien tu', 'Ứng dụng máy tính điện tử'),
+    ('may tinh luong tu', 'Nhập môn máy tính lượng tử'),
+    ('gia han hop dong', 'Pháp luật về hợp đồng lao động'),
+    ('mo cua nen kinh te', 'Nền kinh tế Việt Nam thời kỳ mở cửa'),
     ('gia hạn hợp đồng', 'Pháp luật về hợp đồng lao động'),
     ('Tìm sách về gia hạn hợp đồng', 'Pháp luật về hợp đồng lao động'),
     ('mở cửa nền kinh tế', 'Nền kinh tế Việt Nam thời kỳ mở cửa'),
@@ -87,6 +92,7 @@ def test_a_subject_gets_books(client, question, title):
 
 
 @pytest.mark.parametrize('question', [
+    'may tinh phong doc', 'gia han sach', 'gio mo cua', 'gia han hop dong o dau?',
     'gia hạn sách', 'gia hạn', 'mở cửa', 'giờ mở cửa', 'quên mật khẩu', 'liên hệ thư viện', 'dùng máy tính ở thư viện', 'phí trễ hạn', 'phí và lệ phí', 'đăng ký thẻ', 'luận văn', 'giáo trình',
     'gia hạn thành công', 'em mở hợp đồng thẻ được không', 'gia hạn hợp đồng ở đâu?',
 ])

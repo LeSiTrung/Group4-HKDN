@@ -106,6 +106,36 @@ def test_unaccented_muon_is_late_only_beside_a_fine():
 
 
 @pytest.mark.parametrize(('question', 'expected'), [
+    ('mình trễ hai cuốn 5 ngày phạt nhiêu á', '10.000đ'),
+    ('trễ ba quyển 2 hôm phạt bao nhiêu', '6.000đ'),
+    ('mượn hộ bạn cùng lớp có ok ko ạ', 'Mỗi người mượn bằng thẻ của chính mình'),
+    ('chưa có thẻ cứng thì mượn sách kiểu j', 'xuất trình thẻ'),
+    ('sách mượn cs3 mang qua cs1 trả được hong', 'trả ở cơ sở khác'),
+    ('đăng kí mượn sách online rồi lấy ở đâu', 'đến quầy thư viện để nhận sách'),
+    ('giữ sách giùm em được mấy hôm', '3 ngày'),
+    ('lỡ mất cuốn đang mượn thì đền thế nào ạ', 'bồi thường'),
+    ('muốn huỷ yêu cầu đặt sách trên web thì sao', 'Hủy đăng ký'),
+    ('renew sách trên web ở mục nào ạ', 'Gia hạn'),
+    ('sách sắp tới hạn mà e chưa đọc xong thì sao', 'Gia hạn'),
+    ('có cách nào reserve book trước ko', 'Đăng ký mượn'),
+    ('có xem được thứ tự hàng chờ mượn ko', 'chưa có danh sách'),
+    ('xem borrowing history sao á', 'Lịch sử mượn trả'),
+    ('hạn trả mấy quyển của em xem ở đâu v', 'đăng nhập'),
+    ('kiểm tra giùm em còn nợ quyển nào k', 'đăng nhập'),
+    ('em muốn check danh sách sách đã đặt', 'đăng nhập'),
+    ('nộp bản mềm khóa luận tốt nghiệp ở đâu v', 'nộp lưu chiểu'),
+    ('file luận văn phải là pdf hay word ạ', 'nộp lưu chiểu'),
+    ('luận văn có mượn đem về ký túc xá dc ko', 'Không mượn về nhà được'),
+    ('tra cuu luan an tien si tren web nao', 'thuvienso.ut.edu.vn'),
+    ('ko download dc file pdf tren dspace', 'quyền đọc'),
+    ('muốn đọc full text luận văn thì xin quyền ai', 'quyền đọc'),
+    ('cho xin link thư viện số với cách login luôn', 'thuvienso.ut.edu.vn'),
+    ('đổi mật khẩu bạn đọc ở mục nào z', 'Đổi mật khẩu'),
+    ('tk thư viện bị lock rồi phải làm s', 'Tài khoản báo đã khóa'),
+    ('mssv đăng nhập thư viện không được ad ơi', 'OPAC'),
+    ('e là tân sv đăng kí tài khoản thư viện kiểu j', 'tạo tài khoản'),
+    ('may tinh phong doc dung duoc ko a', 'chọn máy'),
+    ('cho mình hỏi pass wifi phòng đọc cs 2', 'wifi'),
     ('đặt sách rồi thì giữ được mấy ngày', '3 ngày'),
     ('mình luận văn về nhà được không nhỉ', 'Không mượn về nhà được'),
     ('giang vien co duoc muon sach khong ad', 'Mọi tài khoản bạn đọc đều đăng ký mượn được'),
@@ -148,3 +178,39 @@ def test_requests_are_answered_at_once(state, question, expected):
 def test_words_that_only_look_alike_do_not_bring_the_wrong_guide(question, start):
     reply = common_reply(normalize(question))
     assert reply.answer.startswith(start) if start else not reply or not reply.answer.startswith(('**Bạn giao', 'Mình chưa có lịch', '**Thư viện có bài giảng'))
+
+
+@pytest.mark.parametrize(('question', 'expected'), [
+    # First asked in tests/evaluation/answer-styles-2026-12-27.json, each with another wording.
+    ('Em đọc tại chỗ thì mỗi lần được cầm tối đa bao nhiêu cuốn tiếng Việt với ngoại văn?', '2 cuốn tiếng Việt và 1 cuốn ngoại văn'),
+    ('đọc tại chỗ lấy được mấy cuốn', '2 cuốn tiếng Việt và 1 cuốn ngoại văn'),
+    ('Thư viện trường mình ra đời từ năm nào vậy?', '1991'),
+    ('thu vien uth thanh lap khi nao', '1991'),
+    ('Cơ sở 3 có bao nhiêu chỗ ngồi và mấy máy tính?', '322 chỗ ngồi và 27 máy tính'),
+    ('cs1 có mấy máy tính', '40 máy tính'),
+    ('Lỡ tay tô màu lên trang sách thì nội quy phạt bao nhiêu một trang?', '10.000đ mỗi trang'),
+    ('viết vào sách thì bị phạt sao', '10.000đ mỗi trang'),
+    ('Trả sách rồi, bao lâu sau mới được mượn lại đúng cuốn đó?', '7–10 ngày'),
+    ('vừa trả xong muốn mượn lại cuốn đó được không', '7–10 ngày'),
+    ('STINET liên kết bao nhiêu đơn vị và có thu phí không?', '44 đơn vị'),
+    ('Mật khẩu wifi ở phòng đọc cơ sở 1 là gì?', 'chưa có thông tin đã xác nhận về **wifi**'),
+    ('Tìm bài báo khoa học tiếng Việt thì thư viện giới thiệu nguồn nào?', 'VJOL'),
+])
+def test_facts_the_library_publishes_are_found_in_other_words(state, question, expected):
+    assert expected in answer_question(state, question, [])['answer']
+
+
+@pytest.mark.parametrize('question', ['sách viết về luật phạt vi phạm giao thông', 'cơ sở 3 còn chỗ ngồi không', 'sách lịch sử thành lập trường'])
+def test_similar_words_keep_their_own_reply(state, question):
+    answer = answer_question(state, question, [])['answer']
+    assert not any(fact in answer for fact in ('10.000đ mỗi trang', '322 chỗ', '1991'))
+
+
+@pytest.mark.parametrize(('question', 'meant'), [
+    ('em mượn 2 cuốn sách in bị trễ 3 ngày', 'Trả sách trễ 2 cuốn 3 ngày phạt bao nhiêu?'),
+    ('em trả trễ 2 cuốn 3 ngày', 'Trả sách trễ 2 cuốn 3 ngày phạt bao nhiêu?'),
+    ('mượn sách bị trễ 3 ngày', 'Trả sách trễ 3 ngày phạt bao nhiêu?'),
+    ('sách điện tử công suất', 'Tìm sách về điện tử công suất'),
+])
+def test_late_copies_and_power_electronics(question, meant):
+    assert core_request(normalize(question), question) == meant

@@ -1,7 +1,8 @@
 import './overview.css'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../services/chatApi.js'
-import { AUDIT_ACTION_LABELS } from '../utils/auditLabels.js'
+import AuditCells from './AuditCells.jsx'
+import { auditActor } from '../utils/auditLabels.js'
 import { downloadBlob } from '../utils/download.js'
 import { QuickActions } from './Today.jsx'
 import { displayDate, displayTime, Empty, ErrorNotice, ExternalLink, Field, Icon, Notice } from './UI.jsx'
@@ -1171,12 +1172,8 @@ export default function AdminOverview({ rows, busy, onReindex, onNavigateTab, on
               {audit.map((entry, index) => (
                 <tr key={entry.id ?? index}>
                   <td>{entry.created_at ? `${displayDate(entry.created_at)} ${displayTime(entry.created_at)}`.trim() : '—'}</td>
-                  <td>{entry.actor_name ? `${entry.actor_name} (#${entry.actor_id})` : `#${entry.actor_id ?? '—'}`}</td>
-                  <td>
-                    {AUDIT_ACTION_LABELS[entry.action] && <span className="block">{AUDIT_ACTION_LABELS[entry.action]}</span>}
-                    <code>{entry.action}</code>
-                  </td>
-                  <td className="break-all">{entry.target}</td>
+                  <td>{auditActor(entry, true)}</td>
+                  <AuditCells entry={entry} />
                 </tr>
               ))}
             </tbody>

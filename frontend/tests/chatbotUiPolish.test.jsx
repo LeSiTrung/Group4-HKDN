@@ -73,7 +73,7 @@ it('keeps the latest question in view while the answer grows, until the reader s
   })
   fetch.mockImplementation(async url => ({ ok: true, status: 200, body: null, headers: new Headers(), json: async () => (
     url.endsWith('/auth/me') ? { user: { id: 1, name: 'Bạn đọc', role: 'reader' } }
-      : url.includes('/conversations/7') ? { messages: [{ id: 1, role: 'user', content: 'Hỏi' }, { id: 2, role: 'assistant', content: 'Đáp', status: 'answered' }] }
+      : url.includes('/conversations/7') ? { messages: [{ id: 1, role: 'user', content: 'Hỏi' }, { id: 2, role: 'assistant', content: 'Đáp', status: 'answered', mode: 'faq', sources: [{ title: 'Nguồn', excerpt: 'Nguyên văn' }] }] }
         : url.includes('/conversations') ? [{ id: 7, title: 'Hỏi', updated_at: '2026-12-01T00:00:00Z' }] : { capabilities: { circulation: true } }
   ) }))
   render(<App />)
@@ -84,6 +84,10 @@ it('keeps the latest question in view while the answer grows, until the reader s
   expect(top).toBe(700)
   height = 3000; grow()
   expect(top).toBe(886) // The question sits 14 px below the edge; the rest of the answer waits below.
+  fireEvent.click(screen.getByText('Câu trả lời này được tạo thế nào?'))
+  top = 1300; height = 3200; grow()
+  expect(top).toBe(1300)
+  fireEvent.click(screen.getByText('Câu trả lời này được tạo thế nào?'))
   top = 1500; fireEvent.scroll(document.querySelector('.chat-scroll'))
   height = 3400; grow()
   expect(top).toBe(1500)
