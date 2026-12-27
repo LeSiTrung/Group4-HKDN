@@ -324,12 +324,18 @@ def _asked(topic, loose):
     return tuple(_spelled(main_topic(repair_search_spacing(topic)), loose))
 
 
+@lru_cache(maxsize=16384)
+def _part_words(part, loose):
+    # Headings, collection labels and author names recur across records.
+    return tuple(word and word[0] for word in _spelled(part, loose))
+
+
 @lru_cache(maxsize=4096)
 def _held(record, loose):
     """The words of a record and the pairs that stand side by side in one phrase."""
     words, pairs = set(), set()
     for part in re.split(r'[^\w\s+#/-]|\n|\s[-/]\s', unicodedata.normalize('NFC', record)):
-        held = [word and word[0] for word in _spelled(part, loose)]
+        held = _part_words(part, loose) if len(part) <= 128 else _part_words.__wrapped__(part, loose)
         words.update(held)
         pairs.update(itertools.pairwise(held))
     return frozenset(words), frozenset(pairs)
@@ -357,7 +363,10 @@ def topic_share(topic, book):
     asked = _asked(topic, loose)
     if not any(asked):
         return 1.0
-    return max(_share(asked, *_held(record, loose)) for record in {filed, told})
+    score = _share(asked, *_held(filed, loose))
+    if score == 1.0 or filed == told:
+        return score
+    return max(score, _share(asked, *_held(told, loose)))
 
 
 def _share(asked, words, pairs):
@@ -393,12 +402,13 @@ def full_names(topic):
     return _ONE_WORD.get(unicodedata.normalize('NFC', topic).strip().lower(), ())
 
 
+@lru_cache(maxsize=512)
 def _wordings(topic):
     """The topic as typed, then the words the catalogue uses for it: "ùn tắc giao thông" for "kẹt xe"."""
     topic = repair_search_spacing(topic)
     names = full_names(topic)
     if names:
-        return list(names)
+        return names
     typed = {folded: word for word, folded in _typed_words(topic)}
     wordings = [topic]
     for text, target in _bilingual_expansion_pairs(normalize_catalog(topic))[0]:
@@ -406,7 +416,7 @@ def _wordings(topic):
             marks = dict(zip(target.split(), SPELLED_SYNONYMS[target].split(), strict=True))
             text = ' '.join(marks.get(word) or typed.get(word, word) for word in text.split())
         wordings.append(text)
-    return wordings
+    return tuple(wordings)
 
 
 def closeness(topic, book):

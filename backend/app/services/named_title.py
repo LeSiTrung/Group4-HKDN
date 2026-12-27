@@ -13,6 +13,7 @@ from .book_wording import STUDY_LANGUAGES, STUDY_LEVELS
 from .catalog import (
     CONTENT_NOISE,
     _get_catalog_revision,
+    _normalized_metadata,
     normalize_catalog,
     public_books_by_ids,
     search_local,
@@ -60,7 +61,7 @@ _VOLUME = re.compile(r'\s*[:;]\s|\s[=/.]\s|\s\(')
 def _names(book):
     """The full title, and the title without its subtitle or volume note."""
     title = book['title']
-    return {normalize_catalog(title), normalize_catalog(_VOLUME.split(title)[0])}
+    return {_normalized_metadata(title), _normalized_metadata(_VOLUME.split(title, maxsplit=1)[0])}
 
 
 def find_titles(state, topic, *, prefix=True):

@@ -5,7 +5,7 @@ hold. A word changes only when its neighbours prove the new one: "nuôi mèo" st
 """
 import re
 import unicodedata
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from functools import lru_cache, partial
 from itertools import pairwise
@@ -171,14 +171,14 @@ class Speller:
                 for pair in pairwise(keys):
                     self._added_pairs[pair] += weight
         self._headings = {tuple(map(_cached_key, _WORD.findall(heading.lower()))) for heading in headings}
-        self.words, self.pairs, forms, runs = Counter(), Counter(), {}, Counter()
+        self.words, self.pairs, forms, runs = Counter(), Counter(), defaultdict(Counter), Counter()
         for text, weight in steps(texts.items()):
             for part in _PARTS.split(unicodedata.normalize('NFC', text)):
                 found = _WORD.findall(part.lower())
                 keys = [_cached_key(word) for word in found]
                 for key, word in zip(keys, found, strict=True):
                     self.words[key] += weight
-                    forms.setdefault(key, Counter())[word] += weight
+                    forms[key][word] += weight
                 for pair in pairwise(keys):
                     self.pairs[pair] += weight
                 for run in zip(keys, keys[1:], keys[2:], strict=False):
@@ -203,11 +203,14 @@ class Speller:
 
     def _fixed_phrases(self, runs, steps):
         """The word two others nearly always lead to, and the word they nearly always follow: "trí tuệ nhân" leads to "tạo"."""
-        after, before = {}, {}
+        after, before = defaultdict(Counter), defaultdict(Counter)
         for (first, second, third), count in steps(runs.items()):
             one, two, three = self.plain_of[first], self.plain_of[second], self.plain_of[third]
-            after.setdefault((one, two), Counter())[three] += count
-            before.setdefault((two, three), Counter())[one] += count
+            # A triple cannot occur more often than either adjacent pair.
+            if self.plain_pairs[one, two] >= 15:
+                after[one, two][three] += count
+            if self.plain_pairs[two, three] >= 15:
+                before[two, three][one] += count
         return tuple({pair: word for pair, found in steps(table.items()) for word, count in found.most_common(1) if count >= 15 and count >= 0.5 * found.total()} for table in (after, before))
 
     def near(self, plain):
