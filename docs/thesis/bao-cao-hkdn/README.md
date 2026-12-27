@@ -15,7 +15,7 @@
 - Báo cáo Word, slide và kịch bản mô tả hệ thống ở lược đồ `0010_fee_payments`: giao nhận tại quầy, giữ sách ba ngày, phí trễ hạn, đóng phí qua VNPAY thử nghiệm, đặt lại mật khẩu và kiểm tra nội dung trước khi xuất bản.
 - Bản LaTeX ngày 21/12/2026 đã gỡ khỏi kho vì không có các phần mới ở trên. Cần đối chiếu thì xem [bản lưu trong lịch sử Git](https://github.com/LeSiTrung/Group4-HKDN/tree/7e9e29757164a781a1025c70d9b804c0fc1ca5f2/docs/thesis/bao-cao-hkdn). Nộp bản Word.
 - Bản LaTeX cũ ghi mô hình nhúng tăng Hit@5 "gấp 2,53 lần". Con số này cao hơn thực tế vì khi đó mô hình gốc bị chấm bằng vectơ chưa chuẩn hóa. Báo cáo Word và slide dùng số đo lại: từ 40,45% lên 87,45% với mô hình E5-small. Xem [ADR-0005](../../decisions/0005-e5-small-embedding-base.md).
-- Kết quả 72 câu truy xuất được trình bày kèm p sau hiệu chỉnh Holm. Tìm kết hợp hơn hẳn tìm theo nghĩa. So với từ khóa nâng cao, mức tăng 6,02 điểm Recall@5 chưa có ý nghĩa thống kê (p từ 0,034 thành khoảng 0,15).
+- Kết quả 72 câu truy xuất được trình bày bằng số câu tốt hơn và kém hơn. Tìm kết hợp hơn hẳn tìm theo nghĩa. So với từ khóa nâng cao, mức tăng 6,02 điểm Recall@5 chưa đủ để kết luận (p khoảng 0,15 sau hiệu chỉnh nhiều phép so sánh).
 - Hạn chế và phương án đánh giá với người dùng nằm ở một chỗ, mục 5.6 của báo cáo.
 
 ## Dựng lại

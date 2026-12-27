@@ -23,22 +23,29 @@ Các tài khoản trên trang thật là dữ liệu nhóm tạo để trình di
 
 | Thời gian | Slide | Nội dung cần nói |
 |---|---|---|
-| 0:00–0:20 | 1 | Giới thiệu nhóm và tên đề tài. Slide dùng hình tuyến đường: mỗi câu hỏi đi qua đủ các trạm kiểm tra rồi mới tới người đọc. |
-| 0:20–1:00 | 2 | Một câu hỏi cần ba loại thông tin: danh mục, tình trạng mượn và quy định. Mỗi loại có độ tin cậy khác nhau. |
-| 1:00–1:40 | 3 | Một website cho sinh viên, thủ thư và quản trị viên. |
-| 1:40–2:40 | 4 | Mô hình AI chỉ chọn số thứ tự câu trong nguồn, máy chủ kiểm tra rồi mới gửi. Đây là slide quan trọng nhất. |
-| 2:40–3:20 | 5 | So sánh theo tài liệu công bố của từng hệ thống. Ba điểm riêng: hỏi đáp gắn với mượn trả, AI chỉ chọn câu, mô hình chạy cục bộ. |
-| 3:20–4:00 | 6 | Hai tính năng nổi bật. “Mai em ghé lấy sách được không?” được trả lời từ phiếu của chính người hỏi, hạn giữ sách và giờ mở cửa ngày mai. Mỗi câu trả lời cho xem nó được tạo thế nào. |
-| 4:00–4:30 | 7 | PostgreSQL giữ dữ liệu gốc. AI hoặc Qdrant dừng thì vẫn trả trích đoạn có nguồn. |
-| 4:30–5:10 | 8 | Cùng một mô hình, 36 câu: trả lời theo trí nhớ đúng 1/24 và bịa 12 câu. Đọc tài liệu rồi tự viết đúng 10/24. Chọn câu có kiểm tra đúng 17/24, không bịa. |
-| 5:10–5:45 | 9 | Kết hợp hai cách tìm đạt 92,4% trên 72 câu. Cao hơn tìm theo nghĩa 27,8 điểm, có ý nghĩa thống kê. Cao hơn từ khóa 6 điểm, chưa có ý nghĩa thống kê (p khoảng 0,15). |
-| 5:45–6:20 | 10 | Các bộ hồi quy đạt hết, 4.624 kiểm thử tự động đạt. Nêu tỷ lệ 14–55% ở lượt hỏi đầu trên 17 bộ câu mới và quy trình cải tiến. |
+| 0:00–0:20 | 1 | Giới thiệu nhóm và tên đề tài. Mỗi câu hỏi đi qua đủ các trạm kiểm tra rồi mới tới người đọc. |
+| 0:20–1:00 | 2 | Kể chuyện Minh An: một câu hỏi, ba nơi phải tìm. Kết bằng câu hỏi: làm sao để chỉ cần hỏi một lần? |
+| 1:00–1:40 | 3 | Một ứng dụng gộp cả ba. Dẫn sang slide 4: đưa AI vào thư viện thì có tin được không? |
+| 1:40–2:40 | 4 | **Slide quan trọng nhất.** Ví AI như người làm bài trắc nghiệm mở sách: chỉ khoanh câu có sẵn, không viết thêm. Máy chủ so lại rồi mới gửi. |
+| 2:40–3:20 | 5 | Hỏi xong là mượn được sách. “Không nêu” nghĩa là tài liệu không nhắc đến, không phải hệ thống đó không có. |
+| 3:20–4:00 | 6 | “Mai em ghé lấy sách được không?” và “Câu trả lời này ở đâu ra?”. |
+| 4:00–4:30 | 7 | AI ngừng thì trợ lý vẫn trả lời bằng tìm từ khóa. Câu hỏi không gửi ra dịch vụ AI bên ngoài. |
+| 4:30–5:10 | 8 | Cùng một AI, 36 câu, ba cách giao việc: đúng 1, 10 và 17 câu trên 24. Bịa 12, 1 và 0 câu. Kể ví dụ năm 1968. |
+| 5:10–5:45 | 9 | Kết hợp hai cách tìm có 92% nguồn cần thiết. Hơn tìm theo nghĩa ở 25 câu, kém 3. Hơn từ khóa ở 8 câu, kém 1, mức này còn nhỏ. |
+| 5:45–6:20 | 10 | Kiểm thử đạt hết, nhưng câu mới vẫn còn 14–55% yếu hoặc sai ở lần hỏi đầu. Nói về cách sửa. Mời Hội đồng tự hỏi thử. |
 | 6:20–7:20 | 11 | Mời Hội đồng quét mã. Hỏi “Sách logistics tiếng Việt sau 2020”, “17h còn mở không?”, “Mượn luận văn về nhà được không?”. Mở nguồn của một câu trả lời. |
 | 7:20–8:30 | 12 | Trên máy trình chiếu: Minh An đăng ký mượn, đọc mã phiếu. Thu Hà tìm mã phiếu, xác nhận giao. Tìm “binh”, nhận lại cuốn quá hạn, website chốt phí, bấm **Xác nhận đã thu**. Còn thời gian thì đóng 12.000 đồng qua VNPAY thử nghiệm trên trang thật. |
-| 8:30–9:15 | 13 | Đăng nhập Hoàng Nam. Mở câu chatbot chưa trả lời được, soạn câu trả lời và hỏi thử. |
-| 9:15–10:00 | 14 | Kết quả đạt được, hạn chế và hướng phát triển. Mời Hội đồng đặt câu hỏi. |
+| 8:30–9:15 | 13 | Đăng nhập Hoàng Nam. Mở câu trợ lý chưa trả lời được, soạn câu trả lời, hỏi thử và xuất bản. |
+| 9:15–10:00 | 14 | Trở lại câu hỏi của Minh An ở slide 2. Nêu việc tiếp theo. Chốt một câu: **AI chọn câu, máy chủ kiểm tra.** |
 
-Năm slide phụ (15 đến 19) để trả lời câu hỏi: huấn luyện mô hình tìm kiếm, tốc độ, kiểm định, bảo mật, phân công.
+**Cách nói cho dễ theo dõi**
+
+- Kể theo một nhân vật là Minh An từ slide 2 đến slide 14.
+- Mỗi slide chỉ nói một ý, đúng ý ở tiêu đề. Không đọc lại chữ trên slide.
+- Dừng khoảng hai giây sau slide 4 và sau con số “12 câu bịa, 0 câu bịa” ở slide 8.
+- Nói “trong 72 câu, 25 câu tốt hơn” thay cho tên chỉ số. Chỉ nói thuật ngữ khi được hỏi.
+
+Năm slide phụ (15 đến 19) để trả lời câu hỏi: huấn luyện mô hình tìm kiếm, tốc độ, so sánh từng câu, bảo mật, phân công.
 
 Lời nói đầy đủ của từng slide nằm trong phần ghi chú của tệp PowerPoint, mở bằng **Presenter View**.
 
@@ -70,14 +77,14 @@ Sau buổi trình bày, đăng xuất các phiên và dừng bản ở máy trì
 8. **Chatbot có bao giờ trả lời sai không?** Có thể. Hệ thống giảm rủi ro bằng cách chỉ dùng câu có trong nguồn, kiểm tra con số và liên kết, từ chối khi thiếu căn cứ. Trên 17 bộ câu hỏi mới, lượt hỏi đầu còn 14–55% câu yếu hoặc sai. Sau mỗi bộ, nhóm sửa nguyên nhân chung và thêm vào kiểm thử.
 9. **Chèn lệnh vào câu hỏi để lừa chatbot thì sao?** Câu hỏi và nguồn được tách khỏi chỉ thị, mô hình chỉ trả về số thứ tự câu. Bộ OWASP có 62 ca, đều đạt. Mục tri thức có câu ra lệnh cho AI cũng bị từ chối xuất bản.
 10. **Vì sao từng đạt 26/30 rồi mới lên 62/62?** Vòng đầu lộ bốn lỗi định tuyến. Nhóm giữ nguyên đề, sửa hệ thống và thêm 32 ca mới.
-11. **Tìm kết hợp có thật sự hơn từ khóa không?** Recall@5 cao hơn 6,02 điểm, 8 câu tốt hơn và 1 câu kém hơn. p = 0,034, nhưng sau hiệu chỉnh Holm cho tám phép so sánh thì khoảng 0,15. Mức tăng này chưa có ý nghĩa thống kê, cần thêm câu hỏi để kết luận *(slide 17)*.
-12. **Vì sao trên 24 câu bổ sung, Hit@1 lại giảm?** Giảm từ 83,3% xuống 75,0%, tức hai câu. Chênh lệch này không có ý nghĩa thống kê (p = 0,635), trong khi Recall@5 tăng từ 83,3% lên 89,6%.
+11. **Tìm kết hợp có thật sự hơn từ khóa không?** Hơn một ít. Trên 72 câu, 8 câu tốt hơn, 1 câu kém hơn, 63 câu như nhau. Nhóm chưa khẳng định hơn hẳn vì cần thêm câu hỏi thật. So với chỉ tìm theo nghĩa thì lợi ích rõ: 25 câu tốt hơn, 3 câu kém hơn *(slide 17)*. Nếu hỏi về thống kê: nhóm có kiểm định, khác biệt với từ khóa chưa đủ để kết luận (p khoảng 0,15 sau khi xét nhiều phép so sánh), khác biệt với tìm theo nghĩa thì đủ (p khoảng 0,004).
+12. **Có chỗ nào kết hợp lại kém đi không?** Có. Trên 24 câu bổ sung, số câu có nguồn đúng đứng đầu giảm hai câu, dù tìm được đủ nguồn hơn (từ 83,3% lên 89,6%). Nhóm ghi rõ điều này ở mục 5.3.5.
 13. **Ai soạn bộ câu hỏi kiểm chứng?** Nhóm soạn với sự hỗ trợ của AI từ tài liệu công khai của thư viện và chốt đáp án trước khi xem câu trả lời của hệ thống. Giai đoạn sau sẽ dùng câu hỏi thực tế của sinh viên.
 14. **Vì sao chọn mô hình 1,7B chạy tại chỗ?** Không tốn phí theo lượt, câu hỏi của sinh viên không gửi ra ngoài. Mô hình chỉ chọn câu nên không cần quá lớn *(slide 4 và 7)*.
 
 **Về hệ thống**
 
-15. **Vì sao chọn PostgreSQL?** PostgreSQL khóa theo từng dòng, phù hợp khi nhiều bạn đọc cùng đăng ký mượn. Dữ liệu, tìm toàn văn và bảng chờ đồng bộ nằm trong cùng một hệ quản trị nên một giao dịch ghi đủ hoặc không ghi gì. Ở mức 50 luồng, p95 của tra cứu là 481,70 ms (Bảng 5.7).
+15. **Vì sao chọn PostgreSQL?** PostgreSQL khóa theo từng dòng, phù hợp khi nhiều bạn đọc cùng đăng ký mượn. Dữ liệu, tìm toàn văn và bảng chờ đồng bộ nằm trong cùng một hệ quản trị nên một giao dịch ghi đủ hoặc không ghi gì. Ở mức 50 luồng, p95 của tra cứu là 481,70 ms (Bảng 5.8).
 16. **Qdrant hỏng thì sao?** Dữ liệu gốc vẫn ở PostgreSQL. Hệ thống tìm theo từ khóa và đồng bộ lại khi Qdrant hoạt động.
 17. **Vì sao yêu cầu cả 5 lượt dưới 500 ms, không dùng trung vị?** Trung vị che mất lượt chậm. Nhóm đo 100 yêu cầu mỗi lượt với 50 người dùng, trên 2.501 biểu ghi mẫu.
 18. **Quên mật khẩu thì làm thế nào?** Quản trị viên xác minh người yêu cầu rồi cấp mã 8 số, dùng một lần trong 30 phút. Khi cấu hình máy chủ thư, bạn đọc tự nhận mã qua email.
@@ -98,6 +105,6 @@ Sau buổi trình bày, đăng xuất các phiên và dừng bản ở máy trì
 | Điểm | Cách trả lời | Mở ở đâu |
 |---|---|---|
 | Quy mọi cải thiện cho AI | Tách riêng định tuyến, tìm kiếm, chọn câu và kiểm tra | Slide 4, 8, 9 |
-| Số liệu đẹp quá mức | Nêu cỡ mẫu, khoảng tin cậy, p trước và sau hiệu chỉnh | Slide 8, 9, 17 |
+| Số liệu đẹp quá mức | Nêu cỡ mẫu, số câu tốt hơn và kém hơn, nói rõ chỗ chưa đủ để kết luận | Slide 8, 9, 17 |
 | Nhầm kho của website với kho của trường | Nói rõ website quản lý kho riêng | Slide 12, 14 |
 | Chưa có khảo sát sinh viên | Trình bày phiếu và cách làm đã chuẩn bị, không đưa số giả định và không lấy số từ tài khoản mẫu | [Phiếu bạn đọc](../thu-nghiem-ban-doc.md) |
