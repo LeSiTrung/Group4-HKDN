@@ -102,7 +102,11 @@ def study_answer(state, text):
                 "Tìm sách Java Spring Boot",
             ],
         )
-    research = bool(
+    seeking_topic = re.search(
+        r"\b(?:bi|chua biet chon|goi y|xin y tuong|tu van chon|kho chon|chua co) (?:y tuong |chon )?de tai\b"
+        r"(?: (?:tot nghiep|khoa luan|do an|luan van|nghien cuu|nganh|ve|mon))* (?P<subject>.+?)(?: qua| voi| a)*$", q
+    )
+    research = bool(seeking_topic) or bool(
         re.search(r"\b(?:do an|khoa luan|nghien cuu)\b", q)
         and re.search(r"\b(?:tim|goi y|de xuat|can|xin|tra cuu)\b.{0,45}\btai lieu\b", q)
         and not re.search(
@@ -136,7 +140,7 @@ def study_answer(state, text):
     topics = list(dict.fromkeys(title for _, title in sorted(matches)))
     dynamic_topic = False
     if not topics:
-        if research:
+        if research and not seeking_topic:
             # Let the general catalog/recommendation pipeline handle research topics outside the curated list.
             return None
         dyn_raw = (
@@ -153,6 +157,10 @@ def study_answer(state, text):
             )
         )
         extracted_display = dyn_raw[1].strip(" ,.;:?!\"'") if dyn_raw else ""
+        if seeking_topic:
+            words = nfc_words(text)
+            start = len(q[:seeking_topic.start("subject")].split())
+            extracted_display = " ".join(words[start:start + len(seeking_topic["subject"].split())])
         extracted = normalize_catalog(extracted_display)
         _stop_tokens = frozenset({"trong", "tuan", "thang", "co", "ban", "nang", "cao", "tu", "dau", "cho", "nguoi", "moi"})
         extracted_tokens = extracted.split()
@@ -216,12 +224,19 @@ def study_answer(state, text):
             for b in rows[:40]
             if kw_re.search(normalize_catalog(b["title"]))
         ]
-        if dynamic_topic and not matches:
+        if dynamic_topic and not research and not matches:
             matches = rows[:10]
         for book in rerank(keyword, matches, beginner=not research)[:2]:
             selected.setdefault(book["id"], book)
     books = list(selected.values())[:5]
     if not books:
+        if seeking_topic:
+            from .reader_help import CONTACT_LINES
+            return result(
+                f"Mình chưa thấy nhan đề khớp rõ với chủ đề này. Bạn thử thu hẹp từ khóa hoặc hỏi thư viện:\n{CONTACT_LINES}",
+                "needs_confirmation",
+                sources=[{"title": "LIC UTH — Liên hệ", "url": "https://lic.ut.edu.vn/lien-he/", "checked_at": None}],
+            )
         return result(
             "\n\n".join(intro + ["Chưa có nhan đề khớp rõ để giới thiệu."]),
             "needs_confirmation",

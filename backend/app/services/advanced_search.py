@@ -229,7 +229,7 @@ def _source(b):
     return {"title": b["title"], "url": b["source_url"], "checked_at": b["checked_at"]}
 
 
-def _describe(book):
+def _describe(book, *, comparison=False):
     info = metadata(book)
     circ = book.get("circulation") or {}
     copies = "chưa xác nhận"
@@ -249,12 +249,19 @@ def _describe(book):
         ("Kệ", info["shelf"]),
         ("Tình trạng", copies),
     ]
+    if comparison:
+        languages = {"vi": "Tiếng Việt", "en": "Tiếng Anh", "vien": "Tiếng Việt và tiếng Anh"}
+        fields[2:2] = [
+            ("Ngôn ngữ", languages.get(info["language"])),
+            ("Ấn bản", field(book, "Lần xuất bản|Ấn bản|Edition|Lần tái bản")),
+            ("Dạng tài liệu", "Tài liệu số" if book.get("kind") == "digital" else "Sách giấy"),
+        ]
     if book.get("kind") == "digital":  # a digital document has no shelf to confirm
         fields = [field for field in fields if field[0] != "Kệ"]
     return "\n".join(f"• {key} — {value or 'chưa xác nhận'}" for key, value in fields)
 
 
-def _present(state, books, intro, ids, *, beginner=False):
+def _present(state, books, intro, ids, *, beginner=False, comparison=False):
     from .replies import result
 
     current = public_books_by_ids(state.db, [b["id"] for b in books])
@@ -275,7 +282,7 @@ def _present(state, books, intro, ids, *, beginner=False):
     for b in books:
         lines.append(
             f"{ids.index(b['id']) + 1}. {b['title']}\n"
-            + _describe(b)
+            + _describe(b, comparison=comparison)
         )
     if beginner:
         matches = [b["title"] for b in books if beginner_evidence(b)]
@@ -332,14 +339,16 @@ def advanced_answer(state, text, history, summary):
             and re.search(r"\b(?:dang lai|chia se|dung lai|tai su dung|giay phep|ban quyen)\b", q)):
         return None
     beginner = bool(re.search(r"\b(?:moi hoc|moi bat dau|nam nhat|nhap mon)\b", q))
-    if ("so sanh" in q
+    first_two = (re.search(r"\b(?:so sanh|doi chieu|khac (?:nhau|gi)|diem khac)\b", q)
+            and re.search(r"\b(?:hai|2) (?:cuon|quyen|sach|tai lieu)(?: sach)? dau(?: tien)?\b", q))
+    if (("so sanh" in q or first_two)
             and not re.search(r"\b(?:muc phi|tien phat|phi qua han|phat tre|noi quy|quy dinh)\b", q)
-            and re.search(
+            and (first_two or re.search(
                 r"\b(?:(?:cuon|quyen) (?:thu|so|nay|do|dau|nao|\d+|nhat|mot|hai|ba|tu|bon|nam)|"
                 r"thu (?:nhat|hai|ba|tu|nam|\d+)|sach so)\b",
                 q,
-            )):
-        positions = _positions(q)
+            ))):
+        positions = [1, 2] if first_two else _positions(q)
         pool = (
             summary.shelves[0].ids
             if summary.shelves and summary.active == "books"
@@ -364,6 +373,7 @@ def advanced_answer(state, text, history, summary):
             "Đối chiếu theo biểu ghi thư viện",
             pool,
             beginner=beginner,
+            comparison=True,
         )
     from .followup import combined_search
     from .listing_replies import refined_reply

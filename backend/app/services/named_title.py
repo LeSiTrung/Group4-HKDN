@@ -35,7 +35,7 @@ _NOUN = r'(?:(?:cuon|quyen|sach|tai lieu|bo)(?: (?:sach|tai lieu))? )?'
 _ENDING = r'(?: (?:a|ah|vay|the|nhi|nhe|nha|voi|giup|ban|ad|em|minh))*'
 _KEPT = r'(?:(?:trong|o|tai) (?:thu vien|truong)(?: uth)? )?'
 _ASKED = tuple((attribute, re.compile(rf'^{_LEAD}{pattern}{_ENDING}$')) for attribute, pattern in (
-    ('citation', rf'(?:(?:cach|tao|ghi|lay|viet) )*(?:trich dan|trich nguon) (?:cho )?{_NOUN}(?P<title>.+?)(?: (?:theo|kieu|chuan|bang|dang))*(?: (?:apa|ieee|mla|chicago|harvard)(?: 7)?)*'),
+    ('citation', rf'(?:(?:cach|tao|ghi|lay|viet) )*(?:trich dan|trich nguon) (?:(?:theo|kieu|chuan|apa|ieee|7|giup|cho|ho|{_WHO}) )*{_NOUN}(?P<title>.+?)(?: (?:theo|kieu|chuan|bang|dang))*(?: (?:apa|ieee|mla|chicago|harvard)(?: 7)?)*'),
     ('author', rf'(?:ai (?:la tac gia(?: cua)?|viet|bien soan|la nguoi viet)|(?:ten )?(?:tac gia|nguoi viet)(?: cua)?) {_NOUN}(?P<title>.+?)(?: (?:la ai|ten gi|la gi|la nguoi nao))?'),
     ('author', rf'{_NOUN}(?P<title>.+?) (?:(?:la )?(?:do|cua) (?:ai|tac gia nao|nguoi nao)(?: (?:viet|bien soan|sang tac))?|ai (?:viet|bien soan)|tac gia (?:la )?(?:ai|nguoi nao|nao))'),
     ('publisher', rf'(?:nha xuat ban|nxb)(?: cua)? {_NOUN}(?P<title>.+?)(?: (?:la gi|nao|la nha nao))?'),
@@ -281,6 +281,9 @@ def titled_books(state, question):
         if not books and re.match(r'(?i)(?:sách|sach|giáo trình|giao trinh)\s', topic):
             books = find_titles(state, topic.split(maxsplit=2 if topic.lower().startswith('gi') else 1)[-1], prefix=False)
         if books:
+            if attribute == 'citation':
+                # Prefer the complete title over volumes or subtitles sharing its prefix.
+                books = [b for b in books if normalize_catalog(b['title']) == normalize_catalog(topic)] or books
             return attribute, books
     return None, []
 

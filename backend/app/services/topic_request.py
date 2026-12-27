@@ -385,6 +385,7 @@ _ONE_WORD = {
     'cầu': ('thiết kế cầu', 'công trình cầu', 'cầu bê tông cốt thép'), 'đường': ('thiết kế đường', 'đường ô tô'), 'cảng': ('cảng biển', 'khai thác cảng'),
     'tàu': ('tàu thủy', 'tàu biển'), 'máy': ('chi tiết máy', 'máy tàu thủy'), 'điện': ('kỹ thuật điện', 'mạch điện'), 'nước': ('cấp thoát nước', 'thủy lực'),
     'nhúng': ('hệ thống nhúng',), 'ai': ('trí tuệ nhân tạo',), 'it': ('công nghệ thông tin',), 'oto': ('ô tô',), 'csdl': ('cơ sở dữ liệu',),
+    'iot': ('Internet of Things', 'IoT'),
     'ctdl': ('cấu trúc dữ liệu',), 'xnk': ('xuất nhập khẩu',), 'qtkd': ('quản trị kinh doanh',), 'btct': ('bê tông cốt thép',),
 }
 

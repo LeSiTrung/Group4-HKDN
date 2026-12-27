@@ -313,18 +313,18 @@ _ENTRIES = (
         '**Bạn xem thông báo mới ở trang của thư viện: https://lic.ut.edu.vn/**, mục tin tức. Lịch phục vụ và ngày nghỉ, bạn hỏi thẳng mình, ví dụ “hôm nay thư viện mở cửa không”.',
         ['Hôm nay thư viện mở cửa không?', 'Sách mới nhất trong thư viện']),
     _entry(
-        rf'^(?:(?:{_WHO}|muon|can|co the|co|cach|lam sao|de|xin|cho|huong dan|website|web|thu vien) )*(?:doc|xem|tai|down|download|mo|lay|luu)(?: (?:ve|xuong|duoc|file|ban|cac|tai lieu|sach|cuon|ebook|e book|so|dien tu|toan van|full))*'
-        rf' (?:online|truc tuyen|tren web|tren mang|pdf|file|ban mem|ebook|e book|ban so|tai lieu so|ve may|ve)(?: (?:co|thi|ve|tren|dien thoai|may tinh|may))*(?: (?:co )?(?:duoc|dc))?(?: (?:{_NO}|{_HOW}|a))*$',
+        rf'^(?:(?:{_WHO}|muon|can|co the|co|cach|lam sao|de|xin|cho|huong dan|website|web|thu vien) )*(?:doc|xem|tai|down|download|mo|lay|luu)(?: (?:ve|xuong|duoc|file|ban|cac|tai lieu|sach|giao trinh|dang|cuon|ebook|e book|so|dien tu|toan van|full))*'
+        rf' (?:online|truc tuyen|tren web|tren mang|pdf|file|ban mem|ebook|e book|ban so|tai lieu so|ve may|ve)(?: (?:cua|giao trinh|sach|tai lieu|co|thi|ve|tren|dien thoai|may tinh|may))*(?: (?:co )?(?:duoc|dc))?(?: (?:{_NO}|{_HOW}|a))*$',
         '**Tài liệu số đọc được trên mạng, còn sách in thì bạn đăng ký mượn.**\n\n'
         '1. Nhắn chủ đề kèm chữ “tài liệu số”, ví dụ “tài liệu số về logistics”.\n2. Trên thẻ có nhãn **Tài liệu số**, bấm **Đọc trực tuyến** để mở trang gốc.\n3. Trang gốc hỏi tài khoản thì bạn đăng nhập tại đó.\n\n'
         'Quyền xem và tải về do từng tài liệu quy định. Website này không giữ tệp PDF.',
-        ['Tìm tài liệu số về logistics', 'Tìm luận văn ở đâu?'], topics=()),
+        ['Tìm tài liệu số về logistics', 'Tìm luận văn ở đâu?'], topics=('resources:tim tai lieu so', 'digital_library:toan van')),
     _entry(
-        rf'^(?:(?:{_WHO}|xem|tim|doc|muon|can|cac|nhung|tham khao|co|cho) )*(?:do an|luan van|khoa luan|luan an|de tai)(?: (?:tot nghiep|thac si|tien si|cua|cac|nhung|khoa|nam|anh chi|sinh vien|truoc|cu|di truoc|mau))*(?: (?:xem|tim|doc|nam|luu|de))* (?:o dau|cho nao|the nao|lam sao|kieu gi)(?: a)?$',
+        rf'^(?:(?:{_WHO}|xem|tim|doc|muon|can|cac|nhung|tham khao|co|cho) )*(?:do an|luan van|khoa luan|luan an|de tai)(?: (?:tot nghiep|thac si|tien si|cua|cac|nhung|khoa|nam|anh chi|sinh vien|truoc|cu|di truoc|mau))*(?: (?:xem|tim|doc|nam|luu|de|tren dspace|tren thu vien so))* (?:o dau|cho nao|the nao|lam sao|kieu gi)(?: a)?$',
         '**Bạn hỏi ngay tại đây hoặc mở Thư viện số của trường.**\n\n'
         '- Nhắn loại tài liệu kèm chủ đề, ví dụ “luận văn về logistics” hoặc “đồ án cầu đường”.\n- Trên https://thuvienso.ut.edu.vn/home, bạn chọn bộ sưu tập khóa luận, luận văn hoặc đồ án rồi tìm theo từ khóa.\n\n'
         'Mỗi tài liệu có quyền xem riêng, nên có bản chỉ xem được thông tin mô tả.',
-        ['Tìm luận văn về logistics', 'Tìm đồ án về cầu đường'], topics=()),
+        ['Tìm luận văn về logistics', 'Tìm đồ án về cầu đường'], topics=('resources:tra cuu thu vien so',)),
     _entry(
         rf'^(?:(?:{_WHO}|thu vien|co|doc|xem|muon|dat) )*(?:bao|nhat bao)(?: (?:giay|in|ngay|hom nay|moi|hang ngay|tuoi tre|thanh nien))*(?: (?:o dau|trong thu vien|tai thu vien|o thu vien))?(?: (?:{_NO}|a))*$',
         'Mình chưa có thông tin đã xác nhận về **báo giấy hằng ngày** ở phòng đọc.\n\n'
@@ -455,8 +455,17 @@ _ENTRIES = (
         'Đã nhận sách, bạn trả cuốn cũ tại quầy trước.',
         ['Muốn hủy đăng ký mượn thì làm sao?', 'Trả sách ở đâu?'], topics=()),
     _entry(
-        rf'^(?:(?:{_WHO}|tai|vi|web|website|bi|sao) )*(?:{_NO} (?:the )?(?:dang nhap|vao|login|log in)(?: (?:duoc|dc))?(?: (?:tai khoan|vao web|web|website|acc|vao tai khoan))*'
-        rf'|(?:dang nhap|login|log in)(?: (?:web|website|tai khoan|vao))* (?:{_NO}|bi loi|loi|that bai)(?: (?:duoc|dc|vao|roi))*)(?: (?:thi )?{_HOW})?$',
+        rf'^(?:(?:{_WHO}|bi|lo|cach|lam sao|de) )*(?:quen|mat|khong nho|dat lai) (?:mat khau|pass|password)(?: (?:tai khoan|cua|dang nhap|tren))* (?:thu vien so|dspace)(?: (?:roi|thi|gio|a|{_HOW}))*$',
+        'Bạn mở https://thuvienso.ut.edu.vn/home và chọn **Quên mật khẩu** trên trang Thư viện số. '
+        f'Tài khoản này riêng với website này và OPAC. Nếu không đặt lại được, bạn liên hệ:\n{CONTACT_LINES}',
+        [_STAFF], topics=('digital_library:dang ky',)),
+    _entry(
+        r'^(?:thu tuc |dang ky )?muon sach (?:mat|ton|cho) (?:bao lau|may phut|lau khong)$',
+        f'Mình chưa có thông tin xác nhận về thời gian chờ làm thủ tục mượn sách. Bạn mang thẻ bạn đọc đến quầy. {_ASK}',
+        [_BORROW, _STAFF], 'needs_confirmation'),
+    _entry(
+        rf'^(?:(?:{_WHO}|tai|vi|web|website|bi|sao|tai khoan|cua) )*(?:{_NO} (?:the )?(?:dang nhap|vao|vo|login|log in)(?: (?:duoc|dc))?(?: (?:tai khoan|vao web|web|website|acc|vao tai khoan))*'
+        rf'|(?:dang nhap|login|log in|(?:vao|vo) tai khoan|tai khoan (?:cua )?(?:{_WHO} )?(?:vo|vao))(?: (?:web|website|tai khoan|vao|hoai|mai))* (?:{_NO}|bi loi|loi|that bai)(?: (?:duoc|dc|vao|roi))*)(?: (?:thi )?{_HOW})?$',
         '**Bạn kiểm tra xem mình đang đăng nhập ở đâu.** Website này, OPAC và Thư viện số dùng ba tài khoản riêng.\n\n'
         '- **Website này**: nhập đúng email đã đăng ký và kiểm tra phím Caps Lock. Vẫn không được thì chọn **Quên mật khẩu?** để đặt lại. Nhập sai nhiều lần, bạn đợi một phút rồi thử tiếp.\n'
         '- **OPAC**: dùng tài khoản thư viện cấp. Quên thì hỏi thủ thư.\n'

@@ -125,6 +125,7 @@ from .library_scope import (
 )
 from .listing_replies import (
     LISTED,
+    author_matches,
     bare_topic_reply,
     borrow_suggestions,
     dated_reply,
@@ -199,6 +200,7 @@ from .own_account import (
 )
 from .rag_service import SERVICE_CATEGORIES, keyword_search, normalize
 from .reader_help import (
+    CONTACT_LINES,
     answer_each_part,
     citations,
     presses_for_a_figure,
@@ -1344,6 +1346,8 @@ def _book_search_reply(
         books=[selected_book]
     elif structured:
         books=search_books(state,query,field=structured[0])
+        if structured[0] == 'author':
+            books = author_matches(typed_query(original_question, query), books)
         if direct:
             title=direct[1]
             exact=[book for book in books if normalize_catalog(book['title'])==title]
@@ -1378,7 +1382,7 @@ def _book_search_reply(
             if history and re.fullmatch(r'(?:co cuon nao )?(?:danh cho )?(?:nguoi moi(?: bat dau)?|nang cao)(?: khong)?',original_q):
                 question=contextual_question('Tác giả',history)
     elif author_query(question):
-        books=search_books(state,query,field='author')
+        books = author_matches(typed_query(original_question, query), search_books(state, query, field='author'))
         selection=selected_title([{'role':'user','content':question}])
         titles=[b for b in search_books(state,selection,field='title') if normalize_catalog(b['title'])==selection] if selection else []
         if books and titles:
@@ -1432,6 +1436,11 @@ def _book_search_reply(
     quantity = re.search(r'\b(?:tim|goi y|liet ke|gioi thieu) (?:giup )?(?:(?:em|toi|minh) )?([1-5]) (?:cuon|quyen|sach|tai lieu)\b', original_q)
     if not attributes and not recommendation:
         books=without_strays(typed_query(original_question,query),books)
+        if not structured and re.search(r'\bgiao trinh\b', original_q):
+            # Promote only textbooks whose title actually names the subject.
+            topic = typed_query(original_question, query) or query
+            books = sorted(books, key=lambda b: not (normalize_catalog(b['title']).startswith('giao trinh ')
+                           and names_topic(topic, [{'title': b['title']}])))
     total=len(books)
     limit=int(quantity[1]) if quantity else 5
     books=books[:limit]
@@ -1628,7 +1637,6 @@ def _service_rules_reply(ctx, index_rows, q):
         contact=next((row for row in rows if row['category']=='support' and 'lien he' in normalize(row['question'])),None)
         refs=[source(r) for r in (guide,contact) if r]
         if re.search(r'\bmat the\b', intent_q):
-            from .reader_help import CONTACT_LINES
             return result('**Bạn báo ngay cho thủ thư LIC UTH** để nhờ kiểm tra và hướng dẫn khóa quyền mượn. '
                           'Mình không thể khóa thẻ qua chat. Khi mượn sách, bạn cần xuất trình thẻ bạn đọc. Với thẻ sinh viên, bạn hỏi thêm trường về thủ tục khóa và cấp lại thẻ.\n\n'
                           + CONTACT_LINES, 'needs_confirmation', refs)
@@ -1636,7 +1644,7 @@ def _service_rules_reply(ctx, index_rows, q):
                       'needs_confirmation',refs)
     if re.search(r'\b(?:lam|cap|dang ky) the (?:thu vien|ban doc)\b',intent_q):
         contact=next((row for row in rows if row['category']=='support' and 'lien he' in normalize(row['question'])),None)
-        return result('Mình chưa có hướng dẫn chi tiết đã xác nhận về thủ tục làm hoặc cấp lại thẻ thư viện. Bạn hãy liên hệ thư viện để được hướng dẫn chính xác.',
+        return result('Mình chưa có thông tin xác nhận về phí và thủ tục làm hoặc cấp lại thẻ thư viện. Bạn liên hệ thư viện để được hướng dẫn:\n' + CONTACT_LINES,
                       'needs_confirmation',[source(contact)] if contact else [])
     if re.search(r'\b(?:nho ban|muon (?:sach|tai lieu) ho|muon ho|bang the cua)\b',intent_q) and re.search(r'\b(?:muon|the)\b',intent_q):
         card_rule=next((row for row in rows if 'the cua ban' in normalize(row['question']) or 'the nguoi khac' in normalize(' '.join(row.get('aliases') or []))),None)
@@ -1795,6 +1803,9 @@ def _knowledge_reply(
     state = ctx.state
     unquoted = ctx.unquoted
     user = ctx.user
+    if procedure and not rows and intent_q == 'muon sach can mang gi':
+        # Some installations only have the website's own pickup instructions.
+        return answer_question(state, 'Mượn sách trên website thế nào?', user=user, _depth=depth + 1)
     ranked = keyword_search(retrieval_question, rows)
     lexical_ranked=ranked
     # From here on only the guide's own ranking is left. A wording the phrasebook knows is surer than that.
@@ -2187,7 +2198,8 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
             attributes.append('format')
     shown = list_book_ids or ids
     if book_id is None and not direct and len(shown) > 1:
-        overview = list_overview(state, intent_q, shown, attributes if len(ids) > 1 else (), user)
+        previous = next((normalize(t['content']) for t in reversed(history or []) if t['role'] == 'user'), '')
+        overview = list_overview(state, intent_q, shown, attributes if len(ids) > 1 else (), user, previous)
         if overview:
             return overview
     if position is None and relative and reference_context:

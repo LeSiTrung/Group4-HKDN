@@ -702,6 +702,7 @@ def _site_account(q, rules):
             f'{first}'
             '3. Nhập email, mã và mật khẩu mới ít nhất 12 ký tự. Mã hết hạn sau 30 phút.\n\n'
             'Nếu còn đăng nhập được, bạn đổi mật khẩu trong mục **Tài khoản**. OPAC và Thư viện số dùng tài khoản riêng. '
+            'Nếu quên mật khẩu OPAC, bạn liên hệ thủ thư. Với Thư viện số, bạn chọn quên mật khẩu trên trang đó. '
             'Đừng gửi mật khẩu hay mã cho mình hoặc cho bất kỳ ai.\n\n'
             f'Cần hỗ trợ, bạn liên hệ thư viện:\n{CONTACT_LINES}',
             'answered', (_CONTACT_PAGE,), ('hours_contact',), ['Quên mật khẩu OPAC thì làm sao?'],
