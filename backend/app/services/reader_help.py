@@ -296,8 +296,10 @@ def _max_books(q, rules):
 
 
 def _loan_term(q, rules):
+    separate = re.search(r'\b(?:cao hoc|nghien cuu sinh|giang vien|sinh vien trao doi|hoc vien)\b', q)
     return Help(
-        f'**Website này cho mượn mỗi cuốn {rules.loan_days} ngày**, tính từ ngày bạn nhận sách.\n\n'
+        ('Mình chưa có thông tin đã xác nhận về thời hạn riêng cho nhóm bạn hỏi. Bạn hỏi thủ thư để đối chiếu:\n' + CONTACT_LINES + '\n\n' if separate else '')
+        + f'**Website này cho mượn mỗi cuốn {rules.loan_days} ngày**, tính từ ngày bạn nhận sách.\n\n'
         f'- Cần thêm thời gian: gia hạn 1 lần, thêm {rules.renew_days} ngày, trước khi quá hạn.\n'
         '- Xem hạn trả của từng cuốn trong mục **Sách đang mượn**.\n'
         + (f'- Trả trễ bị tính phí {format_vnd(rules.fee)} mỗi cuốn, mỗi ngày.\n' if rules.fee else '')
@@ -998,7 +1000,7 @@ _TOPICS = (
                           r'\b(?:xoa|huy) (?:luon )?tai khoan\b(?!.*\b(?:opac|dspace|thu vien so)\b)',
                           rf'^(?:(?:{_SELF}|lam sao|lam the nao|cach|muon|de|cho|hoi|bi|lo|vua) )*(?:quen|doi|dat lai|lay lai|khong nho) (?:lai )?mat khau(?: (?:dang nhap|roi|thi|cua (?:toi|minh|em)))*(?: (?:lam sao|lam gi|the nao|nhu the nao|phai lam sao|phai lam gi|sao|o dau|kieu gi|duoc khong|a|vay|bay gio))*$',
                           r'^(?:(?:toi|minh|em|lam sao|lam the nao|cach|muon|de|cho|hoi) )*(?:dang k[iy]|tao|mo|lap) tai khoan(?: (?:nhu )?(?:the nao|lam sao|o dau|kieu gi|ra sao|sao|ban doc|moi))*(?: a)?$')),
-    (_catalog_size, _asks(r'\bthu vien\b(?: \w+){0,3} bao nhieu (?:dau |cuon |quyen )?(?:sach|tai lieu|an pham)(?: (?:vay|the|a|tat ca))*$',
+    (_catalog_size, _asks(r'\bthu vien\b(?: \w+){0,3} bao nhieu (?:dau |cuon |quyen )?(?:sach|tai lieu|an pham|bieu ghi)(?: (?:vay|the|a|tat ca))*$',
                           r'^(?:co )?(?:tat ca |tong cong )?bao nhieu (?:dau |cuon )?(?:sach|tai lieu) (?:trong|o) (?:thu vien|danh muc)\b')),
     (_my_fee, _asks(rf'\b{_SELF} (?:dang |con |hien |co )*(?:no|bi phat|thieu|phai (?:dong|nop|tra)) (?:thu vien )?(?:bao nhieu|may|gi|nhieu)\b.*\b(?:tien|phi|phat)?\b',
                     rf'\b(?:phi|tien phat|phi tre han|phi phat|no) (?:tre han |qua han )?cua {_SELF}\b',
@@ -1051,7 +1053,9 @@ _TOPICS = (
                        r'\bmuon\b(?: \w+){0,4}? (?:toi da|nhieu nhat|duoc|bao nhieu|may)(?: \w+){0,3}? (?:cuon|quyen|sach|tai lieu)\b',
                        r'\b(?:toi da|nhieu nhat|gioi han)\b.*\b(?:may|bao nhieu) (?:cuon|quyen|sach)\b',
                        r'\b(?:may|bao nhieu) (?:cuon|quyen) (?:sach )?(?:mot|moi|1) (?:lan|luot)\b')),
-    (_loan_term, _asks(r'\b(?:muon|giu)\b(?: \w+){0,4}? (?:bao lau|may ngay|bao nhieu ngay|may tuan|bao nhieu tuan)\b',
+    (_loan_term, _asks(r'\bmuon (?:sach|tai lieu|cuon nay) (?:duoc )?(?:lau|dai) hon(?: binh thuong)?(?: khong| ko| a)*$',
+                       r'\bmuon (?:sach|tai lieu) (?:bao gio|khi nao|luc nao) (?:thi |phai |can )*tra(?: lai| sach| a)*$',
+                       r'\b(?:muon|giu)\b(?: \w+){0,4}? (?:bao lau|may ngay|bao nhieu ngay|may tuan|bao nhieu tuan)\b',
                        r'\b(?:thoi han|thoi gian) (?:duoc )?muon\b')),
     (_take_home, _asks(rf'\bmuon (?:{_ITEM} )?(?:mang |dem |cam )?ve(?: nha)?(?: doc)? (?:co )?(?:duoc|dc) (?:khong|ko|k)\b',
                        rf'\b(?:mang|dem|muon) {_ITEM} ve nha\b.*\b(?:duoc|dc) (?:khong|ko|k)\b')),
@@ -1186,7 +1190,10 @@ def answer_each_part(state, question, load_published, cite, ask_elsewhere):
             return None
         plan.append((topic, clause, q))
     topics = [topic for topic, *_ in plan if topic]
-    if not topics or len(set(topics)) < len(topics):
+    # Two different facilities share a handler, not an answer. Resolve each
+    # separately so that a reviewed amenity cannot confirm an unpublished one.
+    keys = {(topic, _facility_in(q)[1] if topic is _facility else '') for topic, _, q in plan if topic}
+    if not topics or len(keys) < len(topics):
         return None
     answers, status, sources, suggestions = [], 'answered', [], []
     for topic, clause, q in plan:
@@ -1345,7 +1352,7 @@ def reader_help(state, q, question, history, user, load_published):
 _DECLINED = re.compile(
     rf'(?:(?:{_SELF}|thoi|a) )*(?:bo qua|khoi|khong (?:can|phai|muon|hoi)|dung (?:noi|tra loi|noi ve))(?: (?:can|muon|hoi|biet|noi|xem|ve|phan|cau|chuyen))* '
     r'(?:(?:gio|lich|thoi gian) (?:mo cua|dong cua|phuc vu|lam viec)|gio giac|dia chi|(?:cach |viec )?(?:muon|tra|gia han|tim)(?: sach| tai lieu)?|'
-    r'phi(?: \w+){0,3}|tien phat|phong hoc(?: nhom)?|dat phong|the (?:thu vien|sinh vien|ban doc)|opac|thu vien so|ebook)(?: (?:nua|dau|nhe|a|ha))*'
+    r'sach|tai lieu|phi(?: \w+){0,3}|tien phat|phong hoc(?: nhom)?|dat phong|the (?:thu vien|sinh vien|ban doc)|opac|thu vien so|ebook)(?: (?:nua|dau|nhe|a|ha))*'
 )
 _WANTED = re.compile(
     rf'^(?:(?:ma|chi|chu|{_SELF}|thoi|vay|la|dang) )*(?:(?:muon|can|cho|xin) )*(?:{_SELF} )?(?:hoi|biet|xem|noi|chi|huong dan)(?: (?:ve|cho|{_SELF}))* (?=\S)'

@@ -313,6 +313,7 @@ _ENTRIES = (
         '**Bạn xem thông báo mới ở trang của thư viện: https://lic.ut.edu.vn/**, mục tin tức. Lịch phục vụ và ngày nghỉ, bạn hỏi thẳng mình, ví dụ “hôm nay thư viện mở cửa không”.',
         ['Hôm nay thư viện mở cửa không?', 'Sách mới nhất trong thư viện']),
     _entry(
+        r'^so sanh (?:(?:sach giay|sach in) (?:va|voi) (?:tai lieu so|ebook)|(?:tai lieu so|ebook) (?:va|voi) (?:sach giay|sach in)) ve (?:cach|viec) (?:muon|doc|su dung)$|'
         rf'^(?:(?:{_WHO}|muon|can|co the|co|cach|lam sao|de|xin|cho|huong dan|website|web|thu vien) )*(?:doc|xem|tai|down|download|mo|lay|luu)(?: (?:ve|xuong|duoc|file|ban|cac|tai lieu|sach|giao trinh|dang|cuon|ebook|e book|so|dien tu|toan van|full))*'
         rf' (?:online|truc tuyen|tren web|tren mang|pdf|file|ban mem|ebook|e book|ban so|tai lieu so|ve may|ve)(?: (?:cua|giao trinh|sach|tai lieu|co|thi|ve|tren|dien thoai|may tinh|laptop|may|de doc|offline))*(?: (?:co )?(?:duoc|dc))?(?: (?:{_NO}|{_HOW}|a))*$',
         '**Tài liệu số đọc được trên mạng, còn sách in thì bạn đăng ký mượn.**\n\n'
@@ -575,7 +576,7 @@ _ENTRIES = (
         f'Cần số lượng lớn cho cả lớp, bạn hỏi thư viện trước:\n{CONTACT_LINES}',
         ['Mượn tối đa mấy cuốn?', _BORROW, 'Có thể đặt phòng học nhóm trong thư viện qua chatbot không?'], 'needs_confirmation'),
     _entry(
-        r'^cuu sinh vien\b.*\b(?:thu vien|muon|doc)\b.*\bkhong$',
+        r'^cuu sinh vien\b.*\b(?:thu vien|muon|doc)\b.*\b(?:khong|ko|chu|duoc khong)$',
         '**Bạn hỏi thư viện trước khi đến.** Nội quy ghi thư viện phục vụ người đang học tập, làm việc tại trường. Trang Thư viện điện tử ghi thư viện phục vụ cả cá nhân ngoài trường có nhu cầu.\n\n'
         f'Mình chưa có quy định riêng cho cựu sinh viên về việc vào đọc hay mượn về.\n{CONTACT_LINES}',
         ['Người ngoài trường có dùng dịch vụ của thư viện được không?', 'Đọc sách online ở đâu?'], 'needs_confirmation'),

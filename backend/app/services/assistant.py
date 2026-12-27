@@ -400,6 +400,10 @@ def _own_account_reply(state, question, user):
     wanted = own_question(question)
     if wanted is None:
         return None
+    if wanted == 'slips_and_fees':
+        loans = answer_question(state, 'Tôi đang mượn những sách nào?', user=user, _depth=1)
+        fees = answer_question(state, 'Tôi đang nợ bao nhiêu phí?', user=user, _depth=1)
+        return {**loans, 'answer': loans['answer'] + '\n\n' + fees['answer'], 'sources': loans['sources'] + fees['sources']}
     if wanted == 'still':
         return result(still_owing(user), 'needs_confirmation', suggestions=['Tôi đang mượn những sách nào?', 'Tôi đang nợ bao nhiêu phí?'])
     if wanted == 'why' and not user:
@@ -450,7 +454,7 @@ def _followup_reply(state, question, history, user, callback):
     asked = next((turn['content'] for turn in reversed(history) if turn['role'] == 'user'), '')
     if number and 1 <= number <= len(shown) and book_attributes(direct_document_intent(asked)):
         # "Tóm tắt cuốn …" offered several records, and the number is the answer to that.
-        return ask(f'cuốn số {number}', history)
+        return ask(f'cuốn số {number}', earlier or history)
     picked = picked_reply(state, number, shown) if number else None
     if picked:
         return picked
@@ -547,6 +551,13 @@ _WHAT_IS = re.compile(r'^\s*(?:(?:khái niệm|khai niem|định nghĩa|dinh ngh
 def _outside_with_books(state, question):
     """General knowledge is not answered here. When the catalogue holds books on the subject, say so."""
     reply = library_redirect(question, out_of_scope=True)
+    # Offer the catalogue for the subject, without solving the exercise.
+    task = re.match(r'(?:huong dan |chi )?(?:giai (?:giup (?:em|minh|toi) )?(phuong trinh|bai tap|toan)|(?:cach|cong thuc) (nau|nuong|lam mon))\b', normalize(question))
+    if task and not library_subject(question):
+        topic = 'nấu ăn' if task[2] else {'phuong trinh': 'phương trình', 'bai tap': 'bài tập', 'toan': 'toán'}[task[1]]
+        reply['answer'] = 'Việc này ngoài phạm vi hỗ trợ của thư viện UTH, nhưng mình có thể tìm tài liệu để bạn tham khảo.'
+        reply['suggestions'] = [f'Tìm sách về {topic}']
+        return reply
     asked = _WHAT_IS.match(unicodedata.normalize('NFC', question))
     topic = asked['topic'].strip() if asked else ''
     if topic and len(topic.split()) <= 6 and bare_topic_books(state, topic)[1]:

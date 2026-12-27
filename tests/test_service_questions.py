@@ -317,3 +317,55 @@ def test_the_answers_state_the_limits_the_code_applies(client):
     assert f'{rules["MinLen"].min_length} đến {rules["MaxLen"].max_length} ký tự' in password
     code = ask(client, 'Mã đặt lại mật khẩu dùng được bao lâu?')['answer']
     assert f'{auth.RESET_CODE_MINUTES} phút' in code and f'{auth.RESET_CODE_ATTEMPTS} lần' in code
+
+
+@pytest.mark.parametrize(('message', 'subject'), [
+    ('Bên thư viện có dịch vụ đóng gáy lò xo không?', 'đóng gáy lò xo'),
+    ('Có tủ lạnh để cất thuốc trong thư viện không?', 'tủ lạnh'),
+    ('Thư viện có hỗ trợ phiên dịch ngôn ngữ ký hiệu không?', 'ngôn ngữ ký hiệu'),
+    ('Thư viện có tổ chức đổi sách cũ cuối năm không?', 'đổi sách cũ'),
+])
+def test_unpublished_service_names_the_request_and_contact(client, message, subject):
+    reply = ask(client, message)
+    assert reply['status'] == 'needs_confirmation' and not reply['books'], reply
+    assert subject in reply['answer'] and 'lic@ut.edu.vn' in reply['answer']
+    assert any('lien-he' in ref['url'] for ref in reply['sources'])
+
+
+@pytest.mark.parametrize('message', ['Mình muốn đăng ký', 'Mấy giờ vậy ạ?', 'Tài khoản thư viện của em bị khóa', 'Làm sao đổi mật khẩu tài khoản thư viện?'])
+def test_short_question_offers_specific_choices(client, message):
+    reply = ask(client, message)
+    assert reply['status'] == 'clarify' and len(reply['suggestions']) == 3
+    assert ' hay ' in reply['answer'] and reply['answer'].count('?') == 1
+
+
+def test_each_facility_has_its_own_evidence(client):
+    reply = ask(client, 'Thư viện có wifi không và có chỗ cắm sạc laptop không?')
+    assert 'wifi' in reply['answer'] and 'ổ cắm' in reply['answer']
+    assert reply['status'] == 'needs_confirmation' and len(reply['sources']) >= 2
+
+
+def test_service_fallback_does_not_echo_sensitive_data():
+    for text in ('Tài khoản thư viện mật khẩu abc', 'Thư viện có [link](https://example.org)', 'Mã sinh viên 1234567 ở thư viện'):
+        assert meant._unconfirmed(text, {'status': 'clarify'}) is None
+
+
+def test_exercise_offers_a_catalogue_query(client):
+    reply = ask(client, 'Giải giúp tôi phương trình x cộng ba bằng năm')
+    assert reply['status'] == 'not_found' and 'ngoài phạm vi' in reply['answer']
+    assert 'Tìm sách về phương trình' in reply['suggestions']
+
+
+def test_a_published_service_is_recognized_by_its_source_title(client):
+    reply = ask(client, 'Thư viện hỗ trợ phát hành tài liệu không?')
+    assert 'xuất bản' in reply['answer'] and any('xuat-ban' in ref['url'] for ref in reply['sources'])
+
+
+def test_print_and_digital_have_different_access_steps(client):
+    reply = ask(client, 'So sánh sách giấy và tài liệu số về cách mượn')
+    assert 'đọc được trên mạng' in reply['answer'] and 'đăng ký mượn' in reply['answer']
+
+
+def test_loan_term_and_catalogue_size_come_from_the_existing_services(client):
+    assert '14 ngày' in ask(client, 'Mượn sách bao giờ phải trả?')['answer']
+    assert 'Danh mục trên website' in ask(client, 'Danh mục thư viện có bao nhiêu biểu ghi?')['answer']

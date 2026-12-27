@@ -46,6 +46,7 @@ OUTSIDE_TASK = re.compile(
     r'\b(?:(?:viet|tao|sinh|sua|fix|debug|chay) (?:giup (?:toi|minh|em|e) )?(?:code|ma nguon|chuong trinh|script|bai van|essay|email|tho)'
     r'|giai (?:giup (?:toi|minh|em|e) )?(?:toan|bai tap|phuong trinh)'
     r'|dich (?:giup (?:toi|minh|em|e) )?(?:sang tieng|doan van|cau nay))\b'
+    r'|^(?:(?:huong dan|chi) )?(?:cach (?:nau|nuong|lam mon)|cong thuc (?:nau|nuong))\b'
     r'|^\d+(?: (?:x|cong|tru|nhan|chia))?(?: \d+)+ (?:bang|la)(?: (?:may|bao nhieu))?(?: (?:vay|a|the))*$'
 )
 # "Viết hộ em luận văn về logistics" asks for the paper, not for a book about it.

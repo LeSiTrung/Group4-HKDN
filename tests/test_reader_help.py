@@ -424,3 +424,39 @@ def test_specific_reader_questions(ask, question, expected):
     reply = ask(question)
     assert expected in reply['answer']
     assert not reply['books']
+
+
+@pytest.mark.parametrize('question', [
+    'Ngày mai em phải trả những cuốn nào?',
+    'Có sách nào của mình đã quá hạn chưa?',
+    'Kiểm tra giúp tôi còn nợ thư viện bao nhiêu tiền',
+    'Mình muốn xem sách đang mượn và các khoản phạt của mình',
+])
+def test_own_records_are_never_a_catalogue_search(ask, question):
+    reply = ask(question)
+    assert reply['circulation_action']['type'] == 'login_required'
+    assert not reply['books']
+    if ' và ' in question:
+        assert 'hạn trả' in reply['answer'] and 'phí trễ hạn' in reply['answer']
+
+
+def test_signed_in_combination_keeps_the_loans_action(ask):
+    account = {'email': 'combined@example.test', 'name': 'Bạn đọc', 'password': PASSWORD}
+    assert ask.client.post('/api/auth/register', json=account).status_code == 201
+    reply = ask('Em muốn xem sách đang mượn và tiền phạt')
+    assert reply['circulation_action']['type'] == 'my_loans'
+    assert 'không có phí trễ hạn' in reply['answer']
+
+
+@pytest.mark.parametrize(('message', 'part'), [
+    ('Còn ba ngày nữa phải trả sách mà em chưa đọc xong', 'gia hạn'),
+    ('How do we renew the library books?', 'gia hạn'),
+    ('Can guests borrow library books?', 'người ngoài trường'),
+    ('Cựu sinh viên vào đọc tại chỗ được chứ?', 'cựu sinh viên'),
+    ('Nghiên cứu sinh có thời hạn mượn khác sinh viên không?', 'thời hạn riêng'),
+    ('Có cách nào mượn sách lâu hơn không?', 'gia hạn'),
+    ('Không cần sách, chỉ cần biết giờ đóng cửa', '18:30'),
+])
+def test_context_of_a_service_request(ask, message, part):
+    reply = ask(message)
+    assert part in reply['answer'].lower() and reply['sources'], reply

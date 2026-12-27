@@ -71,6 +71,17 @@ def topic_menu(q):
     """The questions to choose from when `q`, folded, only names one or more services. None for anything that asks more."""
     if len(q) > 90:
         return None
+    if re.fullmatch(rf'(?:(?:{_WHO}|cho|xin|muon|can|giup) )*dang k[iy](?: voi| a)?', q):
+        return Help('Bạn muốn đăng ký tài khoản web, tài khoản thư viện số hay đăng ký mượn sách?', 'clarify',
+                    suggestions=[_ACCOUNT[1][0], _DIGITAL[1][2], _BORROW[1][0]])
+    if (re.fullmatch(r'(?:lam sao |cach |lam the nao )?(?:doi|dat lai|quen) mat khau (?:cua )?tai khoan thu vien(?: the nao| o dau| lam sao| a)*', q)
+            or re.fullmatch(rf'tai khoan thu vien(?: cua {_WHO})? bi (?:khoa|chan|vo hieu hoa)(?: roi| a| thi sao)*', q)):
+        return Help('Bạn đang dùng tài khoản website này, OPAC hay Thư viện số UTH?', 'clarify',
+                    suggestions=['Tài khoản website bị khóa thì sao?' if 'mat khau' not in q else 'Đổi mật khẩu tài khoản web thế nào?',
+                                 'Quên mật khẩu OPAC thì làm sao?', 'Đăng nhập Thư viện số UTH thế nào?'])
+    if re.fullmatch(r'may gio(?: vay| a| the)*', q):
+        return Help('Bạn hỏi giờ mở cửa, giờ đóng cửa hay giờ phục vụ hôm nay?', 'clarify',
+                    suggestions=['Thư viện mở cửa mấy giờ?', 'Thư viện đóng cửa mấy giờ?', 'Hôm nay thư viện có mở cửa không?'])
     asked = _ASKS_ABOUT.match(q)
     named = asked or _ALONE_TOGETHER.match(q)
     if not named:

@@ -632,3 +632,23 @@ def test_a_book_that_is_out_has_an_answer(client, question):
 def test_who_has_the_book_stays_private(client):
     reply = ask(client, 'ai đang mượn cuốn Nguyên lý máy')
     assert 'chưa có danh sách chờ' not in reply['answer'] and 'người khác' in reply['answer']
+
+
+@pytest.mark.parametrize(('question', 'words'), [
+    ('Sách về Python for beginners', 'cho người mới bắt đầu'),
+    ('Tìm sách kế toán cho sinh viên mới nhập môn', 'cho người mới bắt đầu'),
+    ('Tìm sách về kinh tế, ưu tiên bản mới nhất', 'kinh tế bản mới nhất'),
+    ('Cô giao tìm ba tài liệu khác nhau về kế toán', '3 cuốn tài liệu về kế toán'),
+    ('Tác giả hình như là Nguyễn Văn An, có sách nào không?', 'của tác giả Nguyễn Văn An'),
+    ('Em nhớ tên sách có chữ cảng biển', 'Tìm sách cảng biển'),
+    ('Cuốn có nội dung về máy tính', 'Tìm sách về máy tính'),
+])
+def test_request_words_do_not_become_catalogue_terms(question, words):
+    assert words in tidy(question)
+
+
+def test_how_to_is_not_a_book_subject():
+    from app.services.asked_subject import plain_request
+
+    assert plain_request('Em muốn đọc về cách quản lý kho hàng') == 'Tìm sách về quản lý kho hàng'
+    assert not plain_request('Em muốn đọc về cách gia hạn sách')

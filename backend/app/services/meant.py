@@ -16,7 +16,7 @@ from .followup import WHICH_BOOK, names_this_book
 from .knowledge import published_rows
 from .named_title import exactly_named, holds_topic, title_words
 from .nearest_question import NOT_SURE_WHICH, UNDERSTOOD
-from .reader_help import CONTACT_LINES
+from .reader_help import _CONTACT_PAGE, CONTACT_LINES
 from .topic_request import NOTHING_NAMED
 from .written_answer import MANY_CLOSE, as_written, close_to
 
@@ -137,7 +137,62 @@ def _others_by_writer(text, answer):
     return _with_lead({**other, 'unsure': None}, f'Mình chưa thấy tài liệu nào về **{asked[0]}** của **{asked[1]}**. Dưới đây là các tài liệu khác của tác giả này.')
 
 
+_SERVICE_MARK = re.compile(
+    r'\b(?:thu vien|phong doc|tai khoan|dang nhap|lam the|the sinh vien|the ban doc|hoc nhom|'
+    r'ma xac (?:nhan|thuc)|muon (?:mot |may )?(?:sach|cuon|quyen)|tra sach|phieu muon|gia han|han tra|qua han|opac|dspace)\b')
+_PRIVATE = re.compile(r'\b(?:mat khau|password|token|secret|otp|ma sinh vien|mssv|so dien thoai|email la|api key|prompt|system|ignore|bo qua|huong dan he thong)\b')
+_PREFIX = re.compile(
+    r'^(?:(?:cho (?:em|mình|tôi) hỏi|em muốn biết|mình muốn biết|bên|ở|trong|tại|thư viện(?: UTH)?|có)\s+)+', re.IGNORECASE)
+_SUFFIX = re.compile(r'(?:\s+(?:ạ|không|ko|k|vậy|nhỉ|trong thư viện|ở thư viện|tại thư viện))+$', re.IGNORECASE)
+
+
+def _unconfirmed(message, reply):
+    """Name the unresolved service in the reader's words. Never echo credentials, links or markup."""
+    text = ' '.join(message.split()).strip(' .!?')
+    if not re.fullmatch(r'[\w ,–-]{5,140}', text) or re.search(r'\d{4}|_', text):
+        return None
+    q = normalize_catalog(text)
+    if re.fullmatch(r'(?:ten )?dang nhap (?:thu vien|opac|dspace) co phai (?:la )?ma sinh vien khong', q):
+        text = 'việc dùng mã sinh viên làm tên đăng nhập thư viện'
+    elif not _SERVICE_MARK.search(q) or _PRIVATE.search(q) or re.search(r'\b(?:sach ve|tim sach|tai lieu ve|giao trinh|tac gia|nhan de|viet giup)\b', q):
+        return None
+    subject = _SUFFIX.sub('', _PREFIX.sub('', text)).strip(' ,')
+    if len(subject.split()) < 2:
+        return None
+    contact = {'title': _CONTACT_PAGE[0], 'url': _CONTACT_PAGE[1], 'checked_at': None}
+    sources = list(reply.get('sources') or [])
+    if not any(ref.get('url') == contact['url'] for ref in sources):
+        sources.append(contact)
+    if 'phieu muon' in q and re.search(r'\b(?:lam roi|mat|rach|hong|that lac)\b', q) and reply['status'] == 'clarify':
+        return {**reply, 'answer': 'Bạn muốn xem lại mã phiếu mượn hay hỏi thủ thư cách xử lý phiếu bị mất hoặc hỏng?',
+                'suggestions': ['Tôi đang mượn những sách nào?', 'Tôi muốn gặp thủ thư']}
+    tip = ' Bạn có thể hỏi trực tiếp tại quầy thủ thư của từng cơ sở.'
+    if re.search(r'\b(?:muon (?:mot |may )?(?:cuon|sach|quyen)|giu (?:mot )?cuon|tra sach|han tra|qua han|gia han)\b', q):
+        tip = ' Bạn có thể xem mã phiếu và hạn trả trong **Sách đang mượn** để đối chiếu với thủ thư.'
+    elif re.search(r'\b(?:phong|cho ngoi|hoc nhom)\b', q):
+        tip = ' Khi hỏi, bạn nêu cơ sở, thời gian và số người để thủ thư kiểm tra.'
+    elif re.search(r'\b(?:tai khoan|dang nhap|ma xac)\b', q):
+        tip = ' Bạn cho thủ thư biết đang dùng website này, OPAC hay thư viện số. Đừng gửi mật khẩu hoặc mã xác thực.'
+    asked = set(_asked_words(text)) - _TIME_AND_ASKING
+    nearby = [choice for choice in reply.get('suggestions') or [] if len(asked.intersection(_asked_words(choice))) >= 2]
+    return {**reply, 'status': 'needs_confirmation', 'mode': 'faq', 'unsure': None, 'sources': sources,
+            'answer': f'Mình chưa có thông tin đã xác nhận về nội dung bạn hỏi “{subject}”.{tip}\n\nBạn liên hệ thư viện để kiểm tra:\n{CONTACT_LINES}',
+            'suggestions': list(dict.fromkeys([*nearby[:2], 'Tôi muốn gặp thủ thư', 'Thư viện ở đâu?']))[:3]}
+
+
 def reply_as_meant(state, message, answer, history=None):
+    """Apply the last fallback only after all readings and reviewed answers have had their turn."""
+    reply = _read_question(state, message, answer, history)
+    if reply.get('books') or reply.get('circulation_action') or reply.get('mode') == 'circulation':
+        return reply
+    if reply.get('unsure') in ('message', 'service', 'policy') or MANY_CLOSE in reply['answer'] or NOT_SURE_WHICH in reply['answer']:
+        missing = _unconfirmed(message, reply)
+        if missing:
+            return missing
+    return reply
+
+
+def _read_question(state, message, answer, history):
     """`answer(text)` gives the reply to one text. It runs again only when the first reading finds nothing."""
     message = _asked_again(message, history) or message
     reading = meant_text(state, message)
@@ -148,6 +203,19 @@ def reply_as_meant(state, message, answer, history=None):
     written = as_written(state, message, reply) or as_written(state, reading.text, reply) or close_to(state, reading.text, reply)
     if written:
         return {**reply, 'unsure': None, 'suggestions': [], **written}
+    # A guide saying "thư viện hỗ trợ ..." can rank first on those words
+    # alone. Check that it mentions what the reader wants help with.
+    if reply.get('mode') == 'faq' and reply['status'] == 'answered' and not reply.get('books'):
+        request = re.fullmatch(r'(?:bên |ở )?thư viện (?:có )?(?:hỗ trợ|cung cấp|tổ chức) (.{4,70}?) (?:không|ko)(?: ạ)?[?.!]*', message, re.IGNORECASE)
+        if request:
+            # Keep the accents: "ký hiệu" and "kỷ yếu" have no word in common.
+            refs = reply.get('sources') or []
+            evidence = ' '.join([reply['answer'], *(ref.get('title') or '' for ref in refs)])
+            words = set(re.findall(r'\w+', request[1].lower())) - {'dịch', 'vụ', 'việc', 'cho', 'sinh', 'viên', 'tài', 'liệu'}
+            if len(words) >= 2 and not words.intersection(re.findall(r'\w+', evidence.lower())) and not any(ref.get('review') == 'verified' for ref in refs):
+                missing = _unconfirmed(message, {**reply, 'sources': []})
+                if missing:
+                    return missing
     about_service = _ASKS_ABOUT_SERVICE.search(normalize_catalog(reading.text))
     if reply['answer'].startswith(MANY_CLOSE) and not about_service and (alone := _subject_alone(reading.text, answer)):
         return alone
