@@ -188,6 +188,25 @@ def test_open_access_reuse_keeps_the_license_condition(client,monkeypatch,questi
     assert any('nguon-tai-nguyen-mo' in row['url'] for row in reply['sources'])
 
 
+def test_ungrounded_wording_gives_way_to_the_reviewed_answer(client, monkeypatch):
+    pack = json.loads(Path('data/faq/public-library-2026-12-16.json').read_text(encoding='utf-8'))
+    with client.app.state.db() as db:
+        for row in pack:
+            insert_knowledge(db, KnowledgeInput.model_validate(row))
+    client.app.state.settings.testing = False
+    monkeypatch.setenv('LLM_PROVIDER', 'ollama')
+    called = []
+
+    def invented(question, rows, *args, **kwargs):
+        called.append(question)
+        return {'answer': 'Thẻ sinh viên dùng được 999 ngày.', 'source_ids': [rows[0]['id']]}
+    monkeypatch.setattr('app.services.assistant.generate_answer', invented)
+    reply = client.post('/api/chat', json={'message': 'Thẻ sinh viên có thay được thẻ thư viện không?'}).json()
+    assert called and '999' not in reply['answer'], reply
+    assert 'xuất trình thẻ sinh viên hoặc thẻ học viên' in reply['answer'] and reply['sources'], reply
+    assert reply['answer'].startswith('Mình hiểu bạn muốn hỏi: **')
+
+
 def test_renewal_duration_does_not_return_the_reservation_guide(client):
     reply=client.post('/api/chat',json={'message':'Có được gia hạn thêm 2 ngày không?'}).json()
     assert reply['status']=='needs_confirmation' and 'điều kiện' in reply['answer'],reply
