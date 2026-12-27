@@ -299,25 +299,28 @@ def closest_guide(question, rows, retrieval):
     if not full_text:
         return None
     semantic = retrieval.get('semantic_leads', ())
-    first = retrieval['ranked'][0][0]
+    row = retrieval['ranked'][0][0]
     terms = tokens(question) - _RERANK_FUNCTION_WORDS - _SUPPLEMENT_GENERIC
-    if semantic and semantic[0][1] >= 0.5:
-        row, score = semantic[0]
-        if row['id'] != full_text[0]:
-            if score < 0.65 or (len(semantic) > 1 and score - semantic[1][1] < 0.1):
-                return None
-            if len(terms.intersection(_words(row))) < 2:
-                return None
-    else:
-        # Unaccented queries can have no vector hits. Require the keyword
-        # leader and full text to agree, with both a phrase and broad overlap.
-        row = first
+    supported = False
+    if semantic:
+        lead, score = semantic[0]
+        agree = score >= 0.5 and lead['id'] == full_text[0]
+        clear = score >= 0.65 and (len(semantic) == 1 or score - semantic[1][1] >= 0.1)
+        if agree or clear:
+            row, supported = lead, True
+    metadata = terms.intersection(_words(row))
+    matched = metadata | terms.intersection(_answer_terms(row['answer']))
+    if len(matched) < 2:
+        return None
+    if not supported:
+        # Weak or missing vector evidence: require agreement with full text,
+        # substantial overlap and an actual phrase in the passage.
         if row['id'] != full_text[0]:
             return None
-        matched = terms.intersection(_words(row)) | terms.intersection(_answer_terms(row['answer']))
-        if len(matched) < max(4, len(terms) * 0.5):
+        if len(matched) < 4 or (len(metadata) < 4 and len(matched) < len(terms) * 0.5):
             return None
-        if not any(a in matched and b in matched and f'{a} {b}' in normalize(row['answer'])
+        pairs = set(itertools.pairwise(normalize(row['answer']).split()))
+        if not any(a in matched and b in matched and (a, b) in pairs
                    for a, b in itertools.pairwise(normalize(question).split())):
             return None
     if (row['category'] not in ('opac', 'resources', 'web_resources', 'digital_library', 'orientation',

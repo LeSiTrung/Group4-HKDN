@@ -1669,13 +1669,14 @@ def _service_rules_reply(ctx, index_rows, q):
     damaged_book=re.search(r'\b(?:lam )?hong '+loan_item+r'\b',intent_q)
     return_book=re.search(r'\btra '+loan_item+r'\b',intent_q)
     # In OPAC instructions, unaccented "tra" can mean "tra cứu" (look up).
-    if (return_book and not ctx.history and not depth and question == unquoted
+    if (return_book and not ctx.history and not depth and not book_id and not raw_opac_id and question == unquoted
             and re.search(r'\bopac\b', intent_q)
             and re.search(r'\b(?:cach|huong dan) tra (?:sach|tai lieu)\b', intent_q)
-            and re.search(r'\btra\s', question, re.IGNORECASE)
+            and not re.search(r'\btrả\b', question, re.IGNORECASE)
             and not re.search(r'\b(?:quay|muon|tre|han|phi|phat|mat|hong|da tra)\b', intent_q)):
-        return answer_question(state, re.sub(r'\btra\s', 'tra cứu ', question, count=1, flags=re.IGNORECASE),
-                               on_stage=callback, user=user, _depth=depth + 1)
+        lookup = re.sub(r'\btra(?=\s+(?:sách|sach|tài liệu|tai lieu)\b)', 'tra cứu', question, count=1, flags=re.IGNORECASE)
+        if lookup != question:
+            return answer_question(state, lookup, on_stage=callback, user=user, _depth=depth + 1)
     late_return=return_book and re.search(r'\b(?:tre|muon|qua han)\b',intent_q[return_book.end():])
     return_procedure=return_book and re.search(r'\b(?:quay|can lam gi|lam the nao|lam sao|thu tuc|quy trinh|cach tra|tra o dau|co so khac)\b',intent_q)
     return_fee=return_procedure and re.search(r'\b(?:phi|'+PENALTY_WORD+r'|bao nhieu tien)\b',intent_q)
@@ -2153,13 +2154,14 @@ def _knowledge_reply(
         elif (generate_answer is llm_service.generate_answer
               and llm_service.last_generation_outcome() == 'abstained'
               and not (lexical_ranked and lexical_ranked[0][1] >= 0.70)):
-            return result(
+            fallback = result(
                 'Mình chưa tìm thấy thông tin trả lời trực tiếp câu hỏi này trong tài liệu thư viện hiện có. '
                 'Bạn có thể chọn chủ đề gần nhất bên dưới hoặc nêu rõ hơn dịch vụ cần hỗ trợ.',
                 'clarify',
                 suggestions=[r['question'] for r,_ in evidence_ranked[:3]],
                 mode='rag',
             )
+            return _suggest_guide(ctx, fallback, retrieval)
         elif provider_name()!='none':
             mode = 'fallback'
     if procedure:
