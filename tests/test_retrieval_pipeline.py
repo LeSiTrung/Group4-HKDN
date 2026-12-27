@@ -65,25 +65,6 @@ def test_hybrid_fuses_both_channels_and_deduplicates_sources():
     assert all(x['source_id'] in (1,2) for x in found['evidence'])
 
 
-def test_short_faq_fusion_keeps_vector_leader_ahead_of_lexical_tail(monkeypatch):
-    from app.services import retrieval
-
-    rows = [document(i) for i in range(1, 7)]
-    monkeypatch.delenv('RRF_K', raising=False)
-    monkeypatch.setenv('RRF_WEIGHT_LEXICAL', '1')
-    monkeypatch.setenv('RRF_WEIGHT_SEMANTIC', '0.85')
-    monkeypatch.setattr(retrieval, 'keyword_search', lambda *_: [(r, .55) for r in rows[:5]])
-    hits = [{'row': r, 'text': r['answer'], 'score': .7} for r in (rows[5], rows[0])]
-    vectors = SimpleNamespace(search_chunks=lambda *_: hits)
-
-    def ranking():
-        return [r['id'] for r, _ in retrieval.retrieve_knowledge('zebra', rows, vectors)['ranked']]
-
-    assert ranking() == [1, 2, 6, 3, 4, 5]
-    monkeypatch.setenv('RRF_K', '60')
-    assert ranking() == [1, 2, 3, 4, 5, 6]
-
-
 @pytest.mark.parametrize('weight', ['0', '5e-324'])
 def test_disabled_semantic_only_channel_cannot_raise_or_supply_evidence(monkeypatch, weight):
     from app.services.retrieval import retrieve_knowledge

@@ -21,10 +21,6 @@ from .rag_service import (
     tokens,
 )
 
-# FAQ lists are short. At k=60 even lexical rank 10 beats semantic rank 1
-# with the default weights. At k=6 the semantic leader beats lexical rank 3.
-FAQ_RRF_K = 6.0
-
 _SHORT = {'csdl': 'cơ sở dữ liệu', 'sv': 'sinh viên', 'mk': 'mật khẩu', 'tv': 'thư viện',
           'thư viên': 'thư viện', 'thu vienn': 'thư viện', 'opca': 'OPAC', 'tra cúu': 'tra cứu'}
 _SHORT_PATTERN = re.compile(r'\b(?:' + '|'.join(map(re.escape, _SHORT)) + r')\b', re.IGNORECASE)
@@ -306,7 +302,7 @@ def retrieve_knowledge(question, rows, vectors=None, *, index_rows=None):
         query_fits = False
     effective_vectors = vectors if (vectors is not None and hybrid_search_enabled()) else None
     if effective_vectors is not None:
-        rrf_k = max(1.0, _rrf_float('RRF_K', FAQ_RRF_K))
+        rrf_k = max(1.0, _rrf_float('RRF_K', 60.0))
         w_sem = _rrf_float('RRF_WEIGHT_SEMANTIC', 0.85)
         # A disabled channel (including floating-point underflow at rank 1)
         # cannot contribute evidence. Keep the normal lexical path instead.
