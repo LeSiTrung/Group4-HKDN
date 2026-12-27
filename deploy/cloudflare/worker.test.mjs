@@ -518,3 +518,12 @@ test('fresh HTML streams before readiness and only a verified probe warms API re
   assert.equal(probes, 1)
   assert.equal(stored.size, 0)
 })
+
+test('the visitor address travels only with the origin secret and cannot be forged', async t => {
+  const seen = []
+  t.mock.method(globalThis, 'fetch', async req => { seen.push(req.headers.get('X-UTH-Client-IP')); return Response.json({}) })
+  const ask = () => new Request(site + '/api/catalog', { headers: { 'CF-Connecting-IP': '203.0.113.7', 'X-UTH-Client-IP': '1.2.3.4' } })
+  await worker.fetch(ask(), { UTH_ORIGIN_SECRET: 'edge-only' })
+  await worker.fetch(ask(), {})
+  assert.deepEqual(seen, ['203.0.113.7', null])
+})

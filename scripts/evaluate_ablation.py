@@ -28,6 +28,7 @@ from collections import Counter
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from secrets import randbelow
 from statistics import mean, stdev
 from time import perf_counter, perf_counter_ns
 from types import SimpleNamespace
@@ -1368,7 +1369,12 @@ def _probe_chat_stream_once(client: Any, message: str) -> dict[str, Any]:
     with client.stream(
         "POST",
         "/api/chat/stream",
-        headers={"X-Requested-With": "LibraryAssistant", "Accept": "text/event-stream"},
+        headers={
+            "X-Requested-With": "LibraryAssistant",
+            "Accept": "text/event-stream",
+            # Every case is another visitor, so the run stays inside the allowance of each.
+            "X-UTH-Client-IP": f"10.{randbelow(256)}.{randbelow(256)}.{randbelow(256)}",
+        },
         json={"message": message},
     ) as response:
         response.raise_for_status()
@@ -1464,6 +1470,7 @@ def run_e2e_stream_mode(
         "OLLAMA_URL": ollama_url,
         "LLM_TIMEOUT": "45",
         "LLM_CACHE_TTL": "0",
+        "UTH_ORIGIN_SECRET": "ablation-run",
         "EMBEDDING_EXPORT": str(embedding_export.resolve()) if (enable_vectors and embedding_export) else "",
     }
     saved_env = {k: os.environ.get(k) for k in env_overrides}
@@ -1501,7 +1508,8 @@ def run_e2e_stream_mode(
 
                 run_t0 = perf_counter()
                 with postgres_fixture() as dsn, TestClient(create_app(run_dir, testing=False, postgres_url=dsn),
-                                                           headers={"X-Requested-With": "LibraryAssistant"}) as client:
+                                                           headers={"X-Requested-With": "LibraryAssistant",
+                                                                    "X-UTH-Origin-Secret": env_overrides["UTH_ORIGIN_SECRET"]}) as client:
                     app = client.app
                     if enable_vectors and getattr(app.state, "vectors", None) is not None:
                         job = app.state.vectors.knowledge_job

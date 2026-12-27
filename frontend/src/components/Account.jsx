@@ -6,7 +6,9 @@ import ReaderMemory from './ReaderMemory.jsx'
 import { ErrorNotice, Field, Icon, Modal, Notice } from './UI.jsx'
 export { AuthModal } from './AuthModal.jsx'
 
-export default function Account({ user, onLogout, onDeleted, health }) {
+export default function Account({ user, onLogout, onDeleted, health: publicHealth }) {
+  const [details, setDetails] = useState(null) // staff only, the public reply leaves these out
+  const health = details || publicHealth
   const [error, setError] = useState('')
   const [deleteError, setDeleteError] = useState('')
   const [notice, setNotice] = useState('')
@@ -21,6 +23,13 @@ export default function Account({ user, onLogout, onDeleted, health }) {
     setError(''); setDeleteError(''); setNotice(''); setBusy(false); setDeleting(false)
     return () => { accountVersion.current++ }
   }, [user.id])
+
+  useEffect(() => {
+    if (user.role !== 'admin') return
+    let ignore = false
+    api('/admin/health').then(data => { if (!ignore && data?.capabilities) setDetails(data) }).catch(() => {})
+    return () => { ignore = true }
+  }, [user.id, user.role])
 
   async function changePassword(event) {
     event.preventDefault()

@@ -19,6 +19,8 @@ from .database.errors import Conflict, Unavailable
 from .database.postgres import read_one
 
 MAX_TRACKED_KEYS = 10000
+MAX_FAILED_LOGINS = 8
+LOGIN_LOCK_SECONDS = 900
 MAX_VERIFIED_SESSIONS = 4096
 SESSION_CACHE_TTL_SECONDS = 5.0
 MAX_INVALID_SESSIONS = 2048
@@ -71,6 +73,14 @@ def _too_many_requests() -> JSONResponse:
         {'detail': 'Bạn gửi quá nhanh. Vui lòng thử lại sau một phút.'},
         429,
         headers={'Retry-After': '60'},
+    )
+
+
+def _login_locked_reply() -> JSONResponse:
+    return JSONResponse(
+        {'detail': 'Bạn đã nhập sai mật khẩu nhiều lần. Hãy đợi 15 phút, hoặc chọn “Quên mật khẩu?” để đặt lại.'},
+        429,
+        headers={'Retry-After': str(LOGIN_LOCK_SECONDS)},
     )
 
 
@@ -140,7 +150,7 @@ def _has_valid_origin_secret(headers: Headers) -> bool:
 
 def _client_peer(scope, headers: Headers, *, trusted_edge: bool) -> str:
     if trusted_edge:
-        forwarded = headers.get('cf-connecting-ip', '').strip()
+        forwarded = (headers.get('x-uth-client-ip') or headers.get('cf-connecting-ip') or '').strip()
         if forwarded:
             try:
                 return str(ipaddress.ip_address(forwarded))
@@ -158,11 +168,29 @@ def client_ip(request) -> str:
         return '127.0.0.1'
 
 
+def direct_loopback(scope, headers) -> bool:
+    """A call from this machine itself, not one that a local tunnel or proxy passed on."""
+    host = (scope.get('client') or ('', 0))[0]
+    return host in ('127.0.0.1', '::1') and not any(headers.get(name) for name in ('x-forwarded-for', 'cf-connecting-ip'))
+
+
+def _limited_as(peer: str) -> str:
+    """One home or phone holds a whole IPv6 /64, so its addresses share one allowance."""
+    try:
+        address = ipaddress.ip_address(peer)
+    except ValueError:
+        return peer
+    if address.version == 6 and not address.is_loopback and not address.ipv4_mapped:
+        return str(ipaddress.ip_network((address, 64), strict=False))
+    return peer
+
+
 class RequestGate:
     def __init__(self, app, settings, *, session_verifier=None):
         self.app, self.settings = app, settings
         self.session_verifier = session_verifier
         self.hits = OrderedDict()
+        self.failed_logins = OrderedDict()
         self._verified_sessions: OrderedDict[str, tuple[float, str]] = OrderedDict()
         self._invalid_sessions: OrderedDict[str, float] = OrderedDict()
         self.lock = Lock()
@@ -266,6 +294,23 @@ class RequestGate:
                 bucket.append(now)
             return False
 
+    def _login_locked(self, key, now: float) -> bool:
+        with self.lock:
+            failures = self.failed_logins.get(key)
+            while failures and failures[0] <= now - LOGIN_LOCK_SECONDS:
+                failures.popleft()
+            return bool(failures) and len(failures) >= MAX_FAILED_LOGINS
+
+    def _note_login(self, key, status: int, now: float) -> None:
+        with self.lock:
+            if status == 200:
+                self.failed_logins.pop(key, None)
+            elif status == 401:
+                while len(self.failed_logins) >= MAX_TRACKED_KEYS and key not in self.failed_logins:
+                    self.failed_logins.popitem(last=False)
+                self.failed_logins.setdefault(key, deque()).append(now)
+                self.failed_logins.move_to_end(key)
+
     def _security_headers(self, path: str) -> list[tuple[bytes, bytes]]:
         policy = CSP_POLICY
         if path.startswith('/assets/worker.min-') and path.endswith('.js'):
@@ -290,8 +335,12 @@ class RequestGate:
         path, method = scope['path'], scope['method']
         unsafe = method not in ('GET', 'HEAD', 'OPTIONS')
 
+        login_key = None
+
         async def secure_send(message):
             if message['type'] == 'http.response.start':
+                if login_key:
+                    self._note_login(login_key, message['status'], time.monotonic())
                 raw_headers = list(message.get('headers', []))
                 existing = {k.lower() for k, _ in raw_headers}
                 for header_name, header_value in self._security_headers(path):
@@ -307,7 +356,7 @@ class RequestGate:
                 return await JSONResponse({'detail': 'Nguồn yêu cầu không hợp lệ.'}, 403)(scope, receive, secure_send)
 
         trusted_edge = _has_valid_origin_secret(headers)
-        peer = _client_peer(scope, headers, trusted_edge=trusted_edge)
+        peer = _limited_as(_client_peer(scope, headers, trusted_edge=trusted_edge))
         is_login = unsafe and path == '/api/auth/login'
         is_register = unsafe and path == '/api/auth/register'
 
@@ -317,13 +366,7 @@ class RequestGate:
                 query_bytes = scope.get('query_string', b'') or b''
                 refresh_requested = _is_refresh_requested(query_bytes)
                 trusted_probe = trusted_edge and headers.get('x-uth-edge-probe') == '1'
-                raw_client_host = (scope.get('client') or ('', 0))[0]
-                direct_loopback = (
-                    raw_client_host in ('127.0.0.1', '::1')
-                    and peer in ('127.0.0.1', '::1')
-                    and not headers.get('x-forwarded-for')
-                )
-                if (trusted_probe or direct_loopback) and not refresh_requested:
+                if (trusted_probe or direct_loopback(scope, headers)) and not refresh_requested:
                     checks = []
                 elif path == '/ready' and refresh_requested:
                     checks = [((peer, 'ready_refresh'), 10), ((peer, 'probe'), 60)]
@@ -351,7 +394,13 @@ class RequestGate:
                 if self._consume_buckets([ip_check], now):
                     return await _too_many_requests()(scope, receive, secure_send)
                 account_bucket = await self._verified_session_bucket(scope, headers, now)
+                if scope_name == 'api' and not account_bucket:
+                    # A lecture hall on the campus network is one address.
+                    scope_limit = 400
                 checks = [((account_bucket or peer, scope_name), scope_limit)]
+                if unsafe and path in ('/api/chat', '/api/chat/stream'):
+                    # Guests on the campus network share one address, so theirs is the wider allowance.
+                    checks.append(((account_bucket or peer, 'chat'), 30 if account_bucket else 60))
             if checks and self._consume_buckets(checks, now):
                 return await _too_many_requests()(scope, receive, secure_send)
 
@@ -398,6 +447,14 @@ class RequestGate:
                     login_checks = [((peer, 'auth'), 10)]
                 if self._consume_buckets(login_checks, now):
                     return await _too_many_requests()(scope, receive, secure_send)
+                if email_hash:
+                    # Locked per address as well, so a stranger cannot shut the owner out.
+                    if self._login_locked((peer, email_hash), now):
+                        return await _login_locked_reply()(scope, receive, secure_send)
+                    login_key = (peer, email_hash)
+            elif not self.settings.testing and path == '/api/auth/password/reset' and (email_hash := _login_email_hash(raw_body)):
+                # A new password set with a valid code ends the lock.
+                login_key = (peer, email_hash)
 
             content_type = headers.get('content-type', '').split(';', 1)[0].strip().lower()
             if raw_body and content_type == 'application/json' and _SURROGATE_ESCAPE_RE.search(raw_body):

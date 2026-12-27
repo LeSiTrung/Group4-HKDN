@@ -274,7 +274,7 @@ danh mục lấy phần đầu đến hết từ khóa hoàn chỉnh. Tệp ngu�
 Lệnh làm giàu chỉ lấy chủ đề, tóm tắt và đối tượng đọc từ các trường MARC
 được hỗ trợ. Biểu ghi thiếu MARC vẫn tra cứu được theo danh mục đã thu thập.
 Khởi động API để đồng bộ chỉ mục sách và kiểm tra trạng thái
-`capabilities.vectors.namespaces.books` tại `/health`.
+`capabilities.vectors.namespaces.books` tại `/health` (gọi từ chính máy chủ) hoặc `/api/admin/health`.
 
 Quản trị → Gia hạn hiển thị tối đa 100 yêu cầu mới nhất. Chỉ đánh succeeded/failed sau kiểm tra hệ thống nguồn hoặc đầu mối thư viện; nhập tham chiếu rõ ràng và hạn trả chính thức nếu thành công, xác nhận trách nhiệm. Thao tác chỉ ghi sổ giao dịch và nhật ký, không gọi gia hạn lần nữa. Chỉ yêu cầu `pending` hoặc `uncertain` được đối soát; trạng thái đã kết thúc không được ghi đè. Người dùng còn yêu cầu `pending` hoặc `uncertain` nhận 409 khi xóa tài khoản, nhưng vẫn có thể xóa hội thoại. Không sửa SQL/xóa sổ giao dịch để vượt khóa này. Webhook chưa có giao diện đối soát/gửi lại tương tự; liên hệ vận hành kiểm tra kết quả gửi theo hợp đồng tích hợp.
 

@@ -225,7 +225,13 @@ async function proxyWithStatus(request, url, demo, upstream, cluster, env = {}) 
     outbound.headers.delete('X-UTH-Origin-Secret')
     outbound.headers.delete('x-uth-edge-probe')
     if (cluster) outbound.headers.set('X-UTH-Cluster', cluster)
-    if (env.UTH_ORIGIN_SECRET) outbound.headers.set('X-UTH-Origin-Secret', env.UTH_ORIGIN_SECRET)
+    outbound.headers.delete('X-UTH-Client-IP')
+    if (env.UTH_ORIGIN_SECRET) {
+      outbound.headers.set('X-UTH-Origin-Secret', env.UTH_ORIGIN_SECRET)
+      // Cloudflare rewrites CF-Connecting-IP on a request to another zone. The origin limits each visitor by this one.
+      const visitor = request.headers.get('CF-Connecting-IP')
+      if (visitor) outbound.headers.set('X-UTH-Client-IP', visitor)
+    }
     if (demo) {
       const session = outbound.headers.get('cookie')?.match(/(?:^|;\s*)uth_demo_session=([^;]+)/)
       outbound.headers.delete('cookie')
