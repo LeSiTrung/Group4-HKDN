@@ -1661,6 +1661,14 @@ def _service_rules_reply(ctx, index_rows, q):
     lost_book=re.search(r'\b(?:lam |danh )?mat '+loan_item+r'\b',intent_q)
     damaged_book=re.search(r'\b(?:lam )?hong '+loan_item+r'\b',intent_q)
     return_book=re.search(r'\btra '+loan_item+r'\b',intent_q)
+    # In OPAC instructions, unaccented "tra" can mean "tra cứu" (look up).
+    if (return_book and not ctx.history and not depth and question == unquoted
+            and re.search(r'\bopac\b', intent_q)
+            and re.search(r'\b(?:cach|huong dan) tra (?:sach|tai lieu)\b', intent_q)
+            and re.search(r'\btra\s', question, re.IGNORECASE)
+            and not re.search(r'\b(?:quay|muon|tre|han|phi|phat|mat|hong|da tra)\b', intent_q)):
+        return answer_question(state, re.sub(r'\btra\s', 'tra cứu ', question, count=1, flags=re.IGNORECASE),
+                               on_stage=callback, user=user, _depth=depth + 1)
     late_return=return_book and re.search(r'\b(?:tre|muon|qua han)\b',intent_q[return_book.end():])
     return_procedure=return_book and re.search(r'\b(?:quay|can lam gi|lam the nao|lam sao|thu tuc|quy trinh|cach tra|tra o dau|co so khac)\b',intent_q)
     return_fee=return_procedure and re.search(r'\b(?:phi|'+PENALTY_WORD+r'|bao nhieu tien)\b',intent_q)
