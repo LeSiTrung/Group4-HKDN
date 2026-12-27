@@ -25,12 +25,17 @@ function checkedDate(value) {
   return Number.isFinite(Date.parse(value)) && day.toISOString().slice(0, 10) === value.slice(0, 10)
 }
 
-function SourceQuote({ source }) {
+// The excerpt is the library's knowledge entry, worded by the team from the linked page. Never present it as that page's own words.
+function SourceQuote({ source, answer }) {
   const title = typeof source.title === 'string' && source.title.trim() || 'Nguồn trích dẫn'
   return (
     <figure className="source-quote">
-      <blockquote>{source.excerpt}</blockquote>
+      {!answer.includes(source.excerpt.trim()) && <>
+        <p>Đoạn trong kho kiến thức mà câu trả lời dựa vào:</p>
+        <blockquote>{source.excerpt}</blockquote>
+      </>}
       <figcaption>
+        <span>Biên soạn từ:</span>
         <ExternalLink href={source.url}>{title}</ExternalLink>
         {source.review === 'reviewed_public' && <span>Nhóm đã đối chiếu với trang công khai.</span>}
         {source.review === 'verified' && <span>Thư viện đã xác nhận.</span>}
@@ -57,7 +62,7 @@ export default function AnswerOrigin({ item }) {
         {checked && <li>Nguồn được đối chiếu gần nhất ngày {displayDate(checked)}.</li>}
         {item.status === 'needs_confirmation' && <li>Có phần thư viện chưa xác nhận. Bạn nên hỏi lại thủ thư.</li>}
       </ol>
-      {quotes.map((source, index) => <SourceQuote key={index} source={source} />)}
+      {quotes.map((source, index) => <SourceQuote key={index} source={source} answer={item.content || ''} />)}
     </details>
   )
 }

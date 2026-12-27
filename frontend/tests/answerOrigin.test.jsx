@@ -48,3 +48,11 @@ it('does not infer a review, date or safe URL from the answer status', () => {
   expect(container.querySelector('a, time')).toBeNull()
   expect(container.textContent).not.toMatch(/đã xác nhận|đối chiếu/i)
 })
+
+it('leaves out an entry the answer already repeats and never calls it the page\'s own words', () => {
+  const item = { mode: 'faq', status: 'answered', content: 'Mang laptop được.', sources: [{ ...source, excerpt: 'Mang laptop được.', review: 'reviewed_public' }] }
+  const { container } = render(<AnswerOrigin item={item} />)
+  expect(container.querySelector('blockquote')).toBeNull()
+  expect(screen.getByText('Biên soạn từ:')).toBeTruthy()
+  expect(screen.getByText(source.title).getAttribute('href')).toBe(source.url)
+})

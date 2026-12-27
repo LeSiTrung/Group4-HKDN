@@ -541,8 +541,8 @@ input:focus, textarea:focus, select:focus { border-color: var(--primary); }
 }
 .source-quote blockquote { margin: 0 0 8px; white-space: pre-wrap; font-size: 14px; color: var(--ink); }
 .source-quote figcaption { display: grid; gap: 2px; }
-.source-quote figcaption > :first-child { color: var(--ink); font-weight: 600; }
-.source-quote figcaption a:first-child { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
+.source-quote p { margin: 0 0 6px; }
+.source-quote figcaption a { color: var(--primary); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .answer-origin summary { display: inline-flex; align-items: center; min-height: 32px; cursor: pointer; color: var(--primary); font-weight: 600; }
 .answer-origin summary::before { content: '▸'; margin-right: 6px; }
 .answer-origin[open] summary::before { content: '▾'; }
