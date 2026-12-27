@@ -27,6 +27,6 @@ if ($LASTEXITCODE -ne 0) { throw 'Kiểm tra báo cáo nhập OPAC trước khi 
 
 Importer chỉ thêm URL mới và giữ thông tin biên tập đã có. Bước MARC chỉ ghi chủ đề, tóm tắt và đối tượng đọc từ các trường được hỗ trợ cho biểu ghi công khai có cùng URL nguồn. Chạy lại cùng ảnh chụp không cập nhật đè dữ liệu MARC. Giữ ngày đối chiếu của nguồn.
 
-Khởi động lại ứng dụng. Trang chi tiết tài liệu hiển thị các trường MARC đã nhập. Khi bật vectơ, kiểm tra `capabilities.vectors.namespaces.books` tại `/health`. Tra cứu từ khóa dùng được trong lúc đợi chỉ mục. Xem [kết quả tích hợp](validation/2026-11-15-marc-integration.json) để đối chiếu phạm vi đã kiểm tra.
+Khởi động lại ứng dụng. Trang chi tiết tài liệu hiển thị các trường MARC đã nhập. Khi bật vectơ, kiểm tra `capabilities.vectors.namespaces.books` tại `/health` (gọi từ chính máy chủ) hoặc `/api/admin/health`. Tra cứu từ khóa dùng được trong lúc đợi chỉ mục. Xem [kết quả tích hợp](validation/2026-11-15-marc-integration.json) để đối chiếu phạm vi đã kiểm tra.
 
 Dữ liệu danh mục thiếu MARC vẫn tra cứu được theo nhan đề và tác giả đã ghi. Số bản rỗi và quyền mượn cần kiểm tra qua OPAC. Nhập dữ liệu này không cung cấp toàn văn tài liệu hoặc giao dịch mượn.

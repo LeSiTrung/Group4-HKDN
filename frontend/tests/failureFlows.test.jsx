@@ -623,6 +623,13 @@ describe('account action lifecycle', () => {
     expect(screen.getByText('Giọng đọc tiếng Việt (Piper TTS)').nextElementSibling.textContent).toBe('Sẵn sàng')
   })
 
+  it('asks the staff address for the service details', async () => {
+    fetch.mockResolvedValue(response({ status: 'ok', version: '9.9', knowledge_count: 64, capabilities: { vectors: { ready: true } } }))
+    render(<Account user={{ ...reader, role: 'admin' }} health={{ status: 'ok', capabilities: { circulation: true } }} onLogout={() => {}} onDeleted={() => {}} />)
+    expect(await screen.findByText(/Phiên bản 9\.9 · 64 mục tri thức/)).toBeTruthy()
+    expect(fetch.mock.calls.some(([url]) => url.endsWith('/api/admin/health'))).toBe(true)
+  })
+
   it.each(['login', 'register'])('ignores a successful %s after its authentication dialog unmounts', async action => {
     const pending = deferred(), onSuccess = vi.fn()
     fetch.mockReturnValue(pending.promise)

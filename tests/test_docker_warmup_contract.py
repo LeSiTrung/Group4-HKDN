@@ -68,7 +68,7 @@ def test_lifespan_llm_warmup_updates_health_and_logs_warning_on_failure(tmp_path
         lambda settings=None: {'warmed': True, 'model': 'qwen3:1.7b', 'elapsed_ms': 123.4, 'error': None},
     )
     app = create_app(data_dir=tmp_path / 'ok', testing=False)
-    with TestClient(app) as client:
+    with TestClient(app, client=('127.0.0.1', 50000)) as client:  # details are for the host itself
         for _ in range(50):
             warmup = client.get('/health').json()['capabilities']['llm_warmup']
             if warmup['status'] != 'warming':
@@ -89,7 +89,7 @@ def test_lifespan_llm_warmup_updates_health_and_logs_warning_on_failure(tmp_path
     )
     caplog.clear()
     app_fail = create_app(data_dir=tmp_path / 'fail', testing=False)
-    with caplog.at_level(logging.WARNING, logger='app.main'), TestClient(app_fail) as client:
+    with caplog.at_level(logging.WARNING, logger='app.main'), TestClient(app_fail, client=('127.0.0.1', 50000)) as client:
         for _ in range(50):
             warmup = client.get('/health').json()['capabilities']['llm_warmup']
             if warmup['status'] != 'warming':

@@ -52,7 +52,17 @@ class Registration(Login):
     def clean_name(cls, v):
         if not v.strip():
             raise ValueError('Vui lòng nhập tên.')
+        if re.search(r'[<>\x00-\x1f\x7f]', v.strip()):
+            raise ValueError('Tên không hợp lệ. Hãy bỏ ký tự < và > nếu có.')
         return v.strip()
+
+    @field_validator('email')
+    @classmethod
+    def new_email(cls, v):
+        # Stricter than login, so an account made before this rule can still sign in.
+        if re.search(r'[<>()\[\],;:\\"\'\x00-\x1f\x7f]', v):
+            raise ValueError('Email không hợp lệ.')
+        return v
 
 
 def public_user(row):
