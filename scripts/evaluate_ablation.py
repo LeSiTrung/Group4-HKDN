@@ -47,6 +47,7 @@ from app.services.multi_source import combine as multi_combine
 from app.services.rag_service import VectorIndex, keyword_search, normalize, tokens
 from app.services.retrieval import (
     _SUPPLEMENT_GENERIC,
+    FAQ_RRF_K,
     _answer_terms,
     _bm25_rank,
     _rerank,
@@ -839,7 +840,7 @@ def hybrid_rrf_no_rerank(
                 semantic_rows.setdefault(row["id"], (row, float(hit["score"])))
 
     if semantic_rows:
-        k_val = max(1.0, _rrf_float("RRF_K", 60.0) if rrf_k is None else float(rrf_k))
+        k_val = max(1.0, _rrf_float("RRF_K", FAQ_RRF_K) if rrf_k is None else float(rrf_k))
         lex_w = _rrf_float("RRF_WEIGHT_LEXICAL", 1.0) if w_lex is None else float(w_lex)
         sem_w = _rrf_float("RRF_WEIGHT_SEMANTIC", 0.85) if w_sem is None else float(w_sem)
         fused: dict[int, float] = {}
@@ -878,7 +879,7 @@ def hybrid_rrf_forced_rerank(
                 semantic_rows.setdefault(row["id"], (row, float(hit["score"])))
 
     if semantic_rows:
-        k_val = max(1.0, _rrf_float("RRF_K", 60.0) if rrf_k is None else float(rrf_k))
+        k_val = max(1.0, _rrf_float("RRF_K", FAQ_RRF_K) if rrf_k is None else float(rrf_k))
         lex_w = _rrf_float("RRF_WEIGHT_LEXICAL", 1.0) if w_lex is None else float(w_lex)
         sem_w = _rrf_float("RRF_WEIGHT_SEMANTIC", 0.85) if w_sem is None else float(w_sem)
         fused: dict[int, float] = {}
