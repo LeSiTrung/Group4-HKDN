@@ -85,10 +85,10 @@ Sau buổi trình bày, đăng xuất các phiên và dừng bản ở máy trì
 
 **So với chatbot khác**
 
-23. **Dự án hơn gì chatbot khác?** Nhóm nối việc hỏi với việc làm tại thư viện. Bạn đọc tìm sách của UTH, đăng ký mượn, thủ thư giao sách, website theo dõi hạn trả và phí. Câu trợ lý chưa trả lời được thành việc để thủ thư bổ sung *(slide 5)*.
-24. **ChatGPT cũng dẫn nguồn, vậy khác gì?** ChatGPT khi tìm trên web cũng có thể kèm liên kết. Ở đây, mô hình chỉ gửi số thứ tự câu, máy chủ lấy nguyên văn từ tài liệu và kiểm tra trước khi gửi. Chọn đúng nguyên văn vẫn có thể lệch ý hỏi, nên nhóm không nói là luôn đúng.
+23. **Dự án hơn gì chatbot khác?** Nhóm nối việc hỏi với việc làm tại thư viện. Bạn đọc tìm sách của UTH, đăng ký mượn, thủ thư giao sách, website theo dõi hạn trả và phí. Trợ lý trả lời theo phiếu của chính người hỏi, ví dụ “Mai em ghé lấy sách được không?”. Mỗi câu trả lời cho xem nó được tạo thế nào. Câu chưa trả lời được thành việc để thủ thư bổ sung *(slide 5)*.
+24. **ChatGPT cũng dẫn nguồn, vậy khác gì?** ChatGPT khi tìm trên web cũng có thể kèm liên kết. Ở đây, mô hình chỉ gửi số thứ tự câu, máy chủ lấy đúng câu đó trong kho kiến thức và kiểm tra trước khi gửi. Kho này do nhóm soạn theo trang của thư viện, có liên kết và ngày đối chiếu. Chọn đúng câu vẫn có thể lệch ý hỏi, nên nhóm không nói là luôn đúng.
 25. **Trường đã có chatbot chưa?** Nhóm tìm thấy kho mã Bot-UTH về học vụ, chưa xác minh được đó là dịch vụ chính thức. Trước buổi bảo vệ nên hỏi lại thư viện hoặc giảng viên.
-26. **Có chứng minh được là tốt hơn không?** Chưa. Nhóm chưa thử các chatbot trên cùng bộ câu hỏi, chỉ đối chiếu theo tài liệu công khai.
+26. **Có chứng minh được là tốt hơn không?** Với chatbot khác thì chưa, nhóm chỉ đối chiếu theo tài liệu công khai. Nhóm đã so ba cách trả lời trên cùng mô hình, 36 câu hỏi. Mô hình trả lời theo trí nhớ đúng 1/24 câu có đáp án và bịa ở 12/36 câu. Ứng dụng đúng 17/24 và không bịa câu nào. Bộ câu nhỏ, nhóm tự soạn, công cụ AI chấm theo đáp án.
 
 ## 5. Điểm dễ bị hỏi lại
 

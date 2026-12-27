@@ -20,6 +20,7 @@ Các bước dưới đây chạy trước truy xuất, không gọi mô hình n
 
 | Bước | Tệp | Cách làm |
 | --- | --- | --- |
+| Kế hoạch ghé thư viện | `visit_plan.py` | “Mai em ghé lấy sách được không”, “hôm nay em cần làm gì” được trả lời từ phiếu của người đang đăng nhập, hạn giữ sách, hạn trả và lịch phục vụ của ngày đó. Câu hỏi về phí, thẻ hoặc nhờ người khác không đi vào bước này. |
 | Sửa lỗi gõ | `spelling.py` | Lấy từ và cặp từ từ danh mục đã xuất bản và hướng dẫn. Chỉ đổi một từ khi từ đứng cạnh chứng minh từ mới. Đọc được Telex, VNI gõ sót và chữ không dấu. Tin nhắn trùng một tiêu đề chủ đề (“phương pháp bottom-up”, “chỉ số CII”) được giữ nguyên, trừ khi chữ sửa ra cũng là tiêu đề. |
 | Ý trong hội thoại | `meant.py` | “Ý mình là…”, “không phải, …” sửa câu ngay trước đó. “Ý mình là luận văn ấy” sau “mượn sách được bao lâu” được đọc là “mượn luận văn được bao lâu”. |
 | Cách nói thường gặp | `service_questions.py` | Danh sách cách nói, mỗi cách nói dẫn tới một câu hỏi mẫu. |

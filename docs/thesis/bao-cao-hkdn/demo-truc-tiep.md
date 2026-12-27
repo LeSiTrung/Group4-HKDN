@@ -48,6 +48,7 @@ Dùng khi bạn tự tay thao tác trên `https://junndung.tech` cho Hội đồ
 | A4 | `Sách cùng tác giả cuốn số 2` | Các tài liệu khác có tên tác giả đó. | |
 | A5 | `Tìm tài liệu cho đồ án học máy`, rồi `Tóm tắt cuốn số 1` và `So sánh cuốn số 1 và cuốn số 2` | Từ khóa nên tra, bốn tài liệu, phần tóm tắt lấy từ biểu ghi và bảng đối chiếu hai tài liệu. | "Phần tóm tắt lấy nguyên từ biểu ghi. Cuốn nào chưa có thì trợ lý nói chưa có." |
 | A6 ★ | `17h còn mở không?` | Trả lời theo ngày hôm nay, kèm lịch, địa chỉ, ảnh hướng dẫn và nguồn. Vào Chủ nhật, trợ lý báo nghỉ. | "Quy định lấy từ tài liệu của thư viện, có nguồn để mở ra đối chiếu." |
+| A6b ★ | `Có được mang laptop vào phòng đọc không?`, rồi bấm **Câu trả lời này được tạo thế nào?** | Từng bước tạo câu trả lời, có dùng AI hay không, trang nguồn và ngày đối chiếu. | "Mỗi câu trả lời tự cho biết nó đến từ đâu." |
 | A7 | `Quên mật khẩu OPAC thì làm sao? Tìm tài liệu số và tải ebook thế nào?` | Hai phần trả lời riêng, có ảnh từng bước. | "Một câu có hai ý thì trả lời đủ hai ý." |
 | A8 | `Có 2 cuốn trễ 3 ngày thì đóng bao nhiêu?` | 6.000 đồng, có cách tính. | "Phép tính do máy chủ làm, không giao cho mô hình AI." |
 | A9 ★ | Gõ lần lượt `thu vien o dau`, `gia han sahc the nao`, `sách lậptrình python`. | Địa chỉ ba cơ sở. Cách gia hạn sách. Sách lập trình Python. Câu đã sửa có dòng "Mình hiểu bạn muốn hỏi…". | "Gõ không dấu hoặc gõ sai vẫn hiểu." |
@@ -74,6 +75,7 @@ Dùng khi bạn tự tay thao tác trên `https://junndung.tech` cho Hội đồ
 | Bước | Thao tác | Màn hình hiện | Lời nói |
 |---|---|---|---|
 | B1 | `Mình đang mượn sách nào?` | Các phiếu của Minh An, hạn trả và mã phiếu. | "Chỉ chủ tài khoản thấy phiếu của mình." |
+| B1b ★ | `Hôm nay em cần làm gì?`, rồi `Mai em ghé lấy sách được không?` | Danh sách việc theo thứ tự gấp. Câu thứ hai trả lời được hay chưa theo hạn giữ sách và giờ mở cửa ngày mai, kèm những thứ cần mang. | "Câu này chatbot thông thường không trả lời được, vì phải biết phiếu của đúng người hỏi." |
 | B2 ★ | `Mượn giúp mình cuốn "Giáo trình lập trình python"`, bấm **Xác nhận đăng ký mượn** ngay trong khung chat. Ghi lại mã phiếu. | Mã phiếu dạng `#123`, hạn đến lấy sách. | "Trợ lý không tự mượn. Người dùng luôn là người bấm xác nhận." |
 | B3 | `Gia hạn sách giúp mình` | Cuốn gia hạn được và lý do những cuốn còn lại chưa gia hạn được. | |
 | B4 | Mở **Sách đang mượn**, bấm **Gia hạn**, xem hạn mới rồi đóng hộp thoại. Mở **Lịch sử mượn trả**. | Hạn trả mới hiện trước khi xác nhận. | "Mỗi cuốn gia hạn một lần, khi chưa quá hạn." |
@@ -175,6 +177,7 @@ Ba tài khoản bạn đọc trên web là dữ liệu nhóm tạo để trình 
 | Nhóm tính năng | Bước |
 |---|---|
 | Hỏi đáp có nguồn, ảnh hướng dẫn, nhiều ý trong một câu | A2, A6, A7 |
+| Cách tạo câu trả lời, kế hoạch ghé thư viện | A6b, B1b |
 | Nhớ ngữ cảnh, trích dẫn, sách cùng tác giả, tóm tắt, so sánh | A3, A4, A5 |
 | Từ chối câu ngoài phạm vi và câu chèn lệnh | A11, A12, A13 |
 | Đọc thành tiếng, nhập bằng giọng nói, chữ lớn, tương phản cao | A14, B9 |
