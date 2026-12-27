@@ -1877,7 +1877,10 @@ def _knowledge_reply(
     tracker = getattr(state, 'retrieval_metrics', None)
     if tracker is not None and hasattr(tracker, 'record_knowledge'):
         tracker.record_knowledge(retrieval.get('method', 'none'), degraded=bool(retrieval.get('degraded')))
-    ranked=retrieval['ranked']
+    # Extra evidence can improve suggestions and grounded generation. Keep the
+    # original scores and runner-up for ambiguity, conflicts and direct answers.
+    evidence_ranked = retrieval['ranked']
+    ranked = retrieval.get('decision_ranked', evidence_ranked)
     semantic=retrieval['method'] in ('hybrid','semantic')
     if (
         ranked
@@ -1887,6 +1890,7 @@ def _knowledge_reply(
         and not re.search(r'\b(?:may tinh|internet|wifi|laptop|pc|may tram|truy cap mang|mang internet|mang wifi)\b', intent_q)
     ):
         ranked = [pair for pair in ranked if pair[0]['category'] != 'computers']
+        evidence_ranked = [pair for pair in evidence_ranked if pair[0]['category'] != 'computers']
     extra_sources = None
     if not sensitive and (question.count('?') >= 2 or ';' in question):
         from .multi_source import joint_answer
@@ -1935,7 +1939,7 @@ def _knowledge_reply(
         combined=[row for row,_ in ranked[:2]]
         if multipart and all(row['status'] in ('reviewed_public','verified') and row['category'] not in ('hours','hours_reference','fees','policy','renewal') for row in combined):
             return result('\n\n'.join(row['answer'] for row in combined),sources=[source(row) for row in combined])
-        offered = [*nearest_question.choices(close), *(r['question'] for r,_ in ranked[:3])]
+        offered = [*nearest_question.choices(close), *(r['question'] for r,_ in evidence_ranked[:3])]
         return result('Có nhiều nội dung có thể liên quan. Bạn chọn câu hỏi gần nhất hoặc hỏi riêng từng ý nhé.', 'clarify', suggestions=list(dict.fromkeys(offered))[:4])
     if not sensitive and nearest_question.off_the_mark(state, original_question, (top['question'], *top['aliases']), close):
         # The best guide entry is about something else. Asking beats a sure answer to the wrong question.
@@ -1969,7 +1973,7 @@ def _knowledge_reply(
                           sources=[source(row) for row in extra_sources])
         if not extra_sources:
             return result('Mình chưa có đủ nguồn cho từng ý. Bạn hãy hỏi riêng từng câu để mình kiểm tra kỹ hơn.',
-                          'clarify', suggestions=[r['question'] for r,_ in ranked[:3]])
+                          'clarify', suggestions=[r['question'] for r,_ in evidence_ranked[:3]])
     unconfirmed = top['status']=='needs_confirmation'
     if top['category'] in ('hours','fees','policy') and top['status']!='verified':
         unconfirmed = True
@@ -2006,7 +2010,7 @@ def _knowledge_reply(
         answer += '\n\n' + confirmation + ' Mình chưa có căn cứ để xác nhận điều kiện áp dụng cho cuốn bạn định mượn.'
         unconfirmed = True
     elif len(selected)==1 and not unconfirmed and not sensitive and not direct_guide and not state.settings.testing and (semantic or score<0.85):
-        candidates = [r for r,_ in ranked[:3] if r['status']!='needs_confirmation' and r['category'] not in ('hours','fees','policy')]
+        candidates = [r for r,_ in evidence_ranked[:3] if r['status']!='needs_confirmation' and r['category'] not in ('hours','fees','policy')]
         candidate_ids={row['id'] for row in candidates}
         evidence=[excerpt for excerpt in retrieval['evidence'] if excerpt['source_id'] in candidate_ids]
         if (top['category'] == 'orientation' and not multipart
@@ -2033,7 +2037,7 @@ def _knowledge_reply(
                 'Mình chưa tìm thấy thông tin trả lời trực tiếp câu hỏi này trong tài liệu thư viện hiện có. '
                 'Bạn có thể chọn chủ đề gần nhất bên dưới hoặc nêu rõ hơn dịch vụ cần hỗ trợ.',
                 'clarify',
-                suggestions=[r['question'] for r,_ in ranked[:3]],
+                suggestions=[r['question'] for r,_ in evidence_ranked[:3]],
                 mode='rag',
             )
         elif provider_name()!='none':
