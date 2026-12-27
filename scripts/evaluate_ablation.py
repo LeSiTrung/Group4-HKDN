@@ -555,7 +555,7 @@ def canonical_sha256(obj: Any) -> str:
 STUDY_LAST_PACK = "public-library-2026-12-16.json"
 
 
-def load_corpus_variant(*, exclude_dec16: bool = False) -> list[dict[str, Any]]:
+def load_corpus_variant(*, exclude_dec16: bool = False, full: bool = False) -> list[dict[str, Any]]:
     """Load the study's Git-tracked public FAQ corpus with deterministic 1-based IDs."""
     directory = ROOT / "data/faq"
     pack_paths = [
@@ -563,7 +563,7 @@ def load_corpus_variant(*, exclude_dec16: bool = False) -> list[dict[str, Any]]:
         *sorted(
             p
             for p in directory.glob("public-library-*.json")
-            if p.name <= STUDY_LAST_PACK and not (exclude_dec16 and p.name == STUDY_LAST_PACK)
+            if (full or p.name <= STUDY_LAST_PACK) and not (exclude_dec16 and p.name == STUDY_LAST_PACK)
         ),
     ]
     rows: list[dict[str, Any]] = []
