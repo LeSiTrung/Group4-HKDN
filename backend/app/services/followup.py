@@ -173,7 +173,7 @@ def standalone(question, history):
 # --- Filters on the last search ---
 _ASK_LEAD = rf'(?:(?:chi|loc|lay|tim|xem|hien|liet ke|goi y|cho|{_WHO}|muon|can|co|con|nhung|cac|giup|them|loai|uu tien|thich|dang|co the) )*'
 _THING = r'(?:(?:cuon|quyen|sach|tai lieu|ket qua|loai|ban|cai|quyen sach)(?: (?:nao|gi))? )?'
-_END = r'(?: (?:thoi|khong|ko|nao|a|nua|di|duoc khong|co khong|thi sao|la duoc|nhe|voi|hon))*'
+_END = r'(?: (?:thoi|khong|ko|nao|a|nua|di|duoc khong|co khong|thi sao|la duoc|nhe|nha|ad|vay|voi|hon))*'
 _PRINT = re.compile(rf'{_ASK_LEAD}{_THING}(?:giay|ban giay|ban in|sach in|in){_END}')
 _DIGITAL = re.compile(rf'{_ASK_LEAD}{_THING}(?:ban so|tai lieu so|so|online|pdf|ebook|e book|dien tu|doc online|doc duoc online|doc truc tuyen|truc tuyen|tai duoc|toan van){_END}')
 _LANGUAGE = re.compile(rf'{_ASK_LEAD}{_THING}(?:bang |ban |viet bang )?tieng (?P<language>anh|viet){_END}')
@@ -468,11 +468,14 @@ def opens_search(question):
 _ORDINALS = {'dau': 1, 'dau tien': 1, 'thu nhat': 1, 'thu hai': 2, 'thu ba': 3, 'thu tu': 4, 'thu nam': 5}
 _THIS_ONE = re.compile(rf'(?:(?:con|the|vay|xem|chon|lay|cho|{_WHO}|muon xem|muon chon) )*(?:(?:cai|cuon|quyen|ban|sach) )?(?P<place>{"|".join(sorted(_ORDINALS, key=len, reverse=True))})(?: (?:thi sao|di|nhe|a|nha|giup|thoi))*')
 _BARE_NUMBER = re.compile(r'\b(?P<noun>cuốn|cuon|quyển|quyen) (?P<number>\d{1,2})\b(?! (?:năm|nam|ngày|ngay|tháng|thang|tuần|tuan)\b)', re.IGNORECASE)
+_ORDINAL_BOOK = re.compile(r'\b(cuốn|cuon|quyển|quyen) ((?:thứ|thu) (?:nhất|nhat|hai|ba|tư|tu|năm|nam))\b', re.IGNORECASE)
 _LAST = re.compile(r'\b(?P<noun>cuốn|cuon|quyển|quyen) (?:cuối cùng|cuoi cung|cuối|cuoi|chót|chot)\b', re.IGNORECASE)
 
 
 def spell_position(question, size):
     """"Tóm tắt cuốn 1" as "Tóm tắt cuốn số 1", and "cuốn cuối" as its number in a list of `size` books."""
+    if match := _ORDINAL_BOOK.search(question):
+        return _ORDINAL_BOOK.sub(f'{match[1]} số {_ORDINALS[normalize(match[2])]}', question, count=1)
     if _LAST.search(question):
         return _LAST.sub(rf'\g<noun> số {size}', question)
     return _BARE_NUMBER.sub(r'\g<noun> số \g<number>', question)
