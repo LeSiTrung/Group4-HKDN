@@ -174,3 +174,31 @@ def test_still_open_rewrite_leaves_other_questions_alone():
 
     for question in ('Cuốn này còn mở bán không', 'Phòng gym mở không', 'Mở tài khoản không được', 'Link không mở được', 'Kho mở là gì'):
         assert 'mở cửa' not in expand_library_terms(question).lower(), question
+
+def test_campus_and_day_after_short_followup(client):
+    turns = []
+    for question, expected in (
+        ('thư viện cơ sở 1 làm việc khung giờ nào ạ', 'B301A'),
+        ('còn cs 2 thì s ạ', 'P003'),
+        ('thế bên cơ sở 3 ngày t7', '08:30–16:30'),
+    ):
+        reply = client.post('/api/chat', json={'message': question, 'history': turns}).json()
+        assert expected in reply['answer'] and reply['sources'], reply
+        turns.extend([{'role': 'user', 'content': question}, {'role': 'assistant', 'content': reply['answer'], 'summary': reply['summary']}])
+    assert 'cơ sở 3' in reply['answer'] and 'Thứ Bảy' in reply['answer']
+
+
+@pytest.mark.parametrize(('question', 'expected'), [
+    ('lich lam viec co so 1 voi 3', ('B301A', 'Tô Ký')),
+    ('cho e xin opening hours cs 2 với', ('P003', '07:30')),
+    ('cn thư viện uth có cho vô ngồi học ko', ('Chủ nhật', 'nghỉ phục vụ')),
+    ('mai bên cs3 có mở buổi sáng khum', ('Tô Ký', 'Thứ Ba')),
+    ('hôm nay 18h qua cs2 còn kịp ko', ('Có, cơ sở 2 mở cửa lúc 18:00', '18:30')),
+    ('cs2 mở lúc nào và mượn sách cần gì', ('P003', 'thẻ bạn đọc')),
+    ('mượn tối đa mấy cuốn với trong bao lâu vậy ạ', ('5 cuốn', '14 ngày')),
+])
+def test_colloquial_hours_and_combined_requests(client, monkeypatch, question, expected):
+    monkeypatch.setattr('app.services.opening_hours.today', lambda: date(2026, 12, 7))
+    reply = client.post('/api/chat', json={'message': question}).json()
+    assert all(term in reply['answer'] for term in expected), reply['answer']
+    assert reply['sources']

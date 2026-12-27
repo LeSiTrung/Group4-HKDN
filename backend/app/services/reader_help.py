@@ -939,7 +939,7 @@ _YES_NO = r'(?:duoc|dc|co|khong|ko|k|hong)'
 _HOW = r'(?:the nao|nhu the nao|lam sao|ra sao|cach|kieu gi|o dau|cho nao|lam gi|huong dan)'
 _SELF = r'(?:toi|minh|em|e)'
 
-_PAID = r'(?:thanh toan|chuyen khoan|dong (?:phi|phat|tien)|nop (?:phi|phat|tien)|tra (?:phi|tien phat)|quet (?:ma|qr))'
+_PAID = r'(?:thanh toan|chuyen (?:khoan|tien)|dong (?:phi|phat|tien)|nop (?:phi|phat|tien)|tra (?:phi|tien phat)|quet (?:ma|qr))'
 _PAYMENT_TROUBLE = _asks(
     rf'\b(?:da|vua|moi|lo) {_PAID}\b(?!.*\bmuon (?:tiep|them|sach)\b).*\b(?:chua|khong thay|van|sao|hai lan|2 lan)\b',
     r'\b(?:thanh toan|vnpay|giao dich|dong phi)\b.*\b(?:that bai|loi|khong thanh cong|chua thanh cong|khong duoc|bi huy|het han|bi treo|dang cho|doi soat|chua cap nhat|chua xac nhan)\b',
@@ -1127,14 +1127,14 @@ _CLAUSES = (
     (_renewal, re.compile(rf'{_LEAD}gia han(?: them)?(?: sach| tai lieu)?(?: them)?(?: (?:may|bao nhieu) lan)?{_TAIL}')),
     (_pay_fee, _FOLLOWUP_PAY),
     (_late_fee, re.compile(rf'{_LEAD}(?:muc )?phi(?: phat)?{_TAIL}')),
-    (_loan_term, re.compile(r'^(?:(?:duoc|trong|toi da|giu|la) )*(?:bao lau|may ngay|bao nhieu ngay)(?: a| vay)?$')),
+    (_loan_term, re.compile(r'^(?:(?:duoc|trong|toi da|giu|la) )*(?:bao lau|may ngay|bao nhieu ngay)(?: (?:a|vay|nhi|ad))*$')),
     (_borrow_online, re.compile(rf'{_LEAD}(?:dang k[iy] )?muon(?: sach| tai lieu)?(?: (?:online|truc tuyen|qua mang))?{_TAIL}')),
 )
 _SPLIT = re.compile(
-    r'\s*[,;?]\s+(?:(?:và|va|rồi|còn)\s+)?|\s+(?:và|va|với lại|voi lai|đồng thời|dong thoi|cũng như|cung nhu)\s+', re.IGNORECASE)
+    r'\s*[,;?]\s+(?:(?:và|va|rồi|còn)\s+)?|\s+(?:và|va|với lại|voi lai|(?:với|voi)(?= (?:trong |được |duoc )?(?:bao lâu|bao lau|mấy ngày|may ngay)\b)|đồng thời|dong thoi|cũng như|cung nhu)\s+', re.IGNORECASE)
 # Another route answers these well on its own, so one half may be passed to it.
 _ELSEWHERE = re.compile(
-    r'\b(?:mo cua|dong cua|may gio|gio (?:mo|phuc vu|lam viec)|dia chi|(?:mat|quen) the|(?:mat|rach|hong|uot) sach)\b')
+    r'\b(?:mo cua|mo luc nao|dong cua|may gio|gio (?:mo|phuc vu|lam viec)|dia chi|(?:mat|quen) the|(?:mat|rach|hong|uot) sach)\b')
 _CAVEAT = re.compile(r'^(?:Đây là mức phí|Các trang quy định|Hạn mức áp dụng|Chatbot không tự ghi|Truy cập trực tiếp|Địa chỉ:)')
 # A line another half already explains in full.
 _REPEATS = ((_late_fee, '- Trả trễ bị tính phí'), (_renewal, '- Cần thêm thời gian'))

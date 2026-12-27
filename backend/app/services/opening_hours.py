@@ -14,7 +14,7 @@ from .reader_id_guidance import mentioned_reader_credentials, reader_card_guidan
 from .replies import is_courtesy, result, source
 
 HOURS_INTENT = re.compile(
-    r'\b(mo cua|dong cua|lich phuc vu|gio phuc vu|lich lam viec|thoi gian phuc vu|'
+    r'\b(mo cua|dong cua|lich phuc vu|gio phuc vu|lich lam viec|thoi gian phuc vu|lam viec khung gio nao|opening hours|'
     r'mo tu may (?:gio|h)|mo may (?:gio|h)|may (?:gio|h) mo|'
     r'dong (?:(?:luc|vao) )?may (?:gio|h)|mo (?:den|toi) may (?:gio|h))\b'
 )
@@ -82,10 +82,10 @@ _DISPLAYED_CLOSED_DIRECT = re.compile(
     r'^khong co so [123] nghi phuc vu vao (?P<weekday>' + HOURS_DAY
     + r')(?: (?P<date>\d{2} \d{2} \d{4}))? luc (?P<hour>\d{2})h(?P<minute>\d{2})\b')
 HOURS_CAMPUS_FOLLOWUP = re.compile(
-    r'(?:'+_FOLLOWUP_LEAD+r' )?(?:(?:o|tai) )?'+_HOURS_CAMPUS_EXPR+r'(?: cua truong)?(?: '+HOURS_CLOCK+r')?(?: thi sao| khong)?(?: a)?')
+    r'(?:'+_FOLLOWUP_LEAD+r' )?(?:(?:o|tai|ben) )?'+_HOURS_CAMPUS_EXPR+r'(?: cua truong)?(?: '+HOURS_CLOCK+r')?(?: thi s(?:ao)?| khong)?(?: a)?')
 HOURS_CAMPUS_DAY_FOLLOWUP = re.compile(
     r'(?:'+_FOLLOWUP_LEAD+r' )?(?:'
-    r'(?:(?:o|tai) )?'+_HOURS_CAMPUS_EXPR+r' (?:(?:vao|ngay) )?'+_HOURS_DAY_EXPR
+    r'(?:(?:o|tai|ben) )?'+_HOURS_CAMPUS_EXPR+r' (?:(?:vao|ngay) )?'+_HOURS_DAY_EXPR
     +r'|'+_HOURS_DAY_EXPR+r' (?:(?:o|tai) )?'+_HOURS_CAMPUS_EXPR
     +r')(?: '+HOURS_CLOCK+r')?(?: thi sao| khong)?(?: a)?')
 HOURS_NOW = r'(?:con|dang) mo(?: cua)?'
@@ -99,8 +99,10 @@ def asks_library_hours(q):
     return (HOURS_INTENT.search(q)
             or (LUNCH_HOURS.search(q) and re.search(HOURS_PLACE,q))
             or (re.search(HOURS_PLACE,q) and (
-                re.search(r'\bmo (?:(?:luc|vao|tu|den|toi) \d{1,2}|(?:hom nay|ngay mai|ngay mot|ngay kia)\b)',q)
-                or re.search(r'\b(?:co mo(?!(?: (?:lop|buoi|khoa|tai khoan|the|dich vu|hoi thao|chuong trinh|tap huan|lien|rong)\b))|mo khong|mo chua|da mo chua|'+HOURS_NOW+r'|co lam viec|co phuc vu|gio lam viec|co nghi|nghi khong|(?:mo|dong) (?:luc|tu|den|toi) may (?:gio|h))\b',q))))
+                re.search(r'\bcon kip\b', q) and re.search(HOURS_CLOCK, q)
+                or re.search(r'\bcho (?:vao|vo) (?:ngoi )?hoc\b', q) and re.search(rf'\b(?:{_HOURS_DAY_EXPR})\b', q)
+                or re.search(r'\bmo (?:(?:luc|vao|tu|den|toi) \d{1,2}|(?:hom nay|ngay mai|ngay mot|ngay kia)\b)',q)
+                or re.search(r'\b(?:co mo buoi (?:sang|chieu|toi)|co mo(?!(?: (?:lop|buoi|khoa|tai khoan|the|dich vu|hoi thao|chuong trinh|tap huan|lien|rong)\b))|mo luc nao|mo khong|mo chua|da mo chua|'+HOURS_NOW+r'|co lam viec|co phuc vu|gio lam viec|co nghi|nghi khong|(?:mo|dong) (?:luc|tu|den|toi) may (?:gio|h))\b',q))))
 
 
 def campus_hours(default, overrides=None, campuses=LIBRARY_CAMPUSES, addresses=None):
@@ -168,7 +170,7 @@ def _parse_displayed_schedule(content):
 
 def requested_campuses(query):
     branches = set(re.findall(r'\b(?:co so|cs)\s*(\d+)\b',query))
-    for match in re.finditer(r'\b(?:co so|cs)\s*(\d+(?:(?: va)? \d+\b(?!\s*(?:gio|h|phut|thang)\b|[:/-]\s*\d))+)',query):
+    for match in re.finditer(r'\b(?:co so|cs)\s*(\d+(?:(?: (?:va|voi))? \d+\b(?!\s*(?:gio|h|phut|thang)\b|[:/-]\s*\d))+)',query):
         branches.update(re.findall(r'\d+',match[1]))
     named_branches=set()
     for branch, place in LIBRARY_CAMPUS_NAMES.items():

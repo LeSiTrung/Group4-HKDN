@@ -25,7 +25,40 @@ _REPORT = f'Muốn góp ý thêm, bạn gửi qua:\n{CONTACT_LINES}'
 
 # The first match decides. `^…$` patterns cover the whole question; the others look for words nothing else uses.
 _ENTRIES = (
-    # What the website itself does.
+    # What the website itself does. Describe permissions without looking up an account.
+    _entry(
+        r'^(?:(?:admin|quan tri vien|thu thu|toi|em|minh|muon|can|cach) )*(?:them|tao) (?:tai khoan )?(?:ban doc|nguoi dung)(?: moi)?(?: (?:o dau|the nao|lam sao|tren web))*$',
+        '**Chỉ quản trị viên mới thêm được người dùng trong trang quản trị.** Mở phần quản lý người dùng, tạo tài khoản và chọn vai trò bạn đọc. '
+        'Bạn đọc cũng có thể tự đăng ký trên website. Đừng gửi mật khẩu qua chat.',
+        ['Đăng ký tài khoản thế nào?', _STAFF], topics=()),
+    _entry(
+        r'^(?:(?:toi|minh|em|la|thu thu|admin|can|muon|cach|huong dan) )*(?:import|nhap) (?:file |tep )?(?:excel |xlsx )?(?:danh sach |danh muc )?(?:sach|tai lieu)(?: (?:tu|file|excel|xlsx|the nao|o dau))*$',
+        '**Thủ thư và quản trị viên có thể nhập danh mục từ Excel.** Trong phần quản lý tài liệu, tải tệp mẫu, điền dữ liệu theo các cột mẫu rồi tải tệp lên. '
+        'Kiểm tra bản xem trước và các dòng báo lỗi trước khi xác nhận nhập.',
+        [_STAFF], topics=()),
+    _entry(
+        r'^(?:ban doc|sinh vien|sv|nguoi dung)(?: co)?(?: quyen| duoc| the)? (?:sua|cap nhat|chinh sua) (?:thong tin |bieu ghi )?(?:sach|tai lieu)(?: (?:duoc|dc|khong|ko|k))*$',
+        '**Bạn đọc không thể sửa danh mục.** Nếu thấy sai nhan đề, tác giả hoặc năm xuất bản, bạn gửi đường dẫn biểu ghi và nội dung cần sửa cho thủ thư kiểm tra.',
+        ['Góp ý cho thư viện ở đâu?', _STAFF]),
+    _entry(
+        r'^(?:(?:toi|minh|em|la|thu thu|admin|can|muon|cach) )*(?:xem|loc|tim) (?:danh sach |cac )?(?:phieu muon |phieu |sach )?qua han (?:o dau|cho nao|the nao|trong trang quan tri)$',
+        '**Thủ thư hoặc quản trị viên** mở phần quản lý mượn trả và lọc trạng thái **Quá hạn**. Mình không hiển thị danh sách bạn đọc trong chat. '
+        'Nếu bạn muốn kiểm tra phiếu của mình, hãy đăng nhập và mở **Sách đang mượn**.',
+        [_LOANS, _STAFF], topics=()),
+    _entry(
+        r'\b(?:khong|ko|k|chua) (?:thay|vao duoc|mo duoc|truy cap duoc) (?:trang|muc|khu vuc) (?:quan tri|admin)\b',
+        '**Khu vực quản trị dành cho thủ thư và quản trị viên.** Tài khoản bạn đọc chỉ dùng các chức năng dành cho bạn đọc. '
+        'Nếu được phân công quản lý, bạn kiểm tra lại tài khoản đăng nhập và nhờ quản trị viên xác nhận vai trò.',
+        ['Không đăng nhập được thì làm sao?', _STAFF], topics=()),
+    _entry(
+        r'^(?:(?:toi|minh|em|muon|can|cach) )*(?:doi|sua|cap nhat) (?:dia chi )?(?:mail|email)(?: (?:ca nhan|trong|ho so|tai khoan|dang nhap|ban doc|tren web|o dau|the nao|lam sao|sao))*$',
+        f'Website chưa có chức năng tự đổi email đăng nhập. Nếu bạn không còn dùng được email cũ, hãy nhờ thư viện kiểm tra tài khoản trước khi đăng ký lại.\n\n{CONTACT_LINES}',
+        [_STAFF], 'needs_confirmation'),
+    _entry(
+        r'^(?=.*\b(?:dspace|thu vien so)\b)(?=.*\b(?:o nha|tai nha|tu xa|ngoai truong|wifi truong|mang truong)\b)(?=.*\b(?:vao|truy cap|dung|doc|dang nhap)\b)(?!.*\b(?:proquest|ebook|opac|csdl|sach ve)\b)',
+        '**Bạn thử mở https://thuvienso.ut.edu.vn/home và đăng nhập bằng tài khoản thư viện số.** '
+        'Mình chưa có xác nhận rằng mọi tài liệu đều cần mạng trường. Nếu chỉ thấy tóm tắt hoặc không mở được toàn văn, gửi đường dẫn tài liệu cho thủ thư kiểm tra quyền truy cập.\n\n'
+        + CONTACT_LINES, ['Đăng ký tài khoản thư viện số UTH thế nào?', _STAFF], 'needs_confirmation'),
     _entry(
         r'\b(?:coi|cot|thao|mang|di|xo|de)(?: \w+){0,2} (?:giay|giay dep|dep)\b.*\b(?:thu vien|phong doc|ben ngoai|vao|khong|dau)\b(?<!an toan)',
         'Mình chưa thấy quy định về cởi giày hay mang dép ở thư viện. Thông báo của LIC từ 10/06/2024 chỉ nêu đồng phục: sinh viên mặc áo của trường khi đến thư viện.\n\n'

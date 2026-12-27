@@ -66,15 +66,16 @@ def _restore_terms(state, words):
     rest = words[2:] if first else words[:-2]
     restored = []
     # For three syllables ("nền kinh tế"), the two pairs must agree on the middle one.
-    for left, right in list(pairwise(rest))[::1 if len(rest) == 3 else 2]:
+    step = 1 if len(rest) == 3 else 2
+    for start in range(0, len(rest) - 1, step):
+        left, right = rest[start:start + 2]
         pairs = [(known.forms[a], known.forms[b]) for a in known.spelled.get(left, ()) for b in known.spelled.get(right, ())]
         best = max(pairs, key=lambda pair: known.count_as_typed(*pair), default=None)
         if not best or known.count_as_typed(*best) < _SEEN:
             return None
-        if len(restored) == 2 and len(rest) == 3:
-            if restored.pop() != best[0]:
-                return None
-        restored.extend(best)
+        if start == 1 and restored[-1] != best[0]:
+            return None
+        restored[start:] = best
     return ' '.join([first, *restored] if first else [*restored, last])
 
 

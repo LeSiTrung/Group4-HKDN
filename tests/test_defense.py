@@ -49,6 +49,19 @@ def test_demo_copies_only_public_books_and_keeps_accounts_separate(tmp_path, nam
     assert rows(dsn, "SELECT count(*) FROM knowledge")[0][0] > 1
 
 
+def test_demo_import_keeps_the_last_partial_batch(tmp_path, names):
+    source = tmp_path / "catalog.jsonl.gz"
+    empty = dict.fromkeys(defense.COLUMNS.split(","), "")
+    count = defense.CATALOG_BATCH_SIZE + 1
+    with gzip.open(source, "wt", encoding="utf8") as lines:
+        for number in range(count):
+            print(json.dumps({**empty, "title": f"Book {number}", "kind": "books", "source_url": f"https://example.org/{number}",
+                              "checked_at": "2026-01-01", "published": True}), file=lines)
+    dsn = defense.own_database("defense_batches")
+    defense.prepare(dsn, source)
+    assert rows(dsn, "SELECT count(DISTINCT title) FROM books_discovery WHERE published") == [(count,)]
+
+
 def test_demo_admin_uses_its_own_store(tmp_path, monkeypatch, names):
     import getpass
     import secrets

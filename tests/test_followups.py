@@ -292,3 +292,16 @@ def test_numbers_after_the_loan_list_mean_those_loans(app):
     assert (renew['type'], renew['suggested_action'], renew['title']) == ('manage_loan', 'renew', 'Nguyên lý kế toán')
     cancel = talk.say('hủy cuốn 2')['circulation_action']
     assert (cancel['suggested_action'], cancel['title']) == ('cancel', 'Kinh tế vi mô')
+
+def test_courtesy_preserves_language_and_more_filters(guest):
+    guest.say('sách python')
+    english = titles(guest.say('có bản tiếng anh không vậy'))
+    assert set(english) == {'Python for Everybody', 'Python Crash Course', 'Python Cookbook', 'Fluent Python'}
+    more = guest.say('thêm vài cuốn nữa nha ad')
+    assert 'nữa**' not in more['answer']
+    assert all('Python' in title for title in titles(more))
+
+
+def test_spelled_ordinal_with_availability_question(guest):
+    listed = titles(guest.say('sách python'))
+    assert titles(guest.say('quyển thứ ba còn bản nào ko')) == [listed[2]]
