@@ -8,6 +8,9 @@ from app.services.knowledge import today
 from fastapi.testclient import TestClient
 
 RECORDS = (
+    ('Hàng hải : Maritime Studies', 'Lê An', '2014'),
+    ('Từ điển kinh tế', 'Trần Văn An', '2013'),
+    ('Giáo trình cơ khí đại cương', 'Lê Trí', '2015'),
     ('Trí tuệ nhân tạo', 'Mai Hà', '2021'),
     ('An Introduction to Machine Learning', 'Bình', '2020'),
     ('Dự báo bằng học máy : Luận văn thạc sĩ', 'Hoàng', '2024'),
@@ -37,9 +40,12 @@ def client(tmp_path_factory):
     with TestClient(app, headers={'X-Requested-With': 'LibraryAssistant'}) as opened:
         with app.state.db() as db:
             for i, (title, author, year) in enumerate(RECORDS):
+                english = title in {'Từ điển kinh tế', 'Hàng hải : Maritime Studies'}
                 book = save_book(db, BookInput(
                     title=title, author=author, year=year, kind='books',
-                    description='Ngôn ngữ: Tiếng Việt\nLần xuất bản: 2',
+                    subjects='Hàng hải; Tiếng Anh' if english else '',
+                    description='Ngôn ngữ: Tiếng Anh' if english
+                    else 'Ngôn ngữ: Tiếng Việt\nLần xuất bản: 2',
                     source_url=f'https://opacthuvien.ut.edu.vn/opac/ODetail.aspx?intItemId={8000+i}',
                     checked_at=today(), published=True))
                 if title.startswith('Động cơ'):
@@ -170,3 +176,65 @@ def test_unknown_topic_does_not_invent_a_reading_list(ask):
     reply = ask('bí đề tài tốt nghiệp ngành zzzqqq')
     assert reply['status'] == 'needs_confirmation' and 'lic@ut.edu.vn' in reply['answer']
     assert not reply['books']
+
+
+@pytest.mark.parametrize(('message', 'expected'), [
+    ('muon 1 lan 6 cuon co dc ko', 'tối đa 5'),
+    ('em tới quầy nào để trả giáo trình', 'quầy mượn'),
+    ('trễ hạn hai cuốn mỗi cuốn 4 ngày bị tính sao', '2 × 4'),
+    ('em ở cơ sở quận 12 thì trả sách ở đâu', '70 Tô Ký'),
+    ('mat khau web quen mat roi ad', 'mã'),
+    ('đổi email đã đăng kí ở đâu ạ', 'chưa cho tự đổi'),
+    ('đăng nhập opac bằng tài khoản web này được không', 'ba tài khoản riêng'),
+    ('em cần tải bản pdf giáo trình về laptop để đọc offline được ko', 'Quyền xem và tải'),
+    ('từ nhà vào thư viện số có được không ad', 'thuvienso.ut.edu.vn'),
+    ('em ra trường rồi còn mượn được không', 'hỏi thư viện'),
+    ('em sắp làm khóa luận về logistics, nên tham khảo sách gì', 'Chủ đề nghiên cứu'),
+])
+def test_reader_variations(ask, message, expected):
+    assert expected in ask(message)['answer']
+
+
+def test_waiting_for_a_loan(ask):
+    assert 'nhận sách tại quầy' in ask('em muốn đem sách về ký túc xá thì làm thế nào')['answer']
+    ask('mang theo giấy tờ gì vậy')
+    assert 'thời gian chờ' in ask('đợi bao lâu')['answer']
+
+
+def test_lunch_at_previous_campus(ask):
+    ask('sáng mai cs3 mấy giờ mở')
+    answer = ask('ở đó có làm việc buổi trưa ko')['answer']
+    assert 'trưa' in answer and 'cơ sở 3' in answer
+
+
+def test_list_variations(ask):
+    books = ask('sách động cơ diesel')['books']
+    authors = ask('cho em xin tên tác giả')['answer']
+    assert all(b['author'] in authors for b in books)
+    ask('cuốn nào ra gần đây nhất')
+    assert ask('còn mấy bản vậy')['answer'].count('3/3') == 2
+
+
+def test_polite_author_request(ask):
+    assert ask('em cần sách của thầy Nguyễn Viết Trung')['status'] == 'answered'
+
+
+def test_availability_by_title_and_author(ask):
+    reply = ask('ad có cuốn Cầu bê tông cốt thép của Nguyễn Viết Trung ko')
+    assert [b['title'] for b in reply['books']] == ['Cầu bê tông cốt thép'] * 2
+
+
+def test_digital_subject_wording():
+    from app.services.everyday import tidy
+    assert tidy('tìm sách số về quản trị kho') == 'Tìm tài liệu số về quản trị kho'
+
+
+def test_new_mechanical_engineering_student(ask):
+    books = ask('sách hay cho sinh viên năm nhất ngành cơ khí')['books']
+    assert books[0]['title'] == 'Giáo trình cơ khí đại cương'
+
+
+def test_language_followup_keeps_title_matches_over_broad_shelf_tags(ask):
+    ask('sách hàng hải')
+    books = ask('có bản tiếng Anh không')['books']
+    assert [b['title'] for b in books] == ['Hàng hải : Maritime Studies']

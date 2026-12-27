@@ -106,7 +106,9 @@ def study_answer(state, text):
         r"\b(?:bi|chua biet chon|goi y|xin y tuong|tu van chon|kho chon|chua co) (?:y tuong |chon )?de tai\b"
         r"(?: (?:tot nghiep|khoa luan|do an|luan van|nghien cuu|nganh|ve|mon))* (?P<subject>.+?)(?: qua| voi| a)*$", q
     )
-    research = bool(seeking_topic) or bool(
+    research = bool(seeking_topic or re.search(
+        r"\b(?:lam|viet) (?:khoa luan|do an|luan van) (?:tot nghiep )?ve .+ (?:nen|can) (?:tham khao|doc) (?:sach|tai lieu)\b", q
+    )) or bool(
         re.search(r"\b(?:do an|khoa luan|nghien cuu)\b", q)
         and re.search(r"\b(?:tim|goi y|de xuat|can|xin|tra cuu)\b.{0,45}\btai lieu\b", q)
         and not re.search(

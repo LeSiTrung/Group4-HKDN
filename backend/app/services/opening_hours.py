@@ -90,7 +90,7 @@ HOURS_CAMPUS_DAY_FOLLOWUP = re.compile(
     +r')(?: '+HOURS_CLOCK+r')?(?: thi sao| khong)?(?: a)?')
 HOURS_NOW = r'(?:con|dang) mo(?: cua)?'
 LUNCH_HOURS = re.compile(
-    r'\b(?:nghi trua|xuyen trua|thong trua|mo cua buoi trua|mo buoi trua|'
+    r'\b(?:nghi trua|lam viec buoi trua|xuyen trua|thong trua|mo cua buoi trua|mo buoi trua|'
     r'buoi trua.{0,30}(?:co )?(?:mo|dong|nghi)|(?:mo|dong|nghi)(?: cua)? (?:vao )?buoi trua)\b'
 )
 

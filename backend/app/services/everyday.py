@@ -261,6 +261,14 @@ def tidy(question):
         return f'Tìm sách “{quoted["title"].strip()}”'
     if re.fullmatch(r'(?:sach|cuon sach|tai lieu) (?:cua ai|do ai viet)', normalize(question)):
         return 'Tác giả là ai?'
+    q = normalize(question)
+    if re.fullmatch(r'(?:em |minh |toi )?mat khau(?: web| website| tai khoan)*(?: em| minh| toi)? (?:quen|khong nho)(?: mat| roi| nua| ad| a)*', q):
+        return 'Quên mật khẩu tài khoản web thì làm sao?'
+    if re.search(r'\b(?:dem|mang|muon) (?:sach|giao trinh) ve (?:ky tuc xa|ktx)\b', q) and re.search(r'\b(?:lam sao|the nao|cach)\b', q):
+        return 'Mượn sách trên website thế nào?'
+    question = re.sub(r'(?i)\b(?:mượn|muon) (?:một|mot|1) (?:lần|lan|lúc|luc) (?=\d+ )', 'mượn ', question)
+    question = re.sub(r'(?i)\b(?:sách số|sach so) (?:về|ve) ', 'tài liệu số về ', question)
+    question = re.sub(r'(?i)^(?:(?:cho|em|mình|minh|tôi|toi|xin) )+tên tác giả[?!.]*$', 'Tác giả là ai?', question)
     question = _LAST_CO.sub(r'\1', question)
     # "Kinh Phật" folds to the word for a fine.
     question = re.sub(r'(?i)\b(?:kinh\s+)?phật(?!\w|\s+(?:giáo|học|pháp|tử|bà|đản|sự))', 'phật giáo', question)
@@ -290,6 +298,12 @@ def tidy(question):
     elif written and len(question.split()) <= 14:
         question = f"Tìm {written['noun'].lower()} của tác giả {written['name']}"
     question = _BORROW_FOR.sub(r'\1', _WHOSE.sub('', question, count=1), count=1)
+    question = re.sub(r'(?i)^(?:em|mình|minh|tôi|toi) (?:cần|can|muốn tìm|muon tim) (?=(?:sách|sach) (?:của|cua) )', '', question)
+    named = re.fullmatch(
+        rf'(?i)(?:ad |thư viện |thu vien )?(?:có|co) (?:cuốn|cuon|quyển|quyen) '
+        rf'(.+? (?:của|cua) (?:{_FAMILY})(?: [^\W\d_]+){{1,5}}) (?:không|khong|ko|k)(?: ạ)?[?.!]*', question)
+    if named:
+        question = 'sách ' + named[1]
     question = _WHICH_PAPER.sub(r'\1', _WHOSE_THESIS.sub(r'\1', _HONORIFIC.sub(r'\1', question)))
     question = re.sub(r'(?i)^(?:tra|tìm|tim) (?:giúp|giup|giùm|gium|hộ|ho) (?=(?:sách|sach) (?:của|cua) )', '', question)
     question = re.sub(r'(?i)^books? (?=(?:về|ve) )', 'sach ' if question.isascii() else 'sách ', question)

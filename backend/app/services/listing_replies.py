@@ -65,7 +65,7 @@ from .topic_request import (
 
 _LIST_NEWEST = re.compile(
     r'(?:(?:vay|the|con|trong (?:do|so do|danh sach(?: nay)?)|thi) )*(?:(?:sach|cuon|quyen|tai lieu|ban)(?: nao)? )?'
-    r'(?:(?:la|xuat ban|co nam) )*(?P<order>moi|cu|gan day) nhat(?: (?:la )?(?:cuon|quyen|sach)(?: nao)?| vay| the| a)*'
+    r'(?:(?:la|ra|xuat ban|co nam) )*(?P<order>moi|cu|gan day) nhat(?: (?:la )?(?:cuon|quyen|sach)(?: nao)?| vay| the| a)*'
 )
 _LIST_AVAILABLE = re.compile(
     r'(?:(?:vay|the|con|trong (?:do|so do|danh sach(?: nay)?)|may|nhung|cac|thi) )*(?:(?:sach|cuon|quyen|tai lieu)(?: (?:nao|nay|do|tren))* )?'
@@ -409,6 +409,9 @@ def refined_reply(state, wanted):
         found = fitting or found
     # A shelf label such as "TV Logistics" also covers statistics and securities. Books naming the topic go first.
     titled = {book['id'] for book in found if names_topic(wanted.topic, [{'title': book['title']}])}
+    if wanted.language and titled:
+        # A broad shelf tag alone is not evidence for a language edition of the requested subject.
+        found = [book for book in found if book['id'] in titled]
     if wanted.newest:
         found = sorted(found, key=book_year, reverse=True)
     if strict or wanted.newest:
