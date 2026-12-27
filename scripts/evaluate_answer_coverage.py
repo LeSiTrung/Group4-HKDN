@@ -71,6 +71,13 @@ def citation_ids(sources, refs):
     return sorted(ids)
 
 
+def reply_kind(result):
+    response = result["response"]
+    if response["answer"].startswith(assistant.CLOSEST_GUIDE):
+        return "closest_guide"
+    return response["status"]
+
+
 def measure(cases, state, rows, ids):
     refs = {ids[row["id"]]: replies.source(row) for row in rows}
     results = []
@@ -99,6 +106,9 @@ def measure(cases, state, rows, ids):
     summary = {
         "n": len(results),
         "statuses": Counter(r["response"]["status"] for r in results),
+        "helpful": sum(bool(r["matched"]) for r in labeled),
+        "helpful_by_kind": Counter(reply_kind(r) for r in labeled if r["matched"]),
+        "unsupported_by_kind": Counter(reply_kind(r) for r in results if not r["expected"]),
         "median_ms": median(r["ms"] for r in results),
     }
     if labeled:

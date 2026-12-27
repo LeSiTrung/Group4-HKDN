@@ -291,6 +291,43 @@ def supported_guide(text, rows):
     return row
 
 
+def closest_guide(question, rows, retrieval):
+    """Suggest a passage after abstention. Fused scores are not semantic margins."""
+    if retrieval['degraded'] or not retrieval['ranked']:
+        return None
+    full_text = _bm25_rank(question, rows)
+    if not full_text:
+        return None
+    semantic = retrieval.get('semantic_leads', ())
+    first = retrieval['ranked'][0][0]
+    terms = tokens(question) - _RERANK_FUNCTION_WORDS - _SUPPLEMENT_GENERIC
+    if semantic and semantic[0][1] >= 0.5:
+        row, score = semantic[0]
+        if row['id'] != full_text[0]:
+            if score < 0.65 or (len(semantic) > 1 and score - semantic[1][1] < 0.1):
+                return None
+            if len(terms.intersection(_words(row))) < 2:
+                return None
+    else:
+        # Unaccented queries can have no vector hits. Require the keyword
+        # leader and full text to agree, with both a phrase and broad overlap.
+        row = first
+        if row['id'] != full_text[0]:
+            return None
+        matched = terms.intersection(_words(row)) | terms.intersection(_answer_terms(row['answer']))
+        if len(matched) < max(4, len(terms) * 0.5):
+            return None
+        if not any(a in matched and b in matched and f'{a} {b}' in normalize(row['answer'])
+                   for a, b in itertools.pairwise(normalize(question).split())):
+            return None
+    if (row['category'] not in ('opac', 'resources', 'web_resources', 'digital_library', 'orientation',
+                                'about', 'support', 'library_rules', 'desk_rules', 'reading_room', 'computers', 'publishing')
+            or row['status'] not in ('verified', 'reviewed_public', 'needs_confirmation') or not row.get('source_url')
+            or any(r['id'] != row['id'] and normalize(r['question']) == normalize(row['question']) for r in rows)):
+        return None
+    return row
+
+
 def _clause_sources(question, rows, by_id):
     """Consider only a clause's best hit, with two specific terms in its metadata."""
     clauses = []
@@ -499,6 +536,7 @@ def retrieve_knowledge(question, rows, vectors=None, *, index_rows=None):
     return {
         'ranked': ranked,
         'decision_ranked': decision_ranked,
+        'semantic_leads': tuple(itertools.islice(semantic_rows.values(), 2)),
         'evidence': evidence,
         'method': method,
         'degraded': degraded,

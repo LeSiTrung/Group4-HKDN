@@ -224,7 +224,13 @@ from .replies import (
     result,
     source,
 )
-from .retrieval import expand_library_terms, retrieve_knowledge, supported_guide
+from .retrieval import (
+    closest_guide,
+    expand_library_terms,
+    hybrid_search_enabled,
+    retrieve_knowledge,
+    supported_guide,
+)
 from .topic_request import (
     NOTHING_NAMED,
     book_year,
@@ -1161,13 +1167,14 @@ def _reply_about_named_book(ctx, criteria, group_room_info):
                 subject = None if any(criteria.get(name) for name in ('year', 'exclude_terms', 'quoted_title')) else _subject_with_an_owner(state, original_question, criteria['authors'], user, depth)
                 if subject:
                     return subject
-                return result(
+                fallback = result(
                     'Chưa có biểu ghi khớp đồng thời các tiêu chí bạn nêu trong danh mục đã rà soát của chatbot. '
                     f'Điều này không chứng minh thư viện không có sách. Bạn có thể kiểm tra trực tiếp trên {markdown_link("OPAC Thư viện UTH", OPAC_HOME_URL)} hoặc gửi kèm mã OPAC.',
                     'not_found',
                     sources=[{'title': 'Mở OPAC thư viện', 'url': OPAC_HOME_URL, 'checked_at': None}],
                     mode='catalog',
                 )
+                return _suggest_guide(ctx, fallback)
     return None
 
 
@@ -1552,7 +1559,7 @@ def _book_search_reply(
         return {**result('Chưa thấy kết quả theo từ khóa. '+notice+' Bạn có thể thử lại hoặc đổi từ khóa.',
                          'needs_confirmation',
                          suggestions=[original_question],mode='catalog'),'books':[],'context_query':question}
-    return nothing_found(original_question, question)
+    return _suggest_guide(ctx, nothing_found(original_question, question))
 
 
 def _campus_capacity(ctx, location):
@@ -1852,15 +1859,47 @@ _ASKS_LOAN_TERM = re.compile(
 )
 
 
-def _specific_guides(ctx, rows, anchor=None):
-    """Use a specific published guide only when each clause has its own support."""
+def _can_offer_guide(ctx):
     q = ctx.intent_q
-    if (ctx.history or ctx.book_id or ctx.raw_opac_id or ctx.question != ctx.unquoted or ctx.depth
+    return not (ctx.history or ctx.book_id or ctx.raw_opac_id or ctx.question != ctx.unquoted or ctx.depth
             or len(ctx.question) > 300 or '://' in ctx.question or presses_for_a_figure(q)
             or _ASKS_FEE.search(q) or _ASKS_LOAN_TERM.search(q) or asks_library_hours(q)
             or re.search(r'\b(?:gia han|mat khau|tai khoan|quy dinh|dat cho|gia ca)\b', q)
             or re.search(r'\b(?:tiền|tien)\b', ctx.question, re.IGNORECASE)
-            or NON_LIBRARY_SERVICE.search(q) or OUTSIDE_TASK.search(q)):
+            or NON_LIBRARY_SERVICE.search(q) or OUTSIDE_TASK.search(q))
+
+
+CLOSEST_GUIDE = 'Mình chưa chắc đây là điều bạn hỏi. Hướng dẫn gần nhất: '
+
+
+def _suggest_guide(ctx, fallback, retrieval=None):
+    """Only replace generic dead ends, never a search result, action or follow-up."""
+    state, q = ctx.state, ctx.intent_q
+    if (state.settings.testing or os.getenv('ENABLE_VECTORS', 'true').lower() != 'true'
+            or not hybrid_search_enabled() or is_preview() or not _can_offer_guide(ctx)
+            or len(guide_parts(ctx.question)) != 1 or outside_definition(ctx.question)
+            or not (library_subject(q) or re.search(r'\b(?:hoc lieu|muc luc|tim nang cao|tap chi|bai bao)\b', q))):
+        return fallback
+    if fallback['mode'] == 'catalog' and (
+            fallback['status'] != 'not_found' or not re.search(r'\b(?:dich vu|thu tuc|mua|khi nhan)\b', q)
+            or re.search(r'\b(?:tim|tra cuu|goi y|tac gia|nhan de|isbn|sach ve|tai lieu ve)\b', q)):
+        return fallback
+    rows = ctx.published_rows()
+    if retrieval is None:
+        retrieval = retrieve_knowledge(ctx.question, rows, state.vectors)
+    row = closest_guide(ctx.question, rows, retrieval)
+    if not row or published_rows(state.db, ids=[row['id']]) != [row]:
+        return fallback
+    notice = '\n\nBạn hãy xác nhận với thủ thư trước khi áp dụng.' if row['status'] == 'needs_confirmation' else ''
+    answer = f'{CLOSEST_GUIDE}**{row["question"]}**\n\n{reader_guide(row)}{notice}'
+    return result(answer, 'needs_confirmation', [source(row)],
+                  suggestions=[s for s in fallback['suggestions'] if s != row['question']])
+
+
+def _specific_guides(ctx, rows, anchor=None):
+    """Use a specific published guide only when each clause has its own support."""
+    q = ctx.intent_q
+    if not _can_offer_guide(ctx):
         return None
     if not (library_subject(q) or re.search(r'\b(?:tap chi|bai bao|muc luc)\b', q)):
         return None
@@ -1922,7 +1961,7 @@ def _knowledge_reply(
     if not ranked and not procedure and not english_policy_subject and not library_question(question,history):
         # Nothing else reads the message, so a longer one may be a subject as well: "excel nâng cao cho kế toán".
         listing = None if book_id is not None or raw_opac_id or guidance or question != unquoted else _as_book_search(state, original_question, user, depth, longest=12)
-        return listing or _specific_guides(ctx, rows) or library_redirect(question)
+        return listing or _specific_guides(ctx, rows) or _suggest_guide(ctx, library_redirect(question))
     if not ranked and not procedure and not english_policy_subject and (
         not library_subject(question) or HOURS_CAMPUS_DAY_FOLLOWUP.fullmatch(normalized_clock_query(question))
     ):
@@ -2019,13 +2058,15 @@ def _knowledge_reply(
             if guide:
                 return guide
         offered = [*nearest_question.choices(close), *(r['question'] for r,_ in evidence_ranked[:3])]
-        return result('Có nhiều nội dung có thể liên quan. Bạn chọn câu hỏi gần nhất hoặc hỏi riêng từng ý nhé.', 'clarify', suggestions=list(dict.fromkeys(offered))[:4])
+        fallback = result('Có nhiều nội dung có thể liên quan. Bạn chọn câu hỏi gần nhất hoặc hỏi riêng từng ý nhé.', 'clarify', suggestions=list(dict.fromkeys(offered))[:4])
+        return fallback if sensitive else _suggest_guide(ctx, fallback, retrieval)
     if not sensitive and nearest_question.off_the_mark(state, original_question, (top['question'], *top['aliases']), close):
         # The best guide entry is about something else. Asking beats a sure answer to the wrong question.
         offered = nearest_question.choices(close)
         if not offered or bare_subject(original_question) and not library_subject(question):
-            return library_redirect(question)
-        return result(NOT_SURE_WHICH, 'clarify', suggestions=list(dict.fromkeys([*offered, 'Tôi muốn gặp thủ thư']))[:4])
+            return _suggest_guide(ctx, library_redirect(question), retrieval)
+        fallback = result(NOT_SURE_WHICH, 'clarify', suggestions=list(dict.fromkeys([*offered, 'Tôi muốn gặp thủ thư']))[:4])
+        return _suggest_guide(ctx, fallback, retrieval)
     if multipart and top['status'] in ('reviewed_public','verified') and top['category'] not in ('hours','hours_reference','fees','policy','renewal'):
         companion=next(
             (row for row, cand_score in ranked[1:3]
