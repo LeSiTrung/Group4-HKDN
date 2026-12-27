@@ -77,7 +77,7 @@ Sau buổi trình bày, đăng xuất các phiên và dừng bản ở máy trì
 
 **Về hệ thống**
 
-15. **Vì sao chọn PostgreSQL?** Nguyên mẫu đầu tiên dùng SQLite, nhanh khi ít người dùng nhưng mỗi lúc chỉ có một tiến trình ghi. PostgreSQL khóa theo dòng, hợp với nhiều người cùng đăng ký mượn. Nay hệ thống chỉ dùng PostgreSQL, từ kiểm thử tới máy chủ. Bảng 5.8 có số đo khi nhóm cân nhắc hai loại.
+15. **Vì sao chọn PostgreSQL?** PostgreSQL khóa theo từng dòng, phù hợp khi nhiều bạn đọc cùng đăng ký mượn. Dữ liệu, tìm toàn văn và bảng chờ đồng bộ nằm trong cùng một hệ quản trị nên một giao dịch ghi đủ hoặc không ghi gì. Ở mức 50 luồng, p95 của tra cứu là 481,70 ms (Bảng 5.7).
 16. **Qdrant hỏng thì sao?** Dữ liệu gốc vẫn ở PostgreSQL. Hệ thống tìm theo từ khóa và đồng bộ lại khi Qdrant hoạt động.
 17. **Vì sao yêu cầu cả 5 lượt dưới 500 ms, không dùng trung vị?** Trung vị che mất lượt chậm. Nhóm đo 100 yêu cầu mỗi lượt với 50 người dùng, trên 2.501 biểu ghi mẫu.
 18. **Quên mật khẩu thì làm thế nào?** Quản trị viên xác minh người yêu cầu rồi cấp mã 8 số, dùng một lần trong 30 phút. Khi cấu hình máy chủ thư, bạn đọc tự nhận mã qua email.

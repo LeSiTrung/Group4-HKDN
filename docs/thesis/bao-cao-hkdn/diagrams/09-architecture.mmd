@@ -1,0 +1,12 @@
+flowchart TB
+    U["Trình duyệt<br/>Bạn đọc, thủ thư, quản trị viên"] -->|HTTPS| C["Caddy<br/>Tiếp nhận kết nối"]
+    C --> S["Lớp bảo vệ<br/>Phiên đăng nhập, quyền, tần suất"]
+    subgraph APP["Máy chủ ứng dụng FastAPI"]
+      S --> N["Dịch vụ nghiệp vụ<br/>Tra cứu, mượn trả, học tập, quản trị"]
+      S --> H["Dịch vụ hỏi đáp<br/>Hiểu câu hỏi, tìm nguồn, kiểm tra"]
+    end
+    N --> P[("PostgreSQL 16<br/>Dữ liệu gốc, tìm toàn văn")]
+    H --> P
+    H --> Q[("Qdrant<br/>Chỉ mục vectơ E5-small")]
+    H --> O["Ollama<br/>Qwen3 1.7B chọn câu"]
+    P -->|Đồng bộ nền| Q

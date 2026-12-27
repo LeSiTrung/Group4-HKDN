@@ -8,7 +8,7 @@
 | Trình diễn trực tiếp | [Kịch bản từng bước cho mọi tính năng, bản ngắn và bản đầy đủ](demo-truc-tiep.md) | Markdown |
 | Dữ liệu và video trình diễn | `./scripts/defense.ps1 -Demo`, `output/bao-ve/video-demo.mp4` (không đưa vào Git) | [Hướng dẫn](../../getting-started.md#bộ-trình-diễn-có-sẵn-dữ-liệu) |
 | Ảnh giao diện | [Bạn đọc](images/ui-reader-workspace.png), [Mượn trả và phí trễ hạn](images/ui-loans-late-fees.png), [Quản trị](images/ui-admin-portal.png), [Nhập tệp và di động](images/ui-admin-import-mobile.png), [Mã QR](images/qr-junndung-tech.png) | |
-| Sơ đồ | [Đường ghi PostgreSQL](images/08-postgres.png) | [Mermaid](diagrams/) |
+| Sơ đồ | [Kiến trúc](images/09-architecture.png), [Tìm kiếm và đồng bộ](images/10-search-sync.png), [Hội thoại và đăng ký mượn](images/11-chat-loan-sequence.png), [Đường ghi PostgreSQL](images/08-postgres.png) | [Mermaid](diagrams/) |
 
 ## Bản nào là bản hiện hành
 

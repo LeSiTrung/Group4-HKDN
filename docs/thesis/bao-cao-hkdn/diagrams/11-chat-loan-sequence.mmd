@@ -1,0 +1,17 @@
+sequenceDiagram
+    participant B as Trình duyệt
+    participant S as Máy chủ ứng dụng
+    participant D as PostgreSQL, Qdrant
+    participant M as Mô hình Qwen3
+    B->>S: Gửi câu hỏi
+    S-->>B: Báo tiến độ (SSE)
+    S->>D: Tìm nguồn theo từ khóa và ngữ nghĩa
+    D-->>S: Các đoạn phù hợp
+    S->>M: Danh sách câu đánh số
+    M-->>S: Số thứ tự câu được chọn
+    S->>S: Kiểm tra số liệu, liên kết, nguồn
+    S-->>B: Câu trả lời kèm nguồn, thẻ sách
+    B->>S: Xác nhận đăng ký mượn
+    S->>D: Khóa tồn kho, kiểm tra hạn mức, ghi phiếu
+    D-->>S: Phiếu đã ghi
+    S-->>B: Mã phiếu và hạn nhận sách

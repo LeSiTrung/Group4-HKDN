@@ -1,0 +1,5 @@
+flowchart LR
+    A["Máy chủ<br/>ứng dụng"] -->|Ghi trong một giao dịch| B[("PostgreSQL 16<br/>Tài liệu, phiếu,<br/>kho tri thức")]
+    B -->|Cập nhật chỉ mục đảo| C["Tìm toàn văn<br/>GIN, pg_trgm"]
+    B -->|Cùng giao dịch| D["Bảng chờ<br/>vector_outbox"]
+    D -->|Tiến trình nền| E[("Qdrant<br/>Vectơ E5-small")]
