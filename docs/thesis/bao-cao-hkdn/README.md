@@ -4,7 +4,7 @@
 |---|---|---|
 | **Báo cáo hiện hành** | [Word khổ A4](Bao-cao-HKDN-Nhom4-UTH.docx) | Chính tệp Word |
 | Slide | [PDF 16:9, 13 slide chính và 4 slide phụ](bao-ve.pdf) | [PowerPoint](Bao-ve-HKDN-Nhom4-UTH.pptx), có lời nói trong phần ghi chú |
-| Kịch bản | [Lời dẫn 10 phút, sự cố, 22 câu hỏi phản biện](kich-ban.md) | Markdown |
+| Kịch bản | [Lời dẫn 10 phút, sự cố, 26 câu hỏi phản biện](kich-ban.md) | Markdown |
 | Trình diễn trực tiếp | [Kịch bản từng bước cho mọi tính năng, bản ngắn và bản đầy đủ](demo-truc-tiep.md) | Markdown |
 | Dữ liệu và video trình diễn | `./scripts/defense.ps1 -Demo`, `output/bao-ve/video-demo.mp4` (không đưa vào Git) | [Hướng dẫn](../../getting-started.md#bộ-trình-diễn-có-sẵn-dữ-liệu) |
 | Ảnh giao diện | [Bạn đọc](images/ui-reader-workspace.png), [Mượn trả và phí trễ hạn](images/ui-loans-late-fees.png), [Quản trị](images/ui-admin-portal.png), [Nhập tệp và di động](images/ui-admin-import-mobile.png), [Mã QR](images/qr-junndung-tech.png) | |

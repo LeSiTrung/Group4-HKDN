@@ -305,3 +305,11 @@ def test_courtesy_preserves_language_and_more_filters(guest):
 def test_spelled_ordinal_with_availability_question(guest):
     listed = titles(guest.say('sách python'))
     assert titles(guest.say('quyển thứ ba còn bản nào ko')) == [listed[2]]
+
+
+
+@pytest.mark.parametrize('place', ['cuốn thứ hai', 'quyển thứ 2', 'cuốn 2', 'cuốn số 2'])
+def test_similar_books_accepts_every_way_to_name_a_position(guest, place):
+    second = titles(guest.say('sách python'))[1]
+    reply = guest.say(f'có cuốn nào tương tự {place} không')
+    assert f'liên quan đến “{second}”' in reply['answer'] and titles(reply), reply['answer']

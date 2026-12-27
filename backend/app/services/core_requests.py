@@ -131,7 +131,7 @@ _REQUESTS = tuple((re.compile(rf'^{_BEFORE}(?:{pattern})(?: (?:a|ad|vay|the|nhi|
     (rf'(?:mssv|ma sinh vien) (?:dang nhap|login)(?: thu vien| web)? {_NO} (?:duoc|dc)', 'Không đăng nhập được thì làm sao?'),
     (rf'may tinh (?:phong doc|thu vien) (?:dung|xai|su dung) {_IF}', 'Tôi có thể sử dụng máy tính và Internet tại thư viện thế nào?'),
     (rf'{_PASSWORD} (?:wifi|wi fi)(?: phong doc| thu vien)?(?: (?:co so|cs) ?[123])?(?: la gi)?', 'Thư viện có wifi không?'),
-    (rf'(?:mat|roi|that lac) the (?:sinh vien|thu vien|ban doc) (?:thi )?(?:bao|lien he|nho) (?:ai|o dau)(?: (?:de|khoa|the|lai))*', 'Mất thẻ thư viện thì làm sao?'),
+    (r'(?:mat|roi|that lac) the (?:sinh vien|thu vien|ban doc) (?:thi )?(?:bao|lien he|nho) (?:ai|o dau)(?: (?:de|khoa|the|lai))*', 'Mất thẻ thư viện thì làm sao?'),
     (rf'giu sach (?:giup|gium|ho|cho|dum) {_WHO} {_TIME}', 'Đăng ký mượn rồi không đến lấy thì sao?'),
     (rf'(?:sach|cuon|quyen)(?: dang muon)? sap (?:den|toi|het) han(?: tra)?(?: ma)?(?: {_WHO})? chua doc xong(?: {_HOW})?', 'Gia hạn sách thế nào?'),
     (rf'nop (?:ban mem |ban cung |file )?{_THESIS}(?: cho thu vien)? (?:{_WHERE}|{_HOW})', 'Nộp khóa luận cho thư viện thế nào?'),

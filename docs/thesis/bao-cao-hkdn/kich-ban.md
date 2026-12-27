@@ -83,6 +83,13 @@ Sau buổi trình bày, đăng xuất các phiên và dừng bản ở máy trì
 21. **Còn thiếu gì để dùng chính thức?** Thư viện duyệt 21 mục chờ xác nhận, mức phí và thời gian giữ sách. Hai thủ thư chấm 43 cặp câu hỏi và nguồn. Thử với 12 đến 20 sinh viên. Thử tải dài 24 đến 72 giờ trên máy chủ của trường.
 22. **Mỗi người làm phần nào?** Trả lời theo bảng phân công ở đầu báo cáo. Mỗi thành viên nên mở được một tệp mã hoặc một ca kiểm thử thuộc phần mình.
 
+**So với chatbot khác**
+
+23. **Dự án hơn gì chatbot khác?** Nhóm nối việc hỏi với việc làm tại thư viện. Bạn đọc tìm sách của UTH, đăng ký mượn, thủ thư giao sách, website theo dõi hạn trả và phí. Câu trợ lý chưa trả lời được thành việc để thủ thư bổ sung *(slide 5)*.
+24. **ChatGPT cũng dẫn nguồn, vậy khác gì?** ChatGPT khi tìm trên web cũng có thể kèm liên kết. Ở đây, mô hình chỉ gửi số thứ tự câu, máy chủ lấy nguyên văn từ tài liệu và kiểm tra trước khi gửi. Chọn đúng nguyên văn vẫn có thể lệch ý hỏi, nên nhóm không nói là luôn đúng.
+25. **Trường đã có chatbot chưa?** Nhóm tìm thấy kho mã Bot-UTH về học vụ, chưa xác minh được đó là dịch vụ chính thức. Trước buổi bảo vệ nên hỏi lại thư viện hoặc giảng viên.
+26. **Có chứng minh được là tốt hơn không?** Chưa. Nhóm chưa thử các chatbot trên cùng bộ câu hỏi, chỉ đối chiếu theo tài liệu công khai.
+
 ## 5. Điểm dễ bị hỏi lại
 
 | Điểm | Cách trả lời | Mở ở đâu |

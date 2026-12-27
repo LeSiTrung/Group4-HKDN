@@ -1207,7 +1207,7 @@ def _similar_books_reply(ctx, ids, list_book_ids):
     """List books close to the one the reader is looking at."""
     book_id, intent_q, question, state = ctx.book_id, ctx.intent_q, ctx.question, ctx.state
     if re.fullmatch(r'(?:(?:co|tim|goi y|cho (?:em|toi|minh)) )?(?:(?:cuon|sach|quyen|tai lieu) (?:nao )?)?'
-                    r'(?:tuong tu|cung chu de|giong)(?: (?:voi )?(?:cuon|quyen|sach|tai lieu) (?:nay|do|ay|thu (?:nhat|hai|ba|tu|nam|[1-5])))?'
+                    r'(?:tuong tu|cung chu de|giong)(?: (?:voi )?(?:cuon|quyen|sach|tai lieu) (?:nay|do|ay|thu (?:nhat|hai|ba|tu|nam|[1-5])|so \d{1,2}))?'
                     r'(?: (?:nhung )?(?:bang )?tieng (?:viet|anh))?(?: (?:khong|nua|nhe|a))*', intent_q):
         number = book_position(question)
         choices = (list_book_ids or ids) if number else ids
