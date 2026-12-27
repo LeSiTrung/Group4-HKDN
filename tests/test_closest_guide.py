@@ -91,6 +91,8 @@ def test_pending_notice_link_and_alternative_survive(guide, turn, monkeypatch):
     "Giải bài tập địa hình thư viện",
     "Thư viện có phí sử dụng bản đồ địa hình không?",
     "Gia hạn bản đồ địa hình thư viện",
+    "Đặt trước bản đồ địa hình trên OPAC",
+    "Đăng ký mượn bản đồ địa hình của thư viện",
     "Tài khoản thư viện để mở bản đồ địa hình",
     "Giờ mở cửa thư viện bản đồ địa hình",
 ])

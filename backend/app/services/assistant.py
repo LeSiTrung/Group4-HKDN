@@ -1879,6 +1879,7 @@ def _suggest_guide(ctx, fallback, retrieval=None):
     if (state.settings.testing or os.getenv('ENABLE_VECTORS', 'true').lower() != 'true'
             or not hybrid_search_enabled() or is_preview() or not _can_offer_guide(ctx)
             or len(guide_parts(ctx.question)) != 1 or outside_definition(ctx.question)
+            or re.search(r'\b(?:dat|giu|dang k[iy]) (?:cho|truoc|muon|sach|giu)\b', q)
             or not (library_subject(q) or re.search(r'\b(?:hoc lieu|muc luc|tim nang cao|tap chi|bai bao)\b', q))):
         return fallback
     if fallback['mode'] == 'catalog' and (
