@@ -11,13 +11,21 @@ import readingRoom from '../assets/reading-room.webp'
 
 export const GUEST_CHAT_STORAGE_KEY = 'uth_guest_chat_v1'
 
-const starters = [
+const guestStarters = [
+  { icon: 'parcel', title: 'Lọc sách Logistics', text: 'Sách logistics tiếng Việt sau 2020' },
+  { icon: 'book', title: 'Nội quy phòng đọc', text: 'Có được mang laptop vào phòng đọc không?' },
+]
+
+const readerStarters = [
+  { icon: 'book', title: 'Lịch nhận sách', text: 'Mai em ghé lấy sách được không?' },
+  { icon: 'clock', title: 'Việc hôm nay', text: 'Hôm nay em cần làm gì?' },
+]
+
+const commonStarters = [
   { icon: 'search', title: 'Cách tra cứu tài liệu', text: 'Làm thế nào để tra cứu sách tại thư viện?' },
   { icon: 'book', title: 'Mượn & trả sách', text: 'Mượn sách trên website thế nào?' },
   { icon: 'clock', title: 'Giờ phục vụ', text: 'Tôi có thể kiểm tra giờ mở cửa ở đâu?' },
   { icon: 'globe', title: 'Thư viện số', text: 'Làm thế nào để truy cập tài liệu điện tử?' },
-  { icon: 'code', title: 'Gợi ý sách Python', text: 'Gợi ý sách tự học lập trình Python cho người mới bắt đầu' },
-  { icon: 'parcel', title: 'Tài liệu Logistics', text: 'Tìm giáo trình quản trị chuỗi cung ứng và logistics' },
 ]
 
 const contextExcerptMarker = '\n[Trích đoạn ngữ cảnh; phần còn lại không được gửi.]'
@@ -229,6 +237,7 @@ export default function ChatWindow({
   pendingPrompt = null,
   onConsumePrompt,
 }) {
+  const starters = [...(user?.role === 'reader' ? readerStarters : guestStarters), ...commonStarters]
   const draftKey = user || persistGuest ? 'uth-draft:' + (user?.id || 'guest') + ':' + (conversationId || 'new') : null
   const savedDraft = useMemo(() => {
     try { return draftKey ? sessionStorage.getItem(draftKey) : null } catch { return null }
