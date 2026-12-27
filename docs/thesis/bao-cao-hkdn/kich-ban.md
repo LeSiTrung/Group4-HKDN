@@ -1,21 +1,21 @@
-# Kịch bản bảo vệ HKDN trong 10 phút (12 slide chính, 4 slide phụ)
+# Kịch bản bảo vệ HKDN trong 10 phút (13 slide chính, 4 slide phụ)
 
 ## 1. Chuẩn bị
 
-Mở sẵn [slide](bao-ve.pdf), [báo cáo Word](Bao-cao-HKDN-Nhom4-UTH.docx) và trang `https://junndung.tech`. Tắt thông báo, kiểm tra tỷ lệ chiếu 16:9 và mạng của phòng.
+Mở sẵn [slide PowerPoint](Bao-ve-HKDN-Nhom4-UTH.pptx) (dự phòng: [PDF](bao-ve.pdf)), [báo cáo Word](Bao-cao-HKDN-Nhom4-UTH.docx) và trang `https://junndung.tech`. Tắt thông báo, kiểm tra tỷ lệ chiếu 16:9 và mạng của phòng.
 
 Muốn tự tay trình diễn từng tính năng trên web, dùng [kịch bản trình diễn trực tiếp](demo-truc-tiep.md): bản ngắn khoảng 8 phút, bản đầy đủ khoảng 25 đến 30 phút.
 
 Chuẩn bị ba phần trình diễn:
 
-1. **Trên trang web thật**, hỏi, tra cứu và đóng phí. Slide 9 có mã QR để Hội đồng tự hỏi trên điện thoại. Ba tài khoản bạn đọc đã có sẵn phiếu mượn, phí trễ hạn, tủ sách và lịch sử trò chuyện. Địa chỉ và mật khẩu nằm trong `output/bao-ve/tai-khoan-demo-live.txt`.
+1. **Trên trang web thật**, hỏi, tra cứu và đóng phí. Slide 10 có mã QR để Hội đồng tự hỏi trên điện thoại. Ba tài khoản bạn đọc đã có sẵn phiếu mượn, phí trễ hạn, tủ sách và lịch sử trò chuyện. Địa chỉ và mật khẩu nằm trong `output/bao-ve/tai-khoan-demo-live.txt`.
 2. **Trên bản chạy ở máy trình chiếu** `http://127.0.0.1:18091`, dùng cho thao tác của thủ thư, quản trị và khi mất mạng.
    - Mở Docker Desktop trước, vì bản này dùng PostgreSQL trong một container riêng. Chạy `./scripts/defense.ps1 -Build -Demo`. Lần đầu mất hơn một phút để nạp danh mục. Lệnh này đặt lại năm tài khoản mẫu rồi mở trang. Mật khẩu và mã phiếu nằm trong `output/bao-ve/tai-khoan-demo.txt`.
    - Mở ba cửa sổ trình duyệt tách biệt và đăng nhập sẵn: Nguyễn Minh An (bạn đọc), Phạm Thu Hà (thủ thư), Võ Hoàng Nam (quản trị).
    - Tập xong, chạy `./scripts/defense.ps1 -Reset` để đưa dữ liệu về trạng thái đầu rồi đăng nhập lại.
    - Tệp cho phần nhập liệu là `output/real-import-test/uth-sample-new-and-existing.csv`.
    - Bản này dùng dữ liệu riêng, tắt mô hình AI và tìm theo nghĩa để thao tác ổn định. Nói rõ điều này với Hội đồng.
-3. **Video dự phòng** `output/bao-ve/video-demo.mp4`, dài khoảng hai phút, quay đúng các thao tác ở slide 9, 10 và 11. Mở thử trên máy trình chiếu trước giờ bảo vệ. Muốn quay lại, xem dòng đầu của `scripts/record_demo.mjs`.
+3. **Video dự phòng** `output/bao-ve/video-demo.mp4`, dài khoảng hai phút, quay đúng các thao tác ở slide 10, 11 và 12. Mở thử trên máy trình chiếu trước giờ bảo vệ. Muốn quay lại, xem dòng đầu của `scripts/record_demo.mjs`.
 
 Các tài khoản trên trang thật là dữ liệu nhóm tạo để trình diễn. Không cộng các phiếu mượn, câu hỏi và lượt đánh giá này vào số người dùng thật khi trả lời Hội đồng.
 
@@ -23,23 +23,28 @@ Các tài khoản trên trang thật là dữ liệu nhóm tạo để trình di
 
 | Thời gian | Slide | Nội dung cần nói |
 |---|---|---|
-| 0:00–0:45 | 1–2 | Giới thiệu nhóm. Một câu hỏi của sinh viên cần ba loại thông tin: danh mục, tình trạng mượn và quy định. Mỗi loại có độ tin cậy khác nhau. |
-| 0:45–1:45 | 3–4 | PostgreSQL giữ dữ liệu gốc, chỉ mục tìm kiếm đồng bộ theo sau. Mô hình AI chỉ chọn số thứ tự câu trong nguồn, máy chủ kiểm tra rồi mới gửi. |
-| 1:45–2:30 | 5 | Tinh chỉnh mô hình nhúng trên dữ liệu UTH đưa Hit@5 từ 40,5% lên 87,5%. Bản nén INT8 chạy được trên CPU. |
-| 2:30–3:15 | 6 | Tìm kết hợp đạt Recall@5 92,36% trên 72 câu. Nói thẳng: hơn hẳn tìm theo nghĩa, còn so với từ khóa thì mới là xu hướng vì p sau hiệu chỉnh khoảng 0,15. |
-| 3:15–4:00 | 7 | 92/92 kịch bản, 62/62 ca tấn công. Vòng đầu chỉ đạt 26/30, nhóm sửa rồi thêm 32 ca mới. Nêu giới hạn của bộ kiểm thử. |
-| 4:00–4:45 | 8 | 50 người dùng cùng lúc, cả 5 lượt đo có p95 dưới 500 ms. Gợi ý học tập từ 1.671 xuống 29 ms. |
-| 4:45–6:00 | 9 | Mời Hội đồng quét mã. Hỏi “Gợi ý giáo trình logistics”, “17h còn mở không?”, “Mượn luận văn về nhà được không?”. Mở nguồn của một câu trả lời. |
-| 6:00–7:45 | 10 | Trên máy trình chiếu: Minh An đăng ký mượn, đọc mã phiếu. Thu Hà tìm mã phiếu, xác nhận giao. Tìm “binh”, nhận lại cuốn quá hạn, website chốt phí, bấm **Xác nhận đã thu**. Còn thời gian thì sang trang thật, đăng nhập Trần Quốc Bình và đóng 12.000 đồng qua VNPAY thử nghiệm. |
-| 7:45–8:45 | 11 | Đăng nhập Hoàng Nam. Chỉ biểu đồ ở trang tổng quan, mở **Việc cần theo dõi**, rồi nhập tệp CSV và dừng ở bản xem trước. Nếu còn thời gian, cấp mã đặt lại mật khẩu cho tài khoản bạn đọc. |
-| 8:45–10:00 | 12 | Kết quả, phần còn thiếu và ba bước tiếp theo. Mời Hội đồng đặt câu hỏi. |
+| 0:00–0:20 | 1 | Giới thiệu nhóm. Slide dùng hình tuyến đường: mỗi câu hỏi đi qua đủ các trạm kiểm tra rồi mới tới người đọc. |
+| 0:20–1:10 | 2 | Một câu hỏi cần ba loại thông tin: danh mục, tình trạng mượn và quy định. Mỗi loại có độ tin cậy khác nhau. |
+| 1:10–1:50 | 3 | Một website cho sinh viên, thủ thư và quản trị viên. |
+| 1:50–2:50 | 4 | Mô hình AI chỉ chọn số thứ tự câu trong nguồn, máy chủ kiểm tra rồi mới gửi. Đây là slide quan trọng nhất. |
+| 2:50–3:30 | 5 | Điểm riêng: hỏi xong tìm và mượn được sách ngay. Nói rõ nhóm đối chiếu theo tài liệu công khai, chưa thử các hệ thống khác trên cùng bộ câu hỏi. |
+| 3:30–4:10 | 6 | PostgreSQL giữ dữ liệu gốc. AI hoặc Qdrant dừng thì vẫn trả trích đoạn có nguồn. |
+| 4:10–4:50 | 7 | Huấn luyện lại mô hình tìm kiếm trên dữ liệu UTH đưa Hit@5 từ 40,5% lên 87,5%. |
+| 4:50–5:30 | 8 | Kết hợp hai cách tìm đạt 92,4% trên 72 câu. Hơn hẳn tìm theo nghĩa, còn so với từ khóa thì mới là xu hướng vì p sau hiệu chỉnh khoảng 0,15. |
+| 5:30–6:10 | 9 | Bộ kiểm thử đạt hết, nhưng câu hỏi mới vẫn còn sai. Nêu tỷ lệ và cách nhóm sửa. |
+| 6:10–7:10 | 10 | Mời Hội đồng quét mã. Hỏi “Gợi ý giáo trình logistics”, “17h còn mở không?”, “Mượn luận văn về nhà được không?”. Mở nguồn của một câu trả lời. |
+| 7:10–8:20 | 11 | Trên máy trình chiếu: Minh An đăng ký mượn, đọc mã phiếu. Thu Hà tìm mã phiếu, xác nhận giao. Tìm “binh”, nhận lại cuốn quá hạn, website chốt phí, bấm **Xác nhận đã thu**. Còn thời gian thì đóng 12.000 đồng qua VNPAY thử nghiệm trên trang thật. |
+| 8:20–9:10 | 12 | Đăng nhập Hoàng Nam. Mở câu chatbot chưa trả lời được, soạn câu trả lời và hỏi thử. |
+| 9:10–10:00 | 13 | Kết quả, phần chưa làm được và ba bước tiếp theo. Mời Hội đồng đặt câu hỏi. |
+
+Lời nói đầy đủ của từng slide nằm trong phần ghi chú của tệp PowerPoint, mở bằng **Presenter View**.
 
 Sau buổi trình bày, đăng xuất các phiên và dừng bản ở máy trình chiếu bằng `Ctrl+C`.
 
 ## 3. Khi có sự cố
 
 - **Mất mạng**: bỏ phần quét mã, chuyển sang `http://127.0.0.1:18091`. Danh mục và câu hỏi dịch vụ vẫn hoạt động.
-- **Bản ở máy trình chiếu không mở được sau 30 giây**: mở `video-demo.mp4`. Nếu máy không phát được video thì dùng ảnh ở slide 9, 10, 11 và 14.
+- **Bản ở máy trình chiếu không mở được sau 30 giây**: mở `video-demo.mp4`. Nếu máy không phát được video thì dùng ảnh ở slide 3, 10, 11 và 12.
 - **Mất kết nối ngay sau khi bấm đăng ký mượn**: tải lại **Sách đang mượn** để xem phiếu đã có chưa, rồi mới bấm lại.
 - **Câu trả lời chậm**: mô hình AI chạy trên CPU nên câu cần tổng hợp có thể mất vài giây. Hỏi câu về giờ mở cửa hoặc tra sách trong lúc chờ.
 
@@ -65,7 +70,7 @@ Sau buổi trình bày, đăng xuất các phiên và dừng bản ở máy trì
 11. **Tìm kết hợp có thật sự hơn từ khóa không?** Recall@5 cao hơn 6,02 điểm, 8 câu tốt hơn và 1 câu kém hơn. p = 0,034, nhưng sau hiệu chỉnh Holm cho tám phép so sánh thì khoảng 0,15. Nhóm coi là xu hướng và cần thêm câu hỏi *(slide 15)*.
 12. **Vì sao trên 24 câu bổ sung, Hit@1 lại giảm?** Giảm từ 83,3% xuống 75,0%, tức hai câu. Chênh lệch này không có ý nghĩa thống kê (p = 0,635), trong khi Recall@5 tăng từ 83,3% lên 89,6%.
 13. **Ai soạn bộ câu hỏi kiểm chứng?** Bộ 20 câu đóng băng được soạn với sự hỗ trợ của AI từ tài liệu công khai, trước khi xem câu trả lời của hệ thống. Bộ này chưa được thủ thư thẩm định.
-14. **Vì sao chọn mô hình 1,7B chạy tại chỗ?** Không tốn phí theo lượt, câu hỏi của sinh viên không gửi ra ngoài. Mô hình chỉ chọn câu nên không cần quá lớn *(slide 13)*.
+14. **Vì sao chọn mô hình 1,7B chạy tại chỗ?** Không tốn phí theo lượt, câu hỏi của sinh viên không gửi ra ngoài. Mô hình chỉ chọn câu nên không cần quá lớn *(slide 5)*.
 
 **Về hệ thống**
 
@@ -74,7 +79,7 @@ Sau buổi trình bày, đăng xuất các phiên và dừng bản ở máy trì
 17. **Vì sao yêu cầu cả 5 lượt dưới 500 ms, không dùng trung vị?** Trung vị che mất lượt chậm. Nhóm đo 100 yêu cầu mỗi lượt với 50 người dùng, trên 2.501 biểu ghi mẫu.
 18. **Quên mật khẩu thì làm thế nào?** Quản trị viên xác minh người yêu cầu rồi cấp mã 8 số, dùng một lần trong 30 phút. Khi cấu hình máy chủ thư, bạn đọc tự nhận mã qua email.
 19. **Dữ liệu cá nhân được bảo vệ ra sao?** Mật khẩu và mã đặt lại đều lưu dạng băm. Hàng đợi câu hỏi chưa trả lời được không kèm tên người hỏi. Tệp đọc riêng chỉ xử lý trong trình duyệt.
-20. **Sao lưu và khôi phục thế nào?** Cơ sở dữ liệu tự sao lưu lúc 02:00 mỗi ngày, đọc lại để kiểm tra và giữ 14 bản. Khi cần, khôi phục vào cơ sở dữ liệu riêng rồi đối soát phiếu mới phát sinh trước khi thay *(slide 16)*.
+20. **Sao lưu và khôi phục thế nào?** Cơ sở dữ liệu tự sao lưu lúc 02:00 mỗi ngày, đọc lại để kiểm tra và giữ 14 bản. Khi cần, khôi phục vào cơ sở dữ liệu riêng rồi đối soát phiếu mới phát sinh trước khi thay *(slide 17)*.
 21. **Còn thiếu gì để dùng chính thức?** Thư viện duyệt 21 mục chờ xác nhận, mức phí và thời gian giữ sách. Hai thủ thư chấm 43 cặp câu hỏi và nguồn. Thử với 12 đến 20 sinh viên. Thử tải dài 24 đến 72 giờ trên máy chủ của trường.
 22. **Mỗi người làm phần nào?** Trả lời theo bảng phân công ở đầu báo cáo. Mỗi thành viên nên mở được một tệp mã hoặc một ca kiểm thử thuộc phần mình.
 
@@ -82,7 +87,7 @@ Sau buổi trình bày, đăng xuất các phiên và dừng bản ở máy trì
 
 | Điểm | Cách trả lời | Mở ở đâu |
 |---|---|---|
-| Quy mọi cải thiện cho AI | Tách riêng định tuyến, tìm kiếm, chọn câu và kiểm tra | Slide 4, 6, 7 |
-| Số liệu đẹp quá mức | Nêu cỡ mẫu, khoảng tin cậy, p trước và sau hiệu chỉnh | Slide 6, 15 |
-| Nhầm kho của website với kho của trường | Nói rõ website quản lý kho riêng | Slide 10, 12 |
+| Quy mọi cải thiện cho AI | Tách riêng định tuyến, tìm kiếm, chọn câu và kiểm tra | Slide 4, 7, 8 |
+| Số liệu đẹp quá mức | Nêu cỡ mẫu, khoảng tin cậy, p trước và sau hiệu chỉnh | Slide 8, 9, 15 |
+| Nhầm kho của website với kho của trường | Nói rõ website quản lý kho riêng | Slide 11, 13 |
 | Chưa có khảo sát sinh viên | Trình bày phiếu và cách làm đã chuẩn bị, không đưa số giả định và không lấy số từ tài khoản mẫu | [Phiếu bạn đọc](../thu-nghiem-ban-doc.md) |

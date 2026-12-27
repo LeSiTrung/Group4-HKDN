@@ -67,7 +67,7 @@ Dùng khi bạn tự tay thao tác trên `https://junndung.tech` cho Hội đồ
 | A17 | Bấm **Xem chi tiết** ở một cuốn. | Thông tin đầy đủ, trích dẫn APA 7, IEEE, RIS, BibTeX, sách liên quan và **Hỏi trợ lý về tài liệu này**. | "RIS và BibTeX nhập được vào Zotero." |
 | A18 | Đổi **Tìm theo** thành **Câu hỏi tự nhiên**, gõ `tài liệu về ô nhiễm môi trường do tàu biển`. | Tài liệu về ô nhiễm dầu, khí thải tàu, dù tên không trùng từng chữ. | "Đây là tìm theo nghĩa, dùng mô hình nhúng nhóm tinh chỉnh." |
 | A19 | Nhấn `Ctrl+K`. | Ô **Tìm nhanh**. | |
-| A20 | Mời Hội đồng quét mã ở slide 9. | Trang tự co theo điện thoại. | "Mời thầy cô hỏi thử một câu bất kỳ." |
+| A20 | Mời Hội đồng quét mã ở slide 10. | Trang tự co theo điện thoại. | "Mời thầy cô hỏi thử một câu bất kỳ." |
 
 ## 3. Phần B: Bạn đọc Nguyễn Minh An
 
