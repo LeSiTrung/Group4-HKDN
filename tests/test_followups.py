@@ -336,5 +336,6 @@ def test_combined_range_and_language_evidence(guest):
 
 def test_combined_stock_is_never_inferred_from_default_copies(guest):
     reply = guest.say('sách python bản in tiếng Việt còn mượn được sau 2020')
+    assert reply['status'] == 'needs_confirmation'
     assert 'bỏ bộ lọc **còn bản cho mượn theo kho website**' in reply['answer']
     assert {b['year'] for b in reply['books']} == {'2021', '2024'}

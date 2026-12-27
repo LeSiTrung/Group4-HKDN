@@ -262,11 +262,14 @@ def combined_search(text):
     if len(flags) + bool(period) + bool(material) < 2 and not (
             'available' in flags or 'printed' in flags or re.search(rf'\b{_ORDER}\b', q)):
         return None
+    if flags.keys() == {'available'} and not period and not material and re.search(r'\b(?:khong|ko|k)$', q):
+        # Asking whether a particular title is available calls for each edition's status.
+        return None
     if 'printed' in flags and 'digital' in flags:
         return None
     topic = ' '.join(rest.split()[start[0].count(' '):])
     topic = re.sub(r'(?i)(?:\s+(?:và|va|thôi|thoi|nhé|nhe|nha|ạ|không|khong|ko|giúp em|giup em|với|voi))+$', '', topic)
-    if not topic or normalize(topic) in ('khong', 'ko', 'k', 'thoi') or len(topic) > 90 or is_no_subject(topic) or parse_language_study(text):
+    if not topic or normalize(topic) in ('khong', 'ko', 'k', 'thoi', 'co phai') or len(topic) > 90 or is_no_subject(topic) or parse_language_study(text):
         return None
     label, words = _KIND_NAMES[material] if material else ('', ())
     return Refinement(topic, kind='digital' if 'digital' in flags else 'books' if 'printed' in flags else 'all',

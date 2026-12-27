@@ -293,13 +293,16 @@ def filtered_topic_reply(state, question):
 LISTED = 5
 
 
+_AVAILABLE_LABEL = 'còn bản cho mượn theo kho website'
+
+
 def _matching(rows, wanted, stock):
     """Keep the topic fixed. A fallback must still satisfy every other condition."""
     from .advanced_search import field
 
     checks = []
     if wanted.available:
-        checks.append(('còn bản cho mượn theo kho website', lambda b: b['id'] in stock))
+        checks.append((_AVAILABLE_LABEL, lambda b: b['id'] in stock))
     if wanted.language:
         checks.append((LANGUAGES[wanted.language], lambda b: in_language(b, wanted.language)))
     if wanted.words:
@@ -323,7 +326,7 @@ def _matching(rows, wanted, stock):
             exact.append(book)
         elif len(missed) == 1:
             alternatives.setdefault(missed[0], []).append(book)
-    if not exact and not wanted.more and (len(checks) >= 2 or wanted.available):
+    if not exact and not wanted.more and (len(checks) >= 2 or wanted.available or wanted.words):
         for label, _ in checks:
             if label in alternatives:
                 limits.remove(label)
@@ -372,7 +375,7 @@ def refined_reply(state, wanted):
         # Do not rank a recent record by a loose subject match ahead of books naming the topic.
         phrase = normalize_catalog(wanted.topic)
         named = [b for b in found if f' {phrase} ' in f" {normalize_catalog(b['title'])} "]
-        found = sorted(named or found, key=book_year, reverse=True)
+        found = sorted(named if len(named) >= LISTED else found, key=book_year, reverse=True)
     distinct, titles = [], set()
     for book in found:
         key = (normalize_catalog(book['title']), book['kind'])
@@ -395,12 +398,16 @@ def refined_reply(state, wanted):
                 'Bạn xem mục lục, hoặc hỏi giảng viên cuốn hợp với môn học.')
     else:
         lead = f'Đây là {len(books)} {name}{order} về **{wanted.topic}**{level}{limit}.'
-    if wanted.available and not dropped and stock:
+    if wanted.available and dropped != _AVAILABLE_LABEL and stock:
         lead += ' ' + ', '.join(f"Cuốn {i}: {stock[b['id']][0] - stock[b['id']][1]} bản" for i, b in enumerate(books, 1)) + '.'
     if dropped:
-        lead = f'Chưa thấy đủ điều kiện. Mình bỏ bộ lọc **{dropped}**. {lead}'
+        reason = ('Kho website chưa xác nhận có bản rỗi phù hợp.' if dropped == _AVAILABLE_LABEL else
+                  f'Mình chưa thấy biểu ghi nào về **{wanted.topic}** ghi là {dropped} theo các điều kiện này.'
+                  if dropped == wanted.label else 'Chưa thấy đủ điều kiện.')
+        lead = f'{reason} Mình bỏ bộ lọc **{dropped}**. {lead}'
     hint = listing_answer(books, len(left)).split('. ', 1)[1]
-    return {**result(f'{lead} {hint}', sources=[{'title': b['title'], 'url': b['url'], 'checked_at': b['checked_at']} for b in books],
+    return {**result(f'{lead} {hint}', 'needs_confirmation' if dropped == _AVAILABLE_LABEL else 'answered',
+                     sources=[{'title': b['title'], 'url': b['url'], 'checked_at': b['checked_at']} for b in books],
                      suggestions=[*borrow_suggestions(state, books), *(['Còn cuốn nào khác không?'] if len(left) > LISTED else [])], mode='catalog'),
             'books': books, 'list_book_ids': [book['id'] for book in books], **context}
 
