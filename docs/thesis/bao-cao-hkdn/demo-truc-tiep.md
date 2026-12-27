@@ -138,7 +138,7 @@ Mã QR thử nghiệm không quét được bằng ứng dụng ngân hàng th�
 
 Bước này gây ấn tượng nhất với Hội đồng. Hãy tập ít nhất hai lần.
 
-1. Ở cửa sổ khách, hỏi `Nhóm làm trợ lý thư viện này gồm những ai?`. Trợ lý nói chưa tìm được thông tin đủ căn cứ.
+1. Ở cửa sổ khách, hỏi `Nhóm làm trợ lý thư viện này gồm những ai?`. Trợ lý nói chưa có thông tin về việc này.
 2. Ở cửa sổ quản trị, mở **Công việc hôm nay**, bấm **Viết câu trả lời mới** và điền:
 
 | Ô | Nội dung |

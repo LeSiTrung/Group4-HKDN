@@ -23,20 +23,20 @@ Các tài khoản trên trang thật là dữ liệu nhóm tạo để trình di
 
 | Thời gian | Slide | Nội dung cần nói |
 |---|---|---|
-| 0:00–0:20 | 1 | Giới thiệu nhóm. Slide dùng hình tuyến đường: mỗi câu hỏi đi qua đủ các trạm kiểm tra rồi mới tới người đọc. |
+| 0:00–0:20 | 1 | Giới thiệu nhóm và tên đề tài. Slide dùng hình tuyến đường: mỗi câu hỏi đi qua đủ các trạm kiểm tra rồi mới tới người đọc. |
 | 0:20–1:00 | 2 | Một câu hỏi cần ba loại thông tin: danh mục, tình trạng mượn và quy định. Mỗi loại có độ tin cậy khác nhau. |
 | 1:00–1:40 | 3 | Một website cho sinh viên, thủ thư và quản trị viên. |
 | 1:40–2:40 | 4 | Mô hình AI chỉ chọn số thứ tự câu trong nguồn, máy chủ kiểm tra rồi mới gửi. Đây là slide quan trọng nhất. |
-| 2:40–3:20 | 5 | Điểm riêng: hỏi xong tìm và mượn được sách ngay. Nói rõ nhóm đối chiếu theo tài liệu công khai, chưa thử các hệ thống khác trên cùng bộ câu hỏi. |
-| 3:20–4:00 | 6 | Hai điểm cần nhớ. “Mai em ghé lấy sách được không?” được trả lời từ phiếu của chính người hỏi, hạn giữ sách và giờ mở cửa ngày mai. Mỗi câu trả lời cho xem nó được tạo thế nào. |
+| 2:40–3:20 | 5 | So sánh theo tài liệu công bố của từng hệ thống. Ba điểm riêng: hỏi đáp gắn với mượn trả, AI chỉ chọn câu, mô hình chạy cục bộ. |
+| 3:20–4:00 | 6 | Hai tính năng nổi bật. “Mai em ghé lấy sách được không?” được trả lời từ phiếu của chính người hỏi, hạn giữ sách và giờ mở cửa ngày mai. Mỗi câu trả lời cho xem nó được tạo thế nào. |
 | 4:00–4:30 | 7 | PostgreSQL giữ dữ liệu gốc. AI hoặc Qdrant dừng thì vẫn trả trích đoạn có nguồn. |
-| 4:30–5:10 | 8 | Cùng một mô hình, 36 câu: trả lời theo trí nhớ đúng 1/24 và bịa 12 câu. Đọc tài liệu rồi tự viết đúng 10/24. Chọn câu có kiểm tra đúng 17/24, không bịa. Không suy ra cho ChatGPT. |
-| 5:10–5:45 | 9 | Kết hợp hai cách tìm đạt 92,4% trên 72 câu. Hơn hẳn tìm theo nghĩa, còn so với từ khóa thì mới là xu hướng vì p sau hiệu chỉnh khoảng 0,15. |
-| 5:45–6:20 | 10 | Bộ kiểm thử đạt hết, nhưng câu hỏi mới vẫn còn sai. Nêu tỷ lệ và cách nhóm sửa. |
+| 4:30–5:10 | 8 | Cùng một mô hình, 36 câu: trả lời theo trí nhớ đúng 1/24 và bịa 12 câu. Đọc tài liệu rồi tự viết đúng 10/24. Chọn câu có kiểm tra đúng 17/24, không bịa. |
+| 5:10–5:45 | 9 | Kết hợp hai cách tìm đạt 92,4% trên 72 câu. Cao hơn tìm theo nghĩa 27,8 điểm, có ý nghĩa thống kê. Cao hơn từ khóa 6 điểm, chưa có ý nghĩa thống kê (p khoảng 0,15). |
+| 5:45–6:20 | 10 | Các bộ hồi quy đạt hết, 4.624 kiểm thử tự động đạt. Nêu tỷ lệ 14–55% ở lượt hỏi đầu trên 17 bộ câu mới và quy trình cải tiến. |
 | 6:20–7:20 | 11 | Mời Hội đồng quét mã. Hỏi “Sách logistics tiếng Việt sau 2020”, “17h còn mở không?”, “Mượn luận văn về nhà được không?”. Mở nguồn của một câu trả lời. |
 | 7:20–8:30 | 12 | Trên máy trình chiếu: Minh An đăng ký mượn, đọc mã phiếu. Thu Hà tìm mã phiếu, xác nhận giao. Tìm “binh”, nhận lại cuốn quá hạn, website chốt phí, bấm **Xác nhận đã thu**. Còn thời gian thì đóng 12.000 đồng qua VNPAY thử nghiệm trên trang thật. |
 | 8:30–9:15 | 13 | Đăng nhập Hoàng Nam. Mở câu chatbot chưa trả lời được, soạn câu trả lời và hỏi thử. |
-| 9:15–10:00 | 14 | Kết quả, phần chưa làm được và ba bước tiếp theo. Mời Hội đồng đặt câu hỏi. |
+| 9:15–10:00 | 14 | Kết quả đạt được, hạn chế và hướng phát triển. Mời Hội đồng đặt câu hỏi. |
 
 Năm slide phụ (15 đến 19) để trả lời câu hỏi: huấn luyện mô hình tìm kiếm, tốc độ, kiểm định, bảo mật, phân công.
 
@@ -58,22 +58,22 @@ Sau buổi trình bày, đăng xuất các phiên và dừng bản ở máy trì
 **Về mượn trả**
 
 1. **Hai sinh viên cùng đăng ký cuốn cuối cùng thì sao?** Máy chủ kiểm tra số bản và ghi phiếu trong một giao dịch, nên chỉ một phiếu thành công. Nhóm có kiểm thử nhiều người cùng đăng ký cuốn cuối cùng trên PostgreSQL.
-2. **Sinh viên đăng ký rồi không đến lấy?** Phiếu giữ sách ba ngày. Quá hạn thì hệ thống tự hủy, trả bản sách về kho và ghi nhật ký. Số ngày là cấu hình, cần thư viện xác nhận.
+2. **Sinh viên đăng ký rồi không đến lấy?** Phiếu giữ sách ba ngày. Quá hạn thì hệ thống tự hủy, trả bản sách về kho và ghi nhật ký. Số ngày là tham số cấu hình.
 3. **Phí trễ hạn tính thế nào?** Số ngày quá hạn nhân mức phí, mặc định 1.000 đồng mỗi cuốn mỗi ngày. Khi thủ thư nhận lại sách, số tiền được chốt. Đổi mức phí về sau không làm đổi khoản cũ. Có thể đặt mức tối đa.
-4. **Vì sao là 1.000 đồng?** Trang của thư viện có chỗ ghi 500 đồng, có chỗ ghi 1.000 đồng. Nhóm để thành cấu hình, chatbot luôn nhắc hỏi lại thủ thư.
+4. **Vì sao là 1.000 đồng?** Trang của thư viện có chỗ ghi 500 đồng, có chỗ ghi 1.000 đồng. Nhóm để mức phí thành cấu hình, hiện đặt 1.000 đồng. Thủ thư đổi được mà không cần sửa mã.
 5. **Có đóng phí trực tuyến không?** Có luồng qua VNPAY ở môi trường thử nghiệm, không trừ tiền thật. Máy chủ chỉ ghi nhận khi VNPAY gửi xác nhận có chữ ký hợp lệ, nên sửa địa chỉ trên trình duyệt không xóa được phí. Nhóm đã chạy giao dịch 12.000 đồng và một lượt hủy trên cổng thử nghiệm. Khi trình diễn, chọn **Thẻ nội địa**, ngân hàng NCB và dùng thẻ mẫu của VNPAY, vì mã QR thử nghiệm không quét được bằng ứng dụng ngân hàng thật. Khoản dưới 10.000 đồng đóng tại quầy. Muốn thu thật, trường cần hợp đồng với VNPAY và tài khoản nhận tiền.
 6. **Bạn đọc có thể tự bấm đã trả không?** Không. Chỉ thủ thư hoặc quản trị viên xác nhận giao và nhận lại.
 7. **Có ghi sang hệ thống mượn trả đang dùng của trường không?** Chưa. Website quản lý kho riêng và dẫn liên kết OPAC để đối chiếu. Muốn nối cần thư viện cấp quyền API và thống nhất cách đối soát.
 
 **Về AI và số liệu**
 
-8. **Chatbot có bao giờ trả lời sai không?** Có thể. Hệ thống giảm rủi ro bằng cách chỉ dùng câu có trong nguồn, kiểm tra con số và liên kết, từ chối khi thiếu căn cứ. Kết quả 92/92 là kiểm thử hồi quy, chưa thay được thủ thư chấm câu hỏi mới.
+8. **Chatbot có bao giờ trả lời sai không?** Có thể. Hệ thống giảm rủi ro bằng cách chỉ dùng câu có trong nguồn, kiểm tra con số và liên kết, từ chối khi thiếu căn cứ. Trên 17 bộ câu hỏi mới, lượt hỏi đầu còn 14–55% câu yếu hoặc sai. Sau mỗi bộ, nhóm sửa nguyên nhân chung và thêm vào kiểm thử.
 9. **Chèn lệnh vào câu hỏi để lừa chatbot thì sao?** Câu hỏi và nguồn được tách khỏi chỉ thị, mô hình chỉ trả về số thứ tự câu. Bộ OWASP có 62 ca, đều đạt. Mục tri thức có câu ra lệnh cho AI cũng bị từ chối xuất bản.
 10. **Vì sao từng đạt 26/30 rồi mới lên 62/62?** Vòng đầu lộ bốn lỗi định tuyến. Nhóm giữ nguyên đề, sửa hệ thống và thêm 32 ca mới.
-11. **Tìm kết hợp có thật sự hơn từ khóa không?** Recall@5 cao hơn 6,02 điểm, 8 câu tốt hơn và 1 câu kém hơn. p = 0,034, nhưng sau hiệu chỉnh Holm cho tám phép so sánh thì khoảng 0,15. Nhóm coi là xu hướng và cần thêm câu hỏi *(slide 15)*.
+11. **Tìm kết hợp có thật sự hơn từ khóa không?** Recall@5 cao hơn 6,02 điểm, 8 câu tốt hơn và 1 câu kém hơn. p = 0,034, nhưng sau hiệu chỉnh Holm cho tám phép so sánh thì khoảng 0,15. Mức tăng này chưa có ý nghĩa thống kê, cần thêm câu hỏi để kết luận *(slide 17)*.
 12. **Vì sao trên 24 câu bổ sung, Hit@1 lại giảm?** Giảm từ 83,3% xuống 75,0%, tức hai câu. Chênh lệch này không có ý nghĩa thống kê (p = 0,635), trong khi Recall@5 tăng từ 83,3% lên 89,6%.
-13. **Ai soạn bộ câu hỏi kiểm chứng?** Bộ 20 câu đóng băng được soạn với sự hỗ trợ của AI từ tài liệu công khai, trước khi xem câu trả lời của hệ thống. Bộ này chưa được thủ thư thẩm định.
-14. **Vì sao chọn mô hình 1,7B chạy tại chỗ?** Không tốn phí theo lượt, câu hỏi của sinh viên không gửi ra ngoài. Mô hình chỉ chọn câu nên không cần quá lớn *(slide 5 và 6)*.
+13. **Ai soạn bộ câu hỏi kiểm chứng?** Nhóm soạn với sự hỗ trợ của AI từ tài liệu công khai của thư viện và chốt đáp án trước khi xem câu trả lời của hệ thống. Giai đoạn sau sẽ dùng câu hỏi thực tế của sinh viên.
+14. **Vì sao chọn mô hình 1,7B chạy tại chỗ?** Không tốn phí theo lượt, câu hỏi của sinh viên không gửi ra ngoài. Mô hình chỉ chọn câu nên không cần quá lớn *(slide 4 và 7)*.
 
 **Về hệ thống**
 
@@ -82,22 +82,22 @@ Sau buổi trình bày, đăng xuất các phiên và dừng bản ở máy trì
 17. **Vì sao yêu cầu cả 5 lượt dưới 500 ms, không dùng trung vị?** Trung vị che mất lượt chậm. Nhóm đo 100 yêu cầu mỗi lượt với 50 người dùng, trên 2.501 biểu ghi mẫu.
 18. **Quên mật khẩu thì làm thế nào?** Quản trị viên xác minh người yêu cầu rồi cấp mã 8 số, dùng một lần trong 30 phút. Khi cấu hình máy chủ thư, bạn đọc tự nhận mã qua email.
 19. **Dữ liệu cá nhân được bảo vệ ra sao?** Mật khẩu và mã đặt lại đều lưu dạng băm. Hàng đợi câu hỏi chưa trả lời được không kèm tên người hỏi. Tệp đọc riêng chỉ xử lý trong trình duyệt.
-20. **Sao lưu và khôi phục thế nào?** Cơ sở dữ liệu tự sao lưu lúc 02:00 mỗi ngày, đọc lại để kiểm tra và giữ 14 bản. Khi cần, khôi phục vào cơ sở dữ liệu riêng rồi đối soát phiếu mới phát sinh trước khi thay *(slide 17)*.
-21. **Còn thiếu gì để dùng chính thức?** Thư viện duyệt 21 mục chờ xác nhận, mức phí và thời gian giữ sách. Hai thủ thư chấm 43 cặp câu hỏi và nguồn. Thử với 12 đến 20 sinh viên. Thử tải dài 24 đến 72 giờ trên máy chủ của trường.
+20. **Sao lưu và khôi phục thế nào?** Cơ sở dữ liệu tự sao lưu lúc 02:00 mỗi ngày, đọc lại để kiểm tra và giữ 14 bản. Khi cần, khôi phục vào cơ sở dữ liệu riêng rồi đối soát phiếu mới phát sinh trước khi thay *(slide 19)*.
+21. **Còn thiếu gì để dùng chính thức?** Kết nối với hệ thống lưu thông của thư viện, thử nghiệm với 12 đến 20 sinh viên và đo tải kéo dài 24 đến 72 giờ. Báo cáo trình bày các việc này ở mục 5.6 và phần kết luận.
 22. **Mỗi người làm phần nào?** Trả lời theo bảng phân công ở đầu báo cáo. Mỗi thành viên nên mở được một tệp mã hoặc một ca kiểm thử thuộc phần mình.
 
 **So với chatbot khác**
 
 23. **Dự án hơn gì chatbot khác?** Nhóm nối việc hỏi với việc làm tại thư viện. Bạn đọc tìm sách của UTH, đăng ký mượn, thủ thư giao sách, website theo dõi hạn trả và phí. Trợ lý trả lời theo phiếu của chính người hỏi, ví dụ “Mai em ghé lấy sách được không?”. Mỗi câu trả lời cho xem nó được tạo thế nào. Câu chưa trả lời được thành việc để thủ thư bổ sung *(slide 5 và 6)*.
 24. **ChatGPT cũng dẫn nguồn, vậy khác gì?** ChatGPT khi tìm trên web cũng có thể kèm liên kết. Ở đây, mô hình chỉ gửi số thứ tự câu, máy chủ lấy đúng câu đó trong kho kiến thức và kiểm tra trước khi gửi. Kho này do nhóm soạn theo trang của thư viện, có liên kết và ngày đối chiếu. Chọn đúng câu vẫn có thể lệch ý hỏi, nên nhóm không nói là luôn đúng.
-25. **Trường đã có chatbot chưa?** Nhóm tìm thấy kho mã Bot-UTH về học vụ, chưa xác minh được đó là dịch vụ chính thức. Trước buổi bảo vệ nên hỏi lại thư viện hoặc giảng viên.
+25. **Trường đã có chatbot chưa?** Theo tài liệu công khai, nhóm tìm thấy kho mã Bot-UTH về học vụ. Nội dung đó khác phạm vi thư viện của đề tài.
 26. **Có chứng minh được là tốt hơn không?** Với chatbot khác thì chưa, nhóm chỉ đối chiếu theo tài liệu công khai. Nhóm đã so ba cách trả lời trên cùng mô hình, 36 câu hỏi. Mô hình trả lời theo trí nhớ đúng 1/24 câu có đáp án và bịa ở 12/36 câu. Ứng dụng đúng 17/24 và không bịa câu nào. Bộ câu nhỏ, nhóm tự soạn, công cụ AI chấm theo đáp án.
 
 ## 5. Điểm dễ bị hỏi lại
 
 | Điểm | Cách trả lời | Mở ở đâu |
 |---|---|---|
-| Quy mọi cải thiện cho AI | Tách riêng định tuyến, tìm kiếm, chọn câu và kiểm tra | Slide 4, 7, 8 |
-| Số liệu đẹp quá mức | Nêu cỡ mẫu, khoảng tin cậy, p trước và sau hiệu chỉnh | Slide 8, 9, 15 |
-| Nhầm kho của website với kho của trường | Nói rõ website quản lý kho riêng | Slide 11, 13 |
+| Quy mọi cải thiện cho AI | Tách riêng định tuyến, tìm kiếm, chọn câu và kiểm tra | Slide 4, 8, 9 |
+| Số liệu đẹp quá mức | Nêu cỡ mẫu, khoảng tin cậy, p trước và sau hiệu chỉnh | Slide 8, 9, 17 |
+| Nhầm kho của website với kho của trường | Nói rõ website quản lý kho riêng | Slide 12, 14 |
 | Chưa có khảo sát sinh viên | Trình bày phiếu và cách làm đã chuẩn bị, không đưa số giả định và không lấy số từ tài khoản mẫu | [Phiếu bạn đọc](../thu-nghiem-ban-doc.md) |
