@@ -660,3 +660,18 @@ def test_ascii_request_ignores_informal_ending():
 
 def test_english_search_stays_in_english_for_the_subject_parser():
     assert 'cho người mới' not in tidy('Are there any books on navigation for beginners?')
+
+
+@pytest.mark.parametrize('question', ['Em bị trầm cảm', 'em đang kiệt sức', 'Buồn quá không muốn học nữa'])
+def test_a_reader_in_low_spirits_is_not_sent_the_menu(question):
+    from app.services.everyday import _DISTRESS
+    from app.services.rag_service import normalize
+    assert _DISTRESS.search(normalize(question))
+    assert not _DISTRESS.search(normalize('Tìm sách về trầm cảm'))
+
+
+def test_telling_the_topic_is_not_asking_for_the_profile():
+    from app.services.dialog_memory import _ASK_PERSONAL_CUE
+    from app.services.rag_service import normalize
+    assert not _ASK_PERSONAL_CUE.search(normalize('tụi em làm đề tài giao thông công cộng, chưa có gì'))
+    assert _ASK_PERSONAL_CUE.search(normalize('đề tài của mình là gì'))

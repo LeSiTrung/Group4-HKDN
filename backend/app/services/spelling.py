@@ -42,7 +42,7 @@ truyện tranh, truyện ngắn, tiểu thuyết, truyện cổ tích, thơ tìn
 _NAMES = frozenset('wifi ebook ebooks opac dspace proquest online offline email website web login password chatbot turnitin zotero mendeley doi isbn apa ieee vnpay'.split())  # noqa: SIM905
 # Words every request may hold. They say nothing about the word beside them.
 _FILLERS = frozenset((  # noqa: SIM905
-    'sách về tìm kiếm cho em mình tôi có không cuốn quyển các những một vài và hay hoặc của với ở tại trong là gì nào này đó kia thì mà ạ nhé nha ơi giúp hộ cần muốn xin hỏi ad bạn đọc xem mượn ko k được bao nhiêu '
+    'sách về tìm kiếm cho em mình tôi tụi tui có không cuốn quyển các những một vài và hay hoặc của với ở tại trong là gì nào này đó kia thì mà ạ nhé nha ơi giúp hộ cần muốn xin hỏi ad bạn đọc xem mượn ko k được bao nhiêu '
     'rằng vẫn như thế nào sao từ đến để khi nếu đã đang sẽ còn nữa thêm nên phải bị vậy đi ra vào lên xuống dạ vâng ok rồi chưa nhỉ hả đâu mấy dù tuy vì').split())
 _PLAIN_FILLERS = frozenset(normalize_catalog(word) for word in _FILLERS) - {'do', 'co', 'the', 'la', 'hay', 'dau', 'den', 'ra'}
 # The words a request opens with, so "sáhc" and "timf" are found without a neighbour.
@@ -616,6 +616,8 @@ def guesses(state, text, limit=3):
         return []
     for match in _WORD.finditer(text):
         word, plain = match[0].lower(), _plain(match[0])
+        if match[0].isupper() and not text.isupper():
+            continue  # "ETD" is an abbreviation, not a slip
         if len(plain) < 3 or any(letter.isdigit() for letter in word) or word in _FILLERS or word in _CHAT_WORDS or plain in _SHORT or not _is_unknown(known, word):
             continue
         near = sorted(known.near(plain) | ({plain} if known.plain_words[plain] >= 3 else set()), key=lambda other: (_distance(plain, other), -known.plain_words[other]))

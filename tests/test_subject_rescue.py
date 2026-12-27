@@ -71,7 +71,7 @@ def test_stream(client, model):
     assert 'Đang xử lý' in raw and 'event: done' in raw and 'Tìm sách về xác suất thống kê' in raw, raw
 
 
-@pytest.mark.parametrize('change', [{'chu_de': 'thủy lực'}, {'chu_de': 'trắng tay'}, {'chu_de': ''}, {'loai': 'khac'},
+@pytest.mark.parametrize('change', [{'chu_de': 'thủy lực'}, {'chu_de': 'trắng tay'}, {'chu_de': ''}, {'loai': 'phi_phat', 'chu_de': ''},
                                     {'timeout': True}, {'invalid': True}, {'loai': 'wrong'}, {'chu_de': 42}])
 def test_untrusted_result_preserves_original(client, model, change, monkeypatch):
     calls, result = model
@@ -91,15 +91,16 @@ def test_answered_and_refused_skip_model(client, model):
         assert not calls, question
 
 
-def test_service_only_changes_buttons(client, model, monkeypatch):
-    calls, result = model
-    monkeypatch.setenv('LLM_PROVIDER', 'none')
-    before = ask(client)
-    monkeypatch.setenv('LLM_PROVIDER', 'ollama')
-    result.update(loai='gia_han', chu_de='')
-    reply = ask(client)
-    assert reply['suggestions'][0] == 'Gia hạn sách thế nào?' and len(calls) == 1
-    assert {**reply, 'suggestions': before['suggestions']} == before
+@pytest.mark.parametrize('kind', ['khac', 'phi_phat', 'phong_doc'])
+def test_a_wrong_kind_does_not_hide_a_right_subject(client, model, kind):
+    model[1].update(loai=kind)
+    assert ask(client)['answer'].startswith('Mình hiểu bạn muốn hỏi: **Tìm sách về xác suất thống kê**')
+
+
+@pytest.mark.parametrize('copied', ['kiểm tra xác suất thống kê', 'xác suất thống kê mà'])
+def test_words_stuck_to_the_subject_are_dropped(client, model, copied):
+    model[1].update(chu_de=copied)
+    assert '**Tìm sách về xác suất thống kê**' in ask(client)['answer']
 
 
 def test_busy_slot_preserves_reply(client, model, monkeypatch):
@@ -131,10 +132,10 @@ def test_topic_switch_and_cache(client, model, monkeypatch):
     assert len(calls) == 1
 
 
-@pytest.mark.parametrize('subject', ['book', 'library', 'gia hạn', 'sách', 'tài khoản', 'xác suất thống kê'])
+@pytest.mark.parametrize('subject', ['book', 'library', 'gia hạn', 'sách', 'tài khoản', 'xác suất thống kê', 'năm', 'trường', 'thực tập'])
 def test_generic_or_unmentioned_subject_never_searches(client, model, subject):
     model[1]['chu_de'] = subject
-    message = 'book library gia hạn sách tài khoản'
+    message = 'book library gia hạn sách tài khoản năm trường thực tập'
     reply = {'answer': meant.NOT_SURE_WHICH, 'status': 'clarify', 'suggestions': []}
     assert meant._rescue(client.app.state, message, pytest.fail, [], reply, None) == reply
 

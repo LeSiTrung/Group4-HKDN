@@ -751,7 +751,8 @@ _CRISIS = re.compile(r'\b(?:tu tu|tu sat|muon chet|khong muon song|chan song|ket
 # "Đê chắn sóng", "biện pháp tu từ" and "từ từ đã" fold to the letters of these cries for help.
 _NO_CRISIS = re.compile(r'(?<!\w)(?:chắn sóng|chân sóng|tu từ|từ từ)(?!\w)', re.IGNORECASE)
 _DISTRESS = re.compile(
-    r'\b(?:stress|cang thang|tram cam|kiet suc|ap luc|met moi|be tac|tuyet vong|co don|khoc)\b.*\b(?:qua|lam|khong biet|bo hoc|muon|roi)\b|\b(?:muon|dinh|chac) (?:\w+ )?bo hoc\b|^(?:(?:toi|minh|em) )?(?:stress|buon|met|chan|nan) qua$')
+    r'\b(?:stress|cang thang|tram cam|kiet suc|ap luc|met moi|be tac|tuyet vong|co don|khoc)\b.*\b(?:qua|lam|khong biet|bo hoc|muon|roi)\b|\b(?:muon|dinh|chac) (?:\w+ )?bo hoc\b|^(?:(?:toi|minh|em) )?(?:stress|buon|met|chan|nan) qua$'
+    r'|^(?:(?:toi|minh|em|dang|bi|thay|cam thay|hinh nhu|chac) )+(?:tram cam|kiet suc|be tac|tuyet vong|co don)$|\b(?:buon|met|chan|nan)\b.*\bkhong muon (?:di )?hoc (?:nua|tiep)$')
 _SERVICE_WORDS = re.compile(r'\b(?:muon|tra|gia han|phi|phat|no|the|mo cua|gio|dang ky|dang nhap|mat khau|tai khoan|phong|wifi|may in|co so)\b')
 _TOPIC_NOUN = re.compile(r'\b(?:(?<!danh )sach|tai lieu|giao trinh|luan van|luan an|khoa luan|do an|bai bao|cuon|quyen|mon|de tai|nghien cuu)\b')
 

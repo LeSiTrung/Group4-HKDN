@@ -247,7 +247,8 @@ _REMEMBER_CUE = re.compile(r"\b(?:hay nho|ghi nho|nho giup|hay luu)\b")
 _FORGET_THESIS_RE = re.compile(
     r"(?:hay )?(?:quen|xoa) (?:ma )?de tai(?: cua (?:toi|minh|em))?"
 )
-_ASK_PERSONAL_CUE = re.compile(r"\b(?:gi|nao|bao nhieu|nhac lai|con nho)\b")
+# "Em làm đề tài X, chưa có gì" tells, it does not ask.
+_ASK_PERSONAL_CUE = re.compile(r"\b(?:(?<!co )(?<!biet )gi|nao|bao nhieu|nhac lai|con nho)\b")
 _SELF_REF_CUE = re.compile(
     r"\b(?:cua (?:toi|minh|em)|(?:toi|minh|em) (?:dang |vua )?(?:hoc|lam|noi|quan tam|thich))\b"
 )

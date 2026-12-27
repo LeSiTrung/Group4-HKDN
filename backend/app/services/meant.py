@@ -195,17 +195,6 @@ def _unconfirmed(message, reply):
             'suggestions': list(dict.fromkeys([*nearby[:2], 'Tôi muốn gặp thủ thư', 'Thư viện ở đâu?']))[:3]}
 
 
-_SERVICE_BUTTON = {
-    'gio_mo_cua': 'Thư viện mở cửa mấy giờ?', 'dia_chi': 'Thư viện ở đâu?',
-    'cach_muon': 'Mượn sách thế nào?', 'tra_sach': 'Trả sách ở đâu?', 'gia_han': 'Gia hạn sách thế nào?',
-    'phi_phat': 'Phí trễ hạn là bao nhiêu?', 'mat_hong': 'Làm mất sách thì sao?',
-    'the': 'Vào thư viện UTH cần thẻ gì?', 'tai_khoan': 'Quên mật khẩu thì làm sao?',
-    'doc_so': 'Tìm tài liệu số và tải ebook thế nào?', 'phong_doc': 'Đặt phòng học nhóm thế nào?',
-    'in_an': 'Thư viện có dịch vụ photocopy không?', 'loi_web': 'Website bị lỗi thì làm sao?',
-    'sach_cua_toi': 'Tôi đang mượn những sách nào?', 'nguoi_moi': 'Bạn làm được gì?',
-}
-
-
 def _catalogue_mentions(topic, key, books):
     for book in books:
         fields = (book['title'], book.get('subjects'), (book.get('marc') or {}).get('subjects'))
@@ -213,6 +202,28 @@ def _catalogue_mentions(topic, key, books):
                 and holds_topic(topic, book, share=1)):
             return True
     return False
+
+
+_NO_SUBJECT = {'sach', 'tai lieu', 'giao trinh', 'mon hoc', 'sach giao khoa', 'ebook', 'pdf', 'book', 'books', 'library', 'textbook', 'thuc tap', 'de tai',
+               'do an', 'tieu luan', 'luan van', 'khoa luan', 'bai tap', 'bai tap lon', 'bai nhom', 'hoc tap', 'thuyet trinh'}
+
+
+def _named_in(message, part):
+    """Whether the words stand in the message as one subject. A single syllable ("năm", "trường") says too little."""
+    key = normalize_catalog(part)
+    return (any(c.isalpha() for c in part) and (' ' in key or len(key) >= 5 and not spelling._looks_vietnamese(key)) and key not in _NO_SUBJECT and not is_no_subject(part)
+            and not _SERVICE_MARK.search(key) and bool(set(key.split()) - CONTENT_NOISE) and f' {key} ' in f' {normalize_catalog(message)} ')
+
+
+def _held_subject(state, message, topic):
+    """The subject as it stands in the message and in the catalogue, less up to two words at its edges ("đề ô nhiễm không khí")."""
+    words = topic.split()
+    for size in range(len(words), max(len(words) - 3, len(words) // 2), -1):
+        for start in range(len(words) - size, -1, -1):
+            part = ' '.join(words[start:start + size])
+            if _named_in(message, part) and _catalogue_mentions(part, normalize_catalog(part), search_local(state.db, part, fuzzy=False)):
+                return part
+    return ''
 
 
 def _rescue(state, message, answer, history, reply, on_stage):
@@ -229,22 +240,18 @@ def _rescue(state, message, answer, history, reply, on_stage):
     hint = llm_service.suggest_subject(message, previous, state.settings)
     if not isinstance(hint, dict) or not isinstance(hint.get('loai'), str) or not isinstance(hint.get('chu_de'), str):
         return reply
-    button = _SERVICE_BUTTON.get(hint['loai'])
-    if button:
-        return {**reply, 'suggestions': list(dict.fromkeys([button, *reply.get('suggestions', [])]))[:4]}
-    topic = hint['chu_de'].strip()
-    key = normalize_catalog(topic)
-    if (hint['loai'] != 'tim_sach' or not re.fullmatch(r'[\w+# -]{2,60}', topic) or '_' in topic
-            or not any(c.isalpha() for c in topic) or is_no_subject(topic) or _SERVICE_MARK.search(key)
-            or key in {'sach', 'tai lieu', 'giao trinh', 'mon hoc', 'sach giao khoa', 'ebook', 'pdf', 'book', 'books', 'library', 'textbook'}
-            or not set(key.split()) - CONTENT_NOISE or f' {key} ' not in f' {normalize_catalog(message)} '
-            or not _catalogue_mentions(topic, key, search_local(state.db, topic, fuzzy=False))):
+    # The kind of request is not used: the small model names it wrong four times in ten, yet copies the subject well.
+    copied = hint['chu_de'].strip()
+    if not re.fullmatch(r'[\w+# -]{2,60}', copied) or '_' in copied:
         return reply
-    search = f'Tìm sách về {topic}'
+    topic = _held_subject(state, message, copied)
+    if not topic and not (hint['loai'] == 'tim_sach' and ' ' in copied and _named_in(message, copied)):
+        return reply
+    search = f'Tìm sách về {topic or copied}'
     found = answer(search)
-    if found.get('mode') != 'catalog' or not found.get('books') or not found.get('sources'):
-        return reply
-    if _catalogue_mentions(topic, key, found['books']):
+    # A subject the catalogue lacks still gets the search, which says itself that these are only the nearest books.
+    if (found.get('mode') == 'catalog' and found.get('sources') and found.get('books')
+            and (not topic or _catalogue_mentions(topic, normalize_catalog(topic), found['books']))):
         return _with_lead(found, f'{UNDERSTOOD}**{search}**')
     return reply
 

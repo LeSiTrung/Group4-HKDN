@@ -487,7 +487,7 @@ _ENTRIES = (
         f'Liên hệ thư viện:\n{CONTACT_LINES}',
         ['Quên mật khẩu tài khoản web thì làm sao?']),
     _entry(
-        rf'^(?:(?:{_WHO}|cuu|muon|can|co|the|lam sao|cach|de|hoi) )*(?:tang|quyen gop|hien tang|quyen tang|bieu|cho lai|ban lai|thanh ly|pass lai) (?:(?:lai|mot|it|vai|may|so) )*'
+        rf'^(?:(?:{_WHO}|cuu|muon|can|co|the|lam sao|cach|de|hoi) )*(?:tang|quyen gop|hien tang|quyen tang|bieu|cho lai|ban lai|thanh ly|pass lai) (?:(?:lai|mot|it|vai|may|so|cuon|quyen) )*'
         rf'(?:sach|giao trinh|tai lieu)(?: (?:cu|cho|thu vien|truong|cua|{_WHO}|o dau|duoc|the nao|khong|thi|lam sao|da|qua|su dung|dung|roi))*$',
         'Cảm ơn bạn đã nghĩ đến thư viện. Mình chưa có quy định đã xác nhận về việc nhận sách tặng hoặc mua lại sách cũ.\n\n'
         f'Bạn hỏi thư viện trước khi mang sách đến, kèm tên sách, năm xuất bản và tình trạng:\n{CONTACT_LINES}',
