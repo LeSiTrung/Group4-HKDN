@@ -27,6 +27,7 @@ from starlette.middleware.gzip import GZipMiddleware
 
 from app.api.admin import DashboardSnapshot, crawl_job
 from app.api.admin import router as admin_router
+from app.api.auth import StaffUser
 from app.api.auth import router as auth_router
 from app.api.catalog import router as catalog_router
 from app.api.channels import (
@@ -52,7 +53,7 @@ from app.api.study import router as study_router
 from app.config import ROOT, Settings
 from app.database.errors import Conflict, Unavailable
 from app.database.postgres import PostgresStore
-from app.security import RequestGate, validation_error
+from app.security import RequestGate, direct_loopback, validation_error
 from app.services import study_mail, vnpay
 from app.services.assistant import answer_question
 from app.services.catalog import semantic_catalog
@@ -593,8 +594,7 @@ def create_app(data_dir=None, testing=False, *, node=None, postgres_url=None):
         app.include_router(circulation_router, prefix='/api')
         app.include_router(payments_router, prefix='/api')
 
-    @app.get('/health')
-    def health():
+    def health_details():
         database = True
         knowledge_count = 0
         zalo_ok = False
@@ -636,7 +636,21 @@ def create_app(data_dir=None, testing=False, *, node=None, postgres_url=None):
                 'zalo_configured': zalo_ok,
             },
         }
-        return JSONResponse(payload, status_code=200 if database else 503)
+        return payload
+
+    @app.get('/health')
+    def health(request: Request):
+        payload = health_details()
+        if not settings.testing and not direct_loopback(request.scope, request.headers):
+            # Visitors learn what the page needs. Models, engines and channels are for the desk and the host itself.
+            shown = ('defense_demo', 'circulation', 'password_email', 'speech_configured')
+            capabilities = payload['capabilities']
+            payload = {'status': payload['status'], 'capabilities': {key: capabilities[key] for key in shown if key in capabilities}}
+        return JSONResponse(payload, status_code=503 if payload['status'] == 'degraded' else 200)
+
+    @app.get('/api/admin/health')
+    def admin_health(user: StaffUser):
+        return health_details()
 
     @app.get('/ready')
     def ready(refresh: Annotated[int, Query(ge=0, le=1)] = 0):
