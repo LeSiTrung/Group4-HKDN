@@ -1,0 +1,1145 @@
+[
+  {
+    "id": "answer-001",
+    "split": "answer_final",
+    "query": "Em chỉ nhớ tên người viết thôi, làm sao để OPAC đừng tìm cả mấy cuốn có tên đó trong phần khác?",
+    "expected_question_prefixes": [
+      "Tìm theo tác giả hoặc nhan đề như thế nào?"
+    ],
+    "sub_type": "natural"
+  },
+  {
+    "id": "answer-002",
+    "split": "answer_final",
+    "query": "Gõ nguyên cái tựa vào mục lục trường mà nó ra 0 kết quả, giờ thử kiểu gì nữa bạn?",
+    "expected_question_prefixes": [
+      "OPAC không có kết quả thì làm sao?"
+    ],
+    "sub_type": "natural"
+  },
+  {
+    "id": "answer-003",
+    "split": "answer_final",
+    "query": "Mình muốn đăng ký mượn trước trên web thì bấm theo thứ tự nào vậy?",
+    "expected_question_prefixes": [
+      "Đặt chỗ mượn sách khác gia hạn thế nào?"
+    ],
+    "sub_type": "natural"
+  },
+  {
+    "id": "answer-004",
+    "split": "answer_final",
+    "query": "Đăng nhập OPAC rồi vào mục nào để xem từng cuốn em đang giữ phải trả ngày mấy ạ",
+    "expected_question_prefixes": [
+      "Xem những sách tôi đang mượn ở đâu?"
+    ],
+    "sub_type": "natural"
+  },
+  {
+    "id": "answer-005",
+    "split": "answer_final",
+    "query": "Lâu quá em quên pass OPAC rồi, em nên làm gì giờ?",
+    "expected_question_prefixes": [
+      "Quên mật khẩu OPAC thì làm sao?"
+    ],
+    "sub_type": "natural"
+  },
+  {
+    "id": "answer-006",
+    "split": "answer_final",
+    "query": "Chiều nay thư viện bên Tô Ký mở tới mấy giờ để mình chạy qua?",
+    "expected_question_prefixes": [
+      "Thư viện mở cửa lúc mấy giờ hôm nay?"
+    ],
+    "sub_type": "natural"
+  },
+  {
+    "id": "answer-007",
+    "split": "answer_final",
+    "query": "Trễ hẹn trả sách ba hôm thì em phải đóng bao nhiêu tiền vậy ạ?",
+    "expected_question_prefixes": [
+      "Phí quá hạn là bao nhiêu?"
+    ],
+    "sub_type": "natural"
+  },
+  {
+    "id": "answer-008",
+    "split": "answer_final",
+    "query": "Bình thường mượn giáo trình về nhà được giữ mấy tuần bạn nhỉ",
+    "expected_question_prefixes": [
+      "Có thể mượn sách trong bao lâu?"
+    ],
+    "sub_type": "natural"
+  },
+  {
+    "id": "answer-009",
+    "split": "answer_final",
+    "query": "Sách sắp tới hạn mà mình vẫn cần học, nhờ bạn gia hạn luôn trong đây được không?",
+    "expected_question_prefixes": [
+      "Tôi muốn gia hạn sách"
+    ],
+    "sub_type": "natural"
+  },
+  {
+    "id": "answer-010",
+    "split": "answer_final",
+    "query": "Em cần gửi yêu cầu hỗ trợ cho LIC, bên mình có cổng tiếp nhận online nào không ạ?",
+    "expected_question_prefixes": [
+      "Liên hệ thư viện để được hỗ trợ ở đâu?"
+    ],
+    "sub_type": "natural"
+  },
+  {
+    "id": "answer-011",
+    "split": "answer_final",
+    "query": "Trong danh sách các hệ thống có hướng dẫn sử dụng của LIC có cả ProQuest với STINET không bạn?",
+    "expected_question_prefixes": [
+      "Thư viện có những cơ sở dữ liệu điện tử nào?",
+      "Tìm hướng dẫn sử dụng từng cơ sở dữ liệu thư viện ở đâu?"
+    ],
+    "sub_type": "natural"
+  },
+  {
+    "id": "answer-012",
+    "split": "answer_final",
+    "query": "Bên cơ sở 2 ngày thường có nghỉ giữa trưa không hay ngồi học xuyên trưa được?",
+    "expected_question_prefixes": [
+      "Giờ mở cửa thường lệ của thư viện UTH là bao nhiêu?"
+    ],
+    "sub_type": "natural"
+  },
+  {
+    "id": "answer-013",
+    "split": "answer_final",
+    "query": "Mấy bài chỉ cách dùng từng hệ thống như Giant ebook với STINET trường gom lại chỗ nào vậy ạ?",
+    "expected_question_prefixes": [
+      "Tìm hướng dẫn sử dụng từng cơ sở dữ liệu thư viện ở đâu?"
+    ],
+    "sub_type": "natural"
+  },
+  {
+    "id": "answer-014",
+    "split": "answer_final",
+    "query": "Trường có giới thiệu trang học liệu mở nào bằng tiếng Việt cho sinh viên tham khảo không?",
+    "expected_question_prefixes": [
+      "Thư viện giới thiệu những nguồn học liệu mở tiếng Việt nào?"
+    ],
+    "sub_type": "natural"
+  },
+  {
+    "id": "answer-015",
+    "split": "answer_final",
+    "query": "Muốn đọc tạp chí nước ngoài dạng open access thì LIC gợi ý trang nào vậy bạn",
+    "expected_question_prefixes": [
+      "Có nguồn sách và tạp chí mở ngoại văn nào do thư viện giới thiệu?"
+    ],
+    "sub_type": "natural"
+  },
+  {
+    "id": "answer-016",
+    "split": "answer_final",
+    "query": "Nhóm em 4 đứa, bạn giữ giùm tụi em một phòng học nhóm chiều mai được hong?",
+    "expected_question_prefixes": [
+      "Có thể đặt phòng học nhóm trong thư viện qua chatbot không?"
+    ],
+    "sub_type": "natural"
+  },
+  {
+    "id": "answer-017",
+    "split": "answer_final",
+    "query": "Nghe bảo sinh viên UTH mượn sách bên Bách Khoa TP.HCM được, có dịch vụ đó thật hả anh?",
+    "expected_question_prefixes": [
+      "UTH có thông tin về dịch vụ mượn liên thư viện với Đại học Bách khoa không?",
+      "Mượn liên thư viện giữa UTH và Đại học Bách khoa được thực hiện thế nào?"
+    ],
+    "sub_type": "natural"
+  },
+  {
+    "id": "answer-018",
+    "split": "answer_final",
+    "query": "Áo thun đồng phục trường có đúng quy định trang phục khi vô thư viện không ạ?",
+    "expected_question_prefixes": [
+      "Sinh viên đến thư viện có cần mặc đồng phục không?"
+    ],
+    "sub_type": "natural"
+  },
+  {
+    "id": "answer-019",
+    "split": "answer_final",
+    "query": "Bên em đang chuẩn bị kỷ yếu hội thảo, thư viện có hỗ trợ xin phép xuất bản ko ạ",
+    "expected_question_prefixes": [
+      "Thư viện hỗ trợ xuất bản giáo trình và kỷ yếu hội thảo không?"
+    ],
+    "sub_type": "natural"
+  },
+  {
+    "id": "answer-020",
+    "split": "answer_final",
+    "query": "Năm nhất như mình có buổi nào được chỉ cách khai thác dữ liệu thư viện không?",
+    "expected_question_prefixes": [
+      "Thư viện có lớp hướng dẫn khai thác cơ sở dữ liệu cho sinh viên mới không?"
+    ],
+    "sub_type": "natural"
+  },
+  {
+    "id": "answer-021",
+    "split": "answer_final",
+    "query": "Cho mình xin số để gọi hỏi giờ mở cửa trước khi ghé với",
+    "expected_question_prefixes": [
+      "Liên hệ ở đâu để xác nhận giờ mở cửa của thư viện UTH?"
+    ],
+    "sub_type": "natural"
+  },
+  {
+    "id": "answer-022",
+    "split": "answer_final",
+    "query": "Em học cao học thì lúc vào thư viện xuất trình thẻ nào ạ?",
+    "expected_question_prefixes": [
+      "Vào thư viện UTH cần thẻ gì?"
+    ],
+    "sub_type": "natural"
+  },
+  {
+    "id": "answer-023",
+    "split": "answer_final",
+    "query": "Em làm thất lạc sách mượn rồi, có nên tự mua cuốn mới đền luôn ko?",
+    "expected_question_prefixes": [
+      "Làm mất sách thư viện thì phải làm sao?"
+    ],
+    "sub_type": "natural"
+  },
+  {
+    "id": "answer-024",
+    "split": "answer_final",
+    "query": "Lần đầu tạo nick bên thư viện số thì em dùng mail cá nhân hay mail sinh viên vậy?",
+    "expected_question_prefixes": [
+      "Đăng ký tài khoản thư viện số UTH thế nào?"
+    ],
+    "sub_type": "natural"
+  },
+  {
+    "id": "answer-025",
+    "split": "answer_final",
+    "query": "Em đăng nhập thư viện số rồi mà vẫn chỉ nhìn thấy phần mô tả, giờ làm sao để đọc được bài ạ?",
+    "expected_question_prefixes": [
+      "Vì sao thư viện số chỉ hiện thông tin mà không đọc được toàn văn?"
+    ],
+    "sub_type": "natural"
+  },
+  {
+    "id": "answer-026",
+    "split": "answer_final",
+    "query": "moi vao opac lan dau, chi minh cach tra tai lieu voi",
+    "expected_question_prefixes": [
+      "Hướng dẫn tra cứu OPAC"
+    ],
+    "sub_type": "unaccented"
+  },
+  {
+    "id": "answer-027",
+    "split": "answer_final",
+    "query": "tren opac muon loc rieng ban dien tu thi chon muc nao",
+    "expected_question_prefixes": [
+      "Tìm tài liệu số và tải ebook thế nào?"
+    ],
+    "sub_type": "unaccented"
+  },
+  {
+    "id": "answer-028",
+    "split": "answer_final",
+    "query": "trong tim nang cao muon loai bot mot tu khoa thi dung phep gi vay",
+    "expected_question_prefixes": [
+      "Dùng tìm kiếm nâng cao AND OR NOT thế nào?"
+    ],
+    "sub_type": "unaccented"
+  },
+  {
+    "id": "answer-029",
+    "split": "answer_final",
+    "query": "coi so ban con muon duoc tren opac o dau a",
+    "expected_question_prefixes": [
+      "Xem sách còn bản rỗi và ký hiệu xếp giá ở đâu?"
+    ],
+    "sub_type": "unaccented"
+  },
+  {
+    "id": "answer-030",
+    "split": "answer_final",
+    "query": "tren thu vien so uth co bo suu tap khoa luan cho minh tra khong a",
+    "expected_question_prefixes": [
+      "Tra cứu thư viện số UTH ở đâu?"
+    ],
+    "sub_type": "unaccented"
+  },
+  {
+    "id": "answer-031",
+    "split": "answer_final",
+    "query": "theo huong dan lic nam 2024 thi thu bay may gio bat dau phuc vu",
+    "expected_question_prefixes": [
+      "Tài liệu hướng dẫn LIC năm 2024 ghi giờ phục vụ thế nào?"
+    ],
+    "sub_type": "unaccented"
+  },
+  {
+    "id": "answer-032",
+    "split": "answer_final",
+    "query": "thu vien ben vo oanh nam tang may khu nao vay ban",
+    "expected_question_prefixes": [
+      "Thư viện UTH ở đâu?"
+    ],
+    "sub_type": "unaccented"
+  },
+  {
+    "id": "answer-033",
+    "split": "answer_final",
+    "query": "em muon the cua ban cung lop de muon sach dum no duoc ko",
+    "expected_question_prefixes": [
+      "Có được dùng thẻ của bạn để mượn sách không?",
+      "Khi nào thẻ thư viện bị khóa?"
+    ],
+    "sub_type": "unaccented"
+  },
+  {
+    "id": "answer-034",
+    "split": "answer_final",
+    "query": "mang may tinh ca nhan vo phong doc hoc duoc khong a",
+    "expected_question_prefixes": [
+      "Cần làm gì khi sử dụng phòng đọc của thư viện?",
+      "Có được mang laptop vào phòng đọc không?"
+    ],
+    "sub_type": "unaccented"
+  },
+  {
+    "id": "answer-035",
+    "split": "answer_final",
+    "query": "doc tai cho xong em de sach tren ban hay dem di dau",
+    "expected_question_prefixes": [
+      "Cần làm gì khi sử dụng phòng đọc của thư viện?",
+      "Đọc sách tại chỗ xong để sách ở đâu?"
+    ],
+    "sub_type": "unaccented"
+  },
+  {
+    "id": "answer-036",
+    "split": "answer_final",
+    "query": "may tinh thu vien bi loi thi minh bao cho ai vay",
+    "expected_question_prefixes": [
+      "Tôi có thể sử dụng máy tính và Internet tại thư viện thế nào?",
+      "Máy tính thư viện bị hỏng thì báo ai?"
+    ],
+    "sub_type": "unaccented"
+  },
+  {
+    "id": "answer-037",
+    "split": "answer_final",
+    "query": "tren dspace em muon xem theo tung khoa thi vao dau",
+    "expected_question_prefixes": [
+      "Tìm tài liệu theo bộ sưu tập trên DSpace thế nào?"
+    ],
+    "sub_type": "unaccented"
+  },
+  {
+    "id": "answer-038",
+    "split": "answer_final",
+    "query": "luan van co cho dem ve nha doc ko a",
+    "expected_question_prefixes": [
+      "Tài liệu nào của thư viện chỉ được đọc tại chỗ?"
+    ],
+    "sub_type": "unaccented"
+  },
+  {
+    "id": "answer-039",
+    "split": "answer_final",
+    "query": "doc tai cho lay mot lan duoc may quyen tieng viet",
+    "expected_question_prefixes": [
+      "Mỗi lần được lấy mấy cuốn để đọc tại chỗ?"
+    ],
+    "sub_type": "unaccented"
+  },
+  {
+    "id": "answer-040",
+    "split": "answer_final",
+    "query": "lo to but da quang vao sach thu vien thi bi phat sao a",
+    "expected_question_prefixes": [
+      "Viết hoặc vẽ vào sách thư viện thì bị xử lý thế nào?"
+    ],
+    "sub_type": "unaccented"
+  },
+  {
+    "id": "answer-041",
+    "split": "answer_final",
+    "query": "Thẻ thư viẹn bị khoá rồi thì cần làm gì để mở lại ạ?",
+    "expected_question_prefixes": [
+      "Khi nào thẻ thư viện bị khóa?"
+    ],
+    "sub_type": "typo"
+  },
+  {
+    "id": "answer-042",
+    "split": "answer_final",
+    "query": "Mới trả hồi sáng mà chiều mượn lại đúng cuốn đó liền đc khôg?",
+    "expected_question_prefixes": [
+      "Vừa trả sách xong có được mượn lại ngay cuốn đó không?"
+    ],
+    "sub_type": "typo"
+  },
+  {
+    "id": "answer-043",
+    "split": "answer_final",
+    "query": "Một thẻ lấy 2 bản trùg tựa về nhà được hả bạn?",
+    "expected_question_prefixes": [
+      "Có được mượn hai cuốn giống nhau cùng lúc không?"
+    ],
+    "sub_type": "typo"
+  },
+  {
+    "id": "answer-044",
+    "split": "answer_final",
+    "query": "Em là nghiên cứu sinh, tiền cọc mượn sách tíhn sao vậy?",
+    "expected_question_prefixes": [
+      "Học viên cao học mượn sách về nhà có phải đặt cọc không?"
+    ],
+    "sub_type": "typo"
+  },
+  {
+    "id": "answer-045",
+    "split": "answer_final",
+    "query": "Trong phòng đọc có ổ căm cho em sạc máy ko?",
+    "expected_question_prefixes": [
+      "Thư viện có máy lạnh và ổ cắm điện không?"
+    ],
+    "sub_type": "typo"
+  },
+  {
+    "id": "answer-046",
+    "split": "answer_final",
+    "query": "Bên Bình Thạnh có tổng cộng bao nhiêu máy tính nối mạg vậy ạ",
+    "expected_question_prefixes": [
+      "Phòng đọc cơ sở 1 Bình Thạnh có bao nhiêu chỗ ngồi?"
+    ],
+    "sub_type": "typo"
+  },
+  {
+    "id": "answer-047",
+    "split": "answer_final",
+    "query": "Phòng đọc cơ sở 2 sức chứa bao nhiêu ngừoi nhỉ?",
+    "expected_question_prefixes": [
+      "Phòng đọc cơ sở 2 Thủ Đức có bao nhiêu chỗ ngồi?"
+    ],
+    "sub_type": "typo"
+  },
+  {
+    "id": "answer-048",
+    "split": "answer_final",
+    "query": "Cơ sở 3 có tất cả mấy máy tính kết nối interent á?",
+    "expected_question_prefixes": [
+      "Phòng đọc cơ sở 3 Quận 12 có bao nhiêu chỗ ngồi?"
+    ],
+    "sub_type": "typo"
+  },
+  {
+    "id": "answer-049",
+    "split": "answer_final",
+    "query": "Em muốn mua hẳn giáo trinh của trường thì ghé đâu?",
+    "expected_question_prefixes": [
+      "Mua giáo trình của trường ở đâu?"
+    ],
+    "sub_type": "typo"
+  },
+  {
+    "id": "answer-050",
+    "split": "answer_final",
+    "query": "Dùng STNIET có tốn tiền không bạn ơi",
+    "expected_question_prefixes": [
+      "STINET là gì và dùng có mất phí không?"
+    ],
+    "sub_type": "typo"
+  },
+  {
+    "id": "answer-051",
+    "split": "answer_final",
+    "query": "Em cần đọc bài báo khoa học tiếg Việt thì tìm trên trang nào ạ",
+    "expected_question_prefixes": [
+      "Tìm bài báo khoa học tiếng Việt ở đâu?"
+    ],
+    "sub_type": "typo"
+  },
+  {
+    "id": "answer-052",
+    "split": "answer_final",
+    "query": "Cho e xin đường dẫn đọc ebook của NXB Xây Dựg với",
+    "expected_question_prefixes": [
+      "Đọc sách điện tử của Nhà xuất bản Xây dựng ở đâu?"
+    ],
+    "sub_type": "typo"
+  },
+  {
+    "id": "answer-053",
+    "split": "answer_final",
+    "query": "Mẫu bìa báo cáo thưc tập tốt nghiệp trường để mục nào vậy?",
+    "expected_question_prefixes": [
+      "Tải mẫu bìa báo cáo thực tập tốt nghiệp ở đâu?"
+    ],
+    "sub_type": "typo"
+  },
+  {
+    "id": "answer-054",
+    "split": "answer_final",
+    "query": "Bạn em học trườg khác có được qua thư viện mình ngồi học ko ạ?",
+    "expected_question_prefixes": [
+      "Người ngoài trường có dùng dịch vụ của thư viện được không?"
+    ],
+    "sub_type": "typo"
+  },
+  {
+    "id": "answer-055",
+    "split": "answer_final",
+    "query": "Thư viện mình có từ nămm bao nhiêu vậy anh?",
+    "expected_question_prefixes": [
+      "Thư viện UTH thành lập năm nào?"
+    ],
+    "sub_type": "typo"
+  },
+  {
+    "id": "answer-056",
+    "split": "answer_final",
+    "query": "OPAC lọc sách giấy sao?",
+    "expected_question_prefixes": [
+      "Tìm sách truyền thống trên OPAC thế nào?"
+    ],
+    "sub_type": "short"
+  },
+  {
+    "id": "answer-057",
+    "split": "answer_final",
+    "query": "Đặt mượn là gia hạn hả?",
+    "expected_question_prefixes": [
+      "Đặt chỗ mượn sách khác gia hạn thế nào?"
+    ],
+    "sub_type": "short"
+  },
+  {
+    "id": "answer-058",
+    "split": "answer_final",
+    "query": "Xin email LIC với ạ",
+    "expected_question_prefixes": [
+      "Liên hệ thư viện để được hỗ trợ ở đâu?",
+      "Liên hệ ở đâu để xác nhận giờ mở cửa của thư viện UTH?"
+    ],
+    "sub_type": "short"
+  },
+  {
+    "id": "answer-059",
+    "split": "answer_final",
+    "query": "Máy thư viện chơi game được ko?",
+    "expected_question_prefixes": [
+      "Tôi có thể sử dụng máy tính và Internet tại thư viện thế nào?"
+    ],
+    "sub_type": "short"
+  },
+  {
+    "id": "answer-060",
+    "split": "answer_final",
+    "query": "ProQuest cần mạng trường à?",
+    "expected_question_prefixes": [
+      "Vì sao tôi có thể cần dùng mạng của trường để truy cập ProQuest?",
+      "Ở nhà truy cập cơ sở dữ liệu của thư viện được không?"
+    ],
+    "sub_type": "short"
+  },
+  {
+    "id": "answer-061",
+    "split": "answer_final",
+    "query": "Thư viện CS2 phòng nào?",
+    "expected_question_prefixes": [
+      "Thư viện UTH ở đâu?"
+    ],
+    "sub_type": "short"
+  },
+  {
+    "id": "answer-062",
+    "split": "answer_final",
+    "query": "Đem bánh vào phòng đọc được hong?",
+    "expected_question_prefixes": [
+      "Có được mang laptop vào phòng đọc không?"
+    ],
+    "sub_type": "short"
+  },
+  {
+    "id": "answer-063",
+    "split": "answer_final",
+    "query": "Sách thiếu trang ngay lúc nhận thì sao?",
+    "expected_question_prefixes": [
+      "Phát hiện sách bị rách trước khi mượn thì làm gì?"
+    ],
+    "sub_type": "short"
+  },
+  {
+    "id": "answer-064",
+    "split": "answer_final",
+    "query": "CD-ROM cho mượn về không?",
+    "expected_question_prefixes": [
+      "Tài liệu nào của thư viện chỉ được đọc tại chỗ?"
+    ],
+    "sub_type": "short"
+  },
+  {
+    "id": "answer-065",
+    "split": "answer_final",
+    "query": "Vẽ vào sách phạt nhiêu một trang?",
+    "expected_question_prefixes": [
+      "Viết hoặc vẽ vào sách thư viện thì bị xử lý thế nào?"
+    ],
+    "sub_type": "short"
+  },
+  {
+    "id": "answer-066",
+    "split": "answer_final",
+    "query": "Cao học cọc gấp mấy lần?",
+    "expected_question_prefixes": [
+      "Học viên cao học mượn sách về nhà có phải đặt cọc không?"
+    ],
+    "sub_type": "short"
+  },
+  {
+    "id": "answer-067",
+    "split": "answer_final",
+    "query": "Thư viện có điều hòa chứ?",
+    "expected_question_prefixes": [
+      "Thư viện có máy lạnh và ổ cắm điện không?"
+    ],
+    "sub_type": "short"
+  },
+  {
+    "id": "answer-068",
+    "split": "answer_final",
+    "query": "STINET là mạng gì?",
+    "expected_question_prefixes": [
+      "STINET là gì và dùng có mất phí không?"
+    ],
+    "sub_type": "short"
+  },
+  {
+    "id": "answer-069",
+    "split": "answer_final",
+    "query": "Ở nhà vào Giant ebook cần gì?",
+    "expected_question_prefixes": [
+      "Ở nhà truy cập cơ sở dữ liệu của thư viện được không?"
+    ],
+    "sub_type": "short"
+  },
+  {
+    "id": "answer-070",
+    "split": "answer_final",
+    "query": "Thư viện sáp nhập hồi nào?",
+    "expected_question_prefixes": [
+      "Thư viện UTH thành lập năm nào?"
+    ],
+    "sub_type": "short"
+  },
+  {
+    "id": "answer-071",
+    "split": "answer_final",
+    "query": "Em đang làm bài tổng quan, thầy dặn tài liệu phải có cả hai cụm từ em chọn và chỉ lấy trong giai đoạn 2018 đến 2022. Trên OPAC em thiết lập kiểu tìm này như nào ạ?",
+    "expected_question_prefixes": [
+      "Dùng tìm kiếm nâng cao AND OR NOT thế nào?"
+    ],
+    "sub_type": "long"
+  },
+  {
+    "id": "answer-072",
+    "split": "answer_final",
+    "query": "Em thấy trên OPAC có mấy tài liệu số hiện cả nút tải xuống. Như vậy có chắc là tài khoản sinh viên của em được lưu hết mấy file đó về máy không ạ?",
+    "expected_question_prefixes": [
+      "Tìm tài liệu số và tải ebook thế nào?"
+    ],
+    "sub_type": "long"
+  },
+  {
+    "id": "answer-073",
+    "split": "answer_final",
+    "query": "Em mới nhập học, trước giờ toàn ngồi học ở quán nên chưa biết nề nếp bên mình. Đọc xong trước khi về em phải dọn ghế với trả sách như thế nào cho đúng ạ?",
+    "expected_question_prefixes": [
+      "Cần làm gì khi sử dụng phòng đọc của thư viện?",
+      "Đọc sách tại chỗ xong để sách ở đâu?"
+    ],
+    "sub_type": "long"
+  },
+  {
+    "id": "answer-074",
+    "split": "answer_final",
+    "query": "Laptop em đang đi bảo hành nên mấy bữa tới chắc phải dùng máy ở thư viện để làm bài. Bên mình có quy định gì lúc dùng máy với lúc dùng xong vậy anh chị?",
+    "expected_question_prefixes": [
+      "Tôi có thể sử dụng máy tính và Internet tại thư viện thế nào?"
+    ],
+    "sub_type": "long"
+  },
+  {
+    "id": "answer-075",
+    "split": "answer_final",
+    "query": "Lần đầu em đi mượn sách giấy về nhà, em đã chọn được sách trên kệ rồi mà chưa rõ có cần kiểm tra tình trạng sách tại quầy trước khi nhận không, chỉ giúp em với ạ.",
+    "expected_question_prefixes": [
+      "Làm thủ tục mượn tài liệu tại quầy như thế nào?",
+      "Phát hiện sách bị rách trước khi mượn thì làm gì?"
+    ],
+    "sub_type": "long"
+  },
+  {
+    "id": "answer-076",
+    "split": "answer_final",
+    "query": "Mình tới thư viện lần đầu thấy có cả kho sách phía trong, không biết bạn đọc có được tự đi vào lựa theo bảng chỉ dẫn hay phải đứng ngoài nhờ cô thủ thư lấy hộ vậy?",
+    "expected_question_prefixes": [
+      "Cần làm gì khi sử dụng phòng đọc của thư viện?",
+      "Làm thủ tục mượn tài liệu tại quầy như thế nào?",
+      "Có được tự vào kho sách để tìm sách không?"
+    ],
+    "sub_type": "long"
+  },
+  {
+    "id": "answer-077",
+    "split": "answer_final",
+    "query": "Nhóm em định nhờ UTH mượn liên thư viện bên Bách Khoa TP.HCM. Nếu bên đó chỉ có đúng một bản và tụi em cần đem về làm đồ án thì có được duyệt không ạ?",
+    "expected_question_prefixes": [
+      "Mượn liên thư viện giữa UTH và Đại học Bách khoa được thực hiện thế nào?"
+    ],
+    "sub_type": "long"
+  },
+  {
+    "id": "answer-078",
+    "split": "answer_final",
+    "query": "Em đang về quê làm đồ án, mạng ở nhà vẫn vào web bình thường. Trong mấy nguồn dữ liệu trường giới thiệu thì nguồn nào em đọc được qua Internet mà không phải về trường vậy ạ?",
+    "expected_question_prefixes": [
+      "Ở nhà truy cập cơ sở dữ liệu của thư viện được không?"
+    ],
+    "sub_type": "long"
+  },
+  {
+    "id": "answer-079",
+    "split": "answer_final",
+    "query": "Em đang đối chiếu hai bản hướng dẫn có ghi giờ khác nhau. Riêng bản LIC để trong thư mục tháng 11 năm 2024 có ghi gì về Chủ nhật và ngày lễ Tết vậy bạn?",
+    "expected_question_prefixes": [
+      "Tài liệu hướng dẫn LIC năm 2024 ghi giờ phục vụ thế nào?"
+    ],
+    "sub_type": "long"
+  },
+  {
+    "id": "answer-080",
+    "split": "answer_final",
+    "query": "Em mang sách mượn về mà đi đường gặp mưa, giờ mấy trang cuối bị dính vào nhau rồi. Trường hợp sách hỏng thế này em nên xử lý sao trước khi đi đền ạ?",
+    "expected_question_prefixes": [
+      "Làm mất sách thư viện thì phải làm sao?"
+    ],
+    "sub_type": "long"
+  },
+  {
+    "id": "answer-081",
+    "split": "answer_final",
+    "query": "Mình muốn trên OPAC chỉ hiện sách in thôi thì chỉnh ở đâu, rồi coi còn mấy bản rỗi bằng cách nào?",
+    "expected_question_prefixes": [
+      "Tìm sách truyền thống trên OPAC thế nào?",
+      "Xem sách còn bản rỗi và ký hiệu xếp giá ở đâu?"
+    ],
+    "sub_type": "two_part"
+  },
+  {
+    "id": "answer-082",
+    "split": "answer_final",
+    "query": "Em muốn tìm riêng theo tên tác giả thì chọn trường nào, còn nếu chấp nhận một trong hai điều kiện thì dùng AND hay OR?",
+    "expected_question_prefixes": [
+      "Tìm theo tác giả hoặc nhan đề như thế nào?",
+      "Dùng tìm kiếm nâng cao AND OR NOT thế nào?"
+    ],
+    "sub_type": "two_part"
+  },
+  {
+    "id": "answer-083",
+    "split": "answer_final",
+    "query": "Em kiểm tra yêu cầu đặt mượn đã lên hệ thống ở đâu với xem hạn trả mấy cuốn đang cầm chỗ nào ạ?",
+    "expected_question_prefixes": [
+      "Đặt chỗ mượn sách khác gia hạn thế nào?",
+      "Xem những sách tôi đang mượn ở đâu?"
+    ],
+    "sub_type": "two_part"
+  },
+  {
+    "id": "answer-084",
+    "split": "answer_final",
+    "query": "Mai tới hạn rồi, bạn gia hạn hộ mình qua chat được ko, lỡ trễ một ngày thì tính bao nhiêu tiền?",
+    "expected_question_prefixes": [
+      "Phí quá hạn là bao nhiêu?",
+      "Tôi muốn gia hạn sách"
+    ],
+    "sub_type": "two_part"
+  },
+  {
+    "id": "answer-085",
+    "split": "answer_final",
+    "query": "Hôm nay bên Thủ Đức mấy giờ đóng cửa, cho em số điện thoại gọi xác nhận luôn nha",
+    "expected_question_prefixes": [
+      "Thư viện mở cửa lúc mấy giờ hôm nay?",
+      "Liên hệ ở đâu để xác nhận giờ mở cửa của thư viện UTH?"
+    ],
+    "sub_type": "two_part"
+  },
+  {
+    "id": "answer-086",
+    "split": "answer_final",
+    "query": "Thư viện bên quận 12 nằm ở khu nào với theo lịch thường thì thứ Bảy mở tới mấy giờ?",
+    "expected_question_prefixes": [
+      "Giờ mở cửa thường lệ của thư viện UTH là bao nhiêu?",
+      "Thư viện UTH ở đâu?"
+    ],
+    "sub_type": "two_part"
+  },
+  {
+    "id": "answer-087",
+    "split": "answer_final",
+    "query": "Mình quên mang thẻ sinh viên thì làm sao để vào thư viện, mà tới đó có bắt buộc mặc áo trường ko?",
+    "expected_question_prefixes": [
+      "Sinh viên đến thư viện có cần mặc đồng phục không?",
+      "Vào thư viện UTH cần thẻ gì?"
+    ],
+    "sub_type": "two_part"
+  },
+  {
+    "id": "answer-088",
+    "split": "answer_final",
+    "query": "Em mang laptop riêng vào phòng đọc được chứ ạ, với mỗi lượt được lấy mấy cuốn ngoại văn đọc tại bàn?",
+    "expected_question_prefixes": [
+      "Cần làm gì khi sử dụng phòng đọc của thư viện?",
+      "Có được mang laptop vào phòng đọc không?",
+      "Mỗi lần được lấy mấy cuốn để đọc tại chỗ?"
+    ],
+    "sub_type": "two_part"
+  },
+  {
+    "id": "answer-089",
+    "split": "answer_final",
+    "query": "Dùng máy ở thư viện xong có phải tắt nguồn không, nếu thấy hư chuột thì báo cho ai?",
+    "expected_question_prefixes": [
+      "Tôi có thể sử dụng máy tính và Internet tại thư viện thế nào?",
+      "Máy tính thư viện bị hỏng thì báo ai?"
+    ],
+    "sub_type": "two_part"
+  },
+  {
+    "id": "answer-090",
+    "split": "answer_final",
+    "query": "Nếu lúc sắp ghi mượn thấy sách rách thì làm sao, còn trường hợp mang về rồi làm mất thì xử lý thế nào ạ?",
+    "expected_question_prefixes": [
+      "Phát hiện sách bị rách trước khi mượn thì làm gì?",
+      "Làm mất sách thư viện thì phải làm sao?"
+    ],
+    "sub_type": "two_part"
+  },
+  {
+    "id": "answer-091",
+    "split": "answer_final",
+    "query": "Chỉ em cách tạo tài khoản thư viện số với, nếu đăng nhập xong vẫn không mở được toàn văn thì em gửi gì cho thủ thư kiểm tra?",
+    "expected_question_prefixes": [
+      "Đăng ký tài khoản thư viện số UTH thế nào?",
+      "Vì sao thư viện số chỉ hiện thông tin mà không đọc được toàn văn?"
+    ],
+    "sub_type": "two_part"
+  },
+  {
+    "id": "answer-092",
+    "split": "answer_final",
+    "query": "Thư viện số UTH có bộ sưu tập giáo trình không, nếu muốn duyệt theo từng đơn vị trên DSpace thì vào mục nào nhỉ?",
+    "expected_question_prefixes": [
+      "Tra cứu thư viện số UTH ở đâu?",
+      "Tìm tài liệu theo bộ sưu tập trên DSpace thế nào?"
+    ],
+    "sub_type": "two_part"
+  },
+  {
+    "id": "answer-093",
+    "split": "answer_final",
+    "query": "Có kho học liệu mở nào bằng tiếng Việt không ạ, còn sách ngoại văn truy cập mở thì trường giới thiệu nguồn nào?",
+    "expected_question_prefixes": [
+      "Thư viện giới thiệu những nguồn học liệu mở tiếng Việt nào?",
+      "Có nguồn sách và tạp chí mở ngoại văn nào do thư viện giới thiệu?"
+    ],
+    "sub_type": "two_part"
+  },
+  {
+    "id": "answer-094",
+    "split": "answer_final",
+    "query": "Ở nhà muốn vào ProQuest Central thì kết nối kiểu gì, còn ebook UT–XD dùng tài khoản của ai cấp?",
+    "expected_question_prefixes": [
+      "Ở nhà truy cập cơ sở dữ liệu của thư viện được không?",
+      "Đọc sách điện tử của Nhà xuất bản Xây dựng ở đâu?"
+    ],
+    "sub_type": "two_part"
+  },
+  {
+    "id": "answer-095",
+    "split": "answer_final",
+    "query": "Mượn liên thư viện với Bách Khoa thì ai chịu tiền vận chuyển, còn học viên cao học mượn sách thường ở UTH thì cọc bao nhiêu?",
+    "expected_question_prefixes": [
+      "Mượn liên thư viện giữa UTH và Đại học Bách khoa được thực hiện thế nào?",
+      "Học viên cao học mượn sách về nhà có phải đặt cọc không?"
+    ],
+    "sub_type": "two_part"
+  },
+  {
+    "id": "answer-096",
+    "split": "answer_final",
+    "query": "Mình mượn về hai bản cùng tên một lượt được không, với trả rồi thì chờ bao lâu mới mượn lại cuốn đó?",
+    "expected_question_prefixes": [
+      "Vừa trả sách xong có được mượn lại ngay cuốn đó không?",
+      "Có được mượn hai cuốn giống nhau cùng lúc không?"
+    ],
+    "sub_type": "two_part"
+  },
+  {
+    "id": "answer-097",
+    "split": "answer_final",
+    "query": "Cho em hỏi phòng đọc Bình Thạnh có bao nhiêu chỗ ngồi, bên Thủ Đức thì bao nhiêu ạ?",
+    "expected_question_prefixes": [
+      "Phòng đọc cơ sở 1 Bình Thạnh có bao nhiêu chỗ ngồi?",
+      "Phòng đọc cơ sở 2 Thủ Đức có bao nhiêu chỗ ngồi?"
+    ],
+    "sub_type": "two_part"
+  },
+  {
+    "id": "answer-098",
+    "split": "answer_final",
+    "query": "Bên CS3 có tổng cộng bao nhiêu chỗ ngồi vậy, thư viện mình có ổ điện sạc laptop luôn không?",
+    "expected_question_prefixes": [
+      "Thư viện có máy lạnh và ổ cắm điện không?",
+      "Phòng đọc cơ sở 3 Quận 12 có bao nhiêu chỗ ngồi?"
+    ],
+    "sub_type": "two_part"
+  },
+  {
+    "id": "answer-099",
+    "split": "answer_final",
+    "query": "Muốn mua giáo trình trường mình thì hỏi ở đâu với đọc bản điện tử bên NXB Xây dựng thì vào web nào?",
+    "expected_question_prefixes": [
+      "Mua giáo trình của trường ở đâu?",
+      "Đọc sách điện tử của Nhà xuất bản Xây dựng ở đâu?"
+    ],
+    "sub_type": "two_part"
+  },
+  {
+    "id": "answer-100",
+    "split": "answer_final",
+    "query": "STINET thu phí thế nào vậy bạn, với cho mình xin tên tạp chí khoa học về giao thông của trường để tìm bài đọc nha",
+    "expected_question_prefixes": [
+      "STINET là gì và dùng có mất phí không?",
+      "Tìm bài báo khoa học tiếng Việt ở đâu?"
+    ],
+    "sub_type": "two_part"
+  },
+  {
+    "id": "answer-101",
+    "split": "answer_final",
+    "query": "Wifi trong phòng đọc tên gì để em chọn đúng mạng vậy?",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-102",
+    "split": "answer_final",
+    "query": "Thư viện có cho mượn sạc laptop đầu type C không ạ",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-103",
+    "split": "answer_final",
+    "query": "Tủ gửi balo ở thư viện dùng đồng xu hay quét thẻ á?",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-104",
+    "split": "answer_final",
+    "query": "Em bỏ quên bình nước hôm qua, bên mình để đồ thất lạc ở đâu?",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-105",
+    "split": "answer_final",
+    "query": "In hai mặt khổ A4 ở thư viện giá nhiêu một tờ vậy bạn",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-106",
+    "split": "answer_final",
+    "query": "Có máy scan cho sinh viên tự quét tài liệu cá nhân ko ạ?",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-107",
+    "split": "answer_final",
+    "query": "Em đi xe máy qua thư viện bên Võ Oanh thì gửi xe ở cổng nào?",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-108",
+    "split": "answer_final",
+    "query": "Bên khu K có lối lên phòng đọc cho xe lăn không ạ?",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-109",
+    "split": "answer_final",
+    "query": "thu vien co cho muon tai nghe de hoc nghe tieng anh ko",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-110",
+    "split": "answer_final",
+    "query": "Có khu nào trong thư viện cho ngồi học online bật mic phát biểu được không?",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-111",
+    "split": "answer_final",
+    "query": "Mình ra ngoài ăn trưa tầm nửa tiếng thì có được để đồ giữ ghế ko?",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-112",
+    "split": "answer_final",
+    "query": "Thư viện có cây nước uống cho tụi em châm bình không vậy?",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-113",
+    "split": "answer_final",
+    "query": "Mình có thể trả sách mượn ở cơ sở 1 tại quầy cơ sở 3 được không?",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-114",
+    "split": "answer_final",
+    "query": "Tối muộn có thùng trả sách tự động ngoài cửa thư viện ko ạ",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-115",
+    "split": "answer_final",
+    "query": "Em muốn bật nhắc hạn trả qua email thì cài ở đâu?",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-116",
+    "split": "answer_final",
+    "query": "Lỡ bấm đặt mượn trên OPAC rồi giờ hủy yêu cầu đó sao vậy?",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-117",
+    "split": "answer_final",
+    "query": "opac co luu lai lich su may cuon em da tra tu nam ngoai ko",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-118",
+    "split": "answer_final",
+    "query": "Có cách nào xuất trích dẫn từ OPAC sang Zotero luôn không bạn?",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-119",
+    "split": "answer_final",
+    "query": "Em muốn lưu mấy kết quả tìm kiếm thành danh sách yêu thích trên OPAC thì làm sao?",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-120",
+    "split": "answer_final",
+    "query": "Khoa em muốn đề nghị thư viện mua thêm đầu sách mới thì gửi theo mẫu nào?",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-121",
+    "split": "answer_final",
+    "query": "Cho em hỏi thủ tục lấy giấy xác nhận không nợ sách để xét tốt nghiệp với ạ",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-122",
+    "split": "answer_final",
+    "query": "Nộp file khóa luận lên kho số của trường thì phải đặt tên file theo quy tắc nào vậy?",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-123",
+    "split": "answer_final",
+    "query": "Em muốn xin hoãn công khai luận văn trên thư viện số một năm thì nộp đơn ở đâu?",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-124",
+    "split": "answer_final",
+    "query": "Trường có cấp Turnitin qua thư viện để sinh viên tự kiểm tra bài ko?",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-125",
+    "split": "answer_final",
+    "query": "Bên thư viện có nhận sách cũ sinh viên tặng lại không ạ?",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-126",
+    "split": "answer_final",
+    "query": "Thư viện có đang tuyển cộng tác viên làm ca tối ko anh chị?",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-127",
+    "split": "answer_final",
+    "query": "Đi ngày hội đọc sách của thư viện có được cộng điểm rèn luyện không vậy?",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-128",
+    "split": "answer_final",
+    "query": "Cho mình xin link đăng ký tham gia câu lạc bộ đọc sách của trường với",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-129",
+    "split": "answer_final",
+    "query": "Thư viện có app riêng trên Android không bạn?",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  },
+  {
+    "id": "answer-130",
+    "split": "answer_final",
+    "query": "Máy tính phòng đọc có cài sẵn AutoCAD chưa ạ?",
+    "expected_question_prefixes": [],
+    "sub_type": "unsupported"
+  }
+]
