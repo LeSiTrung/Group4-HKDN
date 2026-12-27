@@ -100,6 +100,16 @@ def author_matches(name, books):
     return [*first.values(), *rest]
 
 
+def just_named(books, previous):
+    """The books "cuốn nào mới nhất" pointed at, while the screen still shows the entire list. Keeps ties."""
+    order = _LIST_NEWEST.fullmatch(previous)
+    years = [book_year(b) for b in books if book_year(b)]
+    if not order or not years:
+        return books
+    target = (min if order['order'] == 'cu' else max)(years)
+    return [b for b in books if book_year(b) == target]
+
+
 def list_overview(state, q, shown, attributes, user, previous=""):
     """Answer a question about the whole list on screen instead of asking which book was meant."""
     newest = _LIST_NEWEST.fullmatch(q)
@@ -112,11 +122,8 @@ def list_overview(state, q, shown, attributes, user, previous=""):
     books = [by_id[row_id] for row_id in shown if row_id in by_id]
     if len(books) < 2:
         return None
-    # After a superlative the screen still shows the entire list. Keep ties.
-    order = _LIST_NEWEST.fullmatch(previous) if copies or authors else None
-    if order and (years := [book_year(b) for b in books if book_year(b)]):
-        target = (min if order['order'] == 'cu' else max)(years)
-        books = [b for b in books if book_year(b) == target]
+    if copies or authors:
+        books = just_named(books, previous)
     common = {'books': books, 'list_book_ids': [book['id'] for book in books]}
     cite = [{'title': b['title'], 'url': b['url'], 'checked_at': b['checked_at']} for b in books]
     if authors:

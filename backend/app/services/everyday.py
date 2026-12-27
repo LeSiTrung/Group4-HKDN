@@ -76,7 +76,7 @@ _CHAT_AFTER = tuple((re.compile(rf'(?:{before})$'), re.compile(rf'(?:{word})$'),
     ('mk', 'quen|doi|mat|nhap|lay lai|reset|cap|sai', 'mật khẩu'), ('mk', '.*', 'mình'),
     ('bn', 'phat|het|mat|gia|phi|tien|la|duoc|muon|da|cuon|lau|tre|ngay|ton|dong|khoang|cao', 'bao nhiêu'), ('bn', '.*', 'bạn'),
     ('r', 'mat|het|tre|han|tra|muon|dong|xong|the|thi|hu|quen|di|sach|bi|nay|dk|ky|khau', 'rồi'),
-    ('j', 'la|co|lam|cai|sach|can|hoc|mon|doc|muon|de|nhu|ve|thieu|nhung|bi|ten|mang|dem|theo|cam|hoi|tim|biet|phai|duoc|to|nhan|dua', 'gì'),
+    ('j', 'la|co|lam|cai|sach|can|hoc|mon|doc|muon|de|nhu|ve|thieu|nhung|bi|ten|mang|dem|theo|cam|hoi|tim|biet|phai|duoc|to|nhan|dua|kieu', 'gì'),
     ('h', 'may|bay|sao|nao', 'giờ'), ('s', 'lam|tai|vi|thi|bi', 'sao'), ('vs', '.*', 'với'),
     ('e', '|loi|dan|cho|cua|giup|voi|ma|la|thi|de|neu|cuu|nay|day|chi|bao|roi|qua', 'em'),
     ('k|ko|kh', '|cung|van|minh|em|toi|sao|ma|la|bi|thi|chac|gio|web|may|nay|chua|bao gio', 'không'),
@@ -232,9 +232,33 @@ _RULE_THIS_YEAR = re.compile(
     r'(?!.*\b(?:về luật|luận văn|luan van)\b).{6,80}?)\s+(?:(?:trong|của|cua)\s+)?(?:năm học|nam hoc|năm|nam)\s+(?:20\d\d(?:\s*-\s*20\d\d)?|nay|này)\s*[?.!]*$', re.IGNORECASE)
 
 
+# "3 nguồn tham khảo về X" are documents on X. "Nguồn điện" and "nguồn nhân lực" are subjects.
+_SOURCES = re.compile(
+    r'(?i)\b(?P<many>(?:\d+|vài|vai|mấy|may|một số|mot so|các|cac|những|nhung|thêm|them|tìm|tim|xin|cần|can|có|co)\s+)nguồn(?:\s+(?:tham khảo|tài liệu))*\s+(?:về|cho|liên quan đến)\s+(?=\w)'
+    r'|\b(?P<plain>(?:\d+|vai|may|mot so|cac|nhung|them|tim|xin|can|co)\s+)nguon(?:\s+(?:tham khao|tai lieu))*\s+(?:ve|cho|lien quan den)\s+(?=\w)'
+    r'|\b(?:nguồn tham khảo|(?P<bare>nguon tham khao))\s+(?=\w)')
+_WHICH_SOURCE = re.compile(r'(?i)^\s*(?:nguồn|(nguon))\s+(?=(?:nào|nao|thứ|thu|số|so \d|đầu|dau)\b)')
+# "Mượn sách kiểu nào" asks how. "Người mới học" is a beginner, "học" is no part of the subject.
+_WHICH_WAY = re.compile(r'(?i)\b((?:mượn|muon|trả|tra|gia hạn|gia han|đăng ký|dang ky)(?:\s+(?:sách|sach))?)\s+(?:kiểu|kieu)\s+(?:nào|nao)\b')
+_NEW_LEARNER = re.compile(r'(?i)\b((?:cho|danh cho|dành cho)\s+)(?:(người mới)|(nguoi moi))\s+(?:học|hoc|tìm hiểu|tim hieu|làm quen|lam quen)(?=\s*(?:ạ|a|nhé|nha|không|khong|ko)?\s*[?.!]*$)')
+
+
+def _sources_as_documents(match):
+    if match['plain'] or match['bare']:
+        return (match['plain'] or '') + 'tai lieu ve '
+    return (match['many'] or '') + 'tài liệu về '
+
+
 def plain_words(question):
     """The message without chat spelling and courtesy, its request still worded as the reader put it."""
-    return question if '://' in question else without_courtesy(plain_chat(_REPEATED.sub(r'\1', question)))
+    if '://' in question:
+        return question
+    question = without_courtesy(plain_chat(_REPEATED.sub(r'\1', question)))
+    if re.search(r'["“”«»]', question):
+        return question
+    question = _WHICH_SOURCE.sub(lambda m: 'cuon ' if m[1] else 'cuốn ', question)
+    question = _WHICH_WAY.sub(r'\1 the nao' if question.isascii() else r'\1 thế nào', _SOURCES.sub(_sources_as_documents, question))
+    return _NEW_LEARNER.sub(lambda m: m[1] + (f'{m[2]} bắt đầu' if m[2] else f'{m[3]} bat dau'), question)
 
 
 def _asks_service(question):
@@ -496,6 +520,7 @@ _SAME_AS = tuple((re.compile(rf'^(?:{pattern})$'), plain) for pattern, plain in 
     (r'(?:tra|tra sach|noi tra sach)', 'Trả sách ở đâu?'),
     (r'(?:sdt|so dien thoai|dien thoai|hotline|phone|so dt|so lien he)', 'Số điện thoại thư viện là gì?'),
     (r'(?:mat the|mat the thu vien|mat the ban doc|mat the sinh vien)', 'Mất thẻ thư viện thì làm sao?'),
+    (r'(?:(?:em|minh|toi|dung|lay|co the) )*the (?:sinh vien|hoc vien) (?:(?:co|dung|duoc|de|lam|thay|the|cho) )*the (?:thu vien|ban doc)(?: (?:duoc|khong|ko|k|a|vay))*', 'Thẻ sinh viên có thay được thẻ thư viện không?'),
     (r'(?:sach|tim sach|giao trinh|tai lieu|tra cuu|tim tai lieu|tim giao trinh)', 'Cách tìm sách thế nào?'),
     (r'(?:tai khoan|tao tai khoan|dang ky tai khoan|tao acc|acc|account)', 'Đăng ký tài khoản thế nào?'),
     (r'(?:noi quy|quy dinh|noi quy thu vien|quy dinh thu vien|luat thu vien)', 'Nội quy thư viện là gì?'),

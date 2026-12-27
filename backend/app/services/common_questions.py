@@ -455,7 +455,7 @@ _ENTRIES = (
         'Đã nhận sách, bạn trả cuốn cũ tại quầy trước.',
         ['Muốn hủy đăng ký mượn thì làm sao?', 'Trả sách ở đâu?'], topics=()),
     _entry(
-        rf'^(?:(?:{_WHO}|bi|lo|cach|lam sao|de) )*(?:quen|mat|khong nho|dat lai) (?:mat khau|pass|password)(?: (?:tai khoan|cua|dang nhap|tren))* (?:thu vien so|dspace)(?: (?:roi|thi|gio|a|{_HOW}))*$',
+        rf'^(?:(?:{_WHO}|bi|lo|cach|lam sao|de) )*(?:quen|mat|khong nho|dat lai|lay lai|khoi phuc) (?:mat khau|pass|password)(?: (?:tai khoan|cua|dang nhap|tren))* (?:thu vien so|dspace)(?: (?:roi|thi|gio|a|{_HOW}))*$',
         'Bạn mở https://thuvienso.ut.edu.vn/home và chọn **Quên mật khẩu** trên trang Thư viện số. '
         f'Tài khoản này riêng với website này và OPAC. Nếu không đặt lại được, bạn liên hệ:\n{CONTACT_LINES}',
         [_STAFF], topics=('digital_library:dang ky',)),
@@ -535,7 +535,7 @@ _ENTRIES = (
         f'Chưa được nữa, bạn chụp màn hình và báo thư viện:\n{CONTACT_LINES}',
         [_STAFF, 'Hướng dẫn tra cứu OPAC'], topics=()),
     _entry(
-        r'^(?:(?:thu vien|truong|uth|ben|minh|web|website) )*(?:co )?(?:app|ung dung)(?: (?:nao|dien thoai|di dong|mobile|android|ios|iphone|rieng|thu vien|cua|truong|tren|cho|uth))*(?: (?:co|khong|ko|k|chua|o dau|ten gi))*$'
+        r'^(?:(?:thu vien|truong|uth|ben|minh|web|website) )*(?:co )?(?:app|ung dung)(?: (?:nao|dien thoai|di dong|mobile|android|ios|iphone|rieng|thu vien|cua|truong|tren|cho|uth))*(?: (?:co|khong|ko|k|chua|tai|cai|o dau|ten gi))*$'
         r'|^(?:(?:tai|cai|down|download) )+(?:app|ung dung)(?: (?:thu vien|nay|cua|truong|uth|dien thoai|o dau|the nao))*$'
         r'|^(?:dung |xem |vao )?(?:web|website|trang nay)? ?(?:tren |bang )?dien thoai (?:duoc |dc )?(?:khong|ko|k)$',
         '**Không có ứng dụng riêng, bạn dùng thẳng website này trên điện thoại.** Mọi chức năng đều có: tìm sách, hỏi đáp, đăng ký mượn, xem hạn trả.\n\n'

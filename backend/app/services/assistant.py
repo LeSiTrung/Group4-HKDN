@@ -131,6 +131,7 @@ from .listing_replies import (
     dated_reply,
     filtered_topic_reply,
     isbn_reply,
+    just_named,
     list_overview,
     listing_answer,
     names_a_subject,
@@ -2197,16 +2198,18 @@ def answer_question(state, question, history=None, *, on_stage=None, book_id=Non
         if re.search(r'\b(?:sach giay hay tai lieu so|tai lieu so hay sach giay)\b',intent_q) and 'format' not in attributes:
             attributes.append('format')
     shown = list_book_ids or ids
+    previous = next((normalize(plain_words(t['content'])) for t in reversed(history or []) if t['role'] == 'user'), '')
     if book_id is None and not direct and len(shown) > 1:
-        previous = next((normalize(t['content']) for t in reversed(history or []) if t['role'] == 'user'), '')
         overview = list_overview(state, intent_q, shown, attributes if len(ids) > 1 else (), user, previous)
         if overview:
             return overview
     if position is None and relative and reference_context:
+        books=[book for row_id in ids if (book:=public_book(state.db,row_id))]
+        if len(ids)>1 and len(named:=just_named(books,previous))==1:
+            ids=[named[0]['id']]
         if len(ids)==1:
             position=1
         else:
-            books=[book for row_id in ids if (book:=public_book(state.db,row_id))]
             return {**result('Bạn đang hỏi về tài liệu nào? Hãy chọn nhan đề hoặc thứ tự trong danh sách để mình đối chiếu đúng biểu ghi.','clarify'),'books':books}
     selected_book=None
     lookup_text=question

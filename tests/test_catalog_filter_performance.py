@@ -31,8 +31,8 @@ def test_subject_search_skips_description_and_tracks_marc(monkeypatch):
 def test_exact_phrase_skips_normalizing_the_description(monkeypatch):
     from app.services import catalog
 
-    row = dict(id=1, title='Kinh tế', subjects='', author='', year='', description='unused',
-               marc_subjects='', marc_summary='', source_url='', published=True)
+    row = {"id": 1, "title": 'Kinh tế', "subjects": '', "author": '', "year": '', "description": 'unused',
+               "marc_subjects": '', "marc_summary": '', "source_url": '', "published": True}
     original = catalog._normalized_metadata
 
     def normalize(text):

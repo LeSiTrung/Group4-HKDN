@@ -238,3 +238,38 @@ def test_language_followup_keeps_title_matches_over_broad_shelf_tags(ask):
     ask('sách hàng hải')
     books = ask('có bản tiếng Anh không')['books']
     assert [b['title'] for b in books] == ['Hàng hải : Maritime Studies']
+
+
+@pytest.mark.parametrize('typed, meant', [
+    ('mượn sách kiểu j', 'mượn sách kiểu gì'),
+    ('mượn sách kiểu nào', 'mượn sách thế nào'),
+    ('em cần 3 nguồn tham khảo về logistics', 'em cần 3 tài liệu về logistics'),
+    ('can may nguon tham khao ve logistics', 'can may tai lieu ve logistics'),
+    ('tìm nguồn tham khảo an toàn giao thông', 'tìm tài liệu về an toàn giao thông'),
+    ('nguồn nào mới nhất', 'cuốn nào mới nhất'),
+    ('sách kế toán cho người mới học', 'sách kế toán cho người mới bắt đầu'),
+    ('nguồn điện một chiều', 'nguồn điện một chiều'),
+    ('sách về nguồn nhân lực', 'sách về nguồn nhân lực'),
+    ('nguồn vốn đầu tư', 'nguồn vốn đầu tư'),
+    ('cuốn “Người mới học”', 'cuốn “Người mới học”'),
+])
+def test_words_students_use(typed, meant):
+    from app.services.everyday import plain_words
+    assert plain_words(typed) == meant
+
+
+def test_that_book_is_the_newest_one_just_named(ask):
+    ask('sách vận tải')
+    newest = ask('nguồn nào mới nhất')
+    assert 'xuất bản năm 2019' in newest['answer']
+    cited = ask('trích dẫn cuốn đó theo APA')
+    assert cited['status'] == 'answered'
+    assert 'Trần Hùng' in cited['answer'] or 'Trần, H' in cited['answer']
+
+
+@pytest.mark.parametrize('question, words', [
+    ('app thư viện tải ở đâu', 'Không có ứng dụng riêng'),
+    ('lấy lại mật khẩu thư viện số', 'thuvienso.ut.edu.vn'),
+])
+def test_app_and_digital_library_password(ask, question, words):
+    assert words in ask(question)['answer']
