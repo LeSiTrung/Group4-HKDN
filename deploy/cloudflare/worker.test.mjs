@@ -392,3 +392,129 @@ test('adaptive backoff slows repeated offline laptop probes and UTH_PRIMARY_ORIG
   assert.equal((await worker.fetch(new Request(site + '/api/catalog'), instaboxFirst)).headers.get('X-UTH-Origin'), 'instabox')
   assert.equal(laptopProbes, 0)
 })
+
+function edge(t) {
+  const pending = []
+  const stored = new Map()
+  const ctx = { waitUntil(promise) { pending.push(promise) } }
+  const cache = {
+    async match(key) {
+      assert.deepEqual([...key.headers], [])
+      return stored.get(key.url)?.clone()
+    },
+    async put(key, response) {
+      assert.deepEqual([...key.headers], [])
+      stored.set(key.url, response)
+    },
+  }
+  const previous = globalThis.caches
+  globalThis.caches = { default: cache }
+  t.after(() => { globalThis.caches = previous })
+  return { ctx, stored, pending, cache }
+}
+
+const jsPath = '/assets/index-D_4j-T2s.js'
+const staticHeaders = { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=31536000, immutable' }
+
+test('hashed assets and icon share anonymous edge entries without readiness probes', async t => {
+  const { ctx, stored, pending } = edge(t)
+  const spy = t.mock.method(globalThis, 'fetch', async req => {
+    assert.deepEqual([...req.headers], [['x-uth-cluster', auto.UTH_CLUSTER]])
+    const headers = req.url.endsWith('.png')
+      ? { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600', Vary: 'Origin' }
+      : { ...staticHeaders, Vary: 'Accept-Encoding, Origin' }
+    return new Response('bytes', { headers: { ...headers, 'X-Content-Type-Options': 'nosniff', 'X-Request-Id': 'once' } })
+  })
+  for (const path of [jsPath, '/uth-icon.png']) {
+    const first = await worker.fetch(new Request(site + path, { headers: {
+      Cookie: 'library_session=private', Authorization: 'secret', 'X-Library-Session': 'private', Origin: site,
+    } }), auto, ctx)
+    assert.equal(await first.text(), 'bytes')
+    await Promise.all(pending)
+    assert.ok(stored.has(site + path))
+    const hit = await worker.fetch(new Request(site + path), auto, ctx)
+    assert.equal(await hit.text(), 'bytes')
+    assert.equal(hit.headers.get('X-Content-Type-Options'), 'nosniff')
+    assert.equal(hit.headers.has('X-Request-Id'), false)
+    assert.equal(hit.headers.has('Server-Timing'), false)
+  }
+  assert.equal(spy.mock.callCount(), 2)
+  assert.equal((await worker.fetch(new Request(site + jsPath), { ...auto, UTH_CLUSTER: '' }, ctx)).status, 503)
+})
+
+test('never store HTML, incorrect types, errors, cookies, private or mutable responses', async t => {
+  const { ctx, stored, pending } = edge(t)
+  let result
+  t.mock.method(globalThis, 'fetch', async () => result)
+  for (const [status, extra] of [
+    [200, { 'Content-Type': 'text/html' }], [200, { 'Content-Type': 'text/css' }],
+    [404, {}], [206, {}], [500, {}], [200, { 'Set-Cookie': 'a=b' }],
+    [200, { 'X-Library-Session': 'private' }], [200, { Authorization: 'private' }],
+    [200, { Vary: 'Cookie' }], [200, { 'Cache-Control': 'public, max-age=100' }],
+    [200, { 'Cache-Control': 'public, private, immutable, max-age=100' }],
+  ]) {
+    result = new Response('fallback', { status, headers: { ...staticHeaders, ...extra } })
+    await worker.fetch(new Request(site + jsPath), {}, ctx)
+  }
+  for (const path of ['/assets/app.js', jsPath + '?token=secret', '/api/books', '/']) {
+    result = new Response('bytes', { headers: staticHeaders })
+    await worker.fetch(new Request(site + path), {}, ctx)
+  }
+  await Promise.all(pending)
+  assert.equal(stored.size, 0)
+})
+
+test('anonymous health checks fail over directly but never certify a node for sessions', async t => {
+  const env = { ...auto, UTH_CLUSTER: 'cccccccc' + auto.UTH_CLUSTER.slice(8) }
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async req => {
+    calls.push(new URL(req.url).pathname)
+    assert.equal(req.headers.get('X-UTH-Cluster'), env.UTH_CLUSTER)
+    if (req.url.endsWith('/ready')) return readiness('instabox', env.UTH_CLUSTER)
+    if (!req.url.startsWith(upstream)) return Response.json({ detail: 'Wrong cluster' }, { status: 503 })
+    return Response.json({ database: true })
+  })
+  const response = await worker.fetch(new Request(site + '/health'), env)
+  assert.equal(response.headers.get('X-UTH-Origin'), 'instabox')
+  await worker.fetch(new Request(site + '/api/auth/me', { headers: { Cookie: 'library_session=private' } }), env)
+  assert.deepEqual(calls, ['/health', '/health', '/ready', '/api/auth/me'])
+})
+
+test('cache errors do not block a static miss or its failover', async t => {
+  const { ctx, cache, pending } = edge(t)
+  cache.match = cache.put = async () => { throw Error('cache unavailable') }
+  const spy = t.mock.method(globalThis, 'fetch', async req => {
+    assert.ok(req.url.endsWith(jsPath))
+    if (!req.url.startsWith(upstream)) throw Error('offline')
+    return new Response('ok', { headers: staticHeaders })
+  })
+  const response = await worker.fetch(new Request(site + jsPath), { ...auto, UTH_CLUSTER: 'bbbbbbbb' + auto.UTH_CLUSTER.slice(8) }, ctx)
+  assert.equal(await response.text(), 'ok')
+  assert.equal(spy.mock.callCount(), 2)
+  await Promise.all(pending)
+})
+
+test('fresh HTML streams before readiness and only a verified probe warms API reads', async t => {
+  const { ctx, pending, stored } = edge(t)
+  const env = { ...auto, UTH_CLUSTER: 'aaaaaaaa' + auto.UTH_CLUSTER.slice(8) }
+  let release
+  let probes = 0
+  let version = 0
+  t.mock.method(globalThis, 'fetch', async req => {
+    if (req.url.endsWith('/ready')) {
+      probes++
+      return new Promise(resolve => { release = () => resolve(readiness('laptop', env.UTH_CLUSTER)) })
+    }
+    if (req.url.endsWith('/')) return new Response(String(++version))
+    return new Response('ok')
+  })
+  const page = await worker.fetch(new Request(site), env, ctx)
+  assert.match(page.headers.get('Cache-Control'), /no-store/)
+  assert.equal(await page.text(), '1')
+  release()
+  await Promise.all(pending)
+  assert.equal(await (await worker.fetch(new Request(site + '/api/auth/me'), env, ctx)).text(), 'ok')
+  assert.equal(await (await worker.fetch(new Request(site), env, ctx)).text(), '2')
+  assert.equal(probes, 1)
+  assert.equal(stored.size, 0)
+})

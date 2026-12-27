@@ -45,6 +45,19 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it('warms guest login at idle without starting another session request', async () => {
+  const idle = vi.fn()
+  vi.stubGlobal('requestIdleCallback', idle)
+  render(<App />)
+  await screen.findByLabelText('Câu hỏi của bạn')
+  expect(load).not.toHaveBeenCalled()
+  const calls = fetch.mock.calls.length
+  await act(async () => { idle.mock.calls[0][0]() })
+  expect(load).toHaveBeenCalledTimes(1)
+  expect(fetch).toHaveBeenCalledTimes(calls)
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
 async function openAndFail() {
   render(<App />)
   const opener = await screen.findByRole('button', { name: 'Đăng nhập / Đăng ký', exact: true })

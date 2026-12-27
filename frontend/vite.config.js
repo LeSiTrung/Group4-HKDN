@@ -52,7 +52,12 @@ function pruneFontSubsets() {
     transform(code, id) {
       const cleanId = id.replace(/\\/g, '/').split('?')[0]
       if (/\/@fontsource\/be-vietnam-pro\/[^/]+\.css$/.test(cleanId)) {
-        const next = code.replace(woffFallbackRe, '')
+        // Fontsource's latin-ext range overlaps Vietnamese. Prefer the
+        // dedicated face for those glyphs while keeping other languages.
+        const next = code.replace(woffFallbackRe, '').replace(
+          /(\/\* be-vietnam-pro-vietnamese-[^}]+\}\s*)(\/\* be-vietnam-pro-latin-ext-[^}]+\}\s*)/,
+          '$2$1',
+        )
         return next !== code ? { code: next, map: null } : null
       }
       return null
