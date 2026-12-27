@@ -88,8 +88,39 @@ async function healthy(node, cluster, env = {}) {
   }
 }
 
-async function automatic(request, url, cluster, env = {}) {
-  if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(cluster)) return unavailable(url.pathname)
+const assetTypes = {
+  js: ['application/javascript', 'text/javascript'],
+  css: ['text/css'],
+  woff2: ['font/woff2'],
+  png: ['image/png'],
+  svg: ['image/svg+xml'],
+  webp: ['image/webp'],
+}
+
+function publicAsset(request, url) {
+  if (request.method !== 'GET' || url.search || request.headers.has('Range') ||
+      [...request.headers.keys()].some(name => name.toLowerCase().startsWith('if-'))) return false
+  return url.pathname === '/uth-icon.png' ||
+    /^\/assets\/[\w.-]+-[\w-]{8}\.(js|css|woff2|png|svg|webp)$/.test(url.pathname)
+}
+
+function cacheable(response, path) {
+  const headers = response.headers
+  const type = headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()
+  const policy = (headers.get('Cache-Control') || '').toLowerCase().split(',').map(s => s.trim())
+  return response.status === 200 && !headers.has('Content-Range') &&
+    !['Set-Cookie', 'Cookie', 'Authorization', 'X-Library-Session', 'X-UTH-Origin-Secret'].some(name => headers.has(name)) &&
+    // FastAPI varies static responses on Origin too. Both the anonymous
+    // fill and the cache lookup omit Origin and Accept-Encoding.
+    (!headers.has('Vary') || headers.get('Vary').toLowerCase().split(',')
+      .every(name => ['accept-encoding', 'origin'].includes(name.trim()))) &&
+    assetTypes[path.split('.').pop()].includes(type) && policy.includes('public') &&
+    policy.some(s => /^max-age=[1-9]\d*$/.test(s)) &&
+    !policy.some(s => /^(private|no-store|no-cache)(=|$)/.test(s)) &&
+    (path === '/uth-icon.png' || policy.includes('immutable'))
+}
+
+async function automatic(request, url, cluster, env, ctx, direct) {
   const hosts = resolveHosts(env)
   const primary = env.UTH_PRIMARY_ORIGIN === 'instabox' ? 'instabox' : 'laptop'
   const secondary = primary === 'instabox' ? 'laptop' : 'instabox'
@@ -103,15 +134,25 @@ async function automatic(request, url, cluster, env = {}) {
   for (const node of order) {
     const cached = reusable && lastReady?.cluster === cluster && lastReady.node === node &&
       lastReady.host === hosts[node] && lastReady.until > Date.now()
-    if (cached || await healthy(node, cluster, env)) {
+    // Warm the next API read in parallel with the uncached document. A static
+    // response alone never certifies database readiness or clears backoff.
+    if (direct && url.pathname === '/' && ctx && cacheMs && !cached) {
+      ctx.waitUntil(healthy(node, cluster, env).then(ok => {
+        if (ok && (!lastReady || lastReady.until <= started) && Date.now() < started + cacheMs) {
+          lastReady = { cluster, node, host: hosts[node], until: started + cacheMs }
+        }
+      }))
+    }
+    if (direct || cached || await healthy(node, cluster, env)) {
       const checked = Date.now()
-      if (!cached && cacheMs > 0) lastReady = { cluster, node, host: hosts[node], until: checked + cacheMs }
-      if (node === primary && cooldown.cluster === cluster && cooldown.node === primary && cooldown.failures > 0) {
+      if (!direct && !cached && cacheMs > 0) lastReady = { cluster, node, host: hosts[node], until: checked + cacheMs }
+      if (!direct && node === primary && cooldown.cluster === cluster && cooldown.node === primary && cooldown.failures > 0) {
         cooldown = { cluster: '', node: '', until: 0, failures: 0 }
       }
       const { response, originFailed } = await proxyWithStatus(request, new URL(url), false, hosts[node], cluster, env)
       if (originFailed || response.status >= 500) lastReady = undefined
-      if (!originFailed || !isRead) {
+      const failed = originFailed || (direct && response.status >= 500)
+      if (!failed || !isRead) {
         if (node === primary && originFailed) recordPrimaryFailure(cluster, primary, Date.now(), env)
         response.headers.set('X-UTH-Origin', node)
         response.headers.append('Server-Timing', 'ready;dur=' + (checked - started) +
@@ -127,7 +168,7 @@ async function automatic(request, url, cluster, env = {}) {
 }
 
 export default {
-  async fetch(request, env = {}) {
+  async fetch(request, env = {}, ctx) {
     const url = new URL(request.url)
     if (url.protocol !== 'https:' || url.host !== site) {
       url.protocol = 'https:'
@@ -144,11 +185,35 @@ export default {
       ])
       return Response.json({ laptop, instabox }, { headers: { ...EDGE_SECURITY_HEADERS, 'Cache-Control': 'no-store' } })
     }
-    if (env.UTH_ORIGIN === 'auto') return automatic(request, url, env.UTH_CLUSTER, env)
+    if (env.UTH_ORIGIN === 'auto' && !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(env.UTH_CLUSTER)) {
+      return unavailable(url.pathname)
+    }
     const demo = env.UTH_ORIGIN === 'laptop'
+    const asset = !demo && publicAsset(request, url)
+    const document = url.pathname === '/' && request.method === 'GET'
+    // /health performs its own database query. Keep session-bearing API
+    // requests on verified hosts, and always probe before a write.
+    const health = url.pathname === '/health' && request.method === 'GET' &&
+      !['Cookie', 'Authorization', 'X-Library-Session'].some(name => request.headers.has(name))
+    // Only the canonical public URL is used for both the key and the fill.
+    const key = asset ? new Request(url.href) : null
+    const cache = asset && ctx && globalThis.caches?.default
+    if (cache) {
+      const hit = await cache.match(key).catch(() => undefined)
+      if (hit && cacheable(hit, url.pathname)) return hit
+    }
     const hosts = resolveHosts(env)
     const upstream = demo ? hosts.laptop : hosts.instabox
-    return (await proxyWithStatus(request, url, demo, upstream, '', env)).response
+    const response = env.UTH_ORIGIN === 'auto'
+      ? await automatic(key || request, url, env.UTH_CLUSTER, env, ctx, asset || document || health)
+      : (await proxyWithStatus(key || request, url, demo, upstream, '', env)).response
+    if (document && response.ok) response.headers.set('Cache-Control', 'no-store, no-transform')
+    if (cache && cacheable(response, url.pathname)) {
+      const copy = response.clone()
+      for (const name of ['X-Request-Id', 'Server-Timing', 'X-UTH-Origin']) copy.headers.delete(name)
+      ctx.waitUntil(cache.put(key, copy).catch(() => {}))
+    }
+    return response
   },
 }
 
