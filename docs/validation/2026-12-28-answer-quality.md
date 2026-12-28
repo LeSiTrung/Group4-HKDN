@@ -238,7 +238,7 @@ Sau khi thêm 10 FAQ, pytest đạt 4.329 ca và 3 ca bỏ qua. Một ca đo th�
 Tại `b36eaf2`, sau khi thêm bước nhận câu hỏi dịch vụ và bước đối chiếu cuối, pytest đạt 4.360 ca, 3 ca bỏ qua,
 không có lỗi. Ba bộ còn lại giữ 92/92, 49/49 và 62/62.
 
-Sau đó, 10 FAQ thuộc hai gói 22/12 và 28/12 chuyển từ `needs_confirmation` sang `reviewed_public`. Nhóm quyết định dùng nội dung
+Sau đó, 7 FAQ thuộc hai gói 22/12 và 28/12 chuyển từ `needs_confirmation` sang `reviewed_public`. Nhóm quyết định dùng nội dung
 LIC công bố làm căn cứ trong phạm vi đồ án, đây không phải xác nhận của thư viện. Đo lại số câu dẫn đúng trang trên dữ liệu phát triển:
 `common_final` 85/100, `common_dev` 100/100, `answer_final_3` 145/200, `answer_final_4` 126/200. Báo cáo giữ số 84 của lần đo trước.
 
