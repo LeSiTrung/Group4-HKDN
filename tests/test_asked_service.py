@@ -26,7 +26,7 @@ def test_every_rule_names_a_published_question():
     ('Thư viện có máy lạnh và ổ cắm không?', 'Thư viện có máy lạnh'),
     ('Mua giáo trình của trường thì đến đâu?', 'Mua giáo trình'),
     ('Muốn đặt mượn trước trên OPAC thì thao tác thế nào?', 'Đặt chỗ mượn sách'),
-    ('Địa chỉ email của thư viện là gì?', 'Liên hệ thư viện'),
+    ('Muốn liên hệ thư viện thì qua kênh nào?', 'Liên hệ thư viện'),
     ('Viết ghi chú vào sách thư viện thì bị phạt bao nhiêu?', 'Viết hoặc vẽ'),
     ('Vừa trả sách, em mượn lại cuốn đó được không?', 'Vừa trả sách xong'),
 ])

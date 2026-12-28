@@ -60,7 +60,7 @@ _SERVICES = (
      ('proquest', r'nganh|linh vuc|nhung gi|loai|chu de|bao nhieu|co (?:tai lieu|tap chi|sach|bai bao|luan van)'),
      r'mang|vpn|o nha|tu nha|tu xa|ngoai truong|truy cap|dang nhap|mat khau|huong dan|cach|stinet|giant', False),
     ('Liên hệ thư viện để được hỗ trợ ở đâu?',
-     (r'thu vien|lic', r'(?:dia chi )?(?:e ?mail|thu dien tu)|kenh', r'nao|gi|dau|xin|dia chi|bao nhieu'),
+     (r'thu vien|lic', 'kenh', r'nao|gi|dau'),
      r'mo cua|gio|dat phong|isbn|lien thu vien|tai khoan|dang ky|dang nhap|mat khau|xac nhan|nhan duoc|co so|giao trinh', False),
     ('Viết hoặc vẽ vào sách thư viện thì bị xử lý thế nào?',
      (r'(?:viet|ve|ghi chu|gach(?: chan)?|to mau|danh dau|highlight)(?: \w+){0,2} (?:vao|len|trong|tren)(?: \w+){0,2} (?:sach|giao trinh|tai lieu|cuon)',
