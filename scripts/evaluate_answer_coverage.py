@@ -115,7 +115,9 @@ def measure(cases, state, rows, ids):
         expected = set(case["expected_ids"])
         start = perf_counter()
         # The chat endpoint rereads unresolved messages here. Measuring answer_question alone skips that step.
-        response = reply_as_meant(state, query, lambda text: assistant.answer_question(state, text))
+        # The endpoint also needs its own mark back, so a reply that drops it stops the measurement here.
+        response = reply_as_meant(state, query, lambda text: {**assistant.answer_question(state, text), "_summary_question": text})
+        response.pop("_summary_question")
         ms = round((perf_counter() - start) * 1000, 2)
         cited = citation_ids(response["sources"], refs)
         ranked = study.retrieve_knowledge(query, rows, state.vectors)["ranked"]
