@@ -157,3 +157,13 @@ def test_electronic_library_is_the_digital_library(client, question):
 ])
 def test_social_channels(client, question, text):
     assert text in ask(client, question)['answer']
+
+
+@pytest.mark.parametrize(('question', 'text'), [
+    ('trường mình có thư viện điện tử không', 'thuvienso.ut.edu.vn'),
+    ('thư viện có cho mượn sách về nhà không', 'về nhà'), ('thư viện có cho mang sách về không', 'về nhà'),
+    ('thư viện có cơ sở dữ liệu nào không', 'ProQuest'),
+])
+def test_yes_no_wording_gets_the_guide_not_a_book_search(client, question, text):
+    reply = ask(client, question)
+    assert text in reply['answer'] and not reply.get('books') and 'Mình hiểu bạn muốn hỏi' not in reply['answer']

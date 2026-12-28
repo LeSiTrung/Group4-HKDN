@@ -185,6 +185,9 @@ _REQUESTS = tuple((re.compile(rf'^{_BEFORE}(?:{pattern})(?: (?:a|ad|vay|the|nhi|
     (rf'(?:ma|ky hieu|so)(?: sach)? xep gia(?: (?:cua|sach|tren gay|nay))* (?:la gi|de lam gi|nghia la gi|{_HOW}|(?:xem |tim |ghi )?{_WHERE})', 'Ký hiệu xếp giá là gì?'),
     (rf'{_NO} (?:dang nhap|log in|login|vao)(?: (?:tai khoan|acc|web|website|trang web|duoc|dc|he thong|noi|vao))+ {_HOW}', 'Không đăng nhập được thì làm sao?'),
     (rf'(?:tim|xem|doc|tra)(?: (?:cac|nhung|duoc))? (?:tap chi|bao|bai bao)(?: (?:khoa hoc|tieng viet|chuyen nganh|nghien cuu))+ {_ANY}', 'Tìm bài báo khoa học tiếng Việt ở đâu?'),
+    (rf'(?:(?:thu vien|truong|uth|minh) )+co thu vien (?:so|dien tu)(?: (?:uth|rieng))* {_NO}', 'Tra cứu thư viện số UTH ở đâu?'),
+    (rf'(?:(?:thu vien|truong|uth|minh) )+(?:co )?cho (?:{_WHO} )?(?:muon|mang|dem)(?: (?:sach|giao trinh))?(?: (?:mang|dem))? ve(?: nha)?(?: (?:duoc|dc))? {_NO}', 'Mượn sách về nhà được không?'),
+    (rf'(?:(?:thu vien|truong|uth|minh) )+co (?:nhung |cac )?(?:co so du lieu|csdl)(?: (?:nao|gi|dien tu|truc tuyen))*(?: {_NO})?', 'Thư viện có những cơ sở dữ liệu điện tử nào?'),
     (rf'(?:vao|dung|su dung|truy cap|mo|tra cuu|tim tai lieu|tra cuu tai lieu)(?: (?:tren|o|trong))? thu vien so(?: (?:uth|cua truong|cua uth|truong))* (?:{_HOW}|{_WHERE})', 'Tra cứu thư viện số UTH ở đâu?'),
     ((rf'(?:(?:thu vien|phong doc|trong|o|tai) )*co (?:cho )?(?:dung )?may tinh(?: (?:cho|de|sinh vien|muon|dung|tra cuu|cong cong|hoc|ban))* {_NO}'
       rf'|(?:dung|su dung|muon|xai) may tinh(?: (?:cua|o|tai|trong|thu vien|phong doc))+ (?:{_HOW}|{_WHERE}|{_IF})'), 'Tôi có thể sử dụng máy tính và Internet tại thư viện thế nào?'),
