@@ -1,0 +1,1403 @@
+[
+ {
+  "id": "common-001",
+  "split": "common_final",
+  "query": "Thư viện có hệ thống OPAC, cho em hỏi cách dùng để tra tài liệu theo từ khóa?",
+  "expected_question_prefixes": [
+   "Hướng dẫn tra cứu OPAC"
+  ],
+  "alt_question_prefixes": [
+   "Tìm theo tác giả hoặc nhan đề như thế nào?"
+  ],
+  "sub_type": "common",
+  "facts": [
+   "từ khóa"
+  ]
+ },
+ {
+  "id": "common-002",
+  "split": "common_final",
+  "query": "Sau khi OPAC hiện danh sách kết quả, em bấm vào đâu để xem chi tiết tài liệu?",
+  "expected_question_prefixes": [
+   "Hướng dẫn tra cứu OPAC"
+  ],
+  "alt_question_prefixes": [
+   "Tìm sách truyền thống trên OPAC thế nào?"
+  ],
+  "sub_type": "common",
+  "facts": [
+   "nhan đề"
+  ]
+ },
+ {
+  "id": "common-003",
+  "split": "common_final",
+  "query": "Làm thế nào để OPAC chỉ hiện sách in, không hiện tài liệu điện tử?",
+  "expected_question_prefixes": [
+   "Tìm sách truyền thống trên OPAC thế nào?"
+  ],
+  "alt_question_prefixes": [
+   "Hướng dẫn tra cứu OPAC"
+  ],
+  "sub_type": "common",
+  "facts": [
+   "sách truyền thống|loại tài liệu"
+  ]
+ },
+ {
+  "id": "common-004",
+  "split": "common_final",
+  "query": "Tài liệu điện tử hiện trên OPAC có phải cuốn nào sinh viên cũng tải về được không?",
+  "expected_question_prefixes": [
+   "Tìm tài liệu số và tải ebook thế nào?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "điều kiện truy cập|không có nghĩa|quyền"
+  ]
+ },
+ {
+  "id": "common-005",
+  "split": "common_final",
+  "query": "OPAC có cho tìm sách theo năm xuất bản hoặc nhà xuất bản không?",
+  "expected_question_prefixes": [
+   "Tìm theo tác giả hoặc nhan đề như thế nào?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "năm xuất bản",
+   "nhà xuất bản"
+  ]
+ },
+ {
+  "id": "common-006",
+  "split": "common_final",
+  "query": "Em muốn tìm sách trên OPAC với hai điều kiện cùng lúc thì dùng chức năng nào?",
+  "expected_question_prefixes": [
+   "Dùng tìm kiếm nâng cao AND OR NOT thế nào?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "tìm kiếm nâng cao",
+   "and"
+  ]
+ },
+ {
+  "id": "common-007",
+  "split": "common_final",
+  "query": "Tra OPAC không thấy cuốn sách cần tìm có nghĩa là thư viện không có sách đó không?",
+  "expected_question_prefixes": [
+   "OPAC không có kết quả thì làm sao?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "chưa (chứng minh|chắc)|không có nghĩa",
+   "liên hệ|từ khóa"
+  ]
+ },
+ {
+  "id": "common-008",
+  "split": "common_final",
+  "query": "Em kiểm tra tình trạng còn hay hết của một cuốn sách thư viện bằng cách nào?",
+  "expected_question_prefixes": [
+   "Xem sách còn bản rỗi và ký hiệu xếp giá ở đâu?"
+  ],
+  "alt_question_prefixes": [
+   "OPAC làm được những việc gì?"
+  ],
+  "sub_type": "common",
+  "facts": [
+   "xếp giá|bản.{0,15}rỗi|còn hay đã có người mượn"
+  ]
+ },
+ {
+  "id": "common-009",
+  "split": "common_final",
+  "query": "OPAC có cho biết số bản sách đang được người khác giữ chỗ không?",
+  "expected_question_prefixes": [
+   "Xem sách còn bản rỗi và ký hiệu xếp giá ở đâu?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "giữ chỗ"
+  ]
+ },
+ {
+  "id": "common-010",
+  "split": "common_final",
+  "query": "Em muốn đăng ký mượn trước một cuốn sách trên OPAC thì thao tác ra sao?",
+  "expected_question_prefixes": [
+   "Đặt chỗ mượn sách khác gia hạn thế nào?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "đăng nhập",
+   "đăng ký mượn"
+  ]
+ },
+ {
+  "id": "common-011",
+  "split": "common_final",
+  "query": "Em có thể tự kiểm tra trên OPAC xem mình còn mượn cuốn nào chưa trả không?",
+  "expected_question_prefixes": [
+   "Xem những sách tôi đang mượn ở đâu?"
+  ],
+  "alt_question_prefixes": [
+   "OPAC làm được những việc gì?"
+  ],
+  "sub_type": "common",
+  "facts": [
+   "trang cá nhân"
+  ]
+ },
+ {
+  "id": "common-012",
+  "split": "common_final",
+  "query": "Làm sao để biết khi nào đến hạn trả cuốn sách em mượn ở thư viện?",
+  "expected_question_prefixes": [
+   "Xem những sách tôi đang mượn ở đâu?"
+  ],
+  "alt_question_prefixes": [
+   "Có thể mượn sách trong bao lâu?"
+  ],
+  "sub_type": "common",
+  "facts": [
+   "hạn trả",
+   "opac"
+  ]
+ },
+ {
+  "id": "common-013",
+  "split": "common_final",
+  "query": "Mật khẩu OPAC bị quên thì sinh viên lấy lại bằng cách nào?",
+  "expected_question_prefixes": [
+   "Quên mật khẩu OPAC thì làm sao?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "liên hệ.{0,10}thư viện"
+  ]
+ },
+ {
+  "id": "common-014",
+  "split": "common_final",
+  "query": "Em thử đăng nhập OPAC nhiều lần vẫn không được thì liên hệ nơi nào?",
+  "expected_question_prefixes": [
+   "Quên mật khẩu OPAC thì làm sao?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "liên hệ.{0,10}thư viện"
+  ]
+ },
+ {
+  "id": "common-015",
+  "split": "common_final",
+  "query": "Cho em hỏi giờ phục vụ của thư viện trường trong ngày hôm nay",
+  "expected_question_prefixes": [
+   "Thư viện mở cửa lúc mấy giờ hôm nay?"
+  ],
+  "alt_question_prefixes": [
+   "Giờ mở cửa thường lệ của thư viện UTH là bao nhiêu?",
+   "Tài liệu hướng dẫn LIC năm 2024 ghi giờ phục vụ thế nào?"
+  ],
+  "sub_type": "common",
+  "facts": [
+   "lịch|giờ",
+   "liên hệ|thông báo|đối chiếu"
+  ]
+ },
+ {
+  "id": "common-016",
+  "split": "common_final",
+  "query": "Sinh viên trả sách muộn có phải đóng tiền phạt cho thư viện không?",
+  "expected_question_prefixes": [
+   "Phí quá hạn là bao nhiêu?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "mức phí|phí quá hạn|tiền phạt",
+   "xác nhận|liên hệ"
+  ]
+ },
+ {
+  "id": "common-017",
+  "split": "common_final",
+  "query": "Thư viện tính tiền phạt sách quá hạn theo mức nào?",
+  "expected_question_prefixes": [
+   "Phí quá hạn là bao nhiêu?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "mức phí|phí quá hạn|tiền phạt",
+   "xác nhận|liên hệ"
+  ]
+ },
+ {
+  "id": "common-018",
+  "split": "common_final",
+  "query": "Mỗi lần mượn sách về nhà, sinh viên có bao lâu trước khi phải trả?",
+  "expected_question_prefixes": [
+   "Có thể mượn sách trong bao lâu?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "thời hạn mượn|hạn trả",
+   "liên hệ|xác nhận"
+  ]
+ },
+ {
+  "id": "common-019",
+  "split": "common_final",
+  "query": "Thư viện quy định thời hạn mượn giáo trình đối với sinh viên là bao nhiêu ngày?",
+  "expected_question_prefixes": [
+   "Có thể mượn sách trong bao lâu?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "thời hạn mượn|hạn trả",
+   "liên hệ|xác nhận"
+  ]
+ },
+ {
+  "id": "common-020",
+  "split": "common_final",
+  "query": "Sách sắp đến hạn trả mà em vẫn cần dùng, xin gia hạn ở đâu?",
+  "expected_question_prefixes": [
+   "Tôi muốn gia hạn sách"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "gia hạn",
+   "liên hệ.{0,10}thư viện"
+  ]
+ },
+ {
+  "id": "common-021",
+  "split": "common_final",
+  "query": "Điều kiện để được gia hạn tài liệu đang mượn của thư viện là gì?",
+  "expected_question_prefixes": [
+   "Tôi muốn gia hạn sách"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "điều kiện|gia hạn",
+   "liên hệ.{0,10}thư viện"
+  ]
+ },
+ {
+  "id": "common-022",
+  "split": "common_final",
+  "query": "Khi có thắc mắc về tài khoản thư viện, sinh viên liên hệ qua kênh nào?",
+  "expected_question_prefixes": [
+   "Liên hệ thư viện để được hỗ trợ ở đâu?"
+  ],
+  "alt_question_prefixes": [
+   "Liên hệ ở đâu để xác nhận giờ mở cửa của thư viện UTH?",
+   "Số điện thoại thư viện từng cơ sở là gì?"
+  ],
+  "sub_type": "common",
+  "facts": [
+   "lic@ut\\.edu\\.vn|support\\.ut\\.edu\\.vn|35[. ]?126[. ]?169"
+  ]
+ },
+ {
+  "id": "common-023",
+  "split": "common_final",
+  "query": "Cho em xin địa chỉ email của Trung tâm Thông tin – Thư viện UTH",
+  "expected_question_prefixes": [
+   "Liên hệ thư viện để được hỗ trợ ở đâu?"
+  ],
+  "alt_question_prefixes": [
+   "Liên hệ ở đâu để xác nhận giờ mở cửa của thư viện UTH?",
+   "Giám đốc Trung tâm Thông tin – Thư viện UTH là ai?"
+  ],
+  "sub_type": "common",
+  "facts": [
+   "lic@ut\\.edu\\.vn"
+  ]
+ },
+ {
+  "id": "common-024",
+  "split": "common_final",
+  "query": "Ngoài sách giấy, thư viện UTH còn cung cấp các nguồn tài liệu điện tử nào?",
+  "expected_question_prefixes": [
+   "Thư viện có những cơ sở dữ liệu điện tử nào?"
+  ],
+  "alt_question_prefixes": [
+   "Tìm hướng dẫn sử dụng từng cơ sở dữ liệu thư viện ở đâu?"
+  ],
+  "sub_type": "common",
+  "facts": [
+   "proquest",
+   "ebook"
+  ]
+ },
+ {
+  "id": "common-025",
+  "split": "common_final",
+  "query": "Em cần đọc giáo trình và luận văn dạng số của trường thì truy cập trang nào?",
+  "expected_question_prefixes": [
+   "Tra cứu thư viện số UTH ở đâu?"
+  ],
+  "alt_question_prefixes": [
+   "Tìm tài liệu theo bộ sưu tập trên DSpace thế nào?"
+  ],
+  "sub_type": "common",
+  "facts": [
+   "thuvienso\\.ut\\.edu\\.vn"
+  ]
+ },
+ {
+  "id": "common-026",
+  "split": "common_final",
+  "query": "Thư viện số UTH có những bộ sưu tập loại tài liệu nào?",
+  "expected_question_prefixes": [
+   "Tra cứu thư viện số UTH ở đâu?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "giáo trình",
+   "khóa luận|luận văn"
+  ]
+ },
+ {
+  "id": "common-027",
+  "split": "common_final",
+  "query": "Sáng thứ Hai thư viện bắt đầu mở cửa lúc mấy giờ?",
+  "expected_question_prefixes": [
+   "Giờ mở cửa thường lệ của thư viện UTH là bao nhiêu?"
+  ],
+  "alt_question_prefixes": [
+   "Tài liệu hướng dẫn LIC năm 2024 ghi giờ phục vụ thế nào?"
+  ],
+  "sub_type": "common",
+  "facts": [
+   "0?7[:h]\\s?30"
+  ]
+ },
+ {
+  "id": "common-028",
+  "split": "common_final",
+  "query": "Em học ở cơ sở 1, thứ Bảy thư viện ở đó phục vụ đến mấy giờ?",
+  "expected_question_prefixes": [
+   "Giờ mở cửa thường lệ của thư viện UTH là bao nhiêu?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "17[:h]\\s?30"
+  ]
+ },
+ {
+  "id": "common-029",
+  "split": "common_final",
+  "query": "Buổi chiều thư viện cơ sở 2 ở Thủ Đức làm việc trong khung giờ nào?",
+  "expected_question_prefixes": [
+   "Giờ mở cửa thường lệ của thư viện UTH là bao nhiêu?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "13[:h]\\s?00",
+   "16[:h]\\s?30"
+  ]
+ },
+ {
+  "id": "common-030",
+  "split": "common_final",
+  "query": "Lịch mở cửa các ngày trong tuần của thư viện cơ sở 3 Quận 12 ra sao?",
+  "expected_question_prefixes": [
+   "Giờ mở cửa thường lệ của thư viện UTH là bao nhiêu?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "0?7[:h]\\s?30",
+   "16[:h]\\s?30"
+  ]
+ },
+ {
+  "id": "common-031",
+  "split": "common_final",
+  "query": "Buổi trưa thư viện cơ sở 3 ở Quận 12 có mở cửa không?",
+  "expected_question_prefixes": [
+   "Giờ mở cửa thường lệ của thư viện UTH là bao nhiêu?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "thông trưa|xuyên trưa"
+  ]
+ },
+ {
+  "id": "common-032",
+  "split": "common_final",
+  "query": "Quy định sử dụng phòng đọc của thư viện gồm những điều gì?",
+  "expected_question_prefixes": [
+   "Cần làm gì khi sử dụng phòng đọc của thư viện?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "thẻ",
+   "không.{0,10}mang tài liệu ra|trả tài liệu"
+  ]
+ },
+ {
+  "id": "common-033",
+  "split": "common_final",
+  "query": "Sinh viên dùng máy tính ở thư viện cần tuân theo những quy định nào?",
+  "expected_question_prefixes": [
+   "Tôi có thể sử dụng máy tính và Internet tại thư viện thế nào?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "học tập",
+   "thủ thư|tắt máy"
+  ]
+ },
+ {
+  "id": "common-034",
+  "split": "common_final",
+  "query": "Dùng xong máy tính của thư viện, em cần làm gì trước khi ra về?",
+  "expected_question_prefixes": [
+   "Tôi có thể sử dụng máy tính và Internet tại thư viện thế nào?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "tắt máy"
+  ]
+ },
+ {
+  "id": "common-035",
+  "split": "common_final",
+  "query": "Em đã tìm được sách trên kệ, muốn mượn thì làm thủ tục ở đâu?",
+  "expected_question_prefixes": [
+   "Làm thủ tục mượn tài liệu tại quầy như thế nào?"
+  ],
+  "alt_question_prefixes": [
+   "Cần làm gì khi sử dụng phòng đọc của thư viện?",
+   "Có được tự vào kho sách để tìm sách không?"
+  ],
+  "sub_type": "common",
+  "facts": [
+   "quầy"
+  ]
+ },
+ {
+  "id": "common-036",
+  "split": "common_final",
+  "query": "Quy trình mượn tài liệu trực tiếp tại thư viện UTH diễn ra thế nào?",
+  "expected_question_prefixes": [
+   "Làm thủ tục mượn tài liệu tại quầy như thế nào?"
+  ],
+  "alt_question_prefixes": [
+   "Cần làm gì khi sử dụng phòng đọc của thư viện?",
+   "Có được tự vào kho sách để tìm sách không?"
+  ],
+  "sub_type": "common",
+  "facts": [
+   "quầy",
+   "thẻ|tra cứu"
+  ]
+ },
+ {
+  "id": "common-037",
+  "split": "common_final",
+  "query": "Em chưa biết dùng ProQuest và STINET thì xem bài hướng dẫn ở đâu?",
+  "expected_question_prefixes": [
+   "Tìm hướng dẫn sử dụng từng cơ sở dữ liệu thư viện ở đâu?"
+  ],
+  "alt_question_prefixes": [
+   "Thư viện có những cơ sở dữ liệu điện tử nào?"
+  ],
+  "sub_type": "common",
+  "facts": [
+   "hướng dẫn sử dụng tài nguyên|trang tài nguyên"
+  ]
+ },
+ {
+  "id": "common-038",
+  "split": "common_final",
+  "query": "Em cần tìm luận án tiến sĩ tiếng Việt từ nguồn mở thì thư viện gợi ý nguồn nào?",
+  "expected_question_prefixes": [
+   "Thư viện giới thiệu những nguồn học liệu mở tiếng Việt nào?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "thư viện quốc gia|bộ giáo dục"
+  ]
+ },
+ {
+  "id": "common-039",
+  "split": "common_final",
+  "query": "Thư viện có giới thiệu kho tạp chí tiếng Anh truy cập mở nào không?",
+  "expected_question_prefixes": [
+   "Có nguồn sách và tạp chí mở ngoại văn nào do thư viện giới thiệu?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "doaj|springer"
+  ]
+ },
+ {
+  "id": "common-040",
+  "split": "common_final",
+  "query": "Khi ngồi trong trường, em vào ProQuest Central bằng mạng nào?",
+  "expected_question_prefixes": [
+   "Vì sao tôi có thể cần dùng mạng của trường để truy cập ProQuest?"
+  ],
+  "alt_question_prefixes": [
+   "Ở nhà truy cập cơ sở dữ liệu của thư viện được không?",
+   "ProQuest Central có những tài liệu gì?"
+  ],
+  "sub_type": "common",
+  "facts": [
+   "mạng (nội bộ )?(của )?trường|mạng nội bộ"
+  ]
+ },
+ {
+  "id": "common-041",
+  "split": "common_final",
+  "query": "Thư viện UTH có nhận đăng ký phòng cho nhóm sinh viên học chung không?",
+  "expected_question_prefixes": [
+   "Có thể đặt phòng học nhóm trong thư viện qua chatbot không?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "liên hệ.{0,10}thư viện",
+   "đặt phòng|học nhóm"
+  ]
+ },
+ {
+  "id": "common-042",
+  "split": "common_final",
+  "query": "Trường mình có dịch vụ mượn sách từ thư viện trường đại học khác không?",
+  "expected_question_prefixes": [
+   "UTH có thông tin về dịch vụ mượn liên thư viện với Đại học Bách khoa không?"
+  ],
+  "alt_question_prefixes": [
+   "Mượn liên thư viện giữa UTH và Đại học Bách khoa được thực hiện thế nào?"
+  ],
+  "sub_type": "common",
+  "facts": [
+   "liên thư viện",
+   "bách khoa"
+  ]
+ },
+ {
+  "id": "common-043",
+  "split": "common_final",
+  "query": "Các ngày lễ, Tết thư viện trường có làm việc không?",
+  "expected_question_prefixes": [
+   "Tài liệu hướng dẫn LIC năm 2024 ghi giờ phục vụ thế nào?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "lễ.{0,30}(nghỉ|đóng)"
+  ]
+ },
+ {
+  "id": "common-044",
+  "split": "common_final",
+  "query": "Khi đến thư viện, sinh viên UTH phải mặc trang phục như thế nào?",
+  "expected_question_prefixes": [
+   "Sinh viên đến thư viện có cần mặc đồng phục không?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "đồng phục"
+  ]
+ },
+ {
+  "id": "common-045",
+  "split": "common_final",
+  "query": "Giảng viên có giáo trình đã nghiệm thu thì thư viện hỗ trợ xuất bản ra sao?",
+  "expected_question_prefixes": [
+   "Thư viện hỗ trợ xuất bản giáo trình và kỷ yếu hội thảo không?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "giấy phép xuất bản|liên kết",
+   "nhà xuất bản"
+  ]
+ },
+ {
+  "id": "common-046",
+  "split": "common_final",
+  "query": "Em muốn học cách khai thác tài liệu điện tử thì thư viện có buổi hướng dẫn nào không?",
+  "expected_question_prefixes": [
+   "Thư viện có lớp hướng dẫn khai thác cơ sở dữ liệu cho sinh viên mới không?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "lớp hướng dẫn|các lớp",
+   "liên hệ"
+  ]
+ },
+ {
+  "id": "common-047",
+  "split": "common_final",
+  "query": "Muốn chắc chắn thư viện có mở vào ngày em định đến thì hỏi qua đâu?",
+  "expected_question_prefixes": [
+   "Liên hệ ở đâu để xác nhận giờ mở cửa của thư viện UTH?"
+  ],
+  "alt_question_prefixes": [
+   "Liên hệ thư viện để được hỗ trợ ở đâu?",
+   "Số điện thoại thư viện từng cơ sở là gì?"
+  ],
+  "sub_type": "common",
+  "facts": [
+   "35[. ]?126[. ]?169|lic@ut\\.edu\\.vn"
+  ]
+ },
+ {
+  "id": "common-048",
+  "split": "common_final",
+  "query": "Cho em xin địa chỉ thư viện ở cả ba cơ sở của trường UTH",
+  "expected_question_prefixes": [
+   "Thư viện UTH ở đâu?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "võ oanh",
+   "tô ký"
+  ]
+ },
+ {
+  "id": "common-049",
+  "split": "common_final",
+  "query": "Thư viện ở cơ sở Võ Oanh nằm trên lầu mấy?",
+  "expected_question_prefixes": [
+   "Thư viện UTH ở đâu?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "(lầu|tầng) 3"
+  ]
+ },
+ {
+  "id": "common-050",
+  "split": "common_final",
+  "query": "Phòng thư viện cơ sở 2 phường An Khánh là phòng số mấy?",
+  "expected_question_prefixes": [
+   "Thư viện UTH ở đâu?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "p003"
+  ]
+ },
+ {
+  "id": "common-051",
+  "split": "common_final",
+  "query": "Sách mượn qua dịch vụ liên thư viện được giữ trong bao nhiêu ngày?",
+  "expected_question_prefixes": [
+   "Mượn liên thư viện giữa UTH và Đại học Bách khoa được thực hiện thế nào?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "30 ngày"
+  ]
+ },
+ {
+  "id": "common-052",
+  "split": "common_final",
+  "query": "Em muốn đăng ký mượn liên thư viện với Đại học Bách khoa thì đăng ký ở đâu?",
+  "expected_question_prefixes": [
+   "Mượn liên thư viện giữa UTH và Đại học Bách khoa được thực hiện thế nào?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "thư viện.{0,15}cấp tài khoản"
+  ]
+ },
+ {
+  "id": "common-053",
+  "split": "common_final",
+  "query": "Giảng viên và cán bộ của trường cần mang thẻ gì khi đến thư viện?",
+  "expected_question_prefixes": [
+   "Vào thư viện UTH cần thẻ gì?"
+  ],
+  "alt_question_prefixes": [
+   "Cần làm gì khi sử dụng phòng đọc của thư viện?"
+  ],
+  "sub_type": "common",
+  "facts": [
+   "(cán bộ|giảng viên).{0,40}thẻ|thẻ.{0,30}giảng viên"
+  ]
+ },
+ {
+  "id": "common-054",
+  "split": "common_final",
+  "query": "Học viên cao học của UTH đến thư viện thì xuất trình thẻ gì?",
+  "expected_question_prefixes": [
+   "Vào thư viện UTH cần thẻ gì?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "thẻ học viên"
+  ]
+ },
+ {
+  "id": "common-055",
+  "split": "common_final",
+  "query": "Khi mượn sách ở thư viện có bắt buộc dùng thẻ của chính mình không?",
+  "expected_question_prefixes": [
+   "Có được dùng thẻ của bạn để mượn sách không?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "chính mình|chính chủ"
+  ]
+ },
+ {
+  "id": "common-056",
+  "split": "common_final",
+  "query": "Em được mang theo những đồ dùng học tập nào vào phòng đọc thư viện?",
+  "expected_question_prefixes": [
+   "Có được mang laptop vào phòng đọc không?"
+  ],
+  "alt_question_prefixes": [
+   "Cần làm gì khi sử dụng phòng đọc của thư viện?"
+  ],
+  "sub_type": "common",
+  "facts": [
+   "laptop|máy tính cá nhân",
+   "sách.{0,10}vở"
+  ]
+ },
+ {
+  "id": "common-057",
+  "split": "common_final",
+  "query": "Thư viện có cho ăn uống trong phòng đọc không?",
+  "expected_question_prefixes": [
+   "Có được mang laptop vào phòng đọc không?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "đồ ăn.{0,20}không"
+  ]
+ },
+ {
+  "id": "common-058",
+  "split": "common_final",
+  "query": "Trước khi rời phòng đọc, em cần sắp xếp ghế và sách như thế nào?",
+  "expected_question_prefixes": [
+   "Đọc sách tại chỗ xong để sách ở đâu?"
+  ],
+  "alt_question_prefixes": [
+   "Cần làm gì khi sử dụng phòng đọc của thư viện?"
+  ],
+  "sub_type": "common",
+  "facts": [
+   "xếp ghế",
+   "trả (sách|tài liệu)"
+  ]
+ },
+ {
+  "id": "common-059",
+  "split": "common_final",
+  "query": "Em nên kiểm tra những gì ở cuốn sách trước khi thủ thư ghi mượn?",
+  "expected_question_prefixes": [
+   "Phát hiện sách bị rách trước khi mượn thì làm gì?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "rách|thiếu trang|vết viết"
+  ]
+ },
+ {
+  "id": "common-060",
+  "split": "common_final",
+  "query": "Sinh viên làm mất sách mượn thì có thể mua cuốn khác đền cho thư viện không?",
+  "expected_question_prefixes": [
+   "Làm mất sách thư viện thì phải làm sao?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "thủ thư",
+   "xác nhận|bồi thường"
+  ]
+ },
+ {
+  "id": "common-061",
+  "split": "common_final",
+  "query": "Em làm rách vài trang của sách mượn từ thư viện thì xử lý thế nào?",
+  "expected_question_prefixes": [
+   "Làm mất sách thư viện thì phải làm sao?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "thủ thư",
+   "bồi thường"
+  ]
+ },
+ {
+  "id": "common-062",
+  "split": "common_final",
+  "query": "Bàn phím máy tính ở thư viện bị liệt, em có nên tự sửa không?",
+  "expected_question_prefixes": [
+   "Máy tính thư viện bị hỏng thì báo ai?"
+  ],
+  "alt_question_prefixes": [
+   "Tôi có thể sử dụng máy tính và Internet tại thư viện thế nào?"
+  ],
+  "sub_type": "common",
+  "facts": [
+   "không.{0,10}tự",
+   "thủ thư"
+  ]
+ },
+ {
+  "id": "common-063",
+  "split": "common_final",
+  "query": "Hướng dẫn em các bước mở tài khoản người dùng mới trên thư viện số UTH",
+  "expected_question_prefixes": [
+   "Đăng ký tài khoản thư viện số UTH thế nào?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "đăng ký",
+   "@ut\\.edu\\.vn"
+  ]
+ },
+ {
+  "id": "common-064",
+  "split": "common_final",
+  "query": "Tài liệu trên thư viện số không mở được bản đầy đủ thì em nên làm gì?",
+  "expected_question_prefixes": [
+   "Vì sao thư viện số chỉ hiện thông tin mà không đọc được toàn văn?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "đăng nhập",
+   "thủ thư|quyền"
+  ]
+ },
+ {
+  "id": "common-065",
+  "split": "common_final",
+  "query": "Thư viện số UTH có cho duyệt tài liệu theo bộ sưu tập của từng đơn vị không?",
+  "expected_question_prefixes": [
+   "Tìm tài liệu theo bộ sưu tập trên DSpace thế nào?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "đơn vị",
+   "bộ sưu tập"
+  ]
+ },
+ {
+  "id": "common-066",
+  "split": "common_final",
+  "query": "Loại tài liệu nào ở thư viện sinh viên không được mượn đem về?",
+  "expected_question_prefixes": [
+   "Tài liệu nào của thư viện chỉ được đọc tại chỗ?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "luận văn|luận án|khóa luận",
+   "tạp chí"
+  ]
+ },
+ {
+  "id": "common-067",
+  "split": "common_final",
+  "query": "Em muốn mượn tạp chí của thư viện về nhà đọc thì có được không?",
+  "expected_question_prefixes": [
+   "Tài liệu nào của thư viện chỉ được đọc tại chỗ?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "tạp chí",
+   "đọc.{0,15}(tại chỗ|tại thư viện)"
+  ]
+ },
+ {
+  "id": "common-068",
+  "split": "common_final",
+  "query": "Thư viện giới hạn số sách tiếng Việt và ngoại văn đọc tại chỗ mỗi lần là bao nhiêu?",
+  "expected_question_prefixes": [
+   "Mỗi lần được lấy mấy cuốn để đọc tại chỗ?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "(2|hai) cuốn tiếng việt",
+   "(1|một) cuốn ngoại văn"
+  ]
+ },
+ {
+  "id": "common-069",
+  "split": "common_final",
+  "query": "Em tìm vị trí sách trong kho thư viện dựa vào chỉ dẫn nào?",
+  "expected_question_prefixes": [
+   "Có được tự vào kho sách để tìm sách không?"
+  ],
+  "alt_question_prefixes": [
+   "Cần làm gì khi sử dụng phòng đọc của thư viện?",
+   "Làm thủ tục mượn tài liệu tại quầy như thế nào?"
+  ],
+  "sub_type": "common",
+  "facts": [
+   "sơ đồ|bảng chỉ dẫn"
+  ]
+ },
+ {
+  "id": "common-070",
+  "split": "common_final",
+  "query": "Mức phạt khi ghi chú, vẽ lên trang sách của thư viện là bao nhiêu tiền?",
+  "expected_question_prefixes": [
+   "Viết hoặc vẽ vào sách thư viện thì bị xử lý thế nào?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "10[.,]?000"
+  ]
+ },
+ {
+  "id": "common-071",
+  "split": "common_final",
+  "query": "Thẻ thư viện của em đang bị khóa thì mở lại bằng cách nào?",
+  "expected_question_prefixes": [
+   "Khi nào thẻ thư viện bị khóa?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "quầy"
+  ]
+ },
+ {
+  "id": "common-072",
+  "split": "common_final",
+  "query": "Trả sách xong em muốn mượn tiếp chính cuốn đó thì thư viện có cho không?",
+  "expected_question_prefixes": [
+   "Vừa trả sách xong có được mượn lại ngay cuốn đó không?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "7\\s?(–|-|đến)\\s?10 ngày|thủ thư.{0,20}quyết định"
+  ]
+ },
+ {
+  "id": "common-073",
+  "split": "common_final",
+  "query": "Em mượn hộ bạn thêm một cuốn trùng tên sách với cuốn của em được không?",
+  "expected_question_prefixes": [
+   "Có được mượn hai cuốn giống nhau cùng lúc không?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "^không|không được cùng tên"
+  ]
+ },
+ {
+  "id": "common-074",
+  "split": "common_final",
+  "query": "Sinh viên hệ vừa làm vừa học mượn tài liệu về có cần đóng tiền cọc không?",
+  "expected_question_prefixes": [
+   "Học viên cao học mượn sách về nhà có phải đặt cọc không?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "đặt cọc",
+   "gấp đôi|gấp 2|2 lần"
+  ]
+ },
+ {
+  "id": "common-075",
+  "split": "common_final",
+  "query": "Phòng tự học của thư viện có điều hòa mát không?",
+  "expected_question_prefixes": [
+   "Thư viện có máy lạnh và ổ cắm điện không?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "máy lạnh|điều hòa"
+  ]
+ },
+ {
+  "id": "common-076",
+  "split": "common_final",
+  "query": "Ở thư viện cơ sở 1 có bao nhiêu máy tính nối mạng cho sinh viên dùng?",
+  "expected_question_prefixes": [
+   "Phòng đọc cơ sở 1 Bình Thạnh có bao nhiêu chỗ ngồi?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "40 máy"
+  ]
+ },
+ {
+  "id": "common-077",
+  "split": "common_final",
+  "query": "Số máy tính tại phòng đọc thư viện cơ sở 2 là bao nhiêu?",
+  "expected_question_prefixes": [
+   "Phòng đọc cơ sở 2 Thủ Đức có bao nhiêu chỗ ngồi?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "22 máy"
+  ]
+ },
+ {
+  "id": "common-078",
+  "split": "common_final",
+  "query": "Thư viện cơ sở 3 trang bị mấy máy tính có Internet?",
+  "expected_question_prefixes": [
+   "Phòng đọc cơ sở 3 Quận 12 có bao nhiêu chỗ ngồi?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "27 máy"
+  ]
+ },
+ {
+  "id": "common-079",
+  "split": "common_final",
+  "query": "Thư viện UTH có chỗ bán giáo trình và sách chuyên ngành cho sinh viên không?",
+  "expected_question_prefixes": [
+   "Mua giáo trình của trường ở đâu?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "phòng phát hành"
+  ]
+ },
+ {
+  "id": "common-080",
+  "split": "common_final",
+  "query": "Mạng STINET cung cấp những loại tài liệu nào cho người dùng?",
+  "expected_question_prefixes": [
+   "STINET là gì và dùng có mất phí không?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "luận văn|luận án|kết quả nghiên cứu",
+   "tạp chí|hội thảo"
+  ]
+ },
+ {
+  "id": "common-081",
+  "split": "common_final",
+  "query": "Em đang ở quê thì có dùng được tài nguyên điện tử của thư viện qua mạng không?",
+  "expected_question_prefixes": [
+   "Ở nhà truy cập cơ sở dữ liệu của thư viện được không?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "vpn|tài khoản",
+   "proquest|ebook|vjol"
+  ]
+ },
+ {
+  "id": "common-082",
+  "split": "common_final",
+  "query": "Tạp chí Khoa học và Công nghệ Giao thông vận tải của trường xem ở đâu?",
+  "expected_question_prefixes": [
+   "Tìm bài báo khoa học tiếng Việt ở đâu?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "jtst",
+   "tài nguyên thư viện|trang lic"
+  ]
+ },
+ {
+  "id": "common-083",
+  "split": "common_final",
+  "query": "Để đọc sách điện tử xây dựng trên EBOOK UT–XD, em cần tài khoản gì?",
+  "expected_question_prefixes": [
+   "Đọc sách điện tử của Nhà xuất bản Xây dựng ở đâu?"
+  ],
+  "alt_question_prefixes": [
+   "Giant ebook và EBOOK UT–XD khác nhau thế nào?"
+  ],
+  "sub_type": "common",
+  "facts": [
+   "tài khoản do thư viện cấp"
+  ]
+ },
+ {
+  "id": "common-084",
+  "split": "common_final",
+  "query": "Trang thư viện có hướng dẫn cách viết báo cáo thực tập tốt nghiệp không?",
+  "expected_question_prefixes": [
+   "Tải mẫu bìa báo cáo thực tập tốt nghiệp ở đâu?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "hướng dẫn viết báo cáo"
+  ]
+ },
+ {
+  "id": "common-085",
+  "split": "common_final",
+  "query": "Người đã đi làm, không thuộc UTH, có thể đến thư viện trường tra cứu tài liệu không?",
+  "expected_question_prefixes": [
+   "Người ngoài trường có dùng dịch vụ của thư viện được không?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "ngoài trường",
+   "liên hệ|hỏi trước"
+  ]
+ },
+ {
+  "id": "common-086",
+  "split": "common_final",
+  "query": "Trung tâm Thông tin – Thư viện UTH được hình thành từ việc sáp nhập những đơn vị nào?",
+  "expected_question_prefixes": [
+   "Thư viện UTH thành lập năm nào?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "trung tâm dữ liệu"
+  ]
+ },
+ {
+  "id": "common-087",
+  "split": "common_final",
+  "query": "Giảng viên dùng mã nào làm ID khi đăng nhập OPAC?",
+  "expected_question_prefixes": [
+   "Đăng nhập OPAC bằng tài khoản nào?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "mã nhân sự"
+  ]
+ },
+ {
+  "id": "common-088",
+  "split": "common_final",
+  "query": "Tên đăng nhập OPAC của sinh viên là gì?",
+  "expected_question_prefixes": [
+   "Đăng nhập OPAC bằng tài khoản nào?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "mã số sinh viên"
+  ]
+ },
+ {
+  "id": "common-089",
+  "split": "common_final",
+  "query": "Làm mất sách mượn liên thư viện thì phải đền bao nhiêu?",
+  "expected_question_prefixes": [
+   "Phí phạt của dịch vụ mượn liên thư viện là bao nhiêu?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "gấp (3|ba)|(3|ba) lần",
+   "50[.,]?000"
+  ]
+ },
+ {
+  "id": "common-090",
+  "split": "common_final",
+  "query": "Thư viện cơ sở 3 Quận 12 có số điện thoại nào để em gọi hỏi?",
+  "expected_question_prefixes": [
+   "Số điện thoại thư viện từng cơ sở là gì?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "62[. ]?575[. ]?739"
+  ]
+ },
+ {
+  "id": "common-091",
+  "split": "common_final",
+  "query": "Cho em xin số điện thoại chung của thư viện UTH",
+  "expected_question_prefixes": [
+   "Số điện thoại thư viện từng cơ sở là gì?"
+  ],
+  "alt_question_prefixes": [
+   "Liên hệ ở đâu để xác nhận giờ mở cửa của thư viện UTH?"
+  ],
+  "sub_type": "common",
+  "facts": [
+   "35[. ]?126[. ]?169"
+  ]
+ },
+ {
+  "id": "common-092",
+  "split": "common_final",
+  "query": "Em muốn gọi hỏi giá giáo trình thì phòng phát hành có số điện thoại nào?",
+  "expected_question_prefixes": [
+   "Số điện thoại thư viện từng cơ sở là gì?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "35[. ]?126[. ]?115"
+  ]
+ },
+ {
+  "id": "common-093",
+  "split": "common_final",
+  "query": "Cơ sở dữ liệu ProQuest Central có khoảng bao nhiêu tạp chí toàn văn?",
+  "expected_question_prefixes": [
+   "ProQuest Central có những tài liệu gì?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "13[.,]?000"
+  ]
+ },
+ {
+  "id": "common-094",
+  "split": "common_final",
+  "query": "Tài liệu trong ProQuest Central bao quát khoảng bao nhiêu lĩnh vực?",
+  "expected_question_prefixes": [
+   "ProQuest Central có những tài liệu gì?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "160 lĩnh vực"
+  ]
+ },
+ {
+  "id": "common-095",
+  "split": "common_final",
+  "query": "Giữa EBOOK UT–XD và Giant ebook, nguồn nào có sách tiếng Việt?",
+  "expected_question_prefixes": [
+   "Giant ebook và EBOOK UT–XD khác nhau thế nào?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "ut\\s?[–-]\\s?xd.{0,80}tiếng việt"
+  ]
+ },
+ {
+  "id": "common-096",
+  "split": "common_final",
+  "query": "Trung bình một ngày thư viện UTH có bao nhiêu lượt mượn trả sách?",
+  "expected_question_prefixes": [
+   "Mỗi năm thư viện phục vụ bao nhiêu lượt bạn đọc?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "50 lượt"
+  ]
+ },
+ {
+  "id": "common-097",
+  "split": "common_final",
+  "query": "Cho em hỏi tên giám đốc thư viện trường UTH hiện nay",
+  "expected_question_prefixes": [
+   "Giám đốc Trung tâm Thông tin – Thư viện UTH là ai?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "đặng nhân cách"
+  ]
+ },
+ {
+  "id": "common-098",
+  "split": "common_final",
+  "query": "Sinh viên dùng OPAC để làm gì ngoài việc tra cứu sách?",
+  "expected_question_prefixes": [
+   "OPAC làm được những việc gì?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "đăng ký mượn",
+   "lịch sử mượn"
+  ]
+ },
+ {
+  "id": "common-099",
+  "split": "common_final",
+  "query": "Thư viện UTH có nhận làm thủ tục ISSN, ISBN cho tài liệu giảng dạy không?",
+  "expected_question_prefixes": [
+   "Thư viện có hỗ trợ xin mã ISBN cho giáo trình không?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "isbn"
+  ]
+ },
+ {
+  "id": "common-100",
+  "split": "common_final",
+  "query": "Cuộc thi giới thiệu sách năm 2026 của thư viện UTH diễn ra vào thời gian nào?",
+  "expected_question_prefixes": [
+   "Ngày Sách và Văn hóa đọc năm 2026 của trường có hoạt động gì?"
+  ],
+  "alt_question_prefixes": [],
+  "sub_type": "common",
+  "facts": [
+   "21/0?4",
+   "17/0?5"
+  ]
+ }
+]

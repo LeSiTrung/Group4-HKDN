@@ -1,0 +1,502 @@
+[
+  {
+    "id": "common2-001",
+    "diem": "mot_phan",
+    "ly_do": "Có gợi ý từ khóa và trường tìm nhưng thiếu thao tác bấm kính lúp hoặc Enter."
+  },
+  {
+    "id": "common2-002",
+    "diem": "khong_tra_loi",
+    "ly_do": "Chỉ yêu cầu chọn lại câu hỏi mà chưa hướng dẫn tra giáo trình."
+  },
+  {
+    "id": "common2-003",
+    "diem": "dung",
+    "ly_do": "Chỉ đúng loại Sách truyền thống để tìm bản in."
+  },
+  {
+    "id": "common2-004",
+    "diem": "sai",
+    "ly_do": "Nhầm câu hỏi về nhóm tài liệu toàn văn thành yêu cầu tìm một cuốn sách."
+  },
+  {
+    "id": "common2-005",
+    "diem": "khong_tra_loi",
+    "ly_do": "Chỉ báo không có biểu ghi và chưa chỉ trường Tác giả."
+  },
+  {
+    "id": "common2-006",
+    "diem": "sai",
+    "ly_do": "Hướng dẫn chọn loại sách in thay vì trường Nhan đề."
+  },
+  {
+    "id": "common2-007",
+    "diem": "dung",
+    "ly_do": "Giải thích đúng cách dùng NOT và các bộ lọc để loại kết quả."
+  },
+  {
+    "id": "common2-008",
+    "diem": "dung",
+    "ly_do": "Gợi ý mở rộng chủ đề hoặc tìm theo tên và tác giả giúp sửa truy vấn."
+  },
+  {
+    "id": "common2-009",
+    "diem": "sai",
+    "ly_do": "Hướng dẫn xem nội dung sách mà không chỉ nơi xem số bản rỗi."
+  },
+  {
+    "id": "common2-010",
+    "diem": "dung",
+    "ly_do": "Chỉ đúng mục Thông tin xếp giá có số đăng ký cá biệt."
+  },
+  {
+    "id": "common2-011",
+    "diem": "dung",
+    "ly_do": "Chỉ đúng nơi kiểm tra ấn phẩm đặt mượn trong Trang cá nhân."
+  },
+  {
+    "id": "common2-012",
+    "diem": "sai",
+    "ly_do": "Đưa địa chỉ và giờ mở cửa thay vì cách xem sách đang giữ."
+  },
+  {
+    "id": "common2-013",
+    "diem": "dung",
+    "ly_do": "Hướng dẫn đăng nhập OPAC đúng theo nhóm tài khoản."
+  },
+  {
+    "id": "common2-014",
+    "diem": "sai",
+    "ly_do": "Đăng ký tài khoản thư viện số mới không giải quyết việc quên mật khẩu cũ."
+  },
+  {
+    "id": "common2-015",
+    "diem": "dung",
+    "ly_do": "Nêu rõ chatbot không biết mật khẩu và chỉ cách liên hệ khi quên."
+  },
+  {
+    "id": "common2-016",
+    "diem": "sai",
+    "ly_do": "Khẳng định cả ba cơ sở đã đóng lúc 20 giờ 02 dù lịch chung chưa xác nhận cho từng nơi."
+  },
+  {
+    "id": "common2-017",
+    "diem": "dung",
+    "ly_do": "Tính đúng 7.000 đồng mỗi cuốn theo ứng dụng và lưu ý thủ thư xác nhận."
+  },
+  {
+    "id": "common2-018",
+    "diem": "dung",
+    "ly_do": "Chỉ đúng quầy mượn trả và thủ thư để hỏi phí thực tế."
+  },
+  {
+    "id": "common2-019",
+    "diem": "dung",
+    "ly_do": "Nêu hạn 14 ngày từ lúc nhận và chỉ nơi xem ngày trả chính xác."
+  },
+  {
+    "id": "common2-020",
+    "diem": "dung",
+    "ly_do": "Nêu đúng giới hạn 21 ngày trên website và hướng dẫn hỏi thủ thư về ngoại lệ."
+  },
+  {
+    "id": "common2-021",
+    "diem": "sai",
+    "ly_do": "Nói về đặt trước sách hết bản thay vì kéo dài thời gian mượn."
+  },
+  {
+    "id": "common2-022",
+    "diem": "dung",
+    "ly_do": "Nêu rõ chatbot chưa gia hạn và hướng dẫn kiểm tra với thủ thư."
+  },
+  {
+    "id": "common2-023",
+    "diem": "sai",
+    "ly_do": "Nói về xuất bản giáo trình mà không cung cấp kênh gửi yêu cầu hỗ trợ."
+  },
+  {
+    "id": "common2-024",
+    "diem": "dung",
+    "ly_do": "Cung cấp đúng email LIC và cổng hỗ trợ từ xa."
+  },
+  {
+    "id": "common2-025",
+    "diem": "khong_tra_loi",
+    "ly_do": "Chỉ đưa thông tin liên hệ mà không giới thiệu kho tài liệu nào."
+  },
+  {
+    "id": "common2-026",
+    "diem": "dung",
+    "ly_do": "Giới thiệu các nguồn quốc tế phù hợp như DOAJ và Springer Open Journals."
+  },
+  {
+    "id": "common2-027",
+    "diem": "khong_tra_loi",
+    "ly_do": "Yêu cầu chọn lại câu hỏi mà không chỉ nơi tìm luận văn."
+  },
+  {
+    "id": "common2-028",
+    "diem": "mot_phan",
+    "ly_do": "Gợi ý tìm theo tên hoặc tác giả nhưng chưa chỉ cách tìm trên thư viện số UTH."
+  },
+  {
+    "id": "common2-029",
+    "diem": "mot_phan",
+    "ly_do": "Trả lời đúng là còn mở lúc 18 giờ nhưng nêu giờ đóng cửa khác lịch riêng của cơ sở 1."
+  },
+  {
+    "id": "common2-030",
+    "diem": "sai",
+    "ly_do": "Lịch liên tục đến 18 giờ 30 bỏ qua giờ nghỉ trưa từ 12 giờ của cơ sở 2."
+  },
+  {
+    "id": "common2-031",
+    "diem": "sai",
+    "ly_do": "Áp lịch chung cho cả ba cơ sở dù lịch thứ Bảy chỉ ghi cơ sở 1 và 3 với giờ khác nhau."
+  },
+  {
+    "id": "common2-032",
+    "diem": "dung",
+    "ly_do": "Nêu đúng khung 7 giờ 30 đến 20 giờ 30 thông trưa và lưu ý hiệu lực."
+  },
+  {
+    "id": "common2-033",
+    "diem": "sai",
+    "ly_do": "Nhầm quy trình vào phòng đọc với việc tìm sách không có kết quả."
+  },
+  {
+    "id": "common2-034",
+    "diem": "dung",
+    "ly_do": "Xác nhận có thể dùng máy để học và hướng dẫn xuất trình thẻ."
+  },
+  {
+    "id": "common2-035",
+    "diem": "dung",
+    "ly_do": "Trình bày đúng các bước từ xuất trình thẻ đến ghi mượn và kiểm tra sách."
+  },
+  {
+    "id": "common2-036",
+    "diem": "mot_phan",
+    "ly_do": "Có hướng dẫn ghi mượn ở quầy nhưng chữ “Được” trả lời câu khác dễ gây hiểu nhầm về việc mang sách ra ngoài."
+  },
+  {
+    "id": "common2-037",
+    "diem": "sai",
+    "ly_do": "Giới thiệu lớp tập huấn thay vì chỉ trang hướng dẫn tra cứu cơ sở dữ liệu cần tìm."
+  },
+  {
+    "id": "common2-038",
+    "diem": "dung",
+    "ly_do": "Nêu đúng kho luận văn của Bộ Giáo dục và Đào tạo cùng các nguồn trong nước."
+  },
+  {
+    "id": "common2-039",
+    "diem": "dung",
+    "ly_do": "Gợi ý danh mục LIC với DOAB và Project Gutenberg phù hợp để tìm sách miễn phí."
+  },
+  {
+    "id": "common2-040",
+    "diem": "dung",
+    "ly_do": "Giải thích điều kiện mạng nội bộ có thể khiến Wi-Fi nhà trọ không truy cập được."
+  },
+  {
+    "id": "common2-041",
+    "diem": "dung",
+    "ly_do": "Nêu rõ chatbot không thể đặt phòng và cung cấp cách hỏi thư viện."
+  },
+  {
+    "id": "common2-042",
+    "diem": "dung",
+    "ly_do": "Xác nhận văn bản hợp tác với Bách khoa và dẫn chính sách cụ thể."
+  },
+  {
+    "id": "common2-043",
+    "diem": "dung",
+    "ly_do": "Nêu đúng giờ bắt đầu thứ Bảy là 8 giờ 30 theo bản năm 2024."
+  },
+  {
+    "id": "common2-044",
+    "diem": "dung",
+    "ly_do": "Nêu đúng ngày áp dụng đồng phục là 10/06/2024."
+  },
+  {
+    "id": "common2-045",
+    "diem": "dung",
+    "ly_do": "Xác nhận hỗ trợ xin phép xuất bản giáo trình đã nghiệm thu."
+  },
+  {
+    "id": "common2-046",
+    "diem": "sai",
+    "ly_do": "Hướng dẫn trả sách thay vì giới thiệu lớp tra cứu cho sinh viên đầu khóa."
+  },
+  {
+    "id": "common2-047",
+    "diem": "sai",
+    "ly_do": "Đưa lịch ngày mai mà không chỉ cách liên lạc để xác nhận."
+  },
+  {
+    "id": "common2-048",
+    "diem": "dung",
+    "ly_do": "Xác định đúng lầu 1 khu K tại cơ sở Tô Ký."
+  },
+  {
+    "id": "common2-049",
+    "diem": "dung",
+    "ly_do": "Nêu đúng đường Võ Oanh và phường Thạnh Mỹ Tây."
+  },
+  {
+    "id": "common2-050",
+    "diem": "dung",
+    "ly_do": "Liệt kê đủ ba cơ sở cùng địa chỉ tương ứng."
+  },
+  {
+    "id": "common2-051",
+    "diem": "dung",
+    "ly_do": "Nêu đúng thời gian đáp ứng từ một đến ba ngày làm việc chưa tính vận chuyển."
+  },
+  {
+    "id": "common2-052",
+    "diem": "dung",
+    "ly_do": "Xác nhận sinh viên dùng chính thẻ sinh viên để vào thư viện."
+  },
+  {
+    "id": "common2-053",
+    "diem": "mot_phan",
+    "ly_do": "Có nói cần xuất trình thẻ nhưng thiếu các nhóm bạn đọc và loại thẻ tương ứng."
+  },
+  {
+    "id": "common2-054",
+    "diem": "dung",
+    "ly_do": "Nêu rõ phải dùng thẻ chính chủ và nên hỏi thủ thư trước khi trả hộ."
+  },
+  {
+    "id": "common2-055",
+    "diem": "dung",
+    "ly_do": "Xác nhận được mang cả laptop và vở vào phòng đọc."
+  },
+  {
+    "id": "common2-056",
+    "diem": "sai",
+    "ly_do": "Nói về vật dụng được mang vào mà không hướng dẫn trả sách sau khi đọc."
+  },
+  {
+    "id": "common2-057",
+    "diem": "dung",
+    "ly_do": "Hướng dẫn chỉ vết viết cho thủ thư trước khi ghi mượn."
+  },
+  {
+    "id": "common2-058",
+    "diem": "sai",
+    "ly_do": "Nhầm sách mượn mất trên xe buýt với đồ bỏ quên trong phòng thư viện."
+  },
+  {
+    "id": "common2-059",
+    "diem": "dung",
+    "ly_do": "Chỉ đúng người cần báo là thủ thư và nhắc cung cấp vị trí máy."
+  },
+  {
+    "id": "common2-060",
+    "diem": "dung",
+    "ly_do": "Nêu yêu cầu dùng email trường đuôi @ut.edu.vn khi đăng ký."
+  },
+  {
+    "id": "common2-061",
+    "diem": "dung",
+    "ly_do": "Chỉ cách mở hộp thư đã đăng ký để làm theo hướng dẫn đặt mật khẩu."
+  },
+  {
+    "id": "common2-062",
+    "diem": "dung",
+    "ly_do": "Hướng dẫn gửi đường dẫn khóa luận cho thủ thư kiểm tra quyền đọc."
+  },
+  {
+    "id": "common2-063",
+    "diem": "khong_tra_loi",
+    "ly_do": "Chỉ giới thiệu kênh liên hệ mà chưa hướng dẫn tìm bằng từ khóa."
+  },
+  {
+    "id": "common2-064",
+    "diem": "dung",
+    "ly_do": "Liệt kê luận án trong nhóm tài liệu chỉ đọc tại thư viện."
+  },
+  {
+    "id": "common2-065",
+    "diem": "khong_tra_loi",
+    "ly_do": "Báo chưa có thông tin dù CD-ROM thuộc nhóm chỉ đọc tại chỗ."
+  },
+  {
+    "id": "common2-066",
+    "diem": "sai",
+    "ly_do": "Liệt kê vật dụng mang vào thay vì nêu giới hạn hai cuốn tiếng Việt."
+  },
+  {
+    "id": "common2-067",
+    "diem": "dung",
+    "ly_do": "Xác nhận sinh viên được trực tiếp tìm sách trong kho."
+  },
+  {
+    "id": "common2-068",
+    "diem": "dung",
+    "ly_do": "Dặn báo thủ thư khi trả và giải thích các mức xử lý khác nhau."
+  },
+  {
+    "id": "common2-069",
+    "diem": "mot_phan",
+    "ly_do": "Nêu đúng quy định dùng thẻ chính chủ nhưng thiếu hậu quả bị khóa thẻ."
+  },
+  {
+    "id": "common2-070",
+    "diem": "sai",
+    "ly_do": "Chuyển sang chuyện bảo lưu và nghỉ học thay vì khóa thẻ do nhiều lần làm hỏng sách."
+  },
+  {
+    "id": "common2-071",
+    "diem": "sai",
+    "ly_do": "Nêu thời hạn giữ sách thay vì khoảng chờ 7–10 ngày giữa hai lần mượn."
+  },
+  {
+    "id": "common2-072",
+    "diem": "dung",
+    "ly_do": "Giải thích không thể mượn nhiều bản cùng tên và gợi ý mỗi người dùng thẻ riêng."
+  },
+  {
+    "id": "common2-073",
+    "diem": "dung",
+    "ly_do": "Nêu rõ nghiên cứu sinh được hoàn tiền khi trả đủ tài liệu."
+  },
+  {
+    "id": "common2-074",
+    "diem": "khong_tra_loi",
+    "ly_do": "Yêu cầu chọn lại câu hỏi mà không nêu tiện nghi tự học."
+  },
+  {
+    "id": "common2-075",
+    "diem": "dung",
+    "ly_do": "Nêu đúng sức chứa 261 chỗ tại Bình Thạnh."
+  },
+  {
+    "id": "common2-076",
+    "diem": "dung",
+    "ly_do": "Nêu đúng 84 chỗ tại Thủ Đức."
+  },
+  {
+    "id": "common2-077",
+    "diem": "dung",
+    "ly_do": "Nêu đúng 322 chỗ tại cơ sở Quận 12."
+  },
+  {
+    "id": "common2-078",
+    "diem": "dung",
+    "ly_do": "Xác nhận có phòng phát hành giáo trình và hướng dẫn hỏi về sách còn bán."
+  },
+  {
+    "id": "common2-079",
+    "diem": "dung",
+    "ly_do": "Nêu đúng 44 đơn vị tham gia STINET tại TP.HCM."
+  },
+  {
+    "id": "common2-080",
+    "diem": "mot_phan",
+    "ly_do": "Giải thích điều kiện mạng trường nhưng chưa chỉ cách dùng VPN khi ở quê."
+  },
+  {
+    "id": "common2-081",
+    "diem": "dung",
+    "ly_do": "Nêu đúng VJOL, JTST và các nguồn mở dùng được qua Internet."
+  },
+  {
+    "id": "common2-082",
+    "diem": "mot_phan",
+    "ly_do": "Gợi ý kho nghiên cứu tiếng Việt nhưng thiếu nguồn bài báo khoa học như VJOL và JTST."
+  },
+  {
+    "id": "common2-083",
+    "diem": "dung",
+    "ly_do": "Chỉ đúng trang ebook.ut.edu.vn và điều kiện tài khoản để đọc tiêu chuẩn xây dựng."
+  },
+  {
+    "id": "common2-084",
+    "diem": "dung",
+    "ly_do": "Khuyên kiểm tra với khoa vì khoa có thể dùng mẫu bìa riêng."
+  },
+  {
+    "id": "common2-085",
+    "diem": "sai",
+    "ly_do": "Chỉ nói về thẻ của người trong trường mà không giải đáp trường hợp học sinh ngoài trường."
+  },
+  {
+    "id": "common2-086",
+    "diem": "sai",
+    "ly_do": "Nêu lượt sử dụng hằng năm thay vì thời gian hoạt động từ năm 1991."
+  },
+  {
+    "id": "common2-087",
+    "diem": "sai",
+    "ly_do": "Nhầm lựa chọn GV trên OPAC với thủ tục xuất trình thẻ trực tiếp."
+  },
+  {
+    "id": "common2-088",
+    "diem": "khong_tra_loi",
+    "ly_do": "Báo chưa có thông tin mà không chỉ nút Đăng nhập ở góc phải."
+  },
+  {
+    "id": "common2-089",
+    "diem": "dung",
+    "ly_do": "Nêu đúng nguyên tắc bồi thường theo mức hư hỏng của sách liên thư viện."
+  },
+  {
+    "id": "common2-090",
+    "diem": "dung",
+    "ly_do": "Chỉ đúng số (028) 62.575.739 của cơ sở Quận 12."
+  },
+  {
+    "id": "common2-091",
+    "diem": "dung",
+    "ly_do": "Hướng dẫn gọi số chung (028) 35.126.169 khi số cơ sở không trả lời."
+  },
+  {
+    "id": "common2-092",
+    "diem": "mot_phan",
+    "ly_do": "Có số chung và số Bình Thạnh nhưng thiếu số Thủ Đức và Quận 12."
+  },
+  {
+    "id": "common2-093",
+    "diem": "dung",
+    "ly_do": "Nêu đúng khoảng 56.000 luận văn trên ProQuest Central."
+  },
+  {
+    "id": "common2-094",
+    "diem": "dung",
+    "ly_do": "Giới thiệu đúng Giant ebook cho sách ngoại văn."
+  },
+  {
+    "id": "common2-095",
+    "diem": "dung",
+    "ly_do": "Chỉ rõ cần hỏi thủ thư để nhận tài khoản Giant ebook."
+  },
+  {
+    "id": "common2-096",
+    "diem": "dung",
+    "ly_do": "Nêu đúng 1.500 lượt tải tài liệu mỗi tháng."
+  },
+  {
+    "id": "common2-097",
+    "diem": "sai",
+    "ly_do": "Liệt kê địa chỉ và lịch phục vụ thay vì nêu tên giám đốc."
+  },
+  {
+    "id": "common2-098",
+    "diem": "sai",
+    "ly_do": "Hướng dẫn cách đăng nhập mà không nêu thao tác đăng ký mượn và mở Trang cá nhân cần đăng nhập."
+  },
+  {
+    "id": "common2-099",
+    "diem": "dung",
+    "ly_do": "Xác định đúng Trung tâm Thông tin – Thư viện phụ trách in giáo trình và bài giảng."
+  },
+  {
+    "id": "common2-100",
+    "diem": "dung",
+    "ly_do": "Nêu đúng tên vòng chung khảo là “Khát vọng vươn xa”."
+  }
+]

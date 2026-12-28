@@ -193,6 +193,36 @@ Lượt đầu, 62/100 câu dẫn đúng mục. Lỗi chính là câu hỏi các
 cả tên dịch vụ lẫn điều được hỏi, bỏ qua câu có tên sách, chủ đề hoặc ý thứ hai. Sau khi sửa,
 `common_dev` đạt 84/100 câu đúng mục và 99/100 câu đúng trang chính thức.
 
+### `common_final`, mở một lần
+
+Đo một lần tại `c773e61`: 59/100 câu dẫn đúng mục, **72/100 câu dẫn đúng trang chính thức**, 7 câu trả lời chắc chắn
+nhưng dẫn sai trang. Recall@5 đạt 98%. Sau lần đo này, bộ chuyển thành dữ liệu phát triển.
+
+Vòng sửa tiếp theo thêm bước đối chiếu cuối. Khi tìm theo nghĩa, tìm toàn văn và thứ hạng kết hợp cùng chọn một
+hướng dẫn mà câu trả lời đang bế tắc hoặc dẫn trang khác, trợ lý đưa hướng dẫn đó kèm lời báo chưa chắc.
+Đo lại trên dữ liệu phát triển, tính số câu dẫn đúng trang: `common_final` 84/100, `common_dev` 100/100,
+`answer_final_3` 145/200, `answer_final_4` 126/200. Đây là các câu đã xem khi sửa, không dùng để ước lượng chất lượng.
+
+### `common_final_2`, mở một lần
+
+Một tác tử khác soạn bộ 100 câu thứ hai chỉ từ FAQ, SHA-256
+`484069f4b3789b5e98e17c576bb73ae4ce9177af1495445d6e08b804bcf664e0`. Code khóa tại `b36eaf2`, CI đạt, rồi mới mở bộ này.
+
+| Chỉ số | Kết quả |
+| --- | ---: |
+| Dẫn đúng mục, tính cả mục thay thế | 56/100 |
+| Dẫn đúng trang chính thức | **69/100** |
+| Trả lời chắc chắn nhưng dẫn sai trang | 13/100 |
+| Recall@5 của bước tìm kiếm | 90% |
+| Nội dung: đúng / một phần / sai / không trả lời | **59 / 9 / 24 / 8** |
+
+Nội dung do một tác tử khác chấm theo đáp án, không biết kết quả đo nguồn. Chưa có người chấm độc lập. Điểm từng câu ở
+`tests/evaluation/common-final-2-grades-2026-12-28.json`.
+
+Kết quả hai đợt gần nhau (72 và 69). Vòng sửa nâng số trên dữ liệu phát triển nhưng chưa cho thấy cải thiện trên câu mới.
+Lỗi còn lại chủ yếu do quy tắc viết sẵn nhận nhầm chủ đề trước khi tìm kiếm, dù bước tìm kiếm có nguồn đúng trong năm kết quả đầu.
+Theo cùng cách chấm trang, lần đo đầu của `answer_final_4` là 116/200.
+
 ## Kiểm thử hồi quy
 
 Ruff đạt trên các tệp Python thay đổi và bộ quy tắc lõi của dự án. FAQ công khai
@@ -204,6 +234,9 @@ Hai câu vừa tìm sách vừa hỏi cách tra OPAC đã được kiểm tra l�
 
 Sau khi thêm 10 FAQ, pytest đạt 4.329 ca và 3 ca bỏ qua. Một ca đo thời gian vượt ngưỡng 1,5 giây
 (1,69 giây) khi máy chạy song song việc khác, chạy lại riêng thì đạt. Ba bộ còn lại giữ 92/92, 49/49 và 62/62.
+
+Tại `b36eaf2`, sau khi thêm bước nhận câu hỏi dịch vụ và bước đối chiếu cuối, pytest đạt 4.360 ca, 3 ca bỏ qua,
+không có lỗi. Ba bộ còn lại giữ 92/92, 49/49 và 62/62.
 
 ## Tái lập
 
