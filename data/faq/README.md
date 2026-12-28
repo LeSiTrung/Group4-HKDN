@@ -48,3 +48,13 @@ Sao lưu rồi chạy `python -m app.cli import-knowledge ../data/faq/public-lib
 - Ba mục về chỗ ngồi dùng chung cách hỏi “Phòng đọc có bao nhiêu chỗ ngồi”, nên chatbot trả lời gộp cả ba cơ sở.
 
 Nhập gói từ thư mục `backend` bằng `python -m app.cli import-knowledge ../data/faq/public-library-2026-12-22.json` sau khi sao lưu.
+
+## Bổ sung từ dữ liệu LIC ngày 28/12/2026
+
+[Gói 10 câu hỏi](public-library-2026-12-28.json) bổ sung những phần còn thiếu sau khi đối chiếu 45 mục nhóm thu thập trong ngày với 64 FAQ và các câu trả lời soạn sẵn của chatbot. Nội dung gồm đăng nhập và chức năng OPAC, ProQuest Central, Giant ebook và EBOOK UT–XD, số điện thoại từng cơ sở, phí phạt của mượn liên thư viện, xin ISBN, lượt phục vụ, giám đốc trung tâm và cuộc thi giới thiệu sách năm 2026.
+
+- Số liệu về ProQuest, Giant ebook, EBOOK UT–XD, lượt phục vụ, phí mượn liên thư viện, đăng nhập OPAC, số điện thoại và giám đốc trung tâm khớp bản lưu trang LIC ngày 22/12/2026. Kế hoạch cuộc thi giới thiệu sách, trang tổng quan của OPAC lấy từ dữ liệu nhóm thu thập, chưa có bản lưu để đối chiếu.
+- Tài khoản dùng chung của Giant ebook không được đưa vào kho, dù trang gốc có ghi. Bạn đọc được hướng dẫn hỏi thủ thư.
+- Mức bồi thường sách mất hoặc hỏng nằm trong câu trả lời về sách hỏng vì hai trang LIC ghi khác nhau. Đăng nhập trang đào tạo không thuộc dịch vụ thư viện nên không thêm.
+
+Nhập gói từ thư mục `backend` bằng `python -m app.cli import-knowledge ../data/faq/public-library-2026-12-28.json` sau khi sao lưu.

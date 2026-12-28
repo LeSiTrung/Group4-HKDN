@@ -32,7 +32,7 @@ Các tài khoản trên trang thật là dữ liệu nhóm tạo để trình di
 | 3:50–4:40 | 20–21 | **Slide 20 quan trọng nhất.** Ví AI như người làm bài trắc nghiệm mở sách: chỉ khoanh câu có sẵn, không viết thêm. Máy chủ so lại rồi mới gửi. |
 | 4:40–6:00 | 22–28 | Giao diện theo từng vai trò, mỗi slide một câu. Slide 24: “Mai em ghé lấy sách được không?”. Slide 26: 17.000 đồng gồm 12.000 đồng đã chốt và 5.000 đồng tạm tính. |
 | 6:00–7:00 | 29 | Mời Hội đồng quét mã. Hỏi “Sách logistics tiếng Việt sau 2020”, “17h còn mở không?”, “Mượn luận văn về nhà được không?”. Mở nguồn của một câu trả lời. |
-| 7:00–7:40 | 30–31 | Kiểm thử đạt hết, nhưng trên 100 câu mới, khi tắt mô hình ngôn ngữ, 46 câu được trả lời kèm nguồn đúng, bản trước là 37. |
+| 7:00–7:40 | 30–31 | Kiểm thử đạt hết, khi tắt mô hình ngôn ngữ, bộ 100 câu thường gặp tăng từ 72 lên 84 câu dẫn đúng nguồn sau khi sửa. Với 100 câu khác chưa dùng khi sửa, được 69 câu. |
 | 7:40–8:50 | 32–35 | Tìm kết hợp được 91% nguồn cần thiết, từ khóa nâng cao 64%, tìm theo nghĩa 67%. Ba cách trả lời: đúng 1, 10 và 17 câu trên 24, bịa 12, 1 và 0 câu. Slide 33 và 35 chỉ lướt qua. |
 | 8:50–9:20 | 36 | Nêu ưu điểm và nói thẳng hạn chế. |
 | 9:20–10:00 | 37–41 | Bài học, hướng phát triển. Trở lại câu hỏi của Minh An. Chốt một câu: **AI chọn câu, máy chủ kiểm tra.** |
@@ -75,11 +75,11 @@ Sau buổi trình bày, đăng xuất các phiên và dừng bản ở máy trì
 
 **Về AI và số liệu**
 
-8. **Chatbot có bao giờ trả lời sai không?** Có thể. Hệ thống giảm rủi ro bằng cách chỉ dùng câu có trong nguồn, kiểm tra con số và liên kết, từ chối khi thiếu căn cứ. Trên 100 câu mới, khi tắt mô hình ngôn ngữ, 46 câu có nguồn đúng, trong đó 32 câu đủ nguồn, và 10 câu trả lời chắc chắn nhưng sai nguồn. Nhóm sửa theo nguyên nhân chung, thêm vào kiểm thử rồi đo lại bằng bộ khác.
+8. **Chatbot có bao giờ trả lời sai không?** Có thể. Hệ thống giảm rủi ro bằng cách chỉ dùng câu có trong nguồn, kiểm tra con số và liên kết, từ chối khi thiếu căn cứ. Trên 100 câu thường gặp của đợt mới nhất, khi tắt mô hình ngôn ngữ, 69 câu dẫn đúng trang nguồn. Chấm nội dung thì 59 câu đúng, 9 câu đúng một phần, 24 câu sai và 8 câu chưa trả lời được. Nhóm sửa theo nguyên nhân chung, thêm vào kiểm thử rồi đo lại bằng bộ khác.
 9. **Chèn lệnh vào câu hỏi để lừa chatbot thì sao?** Câu hỏi và nguồn được tách khỏi chỉ thị, mô hình chỉ trả về số thứ tự câu. Bộ OWASP có 62 ca, đều đạt. Mục tri thức có câu ra lệnh cho AI cũng bị từ chối xuất bản.
 10. **Vì sao từng đạt 26/30 rồi mới lên 62/62?** Vòng đầu lộ bốn lỗi định tuyến. Nhóm giữ nguyên đề, sửa hệ thống và thêm 32 ca mới.
-11. **Tìm kết hợp có thật sự hơn từ khóa không?** Có. Trên 200 câu mới, 69 câu tốt hơn, 2 câu kém hơn, 129 câu như nhau. So với chỉ tìm theo nghĩa: 63 câu tốt hơn, 1 câu kém hơn *(slide 32)*. Các câu này được viết riêng thành hai đợt. Đợt đầu được đo lại một lần khi thuật toán đổi, đợt sau được đo khi chốt thuật toán và đo lại sau lần sửa cuối. Nhóm không chỉnh theo kết quả của cả hai đợt. Nếu hỏi về thống kê: theo kiểm định dấu, p nhỏ hơn 0,001 ở cả hai phép so sánh. Câu do nhóm soạn, chưa phải câu của bạn đọc thật.
-12. **Có chỗ nào kết hợp lại kém đi không?** Có ba câu trong 200 câu mới: xem trên mạng còn bao nhiêu bản sách, tự mua sách khác để đền, và chơi trò chơi trên máy tính thư viện. Nhóm giữ nguyên kết quả này, không sửa riêng cho khớp bài kiểm tra. Điểm yếu lớn hơn nằm ở câu trả lời: khi tắt mô hình ngôn ngữ, trợ lý trích đúng nguồn ở 46 trên 100 câu, tăng từ 37 câu của bản trước. Có 10 câu trả lời sai nguồn, các câu còn lại chủ yếu được hỏi lại hoặc báo chưa có thông tin. Tìm được nguồn trong năm kết quả đầu chưa có nghĩa là trả lời đúng. Nhóm ghi rõ ở mục 5.3.5.
+11. **Tìm kết hợp có thật sự hơn từ khóa không?** Có. Trên 200 câu mới, 69 câu tốt hơn, 2 câu kém hơn, 129 câu như nhau. So với chỉ tìm theo nghĩa: 63 câu tốt hơn, 1 câu kém hơn *(slide 32)*. Các câu này được viết riêng thành hai đợt. Đợt đầu được đo lại một lần khi thuật toán đổi, đợt sau được đo khi chốt thuật toán và đo lại sau lần sửa cuối. Nhóm không chỉnh cách tìm kiếm theo kết quả của cả hai đợt. Nếu hỏi về thống kê: theo kiểm định dấu, p nhỏ hơn 0,001 ở cả hai phép so sánh. Câu do nhóm soạn, chưa phải câu của bạn đọc thật.
+12. **Có chỗ nào kết hợp lại kém đi không?** Có ba câu trong 200 câu mới: xem trên mạng còn bao nhiêu bản sách, tự mua sách khác để đền, và chơi trò chơi trên máy tính thư viện. Nhóm giữ nguyên kết quả này, không sửa riêng cho khớp bài kiểm tra. Điểm yếu lớn hơn nằm ở câu trả lời: khi tắt mô hình ngôn ngữ, trợ lý dẫn đúng trang nguồn ở 72 câu của bộ thường gặp đợt một, 84 câu sau khi sửa, 69 câu của đợt hai chưa dùng khi sửa, và ở 116 trên 200 câu khó. Tìm được nguồn trong năm kết quả đầu chưa có nghĩa là trả lời đúng. Nhóm ghi rõ ở mục 5.3.5.
 13. **Ai soạn bộ câu hỏi kiểm chứng?** Nhóm soạn với sự hỗ trợ của AI từ tài liệu công khai của thư viện và chốt đáp án trước khi xem câu trả lời của hệ thống. Giai đoạn sau sẽ dùng câu hỏi thực tế của sinh viên.
 14. **Vì sao chọn mô hình 1,7B chạy tại chỗ?** Không tốn phí theo lượt, câu hỏi của sinh viên không gửi ra ngoài. Mô hình chỉ chọn câu nên không cần quá lớn *(slide 15 và 20)*.
 
@@ -91,7 +91,7 @@ Sau buổi trình bày, đăng xuất các phiên và dừng bản ở máy trì
 18. **Quên mật khẩu thì làm thế nào?** Quản trị viên xác minh người yêu cầu rồi cấp mã 8 số, dùng một lần trong 30 phút. Khi cấu hình máy chủ thư, bạn đọc tự nhận mã qua email.
 19. **Dữ liệu cá nhân được bảo vệ ra sao?** Mật khẩu và mã đặt lại đều lưu dạng băm. Hàng đợi câu hỏi chưa trả lời được không kèm tên người hỏi. Tệp đọc riêng chỉ xử lý trong trình duyệt.
 20. **Sao lưu và khôi phục thế nào?** Cơ sở dữ liệu tự sao lưu lúc 02:00 mỗi ngày, đọc lại để kiểm tra và giữ 14 bản. Khi cần, khôi phục vào cơ sở dữ liệu riêng rồi đối soát phiếu mới phát sinh trước khi thay.
-21. **Còn thiếu gì để dùng chính thức?** Kết nối với hệ thống lưu thông của thư viện, thử nghiệm với 12 đến 20 sinh viên và đo tải kéo dài 24 đến 72 giờ. Báo cáo trình bày các việc này ở mục 5.6 và phần kết luận.
+21. **Còn thiếu gì để dùng chính thức?** Các việc này nằm ngoài phạm vi đồ án: kết nối với hệ thống lưu thông của thư viện, thử nghiệm với 12 đến 20 sinh viên và đo tải kéo dài 24 đến 72 giờ. Báo cáo trình bày các việc này ở mục 5.6 và phần kết luận.
 22. **Mỗi người làm phần nào?** Trả lời theo bảng phân công ở đầu báo cáo. Mỗi thành viên nên mở được một tệp mã hoặc một ca kiểm thử thuộc phần mình.
 
 **So với chatbot khác**

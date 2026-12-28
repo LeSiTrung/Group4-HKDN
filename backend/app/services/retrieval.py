@@ -296,7 +296,119 @@ def supported_guide(text, rows):
     return row
 
 
-def closest_guide(question, rows, retrieval):
+def _eligible_guide(row, rows, *, any_topic=False):
+    if (not any_topic and row['category'] not in ('opac', 'resources', 'web_resources', 'digital_library', 'orientation',
+                                'about', 'support', 'library_rules', 'desk_rules', 'reading_room', 'computers', 'publishing',
+                                'facilities', 'borrowing_guide')
+            or row['status'] not in ('verified', 'reviewed_public', 'needs_confirmation') or not row.get('source_url')
+            or any(r['id'] != row['id'] and normalize(r['question']) == normalize(row['question']) for r in rows)):
+        return None
+    return row
+
+
+def clause_guide(text, rows, *, independent=False):
+    """Check a topical phrase and content coverage without another embedding."""
+    terms = tokens(text) - _RERANK_FUNCTION_WORDS - _SUPPLEMENT_GENERIC
+    if len(terms) < 2:
+        return None
+    hits = _bm25_rank(text, rows)
+    if not hits:
+        return None
+    row = next(r for r in rows if r['id'] == hits[0])
+    meta = terms.intersection(_words(row))
+    covered = meta | terms.intersection(_answer_terms(row['answer']))
+    if len(meta) < 2 or len(covered) < len(terms) * 0.4:
+        return None
+    pairs = set(itertools.pairwise(normalize(text).split()))
+    topics = {pair for field in (row['question'], *row['aliases'], *row['keywords'])
+              for pair in itertools.pairwise(normalize(field).split())
+              if pair in pairs and set(pair) <= meta}
+    if not topics:
+        return None
+    if independent:
+        # Generic pairs (e.g. a request for help) can occur in unrelated guides.
+        padded = f' {normalize(text)} '
+        if row['keywords'] and not any(f' {normalize(k)} ' in padded for k in row['keywords']):
+            return None
+        body = pairs.intersection(itertools.pairwise(normalize(row['answer']).split()))
+        if not any(set(a).isdisjoint(b) and set(b) <= terms for a in topics for b in body):
+            return None
+    return _eligible_guide(row, rows)
+
+
+_MIN_GUIDE_SUPPORT = 4
+
+
+@lru_cache(maxsize=2048)
+def _pairs(text):
+    return frozenset(itertools.pairwise(normalize(text).split()))
+
+
+def corroborated_guide(question, rows, retrieval=None, *, previous='', strict=False):
+    """Check the lead against unfiltered full text and the reader's wording.
+
+    Early intent routes have no vector result. In that case require a phrase
+    in the topic and stronger support than the existing answer.
+    """
+    if retrieval and retrieval['degraded']:
+        return None
+    hits = _bm25_rank(question, rows)
+    if not hits:
+        return None
+    ranked = retrieval['ranked'] if retrieval else []
+    semantic = retrieval.get('semantic_leads', ()) if retrieval else ()
+    key = ranked[0][0]['id'] if ranked else hits[0]
+    row = next((r for r in rows if r['id'] == key), None)
+    if not row or not _eligible_guide(row, rows, any_topic=strict):
+        return None
+    terms = tokens(question) - _RERANK_FUNCTION_WORDS - _SUPPLEMENT_GENERIC
+    pairs = {p for p in itertools.pairwise(normalize(question).split()) if terms.intersection(p)}
+    topic = set().union(*(_pairs(s) for s in (row['question'], *row['aliases'], *row['keywords'])))
+    phrases = pairs & topic
+    meta = terms.intersection(_words(row))
+    shared = meta | terms.intersection(_answer_terms(row['answer']))
+    if not meta or len(shared) < 2:
+        return None
+    vector = bool(semantic and semantic[0][0]['id'] == key and semantic[0][1] >= 0.5)
+    if strict and not (vector and key == hits[0] and phrases):
+        return None
+    if key != hits[0] and not (vector and key in hits[:3]):
+        return None
+    if not phrases and not vector and not (ranked and len(meta) >= 3):
+        return None
+    # Count independent clues, not repeated occurrences or fused RRF scores.
+    support = len(meta) + len(phrases) + int(vector) + int(bool(ranked))
+    if support < _MIN_GUIDE_SUPPORT or len(shared) * 3 < len(terms) and not vector:
+        return None
+    if previous:
+        prior = terms.intersection(tokens(previous))
+        if len(shared) <= len(prior) or not phrases - _pairs(previous):
+            return None
+    return row
+
+
+def agreed_guide(question, rows, retrieval, *, dead_end):
+    """The guide that search by meaning puts first and the word searches support.
+
+    On 700 labelled questions the three searches naming one guide was right more than nine times in ten.
+    A reply that already says something needs all three and a clear lead before it gives way.
+    """
+    semantic = retrieval.get('semantic_leads', ())
+    words = _bm25_rank(question, rows)[:3]
+    if retrieval['degraded'] or not retrieval['ranked'] or not semantic or not words:
+        return None
+    lead, score = semantic[0]
+    margin = score - (semantic[1][1] if len(semantic) > 1 else 0)
+    first = retrieval['ranked'][0][0]
+    agreed = score >= 0.6 and first['id'] == lead['id'] == words[0] and margin >= 0.05
+    if dead_end and not agreed:
+        agreed = score >= 0.6 and lead['id'] in words and (first['id'] == lead['id'] or margin >= 0.15)
+        if not agreed and first['id'] == words[0] and any(row['id'] == first['id'] for row, _ in semantic):
+            lead, agreed = first, True
+    return _eligible_guide(lead, rows, any_topic=dead_end) if agreed else None
+
+
+def closest_guide(question, rows, retrieval, suggestions=()):
     """Suggest a passage after abstention. Fused scores are not semantic margins."""
     if retrieval['degraded'] or not retrieval['ranked']:
         return None
@@ -315,8 +427,16 @@ def closest_guide(question, rows, retrieval):
             row, supported = lead, True
     metadata = terms.intersection(_words(row))
     matched = metadata | terms.intersection(_answer_terms(row['answer']))
+    if not supported and len(metadata) >= 3 and row['id'] == full_text[0] and clause_guide(question, rows):
+        supported = True
     if len(matched) < 2:
         return None
+    # A short, competing intent can explain the action the guide missed.
+    if len(metadata) <= 2 and not (semantic and semantic[0][1] >= 0.65):
+        for suggestion in suggestions:
+            intent = tokens(suggestion) - _RERANK_FUNCTION_WORDS - _SUPPLEMENT_GENERIC
+            if len(intent) >= 2 and intent <= terms - metadata:
+                return None
     if not supported:
         # Weak or missing vector evidence: require agreement with full text,
         # substantial overlap and an actual phrase in the passage.
@@ -328,12 +448,7 @@ def closest_guide(question, rows, retrieval):
         if not any(a in matched and b in matched and (a, b) in pairs
                    for a, b in itertools.pairwise(normalize(question).split())):
             return None
-    if (row['category'] not in ('opac', 'resources', 'web_resources', 'digital_library', 'orientation',
-                                'about', 'support', 'library_rules', 'desk_rules', 'reading_room', 'computers', 'publishing')
-            or row['status'] not in ('verified', 'reviewed_public', 'needs_confirmation') or not row.get('source_url')
-            or any(r['id'] != row['id'] and normalize(r['question']) == normalize(row['question']) for r in rows)):
-        return None
-    return row
+    return _eligible_guide(row, rows)
 
 
 def _clause_sources(question, rows, by_id):

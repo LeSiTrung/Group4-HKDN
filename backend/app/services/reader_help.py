@@ -449,13 +449,14 @@ def _bring_to_desk(q, rules):
 
 
 def _forgot_card(q, rules):
+    entering = re.search(r'\bvao\b', q)
     return Help(
-        '**Bạn hỏi thủ thư trước khi đến, vì thư viện yêu cầu xuất trình thẻ khi mượn và trả sách.**\n\n'
+        f'**Bạn hỏi thủ thư trước khi đến, vì thư viện yêu cầu xuất trình thẻ khi {"vào thư viện, " if entering else ""}mượn và trả sách.**\n\n'
         '- Sinh viên đại học chính quy có thể mở **Thẻ sinh viên điện tử** trong app UTH để xác nhận tư cách sinh viên.\n'
         '- Hỏi rõ thư viện có nhận giấy tờ thay thế không. Nếu mất thẻ, báo thủ thư để được hướng dẫn cấp lại.\n'
         '- Bạn vẫn đăng ký mượn trước trên website được, rồi xuất trình thẻ khi nhận sách.\n\n'
         f'Liên hệ thư viện:\n{CONTACT_LINES}',
-        'needs_confirmation', (_LOAN_PAGE, _CARD_PAGE), (),
+        'needs_confirmation', (*((_RULES_PAGE,) if entering else ()), _LOAN_PAGE, _CARD_PAGE), (),
         ['Mượn sách trên website thế nào?', 'Thư viện mở cửa lúc mấy giờ hôm nay?'],
     )
 
@@ -871,6 +872,8 @@ def _damaged(q, rules):
         '1. Mang sách và thẻ đến quầy, chỉ rõ chỗ rách hoặc hỏng.\n'
         '2. Thủ thư xem mức độ rồi báo cách xử lý: sửa lại, bồi thường hoặc mua đúng ấn bản để thay.\n'
         '3. Chờ thủ thư xác nhận số tiền trước khi mua sách thay thế.\n\n'
+        'Mức LIC công bố: mua lại đúng tài liệu và nộp 10.000đ phí xử lý. Nếu không tìm được bản tương tự, trang Quy định mượn – trả ghi đền '
+        'gấp 3 lần giá trị tài liệu và nộp 10.000đ lệ phí thẻ từ, còn Nội quy ghi liên hệ cán bộ thư viện.\n\n'
         'Quy định của LIC nêu việc khóa thẻ khi làm hỏng tài liệu từ lần thứ hai. '
         'Nếu sách đã rách sẵn khi nhận, bạn báo ngay tại quầy trước khi ghi mượn.',
         'needs_confirmation', (_LOAN_RULES_PAGE, _RULES_PAGE), ('library_rules:mat sach',),

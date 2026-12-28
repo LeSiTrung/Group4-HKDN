@@ -139,3 +139,79 @@ def test_specific_resource_cannot_override_access_notice():
     )
     assert reply["status"] == "needs_confirmation"
     assert notice["answer"] in reply["answer"]
+
+
+def test_tentative_alternative_and_facts_are_independent(monkeypatch):
+    from scripts import evaluate_answer_coverage as coverage
+
+    guide = {"id": 2, "title": "Guide", "url": "test"}
+    reply = {
+        "status": "needs_confirmation",
+        "answer": coverage.assistant.CLOSEST_GUIDE + "Trang 12. Năm 2024",
+        "sources": [guide],
+    }
+    monkeypatch.setattr(coverage.assistant, "answer_question", lambda *_: reply)
+    monkeypatch.setattr(coverage, "reply_as_meant", lambda _, message, answer: answer(message))
+    monkeypatch.setattr(coverage.replies, "source", lambda row: row)
+    monkeypatch.setattr(coverage.study, "retrieve_knowledge", lambda *_: {"ranked": []})
+    case = {"id": "one", "query": "?", "expected_ids": [1], "alt_ids": [2], "facts": [r"trang \d+", "năm 2024"]}
+
+    summary = coverage.measure(
+        [case, dict(case, id="two", expected_ids=[2], facts=["trang", "2025"])],
+        SimpleNamespace(vectors=None), [guide], {2: 2},
+    )["summary"]
+    assert summary["with_facts"] == 2
+    assert summary["all_facts"] == summary["helpful"] == summary["all_cited"] == 1
+    assert summary["helpful_including_alt"] == 2
+    assert summary["wrong_source"] == 0
+    assert summary["wrong_by_kind"] == summary["helpful_by_kind"] == {"closest_guide": 1}
+    assert coverage.score_reply({"expected_ids": []}, reply, [])["all_facts"] is None
+
+
+def test_paired_guides_need_two_topics_and_current_sources(monkeypatch):
+    monkeypatch.setenv("ENABLE_VECTORS", "true")
+    monkeypatch.setenv("ENABLE_HYBRID_SEARCH", "true")
+    rows = [
+        guide(1, "Xem bản đồ địa hình trên OPAC", answer="Chọn lớp đường đồng mức."),
+        guide(2, "Thư viện có kho báo điện tử?", answer="Mở kho báo điện tử.", status="needs_confirmation"),
+    ]
+    ctx = turn("Xem bản đồ địa hình trên OPAC? Thư viện có kho báo điện tử?", rows)
+    ctx.original_question = ctx.question
+    ctx.state = SimpleNamespace(settings=SimpleNamespace(testing=False), db=None)
+    monkeypatch.setattr(assistant, "published_rows", lambda *args, **kwargs: rows)
+    reply = assistant._paired_guides(ctx)
+    assert reply["status"] == "needs_confirmation"
+    assert reply["answer"].startswith(assistant.CLOSEST_GUIDE)
+    assert all(row["answer"] in reply["answer"] for row in rows)
+    assert "xác nhận" in reply["answer"]
+    assert "review" not in reply["sources"][1]
+    assert reply["sources"][1]["excerpt"] == rows[1]["answer"]
+    assert assistant.source(dict(rows[1], answer="đ" * 421))["excerpt"] == "đ" * 420 + "…"
+    monkeypatch.setattr(assistant, "published_rows", lambda *args, **kwargs: rows[:1])
+    assert assistant._paired_guides(ctx) is None
+
+
+def test_phrase_support_excludes_conflicts_sensitive_and_incidental_mentions():
+    atlas = guide(1, "OPAC có bản đồ địa hình?", answer="Mở lớp đường đồng mức.")
+    question = "OPAC hiển thị bản đồ địa hình và đường đồng mức?"
+    assert retrieval.clause_guide(question, [atlas], independent=True) == atlas
+    assert retrieval.clause_guide("OPAC có bản đồ địa hình?", [atlas], independent=True) is None
+    assert retrieval.clause_guide(question, [atlas, dict(atlas, id=2)]) is None
+    assert retrieval.clause_guide(question, [dict(atlas, category="fees")]) is None
+    assert retrieval.clause_guide(question, [dict(atlas, source_url="")]) is None
+
+
+@pytest.mark.parametrize("question", [
+    "Tôi đang nợ bao nhiêu phí? Thư viện có kho báo điện tử?",
+    "Giải bài tập OPAC và kho báo điện tử của thư viện",
+    "Tôi đang mượn những sách nào?",
+    "Phí truy cập ProQuest và STINET là bao nhiêu?",
+])
+def test_early_guides_leave_account_fees_and_outside_tasks_alone(question, monkeypatch):
+    monkeypatch.setenv("ENABLE_VECTORS", "true")
+    monkeypatch.setenv("ENABLE_HYBRID_SEARCH", "true")
+    ctx = turn(question, [])
+    ctx.original_question = question
+    ctx.state = SimpleNamespace(settings=SimpleNamespace(testing=False))
+    ctx.published_rows = lambda: pytest.fail("Must defer before matching sources")
+    assert assistant._explicit_guides(ctx, list) is None

@@ -224,6 +224,11 @@ def test_loan_answers_quote_the_dated_rules(client):
     assert '01/11/2022 ghi thời gian mượn về là 45 ngày' in ask(client, 'mượn sách được bao lâu')['answer']
 
 
+def test_damage_reply_quotes_the_published_amounts(client):
+    reply = ask(client, 'Làm mất hoặc làm hư hỏng sách thì bồi thường thế nào?')
+    assert reply['status'] == 'needs_confirmation' and 'gấp 3 lần' in reply['answer'] and '10.000đ' in reply['answer']
+
+
 @pytest.mark.parametrize('question', ['tìm sách xuất bản năm 2020', 'sách về cơ sở vật chất thư viện', 'tìm sách trang thiết bị điện'])
 def test_library_facts_leave_book_searches_alone(client, question):
     assert ask(client, question)['mode'] == 'catalog'

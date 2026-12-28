@@ -7,13 +7,14 @@ Run from the repository root with python -m scripts.evaluate_answer_coverage
 import argparse
 import json
 import os
+import re
 import sys
 import tempfile
 from collections import Counter, defaultdict
 from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from pathlib import Path
-from statistics import mean, median
+from statistics import mean, median, quantiles
 from time import perf_counter
 from unittest.mock import patch
 
@@ -23,6 +24,7 @@ from app.main import create_app
 from app.services import assistant, catalog, nearest_question, replies
 from app.services.integrations import IntegrationError
 from app.services.knowledge import published_rows
+from app.services.meant import reply_as_meant
 from fastapi.testclient import TestClient
 
 from scripts import evaluate_rag_quality as rag
@@ -71,6 +73,23 @@ def citation_ids(sources, refs):
     return sorted(ids)
 
 
+def page(url):
+    return (url or "").split("#")[0]
+
+
+def cites_page(case, response, entries):
+    """Whether a cited page is the official page of an expected or alternate entry.
+
+    Coded answers cite the library page itself, not the FAQ entry taken from it. The entries on opening
+    hours come from two editions of one guide, so a question labelled with either accepts both.
+    """
+    wanted = [entries[key] for key in (*case["expected_ids"], *case.get("alt_ids", ())) if key in entries]
+    if any(row.get("category") in ("hours", "hours_reference") for row in wanted):
+        wanted += [row for row in entries.values() if row.get("category") in ("hours", "hours_reference")]
+    pages = {page(row.get("source_url")) for row in wanted}
+    return bool(pages.intersection(page(ref["url"]) for ref in response["sources"]))
+
+
 def reply_kind(result):
     response = result["response"]
     if response["answer"].startswith(assistant.CLOSEST_GUIDE):
@@ -78,14 +97,25 @@ def reply_kind(result):
     return response["status"]
 
 
+def score_reply(case, response, cited):
+    facts = case.get("facts") or []
+    return {
+        "matched": len(set(case["expected_ids"]).intersection(cited)),
+        "alt_matched": bool(set(case.get("alt_ids", ())).intersection(cited)),
+        "all_facts": all(re.search(pattern, response["answer"].lower()) for pattern in facts) if facts else None,
+    }
+
+
 def measure(cases, state, rows, ids):
     refs = {ids[row["id"]]: replies.source(row) for row in rows}
+    entries = {ids[row["id"]]: row for row in rows}
     results = []
     for case in cases:
         query = case["query"]
         expected = set(case["expected_ids"])
         start = perf_counter()
-        response = assistant.answer_question(state, query)
+        # The chat endpoint rereads unresolved messages here. Measuring answer_question alone skips that step.
+        response = reply_as_meant(state, query, lambda text: assistant.answer_question(state, text))
         ms = round((perf_counter() - start) * 1000, 2)
         cited = citation_ids(response["sources"], refs)
         ranked = study.retrieve_knowledge(query, rows, state.vectors)["ranked"]
@@ -96,15 +126,24 @@ def measure(cases, state, rows, ids):
                 "query": query,
                 "expected": sorted(expected),
                 "cited": cited,
-                "matched": len(expected.intersection(cited)),
+                **score_reply(case, response, cited),
+                "page_matched": cites_page(case, response, entries),
                 "top5": top,
                 "ms": ms,
                 "response": response,
             }
         )
     labeled = [r for r in results if r["expected"]]
+    times = [r["ms"] for r in results]
     summary = {
+        "p95_ms": round(quantiles(times, n=100, method="inclusive")[94], 2) if len(times) > 1 else times[0],
+        "with_facts": sum(r["all_facts"] is not None for r in results),
+        "all_facts": sum(r["all_facts"] is True for r in results),
+        "helpful_including_alt": sum(bool(r["matched"] or r["alt_matched"]) for r in labeled),
+        "official_page": sum(r["matched"] > 0 or r["alt_matched"] or r["page_matched"] for r in labeled),
+        "wrong_by_kind": Counter(reply_kind(r) for r in labeled if not r["matched"]),
         "n": len(results),
+        "reply_kinds": Counter(reply_kind(r) for r in results),
         "statuses": Counter(r["response"]["status"] for r in results),
         "helpful": sum(bool(r["matched"]) for r in labeled),
         "helpful_by_kind": Counter(reply_kind(r) for r in labeled if r["matched"]),
@@ -115,7 +154,7 @@ def measure(cases, state, rows, ids):
         summary.update(
             citation_recall=mean(r["matched"] / len(r["expected"]) for r in labeled),
             all_cited=sum(r["matched"] == len(r["expected"]) for r in labeled),
-            wrong_source=sum(r["response"]["status"] == "answered" and not r["matched"] for r in labeled),
+            wrong_source=sum(reply_kind(r) == "answered" and not r["matched"] for r in labeled),
             hit1=mean(study.hit_at_k(r["expected"], r["top5"], 1) for r in labeled),
         )
         for k in (3, 5):
@@ -136,13 +175,21 @@ def main():
     sets = defaultdict(list)
     if args.old72:
         sets["old72"] = cases_for("old72", corpus)
+
+    def resolve(prefixes):
+        ids = []
+        for prefix in prefixes:
+            (key,) = [r["id"] for r in corpus if r["question"].startswith(prefix)]
+            ids.append(key)
+        return ids
+
     for path in args.files:
         for case in json.loads(path.read_text(encoding="utf-8-sig")):
-            expected = []
-            for prefix in case["expected_question_prefixes"]:
-                (key,) = [r["id"] for r in corpus if r["question"].startswith(prefix)]
-                expected.append(key)
-            sets[case["split"]].append({**case, "expected_ids": expected})
+            sets[case["split"]].append({
+                **case,
+                "expected_ids": resolve(case["expected_question_prefixes"]),
+                "alt_ids": resolve(case.get("alt_question_prefixes", [])),
+            })
     report = {}
     lookup = {r["question"]: r["id"] for r in corpus}
     with offline(args.export) as (state, rows):
