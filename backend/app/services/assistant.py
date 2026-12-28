@@ -201,7 +201,7 @@ from .own_account import (
     why_not_borrow,
     why_not_renew,
 )
-from .rag_service import SERVICE_CATEGORIES, keyword_search, normalize
+from .rag_service import SERVICE_CATEGORIES, keyword_search, normalize, tokens
 from .reader_help import (
     CONTACT_LINES,
     answer_each_part,
@@ -227,6 +227,7 @@ from .replies import (
     source,
 )
 from .retrieval import (
+    clause_guide,
     closest_guide,
     expand_library_terms,
     hybrid_search_enabled,
@@ -867,6 +868,14 @@ def _reply_as_worded(ctx, limits, reviewed_as_asked, typed):
         if plain:
             return answer_question(state, plain, history, on_stage=callback, user=user, _depth=depth + 1)
         if help_:
+            # A contact-only fallback should not hide a specific published service.
+            if (help_.status == 'needs_confirmation' and help_.categories == ('hours_contact',)
+                    and _guide_enabled(ctx) and library_subject(intent_q)):
+                row = clause_guide(original_question, turn_published_rows(), independent=True)
+                if row:
+                    offered = _tentative_guides(ctx, [row])
+                    if offered:
+                        return offered
             return result(help_.answer, help_.status, citations(help_, turn_published_rows(), source), suggestions=help_.suggestions)
         if not history and is_remark(typed) and not topic_for(normalize(typed)):
             return library_redirect(question, out_of_scope=True)
@@ -1573,8 +1582,8 @@ def _campus_capacity(ctx, location):
     if (ctx.history or ctx.question != ctx.unquoted or ctx.book_id or ctx.raw_opac_id
             or (location and location['status'] != 'answered')
             or not re.search(r'\b(?:suc chua|chua (?:\w+ )?(?:\d+|bao nhieu) nguoi|'
-                             r'(?:bao nhieu|bn|tong(?: cong)?|so luong|may) (?:\w+ )?'
-                             r'(?:ghe(?: ngoi)?$|cho ngoi|may tinh|may noi mang))\b', q)
+                             r'(?:bao nhieu|bn|tong(?: cong)?|so(?: luong)?|may) (?:\w+ )?'
+                             r'(?:ghe(?: ngoi)?|cho ngoi|may tinh|may noi mang))\b', q)
             or re.search(r'\b(?:trong|con|dat|giu|gio|phat|phi|gia han|muon|tai khoan|mat khau)\b', q)
             or OUTSIDE_TASK.search(q) or NON_LIBRARY_SERVICE.search(q) or presses_for_a_figure(q)):
         return None
@@ -1875,29 +1884,99 @@ def _can_offer_guide(ctx):
             or NON_LIBRARY_SERVICE.search(q) or OUTSIDE_TASK.search(q))
 
 
+def _guide_enabled(ctx):
+    return (not ctx.state.settings.testing and os.getenv('ENABLE_VECTORS', 'true').lower() == 'true'
+            and hybrid_search_enabled() and not is_preview() and _can_offer_guide(ctx)
+            and not outside_definition(ctx.question)
+            and not re.search(r'\b(?:dat|giu|dang k[iy]) (?:cho|truoc|muon|sach|giu)\b', ctx.intent_q))
+
+
+def _tentative_guides(ctx, guides, suggestions=()):
+    current = {r['id']: r for r in published_rows(ctx.state.db, ids=[r['id'] for r in guides])}
+    if any(current.get(row['id']) != row for row in guides):
+        return None
+    text = '\n\n'.join(f'**{row["question"]}**\n\n{reader_guide(row)}' for row in guides)
+    if any(row['status'] == 'needs_confirmation' for row in guides):
+        text += '\n\nBạn hãy xác nhận với thủ thư trước khi áp dụng.'
+    return result(CLOSEST_GUIDE + text, 'needs_confirmation', [source(row) for row in guides],
+                  suggestions=[s for s in suggestions if all(s != row['question'] for row in guides)])
+
+
+def _paired_guides(ctx):
+    parts = [s.strip() for s in re.split(r'[,;?!\n]+|\s+(?:và|va|với|voi)\s+', ctx.original_question,
+                                       flags=re.IGNORECASE) if s.strip()]
+    if len(parts) != 2 or not _guide_enabled(ctx) or not library_subject(ctx.intent_q):
+        return None
+    # Leave mixed lookups and instructions to the catalog clarification path.
+    if any(search_guidance(part) for part in parts) and any(is_book_request(part) for part in parts):
+        return None
+    if any(not library_subject(part) and not _NAMED_LIBRARY_RESOURCE.search(normalize(part))
+           and not re.search(r'\b(?:tap chi|bai bao|hoc lieu)\b', normalize(part)) for part in parts):
+        return None
+    first, second = (clause_guide(s, ctx.published_rows()) for s in parts)
+    if first and second and first['id'] != second['id']:
+        # A generic continuation may describe the first topic, not a new need.
+        if any(len(tokens(part) & tokens(row['question'])) < 2 for part, row in zip(parts, (first, second))):
+            return None
+        return _tentative_guides(ctx, [first, second])
+
+
+def _explicit_guides(ctx, reviewed_as_asked):
+    """Resolve named editions, multiple campuses or sources before a broad intent takes over."""
+    intent_q = ctx.intent_q
+    if (ctx.history or ctx.depth or ctx.book_id or ctx.raw_opac_id or ctx.question != ctx.unquoted
+            or len(ctx.question) > 300 or '://' in ctx.question or _ASKS_FEE.search(intent_q)
+            or NON_LIBRARY_SERVICE.search(intent_q) or OUTSIDE_TASK.search(intent_q)
+            or own_question(ctx.original_question) or OWN_LOANS_QUERY.fullmatch(circulation_intent_text(ctx.question))):
+        return None
+    # Do not infer today's hours from a document with an explicit edition year.
+    years = set(re.findall(r'\b(?:19|20)\d{2}\b', intent_q))
+    if (len(years) == 1 and (library_subject(intent_q) or asks_library_hours(intent_q)
+                             or re.search(r'\b(?:thu [2-7]|chu nhat|ngay le)\b', intent_q))
+            and re.search(r'\b(?:huong dan|van ban)\b', intent_q)
+            and re.search(r'\b(?:gio|lich|phuc vu|mo cua|dong cua)\b', intent_q)):
+        dated = [row for row in ctx.published_rows() if row['category'] == 'hours_reference'
+                 and row.get('source_url') and years <= set(normalize(row['question']).split())]
+        if len(dated) == 1:
+            return reviewed_reply(dated)
+    if re.search(r'\b(?:ghe|cho ngoi|may tinh)\b', intent_q) and len(requested_campuses(intent_q) or ()) > 1:
+        capacity = _campus_capacity(ctx, None)
+        if capacity:
+            return capacity
+    paired = _paired_guides(ctx)
+    if paired:
+        return paired
+    names = set(_NAMED_LIBRARY_RESOURCE.findall(intent_q))
+    if (len(names) > 1 and _guide_enabled(ctx) and not reviewed_as_asked()
+            and len(guide_parts(ctx.question)) == 1 and ',' not in ctx.question):
+        shared = [r for r in ctx.published_rows() if r['category'] in ('resources', 'web_resources')
+                  and r['status'] in ('verified', 'reviewed_public') and r.get('source_url')
+                  and names <= set(_NAMED_LIBRARY_RESOURCE.findall(normalize(r['answer'])))]
+        if 1 <= len(shared) <= 2:
+            return _tentative_guides(ctx, shared)
+    return None
+
+
 def _suggest_guide(ctx, fallback, retrieval=None):
     """Only replace generic dead ends, never a search result, action or follow-up."""
     state, q = ctx.state, ctx.intent_q
-    if (state.settings.testing or os.getenv('ENABLE_VECTORS', 'true').lower() != 'true'
-            or not hybrid_search_enabled() or is_preview() or not _can_offer_guide(ctx)
-            or len(guide_parts(ctx.question)) != 1 or outside_definition(ctx.question)
-            or re.search(r'\b(?:dat|giu|dang k[iy]) (?:cho|truoc|muon|sach|giu)\b', q)
-            or not (library_subject(q) or re.search(r'\b(?:hoc lieu|muc luc|tim nang cao|tap chi|bai bao)\b', q))):
+    if not _guide_enabled(ctx) or len(guide_parts(ctx.question)) != 1:
         return fallback
     if fallback['mode'] == 'catalog' and (
-            fallback['status'] != 'not_found' or not re.search(r'\b(?:dich vu|thu tuc|mua|khi nhan)\b', q)
+            fallback['status'] != 'not_found' or not re.search(r'\b(?:dich vu|thu tuc|mua|khi nhan|dspace|thu vien so)\b', q)
             or re.search(r'\b(?:tim|tra cuu|goi y|tac gia|nhan de|isbn|sach ve|tai lieu ve)\b', q)):
         return fallback
     rows = ctx.published_rows()
     if retrieval is None:
         retrieval = retrieve_knowledge(ctx.question, rows, state.vectors)
-    row = closest_guide(ctx.question, rows, retrieval)
-    if not row or published_rows(state.db, ids=[row['id']]) != [row]:
+    row = closest_guide(ctx.question, rows, retrieval, fallback['suggestions'])
+    if not row:
         return fallback
-    notice = '\n\nBạn hãy xác nhận với thủ thư trước khi áp dụng.' if row['status'] == 'needs_confirmation' else ''
-    answer = f'{CLOSEST_GUIDE}**{row["question"]}**\n\n{reader_guide(row)}{notice}'
-    return result(answer, 'needs_confirmation', [source(row)],
-                  suggestions=[s for s in fallback['suggestions'] if s != row['question']])
+    # Outside the usual library vocabulary, require an explicit indexed term.
+    if (not library_subject(q) and not re.search(r'\b(?:hoc lieu|muc luc|tim nang cao|tap chi|bai bao)\b', q)
+            and not any(tokens(k) & tokens(q) for k in row['keywords'])):
+        return fallback
+    return _tentative_guides(ctx, [row], fallback['suggestions']) or fallback
 
 
 def _specific_guides(ctx, rows, anchor=None):
@@ -1969,7 +2048,8 @@ def _knowledge_reply(
     if not ranked and not procedure and not english_policy_subject and (
         not library_subject(question) or HOURS_CAMPUS_DAY_FOLLOWUP.fullmatch(normalized_clock_query(question))
     ):
-        return result('Bạn đang hỏi tiếp về dịch vụ thư viện nào, ở cơ sở và ngày nào? Mình cần thông tin cụ thể để đối chiếu nguồn, chưa thể xác nhận từ câu hỏi ngắn này.', 'clarify',suggestions=SUGGESTIONS)
+        fallback = result('Bạn đang hỏi tiếp về dịch vụ thư viện nào, ở cơ sở và ngày nào? Mình cần thông tin cụ thể để đối chiếu nguồn, chưa thể xác nhận từ câu hỏi ngắn này.', 'clarify',suggestions=SUGGESTIONS)
+        return _suggest_guide(ctx, fallback)
     if procedure:
         asks_loan_term = asks_loan_term or asks_return_date or bool(re.search(r'\bbao lau\b', q))
     asks_renewal = bool(re.search(r'\b(?:(?:co|duoc) gia han|gia han (?:duoc |toi da )?(?:may lan|bao nhieu|bao lau))\b',q))
@@ -2246,6 +2326,9 @@ def _answer_question(state, question, history, *, on_stage, book_id, user, _dept
     reply = _refuse_private_or_unsafe(ctx, original_q)
     if reply is not None:
         return reply
+    reply = _explicit_guides(ctx, reviewed_as_asked)
+    if reply is not None:
+        return reply
     reply = _reply_as_worded(ctx, limits, reviewed_as_asked, typed)
     if reply is not None:
         return reply
@@ -2474,6 +2557,12 @@ def _answer_question(state, question, history, *, on_stage, book_id, user, _dept
                 notice+=' Bạn có thể hỏi trực tiếp thư viện.'
             return result(hours_answer['answer']+'\n\n'+notice,'needs_confirmation',
                           hours_answer['sources']+([source(room)] if room else []))
+        if re.search(r'\b(?:so dien thoai|hotline|email|goi (?:dien|so)|so goi)\b', q):
+            contacts = [r for r in turn_published_rows() if r['category'] == 'hours_contact'
+                        and r['status'] in ('verified', 'reviewed_public') and r.get('source_url')]
+            if len(contacts) == 1 and source(contacts[0]) not in hours_answer['sources']:
+                return result(hours_answer['answer'] + '\n\n' + contacts[0]['answer'], hours_answer['status'],
+                              [*hours_answer['sources'], source(contacts[0])])
         return hours_answer
     campus_answer = answer_campus_info(state, intent_q, history, get_published_rows=turn_published_rows)
     capacity = _campus_capacity(ctx, campus_answer)

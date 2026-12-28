@@ -110,11 +110,13 @@ def grounded_answer(answer, selected, question=''):
 def source(row):
     row = dict(row)
     ref = {'title':row['source_title'], 'url':row['source_url'], 'checked_at':row['checked_at']}
-    if row.get('published') and row.get('status') in ('verified','reviewed_public') and row.get('answer'):
-        ref['review'] = row['status']
+    # Several guides share a page. Only reviewed sources get an endorsement.
+    if row.get('published') and row.get('status') in ('verified','reviewed_public','needs_confirmation') and row.get('answer'):
         ref['excerpt'] = row['answer'][:420]+('…' if len(row['answer'])>420 else '')
-        if row.get('valid_until'):
-            ref['valid_until'] = row['valid_until']
+        if row['status'] != 'needs_confirmation':
+            ref['review'] = row['status']
+            if row.get('valid_until'):
+                ref['valid_until'] = row['valid_until']
     return ref
 
 

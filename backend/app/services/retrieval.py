@@ -296,7 +296,47 @@ def supported_guide(text, rows):
     return row
 
 
-def closest_guide(question, rows, retrieval):
+def _eligible_guide(row, rows):
+    if (row['category'] not in ('opac', 'resources', 'web_resources', 'digital_library', 'orientation',
+                                'about', 'support', 'library_rules', 'desk_rules', 'reading_room', 'computers', 'publishing',
+                                'facilities', 'borrowing_guide')
+            or row['status'] not in ('verified', 'reviewed_public', 'needs_confirmation') or not row.get('source_url')
+            or any(r['id'] != row['id'] and normalize(r['question']) == normalize(row['question']) for r in rows)):
+        return None
+    return row
+
+
+def clause_guide(text, rows, *, independent=False):
+    """Check a topical phrase and content coverage without another embedding."""
+    terms = tokens(text) - _RERANK_FUNCTION_WORDS - _SUPPLEMENT_GENERIC
+    if len(terms) < 2:
+        return None
+    hits = _bm25_rank(text, rows)
+    if not hits:
+        return None
+    row = next(r for r in rows if r['id'] == hits[0])
+    meta = terms.intersection(_words(row))
+    covered = meta | terms.intersection(_answer_terms(row['answer']))
+    if len(meta) < 2 or len(covered) < len(terms) * 0.4:
+        return None
+    pairs = set(itertools.pairwise(normalize(text).split()))
+    topics = {pair for field in (row['question'], *row['aliases'], *row['keywords'])
+              for pair in itertools.pairwise(normalize(field).split())
+              if pair in pairs and set(pair) <= meta}
+    if not topics:
+        return None
+    if independent:
+        # Generic pairs (e.g. a request for help) can occur in unrelated guides.
+        padded = f' {normalize(text)} '
+        if row['keywords'] and not any(f' {normalize(k)} ' in padded for k in row['keywords']):
+            return None
+        body = pairs.intersection(itertools.pairwise(normalize(row['answer']).split()))
+        if not any(set(a).isdisjoint(b) and set(b) <= terms for a in topics for b in body):
+            return None
+    return _eligible_guide(row, rows)
+
+
+def closest_guide(question, rows, retrieval, suggestions=()):
     """Suggest a passage after abstention. Fused scores are not semantic margins."""
     if retrieval['degraded'] or not retrieval['ranked']:
         return None
@@ -315,8 +355,16 @@ def closest_guide(question, rows, retrieval):
             row, supported = lead, True
     metadata = terms.intersection(_words(row))
     matched = metadata | terms.intersection(_answer_terms(row['answer']))
+    if not supported and len(metadata) >= 3 and row['id'] == full_text[0] and clause_guide(question, rows):
+        supported = True
     if len(matched) < 2:
         return None
+    # A short, competing intent can explain the action the guide missed.
+    if len(metadata) <= 2 and not (semantic and semantic[0][1] >= 0.65):
+        for suggestion in suggestions:
+            intent = tokens(suggestion) - _RERANK_FUNCTION_WORDS - _SUPPLEMENT_GENERIC
+            if len(intent) >= 2 and intent <= terms - metadata:
+                return None
     if not supported:
         # Weak or missing vector evidence: require agreement with full text,
         # substantial overlap and an actual phrase in the passage.
@@ -328,12 +376,7 @@ def closest_guide(question, rows, retrieval):
         if not any(a in matched and b in matched and (a, b) in pairs
                    for a, b in itertools.pairwise(normalize(question).split())):
             return None
-    if (row['category'] not in ('opac', 'resources', 'web_resources', 'digital_library', 'orientation',
-                                'about', 'support', 'library_rules', 'desk_rules', 'reading_room', 'computers', 'publishing')
-            or row['status'] not in ('verified', 'reviewed_public', 'needs_confirmation') or not row.get('source_url')
-            or any(r['id'] != row['id'] and normalize(r['question']) == normalize(row['question']) for r in rows)):
-        return None
-    return row
+    return _eligible_guide(row, rows)
 
 
 def _clause_sources(question, rows, by_id):

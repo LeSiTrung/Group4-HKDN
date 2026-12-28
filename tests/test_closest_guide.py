@@ -51,6 +51,8 @@ def test_lexical_support_needs_a_phrase_and_overlap(guide):
     assert retrieval.closest_guide("địa hình", [guide], result) is None
     assert retrieval.closest_guide("bộ hình lớp mở địa", [guide], result) is None
     assert retrieval.closest_guide("địa hình", [guide], found(guide, 0.5)) == guide
+    query = "Tôi muốn in màu địa hình"
+    assert retrieval.closest_guide(query, [guide], found(guide), ["In màu thế nào?"]) is None
 
 
 @pytest.mark.parametrize("category", ["fees", "policy", "hours", "renewal", "hours_reference"])
