@@ -23,7 +23,7 @@ Các tài khoản trên trang thật là dữ liệu nhóm tạo để trình di
 
 | Thời gian | Slide | Nội dung cần nói |
 |---|---|---|
-| 0:00–0:20 | 1 | Giới thiệu nhóm và tên đề tài. Mỗi câu hỏi đi qua đủ các trạm kiểm tra rồi mới tới người đọc. |
+| 0:00–0:20 | 1 | Giới thiệu nhóm và tên đề tài. Mỗi loại câu hỏi đi qua các bước xử lý phù hợp rồi mới tới người đọc. |
 | 0:20–1:00 | 2 | Kể chuyện Minh An: một câu hỏi, ba nơi phải tìm. Kết bằng câu hỏi: làm sao để chỉ cần hỏi một lần? |
 | 1:00–1:40 | 3 | Một ứng dụng gộp cả ba. Dẫn sang slide 4: đưa AI vào thư viện thì có tin được không? |
 | 1:40–2:40 | 4 | **Slide quan trọng nhất.** Ví AI như người làm bài trắc nghiệm mở sách: chỉ khoanh câu có sẵn, không viết thêm. Máy chủ so lại rồi mới gửi. |
@@ -32,7 +32,7 @@ Các tài khoản trên trang thật là dữ liệu nhóm tạo để trình di
 | 4:00–4:30 | 7 | AI ngừng thì trợ lý vẫn trả lời bằng tìm từ khóa. Câu hỏi không gửi ra dịch vụ AI bên ngoài. |
 | 4:30–5:10 | 8 | 36 câu, ba cách hỏi: theo trí nhớ, đọc rồi tự viết, và hỏi ứng dụng. Đúng 1, 10 và 17 câu trên 24. Bịa 12, 1 và 0 câu. Kể ví dụ năm 1968. |
 | 5:10–5:45 | 9 | Thử 200 câu mới, không chỉnh thuật toán theo các câu này. Cách kết hợp tìm được 91% nguồn cần thiết, từ khóa 64%, tìm theo nghĩa 67%. Hơn từ khóa ở 69 câu, kém 2. Hơn tìm theo nghĩa ở 63 câu, kém 1. |
-| 5:45–6:20 | 10 | Kiểm thử đạt hết, nhưng trên 100 câu mới, khi tắt AI, 46 câu được trả lời kèm nguồn đúng, bản trước là 37. Nói về cách sửa. Mời Hội đồng tự hỏi thử. |
+| 5:45–6:20 | 10 | Kiểm thử đạt hết, nhưng trên 100 câu mới, khi tắt mô hình ngôn ngữ, 46 câu được trả lời kèm nguồn đúng, bản trước là 37. Nói về cách sửa. Mời Hội đồng tự hỏi thử. |
 | 6:20–7:20 | 11 | Mời Hội đồng quét mã. Hỏi “Sách logistics tiếng Việt sau 2020”, “17h còn mở không?”, “Mượn luận văn về nhà được không?”. Mở nguồn của một câu trả lời. |
 | 7:20–8:30 | 12 | Trên máy trình chiếu: Minh An đăng ký mượn, đọc mã phiếu. Thu Hà tìm mã phiếu, xác nhận giao. Tìm “binh”, nhận lại cuốn quá hạn, website chốt phí, bấm **Xác nhận đã thu**. Còn thời gian thì đóng 12.000 đồng qua VNPAY thử nghiệm trên trang thật. |
 | 8:30–9:00 | 13 | Đăng nhập Hoàng Nam. Mở câu trợ lý chưa trả lời được, soạn câu trả lời, hỏi thử và xuất bản. Nói rõ: để nhanh nên dùng tài khoản quản trị. Khi thủ thư gửi bài, một quản trị viên khác phải duyệt. |
@@ -77,11 +77,11 @@ Sau buổi trình bày, đăng xuất các phiên và dừng bản ở máy trì
 
 **Về AI và số liệu**
 
-8. **Chatbot có bao giờ trả lời sai không?** Có thể. Hệ thống giảm rủi ro bằng cách chỉ dùng câu có trong nguồn, kiểm tra con số và liên kết, từ chối khi thiếu căn cứ. Trên 100 câu mới, khi tắt AI, 46 câu có nguồn đúng, trong đó 32 câu đủ nguồn, và 10 câu trả lời chắc chắn nhưng sai nguồn. Nhóm sửa theo nguyên nhân chung, thêm vào kiểm thử rồi đo lại bằng bộ khác.
+8. **Chatbot có bao giờ trả lời sai không?** Có thể. Hệ thống giảm rủi ro bằng cách chỉ dùng câu có trong nguồn, kiểm tra con số và liên kết, từ chối khi thiếu căn cứ. Trên 100 câu mới, khi tắt mô hình ngôn ngữ, 46 câu có nguồn đúng, trong đó 32 câu đủ nguồn, và 10 câu trả lời chắc chắn nhưng sai nguồn. Nhóm sửa theo nguyên nhân chung, thêm vào kiểm thử rồi đo lại bằng bộ khác.
 9. **Chèn lệnh vào câu hỏi để lừa chatbot thì sao?** Câu hỏi và nguồn được tách khỏi chỉ thị, mô hình chỉ trả về số thứ tự câu. Bộ OWASP có 62 ca, đều đạt. Mục tri thức có câu ra lệnh cho AI cũng bị từ chối xuất bản.
 10. **Vì sao từng đạt 26/30 rồi mới lên 62/62?** Vòng đầu lộ bốn lỗi định tuyến. Nhóm giữ nguyên đề, sửa hệ thống và thêm 32 ca mới.
 11. **Tìm kết hợp có thật sự hơn từ khóa không?** Có. Trên 200 câu mới, 69 câu tốt hơn, 2 câu kém hơn, 129 câu như nhau. So với chỉ tìm theo nghĩa: 63 câu tốt hơn, 1 câu kém hơn *(slide 23)*. Các câu này được viết riêng thành hai đợt. Đợt đầu được đo lại một lần khi thuật toán đổi, đợt sau được đo khi chốt thuật toán và đo lại sau lần sửa cuối. Nhóm không chỉnh theo kết quả của cả hai đợt. Nếu hỏi về thống kê: theo kiểm định dấu, p nhỏ hơn 0,001 ở cả hai phép so sánh. Câu do nhóm soạn, chưa phải câu của bạn đọc thật.
-12. **Có chỗ nào kết hợp lại kém đi không?** Có ba câu trong 200 câu mới: xem trên mạng còn bao nhiêu bản sách, tự mua sách khác để đền, và chơi trò chơi trên máy tính thư viện. Nhóm giữ nguyên kết quả này, không sửa riêng cho khớp bài kiểm tra. Điểm yếu lớn hơn nằm ở câu trả lời: khi tắt AI, trợ lý trích đúng nguồn ở 46 trên 100 câu, tăng từ 37 câu của bản trước. Có 10 câu trả lời sai nguồn, các câu còn lại chủ yếu được hỏi lại hoặc báo chưa có thông tin. Tìm được nguồn trong năm kết quả đầu chưa có nghĩa là trả lời đúng. Nhóm ghi rõ ở mục 5.3.5.
+12. **Có chỗ nào kết hợp lại kém đi không?** Có ba câu trong 200 câu mới: xem trên mạng còn bao nhiêu bản sách, tự mua sách khác để đền, và chơi trò chơi trên máy tính thư viện. Nhóm giữ nguyên kết quả này, không sửa riêng cho khớp bài kiểm tra. Điểm yếu lớn hơn nằm ở câu trả lời: khi tắt mô hình ngôn ngữ, trợ lý trích đúng nguồn ở 46 trên 100 câu, tăng từ 37 câu của bản trước. Có 10 câu trả lời sai nguồn, các câu còn lại chủ yếu được hỏi lại hoặc báo chưa có thông tin. Tìm được nguồn trong năm kết quả đầu chưa có nghĩa là trả lời đúng. Nhóm ghi rõ ở mục 5.3.5.
 13. **Ai soạn bộ câu hỏi kiểm chứng?** Nhóm soạn với sự hỗ trợ của AI từ tài liệu công khai của thư viện và chốt đáp án trước khi xem câu trả lời của hệ thống. Giai đoạn sau sẽ dùng câu hỏi thực tế của sinh viên.
 14. **Vì sao chọn mô hình 1,7B chạy tại chỗ?** Không tốn phí theo lượt, câu hỏi của sinh viên không gửi ra ngoài. Mô hình chỉ chọn câu nên không cần quá lớn *(slide 4 và 7)*.
 
