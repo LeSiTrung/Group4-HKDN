@@ -108,7 +108,7 @@ def titles(reply):
     ('giờ', '07:30–18:30'),
     ('trả sách', 'quầy mượn–trả'),
     ('wifi', 'wifi'),
-    ('in ấn', 'máy in, photocopy'),
+    ('in ấn', 'máy in và máy photocopy'),
     ('mất thẻ', 'thẻ'),
     ('tài khoản', '**Bạn tạo tài khoản ngay trên website này.**'),
     ('help', 'Mình là trợ lý thư viện UTH'),

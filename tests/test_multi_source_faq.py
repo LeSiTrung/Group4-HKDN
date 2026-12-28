@@ -355,7 +355,9 @@ def test_service_paraphrase_cites_each_guide(library, message, topics, status):
     reply = client.post('/api/chat', json={'message': message}).json()
     assert reply['status'] == status, reply
     expected = [next(r for r in rows if r['question'].startswith(t)) for t in topics]
-    assert {s['url'] for s in reply['sources']} == {r['source_url'] for r in expected}
+    # The loan term also quotes the dated rules.
+    dated = {'https://lic.ut.edu.vn/noi-quy-thu-vien/'} if 'mấy ngày' in message else set()
+    assert {s['url'] for s in reply['sources']} == {r['source_url'] for r in expected} | dated
     for row in expected:
         if row['status'] == 'reviewed_public':
             opening = next((prefix for prefix, _ in FAQ_OPENINGS if row['answer'].startswith(prefix)), '')

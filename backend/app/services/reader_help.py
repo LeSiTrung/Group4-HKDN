@@ -283,7 +283,7 @@ def _max_books(q, rules):
     wanted = _count(rf'\bmuon {_NUMBER} (?:cuon|quyen|sach)\b', q)
     who = ''
     if re.search(r'\b(?:giang vien|can bo|cao hoc|hoc vien|nghien cuu sinh)\b', q):
-        who = ' Website áp dụng một mức cho mọi tài khoản. Trang Quy định mượn – trả ghi cán bộ, giảng viên được mượn 10 tài liệu; học viên cao học, vừa làm vừa học và nghiên cứu sinh phải đặt cọc.'
+        who = ' Website áp dụng một mức cho mọi tài khoản, chưa có mức riêng cho giảng viên hay học viên. Trang Quy định mượn – trả ghi cán bộ, giảng viên được mượn 10 tài liệu; học viên cao học, vừa làm vừa học và nghiên cứu sinh phải đặt cọc.'
     return Help(
         f'**{("Được. " if wanted <= rules.max_loans else "Không. ") if wanted else ""}Bạn mượn được tối đa '
         f'{rules.max_loans} cuốn cùng lúc trên website này.** '
