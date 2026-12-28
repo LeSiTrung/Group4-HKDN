@@ -64,6 +64,8 @@ def test_unconfirmed_item(client, frame, thing):
     ('phòng đọc', 'thẻ'), ('kho sách', 'kho'), ('cơ sở dữ liệu', 'OPAC'),
     ('giờ mở cửa', 'Thứ Hai'), ('máy lạnh và ổ cắm điện', 'máy lạnh'),
     ('được mang laptop vào', 'laptop'), ('mở cửa chủ nhật', 'Chủ nhật'),
+    ('máy tính cho sinh viên dùng', 'chọn máy'), ('app', 'website này'), ('fanpage', '35.126.169'),
+    ('cơ sở ở Thủ Đức', 'P003'),
 ])
 def test_supported_question(client, thing, text):
     reply = ask(client, f'Thư viện có {thing} không?')

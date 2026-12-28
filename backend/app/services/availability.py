@@ -17,13 +17,19 @@ _ASKS_WHAT_IS_THERE = re.compile(
     rf'(?:(?:thu vien|phong doc|truong)(?: (?:truong|minh|uth|nay|{_LOCATION}))* |'
     rf'{_LOCATION} |(?=co .+ (?:trong thu vien|{_LOCATION}) ))co (?!so ?[123]\b)'
     r'(?:cung cap |trang bi |ho tro )?(?P<what>.+?)'
-    rf'(?: (?:cho sinh vien|de dung|trong thu vien|{_LOCATION}))*'
+    rf'(?: (?:cho sinh vien(?: (?:dung|su dung))?|de dung|trong thu vien|{_LOCATION}))*'
     r' (?:khong|ko|k|hong)(?: (?:a|vay|ad|nhi))*')
 # Leave catalogue searches and questions about rules or actions to their own handlers.
 _OTHER_REQUEST = re.compile(
     r'^(?:sach|cuon|quyen|giao trinh|tai lieu|luan van|luan an|khoa luan|ebook|tap chi|'
     r'duoc|phai|can|mat|tinh phi|thu phi|mo|dong|lam viec|cho phep|cho muon|muon|tra|gia han|'
     r'thanh ly|ban sach|the|con|yeu cau|quy dinh|gio mo cua|gioi thieu|goi y|huong dan)\b| duoc$')
+# A plain "Có", or a guess at another question, reads as a yes. So does a guide on ordinary machines for a special kind.
+# Any other guide informs without confirming: "có thư viện số không" gets the way to open it.
+_READS_AS_YES = re.compile(r'Có\b|Mình hiểu bạn muốn hỏi')
+_EQUIPMENT = re.compile(r'(?:sieu )?(?:may|ban|ghe|o|mang)\b')
+# Choices to pick from help with "website" or "chính sách phạt", not with a place or an object the library may lack.
+_PLACE_OR_THING = re.compile(rf'{_EQUIPMENT.pattern}|(?:phong|khu|goc|quay|tu|cho|do|thiet bi|dich vu|chuong trinh|lop|cau lac bo)\b')
 # Equivalent wording already used by the reading-room and computer guides.
 _EQUIVALENT = {
     'phong tu hoc': 'ban ghe tu hoc', 'may tinh tra cuu': 'may de tra cuu',
@@ -76,6 +82,10 @@ def check_availability(state, message, reply):
         return reply
     what = _asked_item(message)
     if not what or (reply['status'] == 'not_found' and NON_LIBRARY_SERVICE.search(normalize_catalog(what))):
+        return reply
+    if reply['status'] == 'clarify' and not _PLACE_OR_THING.match(normalize_catalog(what)):
+        return reply
+    if reply['status'] == 'answered' and not _READS_AS_YES.match(reply['answer']) and not _EQUIPMENT.match(normalize_catalog(what)):
         return reply
     if reply['status'] == 'answered' or reply['answer'].startswith(CLOSEST_GUIDE):
         if not _says_yes_to_something_else(reply, what):
