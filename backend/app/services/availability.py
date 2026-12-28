@@ -4,6 +4,7 @@ import unicodedata
 
 from . import spelling
 from .catalog import normalize_catalog
+from .everyday import without_courtesy
 from .knowledge import published_rows
 from .library_scope import NON_LIBRARY_SERVICE
 from .reader_help import _CONTACT_PAGE, CONTACT_LINES
@@ -17,8 +18,8 @@ _ASKS_WHAT_IS_THERE = re.compile(
     rf'(?:(?:thu vien|phong doc|truong)(?: (?:truong|minh|uth|nay|{_LOCATION}))* |'
     rf'{_LOCATION} |(?=co .+ (?:trong thu vien|{_LOCATION}) ))co (?!so ?[123]\b)'
     r'(?:cung cap |trang bi |ho tro )?(?P<what>.+?)'
-    rf'(?: (?:cho sinh vien(?: (?:dung|su dung))?|de dung|trong thu vien|{_LOCATION}))*'
-    r' (?:khong|ko|k|hong)(?: (?:a|vay|ad|nhi))*')
+    rf'(?: (?:(?:danh )?cho sinh vien(?: (?:dung|su dung))?|de dung|trong thu vien|{_LOCATION}))*'
+    r' (?:khong|ko|k|hong)(?: (?:a|vay|ad|nhi|ban|nhe|nha))*')
 # Leave catalogue searches and questions about rules or actions to their own handlers.
 _OTHER_REQUEST = re.compile(
     r'^(?:sach|cuon|quyen|giao trinh|tai lieu|luan van|luan an|khoa luan|ebook|tap chi|'
@@ -27,19 +28,23 @@ _OTHER_REQUEST = re.compile(
 # A plain "Có", or a guess at another question, reads as a yes. So does a guide on ordinary machines for a special kind.
 # Any other guide informs without confirming: "có thư viện số không" gets the way to open it.
 _READS_AS_YES = re.compile(r'Có\b|Mình hiểu bạn muốn hỏi')
-_EQUIPMENT = re.compile(r'(?:sieu )?(?:may|ban|ghe|o|mang)\b')
+_ROOM_OR_EQUIPMENT = re.compile(r'(?:sieu )?(?:may|ban|ghe|o|mang|phong)\b')
 # Choices to pick from help with "website" or "chính sách phạt", not with a place or an object the library may lack.
-_PLACE_OR_THING = re.compile(rf'{_EQUIPMENT.pattern}|(?:phong|khu|goc|quay|tu|cho|do|thiet bi|dich vu|chuong trinh|lop|cau lac bo)\b')
+_PLACE_OR_THING = re.compile(rf'{_ROOM_OR_EQUIPMENT.pattern}|(?:khu|goc|quay|tu|cho|do|thiet bi|dich vu|chuong trinh|lop|cau lac bo)\b')
 # Equivalent wording already used by the reading-room and computer guides.
 _EQUIVALENT = {
     'phong tu hoc': 'ban ghe tu hoc', 'may tinh tra cuu': 'may de tra cuu',
+    'may tinh de tra cuu': 'may de tra cuu', 'may tinh de hoc tap': 'may de tra cuu va hoc tap',
+    'may tinh ket noi internet': 'may tinh internet',
     'dieu hoa': 'may lanh', 'may dieu hoa': 'may lanh', 'o dien': 'o cam dien',
 }
 
 
 def _asked_item(message):
-    text = unicodedata.normalize('NFC', ' '.join(message.split()).strip(' .!?'))
-    if not re.fullmatch(r'[\w ,–-]{5,160}', text) or re.search(r'\d{4}|_', text):
+    if len(message) > 160:
+        return None
+    text = without_courtesy(unicodedata.normalize('NFC', ' '.join(message.split()))).strip(' .!?')
+    if not re.fullmatch(r'[\w ,–-]+', text) or '_' in text:
         return None
     q = normalize_catalog(text)
     match = _ASKS_WHAT_IS_THERE.fullmatch(q)
@@ -85,7 +90,7 @@ def check_availability(state, message, reply):
         return reply
     if reply['status'] == 'clarify' and not _PLACE_OR_THING.match(normalize_catalog(what)):
         return reply
-    if reply['status'] == 'answered' and not _READS_AS_YES.match(reply['answer']) and not _EQUIPMENT.match(normalize_catalog(what)):
+    if reply['status'] == 'answered' and not _READS_AS_YES.match(reply['answer']) and not _ROOM_OR_EQUIPMENT.match(normalize_catalog(what)):
         return reply
     if reply['status'] == 'answered' or reply['answer'].startswith(CLOSEST_GUIDE):
         if not _says_yes_to_something_else(reply, what):
@@ -96,6 +101,9 @@ def check_availability(state, message, reply):
         if refs and any(source(row) in refs and any(item in f' {normalize_catalog(s)} ' for s in (row['question'], *row['aliases']))
                         for row in published_rows(state.db)):
             return reply
+    # A model number or power rating is part of the request. Check it
+    # before masking long numbers that might identify a reader.
+    what = re.sub(r'\d{4,}', '…', what)
     return {**reply, 'status': 'needs_confirmation', 'mode': 'faq', 'unsure': None,
             'sources': [{'title': _CONTACT_PAGE[0], 'url': _CONTACT_PAGE[1], 'checked_at': None}],
             'suggestions': ['Tôi muốn gặp thủ thư'],

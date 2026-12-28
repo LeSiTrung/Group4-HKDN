@@ -50,9 +50,22 @@ def check_unknown(reply, thing):
     ('ở cơ sở 2 có {} không?', 'máy tính lượng tử'),
     ('có {} trong thư viện không?', 'máy tính bảng'),
     ('thư viện có {} không?', 'ổ cắm sạc xe đạp điện'),
+    ('Dạ thư viện có {} không bạn?', 'ổ cắm điện công nghiệp'),
+    ('Thư viện có {} không ạ em cảm ơn', 'ổ cắm điện sạc ô tô'),
+    ('Thư viện có {} không? Em cảm ơn!', 'ổ cắm điện công suất lớn'),
+    ('Thư viện có {} không?', 'phòng xông hơi'),
+    ('Thư viện có {} không?', 'phòng đọc cách âm'),
+    ('Thư viện có {} không?', 'máy tính để chơi game'),
 ])
 def test_unconfirmed_item(client, frame, thing):
     check_unknown(ask(client, frame.format(thing)), thing)
+
+
+@pytest.mark.parametrize('item', ['ổ cắm điện 1000W', 'máy tính RTX 4090'])
+def test_numeric_qualifiers_are_checked_without_echoing_long_numbers(client, item):
+    reply = ask(client, f'Thư viện có {item} không?')
+    assert reply['status'] == 'needs_confirmation' and 'lic@ut.edu.vn' in reply['answer']
+    assert '1000' not in reply['answer'] and '4090' not in reply['answer']
 
 
 @pytest.mark.parametrize(('thing', 'text'), [
@@ -66,6 +79,8 @@ def test_unconfirmed_item(client, frame, thing):
     ('được mang laptop vào', 'laptop'), ('mở cửa chủ nhật', 'Chủ nhật'),
     ('máy tính cho sinh viên dùng', 'chọn máy'), ('app', 'website này'), ('fanpage', '35.126.169'),
     ('cơ sở ở Thủ Đức', 'P003'),
+    ('máy tính dành cho sinh viên', 'chọn máy'), ('máy tính để tra cứu', 'tra cứu'),
+    ('máy tính để học tập', 'học tập'), ('máy tính kết nối Internet', 'tra cứu'),
 ])
 def test_supported_question(client, thing, text):
     reply = ask(client, f'Thư viện có {thing} không?')
