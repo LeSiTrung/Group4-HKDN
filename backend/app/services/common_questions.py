@@ -7,6 +7,21 @@ import re
 from .reader_help import CONTACT_LINES, Help
 
 _CONTACT = ('LIC UTH — Liên hệ', 'https://lic.ut.edu.vn/lien-he/')
+_LOAN_RULES = ('LIC UTH — Quy định mượn – trả tài liệu', 'https://lic.ut.edu.vn/quy-dinh-muon-tra-tai-lieu/')
+_INTERLIBRARY = ('LIC UTH — Chính sách mượn liên thư viện', 'https://lic.ut.edu.vn/wp-content/uploads/2025/08/2025.07.08_Chinhsachmuonlienthuvien.pdf')
+_OPAC_MANUAL = ('LIC UTH — Hướng dẫn khai thác tài liệu trên OPAC', 'https://lic.ut.edu.vn/wp-content/uploads/2024/10/2024.10.16_HD-khai-thac-tai-lieu-tren-OPAC.pdf')
+_PUBLISHING = ('LIC UTH — Xuất bản, phát hành tài liệu', 'https://lic.ut.edu.vn/dich-vu-thu-vien/xuat-ban-phat-hanh-tai-lieu/')
+_DOWNLOADS = ('LIC UTH — Tài nguyên', 'https://lic.ut.edu.vn/tai-nguyen/')
+_HISTORY = ('LIC UTH — Lịch sử hình thành', 'https://lic.ut.edu.vn/lich-su-hinh-thanh/')
+_CAMPUSES = (('LIC UTH — Cơ sở 1', 'https://lic.ut.edu.vn/co-so-binh-thanh/'), ('LIC UTH — Cơ sở 2', 'https://lic.ut.edu.vn/co-so-tp-thu-duc/'),
+             ('LIC UTH — Cơ sở 3', 'https://lic.ut.edu.vn/co-so-quan-12/'))
+_GUIDE_2024 = ('LIC UTH — Hướng dẫn sử dụng thư viện và khai thác CSDL, 11/2024',
+               'https://lic.ut.edu.vn/wp-content/uploads/2024/11/1.HD-su-dung-thu-vien-va-khai-thac-hieu-qua-cac-CSDL-tai-nguyen-thong-tin-thu-vien.pdf')
+_OPAC_HOME = ('Mở OPAC thư viện', 'https://opacthuvien.ut.edu.vn/opac/')
+_DIGITAL = ('Thư viện số UTH', 'https://thuvienso.ut.edu.vn/home')
+_CARD_BANK = ('LIC UTH — Hỗ trợ kích hoạt thẻ', 'https://lic.ut.edu.vn/ho-tro-kich-hoat-the/')
+_SUPPORT = ('Cổng hỗ trợ UTH', 'https://support.ut.edu.vn/')
+_TRAINING = ('Phòng Đào tạo UTH', 'https://daotao.ut.edu.vn/')
 _HOURS = ('hours_contact',)
 _WHO = r'(?:toi|minh|em|e|ban|sinh vien|sv)'
 _NO = r'(?:khong|ko|k|chua)'
@@ -17,14 +32,92 @@ _STAFF = 'Tôi muốn gặp thủ thư'
 _ASK = f'Bạn hỏi thư viện để chắc chắn:\n{CONTACT_LINES}'
 
 
-def _entry(pattern, answer, suggestions, status='answered', topics=_HOURS):
-    return re.compile(pattern), Help(answer, status, (_CONTACT,), topics, suggestions)
+def _entry(pattern, answer, suggestions, status='answered', topics=_HOURS, pages=(_CONTACT,)):
+    return re.compile(pattern), Help(answer, status, pages, topics, suggestions)
 
 
 _REPORT = f'Muốn góp ý thêm, bạn gửi qua:\n{CONTACT_LINES}'
 
 # The first match decides. `^…$` patterns cover the whole question; the others look for words nothing else uses.
 _ENTRIES = (
+    # Facts from the library's own pages and its OPAC manual of 16/10/2024.
+    _entry(
+        rf'^(?:(?:{_WHO}|can|dung|phai|muon|co) )*(?:the|giay to)(?: (?:gi|nao|loai|loai nao))+(?: (?:de|khi|thi|duoc))* (?:muon|tra)(?: (?:tra|sach|tai lieu|va))*$',
+        '**Bạn dùng thẻ thư viện, thẻ sinh viên hoặc thẻ học viên của chính mình.** Trang Quy định mượn – trả cũng chấp nhận CMND. '
+        'Dùng thẻ của người khác để mượn sẽ bị khóa thẻ.\n\nSinh viên mặc đồng phục của trường khi đến thư viện.',
+        ['Quên mang thẻ thì có mượn sách được không?', _BORROW], topics=(), pages=(_LOAN_RULES,)),
+    _entry(
+        r'^thu vien(?: (?:truong|uth|minh))*(?: (?:co|dang))? (?:hop tac|lien ket|ky ket)(?: \w+){0,3} (?:truong|thu vien|dai hoc)(?: (?:khac|nao|bach khoa))*(?: khong)?$',
+        '**Có. Thư viện UTH hợp tác với Thư viện Trường Đại học Bách khoa, ĐHQG-HCM.** Hai bên triển khai dịch vụ mượn liên thư viện, áp dụng từ 01/07/2025.',
+        ['Mượn liên thư viện giữa UTH và Đại học Bách khoa được thực hiện thế nào?'], topics=('interlibrary',), pages=(_INTERLIBRARY,)),
+    _entry(
+        rf'^(?:(?:{_WHO}|muon|cach) )*(?:tra cuu|tim|tim kiem)(?: (?:sach|tai lieu))*(?: (?:tren|o|bang|trong))* opac(?: (?:co|bang|theo))*(?: (?:nhung|may|cac))? cach(?: nao)?$',
+        '**OPAC có ba cách tìm:**\n\n1. **Tìm toàn bộ:** chọn loại như sách truyền thống, tài liệu số, luận văn rồi nhập từ khóa.\n'
+        '2. **Tìm theo trường:** nhan đề, tác giả, năm, nhà xuất bản hoặc từ khóa.\n'
+        '3. **Tìm nâng cao:** kết hợp nhiều điều kiện bằng AND, OR, NOT.',
+        ['Hướng dẫn tra cứu OPAC', 'Xem sách còn bản rỗi và ký hiệu xếp giá ở đâu?'], topics=(), pages=(_OPAC_MANUAL,)),
+    _entry(
+        r'^(?:(?:ky hieu|ma|kho|chu|y nghia|cac|tren opac|trong opac) )*(?:ks[123][vn]|k[123]cd|nckh)(?: (?:la|nghia|co|gi|kho|nao|o|dau|tren|trong|opac))*$|^(?:(?:cac|y nghia|giai thich) )*ky hieu (?:kho|ten kho)(?: (?:sach|trong|tren|opac|co|nghia|la|gi|the|nao))*$',
+        '**Ký hiệu kho trên OPAC cho biết loại tài liệu và cơ sở giữ sách.** Số 1, 2, 3 là cơ sở 1, 2, 3.\n\n'
+        '- **KS1V, KS2V, KS3V:** kho sách tiếng Việt.\n- **KS1N, KS2N, KS3N:** kho sách ngoại văn.\n'
+        '- **K1CD, K2CD, K3CD:** kho đĩa CD.\n- **LV, KL, NCKH:** luận văn, khóa luận, đề tài nghiên cứu khoa học.\n\n'
+        'Tình trạng **Rỗi** là chưa có người mượn, **Bận** là đã có người mượn.',
+        ['Ký hiệu xếp giá là gì?', 'Xem sách còn bản rỗi và ký hiệu xếp giá ở đâu?'], topics=(), pages=(_OPAC_MANUAL,)),
+    _entry(
+        rf'^(?:(?:{_WHO}|lam sao|sao|cach|the nao|muon|de|xem) )*biet(?: (?:duoc|mot))* (?:sach|cuon sach|tai lieu)(?: (?:nao|do|minh can))? (?:con|het|da)(?: (?:hay|da|het|chua|con|muon|bi|khong|ban|ai|o|thu vien|co|nguoi))*$',
+        '**Bạn nhắn tên sách cho mình, hoặc mở trang chi tiết của sách trên website để xem số bản còn.**\n\n'
+        'Trên OPAC, mục Thông tin xếp giá ghi **Rỗi** nếu chưa có người mượn và **Bận** nếu đã có người mượn, theo từng kho.',
+        ['Xem sách còn bản rỗi và ký hiệu xếp giá ở đâu?', 'Cách tìm sách thế nào?'], topics=(), pages=(_OPAC_MANUAL,)),
+    _entry(
+        r'^thu vien(?: (?:truong|uth|minh))*(?: (?:co|nhan))*(?: (?:ho tro|dich vu|nhan))*(?: xin)?(?: (?:xuat ban|giay phep xuat ban))+(?: (?:giao trinh|ky yeu|sach|hoi thao|bai giang))*(?: (?:khong|the nao))?$',
+        '**Có. Trung tâm Thông tin – Thư viện liên kết và xin giấy phép xuất bản kỷ yếu hội thảo và giáo trình đã nghiệm thu**, theo yêu cầu của tác giả và quy trình của Nhà xuất bản.\n\n'
+        f'Bạn hỏi thư viện về hồ sơ và thời gian:\n{CONTACT_LINES}',
+        [_STAFF], topics=(), pages=(_PUBLISHING,)),
+    _entry(
+        r'^(?:trang )?tai nguyen(?: (?:cua|tren|trang))*(?: (?:lic|thu vien|web|website))* co (?:gi|nhung gi)(?: (?:de|tai|ve|download))*$',
+        '**Trang Tài nguyên của LIC có hướng dẫn viết báo cáo thực tập tốt nghiệp, mẫu bìa báo cáo và phần mềm quản lý đào tạo.** Bạn tải tại https://lic.ut.edu.vn/tai-nguyen/.',
+        ['Tải mẫu bìa báo cáo thực tập tốt nghiệp ở đâu?'], topics=(), pages=(_DOWNLOADS,)),
+    _entry(
+        r'^trung tam thong tin(?: va)? thu vien(?: (?:truong|uth))* la (?:gi|don vi nao|don vi gi|dau)$',
+        '**Đây là đơn vị phụ trách thư viện và công nghệ thông tin của Trường Đại học Giao thông vận tải TP. Hồ Chí Minh**, gọi tắt là LIC. '
+        'Trung tâm thành lập ngày 09/12/2021, sáp nhập từ Thư viện và Trung tâm Dữ liệu và Công nghệ thông tin.',
+        ['Thư viện UTH ở đâu?', _STAFF], topics=(), pages=(_HISTORY,)),
+    _entry(
+        r'\b(?:trang thiet bi|co so vat chat)\b(?!.*\b(?:sach|giao trinh|tai lieu|nganh|quan ly)\b).*\b(?:thu vien|phong doc|co so [123])\b|^(?:thu vien|phong doc)(?: \w+){0,2} (?:co )?(?:quy mo|trang thiet bi|co so vat chat)(?: (?:the nao|ra sao|gi|nhu the nao|va|hoat dong))*$',
+        '**Các trang giới thiệu cơ sở của LIC ghi:**\n\n- Cơ sở 1: 261 chỗ đọc, 40 máy tính nối mạng.\n- Cơ sở 2: 84 chỗ đọc, 22 máy tính nối mạng.\n'
+        f'- Cơ sở 3: 322 chỗ đọc, 27 máy tính nối mạng.\n\n[Tài liệu giới thiệu tháng 11/2024]({_GUIDE_2024[1]}) ghi tổng cộng khoảng 700 chỗ ngồi và hơn 100 máy tính. Số liệu này không cho biết số chỗ hay số máy đang trống.',
+        ['Thư viện UTH ở đâu?', 'Thư viện có máy lạnh, ổ cắm và bàn ghế tự học không?'], topics=(), pages=_CAMPUSES),
+    _entry(
+        r'^(?:(?:tren|trong|trang) )*opac(?: (?:uth|thu vien|truong|hien))* (?:co|gom) (?:bao nhieu|may|tong cong bao nhieu)(?: (?:tai lieu|cuon|dau|sach|bieu ghi|luan van))+$',
+        '**Trang chủ OPAC ngày 28/12/2026 ghi:** 10.491 sách truyền thống, 7.509 tài liệu số toàn văn, 3.046 luận văn, 823 báo và tạp chí, 371 CD-ROM.\n\n'
+        'Con số thay đổi khi thư viện cập nhật. Danh mục trên website này được đếm riêng.',
+        ['Danh mục có bao nhiêu tài liệu?', 'Hướng dẫn tra cứu OPAC'], topics=(), pages=(_OPAC_HOME,)),
+    _entry(
+        r'^(?!.*\b(?:mat khau|tai khoan|dang nhap|proquest|stinet)\b)(?:(?:csdl|co so du lieu|bo|nguon) )*(?:ebook ut xd|giant ebook|ebook ut xd va giant ebook)(?: (?:la|co|gom|nhung))*(?: (?:gi|sach gi|nhung gi))(?: .*)?$',
+        '**EBOOK UT–XD có hơn 2.600 đầu sách của Nhà xuất bản Xây dựng.** Giant ebook có hơn 100.000 đầu sách điện tử tiếng nước ngoài.\n\n'
+        'Đây là số liệu trong hướng dẫn tháng 11/2024. Tài khoản do thư viện cấp, bạn xem hướng dẫn của LIC hoặc hỏi thủ thư.',
+        ['Thư viện có những cơ sở dữ liệu điện tử nào?', _STAFF], topics=(), pages=(_GUIDE_2024,)),
+    _entry(
+        r'^(?:(?:trang|trong|tren) )*(?:thu vien so|dspace)(?: (?:uth|cua truong|truong))* (?:co|gom)(?: (?:nhung|cac))* (?:gi|bo suu tap nao|tai lieu gi|loai tai lieu nao|bo suu tap gi)$',
+        '**Thư viện số có chín bộ sưu tập:** báo và tạp chí, báo cáo thực tập, giáo trình và bài giảng, khóa luận và đồ án, luận văn, luận án tiến sĩ, '
+        'thiết kế môn học, tài liệu hội thảo và đề tài nghiên cứu khoa học.\n\n'
+        'Bạn mở https://thuvienso.ut.edu.vn/home để tìm. Quyền đọc toàn văn tùy từng tài liệu.',
+        ['Đăng ký tài khoản thư viện số UTH thế nào?', 'Tìm luận văn về logistics'], topics=(), pages=(_DIGITAL,)),
+    _entry(
+        r'\bkich hoat (?:the|the (?:sinh vien|ngan hang|thu vien))\b',
+        '**Thư viện có trang hỗ trợ kích hoạt thẻ sinh viên tích hợp ngân hàng**, đăng tháng 12/2024: https://lic.ut.edu.vn/ho-tro-kich-hoat-the/.\n\n'
+        f'Đợt kích hoạt đó kết thúc ngày 11/01/2025. Mình chưa có thông tin về đợt mới, bạn hỏi thư viện:\n{CONTACT_LINES}',
+        [_STAFF], 'needs_confirmation', (), (_CARD_BANK,)),
+    _entry(
+        rf'^(?:(?:{_WHO}|muon|can|cach|lam sao|de) )*(?:gui|tao)(?: (?:yeu cau|phieu|ticket))*(?: ho tro)(?: (?:ky thuat|cho|truong|thu vien|uth|online|truc tuyen))*(?: {_HOW})?$|^(?:cong )?support(?: ut edu vn)?(?: (?:la gi|dung the nao))$',
+        '**Bạn mở https://support.ut.edu.vn/ và chọn Tạo hỗ trợ mới.** Mô tả càng rõ càng dễ xử lý, đừng gửi mật khẩu.\n\n'
+        'Để xem trả lời, chọn **Kiểm tra tình trạng Yêu cầu** trên cùng trang.',
+        [_STAFF], topics=(), pages=(_SUPPORT,)),
+    _entry(
+        rf'^(?!.*\b(?:thu vien|sach)\b)(?:(?:{_WHO}|xem|tra|muon|cach) )*(?:lich hoc ky|lich hoc|dang ky hoc phan|dang ky mon hoc|tien do hoc tap)(?: .*)?$',
+        '**Bạn xem lịch học kỳ và thông báo đăng ký học phần trên trang Phòng Đào tạo:** https://daotao.ut.edu.vn/. Sinh viên đăng nhập trang cá nhân tại sv.ut.edu.vn.\n\n'
+        'Việc này do Phòng Đào tạo phụ trách, thư viện không xử lý.',
+        ['Thư viện mở cửa mấy giờ?', _BORROW], topics=(), pages=(_TRAINING,)),
     _entry(
         r'^(?=.*\b(?:dat truoc|giu cho|dat cho)\b)(?=.*\bgia han\b)(?=.*\b(?:ban|nguoi|ai|sinh vien)\b)',
         '**Trên website này, người khác đặt một bản cùng đầu sách không chặn bạn gia hạn.** '

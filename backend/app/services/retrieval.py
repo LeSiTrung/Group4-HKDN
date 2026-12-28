@@ -77,6 +77,7 @@ _WHEN = (
 _STILL_OPEN = re.compile(
     rf'^(?:(?:{_WHEN}|thu vien|tv|uth|vay|the|thi|ad|oi|cho hoi) ){{0,8}}(?:(?:co|con|van|da) )*mo (?:khong|ko|k|hong|chua|nua)(?: (?:khong|a|ad|vay|nhi|ban|em|the))*$'
 )
+_E_LIBRARY = re.compile(r'\b(?:thư viện|thu vien) (?:điện tử|dien tu)\b', re.IGNORECASE)
 
 
 def expand_library_terms(text):
@@ -102,7 +103,11 @@ def expand_library_terms(text):
             return lead + en_book[1].strip()
     if not re.search(r'\b(?:opac|opca|csdl|thu vien|sach|muon|phong doc|gia han|thu vienn|tv|tai lieu)\b', normalized):
         return text
-    return _SHORT_PATTERN.sub(lambda match: _SHORT[match[0].lower()], text)
+    text = _SHORT_PATTERN.sub(lambda match: _SHORT[match[0].lower()], text)
+    if 'thu vien so' in normalized:
+        return text
+    # Readers also call the digital library "thư viện điện tử". The guides only say "thư viện số".
+    return _E_LIBRARY.sub('thư viện số', unicodedata.normalize('NFC', text))
 
 
 @lru_cache(maxsize=1024)

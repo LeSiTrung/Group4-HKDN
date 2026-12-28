@@ -12,6 +12,7 @@ from typing import Any
 
 from . import llm_service, nearest_question
 from .asked_subject import bare_subject, names_books, wanted_file
+from .availability import CLOSEST_GUIDE, check_availability
 from .book_replies import (
     available_metadata_fields,
     book_metadata,
@@ -276,7 +277,8 @@ CATALOG_SEARCH_EXAMPLES = (
 
 def show_named_title(state, question, reply, user):
     """A question that holds a real title must show that record. Otherwise some word of the title was read as a request."""
-    if reply.get('mode') == 'circulation':
+    # "Thư viện có cơ sở dữ liệu nào không" is a known library question, though "Cơ sở dữ liệu" is also a title.
+    if reply.get('mode') == 'circulation' or worded_as(question):
         return reply
     typed = typed_title(state, question)
     if not typed:
@@ -1873,9 +1875,6 @@ def _can_offer_guide(ctx):
             or NON_LIBRARY_SERVICE.search(q) or OUTSIDE_TASK.search(q))
 
 
-CLOSEST_GUIDE = 'Mình chưa chắc đây là điều bạn hỏi. Hướng dẫn gần nhất: '
-
-
 def _suggest_guide(ctx, fallback, retrieval=None):
     """Only replace generic dead ends, never a search result, action or follow-up."""
     state, q = ctx.state, ctx.intent_q
@@ -2202,6 +2201,11 @@ def _knowledge_reply(
 
 def answer_question(state, question, history=None, *, on_stage=None, book_id=None, user=None, _depth=0):
     """Answer one question. The steps run from the surest reading of it to the loosest one."""
+    reply = _answer_question(state, question, history, on_stage=on_stage, book_id=book_id, user=user, _depth=_depth)
+    return check_availability(state, question, reply)
+
+
+def _answer_question(state, question, history, *, on_stage, book_id, user, _depth):
     callback = on_stage if on_stage is not None else _STAGE_CALLBACK.get()
     _published_cache = [None]
     def turn_published_rows():

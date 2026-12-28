@@ -17,7 +17,7 @@ def state(tmp_path_factory):
     "question,topic",
     [
         ("Wi-Fi ở phòng đọc có tên mạng nào?", "wifi"),
-        ("In 2 mặt tại thư viện có đắt không?", "giá mỗi trang"),
+        ("In 2 mặt tại thư viện có đắt không?", "không có máy in"),
         ("Thư viện có cho mượn sạc điện thoại không?", "mượn sạc"),
     ],
 )

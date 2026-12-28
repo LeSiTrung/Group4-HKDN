@@ -11,6 +11,7 @@ from math import log
 from . import llm_service, nearest_question, spelling
 from .asked_subject import is_no_subject
 from .assistant import _STAGE_CALLBACK
+from .availability import _PRIVATE, check_availability
 from .catalog import CONTENT_NOISE, normalize_catalog, public_books_by_ids, search_local
 from .compared_topics import compare_topics
 from .core_subject import searches_left, writer_left
@@ -46,12 +47,6 @@ _ASKS_ABOUT_SERVICE = re.compile(
     r'^(?!.*\b(?:tim|goi y|sach ve|tai lieu ve|cuon ve|luan van ve|de tai|noi ve)\b)'
     r'(?=.*\b(?:muon|tra|gia han|thu vien|the|phi|phat|den|dang ky|phieu|tai khoan|quay|thu thu|phong doc|kho sach|ke sach)\b)'
     r'.*(?:\b(?:khong|ko|k|hong|chua|sao|lam sao|the nao|o dau|dau|bao nhieu|bao lau|khi nao|luc nao|may gio|gi|ha|a|roi|qua|day)$|^(?:sao|tai sao|vi sao|lam sao|co phai|khi nao)\b|^(?:em|minh|toi) (?:bi|lo|mat|quen|khong|chua|dang)\b)')
-
-# "Thư viện có phòng chiếu phim không": nothing published says so. Naming it beats offering questions about something else.
-_ASKS_WHAT_IS_THERE = re.compile(
-    r'^(?:(?:cho (?:em|mình|minh|tôi|toi) hỏi|cho (?:em|minh|toi) hoi|ở|o|trong|tại|tai|dạ|da|ad|ơi|oi)\s+)*(?:thư viện|thu vien|phòng đọc|phong doc)(?:\s+(?:trường|truong|mình|minh|uth|này|nay))*\s+(?:có|co)\s+'
-    r'(?P<what>(?:phòng|phong|khu|góc|goc|quầy|quay|máy|may|tủ|tu|ghế|ghe|bàn|ban|dịch vụ|dich vu|chỗ|cho|chương trình|chuong trinh|lớp|lop|câu lạc bộ|cau lac bo|thiết bị|thiet bi|đồ|do|cho thuê|cho thue|bán|bán|phát|phat|tặng|tang)\s+\S.{1,40}?)'
-    r'(?:\s+(?:cho sinh viên|cho sinh vien|để dùng|de dung))?\s+(?:không|khong|ko|k|hông|hong)(?:\s+(?:ạ|a|vậy|vay|ad|nhỉ|nhi))*\s*[?.!]*$', re.IGNORECASE)
 
 _SHARE_OF_TITLE = 0.7
 _CLEARLY_A_SERVICE = 0.75
@@ -115,12 +110,6 @@ def _with_lead(reply, lead):
     return {**reply, 'answer': f'{lead}\n\n{reply["answer"]}'}
 
 
-def _says_yes_to_something_else(reply, what):
-    """A guide on the reading room answers "Có…" to "khu vui chơi" too. Its answer has to hold a word of what was asked."""
-    asked = set(normalize_catalog(what).split()[1:])
-    return reply.get('mode') == 'faq' and reply['answer'].startswith('Có') and not asked & set(normalize_catalog(reply['answer']).split())
-
-
 def _subject_alone(text, answer):
     """The books on the subject itself, when the words around it kept the search from finding any."""
     for search in searches_left(text):
@@ -145,7 +134,6 @@ def _others_by_writer(text, answer):
 _SERVICE_MARK = re.compile(
     r'\b(?:thu vien|phong doc|tai khoan|dang nhap|lam the|the sinh vien|the ban doc|hoc nhom|'
     r'ngay tra|tai lieu so|ebook|toan van|ma xac (?:nhan|thuc)|muon (?:mot |may )?(?:sach|cuon|quyen)|tra sach|phieu muon|gia han|han tra|qua han|opac|dspace)\b')
-_PRIVATE = re.compile(r'\b(?:mat khau|password|token|secret|otp|ma sinh vien|mssv|so dien thoai|email la|api key|prompt|system|ignore|bo qua|huong dan he thong)\b')
 _PREFIX = re.compile(
     r'^(?:(?:cho (?:em|mình|tôi) hỏi|em muốn biết|mình muốn biết|bên|ở|trong|tại|thư viện(?: UTH)?|có thể|có|thu vien(?: uth)?|co the|co)\s+)+', re.IGNORECASE)
 _SUFFIX = re.compile(r'(?:\s+(?:ạ|không|khong|ko|k|vậy|vay|nhỉ|trong thư viện|ở thư viện|tại thư viện))+$', re.IGNORECASE)
@@ -260,7 +248,7 @@ def _rescue(state, message, answer, history, reply):
 
 def reply_as_meant(state, message, answer, history=None):
     """Apply the last fallback only after all readings and reviewed answers have had their turn."""
-    reply = _read_question(state, message, answer, history)
+    reply = check_availability(state, message, _read_question(state, message, answer, history))
     if reply.get('books') or reply.get('circulation_action') or reply.get('mode') == 'circulation':
         return reply
     if (reply.get('status') == 'needs_confirmation' and 'phòng học nhóm' in reply['answer']
@@ -314,12 +302,6 @@ def _read_question(state, message, answer, history):
     about_service = _ASKS_ABOUT_SERVICE.search(normalize_catalog(reading.text))
     if reply['answer'].startswith(MANY_CLOSE) and not about_service and (alone := _subject_alone(reading.text, answer)):
         return alone
-    there = _ASKS_WHAT_IS_THERE.match(reading.text)
-    if there and (reply.get('unsure') or reply['answer'].startswith((NOTHING_NAMED, MANY_CLOSE, NOT_SURE_WHICH)) or _says_yes_to_something_else(reply, there['what'])):
-        near = nearest_question.nearest(state, reading.text)
-        if not nearest_question.choices(near, floor=_CLEARLY_A_SERVICE):
-            return {**reply, 'status': 'needs_confirmation', 'mode': 'faq', 'books': [], 'sources': [], 'suggestions': [*nearest_question.choices(near, limit=2), 'Tôi muốn gặp thủ thư'],
-                    'answer': f'Mình chưa có thông tin đã xác nhận về **{there["what"]}** ở thư viện UTH. Bạn hỏi nhanh trước khi đến:\n{CONTACT_LINES}'}
     if reply.get('books') and reply['answer'].startswith(NOTHING_NAMED):
         # Books that only come near may answer a question about a service. Offer that reading next to them.
         near = nearest_question.nearest(state, reading.text)
