@@ -1,0 +1,126 @@
+"""An answer about related equipment does not confirm the requested item."""
+import httpx
+import pytest
+from app.main import create_app
+from app.services import assistant, llm_service
+from app.services.knowledge import published_rows
+from fastapi.testclient import TestClient
+
+from scripts.evaluate_rag_quality import _seed_public_faq_packs
+
+
+@pytest.fixture(scope='module')
+def client(tmp_path_factory):
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv('LLM_PROVIDER', 'none')
+        patch.setenv('ENABLE_VECTORS', 'false')
+        app = create_app(tmp_path_factory.mktemp('availability'), testing=True)
+        with TestClient(app, headers={'X-Requested-With': 'LibraryAssistant'}) as client:
+            _seed_public_faq_packs(app)
+            yield client
+
+
+def ask(client, question):
+    return client.post('/api/chat', json={'message': question}).json()
+
+
+def check_unknown(reply, thing):
+    assert reply['status'] == 'needs_confirmation', reply['answer']
+    assert f'**{thing}**' in reply['answer'] and '35.126.169' in reply['answer']
+    assert 'chưa có thông tin đã xác nhận' in reply['answer']
+
+
+@pytest.mark.parametrize(('frame', 'thing'), [
+    ('Thư viện có {} không?', 'máy tính lượng tử'),
+    ('thư viện có {} không', 'máy tính bảng'),
+    ('thu vien co {} ko', 'may tinh choi game'),
+    ('trường có {} không', 'siêu máy tính'),
+    ('Thư viện có {} không ạ?', 'máy giặt'),
+    ('Dạ cho em hỏi thư viện có {} hong?', 'bàn bida'),
+    ('thư viện có {} không', 'ổ cắm điện xe máy'),
+    ('THU VIEN CO {} KHONG?', 'MANG 5G'),
+    ('trong thư viện có {} không', 'ghế massage'),
+    ('thư viện có {} ở cơ sở 2 không?', 'máy lạnh mini'),
+    ('thu vien co {} tai co so 2 ko a', 'may tinh do hoa'),
+    ('thư viện có {} trong thư viện không?', 'bàn ghế tự học ngoài trời'),
+    ('Dạ, cho em hỏi trường có {} không ạ?', 'máy tính lượng tử'),
+    ('thư viện có cung cấp {} không?', 'máy tính xách tay'),
+    ('thư viện có {} không?', 'ổ cắm điện thông minh'),
+    ('thư viện có {} không', 'máy tính nối mạng vệ tinh'),
+    ('ở cơ sở 2 có {} không?', 'máy tính lượng tử'),
+    ('có {} trong thư viện không?', 'máy tính bảng'),
+    ('thư viện có {} không?', 'ổ cắm sạc xe đạp điện'),
+])
+def test_unconfirmed_item(client, frame, thing):
+    check_unknown(ask(client, frame.format(thing)), thing)
+
+
+@pytest.mark.parametrize(('thing', 'text'), [
+    ('ổ cắm để sạc điện thoại', 'ổ cắm'),
+    ('máy lạnh', 'máy lạnh'), ('may lanh', 'máy lạnh'), ('điều hòa', 'máy lạnh'),
+    ('ổ cắm điện', 'ổ cắm điện'), ('o cam', 'ổ cắm'), ('ổ điện', 'ổ cắm'),
+    ('máy tính', 'tra cứu'), ('máy tính nối mạng', 'tra cứu'),
+    ('máy tính tra cứu', 'tra cứu'), ('phòng tự học', 'tự học'),
+    ('phòng đọc', 'thẻ'), ('kho sách', 'kho'), ('cơ sở dữ liệu', 'OPAC'),
+    ('giờ mở cửa', 'Thứ Hai'), ('máy lạnh và ổ cắm điện', 'máy lạnh'),
+    ('được mang laptop vào', 'laptop'), ('mở cửa chủ nhật', 'Chủ nhật'),
+])
+def test_supported_question(client, thing, text):
+    reply = ask(client, f'Thư viện có {thing} không?')
+    assert reply['status'] == 'answered' and text in reply['answer'], reply['answer']
+
+
+@pytest.mark.parametrize(('thing', 'text'), [
+    ('wifi', 'nối mạng'), ('máy in', 'photocopy'), ('photocopy', 'máy in'),
+    ('phòng học nhóm', 'đặt phòng'), ('chỗ để xe', 'gửi xe'), ('tủ gửi đồ', 'tủ gửi đồ'),
+    ('mượn liên thư viện', 'Bách khoa'), ('mất phí', 'phí'), ('cần thẻ', 'chắc'),
+    ('tài liệu số', 'chủ đề'),
+])
+def test_existing_guidance(client, thing, text):
+    assert text in ask(client, f'thư viện có {thing} không')['answer']
+
+
+@pytest.mark.parametrize('thing', ['sách máy tính lượng tử', 'giáo trình Python', 'sách tiếng Anh'])
+def test_catalogue(client, thing):
+    assert ask(client, f'thư viện có {thing} không')['mode'] == 'catalog'
+
+
+@pytest.mark.parametrize('mode', ['rag', 'fallback'])
+def test_hybrid_selection(client, monkeypatch, mode):
+    state = client.app.state
+    row = next(r for r in published_rows(state.db) if r['category'] == 'facilities' and 'máy lạnh' in r['answer'])
+    monkeypatch.setattr(state.settings, 'testing', False)
+    monkeypatch.setenv('ENABLE_VECTORS', 'true')
+    monkeypatch.setenv('LLM_PROVIDER', 'ollama')
+    monkeypatch.setattr(assistant, 'retrieve_knowledge', lambda *args, **kwargs: {
+        'ranked': [(row, 0.72)], 'method': 'hybrid', 'degraded': False,
+        'evidence': [{'source_id': row['id'], 'text': row['answer'], 'chunk_id': 'c1'}],
+    })
+    requests = []
+
+    def choose(request):
+        requests.append(request)
+        return httpx.Response(200, json={'message': {'content': '{"answer":"1"}'}})
+
+    monkeypatch.setattr(llm_service, 'client', lambda: httpx.Client(transport=httpx.MockTransport(choose)))
+    answers = []
+    original = assistant.result
+
+    def record(*args, **kwargs):
+        reply = original(*args, **kwargs)
+        answers.append(reply['mode'])
+        return reply
+
+    monkeypatch.setattr(assistant, 'result', record)
+    thing = 'máy giặt' if mode == 'rag' else 'bàn bida'
+    reply = ask(client, f'thư viện có {thing} không')
+    assert requests and mode in answers
+    check_unknown(reply, thing)
+
+
+def test_closest_guide(client):
+    from app.services.meant import reply_as_meant
+
+    guide = assistant.result(assistant.CLOSEST_GUIDE + '**Máy tính**\n\nCó máy tính nối mạng.', 'needs_confirmation')
+    reply = reply_as_meant(client.app.state, 'Thư viện có máy tính bảng không?', lambda _: guide)
+    check_unknown(reply, 'máy tính bảng')

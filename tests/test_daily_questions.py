@@ -3,11 +3,11 @@ import pytest
 from app.main import create_app
 from app.services.asked_subject import books_to_compare
 from app.services.assistant import answer_question, names_a_fee
+from app.services.availability import _says_yes_to_something_else
 from app.services.catalog import BookInput, save_book
 from app.services.everyday import plain_chat, tidy
 from app.services.followup import offer_comparison
 from app.services.knowledge import today
-from app.services.meant import _says_yes_to_something_else
 from app.services.rag_service import normalize
 from app.services.study import study_answer
 from fastapi.testclient import TestClient
