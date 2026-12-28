@@ -195,7 +195,7 @@ try {
   await click(button('Tìm kiếm'), 1600)
   await click(button('Xác nhận nhận sách'), 1300)
   await click(page.locator('dialog button[type=submit]').first(), 2000)
-  await say('Sách đã giao, hạn trả là 14 ngày')
+  await say('Sách đã giao, hạn trả là 45 ngày')
   await wait(2200)
   await say('Sách quá hạn: phí tính 1.000 đồng mỗi ngày')
   await click(button('Quá hạn'), 200).catch(() => {})

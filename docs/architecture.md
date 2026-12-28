@@ -108,10 +108,10 @@ Khi `ENABLE_CIRCULATION=true` (mặc định), ứng dụng cung cấp vòng đ�
 ```mermaid
 stateDiagram-v2
     state "fee_status = paid / waived" as settled
-    [*] --> reserved: "Bạn đọc đăng ký mượn\n(còn bản, chưa quá 5 cuốn,\nkhông có sách quá hạn hoặc phí chưa đóng)"
-    reserved --> checked_out: "Thủ thư xác nhận giao sách\nHạn trả = +14 ngày"
+    [*] --> reserved: "Bạn đọc đăng ký mượn\n(còn bản, chưa quá 8 cuốn,\nkhông có sách quá hạn hoặc phí chưa đóng)"
+    reserved --> checked_out: "Thủ thư xác nhận giao sách\nHạn trả = +45 ngày"
     reserved --> cancelled: "Hủy đăng ký, hoặc quá 3 ngày\nchưa đến nhận sách"
-    checked_out --> checked_out: "Bạn đọc gia hạn 1 lần\n+7 ngày"
+    checked_out --> checked_out: "Bạn đọc gia hạn 1 lần\n+45 ngày"
     checked_out --> returned: "Thủ thư xác nhận nhận lại sách\nChốt phí trễ hạn nếu có"
     returned --> settled: "Thủ thư ghi nhận đã thu\nhoặc miễn phí trễ hạn"
     cancelled --> [*]

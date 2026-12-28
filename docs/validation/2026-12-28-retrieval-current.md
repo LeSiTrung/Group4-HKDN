@@ -40,6 +40,10 @@ Không câu nào mất nguồn đúng, 12 câu có nguồn đúng lên vị trí
 thay đổi, một câu tệ hơn: `answer2-111` hỏi tặng sách cũ nhưng được gợi ý hướng dẫn xuất bản giáo trình,
 có ghi chưa chắc.
 
+Đo lại trên mã `6a69ba8`, sau khi trợ lý chỉ xác nhận “có” khi nguồn nêu đúng thứ được hỏi: 46 câu đúng
+nguồn, 32 câu đủ nguồn và 10 câu sai nguồn giữ nguyên. Câu không có FAQ nhưng vẫn trả lời chắc chắn giảm
+từ 6 còn 5.
+
 - **Cách kiểm tra:** mã chốt ở `67f871c`. Bộ answer_final_2 được viết ở một phiên riêng chỉ đọc 64 FAQ và đo một lần
   sau khi chốt mã. Bộ final chưa từng được dùng để chỉnh, đây là lần đo thứ hai của nó, sau khi mã đổi.
 - **Còn yếu:** khi tắt LLM, hơn một nửa câu có FAQ vẫn chưa nhận được nguồn đúng trong câu trả lời, dù nguồn đã
