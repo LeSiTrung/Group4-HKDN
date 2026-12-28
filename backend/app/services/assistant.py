@@ -11,6 +11,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from . import llm_service, nearest_question
+from .asked_service import asked_service
 from .asked_subject import bare_subject, names_books, wanted_file
 from .availability import CLOSEST_GUIDE, check_availability
 from .book_replies import (
@@ -1922,6 +1923,12 @@ def _paired_guides(ctx):
 def _explicit_guides(ctx, reviewed_as_asked):
     """Resolve named editions, multiple campuses or sources before a broad intent takes over."""
     intent_q = ctx.intent_q
+    if (not (ctx.history or ctx.book_id or ctx.raw_opac_id or '://' in ctx.question or OUTSIDE_TASK.search(intent_q))
+            and ctx.question == ctx.unquoted):
+        title = asked_service(ctx.original_question)
+        rows = [row for row in ctx.published_rows() if row['question'] == title and row.get('source_url')] if title and not reviewed_as_asked() else []
+        if len(rows) == 1:
+            return reviewed_reply([{**rows[0], 'answer': reader_guide(rows[0])}])
     if (ctx.history or ctx.depth or ctx.book_id or ctx.raw_opac_id or ctx.question != ctx.unquoted
             or len(ctx.question) > 300 or '://' in ctx.question or _ASKS_FEE.search(intent_q)
             or NON_LIBRARY_SERVICE.search(intent_q) or OUTSIDE_TASK.search(intent_q)

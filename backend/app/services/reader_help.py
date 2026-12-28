@@ -449,13 +449,14 @@ def _bring_to_desk(q, rules):
 
 
 def _forgot_card(q, rules):
+    entering = re.search(r'\bvao\b', q)
     return Help(
-        '**Bạn hỏi thủ thư trước khi đến, vì thư viện yêu cầu xuất trình thẻ khi mượn và trả sách.**\n\n'
+        f'**Bạn hỏi thủ thư trước khi đến, vì thư viện yêu cầu xuất trình thẻ khi {"vào thư viện, " if entering else ""}mượn và trả sách.**\n\n'
         '- Sinh viên đại học chính quy có thể mở **Thẻ sinh viên điện tử** trong app UTH để xác nhận tư cách sinh viên.\n'
         '- Hỏi rõ thư viện có nhận giấy tờ thay thế không. Nếu mất thẻ, báo thủ thư để được hướng dẫn cấp lại.\n'
         '- Bạn vẫn đăng ký mượn trước trên website được, rồi xuất trình thẻ khi nhận sách.\n\n'
         f'Liên hệ thư viện:\n{CONTACT_LINES}',
-        'needs_confirmation', (_LOAN_PAGE, _CARD_PAGE), (),
+        'needs_confirmation', (*((_RULES_PAGE,) if entering else ()), _LOAN_PAGE, _CARD_PAGE), (),
         ['Mượn sách trên website thế nào?', 'Thư viện mở cửa lúc mấy giờ hôm nay?'],
     )
 

@@ -73,6 +73,23 @@ def citation_ids(sources, refs):
     return sorted(ids)
 
 
+def page(url):
+    return (url or "").split("#")[0]
+
+
+def cites_page(case, response, entries):
+    """Whether a cited page is the official page of an expected or alternate entry.
+
+    Coded answers cite the library page itself, not the FAQ entry taken from it. The entries on opening
+    hours come from two editions of one guide, so a question labelled with either accepts both.
+    """
+    wanted = [entries[key] for key in (*case["expected_ids"], *case.get("alt_ids", ())) if key in entries]
+    if any(row.get("category") in ("hours", "hours_reference") for row in wanted):
+        wanted += [row for row in entries.values() if row.get("category") in ("hours", "hours_reference")]
+    pages = {page(row.get("source_url")) for row in wanted}
+    return bool(pages.intersection(page(ref["url"]) for ref in response["sources"]))
+
+
 def reply_kind(result):
     response = result["response"]
     if response["answer"].startswith(assistant.CLOSEST_GUIDE):
@@ -91,6 +108,7 @@ def score_reply(case, response, cited):
 
 def measure(cases, state, rows, ids):
     refs = {ids[row["id"]]: replies.source(row) for row in rows}
+    entries = {ids[row["id"]]: row for row in rows}
     results = []
     for case in cases:
         query = case["query"]
@@ -109,6 +127,7 @@ def measure(cases, state, rows, ids):
                 "expected": sorted(expected),
                 "cited": cited,
                 **score_reply(case, response, cited),
+                "page_matched": cites_page(case, response, entries),
                 "top5": top,
                 "ms": ms,
                 "response": response,
@@ -121,6 +140,7 @@ def measure(cases, state, rows, ids):
         "with_facts": sum(r["all_facts"] is not None for r in results),
         "all_facts": sum(r["all_facts"] is True for r in results),
         "helpful_including_alt": sum(bool(r["matched"] or r["alt_matched"]) for r in labeled),
+        "official_page": sum(r["matched"] > 0 or r["alt_matched"] or r["page_matched"] for r in labeled),
         "wrong_by_kind": Counter(reply_kind(r) for r in labeled if not r["matched"]),
         "n": len(results),
         "reply_kinds": Counter(reply_kind(r) for r in results),

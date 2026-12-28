@@ -167,6 +167,32 @@ không trả lời giảm từ 79 xuống 63 và sai giữ ở 22. Trong 50 câu
 
 Thêm 356 câu của bốn bộ phát triển vào danh sách cách hỏi cho 86 câu đúng nguồn, so với 87 câu khi không thêm. Không áp dụng.
 
+## Bộ 100 câu hỏi phổ biến
+
+Bốn bộ trên cố ý dùng câu khó: viết tắt, không dấu, hỏi hai ý, diễn đạt vòng. Để biết trợ lý làm được gì với
+câu hỏi thông thường, nhóm soạn thêm hai bộ, mỗi bộ 100 câu rõ ràng, có dấu và hỏi một ý. Mỗi bộ phủ đủ 74 FAQ.
+Người soạn là một tác tử chỉ đọc FAQ. `common_dev` dùng để tìm lỗi. `common_final` được niêm phong,
+SHA-256 `dae8c48215eef623e30ea554869db4eb54c24e5929b3f58c460a463fc94aa259`.
+
+Đây là **bộ câu dễ hơn** bốn bộ trên. Không so sánh trực tiếp số của nó với 88/200 của bộ thứ tư.
+
+### Cách chấm, ghi trước khi mở `common_final`
+
+- **Dẫn đúng mục**: trích đúng FAQ mong đợi hoặc FAQ thay thế ghi sẵn trong nhãn.
+- **Dẫn đúng trang chính thức**: đạt điều kiện trên, hoặc trích đúng trang LIC mà FAQ đó lấy nội dung. Nhiều câu trả lời
+  viết sẵn dẫn thẳng trang của thư viện, không dẫn mục FAQ. Ba FAQ về giờ phục vụ lấy từ hai bản của cùng một
+  tài liệu hướng dẫn, nên câu hỏi về giờ chấp nhận cả hai bản.
+- **Nội dung**: một tác tử khác chấm đúng, đúng một phần, sai hoặc không trả lời, đối chiếu với FAQ.
+
+Cả ba số đều được công bố, kể cả khi thấp.
+
+### Thay đổi từ `common_dev`
+
+Lượt đầu, 62/100 câu dẫn đúng mục. Lỗi chính là câu hỏi cách dùng OPAC, thư viện số, ổ cắm, mua giáo trình hoặc số
+điện thoại cơ sở bị hiểu thành tìm sách hay hỏi chung. `asked_service.py` nhận 18 loại câu hỏi dịch vụ. Mỗi loại cần
+cả tên dịch vụ lẫn điều được hỏi, bỏ qua câu có tên sách, chủ đề hoặc ý thứ hai. Sau khi sửa,
+`common_dev` đạt 84/100 câu đúng mục và 99/100 câu đúng trang chính thức.
+
 ## Kiểm thử hồi quy
 
 Ruff đạt trên các tệp Python thay đổi và bộ quy tắc lõi của dự án. FAQ công khai
