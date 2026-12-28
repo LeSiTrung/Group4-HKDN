@@ -296,8 +296,8 @@ def supported_guide(text, rows):
     return row
 
 
-def _eligible_guide(row, rows):
-    if (row['category'] not in ('opac', 'resources', 'web_resources', 'digital_library', 'orientation',
+def _eligible_guide(row, rows, *, any_topic=False):
+    if (not any_topic and row['category'] not in ('opac', 'resources', 'web_resources', 'digital_library', 'orientation',
                                 'about', 'support', 'library_rules', 'desk_rules', 'reading_room', 'computers', 'publishing',
                                 'facilities', 'borrowing_guide')
             or row['status'] not in ('verified', 'reviewed_public', 'needs_confirmation') or not row.get('source_url')
@@ -334,6 +334,57 @@ def clause_guide(text, rows, *, independent=False):
         if not any(set(a).isdisjoint(b) and set(b) <= terms for a in topics for b in body):
             return None
     return _eligible_guide(row, rows)
+
+
+_MIN_GUIDE_SUPPORT = 4
+
+
+@lru_cache(maxsize=2048)
+def _pairs(text):
+    return frozenset(itertools.pairwise(normalize(text).split()))
+
+
+def corroborated_guide(question, rows, retrieval=None, *, previous='', strict=False):
+    """Check the lead against unfiltered full text and the reader's wording.
+
+    Early intent routes have no vector result. In that case require a phrase
+    in the topic and stronger support than the existing answer.
+    """
+    if retrieval and retrieval['degraded']:
+        return None
+    hits = _bm25_rank(question, rows)
+    if not hits:
+        return None
+    ranked = retrieval['ranked'] if retrieval else []
+    semantic = retrieval.get('semantic_leads', ()) if retrieval else ()
+    key = ranked[0][0]['id'] if ranked else hits[0]
+    row = next((r for r in rows if r['id'] == key), None)
+    if not row or not _eligible_guide(row, rows, any_topic=strict):
+        return None
+    terms = tokens(question) - _RERANK_FUNCTION_WORDS - _SUPPLEMENT_GENERIC
+    pairs = {p for p in itertools.pairwise(normalize(question).split()) if terms.intersection(p)}
+    topic = set().union(*(_pairs(s) for s in (row['question'], *row['aliases'], *row['keywords'])))
+    phrases = pairs & topic
+    meta = terms.intersection(_words(row))
+    shared = meta | terms.intersection(_answer_terms(row['answer']))
+    if not meta or len(shared) < 2:
+        return None
+    vector = bool(semantic and semantic[0][0]['id'] == key and semantic[0][1] >= 0.5)
+    if strict and not (vector and key == hits[0] and phrases):
+        return None
+    if key != hits[0] and not (vector and key in hits[:3]):
+        return None
+    if not phrases and not vector and not (ranked and len(meta) >= 3):
+        return None
+    # Count independent clues, not repeated occurrences or fused RRF scores.
+    support = len(meta) + len(phrases) + int(vector) + int(bool(ranked))
+    if support < _MIN_GUIDE_SUPPORT or len(shared) * 3 < len(terms) and not vector:
+        return None
+    if previous:
+        prior = terms.intersection(tokens(previous))
+        if len(shared) <= len(prior) or not phrases - _pairs(previous):
+            return None
+    return row
 
 
 def closest_guide(question, rows, retrieval, suggestions=()):

@@ -88,11 +88,52 @@ Năm câu không có hướng dẫn nhưng được trả lời chắc chắn l�
 118 và 122, liên quan phần mềm, nhắc hạn, hủy yêu cầu, trích dẫn và lối đi.
 Các trường hợp này cần kiểm tra nội dung cụ thể trước khi khẳng định.
 
+## Đo một lần trên bộ niêm phong thứ ba
+
+Sau khi chốt `31a783e`, bộ `answer_final_3` được mở và đo một lần. Bộ gồm 200 câu
+có hướng dẫn và 50 câu không có, soạn chỉ từ FAQ. Cùng cách hiển thị nguồn:
+
+| Chỉ số | Trước | Sau vòng 1 |
+|---|---:|---:|
+| Đúng nguồn | 86/200 | 92/200 |
+| Đủ nguồn | 71/200 | 76/200 |
+| Sai chắc chắn | 25/200 | 24/200 |
+| Trả lời chắc chắn khi thiếu hướng dẫn | 7/50 | 7/50 |
+| Khớp đủ mẫu nội dung | 77/200 | 82/200 |
+
+Mức tăng 14 câu trên 100 ở bộ phát triển chỉ còn 3 điểm phần trăm ở bộ này.
+**Vòng 1 khái quát kém.** Khi bật Qwen3 1.7B, số câu đúng nguồn là 89/200, tức mô hình
+không phải điểm nghẽn. Recall@5 của bước tìm kiếm là 95,0% và Hit@1 là 70,5%.
+Trong 108 câu trượt, 64 câu có FAQ đúng đứng đầu kết quả truy xuất.
+
+## Vòng 2: chỗ bế tắc
+
+Từ đây `answer_final_3` là dữ liệu phát triển. Thay đổi chung cho mọi câu trả lời
+dạng hỏi lại, không tìm thấy sách hoặc chưa có thông tin:
+
+- Đưa hướng dẫn gần nhất kèm lời báo chưa chắc, thay cho danh sách từ được phép.
+- Khi câu hỏi có thể là tên sách, hoặc chạm tới phí, thời hạn và giờ mở cửa, hướng dẫn
+  chỉ được đưa ra khi tìm theo nghĩa và tìm toàn văn cùng xếp nó đứng đầu và
+  câu hỏi chứa cụm từ thuộc chủ đề của nó.
+- Từ nhạy cảm trong câu hỏi, như phí hoặc gia hạn, phải có trong chính hướng dẫn.
+- Câu ghi rõ việc tìm sách, tác giả hoặc nhan đề giữ nguyên kết quả danh mục.
+
+| Bộ (đều là dữ liệu phát triển) | Đúng nguồn, vòng 1 → 2 | Đủ nguồn | Sai chắc chắn |
+|---|---:|---:|---:|
+| answer_final_3 | 92 → 110 trên 200 | 76 → 89 | 24 → 20 |
+| answer_final_2 | 65 → 68 trên 100 | 50 → 53 | 6 → 6 |
+| answer_final | 61 → 63 trên 100 | 47 → 50 | 6 → 6 |
+| guide_dev | 45 → 47 trên 60 | 44 → 46 | 3 → 3 |
+
+Các số này không phải kết quả độc lập. Cần đo một lần trên bộ niêm phong thứ tư.
+Số gợi ý sai cho câu không có hướng dẫn tăng từ 1 lên 4 trên 50 câu của bộ thứ ba,
+đều kèm lời báo chưa chắc. Số câu trả lời chắc chắn trong nhóm này không đổi.
+
 ## Kiểm thử hồi quy
 
 Ruff đạt trên các tệp Python thay đổi và bộ quy tắc lõi của dự án. FAQ công khai
-đạt 92/92, hội thoại 49/49 và OWASP ngoại tuyến 62/62. Pytest với 3 worker
-đạt 4.327 ca, không có lỗi, 3 ca bỏ qua và 5 cảnh báo. Hai ca OCR thiếu dữ liệu
+đạt 92/92, hội thoại 49/49 và OWASP ngoại tuyến 62/62. Pytest sau vòng 2
+đạt 4.328 ca, không có lỗi, 3 ca bỏ qua và 6 cảnh báo. Hai ca OCR thiếu dữ liệu
 tiếng Việt của Tesseract, một ca bảo trì thiếu công cụ dòng lệnh PostgreSQL 16.
 Hai câu vừa tìm sách vừa hỏi cách tra OPAC đã được kiểm tra lại sau khi sửa
 để giữ yêu cầu làm rõ. Không hạ kỳ vọng kiểm thử.

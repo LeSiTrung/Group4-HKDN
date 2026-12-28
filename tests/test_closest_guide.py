@@ -113,3 +113,22 @@ def test_search_followup_conflict_and_degradation_are_preserved(turn, guide):
     assert retrieval.closest_guide(question, [guide], dict(found(guide), degraded=True)) is None
     conflict = dict(guide, id=2, answer="Khác")
     assert retrieval.closest_guide(question, [guide, conflict], found(guide)) is None
+
+
+def test_missing_book_and_sensitive_dead_ends_need_both_searches(turn, guide, monkeypatch):
+    guide.update(question="Mượn bản đồ địa hình có phải đóng phí không?", answer="Phí mượn bản đồ chưa được xác nhận.",
+                 category="fees", status="needs_confirmation")
+    other = dict(guide, id=2, question="Tập bản đồ", answer="Tra cứu địa danh.")
+    monkeypatch.setattr(assistant, "published_rows", lambda *args, **kwargs: [guide, other])
+    ctx = turn("Thư viện có tính phí bản đồ địa hình không?")
+    reply = assistant.result("Không có sách", "not_found", mode="catalog")
+    for lead, offered in ((guide, True), (other, False)):
+        monkeypatch.setattr(retrieval, "_bm25_rank", lambda *_, lead=lead: [lead["id"], 1])
+        got = assistant._suggest_guide(ctx, reply, found(guide))
+        assert (got is not reply) is offered
+        if offered:
+            assert got["status"] == "needs_confirmation" and got["answer"].startswith(assistant.CLOSEST_GUIDE)
+    monkeypatch.setattr(retrieval, "_bm25_rank", lambda *_: [1])
+    assert assistant._suggest_guide(ctx, reply, found(guide, 0.4)) is reply
+    found_books = assistant.result("Có sách", "answered", mode="catalog")
+    assert assistant._suggest_guide(ctx, found_books, found(guide)) is found_books
