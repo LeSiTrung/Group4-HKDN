@@ -2345,7 +2345,8 @@ def with_agreed_guide(state, question, reply, history=None):
     if not guide or any((ref.get('url') or '').split('#')[0] == guide['source_url'].split('#')[0] for ref in reply.get('sources') or []):
         return reply
     offered = _tentative_guides(ctx, [guide], reply.get('suggestions') or [])
-    return {**offered, 'unsure': None} if offered else reply
+    # The chat endpoint reads its own marks from the reply it gave, so they stay.
+    return {**reply, **offered, 'unsure': None} if offered else reply
 
 
 def answer_question(state, question, history=None, *, on_stage=None, book_id=None, user=None, _depth=0):

@@ -4,7 +4,7 @@ import re
 
 import pytest
 from app.main import create_app
-from app.services import meant, spelling
+from app.services import assistant, meant, spelling
 from app.services.catalog import BookInput, save_book
 from app.services.knowledge import today
 from app.services.spelling import Speller, read
@@ -160,9 +160,17 @@ def test_nonsense_gets_a_question_back_with_things_to_try(client, message):
     assert reply['suggestions'] or 'Tìm tài liệu' in reply['answer'] or '?' in reply['answer']
 
 
-def test_internal_marks_never_reach_the_reader(client):
+def test_internal_marks_never_reach_the_reader(client, monkeypatch):
     for message in ('sáhc kế taon', 'qwerty uiop', 'ngoanh lai hoa tan trp', 'thư viện mở cửa mấy giờ'):
         assert not {'unsure', '_summary_question', '_asked'} & ask(client, message).keys()
+    # A guide offered after every other step must still carry the marks the endpoint takes off.
+    guide = {'id': 1, 'question': 'Tải ebook ở đâu?', 'answer': '', 'source_url': 'https://lic.ut.edu.vn/x', 'source_title': 'LIC'}
+    monkeypatch.setattr(assistant, '_guide_enabled', lambda *args, **kwargs: True)
+    monkeypatch.setattr(assistant, 'retrieve_knowledge', lambda *args, **kwargs: [])
+    monkeypatch.setattr(assistant, 'agreed_guide', lambda *args, **kwargs: guide)
+    monkeypatch.setattr(assistant, '_tentative_guides', lambda *args, **kwargs: assistant.result('Hỏi quầy thủ thư.', 'needs_confirmation'))
+    reply = ask(client, 'Thư viện có gì hay không vậy nhỉ')
+    assert reply['answer'] == 'Hỏi quầy thủ thư.' and not {'unsure', '_summary_question'} & reply.keys()
 
 
 @pytest.mark.parametrize('correction', ['không phải, ý mình là sách kế toán', 'ý em là sách kế toán', 'nhầm, ý mình là sáhc kế taon'])
