@@ -109,7 +109,7 @@ Tìm tài liệu số và tải ebook thế nào? | xem ebook ở đâu | ebook 
 Đọc sách online ở đâu? | tải sách pdf | đọc sách online | có bản mềm không | tải file sách về máy | xin file pdf | có đọc được trên điện thoại không | sách điện tử đọc trên điện thoại được không | đọc tài liệu số bằng điện thoại được không
 Vì sao thư viện số chỉ hiện thông tin mà không đọc được toàn văn? | không mở được file luận văn | tải về không được | sao chỉ thấy tóm tắt | tài liệu bị khóa không xem được | bấm đọc trực tuyến mà không ra | link tài liệu bị lỗi | tải luận văn về bị lỗi | muốn đọc full luận văn thạc sĩ | không mở được file trên thư viện số | sao em chỉ xem được mấy trang đầu | tài liệu chỉ cho xem trước vài trang
 Đăng ký tài khoản thư viện số UTH thế nào? | đăng nhập thư viện số bằng gì | tạo tài khoản dspace | đăng nhập thư viện số bằng tài khoản nào
-Tra cứu thư viện số UTH ở đâu? | thư viện số không vào được | link thư viện số | trang thư viện số của trường
+Tra cứu thư viện số UTH ở đâu? | thư viện số không vào được | thư viện điện tử ở đâu | cách vào thư viện điện tử | link thư viện số | trang thư viện số của trường
 DSpace là gì? | thư viện số là gì | trang dspace
 OPAC là gì? | trang opac dùng để làm gì | opac khác gì web này | opac là cái gì vậy
 Quên mật khẩu OPAC thì làm sao? | không đăng nhập được opac | mật khẩu mặc định của opac | đăng nhập opac bằng gì | xin tài khoản opac ở đâu
@@ -121,7 +121,7 @@ Không nhận được email đặt lại mật khẩu | không thấy mail đ�
 Đổi thông tin tài khoản ở đâu? | đổi email tài khoản | sai tên trong tài khoản | cập nhật số điện thoại | đổi tên hiển thị trong tài khoản
 Muốn xóa tài khoản thì làm sao? | không dùng nữa muốn xóa tài khoản | bỏ tài khoản web | hủy tài khoản
 Thông tin cá nhân của tôi có an toàn không? | dữ liệu của em ai xem được | web có lưu thông tin của em không | sợ lộ thông tin | có ai đọc được đoạn chat của em không | web này có an toàn không
-Thư viện có những cơ sở dữ liệu điện tử nào? | cơ sở dữ liệu khoa học của trường | trường có mua tài khoản tạp chí nào không | nguồn tài liệu điện tử của trường | có dùng được ieee không | trường có mua sciencedirect không | có springer không
+Thư viện có những cơ sở dữ liệu điện tử nào? | thư viện có cơ sở dữ liệu nào không | thư viện có những cơ sở dữ liệu nào | cơ sở dữ liệu khoa học của trường | trường có mua tài khoản tạp chí nào không | nguồn tài liệu điện tử của trường | có dùng được ieee không | trường có mua sciencedirect không | có springer không
 Dùng ProQuest thế nào? | proquest dùng thế nào | tài khoản proquest | vào proquest bằng gì
 Có nguồn sách và tạp chí mở ngoại văn nào do thư viện giới thiệu? | bài báo quốc tế đọc ở đâu | tạp chí nước ngoài miễn phí | sách tiếng anh miễn phí trên mạng | tìm bài báo tiếng anh ở đâu | tìm paper ở đâu
 Tìm bài báo khoa học tiếng Việt ở đâu? | tìm bài báo trong nước | tạp chí khoa học của trường | bài báo khoa học tìm ở đâu
