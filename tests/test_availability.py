@@ -175,3 +175,10 @@ def test_known_question_is_not_replaced_by_a_title_inside_it(client):
         db.execute("UPDATE books SET title='Cơ sở dữ liệu' WHERE id=(SELECT MIN(id) FROM books WHERE published=TRUE)")
     reply = ask(client, question)
     assert 'ProQuest' in reply['answer'] and not reply.get('books')
+
+
+@pytest.mark.parametrize('question', ['kiểm tra đạo văn ở đâu', 'thư viện có dịch vụ kiểm tra đạo văn không'])
+def test_similarity_check_names_the_service(client, question):
+    reply = ask(client, question)
+    assert reply['status'] == 'needs_confirmation' and 'quét trùng lặp' in reply['answer']
+    assert reply['sources'][0]['url'].endswith('/trung-tam-thong-tin-thu-vien/')
