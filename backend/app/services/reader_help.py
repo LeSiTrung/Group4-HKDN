@@ -136,8 +136,8 @@ def _late_example(q, rules):
 
 
 _FEE_CAVEAT = (
-    'Đây là mức phí website này đang áp dụng. Các trang quy định của LIC ghi hai mức khác nhau (500đ và 1.000đ), '
-    'nên thủ thư là người chốt số tiền khi bạn trả sách.'
+    'Đây là mức phí website này đang áp dụng. Nội quy thư viện ngày 01/11/2022 ghi 1.000đ, còn trang Quy định mượn – trả không ghi ngày '
+    'ban hành lại ghi 500đ, nên thủ thư là người chốt số tiền khi bạn trả sách.'
 )
 
 
@@ -283,14 +283,14 @@ def _max_books(q, rules):
     wanted = _count(rf'\bmuon {_NUMBER} (?:cuon|quyen|sach)\b', q)
     who = ''
     if re.search(r'\b(?:giang vien|can bo|cao hoc|hoc vien|nghien cuu sinh)\b', q):
-        who = ' Website áp dụng một mức cho mọi tài khoản, chưa có mức riêng cho giảng viên hay học viên.'
+        who = ' Website áp dụng một mức cho mọi tài khoản. Trang Quy định mượn – trả ghi cán bộ, giảng viên được mượn 10 tài liệu; học viên cao học, vừa làm vừa học và nghiên cứu sinh phải đặt cọc.'
     return Help(
         f'**{("Được. " if wanted <= rules.max_loans else "Không. ") if wanted else ""}Bạn mượn được tối đa '
         f'{rules.max_loans} cuốn cùng lúc trên website này.** '
         f'Số này gồm cả sách đang mượn và sách đã đăng ký chờ nhận.{who}\n\n'
         'Muốn mượn thêm khi đã đủ, bạn trả bớt sách hoặc hủy phiếu chờ nhận.\n\n'
-        'Hạn mức áp dụng tại quầy cần thủ thư xác nhận.',
-        'needs_confirmation', (_LOAN_RULES_PAGE,), ('policy',),
+        'Nội quy thư viện ngày 01/11/2022 ghi hạn mức mượn về là 8 cuốn: 5 cuốn tiếng Việt và 3 cuốn ngoại văn. Website chỉ kiểm tra tổng số cuốn.',
+        'needs_confirmation', (_RULES_PAGE, _LOAN_RULES_PAGE), ('policy',),
         ['Mượn sách được bao lâu?', 'Mượn sách trên website thế nào?'],
     )
 
@@ -303,9 +303,9 @@ def _loan_term(q, rules):
         f'- Cần thêm thời gian: gia hạn 1 lần, thêm {rules.renew_days} ngày, trước khi quá hạn.\n'
         '- Xem hạn trả của từng cuốn trong mục **Sách đang mượn**.\n'
         + (f'- Trả trễ bị tính phí {format_vnd(rules.fee)} mỗi cuốn, mỗi ngày.\n' if rules.fee else '')
-        + '\nCác trang quy định của LIC ghi thời hạn mượn khác nhau. Khi cần chắc chắn, bạn xem hạn trả trên phiếu '
-        'hoặc hỏi thủ thư.',
-        'needs_confirmation', (_LOAN_RULES_PAGE,), ('policy',),
+        + '\nNội quy thư viện ngày 01/11/2022 ghi thời gian mượn về là 45 ngày. Trang Quy định mượn – trả, không ghi ngày ban hành, '
+        'lại ghi không quá 1 học kỳ. Khi cần chắc chắn, bạn xem hạn trả trên phiếu hoặc hỏi thủ thư.',
+        'needs_confirmation', (_RULES_PAGE, _LOAN_RULES_PAGE), ('policy',),
         ['Gia hạn sách thế nào?', 'Mượn được tối đa mấy cuốn?', 'Phí trễ hạn là bao nhiêu?'],
     )
 
@@ -584,7 +584,7 @@ def _contact(q, rules):
     if re.search(r'\b(?:email|mail)\b', q):
         lead = '**Email thư viện là lic@ut.edu.vn.**'
     elif re.search(r'\b(?:sdt|dien thoai|hotline|goi)\b', q):
-        lead = '**Số điện thoại thư viện là (028) 35.126.169.**'
+        lead = '**Số điện thoại thư viện là (028) 35.126.169.** Trang Hỗ trợ nhanh ghi thêm số (028) 38035654.'
     elif re.search(r'\b(?:facebook|fanpage)\b', q):
         lead = (f'**Trang Hỗ trợ nhanh của thư viện có đường dẫn Facebook:** {_HELP_PAGE[1]}\n\n'
                 'Bạn mở Facebook từ trang đó để vào đúng trang của thư viện. Bạn cũng có thể dùng các kênh dưới đây.')
@@ -621,7 +621,8 @@ def _website_problem(q, rules):
 
 def _group_room(q, rules):
     return Help(
-        'Mình chưa có quy trình đặt phòng học nhóm hoặc lịch phòng trống, nên chưa giữ chỗ giúp bạn được. '
+        f'**Thư viện có phòng học nhóm, sinh viên ra vào tự do.** {_SEEN_BY}\n\n'
+        'Mình chưa có quy trình đặt phòng hoặc lịch phòng trống, nên chưa giữ chỗ giúp bạn được. '
         f'Bạn hỏi thư viện về điều kiện sử dụng và giờ còn chỗ trước khi đến:\n\n{CONTACT_LINES}',
         'needs_confirmation', (_CONTACT_PAGE,), ('hours_contact',), ['Thư viện mở cửa mấy giờ?', 'Thư viện có máy lạnh, ổ cắm và bàn ghế tự học không?'],
     )
@@ -768,11 +769,27 @@ def _facility_in(q):
     return next((row for row in _FACILITIES if re.search(rf'\b{row[0]}\b', q)), _FACILITIES[1])
 
 
+# The library's pages do not say. The project team saw these at the library, so the answer names that basis.
+_SEEN_BY = 'Nhóm phát triển website ghi nhận khi đến thư viện, tháng 12/2026.'
+_SEEN = {
+    'wifi': ('**Có. Thư viện có wifi.**', 'tên mạng và mật khẩu', '\n\nThư viện có máy tính nối mạng để tra cứu và học tập. Bạn xuất trình thẻ trước khi dùng.'),
+    'máy in, photocopy và giá mỗi trang': ('**Thư viện không có máy in và máy photocopy dành cho sinh viên.** Bạn in tài liệu ở bên ngoài.', 'nơi scan tài liệu', ''),
+    'tủ gửi đồ': ('**Có. Thư viện có tủ gửi đồ.**', 'cách mở tủ và giờ gửi', ''),
+    'chỗ gửi xe': ('**Có. Chỗ gửi xe nằm trong sân trường.**', 'giá và giờ gửi xe', ''),
+}
+
+
 def _facility(q, rules):
     name = _facility_in(q)[1]
-    extra = '\n\nThư viện có máy tính nối mạng để tra cứu và học tập. Bạn xuất trình thẻ trước khi dùng.' if name == 'wifi' else ''
+    if name in _SEEN:
+        lead, unknown, extra = _SEEN[name]
+        return Help(
+            f'{lead} {_SEEN_BY}{extra}\n\nMình chưa có thông tin đã xác nhận về {unknown}. Bạn hỏi thư viện:\n{CONTACT_LINES}',
+            'needs_confirmation', (_CONTACT_PAGE,), ('hours_contact',),
+            ['Có được mang laptop vào phòng đọc không?', 'Thư viện ở đâu?'],
+        )
     return Help(
-        f'Mình chưa có thông tin đã xác nhận về **{name}** ở thư viện UTH.{extra}\n\n'
+        f'Mình chưa có thông tin đã xác nhận về **{name}** ở thư viện UTH.\n\n'
         f'Bạn hỏi nhanh trước khi đến:\n{CONTACT_LINES}',
         'needs_confirmation', (_CONTACT_PAGE,), ('hours_contact',),
         ['Có được mang laptop vào phòng đọc không?', 'Thư viện ở đâu?'],

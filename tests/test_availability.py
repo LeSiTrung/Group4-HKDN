@@ -180,5 +180,58 @@ def test_known_question_is_not_replaced_by_a_title_inside_it(client):
 @pytest.mark.parametrize('question', ['kiểm tra đạo văn ở đâu', 'thư viện có dịch vụ kiểm tra đạo văn không'])
 def test_similarity_check_names_the_service(client, question):
     reply = ask(client, question)
-    assert reply['status'] == 'needs_confirmation' and 'quét trùng lặp' in reply['answer']
-    assert reply['sources'][0]['url'].endswith('/trung-tam-thong-tin-thu-vien/')
+    assert reply['status'] == 'needs_confirmation' and 'Turnitin' in reply['answer'] and 'courses.ut.edu.vn' in reply['answer']
+    assert reply['sources'][0]['url'].endswith('/dich-vu-quet-trung-lap/')
+
+
+@pytest.mark.parametrize(('question', 'text', 'page'), [
+    ('Dùng thẻ gì để mượn sách?', 'thẻ của chính mình|thẻ học viên', 'quy-dinh-muon-tra'),
+    ('Thư viện có hợp tác với trường khác không?', 'Bách khoa', 'lienthuvien'),
+    ('Tra cứu sách trên OPAC có những cách nào?', 'Tìm nâng cao', 'OPAC.pdf'),
+    ('Ký hiệu kho sách trong OPAC có nghĩa gì?', 'KS1V', 'OPAC.pdf'), ('KS2N là gì', 'ngoại văn', 'OPAC.pdf'),
+    ('Làm sao biết sách còn hay đã mượn hết?', 'Rỗi', 'OPAC.pdf'),
+    ('Thư viện có hỗ trợ xuất bản giáo trình không?', 'giấy phép xuất bản', 'xuat-ban'),
+    ('Trang tài nguyên có gì để tải?', 'mẫu bìa', '/tai-nguyen/'),
+    ('Trung tâm Thông tin – Thư viện là gì?', '09/12/2021', 'lich-su'),
+    ('Thư viện có quy mô thế nào?', '261 chỗ', 'co-so-binh-thanh'), ('Thư viện có quy mô và hoạt động thế nào?', '700 chỗ', 'co-so'),
+    ('OPAC có bao nhiêu tài liệu?', '10.491', 'opacthuvien'), ('CSDL EBOOK UT-XD và GIANT EBOOK có gì?', '2.600', '2024/11'),
+    ('Thư viện số UTH có gì?', 'chín bộ sưu tập', 'thuvienso'), ('Số điện thoại nào của thư viện?', '38035654', 'lien-he'),
+    ('Gửi yêu cầu hỗ trợ kỹ thuật cho trường thế nào?', 'Tạo hỗ trợ mới', 'support.ut.edu.vn'),
+    ('Lịch học kỳ, đăng ký học phần xem ở đâu?', 'daotao.ut.edu.vn', 'daotao'),
+    ('Trang thiết bị thư viện cơ sở 2 thế nào?', '84 chỗ', 'co-so-tp-thu-duc'),
+])
+def test_library_facts_name_their_page(client, question, text, page):
+    reply = ask(client, question)
+    assert reply['status'] == 'answered' and any(part in reply['answer'] for part in text.split('|')), reply['answer']
+    assert page in str(reply['sources'])
+
+
+@pytest.mark.parametrize(('question', 'text'), [
+    ('thư viện có wifi không', 'Có. Thư viện có wifi'), ('mật khẩu wifi thư viện là gì', 'chưa có thông tin đã xác nhận về tên mạng và mật khẩu'),
+    ('thư viện có máy in không', 'không có máy in và máy photocopy dành cho sinh viên'), ('photocopy ở đâu', 'không có máy in'),
+    ('thư viện có tủ gửi đồ không', 'Có. Thư viện có tủ gửi đồ'), ('gửi xe ở đâu', 'sân trường'),
+    ('thư viện có phòng học nhóm không', 'ra vào tự do'),
+])
+def test_what_the_team_saw_is_said_with_its_basis(client, question, text):
+    reply = ask(client, question)
+    assert reply['status'] == 'needs_confirmation' and text in reply['answer'], reply['answer']
+    assert 'hóm phát triển website ghi nhận' in reply['answer']
+
+
+def test_loan_answers_quote_the_dated_rules(client):
+    assert '8 cuốn: 5 cuốn tiếng Việt và 3 cuốn ngoại văn' in ask(client, 'mượn tối đa mấy cuốn')['answer']
+    assert '10 tài liệu' in ask(client, 'giảng viên được mượn tối đa mấy cuốn')['answer']
+    assert '01/11/2022 ghi thời gian mượn về là 45 ngày' in ask(client, 'mượn sách được bao lâu')['answer']
+
+
+@pytest.mark.parametrize('question', ['tìm sách xuất bản năm 2020', 'sách về cơ sở vật chất thư viện', 'tìm sách trang thiết bị điện'])
+def test_library_facts_leave_book_searches_alone(client, question):
+    assert ask(client, question)['mode'] == 'catalog'
+
+
+def test_card_activation_and_shared_accounts(client):
+    reply = ask(client, 'Kích hoạt thẻ sinh viên tích hợp ngân hàng thế nào?')
+    assert reply['status'] == 'needs_confirmation' and 'ho-tro-kich-hoat-the' in reply['answer']
+    # The shared e-book account is never read out on a public site.
+    for question in ('CSDL EBOOK UT-XD và GIANT EBOOK có gì? Đăng nhập thế nào?', 'mật khẩu giant ebook là gì'):
+        assert '123456' not in ask(client, question)['answer']

@@ -769,7 +769,6 @@ _LIBRARY_SITE = ('Thư viện số UTH', 'https://thuvienso.ut.edu.vn/home')
 _OPAC_SITE = ('Mở OPAC thư viện', 'https://opacthuvien.ut.edu.vn/opac/')
 _SOURCES_PAGE = ('LIC UTH — Tài nguyên thư viện', 'https://lic.ut.edu.vn/')
 _SCAN_PAGE = ('LIC UTH — Dịch vụ quét trùng lặp', 'https://lic.ut.edu.vn/dich-vu-cong-nghe-thong-tin/dich-vu-quet-trung-lap/')
-_LIC_STAFF = ('LIC UTH — Trung tâm Thông tin – Thư viện', 'https://lic.ut.edu.vn/trung-tam-thong-tin-thu-vien/')
 _CONTACT = ('LIC UTH — Liên hệ', 'https://lic.ut.edu.vn/lien-he/')
 
 _TERMS = (
@@ -970,12 +969,13 @@ def everyday_reply(question):
             'answered', suggestions=['Trích dẫn tài liệu theo APA thế nào?', 'Tìm luận văn về logistics'])
     if _PLAGIARISM.search(q) and not _TOPIC_NOUN.search(re.sub(r'\b(?:luan van|khoa luan|do an|bai bao)\b', '', q)):
         return Help(
-            '**Trung tâm Thông tin – Thư viện có quét trùng lặp luận văn, khóa luận và đồ án của học viên, sinh viên.** '
-            f'Xem mục Dịch vụ quét trùng lặp: {_SCAN_PAGE[1]}\n\n'
-            'Mình chưa có thông tin xác nhận về cách nộp, phí và tỷ lệ cho phép. Bạn hỏi thư viện và giảng viên hướng dẫn hoặc khoa.\n\n'
+            '**Trung tâm Thông tin – Thư viện có quét trùng lặp bằng phần mềm Turnitin**, cho khóa luận, đồ án, luận văn, luận án, bài báo và đề tài nghiên cứu.\n\n'
+            '- Sinh viên, giảng viên và cán bộ của trường: dùng trên hệ thống đào tạo trực tuyến http://www.courses.ut.edu.vn/.\n'
+            '- Người dùng khác: đến văn phòng LIC tại các cơ sở.\n\n'
+            'Mình chưa có thông tin xác nhận về phí và tỷ lệ cho phép. Bạn hỏi giảng viên hướng dẫn hoặc khoa.\n\n'
             'Để tránh lỗi trích dẫn, bạn ghi nguồn ngay khi dùng ý của người khác. Website tạo sẵn trích dẫn APA 7 và IEEE cho từng tài liệu.\n\n'
             f'Hỏi thư viện:\n{CONTACT_LINES}',
-            'needs_confirmation', (_LIC_STAFF, _SCAN_PAGE, _CONTACT), (), ['Trích dẫn tài liệu theo APA thế nào?'])
+            'needs_confirmation', (_SCAN_PAGE, _CONTACT), (), ['Trích dẫn tài liệu theo APA thế nào?'])
     if _EXAMS.match(core):
         return Help(
             '**Mình chưa thấy kho đề thi các năm của trường trong danh mục.** Bạn hỏi khoa hoặc giảng viên môn học.\n\n'

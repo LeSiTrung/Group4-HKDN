@@ -48,7 +48,7 @@ FAQ_OPENINGS = (
     ('Trang Hướng dẫn sử dụng tài nguyên thư viện tập hợp các hướng dẫn cho', 'Bạn có thể xem hướng dẫn sử dụng'),
     ('Trang Xuất bản, phát hành tài liệu của LIC giới thiệu việc', 'Thư viện hỗ trợ'),
     ('Trang Học tập cá nhân, học nhóm của LIC hiện chỉ có nội dung chờ cập nhật, chưa cung cấp quy trình đặt phòng hoặc lịch trống.',
-     'Mình chưa có quy trình đặt phòng học nhóm hoặc lịch phòng trống.'),
+     'Thư viện có phòng học nhóm, sinh viên ra vào tự do (nhóm phát triển website ghi nhận, tháng 12/2026). Mình chưa có quy trình đặt phòng hoặc lịch phòng trống.'),
     ('Theo mục Thư viện các cơ sở và phần địa chỉ trên trang chủ LIC:', 'Bạn có thể đến thư viện tại ba cơ sở sau.'),
 )
 OPAC_HOME_URL = 'https://opacthuvien.ut.edu.vn/opac/'
