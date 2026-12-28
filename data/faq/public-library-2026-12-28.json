@@ -1,0 +1,234 @@
+[
+ {
+  "title": "Đăng nhập OPAC",
+  "question": "Đăng nhập OPAC bằng tài khoản nào?",
+  "aliases": [
+   "Cách đăng nhập OPAC",
+   "Đăng nhập OPAC thế nào",
+   "ID đăng nhập OPAC là gì",
+   "Giảng viên đăng nhập OPAC thế nào"
+  ],
+  "keywords": [
+   "cách đăng nhập opac",
+   "đăng nhập opac bằng",
+   "đăng nhập opac thế nào",
+   "đăng nhập vào opac",
+   "id đăng nhập opac"
+  ],
+  "answer": "Mở https://opacthuvien.ut.edu.vn/opac/, chọn Đăng nhập ở góc phải rồi chọn SV nếu bạn là sinh viên, GV nếu bạn là cán bộ hoặc giảng viên. ID là mã số sinh viên hoặc mã nhân sự, mật khẩu là mật khẩu cá nhân của bạn. Đừng gửi mật khẩu vào ô chat.",
+  "category": "web_resources",
+  "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2024/10/2024.10.16_HD-khai-thac-tai-lieu-tren-OPAC.pdf#page=1",
+  "source_title": "LIC UTH — Hướng dẫn khai thác tài liệu trên OPAC 16/10/2024, mục 1",
+  "checked_at": "2026-12-28",
+  "status": "reviewed_public",
+  "published": true
+ },
+ {
+  "title": "Phí phạt của mượn liên thư viện",
+  "question": "Phí phạt của dịch vụ mượn liên thư viện là bao nhiêu?",
+  "aliases": [
+   "Mượn liên thư viện trả trễ phạt bao nhiêu",
+   "Phí trễ hạn mượn liên thư viện là bao nhiêu"
+  ],
+  "keywords": [
+   "liên thư viện trả trễ",
+   "trễ hạn mượn liên thư viện",
+   "mất sách mượn liên thư viện",
+   "liên thư viện bị phạt",
+   "phí phạt mượn liên thư viện",
+   "phí phạt của dịch vụ mượn liên thư viện",
+   "liên thư viện quá hạn"
+  ],
+  "answer": "Sách mượn liên thư viện trả trễ bị phạt 5.000đ mỗi cuốn mỗi ngày. Làm mất thì đền gấp 3 lần giá tài liệu thư viện đã nhập và nộp 50.000đ phí xử lý kỹ thuật mỗi cuốn. Làm hỏng thì đền theo mức độ hư hỏng. Lỗi do thư viện đứng ra mượn thì thư viện đó chịu.",
+  "category": "desk_rules",
+  "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2025/08/2025.07.08_Chinhsachmuonlienthuvien.pdf",
+  "source_title": "LIC UTH — Chính sách mượn liên thư viện 08/07/2025, mục 3",
+  "checked_at": "2026-12-28",
+  "status": "reviewed_public",
+  "published": true
+ },
+ {
+  "title": "Số điện thoại từng cơ sở",
+  "question": "Số điện thoại thư viện từng cơ sở là gì?",
+  "aliases": [
+   "Số điện thoại thư viện cơ sở 2",
+   "Số điện thoại thư viện cơ sở 3",
+   "Số điện thoại phòng phát hành giáo trình",
+   "Gọi thư viện cơ sở Quận 12 số nào"
+  ],
+  "keywords": [
+   "số điện thoại thư viện từng cơ sở",
+   "số điện thoại thư viện cơ sở",
+   "số điện thoại phòng phát hành",
+   "điện thoại từng cơ sở",
+   "gọi thư viện cơ sở"
+  ],
+  "answer": "• Số chung của thư viện: (028) 35.126.169.\n• Cơ sở 1 (Bình Thạnh): (028) 38.035.654; phòng phát hành giáo trình: (028) 35.126.115.\n• Cơ sở 2 (Thủ Đức): (028) 37.406.510.\n• Cơ sở 3 (Quận 12): (028) 62.575.739.\nCác trang cơ sở chưa ghi ngày cập nhật. Nếu không gọi được, bạn dùng số chung.",
+  "category": "facilities",
+  "source_url": "https://lic.ut.edu.vn/co-so-binh-thanh/",
+  "source_title": "LIC UTH — Trang giới thiệu ba cơ sở và trang Liên hệ",
+  "checked_at": "2026-12-28",
+  "status": "needs_confirmation",
+  "published": true
+ },
+ {
+  "title": "Nội dung ProQuest Central",
+  "question": "ProQuest Central có những tài liệu gì?",
+  "aliases": [
+   "ProQuest có gì",
+   "ProQuest là gì",
+   "ProQuest có bao nhiêu tạp chí",
+   "ProQuest gồm những lĩnh vực nào"
+  ],
+  "keywords": [
+   "proquest có gì",
+   "proquest là gì",
+   "proquest có những",
+   "proquest có bao nhiêu",
+   "proquest gồm",
+   "proquest central có"
+  ],
+  "answer": "ProQuest Central là bộ cơ sở dữ liệu nước ngoài về hơn 160 lĩnh vực như kinh tế, xây dựng, công nghệ thông tin, điện tử viễn thông. Theo tài liệu của LIC tháng 11/2024, bộ này có trên 24.000 tạp chí, trong đó hơn 13.000 tạp chí toàn văn, cùng 56.000 luận văn. Bạn cần dùng mạng của trường hoặc VPN để truy cập.",
+  "category": "web_resources",
+  "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2024/11/1.HD-su-dung-thu-vien-va-khai-thac-hieu-qua-cac-CSDL-tai-nguyen-thong-tin-thu-vien.pdf#page=26",
+  "source_title": "LIC UTH — Giới thiệu và hướng dẫn sử dụng thư viện 11/2024, trang 26",
+  "checked_at": "2026-12-28",
+  "status": "reviewed_public",
+  "published": true
+ },
+ {
+  "title": "Giant ebook và EBOOK UT–XD",
+  "question": "Giant ebook và EBOOK UT–XD khác nhau thế nào?",
+  "aliases": [
+   "Giant ebook là gì",
+   "Giant ebook có những sách gì",
+   "EBOOK UT–XD có bao nhiêu đầu sách",
+   "Đọc sách điện tử ngoại văn ở đâu"
+  ],
+  "keywords": [
+   "giant ebook là gì",
+   "giant ebook có",
+   "giant ebook và ebook",
+   "ebook ut xd có bao nhiêu",
+   "sách điện tử ngoại văn",
+   "ebook ngoại văn",
+   "ebook tiếng anh"
+  ],
+  "answer": "Giant ebook có trên 100.000 sách điện tử ngoại văn về ngoại ngữ, giáo dục, y tế, xây dựng, kinh tế, công nghệ thông tin. EBOOK UT–XD có hơn 2.600 đầu sách tiếng Việt của Nhà xuất bản Xây dựng, gồm giáo trình, sách nghiên cứu và tiêu chuẩn. Cả hai cần tài khoản do thư viện cấp, bạn hỏi thủ thư để nhận. Số liệu theo tài liệu của LIC tháng 11/2024.",
+  "category": "web_resources",
+  "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2024/11/1.HD-su-dung-thu-vien-va-khai-thac-hieu-qua-cac-CSDL-tai-nguyen-thong-tin-thu-vien.pdf#page=28",
+  "source_title": "LIC UTH — Giới thiệu và hướng dẫn sử dụng thư viện 11/2024, trang 28–29",
+  "checked_at": "2026-12-28",
+  "status": "reviewed_public",
+  "published": true
+ },
+ {
+  "title": "Lượt phục vụ của thư viện",
+  "question": "Mỗi năm thư viện phục vụ bao nhiêu lượt bạn đọc?",
+  "aliases": [
+   "Một năm có bao nhiêu lượt người đến thư viện",
+   "Mỗi ngày thư viện có bao nhiêu lượt mượn trả"
+  ],
+  "keywords": [
+   "lượt bạn đọc",
+   "lượt người đến",
+   "lượt mượn trả",
+   "bao nhiêu lượt"
+  ],
+  "answer": "Tài liệu của LIC tháng 11/2024 ghi 130.000 lượt bạn đọc đến thư viện mỗi năm, 50 lượt mượn – trả mỗi ngày, 65.000 lượt truy cập cơ sở dữ liệu mỗi năm và 1.500 lượt tải tài liệu mỗi tháng.",
+  "category": "about",
+  "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2024/11/1.HD-su-dung-thu-vien-va-khai-thac-hieu-qua-cac-CSDL-tai-nguyen-thong-tin-thu-vien.pdf#page=10",
+  "source_title": "LIC UTH — Giới thiệu và hướng dẫn sử dụng thư viện 11/2024, trang 10–11",
+  "checked_at": "2026-12-28",
+  "status": "reviewed_public",
+  "published": true
+ },
+ {
+  "title": "Giám đốc Trung tâm",
+  "question": "Giám đốc Trung tâm Thông tin – Thư viện UTH là ai?",
+  "aliases": [
+   "Ai là giám đốc thư viện UTH",
+   "Ai phụ trách thư viện trường"
+  ],
+  "keywords": [
+   "giám đốc trung tâm",
+   "giám đốc thư viện",
+   "ai phụ trách thư viện",
+   "ai quản lý thư viện"
+  ],
+  "answer": "Trang giới thiệu của LIC ghi Giám đốc Trung tâm Thông tin – Thư viện là TS. Đặng Nhân Cách. Thông tin theo nội dung trang ngày 28/12/2026. Nếu cần hỗ trợ, bạn liên hệ quầy thư viện hoặc lic@ut.edu.vn.",
+  "category": "about",
+  "source_url": "https://lic.ut.edu.vn/trung-tam-thong-tin-thu-vien/",
+  "source_title": "LIC UTH — Trung tâm Thông tin – Thư viện",
+  "checked_at": "2026-12-28",
+  "status": "reviewed_public",
+  "published": true
+ },
+ {
+  "title": "Chức năng của OPAC",
+  "question": "OPAC làm được những việc gì?",
+  "aliases": [
+   "OPAC làm được gì ngoài tìm sách",
+   "OPAC dùng để làm gì",
+   "OPAC có những chức năng gì"
+  ],
+  "keywords": [
+   "opac làm được",
+   "opac dùng để làm gì",
+   "chức năng của opac",
+   "opac có những chức năng"
+  ],
+  "answer": "Trên OPAC, bạn tìm tài liệu, xem sách còn hay đã có người mượn, đăng ký mượn, xem lịch sử mượn – trả và đọc hoặc tải tài liệu số được cấp quyền. Bạn cần đăng nhập để đăng ký mượn và mở trang cá nhân.",
+  "category": "web_resources",
+  "source_url": "https://lic.ut.edu.vn/thong-tin-cac-tai-lieu-co-ban-quyen-da-duoc-xay-dung-va-trien-khai-tren-cac-he-thong-cua-nha-truong/",
+  "source_title": "LIC UTH — Thông tin các tài liệu có bản quyền, mục 1",
+  "checked_at": "2026-12-28",
+  "status": "reviewed_public",
+  "published": true
+ },
+ {
+  "title": "Xin ISBN, ISSN cho giáo trình",
+  "question": "Thư viện có hỗ trợ xin mã ISBN cho giáo trình không?",
+  "aliases": [
+   "Xin ISBN ở đâu",
+   "Thư viện có xin ISSN giúp không",
+   "Làm sao xin chỉ số ISBN cho giáo trình"
+  ],
+  "keywords": [
+   "xin isbn",
+   "xin mã isbn",
+   "xin chỉ số isbn",
+   "xin issn",
+   "mã số isbn",
+   "xin chỉ số issn"
+  ],
+  "answer": "Có. Trung tâm Thông tin – Thư viện phụ trách in giáo trình, bài giảng và xin chỉ số ISBN, ISSN cho giáo trình. Trang LIC chưa nêu hồ sơ và thời gian xử lý, nên thầy cô liên hệ thư viện trước khi nộp.",
+  "category": "desk_rules",
+  "source_url": "https://lic.ut.edu.vn/trung-tam-thong-tin-thu-vien/",
+  "source_title": "LIC UTH — Trung tâm Thông tin – Thư viện, phần phân công nhiệm vụ",
+  "checked_at": "2026-12-28",
+  "status": "reviewed_public",
+  "published": true
+ },
+ {
+  "title": "Ngày Sách và Văn hóa đọc 2026",
+  "question": "Ngày Sách và Văn hóa đọc năm 2026 của trường có hoạt động gì?",
+  "aliases": [
+   "Cuộc thi giới thiệu sách UTH năm 2026",
+   "Ngày sách Việt Nam 2026 ở UTH có gì",
+   "Thể lệ thi giới thiệu sách 2026"
+  ],
+  "keywords": [
+   "ngày sách",
+   "văn hóa đọc",
+   "thi giới thiệu sách"
+  ],
+  "answer": "Thư viện và CLB Sách và Hành động UTH tổ chức cuộc thi giới thiệu sách nhân Ngày Sách và Văn hóa đọc 21/4/2026. Vòng loại “Dư âm tri thức” diễn ra từ 21/4 đến 9/5/2026, chung khảo “Khát vọng vươn xa” vào ngày 17/5/2026. Cuộc thi đã kết thúc. Bạn theo dõi trang LIC để biết hoạt động năm sau.",
+  "category": "about",
+  "source_url": "https://lic.ut.edu.vn/wp-content/uploads/2026/04/20260417_LIC_KH-THI-GIOI-THIEU-SACH.pdf",
+  "source_title": "LIC UTH — Kế hoạch 260417-01/KH-TTTTTV ngày 17/4/2026",
+  "checked_at": "2026-12-28",
+  "status": "reviewed_public",
+  "published": true
+ }
+]

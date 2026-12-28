@@ -129,6 +129,44 @@ Các số này không phải kết quả độc lập. Cần đo một lần tr�
 Số gợi ý sai cho câu không có hướng dẫn tăng từ 1 lên 4 trên 50 câu của bộ thứ ba,
 đều kèm lời báo chưa chắc. Số câu trả lời chắc chắn trong nhóm này không đổi.
 
+## Lỗi của chương trình đo
+
+Các bảng phía trên gọi thẳng `answer_question`. Chatbot thật còn đọc lại câu hỏi qua `reply_as_meant`
+để sửa lỗi gõ và tìm câu gần nghĩa. Chương trình đo bỏ sót bước này nên cho số thấp hơn hệ thống đang chạy.
+Đã sửa `evaluate_answer_coverage.py`. Từ đây trở xuống dùng chương trình đo đã sửa.
+
+## Bộ niêm phong thứ tư và 10 FAQ mới
+
+`answer_final_4` gồm 200 câu có hướng dẫn và 50 câu không có, do một tác tử khác soạn chỉ từ 64 FAQ.
+Bộ được mở và đo một lần sau khi chốt `fb7d575`. Lần đo đó dùng chương trình cũ và cho 61 → 84 câu đúng nguồn.
+Sau đó nhóm sửa chương trình đo và thêm 10 FAQ từ dữ liệu LIC ngày 28/12/2026. Thuật toán giữ nguyên.
+
+| Chỉ số, chương trình đo đã sửa | `main` 02e3faf | `fb7d575` | Thêm 10 FAQ |
+|---|---:|---:|---:|
+| Đúng nguồn | 68/200 | 88/200 | 88/200 |
+| Đủ nguồn | 52/200 | 73/200 | 72/200 |
+| Sai chắc chắn | 33/200 | 28/200 | 30/200 |
+| Khớp đủ mẫu nội dung | 75/200 | 92/200 | 90/200 |
+| Trả lời chắc chắn khi thiếu hướng dẫn | 9/50 | 9/50 | 10/50 |
+
+So với `main`, 20 câu tốt hơn và không câu nào kém đi về nguồn trích dẫn. Trong 20 câu này, 5 câu
+nhờ hiện đoạn trích của FAQ chờ xác nhận. Recall@5 là 83,5% và Hit@1 là 58,0%.
+Nhãn của bộ này chỉ biết 64 FAQ cũ, nên câu trả lời dùng FAQ mới bị tính là sai nguồn hoặc thiếu hướng dẫn.
+Ví dụ, câu hỏi về cuộc thi giới thiệu sách nằm trong nhóm “không có hướng dẫn” nhưng nay đã có FAQ.
+Khi thử FAQ mới, một câu về làm mất sách bị hỏi lại do tiêu đề của FAQ phí liên thư viện quá gần. Nhóm đã đổi tiêu đề đó.
+Vì vậy cột cuối không còn là phép đo hoàn toàn độc lập.
+
+### Chấm nội dung
+
+Hai tác tử chấm 250 cặp câu trả lời của lần đo tại `fb7d575` mà không biết bản nào cũ, bản nào mới. Bản cũ đã được
+thêm cách hiển thị nguồn. Trong 200 câu có hướng dẫn, câu đúng tăng từ 71 lên 88, đúng một phần từ 28 thành 27,
+không trả lời giảm từ 79 xuống 63 và sai giữ ở 22. Trong 50 câu không có hướng dẫn, cả hai bản đúng 35,
+đúng một phần 5 và sai 10. Đây là kết quả chấm bằng mô hình, chưa có thủ thư hay người dùng chấm lại.
+
+### Cách đã thử và bỏ
+
+Thêm 356 câu của bốn bộ phát triển vào danh sách cách hỏi cho 86 câu đúng nguồn, so với 87 câu khi không thêm. Không áp dụng.
+
 ## Kiểm thử hồi quy
 
 Ruff đạt trên các tệp Python thay đổi và bộ quy tắc lõi của dự án. FAQ công khai
@@ -137,6 +175,9 @@ Ruff đạt trên các tệp Python thay đổi và bộ quy tắc lõi của d�
 tiếng Việt của Tesseract, một ca bảo trì thiếu công cụ dòng lệnh PostgreSQL 16.
 Hai câu vừa tìm sách vừa hỏi cách tra OPAC đã được kiểm tra lại sau khi sửa
 để giữ yêu cầu làm rõ. Không hạ kỳ vọng kiểm thử.
+
+Sau khi thêm 10 FAQ, pytest đạt 4.329 ca và 3 ca bỏ qua. Một ca đo thời gian vượt ngưỡng 1,5 giây
+(1,69 giây) khi máy chạy song song việc khác, chạy lại riêng thì đạt. Ba bộ còn lại giữ 92/92, 49/49 và 62/62.
 
 ## Tái lập
 

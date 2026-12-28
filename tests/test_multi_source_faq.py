@@ -461,7 +461,7 @@ def test_the_history_of_the_library_is_not_its_schedule(library):
     assert '1991' in client.post('/api/chat', json={'message': 'lịch sử thư viện'}).json()['answer']
 
 
-@pytest.mark.parametrize('name', ['public-library-2026-12-16.json', 'public-library-2026-12-22.json'])
+@pytest.mark.parametrize('name', ['public-library-2026-12-16.json', 'public-library-2026-12-22.json', 'public-library-2026-12-28.json'])
 def test_lic_reader_questions_and_aliases(library, name):
     client, _ = library
     pack = Path(__file__).resolve().parents[1] / 'data/faq' / name

@@ -151,6 +151,7 @@ def test_tentative_alternative_and_facts_are_independent(monkeypatch):
         "sources": [guide],
     }
     monkeypatch.setattr(coverage.assistant, "answer_question", lambda *_: reply)
+    monkeypatch.setattr(coverage, "reply_as_meant", lambda _, message, answer: answer(message))
     monkeypatch.setattr(coverage.replies, "source", lambda row: row)
     monkeypatch.setattr(coverage.study, "retrieve_knowledge", lambda *_: {"ranked": []})
     case = {"id": "one", "query": "?", "expected_ids": [1], "alt_ids": [2], "facts": [r"trang \d+", "năm 2024"]}

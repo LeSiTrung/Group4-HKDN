@@ -24,6 +24,7 @@ from app.main import create_app
 from app.services import assistant, catalog, nearest_question, replies
 from app.services.integrations import IntegrationError
 from app.services.knowledge import published_rows
+from app.services.meant import reply_as_meant
 from fastapi.testclient import TestClient
 
 from scripts import evaluate_rag_quality as rag
@@ -95,7 +96,8 @@ def measure(cases, state, rows, ids):
         query = case["query"]
         expected = set(case["expected_ids"])
         start = perf_counter()
-        response = assistant.answer_question(state, query)
+        # The chat endpoint rereads unresolved messages here. Measuring answer_question alone skips that step.
+        response = reply_as_meant(state, query, lambda text: assistant.answer_question(state, text))
         ms = round((perf_counter() - start) * 1000, 2)
         cited = citation_ids(response["sources"], refs)
         ranked = study.retrieve_knowledge(query, rows, state.vectors)["ranked"]

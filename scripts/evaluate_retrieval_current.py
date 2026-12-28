@@ -20,7 +20,7 @@ def cases_for(split, rows):
     # Dev and blind share a file. Only open the explicitly requested data.
     name = "blind" if split == "dev" else split
     path = DATA / f"retrieval-{name}-2026-12-28.json"
-    if split in ("answer_final_2", "answer_final_3"):
+    if split in ("answer_final_2", "answer_final_3", "answer_final_4"):
         path = DATA / f"answers-final-{split[-1]}-2026-12-28.json"
     cases = []
     for case in json.loads(path.read_text(encoding="utf-8")):
@@ -126,7 +126,7 @@ def main():
     parser.add_argument(
         "--splits",
         nargs="+",
-        choices=["old72", "dev", "blind", "confirm", "final", "answer_final_2", "answer_final_3"],
+        choices=["old72", "dev", "blind", "confirm", "final", "answer_final_2", "answer_final_3", "answer_final_4"],
         default=["old72", "dev"],
     )
     args = parser.parse_args()
