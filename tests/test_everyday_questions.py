@@ -396,6 +396,30 @@ def test_one_message_with_books_and_services_answers_both(client, question, titl
     assert all(fact in reply['answer'] for fact in facts), (question, reply['answer'])
 
 
+@pytest.mark.parametrize('question', [
+    'Em tìm sách Python. Còn bản in không? Trả trễ thì phí bao nhiêu?',
+    'Em tìm sách Python, còn bản in không, trả trễ thì phí bao nhiêu?',
+    'Tìm sách Python. Còn sách không ạ? Trả trễ phí bao nhiêu?',
+    'Tìm sách Python. Còn không? Trả trễ phí bao nhiêu?',
+])
+def test_books_copies_and_late_fees_are_answered_together(client, question):
+    reply = ask(client, question)
+    assert 'Giáo trình lập trình python' in titles(reply), (question, reply['answer'])
+    assert '1.000đ' in reply['answer'], (question, reply['answer'])
+
+
+@pytest.mark.parametrize('question', [
+    'Em tìm sách Python. Còn bản in không?', 'sách Python còn bản in không', 'Tìm sách Python, còn bản giấy để mượn không ạ?'])
+def test_copies_left_do_not_become_part_of_the_topic(client, question):
+    reply = ask(client, question)
+    assert titles(reply) == titles(ask(client, 'Sách Python còn không?')) == ['Giáo trình lập trình python'], (question, reply['answer'])
+
+
+def test_a_later_condition_is_not_a_question_about_copies():
+    for question in ('Sách Python, logistics còn không?', 'Tìm sách về quan hệ mẹ con không', 'Tìm sách Python. Còn sách logistics không?'):
+        assert tidy(question) == question
+
+
 def test_questions_about_services_do_not_become_book_searches(client):
     for question in ('mượn sách và trả sách ở đâu', 'sách quá hạn thì phạt bao nhiêu và đóng ở đâu', 'trích dẫn luận văn theo APA thế nào',
                      'mình viết khóa luận về logistics thì nộp ở đâu', 'thư viện có mấy cơ sở'):

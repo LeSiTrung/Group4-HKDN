@@ -12,11 +12,11 @@ Website chạy trên **một máy chủ chính** với PostgreSQL và Qdrant nga
 
 Không đưa chuỗi kết nối vào Git, dòng lệnh hay Worker.
 
-## Thêm máy dự phòng Windows
+## Thêm máy dự phòng
 
 1. Sao lưu theo [hướng dẫn vận hành](../../docs/operations.md#sao-lưu). Dùng cùng phiên bản mã nguồn trên hai máy.
 2. Tạo hoặc nâng schema một lần bằng `python -m app.cli init-db` từ thư mục `backend`.
-3. Trên máy dự phòng, build giao diện rồi đặt `UTH_POSTGRES_URL` và chạy `./scripts/ha-laptop.ps1`. Để chạy bằng tác vụ Windows, lưu chuỗi kết nối đã mã hóa DPAPI tại `%LOCALAPPDATA%\uth-library-ha\postgres.dpapi` và dùng `./scripts/ha-laptop.ps1 -Managed`.
+3. Trên máy dự phòng, build giao diện, đặt `UTH_POSTGRES_URL` rồi chạy ứng dụng như trên máy chủ chính.
 4. Kiểm tra `/ready` của hai máy cùng trả `status=ready`, cùng `cluster` và đúng `node`. Hai máy gửi tín hiệu mỗi 10 giây, quá 35 giây sẽ bị đánh dấu mất tín hiệu trong trang quản trị.
 5. Đặt `UTH_CLUSTER` bằng mã `cluster` ở bước trên, `UTH_PRIMARY_ORIGIN` là máy được ưu tiên, cùng `CLOUDFLARE_ACCOUNT_ID` và `CLOUDFLARE_API_TOKEN` có quyền sửa Worker. Chạy `node deploy/cloudflare/release.mjs --auto`. Công cụ kiểm tra cả hai nguồn trước khi chuyển và khôi phục phiên bản trước nếu kiểm tra thất bại.
 

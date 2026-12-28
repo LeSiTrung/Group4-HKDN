@@ -272,6 +272,10 @@ def _about_loans(part, topic_words):
 _ABOUT_RECORD = re.compile(r'\b(?:ban ghi|bieu ghi|(?:cuon|quyen|sach|tai lieu|ban) (?:do|nay|ay|dau|thu|so \d)|day la|tac gia|nam nao|nam may|xuat ban|sach giay|tom tat|noi dung|trich dan|ke nao|isbn)\b')
 
 
+# "Em tìm sách Python. Còn bản in không?": the second sentence asks about the books of the first.
+_STILL_HELD = re.compile(r'(?:co )?con (?:(?:ban(?: (?:in|giay))?|sach(?: giay)?|cuon nao) )?(?:(?:(?:de|cho) )?muon )?(?:khong|ko|k)(?: (?:a|vay|nhi))*')
+
+
 def split_books_and_services(question):
     """Return (book requests, service questions). Both are empty unless the message holds both kinds."""
     if len(question) > 700 or '://' in question or re.search(r'["“”«»]', question):
@@ -284,6 +288,8 @@ def split_books_and_services(question):
         match = _BOOKS.match(q)
         if match and not _SERVICE.search(match['topic']) and (match['about'] or not _about_loans(part, len(q[match.start('topic'):].split()))):
             books.append(part)
+        elif len(books) == 1 and not services and _STILL_HELD.fullmatch(q):
+            books[0] += ' còn không'
         else:
             services.append(part)
     if any(_ABOUT_RECORD.search(_folded(_typed_words(part))) for part in services):

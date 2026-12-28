@@ -83,7 +83,7 @@ Dùng khi bạn tự tay thao tác trên `https://junndung.tech` cho Hội đồ
 | B5 | Ở một câu trả lời, bấm ngón tay cái xuống, gõ góp ý rồi **Gửi đánh giá**. | "Đã gửi đánh giá". | "Góp ý này sang trang của thủ thư, lát nữa sẽ mở lại." |
 | B6 | Mở **Góc học tập**. Chọn ngành **Logistics**, bấm **Gợi ý tài liệu**. | Sáu gợi ý, ghi rõ vì sao khớp. Bên dưới là thông báo hạn trả và chủ đề đang theo dõi. | |
 | B7 | Mở **Tủ sách**, bấm **Xuất 3 trích dẫn**. Mở **Nghiên cứu**, gõ `quản lý kho hàng`, bấm **Tìm trong thư viện**. | Sách theo bộ sưu tập, có ghi chú. Kết quả nghiên cứu tách sách in và tài liệu số. | |
-| B8 | Mở **Đọc tệp riêng**, chọn tệp PDF đã chuẩn bị. Gõ `trễ hạn phạt tiền`, bấm **Tìm đoạn trả lời**, rồi **Thẻ ôn tập**. | Đoạn văn có mức phạt 5.000đ mỗi cuốn mỗi ngày và các thẻ điền từ. | "Tệp chỉ xử lý trong trình duyệt, không gửi lên máy chủ." |
+| B8 | Mở **Đọc tệp riêng**, chọn tệp PDF đã chuẩn bị. Gõ `trễ hạn phạt tiền`, bấm **Tìm đoạn trả lời**, rồi **Thẻ ôn tập**. | Đoạn văn có mức phạt 5.000đ mỗi cuốn mỗi ngày và các thẻ điền từ. | "Tệp chỉ xử lý trong trình duyệt, không gửi lên máy chủ. Mức 5.000đ là của tệp minh họa, ứng dụng đang đặt 1.000đ." |
 | B9 | Bấm **Chữ lớn**, **Tương phản cao**. | Chữ to và đậm hơn. | "Hỗ trợ người đọc kém." |
 | B10 | Mở tài khoản ở góc dưới bên trái, bấm **Quản lý trí nhớ**, nhập ngành `Logistics`, bấm **Bật và lưu trí nhớ**. Quay lại trò chuyện, hỏi `Tìm sách theo ngành của tôi`. | Sách ngành Logistics. | "Trí nhớ tắt sẵn. Người dùng tự bật và xóa được." |
 | B11 | Trong trang tài khoản, chỉ vào **Xuất dữ liệu JSON** và **Xóa tài khoản của tôi**. Không bấm xóa. | | "Người dùng tự lấy và tự xóa dữ liệu của mình." |

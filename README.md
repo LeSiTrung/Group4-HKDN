@@ -8,7 +8,7 @@ Hệ thống ưu tiên câu trả lời có căn cứ từ dữ liệu đã rà 
 
 **Bàn giao HKDN** · [Ma trận nghiệm thu](docs/validation/hkdn-release.md) · [Diễn tập vận hành và khôi phục](docs/validation/hkdn-operations.md)
 
-**Chạy trên laptop Windows** · Mở [demo-uth.cmd](demo-uth.cmd) rồi vào http://127.0.0.1:18091. Xem [hướng dẫn chọn máy chủ, cấu hình Tunnel và chuyển lại Instabox](deploy/cloudflare/README.md#dùng-laptop-khi-bảo-vệ). Hai bản demo dùng dữ liệu riêng.
+**Bản trình diễn cục bộ khi mất Internet** · Mở [demo-uth.cmd](demo-uth.cmd) rồi vào http://127.0.0.1:18091. Bản này dùng dữ liệu riêng. Xem [cách nạp dữ liệu mẫu](docs/getting-started.md).
 
 ## Tính năng chính
 

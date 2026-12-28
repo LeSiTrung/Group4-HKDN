@@ -61,7 +61,7 @@ function sanitizeGuestMessage(item) {
   if (typeof item.id === 'number' || typeof item.id === 'string') clean.id = item.id
   if (typeof item.status === 'string') clean.status = item.status
   if (typeof item.mode === 'string') clean.mode = item.mode
-  if (typeof item.summary === 'string') clean.summary = item.summary
+  if (item.summary && typeof item.summary === 'object') clean.summary = item.summary
   if (typeof item.created_at === 'string') clean.created_at = item.created_at
   if (item.incomplete === true) clean.incomplete = true
   if (Number.isSafeInteger(item.book_id) && item.book_id > 0) clean.book_id = item.book_id

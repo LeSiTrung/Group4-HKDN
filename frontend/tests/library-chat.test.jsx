@@ -208,3 +208,17 @@ it('carries only the latest guest summary into a question', async () => {
   await screen.findByText(answer.answer)
   expect(JSON.parse(fetch.mock.calls[1][1].body).history.at(-1).summary).toEqual(summary)
 })
+
+it('keeps the guest summary after the page reloads', async () => {
+  const summary = { code: 'QK4827', shelves: [] }
+  fetch.mockResolvedValueOnce(response({ ...answer, answer: 'Đã ghi nhận', summary }))
+  const page = render(<ChatWindow user={null} persistGuest />)
+  send('Hãy nhớ mã đề tài của tôi là QK4827')
+  await screen.findByText('Đã ghi nhận')
+  page.unmount()
+  render(<ChatWindow user={null} persistGuest />)
+  await screen.findByText('Đã ghi nhận')
+  send('Mã đề tài của tôi là gì?')
+  await screen.findByText(answer.answer)
+  expect(JSON.parse(fetch.mock.calls[1][1].body).history.at(-1).summary).toEqual(summary)
+})

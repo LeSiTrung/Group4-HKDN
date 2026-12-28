@@ -905,6 +905,13 @@ def clear_vector_query_cache(vectors: Any) -> None:
         cache.clear()
 
 
+def _vector_label(meta: dict[str, Any]) -> str:
+    model = meta["model_name"]
+    if meta["source"] == "verified_local_onnx_export":
+        return f"fine-tuned {model} {(meta.get('quantization') or 'onnx').upper()}"
+    return f"base FastEmbed {model}"
+
+
 def build_vector_index_from_export(
     rows: list[dict[str, Any]],
     export_path: Path,
@@ -954,7 +961,7 @@ def build_vector_index_from_base_model(
     base_cache_source: Path | None = None,
     threads: int = 2,
 ) -> tuple[VectorIndex, dict[str, Any]]:
-    """Build an isolated local Qdrant + base FastEmbed MiniLM VectorIndex.
+    """Build an isolated local Qdrant + base FastEmbed VectorIndex.
 
     When ``base_cache_source`` is provided, copies the cached HuggingFace/FastEmbed
     model folder into ``work_dir/models`` (read-only on source!) so no files outside
@@ -1830,7 +1837,7 @@ def _build_recommendation(report: dict[str, Any]) -> dict[str, Any]:
         elif backend_src == "mock_vectors":
             model_cfg = "mock_vectors smoke run (not a production model)"
         else:
-            model_cfg = "ENABLE_VECTORS=true (base FastEmbed MiniLM) + LLM_PROVIDER=none"
+            model_cfg = f"ENABLE_VECTORS=true ({_vector_label(primary_backend)}) + LLM_PROVIDER=none"
 
         parts_rec: list[str] = [f"{model_cfg} ({quant})"]
         if frozen_off_rec5 is not None and frozen_hyb_rec5 is not None:
@@ -2243,14 +2250,12 @@ def run_ablation(
                     vec_primary, meta = build_vector_index_from_export(
                         rows, embedding_export, Path(primary_dir), threads=threads
                     )
-                    label = f"fine-tuned UTH MiniLM {meta.get('quantization', 'onnx').upper()}"
                 else:
                     vec_primary, meta = build_vector_index_from_base_model(
                         rows, Path(primary_dir), base_cache_source=base_cache_source, threads=threads
                     )
-                    label = "base FastEmbed MiniLM"
                 vector_backends["primary"] = {"status": "ok", **meta}
-                _register_vector_configs(vec_primary, "", label, include_ungated_and_multi=True)
+                _register_vector_configs(vec_primary, "", _vector_label(meta), include_ungated_and_multi=True)
             except Exception as exc:  # noqa: BLE001
                 err_msg = f"{type(exc).__name__}: {exc}"
                 vector_backends["primary"] = {"status": f"chưa chạy được vì {err_msg}", "error": err_msg}
@@ -2269,7 +2274,7 @@ def run_ablation(
                     )
                     vector_backends["base_fastembed"] = {"status": "ok", **base_meta}
                     _register_vector_configs(
-                        vec_base, "_base", "base FastEmbed MiniLM", include_ungated_and_multi=False
+                        vec_base, "_base", _vector_label(base_meta), include_ungated_and_multi=False
                     )
                 except Exception as exc:  # noqa: BLE001
                     err_msg = f"{type(exc).__name__}: {exc}"
@@ -2827,6 +2832,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             embedding_export = Path(env_export)
         else:
             embedding_export = _auto_detect_path([
+                ROOT / "training/runtime/uth-e5small-2026-12-22-faq/onnx-int8-parity.json",
                 ROOT / "training/runtime/uth-minilm-2026-11-26/onnx-int8-parity.json",
             ])
 
