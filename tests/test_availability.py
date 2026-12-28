@@ -77,7 +77,7 @@ def test_numeric_qualifiers_are_checked_without_echoing_long_numbers(client, ite
     ('phòng đọc', 'thẻ'), ('kho sách', 'kho'), ('cơ sở dữ liệu', 'OPAC'),
     ('giờ mở cửa', 'Thứ Hai'), ('máy lạnh và ổ cắm điện', 'máy lạnh'),
     ('được mang laptop vào', 'laptop'), ('mở cửa chủ nhật', 'Chủ nhật'),
-    ('máy tính cho sinh viên dùng', 'chọn máy'), ('app', 'website này'), ('fanpage', '35.126.169'),
+    ('máy tính cho sinh viên dùng', 'chọn máy'), ('app', 'website này'), ('fanpage', 'ho-tro-nhanh'),
     ('cơ sở ở Thủ Đức', 'P003'),
     ('máy tính dành cho sinh viên', 'chọn máy'), ('máy tính để tra cứu', 'tra cứu'),
     ('máy tính để học tập', 'học tập'), ('máy tính kết nối Internet', 'tra cứu'),
@@ -141,3 +141,19 @@ def test_closest_guide(client):
     guide = assistant.result(assistant.CLOSEST_GUIDE + '**Máy tính**\n\nCó máy tính nối mạng.', 'needs_confirmation')
     reply = reply_as_meant(client.app.state, 'Thư viện có máy tính bảng không?', lambda _: guide)
     check_unknown(reply, 'máy tính bảng')
+
+
+@pytest.mark.parametrize('question', [
+    'trường mình có thư viện điện tử không', 'thu vien dien tu o dau', 'cách vào thư viện điện tử',
+    'đăng ký tài khoản thư viện điện tử thế nào',
+])
+def test_electronic_library_is_the_digital_library(client, question):
+    reply = ask(client, question)
+    assert reply['status'] == 'answered' and 'thuvienso.ut.edu.vn' in str((reply['answer'], reply['sources']))
+
+
+@pytest.mark.parametrize(('question', 'text'), [
+    ('facebook của thư viện là gì', 'có đường dẫn Facebook'), ('zalo của thư viện là gì', 'chưa có địa chỉ Zalo'),
+])
+def test_social_channels(client, question, text):
+    assert text in ask(client, question)['answer']

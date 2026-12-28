@@ -585,8 +585,11 @@ def _contact(q, rules):
         lead = '**Email thư viện là lic@ut.edu.vn.**'
     elif re.search(r'\b(?:sdt|dien thoai|hotline|goi)\b', q):
         lead = '**Số điện thoại thư viện là (028) 35.126.169.**'
-    elif re.search(r'\b(?:zalo|facebook|fanpage)\b', q):
-        lead = 'Mình chưa có địa chỉ mạng xã hội đã xác nhận của thư viện. Bạn dùng các kênh chính thức dưới đây.'
+    elif re.search(r'\b(?:facebook|fanpage)\b', q):
+        lead = (f'**Trang Hỗ trợ nhanh của thư viện có đường dẫn Facebook:** {_HELP_PAGE[1]}\n\n'
+                'Bạn mở Facebook từ trang đó để vào đúng trang của thư viện. Bạn cũng có thể dùng các kênh dưới đây.')
+    elif re.search(r'\bzalo\b', q):
+        lead = 'Mình chưa có địa chỉ Zalo đã xác nhận của thư viện. Bạn dùng các kênh chính thức dưới đây.'
     else:
         lead = '**Bạn gặp thủ thư tại quầy của cả ba cơ sở** trong giờ phục vụ.'
     return Help(
