@@ -10,7 +10,7 @@ from math import log
 
 from . import llm_service, nearest_question, spelling
 from .asked_subject import is_no_subject
-from .assistant import _STAGE_CALLBACK
+from .assistant import _STAGE_CALLBACK, with_agreed_guide
 from .availability import _PRIVATE, check_availability
 from .catalog import CONTENT_NOISE, normalize_catalog, public_books_by_ids, search_local
 from .compared_topics import compare_topics
@@ -247,6 +247,12 @@ def _rescue(state, message, answer, history, reply):
 
 
 def reply_as_meant(state, message, answer, history=None):
+    """The reply to what the reader meant, checked last against the guide every search agrees on."""
+    reply = _reply_after_fallbacks(state, message, answer, history)
+    return reply if _PRIVATE.search(normalize_catalog(message)) else with_agreed_guide(state, message, reply, history)
+
+
+def _reply_after_fallbacks(state, message, answer, history):
     """Apply the last fallback only after all readings and reviewed answers have had their turn."""
     reply = check_availability(state, message, _read_question(state, message, answer, history))
     if reply.get('books') or reply.get('circulation_action') or reply.get('mode') == 'circulation':

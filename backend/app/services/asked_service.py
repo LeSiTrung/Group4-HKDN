@@ -30,10 +30,12 @@ _SERVICES = (
     ('Xem sách còn bản rỗi và ký hiệu xếp giá ở đâu?',
      (r'con (?:ban|sach|cuon|quyen|hang|cho muon|de muon|muon duoc|trong|ranh|roi)|ai muon (?:het )?chua|ban roi|bao nhieu ban',
       'biet|xem|kiem tra|tra cuu', _HOW), _ACCOUNT + r'|cuon nay|cuon do|cuon kia|quyen nay|mua|gia', True),
+    ('Đặt chỗ mượn sách khác gia hạn thế nào?',
+     ('opac', r'dat cho|dat muon|dat truoc|dang ky muon|giu cho|muon truoc', _HOW), r'website nay|trang nay|chatbot|huy|phong|dang giu', True),
     ('Hướng dẫn tra cứu OPAC',
      ('opac', 'tim|tra cuu|loc|loai tai lieu', _HOW),
      _ACCOUNT + r'|nang cao|and|or|not|toan tu|khong (?:ra|co|thay|tim)|0 ket qua|trong|tac gia|nguoi viet|ai viet|ten nguoi|nhan de|nam xuat ban|nha xuat ban|tu khoa|'
-     r'ky hieu|xep gia|ban roi|con ban|(?:nhung|may|cac) cach|chuc nang|tinh nang|la gi', True),
+     r'ky hieu|xep gia|ban roi|con ban|(?:nhung|may|cac) cach|de lam gi|ngoai|chuc nang|tinh nang|la gi', True),
     ('Tra cứu thư viện số UTH ở đâu?',
      ('thu vien so|dspace', r'dia chi|link|duong dan|(?:trang|web|website)(?: \w+){0,2} (?:nao|gi)|trang web|website|o dau|cho nao|vao dau'),
      r'mat khau|tai khoan|dang ky|dang nhap|toan van|khong (?:doc|mo|xem|tai)|bo suu tap|tung khoa|theo khoa|don vi|tai ve|opac|chi (?:thay|hien)', True),
@@ -57,6 +59,15 @@ _SERVICES = (
     ('ProQuest Central có những tài liệu gì?',
      ('proquest', r'nganh|linh vuc|nhung gi|loai|chu de|bao nhieu|co (?:tai lieu|tap chi|sach|bai bao|luan van)'),
      r'mang|vpn|o nha|tu nha|tu xa|ngoai truong|truy cap|dang nhap|mat khau|huong dan|cach|stinet|giant', False),
+    ('Liên hệ thư viện để được hỗ trợ ở đâu?',
+     (r'thu vien|lic', r'(?:dia chi )?(?:e ?mail|thu dien tu)|kenh', r'nao|gi|dau|xin|dia chi|bao nhieu'),
+     r'mo cua|gio|dat phong|isbn|lien thu vien|tai khoan|dang ky|dang nhap|mat khau|xac nhan|nhan duoc|co so|giao trinh', False),
+    ('Viết hoặc vẽ vào sách thư viện thì bị xử lý thế nào?',
+     (r'(?:viet|ve|ghi chu|gach(?: chan)?|to mau|danh dau|highlight)(?: \w+){0,2} (?:vao|len|trong|tren)(?: \w+){0,2} (?:sach|giao trinh|tai lieu|cuon)',
+      r'phat|xu ly|den bu|boi thuong|bi gi|sao|the nao|bao nhieu|duoc khong|co bi'), r'mang ve|muon ve|dem ve|viet bai|viet sach|thoi han|may ngay', False),
+    ('Vì sao thư viện số chỉ hiện thông tin mà không đọc được toàn văn?',
+     (r'thu vien so|dspace', r'khong (?:\w+ ){0,2}(?:doc|mo|xem|hien)|chi (?:\w+ ){0,2}(?:thay|hien|xem|doc)', r'toan van|day du|noi dung|ban day|tom tat|gioi thieu|mo ta|thong tin|file|pdf'),
+     r'dang nhap|mat khau|dang ky|tai khoan|dien thoai|proquest', False),
     ('Mỗi lần được lấy mấy cuốn để đọc tại chỗ?',
      (r'doc(?: \w+){0,2} (?:tai cho|tai phong|trong phong|o phong)|(?:tai|trong|o) phong doc|doc tai cho', r'may|bao nhieu|toi da',
       r'(?:may|bao nhieu|toi da)(?: \w+){0,3} (?:cuon|quyen|sach|tai lieu)'), r'cho ngoi|ghe|may gio|ve nha|dem ve|mang ve|may tinh|phat|tien', False),
@@ -81,7 +92,7 @@ _GENERIC = frozenset(re.findall(r'\w+', (
     'tìm kiếm tra cứu tra lọc chọn nhập bấm mở vào đọc tải dùng sử dụng làm theo thế cách bước lần đầu từng ở đâu chỗ mục phần nút ô trên trong tại từ ra đến ngoài '
     'sách cuốn quyển tài liệu loại kết quả tên giấy in bản truyền thống số điện tử ebook e book file toàn văn pdf online trực tuyến mạng còn mượn rỗi rảnh trống '
     'sẵn hết chưa hàng về nhà trước đi khóa luận văn án đồ tốt nghiệp nghiên cứu khoa học sinh viên giảng bài báo tạp chí tiếng việt nam nước ngoài ngoại anh '
-    'miễn phí nguồn giới thiệu gợi ý mua bán giáo trình phát hành quầy phòng nơi cơ sở dữ người chính thức mới như hướng dẫn kho danh')))
+    'miễn phí nguồn giới thiệu gợi ý mua bán giáo trình phát hành quầy phòng nơi cơ sở dữ người chính thức mới như hướng dẫn kho danh thao tác quy trình thủ tục thực hiện đăng ký đặt giữ')))
 _GENERIC_PLAIN = frozenset(map(normalize, _GENERIC))
 
 

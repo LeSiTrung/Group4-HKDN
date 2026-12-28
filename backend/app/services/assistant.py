@@ -228,6 +228,7 @@ from .replies import (
     source,
 )
 from .retrieval import (
+    agreed_guide,
     clause_guide,
     closest_guide,
     corroborated_guide,
@@ -2322,6 +2323,29 @@ def _knowledge_reply(
             if excerpts:
                 citation['excerpt'] = '\n'.join(excerpts)[:600]
     return result(answer, 'needs_confirmation' if unconfirmed else 'answered',references,suggestions=suggestions,mode=mode)
+
+
+def with_agreed_guide(state, question, reply, history=None):
+    """Offer the guide every search agrees on when the reply found nothing or cites another page."""
+    if reply.get('books') or reply.get('circulation_action') or reply.get('mode') not in ('faq', 'catalog'):
+        return reply
+    if reply['answer'].startswith('Mình không thể'):
+        return reply  # A refusal stays a refusal.
+    dead_end = reply['status'] in ('clarify', 'not_found') or reply['answer'].startswith(('Mình chưa có thông tin đã xác nhận về **', 'Mình chưa có thông tin hiện hành'))
+    unquoted, q = unquoted_text(question), normalize(question)
+    ctx = Turn(state, question, question, unquoted, q, history, None, extract_opac_item_id(question), None, None, 0, lambda: published_rows(state.db))
+    if (not _guide_enabled(ctx, dead_end=True) or not library_subject(q) or own_question(question)
+            or OWN_LOANS_QUERY.fullmatch(circulation_intent_text(question)) or explicit_metadata_lookups(question)
+            or re.search(r'\b(?:sach|tai lieu|giao trinh|luan van) (?:ve|cua tac gia)\b', q)):
+        return reply
+    rows = ctx.published_rows()
+    if not dead_end and find_direct_guide(question, keyword_search(question, rows)):
+        return reply
+    guide = agreed_guide(question, rows, retrieve_knowledge(question, rows, state.vectors), dead_end=dead_end)
+    if not guide or any((ref.get('url') or '').split('#')[0] == guide['source_url'].split('#')[0] for ref in reply.get('sources') or []):
+        return reply
+    offered = _tentative_guides(ctx, [guide], reply.get('suggestions') or [])
+    return {**offered, 'unsure': None} if offered else reply
 
 
 def answer_question(state, question, history=None, *, on_stage=None, book_id=None, user=None, _depth=0):

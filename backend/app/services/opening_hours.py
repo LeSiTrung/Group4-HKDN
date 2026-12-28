@@ -99,7 +99,8 @@ def asks_library_hours(q):
     return (HOURS_INTENT.search(q)
             or (LUNCH_HOURS.search(q) and re.search(HOURS_PLACE,q))
             or (re.search(HOURS_PLACE,q) and (
-                re.search(r'\bcon kip\b', q) and re.search(HOURS_CLOCK, q)
+                re.search(r'\b(?:phuc vu|lam viec)(?: \w+){0,4} (?:may gio|khung gio nao)\b', q)
+                or re.search(r'\bcon kip\b', q) and re.search(HOURS_CLOCK, q)
                 or re.search(r'\bcho (?:vao|vo) (?:ngoi )?hoc\b', q) and re.search(rf'\b(?:{_HOURS_DAY_EXPR})\b', q)
                 or re.search(r'\bmo (?:(?:luc|vao|tu|den|toi) \d{1,2}|(?:hom nay|ngay mai|ngay mot|ngay kia)\b)',q)
                 or re.search(r'\b(?:co mo buoi (?:sang|chieu|toi)|co mo(?!(?: (?:lop|buoi|khoa|tai khoan|the|dich vu|hoi thao|chuong trinh|tap huan|lien|rong)\b))|mo luc nao|mo khong|mo chua|da mo chua|'+HOURS_NOW+r'|co lam viec|co phuc vu|gio lam viec|co nghi|nghi khong|(?:mo|dong) (?:luc|tu|den|toi) may (?:gio|h))\b',q))))
