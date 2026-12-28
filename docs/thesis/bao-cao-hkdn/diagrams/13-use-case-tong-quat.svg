@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 760" width="1000" height="760"><defs><marker id="f" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="13" markerHeight="13" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,1 L12,6 L0,11 z" fill="#17375e"/></marker><marker id="o" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="14" markerHeight="14" orient="auto" markerUnits="userSpaceOnUse"><path d="M1,1 L11,6 L1,11" fill="none" stroke="#17375e" stroke-width="1.5"/></marker><marker id="g" viewBox="0 0 12 12" refX="11.5" refY="6" markerWidth="22" markerHeight="22" orient="auto" markerUnits="userSpaceOnUse"><path d="M1,1 L11,6 L1,11 z" fill="#fff" stroke="#17375e" stroke-width="1"/></marker></defs><rect width="100%" height="100%" fill="#fff"/><rect x="165" y="6" width="670" height="748" rx="0" fill="#fff" stroke="#17375e" stroke-width="2"/>
+<text x="500.0" y="32.9" font-family="Times New Roman" font-size="21" text-anchor="middle" fill="#111" font-weight="bold">Trợ lý Thư viện UTH</text>
+<ellipse cx="325" cy="80" rx="132" ry="34" fill="#f3f7fc" stroke="#17375e" stroke-width="1.8"/>
+<text x="325.0" y="86.6" font-family="Times New Roman" font-size="20" text-anchor="middle" fill="#111">Tra cứu tài liệu</text>
+<ellipse cx="325" cy="182" rx="132" ry="34" fill="#f3f7fc" stroke="#17375e" stroke-width="1.8"/>
+<text x="325.0" y="188.6" font-family="Times New Roman" font-size="20" text-anchor="middle" fill="#111">Hỏi đáp có dẫn nguồn</text>
+<ellipse cx="325" cy="284" rx="132" ry="34" fill="#f3f7fc" stroke="#17375e" stroke-width="1.8"/>
+<text x="325.0" y="290.6" font-family="Times New Roman" font-size="20" text-anchor="middle" fill="#111">Đọc tệp riêng</text>
+<ellipse cx="325" cy="386" rx="132" ry="34" fill="#f3f7fc" stroke="#17375e" stroke-width="1.8"/>
+<text x="325.0" y="392.6" font-family="Times New Roman" font-size="20" text-anchor="middle" fill="#111">Quản lý phiếu mượn</text>
+<ellipse cx="325" cy="488" rx="132" ry="34" fill="#f3f7fc" stroke="#17375e" stroke-width="1.8"/>
+<text x="325.0" y="494.6" font-family="Times New Roman" font-size="20" text-anchor="middle" fill="#111">Đóng phí trễ hạn</text>
+<ellipse cx="325" cy="590" rx="132" ry="34" fill="#f3f7fc" stroke="#17375e" stroke-width="1.8"/>
+<text x="325.0" y="596.6" font-family="Times New Roman" font-size="20" text-anchor="middle" fill="#111">Quản lý góc học tập</text>
+<ellipse cx="325" cy="692" rx="132" ry="34" fill="#f3f7fc" stroke="#17375e" stroke-width="1.8"/>
+<text x="325.0" y="687.2" font-family="Times New Roman" font-size="20" text-anchor="middle" fill="#111">Quản lý tài khoản</text>
+<text x="325.0" y="710.0" font-family="Times New Roman" font-size="20" text-anchor="middle" fill="#111">cá nhân</text>
+<ellipse cx="675" cy="72" rx="132" ry="32" fill="#f3f7fc" stroke="#17375e" stroke-width="1.8"/>
+<text x="675.0" y="78.6" font-family="Times New Roman" font-size="20" text-anchor="middle" fill="#111">Giao và nhận lại sách</text>
+<ellipse cx="675" cy="151" rx="132" ry="32" fill="#f3f7fc" stroke="#17375e" stroke-width="1.8"/>
+<text x="675.0" y="157.6" font-family="Times New Roman" font-size="20" text-anchor="middle" fill="#111">Thu hoặc miễn phí</text>
+<ellipse cx="675" cy="230" rx="132" ry="32" fill="#f3f7fc" stroke="#17375e" stroke-width="1.8"/>
+<text x="675.0" y="236.6" font-family="Times New Roman" font-size="20" text-anchor="middle" fill="#111">Quản lý danh mục</text>
+<ellipse cx="675" cy="309" rx="132" ry="32" fill="#f3f7fc" stroke="#17375e" stroke-width="1.8"/>
+<text x="675.0" y="315.6" font-family="Times New Roman" font-size="20" text-anchor="middle" fill="#111">Soạn hướng dẫn</text>
+<ellipse cx="675" cy="388" rx="132" ry="32" fill="#f3f7fc" stroke="#17375e" stroke-width="1.8"/>
+<text x="675.0" y="383.2" font-family="Times New Roman" font-size="20" text-anchor="middle" fill="#111">Xử lý câu chưa</text>
+<text x="675.0" y="406.0" font-family="Times New Roman" font-size="20" text-anchor="middle" fill="#111">trả lời được</text>
+<ellipse cx="675" cy="467" rx="132" ry="32" fill="#f3f7fc" stroke="#17375e" stroke-width="1.8"/>
+<text x="675.0" y="473.6" font-family="Times New Roman" font-size="20" text-anchor="middle" fill="#111">Duyệt và xuất bản</text>
+<ellipse cx="675" cy="546" rx="132" ry="32" fill="#f3f7fc" stroke="#17375e" stroke-width="1.8"/>
+<text x="675.0" y="552.6" font-family="Times New Roman" font-size="20" text-anchor="middle" fill="#111">Quản lý người dùng</text>
+<ellipse cx="675" cy="625" rx="132" ry="32" fill="#f3f7fc" stroke="#17375e" stroke-width="1.8"/>
+<text x="675.0" y="631.6" font-family="Times New Roman" font-size="20" text-anchor="middle" fill="#111">Đồng bộ dữ liệu</text>
+<ellipse cx="675" cy="704" rx="132" ry="32" fill="#f3f7fc" stroke="#17375e" stroke-width="1.8"/>
+<text x="675.0" y="710.6" font-family="Times New Roman" font-size="20" text-anchor="middle" fill="#111">Theo dõi hệ thống</text>
+<circle cx="60" cy="147" r="13" fill="#fff" stroke="#17375e" stroke-width="2"/>
+<line x1="60.0" y1="160.0" x2="60.0" y2="193.0" stroke="#17375e" stroke-width="2"/>
+<line x1="38.0" y1="173.0" x2="82.0" y2="173.0" stroke="#17375e" stroke-width="2"/>
+<line x1="60.0" y1="193.0" x2="42.0" y2="221.0" stroke="#17375e" stroke-width="2"/>
+<line x1="60.0" y1="193.0" x2="78.0" y2="221.0" stroke="#17375e" stroke-width="2"/>
+<text x="60.0" y="244.9" font-family="Times New Roman" font-size="21" text-anchor="middle" fill="#111" font-weight="bold">Khách</text>
+<circle cx="60" cy="507" r="13" fill="#fff" stroke="#17375e" stroke-width="2"/>
+<line x1="60.0" y1="520.0" x2="60.0" y2="553.0" stroke="#17375e" stroke-width="2"/>
+<line x1="38.0" y1="533.0" x2="82.0" y2="533.0" stroke="#17375e" stroke-width="2"/>
+<line x1="60.0" y1="553.0" x2="42.0" y2="581.0" stroke="#17375e" stroke-width="2"/>
+<line x1="60.0" y1="553.0" x2="78.0" y2="581.0" stroke="#17375e" stroke-width="2"/>
+<text x="60.0" y="604.9" font-family="Times New Roman" font-size="21" text-anchor="middle" fill="#111" font-weight="bold">Bạn đọc</text>
+<circle cx="940" cy="197" r="13" fill="#fff" stroke="#17375e" stroke-width="2"/>
+<line x1="940.0" y1="210.0" x2="940.0" y2="243.0" stroke="#17375e" stroke-width="2"/>
+<line x1="918.0" y1="223.0" x2="962.0" y2="223.0" stroke="#17375e" stroke-width="2"/>
+<line x1="940.0" y1="243.0" x2="922.0" y2="271.0" stroke="#17375e" stroke-width="2"/>
+<line x1="940.0" y1="243.0" x2="958.0" y2="271.0" stroke="#17375e" stroke-width="2"/>
+<text x="940.0" y="294.9" font-family="Times New Roman" font-size="21" text-anchor="middle" fill="#111" font-weight="bold">Thủ thư</text>
+<circle cx="940" cy="552" r="13" fill="#fff" stroke="#17375e" stroke-width="2"/>
+<line x1="940.0" y1="565.0" x2="940.0" y2="598.0" stroke="#17375e" stroke-width="2"/>
+<line x1="918.0" y1="578.0" x2="962.0" y2="578.0" stroke="#17375e" stroke-width="2"/>
+<line x1="940.0" y1="598.0" x2="922.0" y2="626.0" stroke="#17375e" stroke-width="2"/>
+<line x1="940.0" y1="598.0" x2="958.0" y2="626.0" stroke="#17375e" stroke-width="2"/>
+<text x="940.0" y="648.0" font-family="Times New Roman" font-size="21" text-anchor="middle" fill="#111" font-weight="bold">Quản trị</text>
+<text x="940.0" y="671.9" font-family="Times New Roman" font-size="21" text-anchor="middle" fill="#111" font-weight="bold">viên</text>
+<line x1="86.0" y1="175.0" x2="193.0" y2="80.0" stroke="#555" stroke-width="1.7"/>
+<line x1="86.0" y1="175.0" x2="193.0" y2="182.0" stroke="#555" stroke-width="1.7"/>
+<line x1="86.0" y1="175.0" x2="193.0" y2="284.0" stroke="#555" stroke-width="1.7"/>
+<line x1="86.0" y1="535.0" x2="193.0" y2="386.0" stroke="#555" stroke-width="1.7"/>
+<line x1="86.0" y1="535.0" x2="193.0" y2="488.0" stroke="#555" stroke-width="1.7"/>
+<line x1="86.0" y1="535.0" x2="193.0" y2="590.0" stroke="#555" stroke-width="1.7"/>
+<line x1="86.0" y1="535.0" x2="193.0" y2="692.0" stroke="#555" stroke-width="1.7"/>
+<line x1="914.0" y1="225.0" x2="807.0" y2="72.0" stroke="#555" stroke-width="1.7"/>
+<line x1="914.0" y1="225.0" x2="807.0" y2="151.0" stroke="#555" stroke-width="1.7"/>
+<line x1="914.0" y1="225.0" x2="807.0" y2="230.0" stroke="#555" stroke-width="1.7"/>
+<line x1="914.0" y1="225.0" x2="807.0" y2="309.0" stroke="#555" stroke-width="1.7"/>
+<line x1="914.0" y1="225.0" x2="807.0" y2="388.0" stroke="#555" stroke-width="1.7"/>
+<line x1="914.0" y1="580.0" x2="807.0" y2="467.0" stroke="#555" stroke-width="1.7"/>
+<line x1="914.0" y1="580.0" x2="807.0" y2="546.0" stroke="#555" stroke-width="1.7"/>
+<line x1="914.0" y1="580.0" x2="807.0" y2="625.0" stroke="#555" stroke-width="1.7"/>
+<line x1="914.0" y1="580.0" x2="807.0" y2="704.0" stroke="#555" stroke-width="1.7"/>
+<line x1="60.0" y1="490.0" x2="60.0" y2="254.0" stroke="#17375e" stroke-width="1.7" marker-end="url(#g)"/>
+<line x1="940.0" y1="535.0" x2="940.0" y2="304.0" stroke="#17375e" stroke-width="1.7" marker-end="url(#g)"/></svg>

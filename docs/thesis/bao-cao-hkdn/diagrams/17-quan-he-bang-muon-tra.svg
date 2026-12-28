@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 640" width="1000" height="640"><defs><marker id="f" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="13" markerHeight="13" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,1 L12,6 L0,11 z" fill="#17375e"/></marker><marker id="o" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="14" markerHeight="14" orient="auto" markerUnits="userSpaceOnUse"><path d="M1,1 L11,6 L1,11" fill="none" stroke="#17375e" stroke-width="1.5"/></marker><marker id="g" viewBox="0 0 12 12" refX="11.5" refY="6" markerWidth="22" markerHeight="22" orient="auto" markerUnits="userSpaceOnUse"><path d="M1,1 L11,6 L1,11 z" fill="#fff" stroke="#17375e" stroke-width="1"/></marker></defs><rect width="100%" height="100%" fill="#fff"/><rect x="5" y="10" width="250" height="169" rx="3" fill="#fff" stroke="#17375e" stroke-width="1.8"/>
+<rect x="5" y="10" width="250" height="34" rx="3" fill="#17375e" stroke="#17375e" stroke-width="1.8"/>
+<text x="130.0" y="33.6" font-family="Times New Roman" font-size="20" text-anchor="middle" fill="#fff" font-weight="bold">users</text>
+<text x="13.0" y="65.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#2e78b7" font-weight="bold">PK</text>
+<text x="51.0" y="66.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">id</text>
+<text x="13.0" y="90.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#2e78b7" font-weight="bold"></text>
+<text x="51.0" y="91.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">email (duy nhất)</text>
+<text x="13.0" y="115.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#2e78b7" font-weight="bold"></text>
+<text x="51.0" y="116.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">name, role</text>
+<text x="13.0" y="140.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#2e78b7" font-weight="bold"></text>
+<text x="51.0" y="141.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">password_hash</text>
+<text x="13.0" y="165.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#2e78b7" font-weight="bold"></text>
+<text x="51.0" y="166.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">active</text>
+<rect x="365" y="10" width="290" height="269" rx="3" fill="#fff" stroke="#17375e" stroke-width="1.8"/>
+<rect x="365" y="10" width="290" height="34" rx="3" fill="#17375e" stroke="#17375e" stroke-width="1.8"/>
+<text x="510.0" y="33.6" font-family="Times New Roman" font-size="20" text-anchor="middle" fill="#fff" font-weight="bold">catalog_loans</text>
+<text x="373.0" y="65.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#2e78b7" font-weight="bold">PK</text>
+<text x="411.0" y="66.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">id</text>
+<text x="373.0" y="90.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#1d8f6c" font-weight="bold">FK</text>
+<text x="411.0" y="91.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">book_id</text>
+<text x="373.0" y="115.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#1d8f6c" font-weight="bold">FK</text>
+<text x="411.0" y="116.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">user_id</text>
+<text x="373.0" y="140.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#2e78b7" font-weight="bold"></text>
+<text x="411.0" y="141.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">status</text>
+<text x="373.0" y="165.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#2e78b7" font-weight="bold"></text>
+<text x="411.0" y="166.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">reserved_at, hold_until</text>
+<text x="373.0" y="190.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#2e78b7" font-weight="bold"></text>
+<text x="411.0" y="191.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">checked_out_at, due_date</text>
+<text x="373.0" y="215.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#2e78b7" font-weight="bold"></text>
+<text x="411.0" y="216.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">returned_at, renewed</text>
+<text x="373.0" y="240.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#2e78b7" font-weight="bold"></text>
+<text x="411.0" y="241.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">fee_days, fee_amount</text>
+<text x="373.0" y="265.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#2e78b7" font-weight="bold"></text>
+<text x="411.0" y="266.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">fee_status, fee_note</text>
+<rect x="765" y="10" width="230" height="169" rx="3" fill="#fff" stroke="#17375e" stroke-width="1.8"/>
+<rect x="765" y="10" width="230" height="34" rx="3" fill="#17375e" stroke="#17375e" stroke-width="1.8"/>
+<text x="880.0" y="33.6" font-family="Times New Roman" font-size="20" text-anchor="middle" fill="#fff" font-weight="bold">books</text>
+<text x="773.0" y="65.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#2e78b7" font-weight="bold">PK</text>
+<text x="811.0" y="66.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">id</text>
+<text x="773.0" y="90.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#2e78b7" font-weight="bold"></text>
+<text x="811.0" y="91.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">title, author, year</text>
+<text x="773.0" y="115.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#2e78b7" font-weight="bold"></text>
+<text x="811.0" y="116.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">kind, subjects</text>
+<text x="773.0" y="140.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#2e78b7" font-weight="bold"></text>
+<text x="811.0" y="141.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">source_url</text>
+<text x="773.0" y="165.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#2e78b7" font-weight="bold"></text>
+<text x="811.0" y="166.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">published</text>
+<rect x="5" y="390" width="250" height="194" rx="3" fill="#fff" stroke="#17375e" stroke-width="1.8"/>
+<rect x="5" y="390" width="250" height="34" rx="3" fill="#17375e" stroke="#17375e" stroke-width="1.8"/>
+<text x="130.0" y="413.6" font-family="Times New Roman" font-size="20" text-anchor="middle" fill="#fff" font-weight="bold">fee_payments</text>
+<text x="13.0" y="445.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#2e78b7" font-weight="bold">PK</text>
+<text x="51.0" y="446.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">id</text>
+<text x="13.0" y="470.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#1d8f6c" font-weight="bold">FK</text>
+<text x="51.0" y="471.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">user_id</text>
+<text x="13.0" y="495.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#2e78b7" font-weight="bold"></text>
+<text x="51.0" y="496.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">txn_ref (duy nhất)</text>
+<text x="13.0" y="520.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#2e78b7" font-weight="bold"></text>
+<text x="51.0" y="521.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">amount, status</text>
+<text x="13.0" y="545.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#2e78b7" font-weight="bold"></text>
+<text x="51.0" y="546.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">transaction_no</text>
+<text x="13.0" y="570.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#2e78b7" font-weight="bold"></text>
+<text x="51.0" y="571.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">settled_at</text>
+<rect x="365" y="440" width="290" height="119" rx="3" fill="#fff" stroke="#17375e" stroke-width="1.8"/>
+<rect x="365" y="440" width="290" height="34" rx="3" fill="#17375e" stroke="#17375e" stroke-width="1.8"/>
+<text x="510.0" y="463.6" font-family="Times New Roman" font-size="20" text-anchor="middle" fill="#fff" font-weight="bold">fee_payment_loans</text>
+<text x="373.0" y="495.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#1d8f6c" font-weight="bold">PK, FK</text>
+<text x="439.0" y="496.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">payment_id</text>
+<text x="373.0" y="520.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#1d8f6c" font-weight="bold">PK, FK</text>
+<text x="439.0" y="521.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">loan_id</text>
+<text x="373.0" y="545.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#2e78b7" font-weight="bold"></text>
+<text x="439.0" y="546.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">amount</text>
+<rect x="765" y="440" width="230" height="94" rx="3" fill="#fff" stroke="#17375e" stroke-width="1.8"/>
+<rect x="765" y="440" width="230" height="34" rx="3" fill="#17375e" stroke="#17375e" stroke-width="1.8"/>
+<text x="880.0" y="463.6" font-family="Times New Roman" font-size="20" text-anchor="middle" fill="#fff" font-weight="bold">catalog_stock</text>
+<text x="773.0" y="495.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#1d8f6c" font-weight="bold">PK, FK</text>
+<text x="839.0" y="496.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">book_id</text>
+<text x="773.0" y="520.3" font-family="Times New Roman" font-size="16" text-anchor="start" fill="#2e78b7" font-weight="bold"></text>
+<text x="839.0" y="521.3" font-family="Times New Roman" font-size="19" text-anchor="start" fill="#111">total_copies</text>
+<line x1="255.0" y1="100.0" x2="365.0" y2="100.0" stroke="#17375e" stroke-width="2"/>
+<text x="271.0" y="92.3" font-family="Times New Roman" font-size="19" text-anchor="middle" fill="#17375e" font-weight="bold">1</text>
+<text x="349.0" y="92.3" font-family="Times New Roman" font-size="19" text-anchor="middle" fill="#17375e" font-weight="bold">N</text>
+<line x1="765.0" y1="100.0" x2="655.0" y2="100.0" stroke="#17375e" stroke-width="2"/>
+<text x="749.0" y="92.3" font-family="Times New Roman" font-size="19" text-anchor="middle" fill="#17375e" font-weight="bold">1</text>
+<text x="671.0" y="92.3" font-family="Times New Roman" font-size="19" text-anchor="middle" fill="#17375e" font-weight="bold">N</text>
+<line x1="130.0" y1="179.0" x2="130.0" y2="390.0" stroke="#17375e" stroke-width="2"/>
+<text x="146.0" y="201.3" font-family="Times New Roman" font-size="19" text-anchor="middle" fill="#17375e" font-weight="bold">1</text>
+<text x="146.0" y="382.3" font-family="Times New Roman" font-size="19" text-anchor="middle" fill="#17375e" font-weight="bold">N</text>
+<line x1="510.0" y1="279.0" x2="510.0" y2="440.0" stroke="#17375e" stroke-width="2"/>
+<text x="526.0" y="301.3" font-family="Times New Roman" font-size="19" text-anchor="middle" fill="#17375e" font-weight="bold">1</text>
+<text x="526.0" y="432.3" font-family="Times New Roman" font-size="19" text-anchor="middle" fill="#17375e" font-weight="bold">N</text>
+<line x1="255.0" y1="500.0" x2="365.0" y2="500.0" stroke="#17375e" stroke-width="2"/>
+<text x="271.0" y="492.3" font-family="Times New Roman" font-size="19" text-anchor="middle" fill="#17375e" font-weight="bold">1</text>
+<text x="349.0" y="492.3" font-family="Times New Roman" font-size="19" text-anchor="middle" fill="#17375e" font-weight="bold">N</text>
+<line x1="880.0" y1="179.0" x2="880.0" y2="440.0" stroke="#17375e" stroke-width="2"/>
+<text x="896.0" y="201.3" font-family="Times New Roman" font-size="19" text-anchor="middle" fill="#17375e" font-weight="bold">1</text>
+<text x="896.0" y="432.3" font-family="Times New Roman" font-size="19" text-anchor="middle" fill="#17375e" font-weight="bold">0..1</text></svg>
