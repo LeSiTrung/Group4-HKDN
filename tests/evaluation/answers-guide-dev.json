@@ -1,0 +1,681 @@
+[
+  {
+    "id": "guide-001",
+    "split": "guide_dev",
+    "query": "Tra từ khóa ở mục lục OPAC phải chọn gì trước?",
+    "expected_question_prefixes": [
+      "Hướng dẫn tra cứu OPAC"
+    ],
+    "facts": [
+      "từ khóa"
+    ]
+  },
+  {
+    "id": "guide-002",
+    "split": "guide_dev",
+    "query": "Chỉ muốn xem sách giấy trong kết quả OPAC thì lọc sao?",
+    "expected_question_prefixes": [
+      "Tìm sách truyền thống trên OPAC thế nào?"
+    ],
+    "facts": [
+      "sách truyền thống"
+    ]
+  },
+  {
+    "id": "guide-003",
+    "split": "guide_dev",
+    "query": "Trên OPAC chọn loại nào để tìm bản ebook?",
+    "expected_question_prefixes": [
+      "Tìm tài liệu số và tải ebook thế nào?"
+    ],
+    "facts": [
+      "toàn văn"
+    ]
+  },
+  {
+    "id": "guide-004",
+    "split": "guide_dev",
+    "query": "Có cách nào tìm riêng theo nhà xuất bản trong OPAC?",
+    "expected_question_prefixes": [
+      "Tìm theo tác giả hoặc nhan đề như thế nào?"
+    ],
+    "facts": [
+      "nhà xuất bản"
+    ]
+  },
+  {
+    "id": "guide-005",
+    "split": "guide_dev",
+    "query": "Muốn loại một từ ra khỏi kết quả khi tìm nâng cao thì dùng toán tử gì?",
+    "expected_question_prefixes": [
+      "Dùng tìm kiếm nâng cao AND OR NOT thế nào?"
+    ],
+    "facts": [
+      "not"
+    ]
+  },
+  {
+    "id": "guide-006",
+    "split": "guide_dev",
+    "query": "Gõ cả tên sách trên OPAC mà trống trơn, nên sửa cách tìm ra sao?",
+    "expected_question_prefixes": [
+      "OPAC không có kết quả thì làm sao?"
+    ],
+    "facts": [
+      "từ khóa"
+    ]
+  },
+  {
+    "id": "guide-007",
+    "split": "guide_dev",
+    "query": "Trên OPAC con số nào cho biết còn sách trên kệ?",
+    "expected_question_prefixes": [
+      "Xem sách còn bản rỗi và ký hiệu xếp giá ở đâu?"
+    ],
+    "facts": [
+      "bản.*rỗi"
+    ]
+  },
+  {
+    "id": "guide-008",
+    "split": "guide_dev",
+    "query": "Đăng ký mượn có kéo dài ngày trả sách mình đang cầm không?",
+    "expected_question_prefixes": [
+      "Đặt chỗ mượn sách khác gia hạn thế nào?"
+    ],
+    "facts": [
+      "gia hạn"
+    ]
+  },
+  {
+    "id": "guide-009",
+    "split": "guide_dev",
+    "query": "Vào mục nào trên OPAC để kiểm tra sách chưa trả?",
+    "expected_question_prefixes": [
+      "Xem những sách tôi đang mượn ở đâu?"
+    ],
+    "facts": [
+      "trang cá nhân"
+    ]
+  },
+  {
+    "id": "guide-010",
+    "split": "guide_dev",
+    "query": "Không nhớ thông tin đăng nhập OPAC, ai hỗ trợ?",
+    "expected_question_prefixes": [
+      "Quên mật khẩu OPAC thì làm sao?"
+    ],
+    "facts": [
+      "liên hệ"
+    ]
+  },
+  {
+    "id": "guide-011",
+    "split": "guide_dev",
+    "query": "Cho mình xin cả mail và cổng hỗ trợ của LIC.",
+    "expected_question_prefixes": [
+      "Liên hệ thư viện để được hỗ trợ ở đâu?"
+    ],
+    "facts": [
+      "lic@ut.edu.vn",
+      "support.ut.edu.vn"
+    ]
+  },
+  {
+    "id": "guide-012",
+    "split": "guide_dev",
+    "query": "Kể tên vài nguồn dữ liệu điện tử LIC giới thiệu.",
+    "expected_question_prefixes": [
+      "Thư viện có những cơ sở dữ liệu điện tử nào?"
+    ],
+    "facts": [
+      "proquest",
+      "stinet"
+    ]
+  },
+  {
+    "id": "guide-013",
+    "split": "guide_dev",
+    "query": "Gửi mình đường dẫn trang tìm kiếm thư viện số UTH.",
+    "expected_question_prefixes": [
+      "Tra cứu thư viện số UTH ở đâu?"
+    ],
+    "facts": [
+      "thuvienso.ut.edu.vn"
+    ]
+  },
+  {
+    "id": "guide-014",
+    "split": "guide_dev",
+    "query": "Trước khi ngồi đọc sách trong phòng đọc cần xuất trình gì?",
+    "expected_question_prefixes": [
+      "Cần làm gì khi sử dụng phòng đọc của thư viện?"
+    ],
+    "facts": [
+      "thẻ"
+    ]
+  },
+  {
+    "id": "guide-015",
+    "split": "guide_dev",
+    "query": "Để dùng Internet trên máy của thư viện mình cần mang gì?",
+    "expected_question_prefixes": [
+      "Tôi có thể sử dụng máy tính và Internet tại thư viện thế nào?"
+    ],
+    "facts": [
+      "thẻ"
+    ]
+  },
+  {
+    "id": "guide-016",
+    "split": "guide_dev",
+    "query": "Đến quầy mượn sách thì đưa gì cho nhân viên trước?",
+    "expected_question_prefixes": [
+      "Làm thủ tục mượn tài liệu tại quầy như thế nào?"
+    ],
+    "facts": [
+      "thẻ"
+    ]
+  },
+  {
+    "id": "guide-017",
+    "split": "guide_dev",
+    "query": "Trang nào gom các hướng dẫn dùng ProQuest và ebook UT XD?",
+    "expected_question_prefixes": [
+      "Tìm hướng dẫn sử dụng từng cơ sở dữ liệu thư viện ở đâu?"
+    ],
+    "facts": [
+      "hướng dẫn"
+    ]
+  },
+  {
+    "id": "guide-018",
+    "split": "guide_dev",
+    "query": "LIC có giới thiệu kho luận án tiến sĩ mở trong nước nào?",
+    "expected_question_prefixes": [
+      "Thư viện giới thiệu những nguồn học liệu mở tiếng Việt nào?"
+    ],
+    "facts": [
+      "quốc gia"
+    ]
+  },
+  {
+    "id": "guide-019",
+    "split": "guide_dev",
+    "query": "Mình cần danh mục tạp chí và sách ngoại văn truy cập mở.",
+    "expected_question_prefixes": [
+      "Có nguồn sách và tạp chí mở ngoại văn nào do thư viện giới thiệu?"
+    ],
+    "facts": [
+      "doaj",
+      "doab"
+    ]
+  },
+  {
+    "id": "guide-020",
+    "split": "guide_dev",
+    "query": "Sao hướng dẫn vào ProQuest lại yêu cầu mạng nội bộ?",
+    "expected_question_prefixes": [
+      "Vì sao tôi có thể cần dùng mạng của trường để truy cập ProQuest?"
+    ],
+    "facts": [
+      "mạng"
+    ]
+  },
+  {
+    "id": "guide-021",
+    "split": "guide_dev",
+    "query": "Nhờ chatbot giữ một phòng cho nhóm mình học được chứ?",
+    "expected_question_prefixes": [
+      "Có thể đặt phòng học nhóm trong thư viện qua chatbot không?"
+    ],
+    "facts": [
+      "phòng"
+    ]
+  },
+  {
+    "id": "guide-022",
+    "split": "guide_dev",
+    "query": "Tan học ghé thư viện có phải mặc đồ đồng phục trường?",
+    "expected_question_prefixes": [
+      "Sinh viên đến thư viện có cần mặc đồng phục không?"
+    ],
+    "facts": [
+      "đồng phục"
+    ]
+  },
+  {
+    "id": "guide-023",
+    "split": "guide_dev",
+    "query": "Khoa chuẩn bị in kỷ yếu hội thảo, LIC có giúp xin phép xuất bản?",
+    "expected_question_prefixes": [
+      "Thư viện hỗ trợ xuất bản giáo trình và kỷ yếu hội thảo không?"
+    ],
+    "facts": [
+      "giấy phép"
+    ]
+  },
+  {
+    "id": "guide-024",
+    "split": "guide_dev",
+    "query": "Tân sinh viên có được học cách khai thác cơ sở dữ liệu không?",
+    "expected_question_prefixes": [
+      "Thư viện có lớp hướng dẫn khai thác cơ sở dữ liệu cho sinh viên mới không?"
+    ],
+    "facts": [
+      "lớp"
+    ]
+  },
+  {
+    "id": "guide-025",
+    "split": "guide_dev",
+    "query": "Muốn gọi xác nhận lịch mở cửa, cho mình số điện thoại LIC.",
+    "expected_question_prefixes": [
+      "Liên hệ ở đâu để xác nhận giờ mở cửa của thư viện UTH?"
+    ],
+    "facts": [
+      "35.126.169"
+    ]
+  },
+  {
+    "id": "guide-026",
+    "split": "guide_dev",
+    "query": "Cho mình vị trí phòng thư viện ở khu B cơ sở một.",
+    "expected_question_prefixes": [
+      "Thư viện UTH ở đâu?"
+    ],
+    "facts": [
+      "b301a"
+    ]
+  },
+  {
+    "id": "guide-027",
+    "split": "guide_dev",
+    "query": "Thủ tục mượn liên thư viện bên Bách khoa gồm những bước nào?",
+    "expected_question_prefixes": [
+      "Mượn liên thư viện giữa UTH và Đại học Bách khoa được thực hiện thế nào?"
+    ],
+    "facts": [
+      "bách khoa"
+    ]
+  },
+  {
+    "id": "guide-028",
+    "split": "guide_dev",
+    "query": "Học viên UTH xuất trình thẻ nào khi vào thư viện?",
+    "expected_question_prefixes": [
+      "Vào thư viện UTH cần thẻ gì?"
+    ],
+    "facts": [
+      "thẻ"
+    ]
+  },
+  {
+    "id": "guide-029",
+    "split": "guide_dev",
+    "query": "Mượn sách bằng thẻ của bạn cùng lớp có ổn không?",
+    "expected_question_prefixes": [
+      "Có được dùng thẻ của bạn để mượn sách không?"
+    ],
+    "facts": [
+      "thẻ"
+    ]
+  },
+  {
+    "id": "guide-030",
+    "split": "guide_dev",
+    "query": "Mang máy tính xách tay riêng vào phòng đọc có được phép?",
+    "expected_question_prefixes": [
+      "Có được mang laptop vào phòng đọc không?"
+    ],
+    "facts": [
+      "laptop",
+      "phòng đọc"
+    ]
+  },
+  {
+    "id": "guide-031",
+    "split": "guide_dev",
+    "query": "Đọc tại chỗ xong có phải tự cất lên giá cũ?",
+    "expected_question_prefixes": [
+      "Đọc sách tại chỗ xong để sách ở đâu?"
+    ],
+    "facts": [
+      "sách"
+    ]
+  },
+  {
+    "id": "guide-032",
+    "split": "guide_dev",
+    "query": "Sách đã rách sẵn lúc đem ra quầy, mình nên báo ai?",
+    "expected_question_prefixes": [
+      "Phát hiện sách bị rách trước khi mượn thì làm gì?"
+    ],
+    "facts": [
+      "thủ thư"
+    ]
+  },
+  {
+    "id": "guide-033",
+    "split": "guide_dev",
+    "query": "Lỡ thất lạc cuốn sách đã mượn, giờ xử lý ra sao?",
+    "expected_question_prefixes": [
+      "Làm mất sách thư viện thì phải làm sao?"
+    ],
+    "facts": [
+      "mất"
+    ]
+  },
+  {
+    "id": "guide-034",
+    "split": "guide_dev",
+    "query": "Máy ở phòng máy thư viện bị lỗi, mình tự sửa được chứ?",
+    "expected_question_prefixes": [
+      "Máy tính thư viện bị hỏng thì báo ai?"
+    ],
+    "facts": [
+      "báo"
+    ]
+  },
+  {
+    "id": "guide-035",
+    "split": "guide_dev",
+    "query": "Email cá nhân có đăng ký người dùng mới trên thư viện số được không?",
+    "expected_question_prefixes": [
+      "Đăng ký tài khoản thư viện số UTH thế nào?"
+    ],
+    "facts": [
+      "email"
+    ]
+  },
+  {
+    "id": "guide-036",
+    "split": "guide_dev",
+    "query": "Thư viện số cho xem mô tả mà không mở được toàn văn, cần làm gì?",
+    "expected_question_prefixes": [
+      "Vì sao thư viện số chỉ hiện thông tin mà không đọc được toàn văn?"
+    ],
+    "facts": [
+      "đăng nhập"
+    ]
+  },
+  {
+    "id": "guide-037",
+    "split": "guide_dev",
+    "query": "Muốn duyệt theo đơn vị trên DSpace rồi vào từng bộ sưu tập.",
+    "expected_question_prefixes": [
+      "Tìm tài liệu theo bộ sưu tập trên DSpace thế nào?"
+    ],
+    "facts": [
+      "đơn vị",
+      "bộ sưu tập"
+    ]
+  },
+  {
+    "id": "guide-038",
+    "split": "guide_dev",
+    "query": "Luận văn và đĩa CD có thuộc nhóm chỉ đọc trong thư viện?",
+    "expected_question_prefixes": [
+      "Tài liệu nào của thư viện chỉ được đọc tại chỗ?"
+    ],
+    "facts": [
+      "luận văn",
+      "cd"
+    ]
+  },
+  {
+    "id": "guide-039",
+    "split": "guide_dev",
+    "query": "Đọc tại chỗ lấy tối đa bao nhiêu sách tiếng Việt và ngoại văn một lần?",
+    "expected_question_prefixes": [
+      "Mỗi lần được lấy mấy cuốn để đọc tại chỗ?"
+    ],
+    "facts": [
+      "2 cuốn",
+      "1 cuốn"
+    ]
+  },
+  {
+    "id": "guide-040",
+    "split": "guide_dev",
+    "query": "Bạn đọc có thể tự vào kho xem sơ đồ và tìm sách chứ?",
+    "expected_question_prefixes": [
+      "Có được tự vào kho sách để tìm sách không?"
+    ],
+    "facts": [
+      "sơ đồ"
+    ]
+  },
+  {
+    "id": "guide-041",
+    "split": "guide_dev",
+    "query": "Tô màu lên trang sách mượn có bị phạt không?",
+    "expected_question_prefixes": [
+      "Viết hoặc vẽ vào sách thư viện thì bị xử lý thế nào?"
+    ],
+    "facts": [
+      "10.000"
+    ]
+  },
+  {
+    "id": "guide-042",
+    "split": "guide_dev",
+    "query": "Những vi phạm nào khiến thẻ bị khóa?",
+    "expected_question_prefixes": [
+      "Khi nào thẻ thư viện bị khóa?"
+    ],
+    "facts": [
+      "thẻ"
+    ]
+  },
+  {
+    "id": "guide-043",
+    "split": "guide_dev",
+    "query": "Phải chờ mấy ngày giữa hai lần mượn cùng một tài liệu?",
+    "expected_question_prefixes": [
+      "Vừa trả sách xong có được mượn lại ngay cuốn đó không?"
+    ],
+    "facts": [
+      "7.10"
+    ]
+  },
+  {
+    "id": "guide-044",
+    "split": "guide_dev",
+    "query": "Mang về hai bản cùng tên cho cả nhóm được không?",
+    "expected_question_prefixes": [
+      "Có được mượn hai cuốn giống nhau cùng lúc không?"
+    ],
+    "facts": [
+      "cùng tên"
+    ]
+  },
+  {
+    "id": "guide-045",
+    "split": "guide_dev",
+    "query": "Nghiên cứu sinh mượn về có cần tiền cọc?",
+    "expected_question_prefixes": [
+      "Học viên cao học mượn sách về nhà có phải đặt cọc không?"
+    ],
+    "facts": [
+      "cọc"
+    ]
+  },
+  {
+    "id": "guide-046",
+    "split": "guide_dev",
+    "query": "Khu tự học có điều hòa và chỗ cắm sạc không?",
+    "expected_question_prefixes": [
+      "Thư viện có máy lạnh và ổ cắm điện không?"
+    ],
+    "facts": [
+      "máy lạnh",
+      "ổ cắm"
+    ]
+  },
+  {
+    "id": "guide-047",
+    "split": "guide_dev",
+    "query": "Ở Bình Thạnh có bao nhiêu máy nối mạng và ghế đọc?",
+    "expected_question_prefixes": [
+      "Phòng đọc cơ sở 1 Bình Thạnh có bao nhiêu chỗ ngồi?"
+    ],
+    "facts": [
+      "261",
+      "40"
+    ]
+  },
+  {
+    "id": "guide-048",
+    "split": "guide_dev",
+    "query": "Cho mình số máy tính và sức chứa phòng đọc Thủ Đức.",
+    "expected_question_prefixes": [
+      "Phòng đọc cơ sở 2 Thủ Đức có bao nhiêu chỗ ngồi?"
+    ],
+    "facts": [
+      "84",
+      "22"
+    ]
+  },
+  {
+    "id": "guide-049",
+    "split": "guide_dev",
+    "query": "Khu Quận 12 bố trí được bao nhiêu bạn ngồi đọc và bao nhiêu máy?",
+    "expected_question_prefixes": [
+      "Phòng đọc cơ sở 3 Quận 12 có bao nhiêu chỗ ngồi?"
+    ],
+    "facts": [
+      "322",
+      "27"
+    ]
+  },
+  {
+    "id": "guide-050",
+    "split": "guide_dev",
+    "query": "Trường có phòng phát hành để sinh viên mua giáo trình ở đâu?",
+    "expected_question_prefixes": [
+      "Mua giáo trình của trường ở đâu?"
+    ],
+    "facts": [
+      "phát hành"
+    ]
+  },
+  {
+    "id": "guide-051",
+    "split": "guide_dev",
+    "query": "Mạng STINET liên kết bao nhiêu đơn vị?",
+    "expected_question_prefixes": [
+      "STINET là gì và dùng có mất phí không?"
+    ],
+    "facts": [
+      "44"
+    ]
+  },
+  {
+    "id": "guide-052",
+    "split": "guide_dev",
+    "query": "Ngoài mạng trường có thể vào các nguồn ebook và ProQuest bằng cách nào?",
+    "expected_question_prefixes": [
+      "Ở nhà truy cập cơ sở dữ liệu của thư viện được không?"
+    ],
+    "facts": [
+      "vpn"
+    ]
+  },
+  {
+    "id": "guide-053",
+    "split": "guide_dev",
+    "query": "Gợi ý hai trang đọc tạp chí khoa học trong nước.",
+    "expected_question_prefixes": [
+      "Tìm bài báo khoa học tiếng Việt ở đâu?"
+    ],
+    "facts": [
+      "vjol",
+      "jtst"
+    ]
+  },
+  {
+    "id": "guide-054",
+    "split": "guide_dev",
+    "query": "Xin link ebook của NXB Xây dựng.",
+    "expected_question_prefixes": [
+      "Đọc sách điện tử của Nhà xuất bản Xây dựng ở đâu?"
+    ],
+    "facts": [
+      "ebook.ut.edu.vn"
+    ]
+  },
+  {
+    "id": "guide-055",
+    "split": "guide_dev",
+    "query": "Ở mục nào trên LIC có mẫu trang bìa thực tập tốt nghiệp?",
+    "expected_question_prefixes": [
+      "Tải mẫu bìa báo cáo thực tập tốt nghiệp ở đâu?"
+    ],
+    "facts": [
+      "tài nguyên"
+    ]
+  },
+  {
+    "id": "guide-056",
+    "split": "guide_dev",
+    "query": "Cá nhân không học UTH có được thư viện phục vụ?",
+    "expected_question_prefixes": [
+      "Người ngoài trường có dùng dịch vụ của thư viện được không?"
+    ],
+    "facts": [
+      "ngoài"
+    ]
+  },
+  {
+    "id": "guide-057",
+    "split": "guide_dev",
+    "query": "Thư viện ra đời từ khi trường còn là phân hiệu nào?",
+    "expected_question_prefixes": [
+      "Thư viện UTH thành lập năm nào?"
+    ],
+    "facts": [
+      "1991",
+      "hàng hải"
+    ]
+  },
+  {
+    "id": "guide-058",
+    "split": "guide_dev",
+    "query": "Thư viện có ổ điện không và phòng đọc Thủ Đức có mấy chỗ?",
+    "expected_question_prefixes": [
+      "Thư viện có máy lạnh và ổ cắm điện không?",
+      "Phòng đọc cơ sở 2 Thủ Đức có bao nhiêu chỗ ngồi?"
+    ],
+    "facts": [
+      "ổ cắm",
+      "84"
+    ]
+  },
+  {
+    "id": "guide-059",
+    "split": "guide_dev",
+    "query": "Cách tạo tài khoản thư viện số và duyệt bộ sưu tập trên DSpace?",
+    "expected_question_prefixes": [
+      "Đăng ký tài khoản thư viện số UTH thế nào?",
+      "Tìm tài liệu theo bộ sưu tập trên DSpace thế nào?"
+    ],
+    "facts": [
+      "email",
+      "đơn vị"
+    ]
+  },
+  {
+    "id": "guide-060",
+    "split": "guide_dev",
+    "query": "Gợi ý nguồn sách mở ngoại văn và nơi tìm bài báo khoa học tiếng Việt.",
+    "expected_question_prefixes": [
+      "Có nguồn sách và tạp chí mở ngoại văn nào do thư viện giới thiệu?",
+      "Tìm bài báo khoa học tiếng Việt ở đâu?"
+    ],
+    "facts": [
+      "doab",
+      "vjol"
+    ]
+  }
+]

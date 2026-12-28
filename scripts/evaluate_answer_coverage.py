@@ -7,13 +7,14 @@ Run from the repository root with python -m scripts.evaluate_answer_coverage
 import argparse
 import json
 import os
+import re
 import sys
 import tempfile
 from collections import Counter, defaultdict
 from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from pathlib import Path
-from statistics import mean, median
+from statistics import mean, median, quantiles
 from time import perf_counter
 from unittest.mock import patch
 
@@ -78,6 +79,15 @@ def reply_kind(result):
     return response["status"]
 
 
+def score_reply(case, response, cited):
+    facts = case.get("facts") or []
+    return {
+        "matched": len(set(case["expected_ids"]).intersection(cited)),
+        "alt_matched": bool(set(case.get("alt_ids", ())).intersection(cited)),
+        "all_facts": all(re.search(pattern, response["answer"].lower()) for pattern in facts) if facts else None,
+    }
+
+
 def measure(cases, state, rows, ids):
     refs = {ids[row["id"]]: replies.source(row) for row in rows}
     results = []
@@ -96,15 +106,22 @@ def measure(cases, state, rows, ids):
                 "query": query,
                 "expected": sorted(expected),
                 "cited": cited,
-                "matched": len(expected.intersection(cited)),
+                **score_reply(case, response, cited),
                 "top5": top,
                 "ms": ms,
                 "response": response,
             }
         )
     labeled = [r for r in results if r["expected"]]
+    times = [r["ms"] for r in results]
     summary = {
+        "p95_ms": round(quantiles(times, n=100, method="inclusive")[94], 2) if len(times) > 1 else times[0],
+        "with_facts": sum(r["all_facts"] is not None for r in results),
+        "all_facts": sum(r["all_facts"] is True for r in results),
+        "helpful_including_alt": sum(bool(r["matched"] or r["alt_matched"]) for r in labeled),
+        "wrong_by_kind": Counter(reply_kind(r) for r in labeled if not r["matched"]),
         "n": len(results),
+        "reply_kinds": Counter(reply_kind(r) for r in results),
         "statuses": Counter(r["response"]["status"] for r in results),
         "helpful": sum(bool(r["matched"]) for r in labeled),
         "helpful_by_kind": Counter(reply_kind(r) for r in labeled if r["matched"]),
@@ -115,7 +132,7 @@ def measure(cases, state, rows, ids):
         summary.update(
             citation_recall=mean(r["matched"] / len(r["expected"]) for r in labeled),
             all_cited=sum(r["matched"] == len(r["expected"]) for r in labeled),
-            wrong_source=sum(r["response"]["status"] == "answered" and not r["matched"] for r in labeled),
+            wrong_source=sum(reply_kind(r) == "answered" and not r["matched"] for r in labeled),
             hit1=mean(study.hit_at_k(r["expected"], r["top5"], 1) for r in labeled),
         )
         for k in (3, 5):
@@ -136,13 +153,21 @@ def main():
     sets = defaultdict(list)
     if args.old72:
         sets["old72"] = cases_for("old72", corpus)
+
+    def resolve(prefixes):
+        ids = []
+        for prefix in prefixes:
+            (key,) = [r["id"] for r in corpus if r["question"].startswith(prefix)]
+            ids.append(key)
+        return ids
+
     for path in args.files:
         for case in json.loads(path.read_text(encoding="utf-8-sig")):
-            expected = []
-            for prefix in case["expected_question_prefixes"]:
-                (key,) = [r["id"] for r in corpus if r["question"].startswith(prefix)]
-                expected.append(key)
-            sets[case["split"]].append({**case, "expected_ids": expected})
+            sets[case["split"]].append({
+                **case,
+                "expected_ids": resolve(case["expected_question_prefixes"]),
+                "alt_ids": resolve(case.get("alt_question_prefixes", [])),
+            })
     report = {}
     lookup = {r["question"]: r["id"] for r in corpus}
     with offline(args.export) as (state, rows):

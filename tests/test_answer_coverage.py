@@ -139,3 +139,29 @@ def test_specific_resource_cannot_override_access_notice():
     )
     assert reply["status"] == "needs_confirmation"
     assert notice["answer"] in reply["answer"]
+
+
+def test_tentative_alternative_and_facts_are_independent(monkeypatch):
+    from scripts import evaluate_answer_coverage as coverage
+
+    guide = {"id": 2, "title": "Guide", "url": "test"}
+    reply = {
+        "status": "needs_confirmation",
+        "answer": coverage.assistant.CLOSEST_GUIDE + "Trang 12. Năm 2024",
+        "sources": [guide],
+    }
+    monkeypatch.setattr(coverage.assistant, "answer_question", lambda *_: reply)
+    monkeypatch.setattr(coverage.replies, "source", lambda row: row)
+    monkeypatch.setattr(coverage.study, "retrieve_knowledge", lambda *_: {"ranked": []})
+    case = {"id": "one", "query": "?", "expected_ids": [1], "alt_ids": [2], "facts": [r"trang \d+", "năm 2024"]}
+
+    summary = coverage.measure(
+        [case, dict(case, id="two", expected_ids=[2], facts=["trang", "2025"])],
+        SimpleNamespace(vectors=None), [guide], {2: 2},
+    )["summary"]
+    assert summary["with_facts"] == 2
+    assert summary["all_facts"] == summary["helpful"] == summary["all_cited"] == 1
+    assert summary["helpful_including_alt"] == 2
+    assert summary["wrong_source"] == 0
+    assert summary["wrong_by_kind"] == summary["helpful_by_kind"] == {"closest_guide": 1}
+    assert coverage.score_reply({"expected_ids": []}, reply, [])["all_facts"] is None
