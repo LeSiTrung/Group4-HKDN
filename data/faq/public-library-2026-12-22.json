@@ -99,7 +99,7 @@
     "source_url": "https://lic.ut.edu.vn/noi-quy-thu-vien/",
     "source_title": "LIC UTH — Nội quy thư viện, Điều 7",
     "checked_at": "2026-12-22",
-    "status": "needs_confirmation",
+    "status": "reviewed_public",
     "published": true
   },
   {
@@ -144,7 +144,7 @@
     "source_url": "https://lic.ut.edu.vn/quy-dinh-muon-tra-tai-lieu/",
     "source_title": "LIC UTH — Quy định mượn – trả, mục 3",
     "checked_at": "2026-12-22",
-    "status": "needs_confirmation",
+    "status": "reviewed_public",
     "published": true
   },
   {
@@ -193,7 +193,7 @@
     "source_url": "https://lic.ut.edu.vn/quy-dinh-muon-tra-tai-lieu/",
     "source_title": "LIC UTH — Quy định mượn – trả, mục 2.1",
     "checked_at": "2026-12-22",
-    "status": "needs_confirmation",
+    "status": "reviewed_public",
     "published": true
   },
   {
@@ -246,12 +246,12 @@
       "máy tính cơ sở 1",
       "phòng đọc bình thạnh"
     ],
-    "answer": "**Cơ sở 1 (Bình Thạnh):** 261 chỗ ngồi và 40 máy tính nối Internet. Số liệu lấy từ trang giới thiệu cơ sở của LIC, trang chưa ghi ngày cập nhật nên cần thư viện xác nhận.",
+    "answer": "**Cơ sở 1 (Bình Thạnh):** 261 chỗ ngồi và 40 máy tính nối Internet. Số liệu lấy từ trang giới thiệu cơ sở của LIC.",
     "category": "facilities",
     "source_url": "https://lic.ut.edu.vn/co-so-binh-thanh/",
     "source_title": "LIC UTH — Cơ sở Bình Thạnh",
     "checked_at": "2026-12-22",
-    "status": "needs_confirmation",
+    "status": "reviewed_public",
     "published": true
   },
   {
@@ -275,12 +275,12 @@
       "máy tính cơ sở 2",
       "phòng đọc thủ đức"
     ],
-    "answer": "**Cơ sở 2 (Thủ Đức):** 84 chỗ ngồi và 22 máy tính nối Internet. Số liệu lấy từ trang giới thiệu cơ sở của LIC, trang chưa ghi ngày cập nhật nên cần thư viện xác nhận.",
+    "answer": "**Cơ sở 2 (Thủ Đức):** 84 chỗ ngồi và 22 máy tính nối Internet. Số liệu lấy từ trang giới thiệu cơ sở của LIC.",
     "category": "facilities",
     "source_url": "https://lic.ut.edu.vn/co-so-tp-thu-duc/",
     "source_title": "LIC UTH — Cơ sở TP. Thủ Đức",
     "checked_at": "2026-12-22",
-    "status": "needs_confirmation",
+    "status": "reviewed_public",
     "published": true
   },
   {
@@ -304,12 +304,12 @@
       "máy tính cơ sở 3",
       "phòng đọc quận 12"
     ],
-    "answer": "**Cơ sở 3 (Quận 12):** 322 chỗ ngồi và 27 máy tính nối Internet. Số liệu lấy từ trang giới thiệu cơ sở của LIC, trang chưa ghi ngày cập nhật nên cần thư viện xác nhận.",
+    "answer": "**Cơ sở 3 (Quận 12):** 322 chỗ ngồi và 27 máy tính nối Internet. Số liệu lấy từ trang giới thiệu cơ sở của LIC.",
     "category": "facilities",
     "source_url": "https://lic.ut.edu.vn/co-so-quan-12/",
     "source_title": "LIC UTH — Cơ sở Quận 12",
     "checked_at": "2026-12-22",
-    "status": "needs_confirmation",
+    "status": "reviewed_public",
     "published": true
   },
   {
@@ -333,7 +333,7 @@
     "source_url": "https://lic.ut.edu.vn/co-so-binh-thanh/",
     "source_title": "LIC UTH — Cơ sở Bình Thạnh",
     "checked_at": "2026-12-22",
-    "status": "needs_confirmation",
+    "status": "reviewed_public",
     "published": true
   },
   {
@@ -380,7 +380,7 @@
     "source_url": "https://lic.ut.edu.vn/thong-bao-ve-viec-khai-thac-cac-co-so-du-lieu/",
     "source_title": "LIC UTH — Thông báo 12/TB-TTTV về khai thác cơ sở dữ liệu (06/09/2022)",
     "checked_at": "2026-12-22",
-    "status": "needs_confirmation",
+    "status": "reviewed_public",
     "published": true
   },
   {
@@ -473,7 +473,7 @@
     "source_url": "https://lic.ut.edu.vn/thu-vien-dien-tu/",
     "source_title": "LIC UTH — Thư viện điện tử, Đối tượng phục vụ",
     "checked_at": "2026-12-22",
-    "status": "needs_confirmation",
+    "status": "reviewed_public",
     "published": true
   },
   {

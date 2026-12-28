@@ -513,7 +513,7 @@ def test_a_fact_kept_per_campus_is_answered_for_all_three(library):
     client, _ = library
     reply = client.post('/api/chat', json={'message': 'Phòng đọc có bao nhiêu chỗ ngồi?'}).json()
     assert [n in reply['answer'] for n in ('261 chỗ', '84 chỗ', '322 chỗ')] == [True] * 3
-    assert reply['answer'].count('cần thư viện xác nhận') == 1 and len(reply['sources']) == 3
+    assert reply['answer'].count('Số liệu lấy từ trang giới thiệu cơ sở của LIC') == 1 and len(reply['sources']) == 3
 
 
 @pytest.mark.parametrize(('message', 'unwanted'), [

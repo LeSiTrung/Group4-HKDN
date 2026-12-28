@@ -91,7 +91,7 @@ Sau buổi trình bày, đăng xuất các phiên và dừng bản ở máy trì
 18. **Quên mật khẩu thì làm thế nào?** Quản trị viên xác minh người yêu cầu rồi cấp mã 8 số, dùng một lần trong 30 phút. Khi cấu hình máy chủ thư, bạn đọc tự nhận mã qua email.
 19. **Dữ liệu cá nhân được bảo vệ ra sao?** Mật khẩu và mã đặt lại đều lưu dạng băm. Hàng đợi câu hỏi chưa trả lời được không kèm tên người hỏi. Tệp đọc riêng chỉ xử lý trong trình duyệt.
 20. **Sao lưu và khôi phục thế nào?** Cơ sở dữ liệu tự sao lưu lúc 02:00 mỗi ngày, đọc lại để kiểm tra và giữ 14 bản. Khi cần, khôi phục vào cơ sở dữ liệu riêng rồi đối soát phiếu mới phát sinh trước khi thay.
-21. **Còn thiếu gì để dùng chính thức?** Kết nối với hệ thống lưu thông của thư viện, thử nghiệm với 12 đến 20 sinh viên và đo tải kéo dài 24 đến 72 giờ. Báo cáo trình bày các việc này ở mục 5.6 và phần kết luận.
+21. **Còn thiếu gì để dùng chính thức?** Các việc này nằm ngoài phạm vi đồ án: kết nối với hệ thống lưu thông của thư viện, thử nghiệm với 12 đến 20 sinh viên và đo tải kéo dài 24 đến 72 giờ. Báo cáo trình bày các việc này ở mục 5.6 và phần kết luận.
 22. **Mỗi người làm phần nào?** Trả lời theo bảng phân công ở đầu báo cáo. Mỗi thành viên nên mở được một tệp mã hoặc một ca kiểm thử thuộc phần mình.
 
 **So với chatbot khác**
