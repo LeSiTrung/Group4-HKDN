@@ -277,7 +277,8 @@ CATALOG_SEARCH_EXAMPLES = (
 
 def show_named_title(state, question, reply, user):
     """A question that holds a real title must show that record. Otherwise some word of the title was read as a request."""
-    if reply.get('mode') == 'circulation':
+    # "Thư viện có cơ sở dữ liệu nào không" is a known library question, though "Cơ sở dữ liệu" is also a title.
+    if reply.get('mode') == 'circulation' or worded_as(question):
         return reply
     typed = typed_title(state, question)
     if not typed:

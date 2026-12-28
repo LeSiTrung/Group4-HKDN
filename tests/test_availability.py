@@ -167,3 +167,11 @@ def test_social_channels(client, question, text):
 def test_yes_no_wording_gets_the_guide_not_a_book_search(client, question, text):
     reply = ask(client, question)
     assert text in reply['answer'] and not reply.get('books') and 'Mình hiểu bạn muốn hỏi' not in reply['answer']
+
+
+def test_known_question_is_not_replaced_by_a_title_inside_it(client):
+    question = 'thư viện có cơ sở dữ liệu nào không'
+    with client.app.state.db() as db:
+        db.execute("UPDATE books SET title='Cơ sở dữ liệu' WHERE id=(SELECT MIN(id) FROM books WHERE published=TRUE)")
+    reply = ask(client, question)
+    assert 'ProQuest' in reply['answer'] and not reply.get('books')
